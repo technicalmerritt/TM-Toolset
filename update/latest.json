@@ -1,5 +1,5 @@
 {
-  "version": "0.70.56",
-  "notes": "Syncro agent installer: once you've pasted ONE customer's link, the app now builds the link for every future customer automatically from the ticket — you don't paste again for a new customer. The rebuilt link uses a fresh timestamp so it isn't treated as expired. If Syncro ever rejects a rebuilt link, it says so plainly and asks for that one customer's link instead of a generic error. (This replaces the per-customer pasting that doesn't suit one-off customers.)",
-  "zip": "tmtoolset-app-0.70.56.zip"
+  "version": "0.70.57",
+  "notes": "Parts finder: Target Components added as a live supplier. Add your Target XML account code + security code in the parts ‘Suppliers to search’ panel (stored on this machine only, never synced), and the finder shows live Target trade stock and price (ex-VAT) right next to AJ Parts and eBay — searched on the same manufacturer part numbers in your database. Because Target's price is your real trade cost, the ‘sell’ figure and the ‘＋ Ticket’ button on those rows give the most accurate quote of any supplier. Tick Target off any time in the same panel.",
+  "zip": "tmtoolset-app-0.70.57.zip"
 }

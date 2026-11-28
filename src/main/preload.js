@@ -174,6 +174,12 @@ contextBridge.exposeInMainWorld('ebay', {
   test: () => ipcRenderer.invoke('ebay:test'),
 });
 
+contextBridge.exposeInMainWorld('target', {
+  get: () => ipcRenderer.invoke('target:get'),
+  save: (args) => ipcRenderer.invoke('target:save', args),
+  test: () => ipcRenderer.invoke('target:test'),
+});
+
 contextBridge.exposeInMainWorld('partsdb', {
   get: () => ipcRenderer.invoke('partsdb:get'),
   sync: () => ipcRenderer.invoke('partsdb:sync'),

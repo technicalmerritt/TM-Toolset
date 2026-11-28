@@ -201,6 +201,38 @@ async function saveEbay({ appId, certId } = {}) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
+//  Target Components XML Services (account code + XML security code). Stored
+//  obfuscated and LOCAL to this machine only — never synced to the repo.
+// ─────────────────────────────────────────────────────────────────────────
+async function readTarget() {
+  if (!_readConfig) return {};
+  let cfg; try { cfg = await _readConfig(); } catch { cfg = null; }
+  cfg = cfg && typeof cfg === 'object' ? cfg : {};
+  return (cfg.target && typeof cfg.target === 'object') ? cfg.target : {};
+}
+async function getTargetPublic() {
+  const e = await readTarget();
+  return { hasKeys: !!(e && e.account && e.account.v && e.security && e.security.v) };
+}
+async function getTargetForApi() {
+  const e = await readTarget();
+  return { account: unpackToken(e && e.account), security: unpackToken(e && e.security) };
+}
+async function saveTarget({ account, security } = {}) {
+  if (!_readConfig || !_writeConfig) throw new Error('Settings store not initialised.');
+  const cfg = (await _readConfig()) || {};
+  const cur = (cfg.target && typeof cfg.target === 'object') ? cfg.target : {};
+  const next = { account: cur.account || null, security: cur.security || null };
+  if (account === null) next.account = null;
+  else if (typeof account === 'string' && account.length) next.account = packToken(account.trim());
+  if (security === null) next.security = null;
+  else if (typeof security === 'string' && security.length) next.security = packToken(security.trim());
+  cfg.target = next;
+  await _writeConfig(cfg);
+  return { hasKeys: !!(next.account && next.account.v && next.security && next.security.v) };
+}
+
+// ─────────────────────────────────────────────────────────────────────────
 //  GitHub token (fine-grained PAT) for syncing the shared part-number database.
 // ─────────────────────────────────────────────────────────────────────────
 async function readGithub() {
@@ -227,5 +259,6 @@ module.exports = {
   configure, getPublic, getForApi, save,
   getEmsisoftPublic, getEmsisoftForApi, saveEmsisoft,
   getEbayPublic, getEbayForApi, saveEbay,
+  getTargetPublic, getTargetForApi, saveTarget,
   getGithubPublic, getGithubForApi, saveGithub,
 };

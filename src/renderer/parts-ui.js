@@ -479,6 +479,26 @@
     testBtn.addEventListener('click', async () => { testBtn.disabled = true; testBtn.textContent = 'Testing…'; try { const r = await window.ebay.test(); toast((r && r.message) || (r && r.ok ? 'OK' : 'Failed')); } catch (e) { toast('Test failed.'); } testBtn.disabled = false; testBtn.textContent = 'Test'; });
     helpBtn.addEventListener('click', () => openUrl('https://developer.ebay.com/join'));
 
+    // Target Components XML keys — live trade stock + price. Stored locally on
+    // this machine only (never synced), the same as the eBay keys.
+    const tg = el('div', 'parts-ebay');
+    tg.appendChild(el('div', 'parts-ebay__hd', 'Target Components live prices (optional): add your Target XML account code + security code to show live trade stock and price (ex-VAT) next to the others. Keys stay on this machine only.'));
+    const trow = el('div', 'parts-ebay__row');
+    const tstatus = el('span', 'muted parts-ebay__status', 'checking…');
+    const tset = el('button', 'btn btn--ghost btn--sm', 'Set keys');
+    const ttest = el('button', 'btn btn--ghost btn--sm', 'Test');
+    trow.appendChild(tstatus); trow.appendChild(tset); trow.appendChild(ttest);
+    tg.appendChild(trow); panel.appendChild(tg);
+    if (window.target && window.target.get) window.target.get().then((s) => { tstatus.textContent = (s && s.hasKeys) ? '✓ Target keys saved — live trade prices on' : 'Not set'; }).catch(() => { tstatus.textContent = ''; });
+    tset.addEventListener('click', async () => {
+      const account = window.prompt('Target account code (e.g. ABC00123):');
+      if (account === null) return;
+      const security = window.prompt('Target XML security code (emailed when the XML service was activated):');
+      if (security === null) return;
+      try { const r = await window.target.save({ account: account.trim(), security: security.trim() }); tstatus.textContent = (r && r.hasKeys) ? '✓ Target keys saved — live trade prices on' : 'Not set'; toast((r && r.hasKeys) ? 'Target keys saved. Hit Test.' : 'Keys not saved.'); redraw(); } catch (e) { toast('Save failed.'); }
+    });
+    ttest.addEventListener('click', async () => { ttest.disabled = true; ttest.textContent = 'Testing…'; try { const r = await window.target.test(); toast((r && r.message) || (r && r.ok ? 'OK' : 'Failed')); } catch (e) { toast('Test failed.'); } ttest.disabled = false; ttest.textContent = 'Test'; });
+
     // Shared part-number database (GitHub sync)
     const gh = el('div', 'parts-ebay');
     gh.appendChild(el('div', 'parts-ebay__hd', 'Part-number database sync (optional): add a GitHub token (Contents: read & write on your tm-toolset repo) so the part numbers you pin sync across all your devices. Without one, pins stay on this machine/stick.'));

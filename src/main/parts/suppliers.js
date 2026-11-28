@@ -103,6 +103,62 @@ async function ebay(name, query, limit = 14) {
   return { ok: true, items };
 }
 
+// ---- Target Components XML Services (live TRADE stock + price; needs the
+// tech's Target account code + XML security code). STOCKSEARCH matches the term
+// against product code, description, manufacturer part code and category — so
+// the manufacturer part numbers in the parts DB resolve straight to live trade
+// price and stock. Prices are the customer's trade price, excl. VAT. ----
+function xmlesc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function tagOf(block, name) { const m = String(block).match(new RegExp('<' + name + '>([\\s\\S]*?)<\\/' + name + '>', 'i')); return m ? decode(m[1]) : ''; }
+async function target(name, query, creds, limit = 15) {
+  const body = '<?xml version="1.0" encoding="UTF-8"?>\n<tcrequest>\n'
+    + '<account>' + xmlesc(creds.account) + '</account>\n'
+    + '<securitycode>' + xmlesc(creds.security) + '</securitycode>\n'
+    + '<action>STOCKSEARCH</action>\n'
+    + '<search>' + xmlesc(query) + '</search>\n'
+    + '</tcrequest>';
+  const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 12000);
+  let res, text;
+  try {
+    res = await fetch('https://xml.targetcomponents.co.uk/tcxmlv3.asp', {
+      method: 'POST', headers: { 'Content-Type': 'text/xml; charset=utf-8', 'User-Agent': 'TM-Toolset' }, body, signal: ac.signal,
+    });
+    text = await res.text();
+  } finally { clearTimeout(t); }
+  if (!res.ok) return { ok: false, status: res.status };
+  const result = (tagOf(text, 'result') || '').toUpperCase();
+  if (result !== 'OK') return { ok: false, status: res.status, apiError: result || 'error' };
+  const items = [];
+  const blocks = text.split(/<product>/i).slice(1);
+  for (const b0 of blocks) {
+    const b = b0.split(/<\/product>/i)[0];
+    const price = toNum(tagOf(b, 'price'));
+    const qty = parseInt(String(tagOf(b, 'stock')).replace(/[^0-9]/g, ''), 10) || 0;
+    const code = tagOf(b, 'stockcode');
+    const mpc = tagOf(b, 'manupartcode');
+    const desc = tagOf(b, 'description') || mpc || code;
+    items.push({
+      supplier: name, title: (desc + (code ? '  [' + code + ']' : '')).slice(0, 160),
+      priceNum: price, price: price != null ? gbp(price) : '—',
+      url: 'https://www.targetcomponents.co.uk/',
+      inStock: qty > 0, stock: (qty > 0 ? qty + ' in stock' : 'Out of stock') + ' · trade ex-VAT',
+      image: tagOf(b, 'imageurl') || tagOf(b, 'thumbnailurl') || '', manupart: mpc, trade: true,
+    });
+    if (items.length >= limit) break;
+  }
+  return { ok: true, items };
+}
+async function testTarget(creds) {
+  try {
+    const r = await target('Target Components', 'test', creds, 1);
+    if (r.ok) return { ok: true, message: 'Target keys verified — live trade prices are on.' };
+    const e = (r.apiError || '').toUpperCase();
+    if (e.indexOf('ACCOUNT') >= 0) return { ok: false, message: 'Target rejected the account code. Check it (e.g. ABC00123).' };
+    if (e.indexOf('SECURITY') >= 0) return { ok: false, message: 'Target rejected the security code — that’s the XML security code emailed when the service was activated.' };
+    return { ok: false, message: 'Target did not accept the request (' + (r.apiError || ('HTTP ' + r.status)) + ').' };
+  } catch (e) { return { ok: false, message: 'Could not reach Target: ' + ((e && e.message) || 'failed') + '.' }; }
+}
+
 // Per-supplier dispatch. `sup` = { id, name, live, base }.
 async function searchOne(sup, query, opts) {
   try {
@@ -111,6 +167,11 @@ async function searchOne(sup, query, opts) {
       const c = opts && opts.ebay;
       if (c && c.appId && c.certId) { try { return await ebayBrowse(sup.name, query, c); } catch (e) { /* fall through to HTML */ } }
       return await ebay(sup.name, query);
+    }
+    if (sup.live === 'target') {
+      const c = opts && opts.target;
+      if (c && c.account && c.security) return await target(sup.name, query, c);
+      return { ok: false, status: 0, unsupported: true }; // no keys yet → "open on site"
     }
     return { ok: false, status: 0, unsupported: true };
   } catch (e) {
@@ -123,7 +184,7 @@ async function searchOne(sup, query, opts) {
 async function searchAll(suppliers, queries, opts) {
   const terms = (Array.isArray(queries) ? queries : [queries]).map((x) => String(x || '').trim()).filter(Boolean).slice(0, 4);
   if (!terms.length) return { ok: false, items: [], perSupplier: [], message: 'No search term.' };
-  const live = (suppliers || []).filter((s) => s.live === 'shopify' || s.live === 'ebay');
+  const live = (suppliers || []).filter((s) => s.live === 'shopify' || s.live === 'ebay' || s.live === 'target');
   const jobs = [];
   live.forEach((s) => terms.forEach((term) => jobs.push({ s, term })));
   const settled = await Promise.allSettled(jobs.map((j) => searchOne(j.s, j.term, opts || {})));
@@ -145,4 +206,4 @@ async function searchAll(suppliers, queries, opts) {
   return { ok: true, items: dedup, perSupplier: Object.values(perMap), terms };
 }
 
-module.exports = { searchAll, testEbay };
+module.exports = { searchAll, testEbay, testTarget };

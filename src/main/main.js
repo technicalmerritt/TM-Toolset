@@ -2285,10 +2285,11 @@ function registerIpc() {
   ipcMain.handle('parts:search', async (_evt, args) => {
     try {
       const partsSuppliers = require('./parts/suppliers');
-      let ebay = null;
+      let ebay = null, target = null;
       try { const c = await settings.getEbayForApi(); if (c && c.appId && c.certId) ebay = c; } catch { /* no keys */ }
+      try { const c = await settings.getTargetForApi(); if (c && c.account && c.security) target = c; } catch { /* no keys */ }
       const queries = (args && (args.queries || args.query)) || '';
-      return await partsSuppliers.searchAll((args && args.suppliers) || [], queries, { ebay });
+      return await partsSuppliers.searchAll((args && args.suppliers) || [], queries, { ebay, target });
     } catch (e) {
       return { ok: false, items: [], perSupplier: [], message: (e && e.message) || 'Search failed.' };
     }
@@ -2327,6 +2328,15 @@ function registerIpc() {
     const c = await settings.getEbayForApi();
     if (!c.appId || !c.certId) return { ok: false, message: 'Enter both the App ID and Cert ID first.' };
     return require('./parts/suppliers').testEbay(c);
+  });
+
+  // Target Components XML keys (for live trade stock + price in the parts finder)
+  ipcMain.handle('target:get', async () => settings.getTargetPublic());
+  ipcMain.handle('target:save', async (_evt, a) => settings.saveTarget(a || {}));
+  ipcMain.handle('target:test', async () => {
+    const c = await settings.getTargetForApi();
+    if (!c.account || !c.security) return { ok: false, message: 'Enter both the account code and the XML security code first.' };
+    return require('./parts/suppliers').testTarget(c);
   });
 
   // ---- Shared part-number database (harvest + pin, synced via GitHub) ----
