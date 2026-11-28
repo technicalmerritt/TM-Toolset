@@ -1,5 +1,5 @@
 {
-  "version": "0.70.55",
-  "notes": "Syncro agent installer: stop re-pasting the link on every machine. The installer link you paste for a customer is now synced through the same channel as the parts database, so any other machine — even a brand-new one — already has it with no setup. The link only varies by customer, so once one is saved the app can build the right link for any other customer from the ticket automatically, no second paste. If a link is ever rejected (Syncro can expire them), it falls back to asking for a fresh one and re-syncs that. Note: saved installer links ride in your public tm-toolset repo via this sync — best used with Syncro's shareable 'public installer links'; clear them any time from the agent settings.",
-  "zip": "tmtoolset-app-0.70.55.zip"
+  "version": "0.70.56",
+  "notes": "Syncro agent installer: once you've pasted ONE customer's link, the app now builds the link for every future customer automatically from the ticket — you don't paste again for a new customer. The rebuilt link uses a fresh timestamp so it isn't treated as expired. If Syncro ever rejects a rebuilt link, it says so plainly and asks for that one customer's link instead of a generic error. (This replaces the per-customer pasting that doesn't suit one-off customers.)",
+  "zip": "tmtoolset-app-0.70.56.zip"
 }

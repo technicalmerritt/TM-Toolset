@@ -2735,8 +2735,9 @@ function registerIpc() {
     const cfg = await readConfig();
     const a = getAgentStore(cfg);
     let url = a.links[custId];
+    let derived = false;
     // No exact link, but we know the account template: derive this customer's link.
-    if (!url && a.template) { const d = syncroAgent.buildInstallerUrl(a.template, custId); if (d) url = d; }
+    if (!url && a.template) { const d = syncroAgent.buildInstallerUrl(a.template, custId); if (d) { url = d; derived = true; } }
     if (!url) return { ok: false, needsLink: true, message: 'No installer link saved for this customer yet. Paste their Syncro installer link to save it.' };
     const info = syncroAgent.decodeInstaller(url);
     if (!info || info.customerId !== custId) {
@@ -2746,8 +2747,13 @@ function registerIpc() {
     let destDir; try { destDir = app.getPath('downloads'); } catch { destDir = app.getPath('temp'); }
     const label = custName || ('Customer-' + custId);
     const res = await syncroAgent.prepare({ url, destDir, onProgress, label });
-    tmLog('syncro-agent', 'prepare installer', res.ok ? ('verified for ' + label + ' (cust ' + custId + '), signed by ' + (res.signer || '?')) : 'failed', res.message || '');
-    if (res.ok) { res.customerName = custName; res.customerId = custId; }
+    tmLog('syncro-agent', 'prepare installer', res.ok ? ('verified for ' + label + (derived ? ' [derived]' : '') + ' (cust ' + custId + '), signed by ' + (res.signer || '?')) : ('failed' + (derived ? ' [derived]' : '')), res.message || '');
+    if (res.ok) { res.customerName = custName; res.customerId = custId; res.derived = derived; }
+    // A rebuilt (derived) link that Syncro refused: say so plainly and ask for
+    // this customer's own link, rather than showing a generic download error.
+    else if (derived) {
+      return { ok: false, needsLink: true, derivedFailed: true, message: 'The installer link the app built for this customer wasn’t accepted by Syncro. Paste ' + (custName || 'this customer') + '’s own installer link from Syncro (open the customer → New → RMM Agent Installer → copy the link) — it’ll be saved and synced.' };
+    }
     return res;
   });
   ipcMain.handle('agent:reveal', async (_evt, args) => {

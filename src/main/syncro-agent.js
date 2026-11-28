@@ -82,7 +82,12 @@ function templateFromUrl(url) {
 function buildInstallerUrl(template, customerId) {
   if (!template || !template.host || !isId(template.accountId) || !isId(template.folderId) || !isId(customerId)) return null;
   if (!ALLOWED_HOSTS.test(template.host)) return null;
-  const ts = /^\d+$/.test(String(template.ts || '')) ? String(template.ts) : String(Date.now());
+  // Use a CURRENT timestamp (in the same unit the account's own links use —
+  // seconds unless the sample is clearly milliseconds), so a rebuilt link looks
+  // freshly generated and survives any server-side expiry window rather than
+  // inheriting the template link's original (possibly stale) time.
+  const sample = String(template.ts || '');
+  const ts = String(sample.length >= 13 ? Date.now() : Math.floor(Date.now() / 1000));
   const raw = 'v1-' + customerId + '-' + ts + '-' + template.accountId + '-' + template.folderId;
   const tok = Buffer.from(raw, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   return 'https://' + template.host + '/dl/rs/' + tok;
