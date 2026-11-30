@@ -142,9 +142,18 @@ $out.smartEngine = [bool]$smartOk
 
 function Parse-AtaAttrs {
   param([byte[]]$ad, [byte[]]$td)
+  # SMART READ THRESHOLDS (0xD1) is obsolete; SSDs and NVMe-behind-RAID often
+  # return a stale/garbage/empty sector. Only trust it when its attribute IDs
+  # line up slot-for-slot with the 0xD0 DATA sector (so it's the real threshold
+  # table, not noise), and drop the 0/255 "no threshold" sentinels. A bogus
+  # threshold here is what used to pin a healthy drive to a false 10%.
   $thr = @{}
-  if ($td -and $td.Length -ge 362) {
-    for ($i = 2; $i -lt 362; $i += 12) { $id = [int]$td[$i]; if ($id -ne 0) { $thr["$id"] = [int]$td[$i + 1] } }
+  if ($td -and $ad -and $td.Length -ge 362 -and $ad.Length -ge 362) {
+    $slots = 0; $match = 0
+    for ($i = 2; $i -lt 362; $i += 12) { $aid = [int]$ad[$i]; if ($aid -ne 0) { $slots++; if ($aid -eq [int]$td[$i]) { $match++ } } }
+    if ($slots -gt 0 -and $match -ge [math]::Ceiling($slots * 0.8)) {
+      for ($i = 2; $i -lt 362; $i += 12) { $id = [int]$td[$i]; $tb = [int]$td[$i + 1]; if ($id -ne 0 -and $tb -ne 0 -and $tb -ne 255) { $thr["$id"] = $tb } }
+    }
   }
   $arr = @()
   if ($ad -and $ad.Length -ge 362) {
@@ -324,16 +333,28 @@ $out.drives = Safe {
       if ($smartOk) {
         if ($bus -eq 'NVMe') {
           $nvme = Safe { Parse-Nvme ([TMSmart]::Nvme($n)) }
-          if ($nvme) { $source = 'nvme-log' }
+          if ($nvme -and (Is-RealNvme $nvme)) { $source = 'nvme-log' } else { $nvme = $null }
         } else {
-          $ad = Safe { [TMSmart]::Ata($n, [byte]0xD0) }
-          $td = Safe { [TMSmart]::Ata($n, [byte]0xD1) }
-          $attrs = Parse-AtaAttrs $ad $td
-          if (@($attrs).Count -gt 0) { $source = 'ata-passthrough' }
-          else {
-            # Some NVMe present as SCSI/RAID - try the NVMe log as a fallback.
+          # An internal NVMe behind Intel VMD/RST (RAID mode) enumerates as bus
+          # 'RAID'/'SCSI'/'SATA', NOT 'NVMe'. Reading it via the ATA pass-through
+          # then trusting its (often garbage) SMART thresholds is what produced a
+          # false 10% "Failing". So on NVMe-class media, try the real NVMe health
+          # log FIRST and only fall back to ATA if that genuinely fails.
+          $isNvmeClass = ($bus -eq 'RAID' -or $bus -eq 'SCSI' -or $bus -eq 'SATA') -and ("$($pd.MediaType)" -eq 'SSD') -and (("$($dd.Model) $($pd.FriendlyName)") -match 'NVMe|NVM Express')
+          if ($isNvmeClass) {
             $nvme = Safe { Parse-Nvme ([TMSmart]::Nvme($n)) }
-            if ($nvme) { $source = 'nvme-log' }
+            if ($nvme -and (Is-RealNvme $nvme)) { $source = 'nvme-log' } else { $nvme = $null }
+          }
+          if (-not $nvme) {
+            $ad = Safe { [TMSmart]::Ata($n, [byte]0xD0) }
+            $td = Safe { [TMSmart]::Ata($n, [byte]0xD1) }
+            $attrs = Parse-AtaAttrs $ad $td
+            if (@($attrs).Count -gt 0) { $source = 'ata-passthrough' }
+            else {
+              # Some NVMe present as SCSI/RAID - try the NVMe log as a fallback.
+              $nvme = Safe { Parse-Nvme ([TMSmart]::Nvme($n)) }
+              if ($nvme -and (Is-RealNvme $nvme)) { $source = 'nvme-log' } else { $nvme = $null }
+            }
           }
         }
       }

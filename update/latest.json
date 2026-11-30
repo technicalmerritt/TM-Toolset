@@ -1,5 +1,5 @@
 {
-  "version": "0.70.57",
-  "notes": "Parts finder: Target Components added as a live supplier. Add your Target XML account code + security code in the parts ‘Suppliers to search’ panel (stored on this machine only, never synced), and the finder shows live Target trade stock and price (ex-VAT) right next to AJ Parts and eBay — searched on the same manufacturer part numbers in your database. Because Target's price is your real trade cost, the ‘sell’ figure and the ‘＋ Ticket’ button on those rows give the most accurate quote of any supplier. Tick Target off any time in the same panel.",
-  "zip": "tmtoolset-app-0.70.57.zip"
+  "version": "0.70.58",
+  "notes": "Drive Health: fixes a brand-new NVMe reading a false 10% ‘Failing’. When an internal NVMe sits behind Intel RAID/VMD it enumerates as a RAID/SCSI disk, so the tool was reading it via the old ATA path and trusting its SMART thresholds — but that threshold command is obsolete and modern SSDs return garbage for it, so one healthy attribute tripped a ‘value ≤ threshold → 10%’ rule. Now: NVMe-class drives are read from their real NVMe health log even when they show as RAID/SCSI (so a pristine drive reads 100%, matching HD Sentinel); garbage SMART thresholds are validated and ignored; and a drive Windows itself still reports Healthy is never hard-failed on a single disputed threshold. Genuinely failing drives still show Failing. The card now also shows the bus type and which source the health was read from.",
+  "zip": "tmtoolset-app-0.70.58.zip"
 }

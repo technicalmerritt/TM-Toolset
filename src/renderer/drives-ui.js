@@ -102,15 +102,22 @@
     if (pend > 0) h -= Math.min(45, 12 + pend * 3);
     if (unc > 0) h -= Math.min(55, 15 + unc * 3);
     if (crc > 0) h -= Math.min(12, 2 + crc);
-    // Normalised value vs prefail threshold
+    // Normalised value vs prefail threshold. The 0xD1 READ THRESHOLDS command is
+    // obsolete; SSDs, NVMe-behind-RAID/VMD and USB bridges routinely return
+    // absent or garbage thresholds, so a HEALTHY attribute can look "<= threshold"
+    // and used to pin health to a false 10%. Only trust a threshold that is a
+    // real prefail band value (1..253) AND is backed by the worst-ever value, and
+    // never hard-fail a drive Windows itself still calls Healthy.
+    const hs = (dr.health || '').toLowerCase();
+    const winHealthy = hs === 'healthy';
     for (const a of arr(dr.smartAttributes)) {
-      if (a.threshold != null && a.value != null && a.threshold > 0) {
-        if (a.value <= a.threshold) h = Math.min(h, 10);
-        else if (a.value - a.threshold <= 12) h -= 12;
+      if (a.threshold != null && a.value != null && a.threshold > 0 && a.threshold < 254) {
+        if (a.value <= a.threshold && a.worst != null && a.worst <= a.threshold) {
+          h = Math.min(h, winHealthy ? 56 : 10); // Caution, not Failing, when Windows says Healthy
+        } else if (a.value - a.threshold <= 12) h -= 12;
       }
     }
     h -= num(dr.wearPct);
-    const hs = (dr.health || '').toLowerCase();
     if (hs && hs !== 'healthy') h = Math.min(h, 40);
     return Math.max(1, Math.min(100, Math.round(h)));
   }
@@ -134,7 +141,7 @@
     if (rawOf(m, 197) > 0) p -= 10;
     for (const id of [1, 7]) {
       const a = m[id];
-      if (a && a.value != null && a.threshold != null && a.threshold > 0 && a.value - a.threshold <= 20) p -= 8;
+      if (a && a.value != null && a.threshold != null && a.threshold > 0 && a.threshold < 254 && a.value - a.threshold <= 20) p -= 8;
     }
     return Math.max(1, Math.min(100, Math.round(p)));
   }
@@ -334,7 +341,7 @@
       tr.appendChild(el('td', null, a.threshold != null ? String(a.threshold) : '—'));
       tr.appendChild(el('td', 'smart-raw', String(num(a.raw))));
       let status = 'OK', cls = 'ok';
-      const prefail = a.threshold != null && a.value != null && a.threshold > 0 && a.value <= a.threshold;
+      const prefail = a.threshold != null && a.value != null && a.threshold > 0 && a.threshold < 254 && a.value <= a.threshold && a.worst != null && a.worst <= a.threshold;
       if (prefail) { status = 'FAIL'; cls = 'bad'; }
       else if (RAW_BAD.has(a.id) && num(a.raw) > 0) { status = 'Watch'; cls = 'warn'; }
       const st = el('td', 'smart-st smart-st--' + cls, status);
@@ -668,8 +675,10 @@
     add('Serial', dr.serial);
     add('Firmware', dr.firmware);
     add('Interface', dr.interface || dr.busType);
+    add('Bus type', dr.busType); // RAID/SCSI on NVMe media = behind Intel VMD/RST
     add('Media', dr.mediaType);
     if (num(dr.spindleSpeed) > 0) add('Spindle', dr.spindleSpeed + ' RPM');
+    add('Health read from', dr.nvme ? 'NVMe health log' : (arr(dr.smartAttributes).length ? 'SMART attributes (ATA)' : 'Windows reliability counters'));
     add('Reported status', dr.health);
     card.appendChild(specs);
 
