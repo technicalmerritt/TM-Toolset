@@ -1,5 +1,5 @@
 {
-  "version": "0.70.58",
-  "notes": "Drive Health: fixes a brand-new NVMe reading a false 10% ‘Failing’. When an internal NVMe sits behind Intel RAID/VMD it enumerates as a RAID/SCSI disk, so the tool was reading it via the old ATA path and trusting its SMART thresholds — but that threshold command is obsolete and modern SSDs return garbage for it, so one healthy attribute tripped a ‘value ≤ threshold → 10%’ rule. Now: NVMe-class drives are read from their real NVMe health log even when they show as RAID/SCSI (so a pristine drive reads 100%, matching HD Sentinel); garbage SMART thresholds are validated and ignored; and a drive Windows itself still reports Healthy is never hard-failed on a single disputed threshold. Genuinely failing drives still show Failing. The card now also shows the bus type and which source the health was read from.",
-  "zip": "tmtoolset-app-0.70.58.zip"
+  "version": "0.70.59",
+  "notes": "Repairs: new one-click ‘Clear Pending Repair (SFC fix)’ button. Fixes the case where System File Checker keeps saying ‘There is a system repair pending which requires reboot to complete’ even after rebooting — a servicing operation left a stuck pending.xml and/or reboot-pending flags. The button reverts the pending action (DISM), stops the servicing service and clears pending.xml in WinSxS, and clears the Component-Based-Servicing / PendingFileRenameOperations / Windows Update reboot flags. It makes a restore point and backs up every file and registry key it touches to C:\\TM-Toolset-Backups first, so it’s fully reversible. Restart the PC afterwards, then run SFC again — it’ll proceed.",
+  "zip": "tmtoolset-app-0.70.59.zip"
 }

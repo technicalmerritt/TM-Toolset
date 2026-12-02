@@ -4,6 +4,7 @@
   const ACTIONS = [
     { id: 'restorepoint', title: 'Create Restore Point', desc: 'Snapshot the system so later changes can be rolled back.', danger: false },
     { id: 'sfc', title: 'System File Check (SFC)', desc: 'Scan and repair protected Windows system files (sfc /scannow).', danger: true },
+    { id: 'clearpending', title: 'Clear Pending Repair (SFC fix)', desc: 'Fixes SFC’s “system repair pending — reboot to complete” when a reboot never clears it. Reverts the stuck servicing action and clears pending.xml + the reboot flags. Makes a restore point and backs up everything first. Restart afterwards, then run SFC.', danger: true },
     { id: 'dism', title: 'DISM Restore Health', desc: 'Repair the Windows component store. Run this first if SFC can’t fix things. Can take 10–20 min.', danger: true },
     { id: 'chkdsk', title: 'Check Disk (scan)', desc: 'Online, read-only scan of the system drive for file-system errors.', danger: true },
     { id: 'wureset', title: 'Reset Windows Update', desc: 'Clear the Windows Update cache to fix stuck or broken updates. Makes a restore point first.', danger: true },

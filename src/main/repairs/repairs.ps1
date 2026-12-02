@@ -17,7 +17,7 @@ trap {
 $isAdmin = [bool](([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))
 $out = [ordered]@{ action = $Action; isAdmin = $isAdmin }
 
-$needsAdmin = @('sfc', 'dism', 'chkdsk', 'wureset', 'netreset', 'flushdns', 'restorepoint')
+$needsAdmin = @('sfc', 'dism', 'chkdsk', 'wureset', 'netreset', 'flushdns', 'restorepoint', 'clearpending')
 if ((-not $isAdmin) -and ($needsAdmin -contains $Action)) {
   $out.ok = $false; $out.error = 'admin'
   ($out | ConvertTo-Json -Depth 4 -Compress); exit 0
@@ -89,6 +89,69 @@ switch ($Action) {
     $null = Run-Cli 'ipconfig.exe' @('/flushdns')
     Step 'Network stack reset. A RESTART is required to finish.'
   }
+  'clearpending' {
+    # Fixes SFC's "There is a system repair pending which requires reboot to
+    # complete" when a reboot never clears it: a stuck servicing operation left a
+    # pending.xml in the component store and/or stale reboot-pending flags.
+    # Everything it touches is backed up first so it is fully reversible.
+    New-RestorePoint 'TM Toolset - before clearing pending repair'
+    $stamp = (Get-Date).ToString('yyyyMMddHHmmss')
+    $bk = Join-Path $env:SystemDrive ("TM-Toolset-Backups\clearpending-$stamp")
+    Safe { New-Item -ItemType Directory -Path $bk -Force -ErrorAction SilentlyContinue | Out-Null }
+    Step "Backups will be saved to $bk (so this can be undone)."
+
+    # 1) Conservative first: ask Windows servicing to revert the pending actions.
+    Step 'Reverting pending servicing actions (DISM)...'
+    $null = Run-Cli 'dism.exe' @('/Online', '/Cleanup-Image', '/RevertPendingActions')
+
+    # 2) Clear the stuck pending.xml in the component store (WinSxS).
+    $pend = Join-Path $env:WinDir 'WinSxS\pending.xml'
+    if (Test-Path $pend) {
+      Step 'Found pending.xml - backing it up and clearing it...'
+      Safe { Copy-Item $pend (Join-Path $bk 'pending.xml') -Force -ErrorAction SilentlyContinue }
+      # pending.xml is owned by TrustedInstaller; stop that service so the file
+      # isn't held open, then take ownership + grant admin, then rename it aside.
+      Safe { Stop-Service -Name 'TrustedInstaller' -Force -ErrorAction SilentlyContinue }
+      $null = Run-Cli 'takeown.exe' @('/f', $pend)
+      $null = Run-Cli 'icacls.exe' @($pend, '/grant', 'Administrators:F')
+      $renamed = $false
+      Safe { Rename-Item $pend "$pend.tmbak-$stamp" -Force -ErrorAction Stop; $renamed = $true }
+      if ($renamed) { Step 'pending.xml cleared (renamed to pending.xml.tmbak).' }
+      else { Step 'Could not rename pending.xml online (servicing may still hold it). If SFC still reports pending after a reboot, clear it from Recovery / WinRE.' }
+    } else {
+      Step 'No pending.xml in the component store (already clear).'
+    }
+
+    # 3) Clear the Component Based Servicing "reboot pending" flags (backed up).
+    $cbs = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing'
+    foreach ($k in @('RebootPending', 'RebootInProgress', 'PackagesPending')) {
+      $full = Join-Path $cbs $k
+      if (Test-Path $full) {
+        Step "Clearing CBS flag: $k"
+        Safe { reg.exe export ($full -replace '^HKLM:', 'HKLM') (Join-Path $bk "$k.reg") /y | Out-Null }
+        Safe { Remove-Item $full -Recurse -Force -ErrorAction SilentlyContinue }
+      }
+    }
+
+    # 4) Clear a stuck PendingFileRenameOperations (Session Manager).
+    $sm = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager'
+    if (Safe { (Get-ItemProperty -Path $sm -Name 'PendingFileRenameOperations' -ErrorAction SilentlyContinue).PendingFileRenameOperations }) {
+      Step 'Clearing stuck PendingFileRenameOperations...'
+      Safe { reg.exe export 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager' (Join-Path $bk 'SessionManager.reg') /y | Out-Null }
+      Safe { Remove-ItemProperty -Path $sm -Name 'PendingFileRenameOperations' -ErrorAction SilentlyContinue }
+    }
+
+    # 5) Clear the Windows Update "reboot required" marker.
+    $wur = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'
+    if (Test-Path $wur) {
+      Step 'Clearing Windows Update reboot-required flag...'
+      Safe { reg.exe export 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired' (Join-Path $bk 'WURebootRequired.reg') /y | Out-Null }
+      Safe { Remove-Item $wur -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    Step 'Done. RESTART the PC, then run System File Checker again - it should now proceed.'
+    Step "Backups (to undo): $bk"
+  }
   default {
     $out.ok = $false; $out.error = 'unknown-action'
     ($out | ConvertTo-Json -Depth 4 -Compress); exit 0
@@ -97,6 +160,6 @@ switch ($Action) {
 
 $out.exitCode = $code
 $out.ok = ($code -eq 0)
-$out.restartRecommended = (@('wureset', 'netreset') -contains $Action)
+$out.restartRecommended = (@('wureset', 'netreset', 'clearpending') -contains $Action)
 Step 'Finished.'
 $out | ConvertTo-Json -Depth 4 -Compress
