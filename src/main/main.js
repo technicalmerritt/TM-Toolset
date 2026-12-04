@@ -206,10 +206,23 @@ function getAgentStore(cfg) {
   const a = (cfg.syncroAgent && typeof cfg.syncroAgent === 'object') ? cfg.syncroAgent : {};
   if (!a.links || typeof a.links !== 'object') a.links = {};
   if (a.url) {
-    try { const info = syncroAgent.decodeInstaller(a.url); if (info && info.customerId && !a.links[info.customerId]) a.links[info.customerId] = a.url; } catch { /* ignore */ }
+    try { const info = syncroAgent.decodeInstaller(a.url); if (info && info.customerId && !a.links[info.customerId]) { a.links[info.customerId] = a.url; if (!a.lastUrl) a.lastUrl = a.url; } } catch { /* ignore */ }
     delete a.url;
   }
   return a;
+}
+
+// Any one real installer link downloads the SAME account installer; the customer
+// is chosen at install time via --customerid. So a single saved link (pasted
+// once, on any machine, then synced) lets every machine install the agent for
+// every customer with no further pasting. Returns { url, folderId } or null.
+function pickAgentLink(a) {
+  let url = (a && a.lastUrl) || '';
+  if (!url) { const urls = Object.values((a && a.links) || {}).filter(Boolean); url = urls.length ? urls[0] : ''; }
+  if (!url) return null;
+  let folderId = (a && a.template && a.template.folderId) || null;
+  if (!folderId) { try { const info = syncroAgent.decodeInstaller(url); if (info) folderId = info.folderId; } catch { /* ignore */ } }
+  return { url, folderId };
 }
 
 // Point the Apple-device tool runner at the portable data dir, so installed
@@ -2391,7 +2404,9 @@ function registerIpc() {
   // ---- Syncro agent installer links: synced through the same channel as the
   // parts database (public read so a fresh machine gets them with zero setup;
   // authenticated write from a machine that has the GitHub token). File:
-  // agent-links.json = { links: {customerId:url}, template: {host,accountId,folderId,ts} }.
+  // agent-links.json = { links: {customerId:url}, template: {host,accountId,folderId,ts}, lastUrl }.
+  // Any one real link is just a download source; the customer is set at install
+  // time via --customerid, so a single synced link serves every machine.
   async function fetchRemoteAgent(token) {
     const repo = await getUpdateRepo();
     const headers = { 'User-Agent': 'TMToolset', Accept: 'application/vnd.github+json' };
@@ -2412,6 +2427,7 @@ function registerIpc() {
     for (const k in ((remote && remote.links) || {})) out.links[k] = remote.links[k];
     for (const k in ((local && local.links) || {})) out.links[k] = local.links[k]; // local wins on conflict
     out.template = (local && local.template) || (remote && remote.template) || null;
+    out.lastUrl = (local && local.lastUrl) || (remote && remote.lastUrl) || null;
     return out;
   }
   async function pushRemoteAgent(token, localStore) {
@@ -2439,8 +2455,8 @@ function registerIpc() {
       if (!got.ok) return;
       const cfg = await readConfig();
       const a = getAgentStore(cfg);
-      const merged = mergeAgentStore(got.store, { links: a.links, template: a.template });
-      a.links = merged.links; a.template = merged.template;
+      const merged = mergeAgentStore(got.store, { links: a.links, template: a.template, lastUrl: a.lastUrl });
+      a.links = merged.links; a.template = merged.template; a.lastUrl = merged.lastUrl || a.lastUrl;
       cfg.syncroAgent = a; await writeConfig(cfg);
     } catch { /* offline / no token — carry on with local */ }
   }
@@ -2688,40 +2704,32 @@ function registerIpc() {
     const a = getAgentStore(cfg);
     return { installed: syncroAgent.isInstalled(), savedCount: Object.keys(a.links).length };
   });
-  // Is a saved installer link on file for THIS ticket's customer?
+  // Do we have ANY real installer link on file? One link installs any customer,
+  // so this is no longer per-customer — it just asks whether setup is done.
   ipcMain.handle('agent:forCustomer', async (_evt, args) => {
     const custId = String((args && args.customerId) || '').trim();
-    await syncAgentIn(); // pull any links saved on another machine
+    await syncAgentIn(); // pull a link saved on another machine
     const cfg = await readConfig();
     const a = getAgentStore(cfg);
-    let url = custId ? a.links[custId] : '';
-    let derived = false;
-    // No exact link for this customer, but we know the account template: build one.
-    if (!url && custId && a.template) { const d = syncroAgent.buildInstallerUrl(a.template, custId); if (d) { url = d; derived = true; } }
+    const picked = pickAgentLink(a);
     let host = '';
-    try { if (url) host = new URL(url).hostname; } catch { /* ignore */ }
-    return { hasLink: !!url, derived, host, customerId: custId, installed: syncroAgent.isInstalled(), savedCount: Object.keys(a.links).length };
+    try { if (picked) host = new URL(picked.url).hostname; } catch { /* ignore */ }
+    return { hasLink: !!picked, host, customerId: custId, installed: syncroAgent.isInstalled(), savedCount: Object.keys(a.links).length };
   });
-  // Save an installer link, FILED UNDER THE CUSTOMER IT IS FOR (decoded from the
-  // link). When a ticket customer is supplied, refuse a link for anyone else.
+  // Save an installer link. ANY real Syncro installer link is accepted — it is
+  // only a download source, and the customer is chosen at install time. So there
+  // is no per-customer "wrong link" to reject: one paste, ever, serves everyone.
   ipcMain.handle('agent:setLink', async (_evt, args) => {
     const raw = String((args && args.link) || '').trim();
-    const forCustomer = String((args && args.customerId) || '').trim();
     const cfg = await readConfig();
     const a = getAgentStore(cfg);
-    if (args && args.clearAll) { a.links = {}; cfg.syncroAgent = a; await writeConfig(cfg); return { ok: true, cleared: true }; }
-    if (!raw) {
-      if (forCustomer) delete a.links[forCustomer];
-      cfg.syncroAgent = a; await writeConfig(cfg);
-      return { ok: true, cleared: true };
-    }
+    if (args && args.clearAll) { a.links = {}; a.lastUrl = null; a.template = null; cfg.syncroAgent = a; await writeConfig(cfg); return { ok: true, cleared: true }; }
+    if (!raw) { cfg.syncroAgent = a; await writeConfig(cfg); return { ok: true, cleared: true }; }
     const link = syncroAgent.parseInstallerLink(raw);
     if (!link.ok) return link;
-    if (!link.customerId) return { ok: false, message: 'That link could not be read as a Syncro per-customer installer. In Syncro, open the customer and copy their RMM agent installer link.' };
-    if (forCustomer && link.customerId !== forCustomer) {
-      return { ok: false, mismatch: true, linkCustomerId: link.customerId, message: 'That installer is for a DIFFERENT customer (ID ' + link.customerId + '), not the ticket customer (ID ' + forCustomer + '). It was not saved — grab this customer’s own installer link.' };
-    }
+    if (!link.customerId) return { ok: false, message: 'That does not look like a Syncro RMM installer link. In Syncro: open any customer → New → RMM Agent Installer → Command Line → copy the link.' };
     a.links[link.customerId] = link.url;
+    a.lastUrl = link.url;
     const tmpl = syncroAgent.templateFromUrl(link.url); if (tmpl) a.template = tmpl;
     cfg.syncroAgent = a; await writeConfig(cfg);
     // Propagate to the synced channel so other machines get it (best-effort;
@@ -2729,41 +2737,47 @@ function registerIpc() {
     let synced = false, syncMsg = '';
     try {
       const { token } = await settings.getGithubForApi();
-      if (token) { const r = await pushRemoteAgent(token, { links: a.links, template: a.template }); synced = !!r.ok; if (!r.ok) syncMsg = r.message; }
+      if (token) { const r = await pushRemoteAgent(token, { links: a.links, template: a.template, lastUrl: a.lastUrl }); synced = !!r.ok; if (!r.ok) syncMsg = r.message; }
       else syncMsg = 'Saved on this PC. Add a GitHub token in Settings to sync it to your other machines.';
     } catch (e) { syncMsg = (e && e.message) || ''; }
     return { ok: true, host: new URL(link.url).hostname, customerId: link.customerId, synced, syncMsg };
   });
-  // Download + signature-verify the installer for the ticket's customer, verifying
-  // the link really belongs to that customer first, then leave it in Downloads
-  // named after the customer for the tech to run.
-  ipcMain.handle('agent:prepare', async (_evt, args) => {
+  // Install the agent for the ticket's customer: download+verify the account
+  // installer from a saved link, then run Syncro's documented command line
+  // (--console --customerid <id> [--folderid <id>]) and confirm it registered.
+  // No per-customer link, no reconstruction — the customer comes from the ticket.
+  ipcMain.handle('agent:install', async (_evt, args) => {
     const custId = String((args && args.customerId) || '').trim();
     const custName = String((args && args.customerName) || '').trim();
     if (!custId) return { ok: false, message: 'Pick a ticket first so the agent enrols the right customer.' };
-    await syncAgentIn(); // pull any links saved on another machine
+    await syncAgentIn(); // pull a link saved on another machine
     const cfg = await readConfig();
     const a = getAgentStore(cfg);
-    let url = a.links[custId];
-    let derived = false;
-    // No exact link, but we know the account template: derive this customer's link.
-    if (!url && a.template) { const d = syncroAgent.buildInstallerUrl(a.template, custId); if (d) { url = d; derived = true; } }
-    if (!url) return { ok: false, needsLink: true, message: 'No installer link saved for this customer yet. Paste their Syncro installer link to save it.' };
-    const info = syncroAgent.decodeInstaller(url);
-    if (!info || info.customerId !== custId) {
-      return { ok: false, message: 'Safety check failed: the saved link is not for this customer. Re-paste the correct installer link.' };
-    }
+    const picked = pickAgentLink(a);
+    if (!picked) return { ok: false, needsLink: true, message: 'No Syncro installer link saved yet. Paste one (from any customer) — it is kept only as a download source and saved to all your machines, so this is the last time you will paste it.' };
     const onProgress = (msg) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('agent:progress', msg); };
     let destDir; try { destDir = app.getPath('downloads'); } catch { destDir = app.getPath('temp'); }
     const label = custName || ('Customer-' + custId);
-    const res = await syncroAgent.prepare({ url, destDir, onProgress, label });
-    tmLog('syncro-agent', 'prepare installer', res.ok ? ('verified for ' + label + (derived ? ' [derived]' : '') + ' (cust ' + custId + '), signed by ' + (res.signer || '?')) : ('failed' + (derived ? ' [derived]' : '')), res.message || '');
-    if (res.ok) { res.customerName = custName; res.customerId = custId; res.derived = derived; }
-    // A rebuilt (derived) link that Syncro refused: say so plainly and ask for
-    // this customer's own link, rather than showing a generic download error.
-    else if (derived) {
-      return { ok: false, needsLink: true, derivedFailed: true, message: 'The installer link the app built for this customer wasn’t accepted by Syncro. Paste ' + (custName || 'this customer') + '’s own installer link from Syncro (open the customer → New → RMM Agent Installer → copy the link) — it’ll be saved and synced.' };
-    }
+    const res = await syncroAgent.installForCustomer({ url: picked.url, customerId: custId, folderId: picked.folderId, destDir, onProgress, label });
+    tmLog('syncro-agent', 'install agent', res.ok ? ('ran for ' + label + ' (cust ' + custId + '), registered=' + (res.registered ? 'yes' : 'pending') + ', signed by ' + (res.signer || '?')) : 'failed', res.message || '');
+    if (res.ok) { res.customerName = custName; res.customerId = custId; }
+    return res;
+  });
+  // Download + verify only (manual fallback: leaves the verified .exe in Downloads).
+  ipcMain.handle('agent:prepare', async (_evt, args) => {
+    const custId = String((args && args.customerId) || '').trim();
+    const custName = String((args && args.customerName) || '').trim();
+    await syncAgentIn();
+    const cfg = await readConfig();
+    const a = getAgentStore(cfg);
+    const picked = pickAgentLink(a);
+    if (!picked) return { ok: false, needsLink: true, message: 'No installer link saved yet. Paste a Syncro installer link first.' };
+    const onProgress = (msg) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('agent:progress', msg); };
+    let destDir; try { destDir = app.getPath('downloads'); } catch { destDir = app.getPath('temp'); }
+    const label = custName || (custId ? ('Customer-' + custId) : 'Syncro');
+    const res = await syncroAgent.prepare({ url: picked.url, destDir, onProgress, label });
+    tmLog('syncro-agent', 'prepare installer', res.ok ? ('verified, signed by ' + (res.signer || '?')) : 'failed', res.message || '');
+    if (res.ok) { res.customerName = custName; res.customerId = custId; }
     return res;
   });
   ipcMain.handle('agent:reveal', async (_evt, args) => {

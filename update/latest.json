@@ -1,5 +1,5 @@
 {
-  "version": "0.70.59",
-  "notes": "Repairs: new one-click ‘Clear Pending Repair (SFC fix)’ button. Fixes the case where System File Checker keeps saying ‘There is a system repair pending which requires reboot to complete’ even after rebooting — a servicing operation left a stuck pending.xml and/or reboot-pending flags. The button reverts the pending action (DISM), stops the servicing service and clears pending.xml in WinSxS, and clears the Component-Based-Servicing / PendingFileRenameOperations / Windows Update reboot flags. It makes a restore point and backs up every file and registry key it touches to C:\\TM-Toolset-Backups first, so it’s fully reversible. Restart the PC afterwards, then run SFC again — it’ll proceed.",
-  "zip": "tmtoolset-app-0.70.59.zip"
+  "version": "0.70.60",
+  "notes": "Syncro agent install — fixed properly. It no longer builds a per-customer link (Syncro rejected those: ‘the app built for this customer was not accepted’). Instead it uses Syncro’s own command-line install: the installer link is pasted ONCE (on any machine, for any customer), kept only as a download source, and synced to all your machines. From then on, ‘Install agent’ downloads the signed installer and installs it on this PC enrolled to the ticket’s customer automatically — no link to paste, per customer OR per machine. The customer comes from the ticket (--customerid), the policy folder from the saved link (--folderid). After it runs, the app confirms the Syncro service registered and tells you if a PC without .NET 4.6.2 needs a reboot to finish.",
+  "zip": "tmtoolset-app-0.70.60.zip"
 }

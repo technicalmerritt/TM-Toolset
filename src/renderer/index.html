@@ -2107,7 +2107,7 @@
     <!-- Create-asset modal -->
     <div id="agentModal" class="modal" hidden>
       <div class="modal__panel" role="dialog" aria-modal="true" aria-labelledby="agentTitle">
-        <h2 id="agentTitle">Get the Syncro agent installer</h2>
+        <h2 id="agentTitle">Install the Syncro agent</h2>
         <p class="muted" id="agentTarget"></p>
         <p class="muted" id="agentWarn" hidden>A Syncro agent already looks to be present on this PC.</p>
         <div id="agentSetup" hidden>
@@ -2117,13 +2117,13 @@
           </label>
           <p class="muted settings-hint">In Syncro: New Asset, pick any customer, choose <strong>Command Line</strong>, and copy the link (or the whole snippet). It is saved with your settings and reused.</p>
         </div>
-        <p class="muted settings-hint">TM Toolset downloads your installer straight from Syncro and verifies it is signed by <strong>Servably</strong> (Syncro), then saves it to your Downloads folder. You run it yourself — the normal, safe way — and Syncro's installer handles the rest (including which customer it goes under).</p>
+        <p class="muted settings-hint">TM Toolset downloads your installer straight from Syncro, verifies it is signed by <strong>Servably</strong> (Syncro), then installs it on this PC enrolled to the ticket's customer — using Syncro's own command-line install. The link is pasted once and reused for every customer on every machine; the customer comes from the ticket, not the link.</p>
         <p id="agentStatus" class="info-line"></p>
         <div class="modal__actions">
           <button id="agentCancel" class="btn btn--ghost" type="button">Close</button>
           <button id="agentReveal" class="btn btn--ghost" type="button" hidden>Open folder</button>
           <button id="agentRun" class="btn btn--ghost" type="button" hidden>Run installer</button>
-          <button id="agentGo" class="btn btn--primary" type="button">Download &amp; verify</button>
+          <button id="agentGo" class="btn btn--primary" type="button">Install agent</button>
         </div>
       </div>
     </div>

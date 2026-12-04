@@ -1,13 +1,18 @@
 'use strict';
 
-// "Install agent" in the ticket bar: downloads the technician's Syncro agent
-// installer, verifies it is signed by Servably (Syncro), and hands it over to
-// run — rather than running it silently (which only unpacked files).
+// "Install agent" in the ticket bar. Installs the Syncro RMM agent on THIS PC,
+// enrolled to the active ticket's customer, using Syncro's documented command
+// line (--console --customerid <id> [--folderid <id>]).
+//
+// A single real Syncro installer link is pasted ONCE (on any machine), kept only
+// as the download source, and synced to every machine. From then on the customer
+// is chosen from the ticket at install time, so there is no per-customer and no
+// per-machine pasting — every install is one click.
 (function () {
   const els = {};
   let busy = false;
   let state = { hasLink: false, installed: false };
-  let readyPath = null; // the verified installer on disk
+  let readyPath = null; // the verified installer on disk (manual fallback)
 
   function $(s) { return document.querySelector(s); }
   function status(msg, kind) {
@@ -21,18 +26,18 @@
     if (!t || !t.customerId) { toast('Pick a ticket first so the agent enrols the right customer.'); return; }
     try { state = await window.agent.forCustomer({ customerId: t.customerId }); } catch { state = { hasLink: false, installed: false }; }
     readyPath = null;
+    const who = t.customerName || 'this customer';
     els.target.textContent = 'Customer: ' + (t.customerName || t.customerId) + '   ·   Ticket #' + t.number;
     show(els.warn, state.installed);
     show(els.setup, !state.hasLink);
     if (els.link) els.link.value = '';
     els.go.disabled = false;
-    els.go.textContent = state.hasLink ? 'Download & verify' : 'Save link & download';
+    els.go.textContent = state.hasLink ? ('Install agent for ' + who) : 'Save link & install';
     show(els.reveal, false);
     show(els.run, false);
-    const who = t.customerName || 'this customer';
     status(state.hasLink
-      ? 'Downloads ' + who + '’s installer' + (state.derived ? ' (built from your saved account link — no paste needed)' : '') + ', checks it is signed by Servably AND is for this customer, then you run it.'
-      : 'Paste ' + who + '’s own Syncro installer link (open the customer in Syncro, copy their RMM installer link). It’s saved and synced to your other machines, and only ever used for them.');
+      ? 'Installs the Syncro agent for ' + who + ' automatically — enrolled to the right customer from the ticket. Nothing to paste.'
+      : 'One-time setup: paste ANY Syncro RMM installer link (in Syncro, open any customer → New → RMM Agent Installer → Command Line → copy the link). It is saved to all your machines and used only as the download source — every install after this is a single click, for any customer.');
     els.modal.hidden = false;
   }
   function close() { if (!busy) els.modal.hidden = true; }
@@ -42,26 +47,28 @@
     if (busy || !t || !t.customerId) return;
     busy = true; els.go.disabled = true; els.cancel.disabled = true;
     const key = 'syncro-agent';
+    const who = t.customerName || 'this customer';
     try {
       if (!state.hasLink) {
-        const saved = await window.agent.setLink({ link: els.link.value, customerId: t.customerId });
+        const saved = await window.agent.setLink({ link: els.link.value });
         if (!saved || !saved.ok || saved.cleared) { status((saved && saved.message) || 'Paste the installer link from Syncro.', 'error'); els.go.disabled = false; return; }
         state.hasLink = true; show(els.setup, false);
       }
       status('Starting…');
-      window.TMActivity && window.TMActivity.start(key, 'Fetching Syncro agent installer');
-      const res = await window.agent.prepare({ customerId: t.customerId, customerName: t.customerName });
+      window.TMActivity && window.TMActivity.start(key, 'Installing Syncro agent');
+      const res = await window.agent.install({ customerId: t.customerId, customerName: t.customerName });
       if (res && res.ok) {
-        readyPath = res.path;
-        const fname = String(res.path || '').split(/[\\/]/).pop();
-        status('Downloaded and verified for ' + (t.customerName || 'this customer') + ' (signed by ' + (res.signer || 'Servably') + '). Saved to Downloads as ' + fname + '. Click Run installer, then follow Syncro’s prompts — or Open folder to run it yourself.', 'ok');
-        els.go.textContent = 'Re-download';
+        readyPath = res.path || null;
+        status(res.registered
+          ? 'Syncro agent installed for ' + who + ' and registered. It will appear in Syncro within a minute or two.'
+          : (res.message || ('Installer ran for ' + who + '. Give it a minute to check in to Syncro.')), 'ok');
+        els.go.textContent = 'Install again';
         els.go.disabled = false;
-        show(els.reveal, true);
-        show(els.run, true);
+        show(els.reveal, !!readyPath);
+        show(els.run, false);
       } else {
-        if (res && res.needsLink) { state.hasLink = false; show(els.setup, true); els.go.textContent = 'Save link & download'; }
-        status((res && res.message) || 'Download failed.', 'error');
+        if (res && res.needsLink) { state.hasLink = false; show(els.setup, true); els.go.textContent = 'Save link & install'; }
+        status((res && res.message) || 'Install failed.', 'error');
         els.go.disabled = false;
       }
     } catch (e) {
@@ -78,8 +85,11 @@
     try {
       const s = await window.agent.get();
       els.setLink.value = '';
-      els.setLink.placeholder = 'https://rmm.syncromsp.com/dl/rs/…  (filed under its customer automatically)';
-      if (els.setStatus) { els.setStatus.textContent = (s.savedCount || 0) + ' per-customer installer link(s) saved.'; els.setStatus.style.color = 'var(--text-dim)'; }
+      els.setLink.placeholder = 'https://rmm.syncromsp.com/dl/rs/…  (paste once — used for every customer)';
+      if (els.setStatus) {
+        els.setStatus.textContent = (s.savedCount ? 'Installer link saved — one click installs any customer on any machine.' : 'No installer link saved yet.');
+        els.setStatus.style.color = 'var(--text-dim)';
+      }
     } catch { /* ignore */ }
   }
   function setStatus(msg, ok) { els.setStatus.textContent = msg || ''; els.setStatus.style.color = ok ? '#7fd6a0' : 'var(--danger)'; }
@@ -106,10 +116,11 @@
     els.go.addEventListener('click', go);
     els.cancel.addEventListener('click', close);
     if (els.reveal) els.reveal.addEventListener('click', () => { if (readyPath) window.agent.reveal(readyPath); });
+    // Manual fallback: run the verified installer interactively if ever needed.
     if (els.run) els.run.addEventListener('click', async () => {
       if (!readyPath) return;
       const r = await window.agent.run(readyPath);
-      if (r && r.ok) status('Installer launched — follow Syncro’s prompts to finish. It can take a minute to appear in Syncro after it checks in.', 'ok');
+      if (r && r.ok) status('Installer launched — follow Syncro’s prompts to finish.', 'ok');
       else status((r && r.message) || 'Could not launch the installer — use Open folder and run it yourself.', 'error');
     });
     els.modal.addEventListener('click', (e) => { if (e.target === els.modal) close(); });
@@ -118,12 +129,12 @@
     if (els.setSave) {
       els.setSave.addEventListener('click', async () => {
         const r = await window.agent.setLink({ link: els.setLink.value });
-        if (r && r.ok && !r.cleared) { setStatus('Saved for customer ID ' + (r.customerId || '?') + '.' + (r.synced ? ' Synced to your other machines.' : (r.syncMsg ? ' ' + r.syncMsg : '')), true); refreshSettings(); }
-        else setStatus((r && r.message) || 'Paste a customer’s installer link from Syncro.', false);
+        if (r && r.ok && !r.cleared) { setStatus('Saved.' + (r.synced ? ' Synced to your other machines.' : (r.syncMsg ? ' ' + r.syncMsg : '')), true); refreshSettings(); }
+        else setStatus((r && r.message) || 'Paste a Syncro installer link.', false);
       });
       els.setClear.addEventListener('click', async () => {
-        if (!window.confirm('Remove ALL saved per-customer installer links?')) return;
-        await window.agent.setLink({ clearAll: true }); setStatus('All saved links removed.', true); refreshSettings();
+        if (!window.confirm('Remove the saved installer link?')) return;
+        await window.agent.setLink({ clearAll: true }); setStatus('Saved link removed.', true); refreshSettings();
       });
       refreshSettings();
     }

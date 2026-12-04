@@ -63,13 +63,16 @@ function decodeInstaller(url) {
 
 function isId(v) { return /^\d{1,12}$/.test(String(v == null ? '' : v)); }
 
-// The /dl/rs/ token is UNSIGNED base64url of "v1-<customerId>-<ts>-<accountId>-
-// <folderId>", and for one Syncro account only the customerId differs between
-// customers. So one real link yields an account "template" (host + accountId +
-// folderId), and from that we can form the link for any customer — meaning the
-// link only ever needs pasting once, not per customer. (Syncro may still
-// validate/expire the token server-side, so a derived link is used only as a
-// fallback and any download failure falls back to a fresh paste.)
+// Read an account "template" out of a real link: host + accountId + folderId
+// (the policy folder). One pasted link thereby teaches us the --folderid to use
+// for EVERY customer.
+//
+// We deliberately do NOT reconstruct per-customer links from this. The /dl/rs/
+// token is validated server-side by Syncro, which rejects a rebuilt one ("the
+// app built for this customer was not accepted"). Instead a real link is kept
+// only as the DOWNLOAD source for the account installer, and the customer is
+// chosen at install time with --customerid — Syncro's own documented command
+// line. One real link therefore installs the agent for ANY customer.
 function templateFromUrl(url) {
   try {
     const u = new URL(String(url));
@@ -78,19 +81,6 @@ function templateFromUrl(url) {
     if (!info || !isId(info.accountId) || !isId(info.folderId)) return null;
     return { host: u.hostname, accountId: info.accountId, folderId: info.folderId, ts: info.generatedAt };
   } catch { return null; }
-}
-function buildInstallerUrl(template, customerId) {
-  if (!template || !template.host || !isId(template.accountId) || !isId(template.folderId) || !isId(customerId)) return null;
-  if (!ALLOWED_HOSTS.test(template.host)) return null;
-  // Use a CURRENT timestamp (in the same unit the account's own links use —
-  // seconds unless the sample is clearly milliseconds), so a rebuilt link looks
-  // freshly generated and survives any server-side expiry window rather than
-  // inheriting the template link's original (possibly stale) time.
-  const sample = String(template.ts || '');
-  const ts = String(sample.length >= 13 ? Date.now() : Math.floor(Date.now() / 1000));
-  const raw = 'v1-' + customerId + '-' + ts + '-' + template.accountId + '-' + template.folderId;
-  const tok = Buffer.from(raw, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  return 'https://' + template.host + '/dl/rs/' + tok;
 }
 
 // Arguments for the installer. Never built from free text: ids are digits only.
@@ -108,6 +98,10 @@ function agentPaths() {
   const pf = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], 'C:\\Program Files', 'C:\\Program Files (x86)'].filter(Boolean);
   const out = [];
   for (const p of pf) { out.push(path.join(p, 'RepairTech', 'Syncro', 'Syncro.Service.exe')); out.push(path.join(p, 'RepairTech', 'Syncro', 'Syncro.App.Runner.exe')); }
+  // The current agent installs as the Overmind service under ProgramData.
+  const pd = process.env.ProgramData || 'C:\\ProgramData';
+  out.push(path.join(pd, 'Syncro', 'bin', 'Syncro.Overmind.Service.exe'));
+  out.push(path.join(pd, 'Syncro', 'bin', 'Syncro.Service.exe'));
   return out;
 }
 function isInstalled() {
@@ -154,11 +148,10 @@ function signature(file) {
   });
 }
 
-// Download the installer from the saved Syncro link, verify it is validly
-// signed by Servably (Syncro), and leave the verified .exe in destDir for the
-// technician to run themselves. We do NOT run it silently — the earlier
-// --console auto-run only unpacked files without registering the service, so
-// handing over the official installer (run interactively) is safer and reliable.
+// Download the account installer from a real Syncro link and verify it is
+// validly signed by Servably (Syncro), leaving the verified .exe in destDir.
+// The link is only a download source — which customer the agent enrols is set
+// at run time by installForCustomer() via --customerid, not by the link.
 async function prepare({ url, destDir, onProgress, label }) {
   if (process.platform !== 'win32') return { ok: false, message: 'The Syncro agent installer only runs on Windows.' };
   const link = parseInstallerLink(url);
@@ -187,8 +180,9 @@ async function prepare({ url, destDir, onProgress, label }) {
   }
 }
 
-// Launch the verified installer interactively (the same as double-clicking it),
-// so Syncro's own installer handles the full install and customer assignment.
+// Launch the verified installer interactively (the same as double-clicking it).
+// Manual fallback only — it enrols the installer's built-in customer, so it is
+// NOT used for the normal per-customer flow (installForCustomer does that).
 function launch(exe) {
   return new Promise((resolve) => {
     if (process.platform !== 'win32') return resolve({ ok: false, message: 'Windows only.' });
@@ -200,4 +194,62 @@ function launch(exe) {
   });
 }
 
-module.exports = { parseInstallerLink, decodeInstaller, templateFromUrl, buildInstallerUrl, buildArgs, isInstalled, prepare, launch };
+// Run the installer silently for a specific customer and wait for it to finish.
+// This is Syncro's documented command-line install; the app already runs
+// elevated, so the child inherits admin rights (no UAC prompt).
+function runInstaller(exe, cliArgs, onProgress) {
+  return new Promise((resolve) => {
+    try {
+      const child = spawn(exe, cliArgs, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      const cap = (d) => { const s = String(d || '').trim(); if (s && onProgress) onProgress(s); };
+      if (child.stdout) child.stdout.on('data', cap);
+      if (child.stderr) child.stderr.on('data', cap);
+      // The installer may fetch .NET on a bare PC, so allow a generous window.
+      const killer = setTimeout(() => { try { child.kill(); } catch { /* ignore */ } }, 8 * 60 * 1000);
+      child.on('error', (e) => { clearTimeout(killer); resolve({ ok: false, message: (e && e.message) || String(e) }); });
+      child.on('close', (code) => { clearTimeout(killer); resolve({ ok: true, code }); });
+    } catch (e) { resolve({ ok: false, message: (e && e.message) || String(e) }); }
+  });
+}
+
+// Poll for the agent's service/files to appear after a silent install.
+function waitInstalled(ms) {
+  const deadline = Date.now() + (ms || 60000);
+  return new Promise((resolve) => {
+    const tick = () => {
+      if (isInstalled()) return resolve(true);
+      if (Date.now() >= deadline) return resolve(false);
+      setTimeout(tick, 3000);
+    };
+    tick();
+  });
+}
+
+// Install the agent for ONE customer: download+verify the account installer
+// from a real link, then run it with --console --customerid <id> [--folderid
+// <id>] and confirm the service registered. One real link installs any customer.
+async function installForCustomer({ url, customerId, folderId, destDir, onProgress, label }) {
+  if (process.platform !== 'win32') return { ok: false, message: 'The Syncro agent installer only runs on Windows.' };
+  if (!isId(customerId)) return { ok: false, message: 'This ticket has no usable Syncro customer id, so the agent cannot be enrolled to the right customer.' };
+  let args;
+  try { args = buildArgs(customerId, folderId); } catch (e) { return { ok: false, message: (e && e.message) || String(e) }; }
+  const prep = await prepare({ url, destDir, onProgress, label });
+  if (!prep.ok) return prep;
+  if (onProgress) onProgress('Installing the Syncro agent for ' + (label || ('customer ' + customerId)) + '… this can take a minute.');
+  const run = await runInstaller(prep.path, args, onProgress);
+  if (!run.ok) return { ok: false, path: prep.path, signer: prep.signer, message: 'The installer could not be started: ' + (run.message || 'unknown error') + '. Use Open folder to run it yourself.' };
+  if (onProgress) onProgress('Confirming the agent registered…');
+  const registered = await waitInstalled(90000);
+  return {
+    ok: true,
+    path: prep.path,
+    signer: prep.signer,
+    registered,
+    exitCode: run.code,
+    message: registered
+      ? null
+      : 'The installer finished but the Syncro service has not appeared yet. On a PC without .NET 4.6.2+ the agent needs a reboot to finish — reboot and click Install again. Otherwise it may just be slow to check in; give it a minute and refresh in Syncro.',
+  };
+}
+
+module.exports = { parseInstallerLink, decodeInstaller, templateFromUrl, buildArgs, isInstalled, prepare, launch, installForCustomer };
