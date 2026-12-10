@@ -78,12 +78,19 @@
   }
 
   function open() {
+    // Remember what had focus so we can hand it back when the palette closes.
+    els.lastFocus = document.activeElement;
     els.wrap.hidden = false;
     els.input.value = '';
     filter('');
     els.input.focus();
   }
-  function close() { els.wrap.hidden = true; }
+  function close() {
+    els.wrap.hidden = true;
+    // Return focus to wherever it was before the palette opened (keyboard users
+    // shouldn't be dumped at the top of the page).
+    try { if (els.lastFocus && els.lastFocus.focus) els.lastFocus.focus(); } catch (e) { /* ignore */ }
+  }
   function isOpen() { return !els.wrap.hidden; }
 
   function filter(q) {
@@ -95,15 +102,24 @@
   }
   function render() {
     els.results.innerHTML = '';
-    if (!shown.length) { els.results.appendChild(el('div', 'qf__empty', 'No matches.')); return; }
+    if (!shown.length) {
+      els.results.appendChild(el('div', 'qf__empty', 'No matches.'));
+      if (els.input) els.input.setAttribute('aria-activedescendant', '');
+      return;
+    }
     shown.forEach((it, i) => {
       const r = el('div', 'qf__row' + (i === sel ? ' qf__row--sel' : ''));
+      r.id = 'qf-opt-' + i;
+      r.setAttribute('role', 'option');
+      r.setAttribute('aria-selected', i === sel ? 'true' : 'false');
       r.appendChild(el('span', 'qf__label', it.label));
       r.appendChild(el('span', 'qf__tab', tabName(it.tab)));
       r.addEventListener('click', () => go(it));
       r.addEventListener('mousemove', () => { if (sel !== i) { sel = i; render(); } });
       els.results.appendChild(r);
     });
+    // Point the combobox at the active option so screen readers announce it.
+    if (els.input) els.input.setAttribute('aria-activedescendant', 'qf-opt-' + sel);
   }
   // Drive Health, Disk Tools and Backup now live under the Storage hub.
   const STORAGE_SUB = { drives: 'health', disktools: 'disktools', backup: 'backup' };
@@ -153,6 +169,9 @@
       else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(sel - 1, 0); render(); }
       else if (e.key === 'Enter') { e.preventDefault(); if (shown[sel]) go(shown[sel]); }
       else if (e.key === 'Escape') { close(); }
+      // The input is the only focusable control in the dialog, so keep Tab from
+      // escaping to the page behind it (a simple, complete focus trap here).
+      else if (e.key === 'Tab') { e.preventDefault(); }
     });
     window.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); isOpen() ? close() : open(); }

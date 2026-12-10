@@ -11,16 +11,22 @@
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function toast(msg) { const t = $('#toast'); if (!t) return; t.textContent = msg; t.classList.add('toast--show'); setTimeout(() => t.classList.remove('toast--show'), 3200); }
 
+  function showScanError(detail) {
+    els.status.hidden = true; els.total.textContent = ''; els.uninstall.hidden = true;
+    els.list.hidden = false; els.list.innerHTML = '';
+    els.list.appendChild(el('p', 'test-err', 'Could not read the installed software' + (detail ? ' (' + detail + ')' : '') + '. Run as administrator and try again.'));
+  }
+
   function scan() {
     if (busy) { toast('Busy — wait for the current job.'); return; }
     els.status.hidden = false; els.list.hidden = true; els.total.textContent = ''; els.uninstall.hidden = true;
     window.debloat.list().then((res) => {
       els.status.hidden = true;
       const d = (res && res.data) || {};
-      if (!res || !res.ok || d.ok !== true) { toast('Scan failed.'); return; }
+      if (!res || !res.ok || d.ok !== true) { showScanError((d && d.error) || (res && res.error)); return; }
       apps = d.apps || [];
       render();
-    }).catch(() => { els.status.hidden = true; toast('Scan failed.'); });
+    }).catch((e) => { showScanError((e && e.message) || ''); });
   }
 
   function render() {

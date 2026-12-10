@@ -132,6 +132,9 @@
     const cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.checked = !!it.enabled;
+    // The visible name sits in a sibling element, so the toggle itself has no
+    // accessible name. Give it one describing exactly what it switches.
+    cb.setAttribute('aria-label', 'Run "' + (it.name || 'this item') + '" at startup');
     const sl = document.createElement('span');
     sl.className = 'slider';
     lab.append(cb, sl);

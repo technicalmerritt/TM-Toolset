@@ -1,6 +1,6 @@
 {
-  "version": "0.70.73",
-  "notes": "Accessibility pass over the main window. The app now exposes a single main content landmark (the 30 panels became sections), the sidebar is a proper navigation region, and the open section is marked for screen readers. The collapsible sidebar group headers (Diagnose, Hardware, etc.) are now real buttons: you can Tab to them and open/close them with Enter or Space, and their state is announced. Overview tiles are keyboard-operable (Tab + Enter), carry a spoken label, and show a short status word so severity no longer depends on colour alone. The Microsoft 365 sub-tabs are now a labelled tab strip. Keyboard focus shows a clear ring throughout. No change to how anything looks or works with a mouse.",
-  "zip": "tmtoolset-app-0.70.73.zip",
-  "sha256": "d5eea95ab0e7bf74e8b050bb9f618930b7fd7956c943fa4bfed41fbd7db551f6"
+  "version": "0.70.74",
+  "notes": "More accessibility and a couple of UX fixes. Quick-find (Ctrl+K) is now a proper dialog: it keeps keyboard focus inside while open, announces the highlighted result, and returns focus to where you were when you close it. Startup-item toggles now have a spoken name saying exactly what they switch. Settings status lines (saved / testing / failed) are announced to screen readers. Debloat now shows a clear, persistent message in the panel when the software scan can't run (instead of a message that vanishes after a few seconds). Parts & Quotes: the percent-markup option is relabelled to \"% of part + fee\" to match how it is actually calculated.",
+  "zip": "tmtoolset-app-0.70.74.zip",
+  "sha256": "bfb62dedc15d9cfb1d15d817fe7549fd9333802dbd9a46a7d32ed951b71ffb15"
 }

@@ -381,7 +381,7 @@
           <div id="updProgText" class="rec-prog__txt muted"></div>
           <div class="rec-prog__track"><div id="updProgFill" class="rec-prog__fill"></div></div>
         </div>
-        <p id="updStatus" class="info-line"></p>
+        <p id="updStatus" class="info-line" role="status" aria-live="polite"></p>
         <p id="updNotes" class="muted upd-notes" hidden></p>
         <p class="muted settings-hint">Updates come straight from GitHub (<span id="updRepo" class="bk-mono"></span>) and only run while licensed or on trial. The app restarts itself when done. Your bundled tools and settings are left untouched.</p>
       </section>
@@ -396,7 +396,7 @@
           <button id="licSetDeactivate" class="btn btn--ghost" type="button">Deactivate</button>
         </div>
         <p class="muted settings-hint">One licence is tied to your e-mail and works on all the machines you work on. Support reference (this machine): <span id="licSetMid" class="bk-mono"></span></p>
-        <p id="licSetStatus" class="info-line"></p>
+        <p id="licSetStatus" class="info-line" role="status" aria-live="polite"></p>
       </section>
 
       <section class="info-card settings-card">
@@ -407,7 +407,7 @@
           <button id="agentSetSave" class="btn btn--primary" type="button">Save link</button>
           <button id="agentSetClear" class="btn btn--ghost" type="button">Remove</button>
         </div>
-        <p id="agentSetStatus" class="info-line"></p>
+        <p id="agentSetStatus" class="info-line" role="status" aria-live="polite"></p>
       </section>
 
       <section class="info-card settings-card">
@@ -428,7 +428,7 @@
           <button id="setSave" class="btn btn--primary" type="button">Save</button>
           <button id="setTest" class="btn btn--ghost" type="button">Test connection</button>
         </div>
-        <p id="setStatus" class="info-line"></p>
+        <p id="setStatus" class="info-line" role="status" aria-live="polite"></p>
       </section>
 
       <section class="info-card settings-card">
@@ -446,7 +446,7 @@
           <button id="emsSave" class="btn btn--primary" type="button">Save</button>
           <button id="emsTest" class="btn btn--ghost" type="button">Test connection</button>
         </div>
-        <p id="emsStatus" class="info-line"></p>
+        <p id="emsStatus" class="info-line" role="status" aria-live="polite"></p>
         <h4 class="settings-subhead">Deploy defaults</h4>
         <div class="brand-row">
           <label class="field"><span>Default licence option</span>
@@ -473,7 +473,7 @@
         </label>
         <p class="muted settings-hint" id="emsDefPolicyHint">Applied to each new deployment (e.g. your &ldquo;Residential customers&rdquo; policy). The list loads once your API key is saved.</p>
         <div class="settings-actions"><button id="emsDefPolicyReload" class="btn btn--ghost btn--sm" type="button">Reload templates</button></div>
-        <p id="emsDefStatus" class="info-line"></p>
+        <p id="emsDefStatus" class="info-line" role="status" aria-live="polite"></p>
       </section>
 
       <section class="info-card settings-card">
@@ -503,7 +503,7 @@
         <div class="settings-actions">
           <button id="brandReset" class="btn btn--ghost" type="button">Reset to default</button>
         </div>
-        <p id="brandStatus" class="info-line"></p>
+        <p id="brandStatus" class="info-line" role="status" aria-live="polite"></p>
       </section>
 
       <section class="info-card settings-card">
@@ -518,7 +518,7 @@
         <div class="settings-actions">
           <button id="setFeedSave" class="btn btn--primary" type="button">Save feed URL</button>
         </div>
-        <p id="setFeedStatus" class="info-line"></p>
+        <p id="setFeedStatus" class="info-line" role="status" aria-live="polite"></p>
       </section>
 
       <section class="info-card settings-card">
@@ -1325,7 +1325,7 @@
                 <option value="19200">19200</option>
               </select>
             </label>
-            <span id="pwStatus" class="pw-status muted">Not connected.</span>
+            <span id="pwStatus" class="pw-status muted" role="status" aria-live="polite">Not connected.</span>
           </div>
           <p class="muted settings-hint">First time: click Connect and pick the meter's serial port (often a USB-serial device). After that it's remembered.</p>
           <div class="pw-auto">
@@ -2099,9 +2099,9 @@
 
     <!-- Quick-find / command palette -->
     <div id="quickFind" class="qf" hidden>
-      <div class="qf__panel" role="dialog" aria-modal="true">
-        <input id="qfInput" class="qf__input" type="text" placeholder="Jump to a tab, tool or task… (e.g. “fake drive”, “BitLocker”, “clean ME”)" autocomplete="off" />
-        <div id="qfResults" class="qf__results"></div>
+      <div class="qf__panel" role="dialog" aria-modal="true" aria-label="Quick find">
+        <input id="qfInput" class="qf__input" type="text" placeholder="Jump to a tab, tool or task… (e.g. “fake drive”, “BitLocker”, “clean ME”)" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="qfResults" aria-autocomplete="list" aria-activedescendant="" />
+        <div id="qfResults" class="qf__results" role="listbox" aria-label="Quick find results"></div>
         <div class="qf__hint">↑↓ to move · Enter to open · Esc to close</div>
       </div>
     </div>
