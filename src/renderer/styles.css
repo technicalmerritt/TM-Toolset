@@ -262,6 +262,28 @@ body {
   border-color: var(--danger);
 }
 
+/* Disabled buttons: clearly dimmed + not-allowed, so "available" vs
+   "unavailable" is obvious at a glance (there was no disabled style before,
+   so a disabled button looked identical to an active one). Covers real
+   `disabled` and `aria-disabled="true"`. */
+.btn:disabled,
+.btn[disabled],
+.btn[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+  filter: saturate(0.65);
+}
+.btn:disabled:hover,
+.btn[disabled]:hover,
+.btn[aria-disabled="true"]:hover {
+  border-color: var(--border);
+}
+.btn--primary:disabled:hover,
+.btn--primary[disabled]:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
 .card__actions .btn--primary {
   flex: 1;
 }

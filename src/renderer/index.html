@@ -771,7 +771,7 @@
 
       <section id="dt-usage" class="dt-section" hidden>
         <div class="dt-actions">
-          <select id="usageDrive" class="select"></select>
+          <select id="usageDrive" class="select" aria-label="Drive to scan for disk usage"></select>
           <button id="usageScan" class="btn btn--primary" type="button">Scan</button>
           <button id="usageUp" class="btn btn--ghost" type="button" hidden>↑ Up</button>
           <span id="usageCrumb" class="dt-crumb"></span>
@@ -793,8 +793,8 @@
       <section id="dt-speed" class="dt-section" hidden>
         <p class="muted">Measures real read/write speed on a drive by writing a temp file, reading it back, and doing 4K random reads — then deletes it. Best for checking USB sticks and SD cards, including slow counterfeits. Pick a size at least as big as the PC’s RAM for a read figure that isn’t flattered by caching.</p>
         <div class="dt-actions">
-          <select id="speedDrive" class="select"></select>
-          <select id="speedSize" class="select">
+          <select id="speedDrive" class="select" aria-label="Drive to speed-test"></select>
+          <select id="speedSize" class="select" aria-label="Test file size">
             <option value="256">256 MB (quick)</option>
             <option value="512">512 MB</option>
             <option value="1024">1 GB</option>
