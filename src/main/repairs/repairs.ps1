@@ -6,7 +6,13 @@ param([string]$Action = '')
 
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
-function Step { param($m) try { [Console]::Error.WriteLine('@@STEP@@' + $m) } catch { } }
+# ASCII-only output contract: the main process parses a single JSON line on stdout
+# and expects printable-ASCII @@STEP@@ progress on stderr. Localized Windows error
+# text can carry non-ASCII bytes that break both, so force the encoding and strip
+# anything outside printable ASCII from every free-text string we emit.
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
+function Asc { param($s) if ($null -eq $s) { return '' } (("" + $s) -replace '[^\x20-\x7E]', ' ') }
+function Step { param($m) try { [Console]::Error.WriteLine('@@STEP@@' + (Asc $m)) } catch { } }
 function Safe { param([scriptblock]$b) try { & $b } catch { $null } }
 # Export a registry key/value to a .reg file and confirm it actually wrote a
 # non-empty backup. Returns $true ONLY when a restorable backup now exists, so
@@ -17,7 +23,7 @@ function Export-Ok { param([string]$RegPath, [string]$File)
   try { return ((Test-Path $File) -and ((Get-Item $File -ErrorAction Stop).Length -gt 0)) } catch { return $false }
 }
 trap {
-  $e = [ordered]@{ action = $Action; ok = $false; error = "$($_.Exception.Message)"; line = $_.InvocationInfo.ScriptLineNumber }
+  $e = [ordered]@{ action = $Action; ok = $false; error = (Asc $_.Exception.Message); line = $_.InvocationInfo.ScriptLineNumber }
   try { [Console]::Out.WriteLine(($e | ConvertTo-Json -Compress)) } catch { }
   exit 0
 }
@@ -45,21 +51,43 @@ function Run-Cli {
   return $code
 }
 
+# Returns $true ONLY when a new restore point actually landed. Uses -ErrorAction
+# Stop (so a disabled/failed System Restore throws instead of being silently
+# swallowed and reported as success) and verifies a new sequence number appeared
+# (Checkpoint-Computer can be throttled silently). The result is recorded on
+# $out.restorePoint so the technician knows whether a rollback point truly exists.
 function New-RestorePoint {
   param([string]$desc)
   Step "Creating a system restore point ($desc)..."
+  $made = $false
   try {
     Safe { Enable-ComputerRestore -Drive "$env:SystemDrive\" -ErrorAction SilentlyContinue }
+    $rpBefore = 0
+    try { $rpBefore = [int](@(Get-ComputerRestorePoint -ErrorAction Stop | ForEach-Object { $_.SequenceNumber }) | Measure-Object -Maximum).Maximum } catch { $rpBefore = 0 }
     Checkpoint-Computer -Description $desc -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop
-    Step "Restore point created."
+    $made = $true
+    try {
+      $rpAfter = [int](@(Get-ComputerRestorePoint -ErrorAction Stop | ForEach-Object { $_.SequenceNumber }) | Measure-Object -Maximum).Maximum
+      if ($rpBefore -gt 0 -and $rpAfter -le $rpBefore) { $made = $false }
+    } catch { }
+    if ($made) { Step "Restore point created." }
+    else { Step "Restore point was requested but no new one appeared - System Restore may be off or throttled. Proceeding; be aware there is no new rollback point." }
   } catch {
     Step "Restore point skipped: $($_.Exception.Message) - System Restore may be off, or one was already made in the last 24 hours."
+    $made = $false
   }
+  $script:restorePointMade = $made
 }
 
 $code = 0
+$script:restorePointMade = $null
 switch ($Action) {
-  'restorepoint' { New-RestorePoint 'TM Toolset manual restore point' }
+  'restorepoint' {
+    New-RestorePoint 'TM Toolset manual restore point'
+    # The user explicitly asked for a restore point, so a failure to create one
+    # is a failure of this action (unlike the best-effort pre-step calls below).
+    if (-not $script:restorePointMade) { $code = 1 }
+  }
   'sfc'    { $code = Run-Cli 'sfc.exe'      @('/scannow') }
   'dism'   { $code = Run-Cli 'dism.exe'     @('/Online', '/Cleanup-Image', '/RestoreHealth') }
   'chkdsk' { $code = Run-Cli 'chkdsk.exe'   @("$env:SystemDrive", '/scan') }
@@ -178,5 +206,8 @@ switch ($Action) {
 $out.exitCode = $code
 $out.ok = ($code -eq 0)
 $out.restartRecommended = (@('wureset', 'netreset', 'clearpending') -contains $Action)
+# Report whether a rollback point actually exists for actions that attempt one,
+# so the UI can be honest about it rather than implying one was always made.
+if ($null -ne $script:restorePointMade) { $out.restorePoint = [bool]$script:restorePointMade }
 Step 'Finished.'
 $out | ConvertTo-Json -Depth 4 -Compress

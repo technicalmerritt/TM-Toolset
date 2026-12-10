@@ -200,7 +200,15 @@ switch ($Action) {
     try { $full = [IO.Path]::GetFullPath($Target) } catch { }
     $libFull = ''
     try { $libFull = [IO.Path]::GetFullPath($Lib) } catch { }
-    if (-not $full -or -not $libFull -or -not $full.ToUpper().StartsWith($libFull.ToUpper())) { $out.error = 'bad-target'; ($out | ConvertTo-Json -Compress); exit 0 }
+    # Confine the delete to INSIDE the library. A bare StartsWith (no separator)
+    # would also match a sibling whose name merely begins with the library path
+    # (e.g. library "C:\DriverLib" would accept "C:\DriverLibEvil\..."), letting a
+    # recursive force-delete escape the library. Require the target to be a strict
+    # child by comparing against the library path plus a trailing separator.
+    $libNorm = ''
+    if ($libFull) { $libNorm = ($libFull -replace '[\\/]+$', '') }
+    $sep = [string][IO.Path]::DirectorySeparatorChar
+    if (-not $full -or -not $libNorm -or -not $full.ToUpper().StartsWith(($libNorm + $sep).ToUpper())) { $out.error = 'bad-target'; ($out | ConvertTo-Json -Compress); exit 0 }
     if (Test-Path $full) { Remove-Item -LiteralPath $full -Recurse -Force -ErrorAction SilentlyContinue }
     $entries = Build-Index
     $out.ok = $true; $out.packageCount = @($entries).Count

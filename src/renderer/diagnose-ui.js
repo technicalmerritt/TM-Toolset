@@ -115,9 +115,15 @@
     window.diag.authenticity().then((res) => {
       const d = (res && res.data) || {}; els.authResult.innerHTML = '';
       if (!res || !res.ok || d.ok !== true) { els.authResult.appendChild(el('p', 'test-err', 'Check failed.')); return; }
-      for (const f of (d.flags || [])) {
+      const flags = d.flags || [];
+      for (const f of flags) {
         const w = el('div', 'net-warn net-warn--warn'); const b = el('div', 'net-warn__body');
         b.appendChild(el('div', 'net-warn__title', '⚠ ' + f)); w.appendChild(b); els.authResult.appendChild(w);
+      }
+      if (!flags.length) {
+        const w = el('div', 'net-warn net-warn--good'); const b = el('div', 'net-warn__body');
+        b.appendChild(el('div', 'net-warn__title', '✓ No counterfeit or relabel tells in what the hardware reports'));
+        w.appendChild(b); els.authResult.appendChild(w);
       }
       if (d.ram && d.ram.length) {
         els.authResult.appendChild(el('h4', 'info-sub', 'Memory (as reported)'));

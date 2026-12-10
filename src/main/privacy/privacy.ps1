@@ -84,10 +84,16 @@ function TweakState($t) {
     if (-not $s) { return 'na' }
     if ("$($s.StartType)" -eq 'Disabled') { return 'private' } else { return 'exposed' }
   }
+  # Read the same hives TweakApply writes to. For an HKCU tweak, ExpandPaths
+  # fans out to every loaded user hive (and, when elevated, HKCU maps to the
+  # SYSTEM account's hive, which is NOT where the change lands). Reading only the
+  # raw HKCU path made an applied tweak still report as "exposed".
   $all = $true
   foreach ($it in $t.data.items) {
-    $cur = RegGet $it.p $it.n
-    if ($null -eq $cur -or "$cur" -ne "$($it.on)") { $all = $false }
+    foreach ($p in (ExpandPaths $it.p)) {
+      $cur = RegGet $p $it.n
+      if ($null -eq $cur -or "$cur" -ne "$($it.on)") { $all = $false }
+    }
   }
   if ($all) { return 'private' } else { return 'exposed' }
 }
@@ -130,8 +136,21 @@ if ($Action -eq 'apply') {
       # Allow a restore point even if one was made in the last 24h.
       RegSet 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore' 'SystemRestorePointCreationFrequency' 'DWord' 0 | Out-Null
       try { Enable-ComputerRestore -Drive "$env:SystemDrive\" -ErrorAction SilentlyContinue } catch { }
-      Checkpoint-Computer -Description 'TM Toolset - before privacy hardening' -RestorePointType 'MODIFY_SETTINGS' -ErrorAction SilentlyContinue
+      # Note the newest restore-point sequence number before, so we can confirm a
+      # new one actually landed afterwards.
+      $rpBefore = 0
+      try { $rpBefore = [int](@(Get-ComputerRestorePoint -ErrorAction Stop | ForEach-Object { $_.SequenceNumber }) | Measure-Object -Maximum).Maximum } catch { $rpBefore = 0 }
+      # -ErrorAction Stop so a real failure (System Restore disabled, etc.) throws
+      # into the catch instead of being silently swallowed and reported as success.
+      Checkpoint-Computer -Description 'TM Toolset - before privacy hardening' -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop
       $restorePointMade = $true
+      # Verify a new restore point really appeared; Windows can throttle silently.
+      # Only downgrade to failure when we can positively see no new sequence number
+      # (a failed verification query leaves the Stop-success result intact).
+      try {
+        $rpAfter = [int](@(Get-ComputerRestorePoint -ErrorAction Stop | ForEach-Object { $_.SequenceNumber }) | Measure-Object -Maximum).Maximum
+        if ($rpBefore -gt 0 -and $rpAfter -le $rpBefore) { $restorePointMade = $false }
+      } catch { }
     } catch { $restorePointMade = $false }
   }
   $applied = @(); $failed = @()

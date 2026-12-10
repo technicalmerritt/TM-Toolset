@@ -47,7 +47,10 @@ foreach ($p in $regPaths) {
   }
 }
 
-foreach ($a in (Get-AppxPackage -ErrorAction SilentlyContinue)) {
+# -AllUsers so apps installed for the logged-in user are listed even when this
+# runs elevated (where "current user" can be the admin/SYSTEM account, not the
+# person whose machine is being debloated). Requires administrator rights.
+foreach ($a in (Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue)) {
   if ($a.IsFramework) { continue }
   if ($a.NonRemovable -eq $true) { continue }
   $name = Clean $a.Name

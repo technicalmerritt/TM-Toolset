@@ -41,20 +41,26 @@ function Read-DumpHeader {
     $sig = [System.Text.Encoding]::ASCII.GetString($hdr, 0, 8)
     $info.signature = (Clean $sig 16)
     # Only decode a bug check when this really is a kernel crash dump header.
+    # The field offsets differ between the 32-bit (DUMP_HEADER32, "PAGEDUMP") and
+    # 64-bit (DUMP_HEADER64, "PAGEDU64") layouts, so both the BugCheckCode AND the
+    # four parameters must be read at layout-specific offsets:
+    #   64-bit: code @0x38, params (ULONG64) @0x40/0x48/0x50/0x58
+    #   32-bit: code @0x28, params (ULONG)   @0x2C/0x30/0x34/0x38
     if ($sig.Length -ge 4 -and $sig.Substring(0, 4) -eq 'PAGE') {
-      $code = [System.BitConverter]::ToUInt32($hdr, 0x38)
-      $info.bugcheckCode = ('0x{0:X8}' -f $code)
       if ($sig.Length -ge 8 -and $sig.Substring(4, 4) -eq 'DU64') {
+        $code = [System.BitConverter]::ToUInt32($hdr, 0x38)
         $p1 = [System.BitConverter]::ToUInt64($hdr, 0x40)
         $p2 = [System.BitConverter]::ToUInt64($hdr, 0x48)
         $p3 = [System.BitConverter]::ToUInt64($hdr, 0x50)
         $p4 = [System.BitConverter]::ToUInt64($hdr, 0x58)
       } else {
-        $p1 = [System.BitConverter]::ToUInt32($hdr, 0x3C)
-        $p2 = [System.BitConverter]::ToUInt32($hdr, 0x40)
-        $p3 = [System.BitConverter]::ToUInt32($hdr, 0x44)
-        $p4 = [System.BitConverter]::ToUInt32($hdr, 0x48)
+        $code = [System.BitConverter]::ToUInt32($hdr, 0x28)
+        $p1 = [System.BitConverter]::ToUInt32($hdr, 0x2C)
+        $p2 = [System.BitConverter]::ToUInt32($hdr, 0x30)
+        $p3 = [System.BitConverter]::ToUInt32($hdr, 0x34)
+        $p4 = [System.BitConverter]::ToUInt32($hdr, 0x38)
       }
+      $info.bugcheckCode = ('0x{0:X8}' -f $code)
       $info.params = @(('0x{0:X}' -f $p1), ('0x{0:X}' -f $p2), ('0x{0:X}' -f $p3), ('0x{0:X}' -f $p4))
     } else {
       $info.notKernelDump = $true

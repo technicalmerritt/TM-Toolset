@@ -17,7 +17,10 @@ if (-not $Key) { $out.error = 'no-key'; ($out | ConvertTo-Json -Compress); exit 
 
 if ($Kind -eq 'appx') {
   Step "Removing app package: $Key"
-  Remove-AppxPackage -Package $Key -ErrorAction Stop
+  # -AllUsers removes it from every profile (not just the elevated account's),
+  # matching the all-users listing; the provisioned-copy removal below then stops
+  # it reinstalling for new users. Requires administrator rights.
+  Remove-AppxPackage -Package $Key -AllUsers -ErrorAction Stop
   try {
     $prov = Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Where-Object { $_.PackageName -eq $Key }
     if ($prov) { Step 'Removing the provisioned copy (stops it reinstalling for new users)...'; Remove-AppxProvisionedPackage -Online -PackageName $Key -ErrorAction SilentlyContinue | Out-Null }

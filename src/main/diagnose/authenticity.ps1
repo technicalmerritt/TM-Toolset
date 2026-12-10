@@ -8,7 +8,7 @@ try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } c
 trap { try { [Console]::Out.WriteLine('{"ok":false,"error":"auth-failed","ram":[],"disks":[],"flags":[]}') } catch { }; exit 0 }
 function Clean { param($s) if ($null -eq $s) { return '' } (("" + $s) -replace '[^\x20-\x7E]', ' ').Trim() }
 
-$o = [ordered]@{ ok = $true; ram = @(); disks = @(); flags = @() }
+$o = [ordered]@{ ok = $true; ram = @(); disks = @(); flags = @(); note = '' }
 $flags = @()
 
 foreach ($m in (Get-CimInstance Win32_PhysicalMemory -ErrorAction SilentlyContinue)) {
@@ -36,7 +36,11 @@ foreach ($d in (Get-CimInstance Win32_DiskDrive -ErrorAction SilentlyContinue)) 
     serial = Clean $d.SerialNumber; media = Clean $d.MediaType
   }
 }
-if (@($o.disks).Count) { $flags += 'For storage, confirm real capacity/speed with the Drive Health capacity & speed tests - this only shows what the device reports.' }
+# This is a standing advisory, not a counterfeit tell detected on this machine, so
+# it goes in 'note' rather than 'flags' (which the UI treats as warnings). Pushing
+# it into flags made every machine with a disk look like it had an authenticity
+# concern.
+if (@($o.disks).Count) { $o.note = 'For storage, confirm real capacity/speed with the Drive Health capacity & speed tests - this only shows what the device reports.' }
 
 $o.flags = @($flags)
 $o | ConvertTo-Json -Depth 5 -Compress

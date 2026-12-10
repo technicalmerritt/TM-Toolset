@@ -1879,9 +1879,11 @@ body { display: flex; flex-direction: column; min-height: 100vh; }
 .net-warn { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); }
 .net-warn--warn { background: rgba(243,178,60,0.1); border-color: rgba(243,178,60,0.4); }
 .net-warn--bad { background: rgba(255,92,108,0.1); border-color: rgba(255,92,108,0.45); }
+.net-warn--good { background: rgba(31,157,85,0.1); border-color: rgba(31,157,85,0.4); }
 .net-warn__title { font-weight: 700; font-size: 13px; margin-bottom: 2px; }
 .net-warn--warn .net-warn__title { color: #f3c874; }
 .net-warn--bad .net-warn__title { color: #ff7a88; }
+.net-warn--good .net-warn__title { color: #46c47e; }
 .net-warn__detail { font-size: 12px; }
 .net-cards { margin-top: 6px; }
 .net-kv { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; }

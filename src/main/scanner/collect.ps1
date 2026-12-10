@@ -221,8 +221,12 @@ $since = (Get-Date).AddDays(-14)
 $ev = [ordered]@{}
 $ev.kernelPower41 = Safe { @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 41; StartTime = $since }).Count }
 # Disk controller errors, grouped by which physical disk, with model/serial.
+# Level = 1,2 (Critical/Error) only. The 'disk' provider also logs Level-3 Warning
+# retries (e.g. event 153 "the IO operation ... was retried", event 51 paging
+# warnings) that are frequently transient and recover - counting those as a
+# critical failing-drive signal produced false alarms, so they are excluded here.
 $ev.diskErrors = Safe {
-  $evs = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'disk'; StartTime = $since } -ErrorAction SilentlyContinue)
+  $evs = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'disk'; Level = @(1, 2); StartTime = $since } -ErrorAction SilentlyContinue)
   $groups = @{}
   foreach ($e in $evs) {
     $hd = $null
