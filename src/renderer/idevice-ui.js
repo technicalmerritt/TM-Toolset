@@ -173,7 +173,7 @@
 
     els.content.innerHTML = `
       <div class="idev-hero">
-        <div class="idev-hero__title"><span class="idev-hero__ico">📱</span><div>
+        <div class="idev-hero__title"><span class="idev-hero__ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg></span><div>
           <h2>${esc(r.model || 'Apple device')}</h2>
           <p class="muted">${esc(r.name || '')}${r.iosVersion ? ' · iOS ' + esc(r.iosVersion) : ''}</p>
         </div></div>

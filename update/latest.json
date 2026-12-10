@@ -1,6 +1,6 @@
 {
-  "version": "0.70.89",
-  "notes": "Faster startup. The Information collector, the Apple-device check with its USB watcher, and the Emsisoft settings fetch no longer run at launch — each now loads the first time you open its tab, so the app paints sooner and does no hidden work for tabs you do not visit. Also: PowerShell path lookup is memoised, and spellcheck squiggles are off in input fields.",
-  "zip": "tmtoolset-app-0.70.89.zip",
-  "sha256": "2173d8202d1e4f88e49696bd132d53e8d88b52b5fc7c2f08ab1f86b8af12e477"
+  "version": "0.70.90",
+  "notes": "Consistent icons. The emoji on the Overview dashboard tiles, the Storage sub-tabs (Drive Health, Disk Tools, Backup & Clone), the Driver fix / Problem devices switch, the History sub-tab, the top-bar Search button and the Apple-device header are now line icons matching the sidebar, so the whole app reads as one icon set. Overview tiles tint their icon to match the result (green / amber / red).",
+  "zip": "tmtoolset-app-0.70.90.zip",
+  "sha256": "a5614245b11f9fbd3f209f0250ba3eeccb0e4c532404d64c1750dad63fa0756c"
 }

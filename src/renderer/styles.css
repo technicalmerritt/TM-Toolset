@@ -1627,7 +1627,22 @@ body { display: flex; flex-direction: column; min-height: 100vh; }
 .ov-tile:hover { border-color: var(--accent); }
 .ov-tile__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .ov-tile__title { font-size: 13px; color: var(--text-dim); }
-.ov-tile__ico { font-size: 18px; }
+.ov-tile__ico { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-dim); }
+.ov-tile__ico svg { width: 18px; height: 18px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* A tile in a real state tints its icon to match the value's severity. */
+.ov-tile--good .ov-tile__ico { color: #3ec07a; }
+.ov-tile--warn .ov-tile__ico { color: #f3b23c; }
+.ov-tile--bad .ov-tile__ico { color: var(--danger); }
+
+/* Line icons outside the sidebar: sub-tabs, driver/device switches, the
+   top-bar search button, and the Apple-device hero. Same stroke weight as the
+   sidebar nav so the whole app reads as one icon set. */
+.subtab .nav-ico { width: 15px; height: 15px; display: inline-flex; align-items: center; justify-content: center; }
+.subtab .nav-ico svg { width: 15px; height: 15px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.dd-switch__btn .dd-ico { width: 15px; height: 15px; margin-right: 7px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.qf-btn .qf-ico { width: 14px; height: 14px; display: inline-flex; }
+.qf-btn .qf-ico svg { width: 14px; height: 14px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.idev-hero__ico svg { width: 30px; height: 30px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .ov-tile__val { font-size: 25px; font-weight: 800; margin: 10px 0 2px; color: var(--text); }
 .ov-tile__sub { font-size: 12px; color: var(--text-dim); }
 .ov-tile--good .ov-tile__val { color: #3ec07a; }

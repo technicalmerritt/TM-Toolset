@@ -17,6 +17,21 @@
   }
   function safe(p) { return Promise.resolve(p).then((r) => r).catch(() => null); }
 
+  // Line-icon set for the dashboard tiles — the same paths the sidebar nav uses
+  // for each section, so a tile reads as the section it opens.
+  const TILE_ICONS = {
+    drives: '<line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/>',
+    battery: '<rect x="2" y="7" width="16" height="10" rx="2"/><line x1="22" y1="10.5" x2="22" y2="13.5"/>',
+    crash: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+    devices: '<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/>',
+    network: '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
+  };
+  function tileIco(tab) {
+    const s = el('span', 'ov-tile__ico');
+    s.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + (TILE_ICONS[tab] || '') + '</svg>';
+    return s;
+  }
+
   // Drive Health, Disk Tools and Backup now live under the Storage hub.
   const STORAGE_SUB = { drives: 'health', disktools: 'disktools', backup: 'backup' };
   function openTab(t) {
@@ -69,7 +84,7 @@
     // readers, and screen readers via the aria-label). Only for the real states.
     const sevWord = cls === 'bad' ? 'Needs attention' : cls === 'warn' ? 'Worth a look' : '';
     const head = el('div', 'ov-tile__head');
-    head.append(el('span', 'ov-tile__title', title), el('span', 'ov-tile__ico', icon));
+    head.append(el('span', 'ov-tile__title', title), tileIco(tab));
     const subText = (sub || '') + (sevWord ? ((sub ? ' · ' : '') + sevWord) : '');
     t.append(head, el('div', 'ov-tile__val', val), el('div', 'ov-tile__sub', subText));
     // The tile acts as a button (opens its tab), so make it operable by keyboard too.
