@@ -270,7 +270,16 @@
       tr.appendChild(el('td', 'du-dim', row.lastChange || ''));
       tr.appendChild(el('td', 'du-dim', row.attr || ''));
 
-      if (canExpand) tr.addEventListener('click', () => toggleNode(row));
+      if (canExpand) {
+        tr.tabIndex = 0;
+        tr.setAttribute('role', 'button');
+        tr.setAttribute('aria-expanded', row.expanded ? 'true' : 'false');
+        tr.setAttribute('aria-label', (row.expanded ? 'Collapse ' : 'Expand ') + row.name);
+        tr.addEventListener('click', () => toggleNode(row));
+        tr.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') { e.preventDefault(); toggleNode(row); }
+        });
+      }
       tb.appendChild(tr);
     }
     t.appendChild(tb); container.appendChild(t);

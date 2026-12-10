@@ -1,6 +1,6 @@
 {
-  "version": "0.70.100",
-  "notes": "Copy buttons work again. The app denies the clipboard permission, so the Copy actions in Issue Scanner, Apple Devices, Emsisoft and Parts & Quotes silently did nothing; they now use a permission-free fallback that copies reliably.",
-  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.100.zip",
-  "sha256": "ab57b119de44acfa3674d3cbd65f55bfccf2283db1f3c09c928efd5031e77ca5"
+  "version": "0.70.101",
+  "notes": "Keyboard access. The copyable fields in Apple Devices (serial, IMEI, UDID, MAC, etc.) and the expandable rows in Disk Tools' folder-usage view can now be reached with Tab and activated with Enter or Space, with a visible focus ring — they were mouse-only before.",
+  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.101.zip",
+  "sha256": "8402b5025af191014b4a94e05ee0a3eabf0a64d6332fcd9cc1e8ac0b1d93aa93"
 }

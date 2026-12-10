@@ -1585,6 +1585,7 @@ body {
 .du-r { text-align: right; font-variant-numeric: tabular-nums; }
 .du-row--link { cursor: pointer; }
 .du-row--link:hover td { background: var(--bg-elev); }
+.du-row--link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .du-name { max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
 .du-ico { margin-right: 7px; }
 .du-nm { color: var(--text); }
@@ -2305,6 +2306,7 @@ body { display: flex; flex-direction: column; min-height: 100vh; }
 .idev-field__v { font-family:var(--mono,ui-monospace,monospace); text-align:right; word-break:break-all; }
 .idev-copy { cursor:pointer; border-bottom:1px dashed var(--border); }
 .idev-copy:hover { color:var(--accent); }
+.idev-copy:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:3px; }
 .idev-flag { padding:10px 12px; border-radius:8px; font-weight:600; margin:0 0 10px; }
 .idev-flag--ok { background:rgba(62,192,122,0.12); color:#3ec07a; }
 .idev-flag--warn { background:rgba(243,178,60,0.12); color:#f3b23c; }

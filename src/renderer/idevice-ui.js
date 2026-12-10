@@ -84,7 +84,7 @@
     const v = esc(value);
     return `<div class="idev-field">
       <span class="idev-field__k">${esc(label)}</span>
-      <span class="idev-field__v${copyable ? ' idev-copy' : ''}"${copyable ? ' title="Click to copy" data-copy="' + v + '"' : ''}>${v}</span>
+      <span class="idev-field__v${copyable ? ' idev-copy' : ''}"${copyable ? ' title="Copy" role="button" tabindex="0" aria-label="Copy ' + esc(label) + '" data-copy="' + v + '"' : ''}>${v}</span>
     </div>`;
   }
 
@@ -201,11 +201,15 @@
       f.style.width = f.getAttribute('data-fill') + '%';
     });
 
-    // click-to-copy
+    // click-to-copy (also keyboard-activatable: Enter / Space)
     els.content.querySelectorAll('.idev-copy').forEach((el) => {
-      el.addEventListener('click', () => {
+      const copy = () => {
         const v = el.getAttribute('data-copy') || el.textContent;
         window.tmCopy(v).then((ok) => { if (ok) toast('Copied'); });
+      };
+      el.addEventListener('click', copy);
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') { e.preventDefault(); copy(); }
       });
     });
   }
