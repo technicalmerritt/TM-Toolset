@@ -1,6 +1,6 @@
 {
-  "version": "0.70.77",
-  "notes": "Windows diagnostic-script accuracy and robustness fixes. The Diagnose 'recent problems' counts were wrong — every category showed the same number — now each category's real event count is reported. Disk Cleanup now reports the space actually reclaimed (re-measured after cleaning) instead of the pre-clean size, so files that were locked/in-use aren't counted as freed, and its file counts are now correct too. The fake-drive capacity test shows 'Unknown' for the reported size when Windows can't read the volume, instead of a misleading 0 bytes. The make/model and Information collectors now emit UTF-8 so vendor names with (R)/(TM)/accents don't come through garbled, and the make/model detector is hardened so a terminating error still returns a clean result. Backup unmount now only ever deletes its own temporary mount folder.",
-  "zip": "tmtoolset-app-0.70.77.zip",
-  "sha256": "ab1effde60288251db4fb127720b125f5bda97fd4b071584c7386b2f3dd44493"
+  "version": "0.70.78",
+  "notes": "Interface polish for the left-hand navigation and panel headers. The active tab is now marked with a brand-tinted highlight and an orange accent bar down its left edge, and that highlight no longer disappears when you move the mouse over the active tab. The Issue Scanner's header no longer sits in a bordered box of its own — it now matches every other tab's header for a consistent look. Tidied the Settings 'updates come from GitHub' line so it never shows empty brackets before the repository name loads.",
+  "zip": "tmtoolset-app-0.70.78.zip",
+  "sha256": "e9dabaaf423999031f2dff50e7738ed59a8a113217b6232f5da73b53fa1fc0c3"
 }

@@ -177,15 +177,15 @@
 
     <!-- ================= ISSUE SCANNER ================= -->
     <section id="panel-scanner" class="panel" hidden>
-      <div class="scan-intro">
-        <div class="scan-intro__text">
+      <div class="info-top">
+        <div class="info-top__text">
           <h1>Issue Scanner</h1>
           <p class="muted">
             A read-only health check of this PC — security, storage, stability, hardware and
             maintenance. It inspects the system only and makes no changes.
           </p>
         </div>
-        <div class="scan-intro__actions">
+        <div class="info-top__actions">
           <button id="scanRun" class="btn btn--primary btn--lg">Run scan</button>
           <button id="surfaceRun" class="btn btn--ghost" title="Online surface / file-system scan — can take several minutes">Surface scan</button>
         </div>
@@ -383,7 +383,7 @@
         </div>
         <p id="updStatus" class="info-line" role="status" aria-live="polite"></p>
         <p id="updNotes" class="muted upd-notes" hidden></p>
-        <p class="muted settings-hint">Updates come straight from GitHub (<span id="updRepo" class="bk-mono"></span>) and only run while licensed or on trial. The app restarts itself when done. Your bundled tools and settings are left untouched.</p>
+        <p class="muted settings-hint">Updates come straight from GitHub<span id="updRepo" class="bk-mono"></span> and only run while licensed or on trial. The app restarts itself when done. Your bundled tools and settings are left untouched.</p>
       </section>
 
       <section class="info-card settings-card">

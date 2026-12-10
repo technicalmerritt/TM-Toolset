@@ -80,7 +80,7 @@
     els.current = $('#updCurrent'); els.latest = $('#updLatest'); els.status = $('#updStatus'); els.notes = $('#updNotes');
     els.install = $('#updInstall'); els.page = $('#updPage'); els.prog = $('#updProg'); els.progText = $('#updProgText'); els.progFill = $('#updProgFill');
 
-    if (window.updates && window.updates.repo) window.updates.repo().then((r) => { const e = $('#updRepo'); if (e && r) e.textContent = r.repo; }).catch(() => {});
+    if (window.updates && window.updates.repo) window.updates.repo().then((r) => { const e = $('#updRepo'); if (e && r && r.repo) e.textContent = ' (' + r.repo + ')'; }).catch(() => {});
     if (window.updates && window.updates.onProgress) {
       window.updates.onProgress((p) => {
         if (!p) return;
