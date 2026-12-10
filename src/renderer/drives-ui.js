@@ -572,7 +572,7 @@
     box.appendChild(head);
 
     const row = el('div', 'test-speed');
-    row.appendChild(metric('Reported size', fmtBytes(d.claimedSizeBytes)));
+    row.appendChild(metric('Reported size', d.claimedSizeBytes != null ? fmtBytes(d.claimedSizeBytes) : 'Unknown'));
     row.appendChild(metric('Real capacity', fmtBytes(d.realCapacityBytes), d.fake ? 'bad' : 'good'));
     row.appendChild(metric('Written', fmtBytes(d.writtenBytes)));
     row.appendChild(metric('Verified', fmtBytes(d.verifiedBytes)));

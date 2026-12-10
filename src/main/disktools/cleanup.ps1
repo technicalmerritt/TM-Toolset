@@ -69,10 +69,15 @@ if ($Mode -eq 'clean') {
   foreach ($c in (Get-Cats)) {
     if ($wanted -notcontains $c.id) { continue }
     Step "Cleaning $($c.label)..."
-    $before = (Measure-Cat $c).bytes
+    $before = [int64](Measure-Cat $c)['bytes']
     Clean-Cat $c
-    $total += [int64]$before
-    $cleaned += [ordered]@{ id = $c.id; label = $c.label; freedBytes = [int64]$before }
+    # Measure AGAIN and report the delta actually reclaimed: files that are
+    # locked / in use (open browser caches, thumbcache, in-use temp) are not
+    # deleted and must not be counted as freed.
+    $after = [int64](Measure-Cat $c)['bytes']
+    $freed = [int64]([math]::Max(0, $before - $after))
+    $total += $freed
+    $cleaned += [ordered]@{ id = $c.id; label = $c.label; freedBytes = $freed }
   }
   $out.cleaned = @($cleaned)
   $out.totalFreed = [int64]$total
@@ -86,8 +91,9 @@ $cats = @(); $total = [int64]0
 foreach ($c in (Get-Cats)) {
   Step "Measuring $($c.label)..."
   $m = Measure-Cat $c
-  $total += [int64]$m.bytes
-  $cats += [ordered]@{ id = $c.id; label = $c.label; bytes = [int64]$m.bytes; count = $m.count }
+  # Indexer, not .bytes/.count: .count on a hashtable resolves to .Count (=2).
+  $total += [int64]$m['bytes']
+  $cats += [ordered]@{ id = $c.id; label = $c.label; bytes = [int64]$m['bytes']; count = [int]$m['count'] }
 }
 $out.categories = @($cats)
 $out.totalBytes = [int64]$total

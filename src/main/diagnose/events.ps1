@@ -20,7 +20,9 @@ $MEAN = @{
 }
 function AddEvt { param($k, $msg, $time)
   if (-not $cat.Contains($k)) { $cat[$k] = [ordered]@{ key = $k; count = 0; latest = ''; samples = @() } }
-  $cat[$k].count++
+  # Use the indexer, NOT .count: on an ordered dictionary ".count" resolves to
+  # the built-in .Count (number of keys = 4), not the stored tally.
+  $cat[$k]['count'] = [int]$cat[$k]['count'] + 1
   $ts = ''
   try { $ts = $time.ToString('yyyy-MM-dd HH:mm') } catch { }
   if (-not $cat[$k].latest) { $cat[$k].latest = $ts }
@@ -52,8 +54,8 @@ foreach ($e in (Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartT
 $cats = @()
 foreach ($k in $cat.Keys) {
   $c = $cat[$k]
-  $cats += [ordered]@{ key = $k; count = $c.count; latest = $c.latest; meaning = $MEAN[$k]; samples = @($c.samples) }
+  $cats += [ordered]@{ key = $k; count = $c['count']; latest = $c['latest']; meaning = $MEAN[$k]; samples = @($c['samples']) }
 }
-$cats = @($cats | Sort-Object -Property count -Descending)
-$total = 0; foreach ($c in $cats) { $total += $c.count }
+$cats = @($cats | Sort-Object { $_['count'] } -Descending)
+$total = 0; foreach ($c in $cats) { $total += $c['count'] }
 [ordered]@{ ok = $true; days = 7; total = $total; categories = $cats } | ConvertTo-Json -Depth 6 -Compress

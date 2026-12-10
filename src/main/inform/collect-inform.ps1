@@ -3,6 +3,9 @@
 
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference    = 'SilentlyContinue'
+# Emit UTF-8 so vendor/device strings with (R)/(TM)/accents reach the runner
+# intact instead of mojibake through the default OEM code page.
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
 
 function Step { param($m) try { [Console]::Error.WriteLine('@@STEP@@' + $m) } catch { } }
 function Safe { param([scriptblock]$b) try { & $b } catch { $null } }

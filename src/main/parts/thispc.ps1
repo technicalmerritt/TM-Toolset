@@ -1,7 +1,14 @@
-# TM Toolset — detect THIS machine's make/model (and internal panel EDID) so the
+# TM Toolset - detect THIS machine's make/model (and internal panel EDID) so the
 # Parts tab can search for the screen/battery of the laptop it's running on.
 # Emits a single compressed JSON object on stdout.
 $ErrorActionPreference = 'SilentlyContinue'
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
+# Strip to printable ASCII so vendor strings with (R)/(TM)/accents can't reach
+# the Node runner as mojibake through the default OEM code page.
+function Clean { param($s) if ($null -eq $s) { return '' } (("" + $s) -replace '[^\x20-\x7E]', ' ').Trim() }
+# A terminating error (e.g. WmiMonitorID absent on a VM/server SKU) must still
+# leave exactly one JSON object on stdout, or the runner's parse fails.
+trap { try { [Console]::Out.WriteLine((@{ ok = $false; error = (("" + $_.Exception.Message) -replace '[^\x20-\x7E]', ' ') } | ConvertTo-Json -Compress)) } catch { }; exit 0 }
 
 function Dec($arr) { if (-not $arr) { return '' } ; (($arr | Where-Object { $_ -gt 0 } | ForEach-Object { [char]$_ }) -join '').Trim() }
 
@@ -61,15 +68,15 @@ $query = ($brand + ' ' + $friendly).Trim()
 $o = [ordered]@{
   ok           = $true
   isLaptop     = $isLaptop
-  manufacturer = $man
+  manufacturer = (Clean $man)
   brand        = $brand
-  model        = $model
-  friendly     = $friendly
-  version      = $ver
-  serial       = "$($bios.SerialNumber)".Trim()
-  panelMaker   = $panelMaker
+  model        = (Clean $model)
+  friendly     = (Clean $friendly)
+  version      = (Clean $ver)
+  serial       = (Clean "$($bios.SerialNumber)")
+  panelMaker   = (Clean $panelMaker)
   panelCode    = $panelCode
-  panelName    = $panelName
-  query        = $query
+  panelName    = (Clean $panelName)
+  query        = (Clean $query)
 }
 $o | ConvertTo-Json -Compress

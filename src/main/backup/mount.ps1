@@ -52,7 +52,18 @@ elseif ($Action -eq 'unmount') {
   if ($ext -eq '.wim' -or $MountDir) {
     if ($MountDir -and (Test-Path $MountDir)) {
       Dismount-WindowsImage -Path $MountDir -Discard -ErrorAction Stop | Out-Null
-      try { Remove-Item $MountDir -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+      # Only ever delete a mount dir THIS tool created: under %TEMP% and named
+      # TM-WIM-*. Separator-terminated prefix so a sibling path can't match, and
+      # never recursively wipe an arbitrary caller-supplied directory.
+      try {
+        $tmpRoot = [IO.Path]::GetFullPath($env:TEMP)
+        $full    = [IO.Path]::GetFullPath($MountDir)
+        $sep     = [string][IO.Path]::DirectorySeparatorChar
+        $leaf    = Split-Path $full -Leaf
+        if ($full.ToUpper().StartsWith(($tmpRoot.TrimEnd($sep) + $sep).ToUpper()) -and ($leaf -like 'TM-WIM-*')) {
+          Remove-Item $full -Recurse -Force -ErrorAction SilentlyContinue
+        }
+      } catch { }
     }
     $out.ok = $true; $out.kind = 'wim'
   }
