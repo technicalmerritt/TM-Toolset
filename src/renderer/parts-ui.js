@@ -49,6 +49,20 @@
     return v;
   }
   function quote(trade) { let v = basePrice(trade); if (store.settings.includeVat) v *= 1.2; return v; }
+  // Profit badge. Margin is gross margin on the EX-VAT customer price:
+  // profit = (part + shop fee + markup) - part cost; margin% = profit / ex-VAT price.
+  // VAT is HMRC's, not profit, so it is excluded; card fees are not modelled.
+  function profitOf(cost) { const c = Number(cost) || 0; const sellEx = basePrice(c); const profit = sellEx - c; const pct = sellEx > 0 ? (profit / sellEx) * 100 : 0; return { profit, pct, sellEx }; }
+  function marginBadge(cost) {
+    const c = Number(cost) || 0; if (!(c > 0)) return null;
+    const { profit, pct } = profitOf(c);
+    const cls = pct >= 50 ? 'parts-margin--hi' : pct >= 30 ? 'parts-margin--mid' : 'parts-margin--lo';
+    const b = el('span', 'parts-margin ' + cls);
+    b.appendChild(el('span', 'parts-margin__amt', '+' + money(profit)));
+    b.appendChild(el('span', 'parts-margin__pct', Math.round(pct) + '%'));
+    b.title = 'Profit ' + money(profit) + ' · ' + pct.toFixed(1) + '% gross margin of the ex-VAT price (part + fee + markup, minus cost). Excludes VAT and card fees.';
+    return b;
+  }
   function sTrade(id, sup) { const k = 's:' + id + '_' + sup.supplier; return store.prices[k] != null ? Number(store.prices[k]) : Math.max(12, screenBaseOf(id) + sup.off); }
   function bTrade(id, sup) { const k = 'b:' + id + '_' + sup.supplier; return store.prices[k] != null ? Number(store.prices[k]) : Math.max(8, batteryBaseOf(id) + sup.off); }
   function isCustom(prefix, id, supplier) { return store.prices[prefix + ':' + id + '_' + supplier] != null; }
@@ -172,6 +186,7 @@
     tradeLine.appendChild(editP);
     left.appendChild(tradeLine);
     left.appendChild(el('div', 'parts-card__quote', 'Customer: ' + money(quote(trade))));
+    { const mb = marginBadge(trade); if (mb) left.appendChild(mb); }
     foot.appendChild(left);
     const buy = el('button', 'btn btn--primary btn--sm', 'Buy part');
     buy.addEventListener('click', (e) => { e.preventDefault(); openUrl(buyUrl(kind, dev, sup, term)); });
@@ -686,7 +701,7 @@
     r.appendChild(mid);
     const price = el('div', 'parts-live__price');
     price.appendChild(el('div', 'parts-live__cost', it.price));
-    if (it.priceNum != null) price.appendChild(el('div', 'muted parts-live__cust', 'sell ' + money(quote(it.priceNum))));
+    if (it.priceNum != null) { price.appendChild(el('div', 'muted parts-live__cust', 'sell ' + money(quote(it.priceNum)))); const mb = marginBadge(it.priceNum); if (mb) price.appendChild(mb); }
     r.appendChild(price);
     const acts = el('div', 'parts-live__acts');
     const buy = el('button', 'btn btn--primary btn--sm', 'Buy ↗'); buy.addEventListener('click', () => openUrl(it.url)); acts.appendChild(buy);
@@ -908,6 +923,7 @@
     tradeLine.appendChild(editP);
     leftc.appendChild(tradeLine);
     leftc.appendChild(el('div', 'parts-card__quote', 'Customer: ' + money(quote(cost))));
+    { const mb = marginBadge(cost); if (mb) leftc.appendChild(mb); }
     foot.appendChild(leftc);
     card.appendChild(foot);
 

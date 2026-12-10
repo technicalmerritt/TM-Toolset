@@ -253,6 +253,83 @@
     catch { toast('Could not copy report'); }
   }
 
+  // ---- Syncro asset registration (create-only; mirrors the PC flow in inform.js) ----
+  async function openAssetModal() {
+    if (!current) { toast('Read a device first.'); return; }
+    const tk = window.activeTicket && window.activeTicket.get();
+    if (!tk || !tk.customerId) {
+      toast('Set a ticket number in the top bar first (so we know the customer).');
+      const input = document.getElementById('ticketInput'); if (input) input.focus();
+      return;
+    }
+    if (!window.syncro || !window.syncro.assetTypes) { toast('Update the app to use Syncro asset registration.'); return; }
+    els.assetCreate.disabled = true;
+    try {
+      const res = await window.syncro.assetTypes();
+      if (!res || !res.ok) { toast((res && res.message) || 'Could not load asset types.'); return; }
+      if (!res.types || !res.types.length) { toast('No asset types in Syncro yet — create one under Admin → Asset Types, then try again.'); return; }
+      els.assetType.innerHTML = '';
+      for (const t of res.types) { const o = document.createElement('option'); o.value = String(t.id); o.textContent = t.name; els.assetType.appendChild(o); }
+      els.assetName.value = (current.model || current.name || 'Apple device').trim();
+      els.assetTarget.textContent = 'Customer: ' + tk.customerName;
+      els.assetModal.hidden = false;
+    } catch (err) {
+      toast('Asset error: ' + ((err && err.message) || err));
+    } finally {
+      els.assetCreate.disabled = false;
+    }
+  }
+
+  function closeAssetModal() { if (els.assetModal) els.assetModal.hidden = true; }
+
+  async function doCreateAsset() {
+    const tk = window.activeTicket && window.activeTicket.get();
+    if (!tk || !tk.customerId) { toast('No customer — set a ticket first.'); return; }
+    if (!current) { toast('Read a device first.'); return; }
+    const r = current;
+    const assetTypeId = parseInt(els.assetType.value, 10);
+    const name = (els.assetName.value || '').trim() || (r.model || 'Apple device');
+    const bat = r.battery || {};
+    const batStr = bat.healthPct != null
+      ? bat.healthPct + '% (' + (bat.verdictLabel || '') + ')' + (bat.cycleCount != null ? ', ' + bat.cycleCount + ' cycles' : '')
+      : undefined;
+    const storage = r.storage && r.storage.totalGB ? (r.storage.freeGB + ' GB free of ' + r.storage.totalGB + ' GB') : undefined;
+    const activation = r.activation && r.activation.findMyKnown
+      ? (r.activation.findMyEnabled ? 'ON' : 'OFF')
+      : (r.activation ? 'unknown (verify manually)' : undefined);
+    // Keys best-effort match an Apple asset type's custom fields; Syncro drops unmatched keys.
+    const properties = {
+      Serial: r.serial,
+      'Serial Number': r.serial,
+      IMEI: r.imei,
+      'IMEI 2': r.imei2,
+      MEID: r.meid,
+      ICCID: r.iccid,
+      UDID: r.udid,
+      Model: r.model,
+      'Model Number': r.modelNumber,
+      'iOS Version': r.iosVersion ? r.iosVersion + (r.buildVersion ? ' (' + r.buildVersion + ')' : '') : undefined,
+      'Battery Health': batStr,
+      Storage: storage,
+      'Activation Lock': activation,
+      'Phone Number': r.phoneNumber,
+      'Wi-Fi MAC': r.wifiMac,
+      Region: r.regionInfo,
+    };
+    Object.keys(properties).forEach((k) => (properties[k] == null || properties[k] === '') && delete properties[k]);
+
+    els.assetCreate.disabled = true;
+    try {
+      const res = await window.syncro.createAsset({ customerId: tk.customerId, name, assetTypeId, serial: r.serial, properties });
+      if (res && res.ok) { closeAssetModal(); toast(res.message || 'Asset created.'); }
+      else { toast((res && res.message) || 'Could not create asset.'); }
+    } catch (err) {
+      toast('Asset error: ' + ((err && err.message) || err));
+    } finally {
+      els.assetCreate.disabled = false;
+    }
+  }
+
   async function installTools() {
     if (!window.idevice || !window.idevice.install) return;
     if (els.installMsg) { els.installMsg.hidden = false; els.installMsg.textContent = 'Installing…'; }
@@ -280,6 +357,8 @@
       content: $('#idevContent'),
       readBtn: $('#idevReadBtn'), reportBtn: $('#idevReportBtn'), syncroBtn: $('#idevSyncroBtn'),
       installBtn: $('#idevInstallBtn'), openDirBtn: $('#idevOpenDirBtn'), installMsg: $('#idevInstallMsg'),
+      assetModal: $('#idevAssetModal'), assetType: $('#idevAssetType'), assetName: $('#idevAssetName'),
+      assetTarget: $('#idevAssetTarget'), assetCreate: $('#idevAssetCreate'), assetCancel: $('#idevAssetCancel'),
     };
     if (!els.readBtn) return; // panel not present
 
@@ -289,9 +368,12 @@
     els.readBtn.addEventListener('click', readDevice);
     els.reportBtn.addEventListener('click', exportReport);
     if (els.syncroBtn) {
-      els.syncroBtn.title = 'Coming next: one-click asset registration in Syncro';
-      els.syncroBtn.addEventListener('click', () => toast('Syncro registration is the next phase — coming soon.'));
+      els.syncroBtn.title = 'Register this device as a Syncro asset on the current ticket’s customer';
+      els.syncroBtn.addEventListener('click', openAssetModal);
     }
+    if (els.assetCreate) els.assetCreate.addEventListener('click', doCreateAsset);
+    if (els.assetCancel) els.assetCancel.addEventListener('click', closeAssetModal);
+    if (els.assetModal) els.assetModal.addEventListener('click', (e) => { if (e.target === els.assetModal) closeAssetModal(); });
 
     refreshStatus(); // starts the connect-watcher itself once tools are confirmed
   }

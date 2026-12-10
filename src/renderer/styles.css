@@ -2553,6 +2553,13 @@ body { display: flex; flex-direction: column; min-height: 100vh; }
 .parts-conf--lo { background: rgba(255,107,107,0.18); color: #ff9a9a; }
 .parts-grp__hd .parts-conf { margin-left: 4px; }
 
+/* Profit margin badge on parts quotes */
+.parts-margin { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 800; border-radius: 999px; padding: 1px 8px; margin-left: 6px; white-space: nowrap; vertical-align: middle; }
+.parts-margin__pct { opacity: .85; font-weight: 700; }
+.parts-margin--hi { background: rgba(74,222,128,0.2); color: #7ee6a0; }
+.parts-margin--mid { background: rgba(255,176,99,0.2); color: #ffc078; }
+.parts-margin--lo { background: rgba(255,107,107,0.18); color: #ff9a9a; }
+
 /* ---------------------------------------------------------------------------
    Accessibility: keyboard focus + reduced motion
    --------------------------------------------------------------------------- */

@@ -55,10 +55,11 @@
           <button class="tab" data-tab="scanner"><span class="nav-ico">🔍</span>Issue Scanner</button>
           <button class="tab" data-tab="diagnose"><span class="nav-ico">🩺</span>Diagnose</button>
           <button class="tab" data-tab="crash"><span class="nav-ico">💥</span>Crash Analysis</button>
+          <div class="nav-label" data-group="hardware">Hardware</div>
           <button class="tab" data-tab="information"><span class="nav-ico">🖥️</span>Information</button>
+          <button class="tab" data-tab="storage"><span class="nav-ico">💽</span>Storage</button>
           <button class="tab" data-tab="battery"><span class="nav-ico">🔋</span>Battery</button>
           <button class="tab" data-tab="network"><span class="nav-ico">🌐</span>Networking</button>
-          <button class="tab" data-tab="storage"><span class="nav-ico">💽</span>Storage</button>
           <button class="tab" data-tab="idevice"><span class="nav-ico">📱</span>Apple Devices</button>
           <div class="nav-label" data-group="optimise">Optimise</div>
           <button class="tab" data-tab="startup"><span class="nav-ico">🚀</span>Startup Items</button>
@@ -2143,6 +2144,26 @@
         <div class="modal__actions">
           <button id="assetCancel" class="btn btn--ghost" type="button">Cancel</button>
           <button id="assetCreate" class="btn btn--primary" type="button">Create asset</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Apple-device asset dialog (own ids so it never collides with #assetModal, which inform.js binds at load) -->
+    <div id="idevAssetModal" class="modal" hidden>
+      <div class="modal__panel" role="dialog" aria-modal="true" aria-labelledby="idevAssetTitle">
+        <h2 id="idevAssetTitle">Register Apple device in Syncro</h2>
+        <p class="muted" id="idevAssetTarget"></p>
+        <label class="field">
+          <span>Asset type</span>
+          <select id="idevAssetType" class="select"></select>
+        </label>
+        <label class="field">
+          <span>Asset name</span>
+          <input id="idevAssetName" type="text" />
+        </label>
+        <div class="modal__actions">
+          <button id="idevAssetCancel" class="btn btn--ghost" type="button">Cancel</button>
+          <button id="idevAssetCreate" class="btn btn--primary" type="button">Create asset</button>
         </div>
       </div>
     </div>
