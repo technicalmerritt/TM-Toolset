@@ -10,6 +10,14 @@
   let rootTotal = 1;
   let treeNodes = [];
   let initialScanning = false;
+  // Last results per option, kept so each one's "Send to Syncro" button can
+  // build a summary of exactly what is on screen.
+  let lastClean = null;
+  let lastFreed = null;
+  let lastUsage = null;
+  let lastSpeed = null;
+  let speedPath = '';
+  let speedSizeMB = 0;
 
   function $(s) { return document.querySelector(s); }
   function arr(v) { return Array.isArray(v) ? v : v == null ? [] : [v]; }
@@ -42,6 +50,7 @@
     els.cleanScan.disabled = true;
     els.cleanStatus.hidden = false; els.cleanList.hidden = true;
     els.cleanTotal.textContent = ''; els.cleanClean.hidden = true;
+    if (els.cleanSyncro) els.cleanSyncro.hidden = true;
     els.cleanStatusText.textContent = 'Measuring...';
     try {
       const res = await window.disktools.cleanupScan();
@@ -52,6 +61,7 @@
   }
 
   function renderCats(data) {
+    lastClean = data;
     els.cleanList.hidden = false;
     els.cleanList.innerHTML = '';
     const cats = arr(data.categories);
@@ -74,6 +84,7 @@
     }
     els.cleanTotal.textContent = 'Reclaimable: ' + fmtBytes(data.totalBytes);
     els.cleanClean.hidden = selectable === 0;
+    if (els.cleanSyncro) els.cleanSyncro.hidden = !(num(data.totalBytes) > 0 || selectable > 0);
     updateCleanButton();
   }
 
@@ -100,6 +111,7 @@
       if (d.error) { toast('Clean error: ' + d.error, 'error'); return; }
       toast('Freed about ' + fmtBytes(d.totalFreed) + '.');
       cleaned = true;
+      lastFreed = num(d.totalFreed);
       await cleanupScan(); // refresh sizes
     } catch (e) { toast('Clean failed: ' + ((e && e.message) || e), 'error'); }
     finally { cleanBusy = false; els.cleanScan.disabled = false; els.cleanStatus.hidden = true; }
@@ -129,6 +141,7 @@
     els.usageScan.disabled = true; els.usageUp.disabled = true;
     els.usageResults.hidden = false; els.usageFilesWrap.hidden = true;
     els.usageFolders.innerHTML = ''; els.usageFiles.innerHTML = '';
+    if (els.usageSyncro) els.usageSyncro.hidden = true;
     els.usagePac.hidden = false; els.usagePacText.textContent = 'Scanning ' + path + ' ...';
     els.usageCrumb.textContent = path;
     currentPath = path;
@@ -149,6 +162,8 @@
       const files = arr(d.files);
       if (!files.length) els.usageFiles.appendChild(el('p', 'muted', 'No files found.'));
       for (const f of files) els.usageFiles.appendChild(bar(f.path, f.bytes, rootTotal, false));
+      lastUsage = { path: currentPath, totalBytes: num(d.totalBytes), scannedFiles: num(d.scannedFiles), folders: arr(d.folders), files: files };
+      if (els.usageSyncro) els.usageSyncro.hidden = false;
     } catch (e) { toast('Scan failed: ' + ((e && e.message) || e), 'error'); els.usagePac.hidden = true; }
     finally { usageBusy = false; initialScanning = false; els.usageScan.disabled = false; els.usageUp.disabled = false; }
   }
@@ -309,8 +324,10 @@
     if (speedBusy) { toast('A speed test is already running - please wait.', 'error'); return; }
     const path = els.speedDrive.value || 'C:\\';
     const sizeMB = parseInt(els.speedSize.value, 10) || 256;
+    speedPath = path; speedSizeMB = sizeMB;
     speedBusy = true; els.speedGo.disabled = true; els.speedCancel.hidden = false;
     els.speedResult.hidden = true; els.speedStatus.hidden = false; els.speedStatusText.textContent = 'Starting...';
+    if (els.speedSyncro) els.speedSyncro.hidden = true;
     window.TMActivity && window.TMActivity.start('usbspeed', 'Disk/USB speed test (' + path + ')');
     try {
       const res = await window.disktools.usbSpeed(path, sizeMB);
@@ -326,15 +343,64 @@
   }
   function renderSpeed(d) {
     els.speedResult.hidden = false; els.speedResult.innerHTML = '';
-    if (d.cancelled) { els.speedResult.appendChild(el('p', 'muted', 'Test cancelled - temp file cleaned up.')); return; }
+    if (d.cancelled) { lastSpeed = null; if (els.speedSyncro) els.speedSyncro.hidden = true; els.speedResult.appendChild(el('p', 'muted', 'Test cancelled - temp file cleaned up.')); return; }
     els.speedResult.appendChild(speedMetric('Sequential write', d.writeMBps + ' MB/s', d.writeMBps >= 80 ? 'good' : d.writeMBps >= 20 ? 'warn' : 'bad'));
     els.speedResult.appendChild(speedMetric('Sequential read', d.readMBps + ' MB/s', d.readMBps >= 120 ? 'good' : d.readMBps >= 30 ? 'warn' : 'bad'));
     els.speedResult.appendChild(speedMetric('4K random read', d.rand4kIops + ' IOPS', d.rand4kIops >= 2000 ? 'good' : d.rand4kIops >= 400 ? 'warn' : 'bad'));
     els.speedResult.appendChild(speedMetric('4K read rate', d.rand4kMBps + ' MB/s'));
+    lastSpeed = d;
+    if (els.speedSyncro) els.speedSyncro.hidden = false;
   }
   function cancelSpeed() {
     els.speedCancel.disabled = true; els.speedCancel.textContent = 'Cancelling...';
     window.disktools.usbSpeedCancel().finally(() => { els.speedCancel.disabled = false; els.speedCancel.textContent = 'Cancel'; });
+  }
+
+  // ---------------- Send to Syncro (per option) ----------------
+  // Each option builds an HTML summary of its own on-screen results and posts it
+  // to the active ticket as a private note via the shared helper. Returning ''
+  // makes tmSyncroPost show the friendly "run this tab first" message.
+  function esc(s) { return (window.tmEsc || ((x) => String(x == null ? '' : x)))(s); }
+
+  function cleanupSyncroHtml() {
+    if (!lastClean) return '';
+    const cats = arr(lastClean.categories).filter((c) => num(c.bytes) > 0);
+    if (!cats.length && !num(lastClean.totalBytes)) return '';
+    const rows = cats.map((c) => '<tr><td>' + esc(c.label) + '</td><td style="text-align:right">' + num(c.count).toLocaleString() + '</td><td style="text-align:right">' + esc(fmtBytes(c.bytes)) + '</td></tr>').join('');
+    let h = '<p><strong>Disk clean-up — reclaimable junk</strong></p>';
+    h += '<table border="1" cellspacing="0" cellpadding="4"><thead><tr><th style="text-align:left">Category</th><th style="text-align:right">Files</th><th style="text-align:right">Size</th></tr></thead><tbody>' + rows + '</tbody></table>';
+    h += '<p>Total reclaimable: <strong>' + esc(fmtBytes(lastClean.totalBytes)) + '</strong></p>';
+    if (cleaned && lastFreed != null) h += '<p>Freed this session: <strong>' + esc(fmtBytes(lastFreed)) + '</strong></p>';
+    return h;
+  }
+
+  function usageSyncroHtml() {
+    if (!lastUsage) return '';
+    const total = Math.max(1, num(lastUsage.totalBytes));
+    const byBytes = (xs) => arr(xs).slice().sort((a, b) => num(b.bytes) - num(a.bytes));
+    const folders = byBytes(lastUsage.folders).filter((f) => f.name !== '<Files>').slice(0, 15);
+    const files = byBytes(lastUsage.files).slice(0, 15);
+    const pct = (b) => ((num(b) / total) * 100).toFixed(1) + '%';
+    const row = (name, bytes) => '<tr><td>' + esc(name) + '</td><td style="text-align:right">' + esc(fmtBytes(bytes)) + '</td><td style="text-align:right">' + pct(bytes) + '</td></tr>';
+    let h = '<p><strong>Disk usage — ' + esc(lastUsage.path) + '</strong><br>Total ' + esc(fmtBytes(lastUsage.totalBytes)) + ' in ' + num(lastUsage.scannedFiles).toLocaleString() + ' items</p>';
+    if (folders.length) h += '<p><strong>Largest folders</strong></p><table border="1" cellspacing="0" cellpadding="4"><thead><tr><th style="text-align:left">Folder</th><th style="text-align:right">Size</th><th style="text-align:right">%</th></tr></thead><tbody>' + folders.map((f) => row(f.name, f.bytes)).join('') + '</tbody></table>';
+    if (files.length) h += '<p><strong>Largest files</strong></p><table border="1" cellspacing="0" cellpadding="4"><thead><tr><th style="text-align:left">File</th><th style="text-align:right">Size</th><th style="text-align:right">%</th></tr></thead><tbody>' + files.map((f) => row(f.path, f.bytes)).join('') + '</tbody></table>';
+    return h;
+  }
+
+  function speedSyncroHtml() {
+    if (!lastSpeed || lastSpeed.cancelled) return '';
+    const d = lastSpeed;
+    const rows = [
+      ['Sequential write', d.writeMBps + ' MB/s'],
+      ['Sequential read', d.readMBps + ' MB/s'],
+      ['4K random read', d.rand4kIops + ' IOPS'],
+      ['4K read rate', d.rand4kMBps + ' MB/s'],
+    ].map((r) => '<tr><td>' + esc(r[0]) + '</td><td style="text-align:right">' + esc(r[1]) + '</td></tr>').join('');
+    let h = '<p><strong>Drive / USB speed test</strong>';
+    if (speedPath) h += '<br>Drive ' + esc(speedPath) + (speedSizeMB ? ' · ' + speedSizeMB + ' MB test file' : '');
+    h += '</p><table border="1" cellspacing="0" cellpadding="4"><tbody>' + rows + '</tbody></table>';
+    return h;
   }
 
   // ---------------- sub-nav ----------------
@@ -365,6 +431,9 @@
     els.cleanStatus = $('#cleanupStatus');
     els.cleanStatusText = $('#cleanupStatusText');
     els.cleanList = $('#cleanupList');
+    els.cleanSyncro = $('#cleanupSyncro');
+    els.usageSyncro = $('#usageSyncro');
+    els.speedSyncro = $('#speedSyncro');
     els.usageDrive = $('#usageDrive');
     els.usageScan = $('#usageScan');
     els.usageUp = $('#usageUp');
@@ -384,6 +453,9 @@
     els.usageUp.addEventListener('click', () => { if (currentPath) usageScan(parentPath(currentPath)); });
     els.speedGo.addEventListener('click', runSpeed);
     els.speedCancel.addEventListener('click', cancelSpeed);
+    els.cleanSyncro && els.cleanSyncro.addEventListener('click', () => window.tmSyncroPost(els.cleanSyncro, 'TM Toolset — Disk Clean-up', cleanupSyncroHtml()));
+    els.usageSyncro && els.usageSyncro.addEventListener('click', () => window.tmSyncroPost(els.usageSyncro, 'TM Toolset — Disk Usage', usageSyncroHtml()));
+    els.speedSyncro && els.speedSyncro.addEventListener('click', () => window.tmSyncroPost(els.speedSyncro, 'TM Toolset — Drive / USB Speed Test', speedSyncroHtml()));
 
     if (window.disktools && window.disktools.onProgress) {
       window.disktools.onProgress((p) => {
