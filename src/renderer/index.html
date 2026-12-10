@@ -952,7 +952,11 @@
         </div>
       </div>
       <p id="logsMeta" class="muted"></p>
-      <pre id="logsView" class="repairs-log repairs-log--tall"></pre>
+      <div class="logs-filterbar">
+        <input id="logsSearch" class="logs-search" type="search" placeholder="Filter by any text…" aria-label="Filter activity log by text" />
+        <select id="logsCat" class="select logs-cat" aria-label="Filter activity log by category"><option value="">All categories</option></select>
+      </div>
+      <div id="logsView" class="logs-table-wrap repairs-log--tall" role="region" aria-label="Activity log entries" tabindex="0"></div>
     </section>
 
     <!-- ================= BOARD-LEVEL REPAIR ================= -->

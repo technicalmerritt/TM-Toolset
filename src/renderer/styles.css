@@ -1468,6 +1468,29 @@ body {
 .repairs-state--warn { color: #f3b23c; }
 .repairs-state--bad { color: #ff5c6c; }
 .repairs-log--tall { max-height: 60vh; }
+
+/* Activity log — filterable table */
+.logs-filterbar { display: flex; gap: 10px; margin: 12px 0 0; flex-wrap: wrap; align-items: center; }
+.logs-search { flex: 1 1 220px; min-width: 180px; background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: 8px; color: var(--text); padding: 9px 11px; font: inherit; font-size: 13px; outline: none; }
+.logs-search:focus { border-color: var(--accent); }
+.logs-cat { flex: 0 0 auto; }
+.logs-table-wrap { margin: 10px 0 0; background: #0b1526; border: 1px solid var(--border); border-radius: 8px; overflow: auto; }
+.logs-table-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.logs-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.logs-table th, .logs-table td { text-align: left; padding: 7px 10px; border-bottom: 1px solid rgba(255,255,255,.05); vertical-align: top; }
+.logs-table thead th { position: sticky; top: 0; background: #0e1b33; color: var(--text-dim); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; z-index: 1; }
+.logs-table tbody tr:hover { background: rgba(255,255,255,.03); }
+.logs-table td.lg-time { white-space: nowrap; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.logs-table td.lg-cat { white-space: nowrap; }
+.logs-table td.lg-detail { color: var(--text-dim); word-break: break-word; }
+.lg-cat__badge { display: inline-block; padding: 1px 7px; border-radius: 999px; background: var(--bg-elev-2); border: 1px solid var(--border); font-size: 11px; }
+.lg-status { white-space: nowrap; font-weight: 600; color: var(--text-dim); }
+.lg-status__glyph { display: inline-block; width: 14px; text-align: center; margin-right: 4px; font-weight: 700; }
+.logs-table tr.lg--good .lg-status { color: #5fd08a; }
+.logs-table tr.lg--warn .lg-status { color: #f2b84b; }
+.logs-table tr.lg--bad .lg-status { color: #ff6b78; }
+.logs-empty { padding: 16px; color: var(--text-dim); font-size: 13px; }
+
 .repairs-log {
   margin: 12px 0 0;
   background: #0b1526;
