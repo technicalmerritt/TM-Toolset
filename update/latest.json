@@ -1,6 +1,6 @@
 {
-  "version": "0.70.67",
-  "notes": "New feature: Intake & QC checklists. A new “Checklists” tab (under Deliver) gives you two tick-lists per job — an Intake list for recording the device's condition on arrival (powers on, screen, damage, adapter, passwords, backup needed) and a QC / handback list for the quality checks before it goes back (boots cleanly, issue resolved, updates, drivers, Wi-Fi, audio, battery, cleanup, data intact, and more). Each item is OK / Issue / N/A with an optional note. It saves automatically, per ticket, so it's exactly as you left it when you reopen the job, and you can post it to the ticket as a private note. When a QC list is filled in, the Customer Report picks it up and adds a tidy “Quality checks” section — nothing changes on the report if you don't use it.",
-  "zip": "tmtoolset-app-0.70.67.zip",
-  "sha256": "6c12ee37284e8c65c6daeafa799b90cc7cd2520583746ed664943c73d57c6f7c"
+  "version": "0.70.68",
+  "notes": "New feature: Thermals tab (Hardware). Shows the temperatures Windows will report without installing a low-level kernel driver — honestly labelled. ACPI thermal-zone readings (board-reported and clearly marked approximate, not a true CPU die sensor), NVIDIA GPU temperature via nvidia-smi when that tool is present, drive temperatures reused from the SMART read, and a best-effort fan readout that says plainly when Windows doesn't expose fan RPM. Colour-coded, with a note pointing to HWiNFO for a full per-sensor readout, and a one-click post to the ticket. No external binary is bundled or installed.",
+  "zip": "tmtoolset-app-0.70.68.zip",
+  "sha256": "7d71afa0902842651663e6992137a95883e36e8d93c02bb9043b7e3ac627012c"
 }

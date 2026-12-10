@@ -1,6 +1,6 @@
 {
   "name": "tm-toolset",
-  "version": "0.70.67",
+  "version": "0.70.68",
   "description": "TM Toolset — technician diagnostic suite by Technical Merritt Computer Services.",
   "license": "UNLICENSED",
   "private": true,
@@ -37,6 +37,7 @@
       "**/backup/**",
       "**/drivers/**",
       "**/net/**",
+      "**/thermal/**",
       "**/bios/**",
       "**/diagnose/**",
       "**/debloat/**",

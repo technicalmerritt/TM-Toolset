@@ -59,6 +59,7 @@
           <button class="tab" data-tab="information"><span class="nav-ico">🖥️</span>Information</button>
           <button class="tab" data-tab="storage"><span class="nav-ico">💽</span>Storage</button>
           <button class="tab" data-tab="battery"><span class="nav-ico">🔋</span>Battery</button>
+          <button class="tab" data-tab="thermal"><span class="nav-ico">🌡️</span>Thermals</button>
           <button class="tab" data-tab="network"><span class="nav-ico">🌐</span>Networking</button>
           <button class="tab" data-tab="idevice"><span class="nav-ico">📱</span>Apple Devices</button>
           <div class="nav-label" data-group="optimise">Optimise</div>
@@ -2014,6 +2015,28 @@
     </div>
 
     <!-- ================= CUSTOMER REPORT ================= -->
+    <main id="panel-thermal" class="panel" hidden>
+      <div class="info-top">
+        <div class="info-top__text">
+          <h1>Thermals</h1>
+          <p class="muted">What Windows itself will tell us about temperatures — honestly labelled. No kernel driver is installed.</p>
+        </div>
+        <div class="info-top__actions">
+          <button id="thRead" class="btn btn--primary" type="button">Read temperatures</button>
+          <button id="thSyncro" class="btn btn--ghost" type="button" disabled>Post to Syncro</button>
+        </div>
+      </div>
+
+      <div id="thermalStatus" class="scan-status" hidden>
+        <div class="spinner" aria-hidden="true"></div>
+        <p id="thermalStatusText" class="muted">Reading temperatures…</p>
+      </div>
+
+      <div id="thermalResult" class="th-result"></div>
+
+      <p class="muted th-note">Windows exposes very little temperature data without a low-level driver. The “ACPI thermal zone” figures are board-reported and <b>approximate</b> — they are not a true CPU die temperature, and on many laptops they aren't exposed at all. For a full per-core / per-sensor readout, use a dedicated tool such as HWiNFO.</p>
+    </main>
+
     <main id="panel-checklist" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
@@ -2263,6 +2286,7 @@
     <script src="backup-ui.js"></script>
     <script src="drivers-ui.js"></script>
     <script src="net-ui.js"></script>
+    <script src="thermal-ui.js"></script>
     <script src="bios-ui.js"></script>
     <script src="diagnose-ui.js"></script>
     <script src="debloat-ui.js"></script>

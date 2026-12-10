@@ -2635,3 +2635,10 @@ summary:focus-visible,
 }
 .ck-item__note:focus { outline: none; border-color: var(--accent); }
 .ck-item__note:placeholder-shown { color: var(--text-dim); }
+
+/* ---- Thermals ---- */
+.th-result { display: flex; flex-direction: column; gap: 6px; }
+.th-sec { margin: 4px 0 10px; }
+.th-sec__h { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-dim); margin: 8px 0 6px; }
+.th-sec__hint { margin: 0 0 8px; font-size: 12.5px; }
+.th-note { margin-top: 14px; font-size: 12.5px; max-width: 80ch; border-top: 1px solid var(--border); padding-top: 12px; }

@@ -113,6 +113,15 @@ contextBridge.exposeInMainWorld('report', {
   saveHtml: (args) => ipcRenderer.invoke('report:saveHtml', args),
 });
 
+contextBridge.exposeInMainWorld('thermal', {
+  read: () => ipcRenderer.invoke('thermal:read'),
+  onProgress: (cb) => {
+    const handler = (_e, msg) => cb(msg);
+    ipcRenderer.on('thermal:progress', handler);
+    return () => ipcRenderer.removeListener('thermal:progress', handler);
+  },
+});
+
 contextBridge.exposeInMainWorld('checklist', {
   get: (args) => ipcRenderer.invoke('checklist:get', args),
   save: (args) => ipcRenderer.invoke('checklist:save', args),

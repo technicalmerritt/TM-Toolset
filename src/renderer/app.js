@@ -18,6 +18,7 @@ window.addEventListener('DOMContentLoaded', () => {
     bios: document.getElementById('panel-bios'),
     diagnose: document.getElementById('panel-diagnose'),
     battery: document.getElementById('panel-battery'),
+    thermal: document.getElementById('panel-thermal'),
     devices: document.getElementById('panel-devices'),
     idevice: document.getElementById('panel-idevice'),
     repairs: document.getElementById('panel-repairs'),

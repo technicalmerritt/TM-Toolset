@@ -1659,6 +1659,18 @@ function registerIpc() {
     catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
 
+  // ---- Thermals (ACPI zones + nvidia-smi GPU + best-effort fans; honest/limited) ----
+  const thermalProgress = (msg) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('thermal:progress', msg);
+  };
+  ipcMain.handle('thermal:read', async () => {
+    try {
+      return { ok: true, data: await runPowerShellScript({
+        scriptPath: path.join(__dirname, 'thermal', 'thermal.ps1'), scriptArgs: ['-Action', 'read'], onProgress: thermalProgress, timeoutMs: 30000,
+      }) };
+    } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
+  });
+
   // ---- BIOS / UEFI firmware bench ----
   const biosProgress = (msg) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('bios:progress', msg);
