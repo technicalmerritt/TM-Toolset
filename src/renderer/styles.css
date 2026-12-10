@@ -1668,23 +1668,25 @@ body { display: flex; flex-direction: column; min-height: 100vh; }
 .rec-cat { background: var(--bg-elev-2); border: 1px solid var(--border); color: var(--text-dim); border-radius: 999px; padding: 5px 13px; font: inherit; font-size: 12.5px; cursor: pointer; }
 .rec-cat:hover { color: var(--text); }
 .rec-cat--active { background: var(--accent); border-color: var(--accent); color: #fff; }
-.rec-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.rec-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; }
 .rec-card { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
-.rec-card__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.rec-card__name { font-weight: 700; font-size: 14px; }
-.rec-card__tag { font-size: 10px; color: var(--text-dim); background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
-.rec-card__desc { margin: 0; font-size: 12.5px; color: var(--text-dim); flex: 1; }
+/* Name on its own full-width line with the category as a small label beneath,
+   so a wrapping course title never collides with the tag. */
+.rec-card__head { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.rec-card__name { font-weight: 700; font-size: 15px; line-height: 1.35; }
+.rec-card__tag { font-size: 10.5px; color: var(--text-dim); background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+.rec-card__desc { margin: 0; font-size: 13.5px; color: var(--text-dim); line-height: 1.55; flex: 1; }
 .rec-card .btn { align-self: flex-start; }
 
 /* Industry News */
-.news-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; margin-top: 8px; }
+.news-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; margin-top: 8px; }
 .news-card { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
 .news-card__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .news-card__src { font-size: 11px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .04em; }
 .news-card__time { font-size: 11px; color: var(--text-dim); }
-.news-card__title { font-size: 15px; font-weight: 600; color: var(--text); text-decoration: none; line-height: 1.35; }
+.news-card__title { font-size: 15.5px; font-weight: 600; color: var(--text); text-decoration: none; line-height: 1.4; }
 .news-card__title:hover { color: var(--accent); text-decoration: underline; }
-.news-card__sum { margin: 0; font-size: 12.5px; color: var(--text-dim); line-height: 1.5; flex: 1; }
+.news-card__sum { margin: 0; font-size: 13.5px; color: var(--text-dim); line-height: 1.6; flex: 1; }
 .news-card__actions { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
 .news-card__actions .btn { flex: 0 0 auto; }
 .news-x { margin-left: auto; width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--text-dim); font-size: 16px; line-height: 1; cursor: pointer; }

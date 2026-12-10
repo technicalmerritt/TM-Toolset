@@ -1,6 +1,6 @@
 {
-  "version": "0.70.90",
-  "notes": "Consistent icons. The emoji on the Overview dashboard tiles, the Storage sub-tabs (Drive Health, Disk Tools, Backup & Clone), the Driver fix / Problem devices switch, the History sub-tab, the top-bar Search button and the Apple-device header are now line icons matching the sidebar, so the whole app reads as one icon set. Overview tiles tint their icon to match the result (green / amber / red).",
-  "zip": "tmtoolset-app-0.70.90.zip",
-  "sha256": "a5614245b11f9fbd3f209f0250ba3eeccb0e4c532404d64c1750dad63fa0756c"
+  "version": "0.70.91",
+  "notes": "More readable News and Training. Industry News story summaries and Microsoft 365 course cards use larger, higher-contrast body text with roomier line spacing and wider cards, and a course title no longer collides with its category label. Removed a stray emoji from the News buttons.",
+  "zip": "tmtoolset-app-0.70.91.zip",
+  "sha256": "83f703f2084d01c1d39c9195971b7dd7c4041ee461303ef8b02e1a947d8f3f22"
 }

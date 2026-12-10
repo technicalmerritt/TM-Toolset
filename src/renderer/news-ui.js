@@ -137,7 +137,7 @@
     const read = el('button', 'btn btn--primary btn--sm', 'Read');
     read.type = 'button';
     read.addEventListener('click', () => openLink(it.link));
-    const notint = el('button', 'btn btn--ghost btn--sm', '👎 Not interested');
+    const notint = el('button', 'btn btn--ghost btn--sm', 'Not interested');
     notint.type = 'button';
     notint.addEventListener('click', () => { learnNotInterested(it); render(); toast('Got it - fewer stories like that.'); });
     const hide = el('button', 'news-x', '×');
