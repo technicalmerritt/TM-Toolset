@@ -29,7 +29,7 @@
   function toast(m) { const t = $('#toast'); if (!t) return; t.textContent = m; t.classList.add('toast--show'); setTimeout(() => t.classList.remove('toast--show'), 2800); }
   function persist(patch) { if (window.parts && window.parts.save) window.parts.save(patch).catch(() => {}); }
   function openUrl(u) { if (window.sys && window.sys.openUrl) window.sys.openUrl(u); }
-  function copyText(txt, msg) { try { navigator.clipboard.writeText(txt).then(() => toast(msg || 'Copied.')).catch(() => {}); } catch (e) { /* ignore */ } }
+  function copyText(txt, msg) { window.tmCopy(txt).then((ok) => { if (ok) toast(msg || 'Copied.'); }); }
 
   // ---- device helpers (iPhone + iPad share one engine) ----
   function deviceById(id) { return (D.iphones || []).find((x) => x.id === id) || (D.ipads || []).find((x) => x.id === id); }

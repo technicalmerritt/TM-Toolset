@@ -386,7 +386,7 @@
 
   function copyBtn(text) {
     var b = el('button', { class: 'btn btn--ghost btn--sm', type: 'button', text: 'Copy' });
-    b.addEventListener('click', function () { try { navigator.clipboard.writeText(text).then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1400); }); } catch (e) { b.textContent = '—'; } });
+    b.addEventListener('click', function () { window.tmCopy(text).then(function (ok) { if (ok) { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1400); } else { b.textContent = '—'; } }); });
     return b;
   }
   function linkRow(label, url) {

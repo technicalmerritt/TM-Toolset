@@ -1,6 +1,6 @@
 {
-  "version": "0.70.99",
-  "notes": "The Customer Report now shows your logo again. Electron can't fetch a local file, so the report quietly fell back to a plain-text name; the logo is now loaded via the app and prefers your white-label logo if you've set one.",
-  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.99.zip",
-  "sha256": "c6481bc9455986057d0b59c6d8803d9064b665973540f4c45622b891c755a64f"
+  "version": "0.70.100",
+  "notes": "Copy buttons work again. The app denies the clipboard permission, so the Copy actions in Issue Scanner, Apple Devices, Emsisoft and Parts & Quotes silently did nothing; they now use a permission-free fallback that copies reliably.",
+  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.100.zip",
+  "sha256": "ab57b119de44acfa3674d3cbd65f55bfccf2283db1f3c09c928efd5031e77ca5"
 }

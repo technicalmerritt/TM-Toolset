@@ -90,4 +90,30 @@
     if (typeof opts === 'string') opts = { message: opts };
     return openModal(Object.assign({ kind: 'confirm' }, opts));
   };
+
+  // Copy to clipboard that works from file://. The app denies the clipboard
+  // permission, so navigator.clipboard.writeText throws NotAllowedError; fall
+  // back to a hidden-textarea execCommand('copy'), which needs no permission.
+  // Returns a Promise<boolean>.
+  window.tmCopy = async function (text) {
+    const s = String(text == null ? '' : text);
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(s);
+        return true;
+      }
+    } catch { /* denied on file:// — fall back */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = s;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus(); ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return !!ok;
+    } catch { return false; }
+  };
 })();

@@ -306,12 +306,8 @@
 
   async function copyError() {
     const text = `${els.errorMsg.textContent}\n\n${els.errorDetail.textContent}`;
-    try {
-      await navigator.clipboard.writeText(text);
-      toast('Details copied.');
-    } catch {
-      toast('Could not copy — please select the text manually.', 'error');
-    }
+    if (await window.tmCopy(text)) toast('Details copied.');
+    else toast('Could not copy — please select the text manually.', 'error');
   }
 
   async function runSurface() {

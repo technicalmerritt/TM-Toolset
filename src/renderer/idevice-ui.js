@@ -205,7 +205,7 @@
     els.content.querySelectorAll('.idev-copy').forEach((el) => {
       el.addEventListener('click', () => {
         const v = el.getAttribute('data-copy') || el.textContent;
-        try { navigator.clipboard.writeText(v); toast('Copied'); } catch { /* ignore */ }
+        window.tmCopy(v).then((ok) => { if (ok) toast('Copied'); });
       });
     });
   }
@@ -256,8 +256,7 @@
 
   function exportReport() {
     if (!current) return;
-    try { navigator.clipboard.writeText(buildReportText(current)); toast('Report copied to clipboard'); }
-    catch { toast('Could not copy report'); }
+    window.tmCopy(buildReportText(current)).then((ok) => toast(ok ? 'Report copied to clipboard' : 'Could not copy report'));
   }
 
   // ---- Syncro asset registration (create-only; mirrors the PC flow in inform.js) ----
