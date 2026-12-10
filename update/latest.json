@@ -1,6 +1,6 @@
 {
-  "version": "0.70.98",
-  "notes": "Fixes credential and price entry in Parts & Quotes: Electron blocks the native text-entry popup, so setting trade prices, product links, eBay/Target keys, the GitHub sync token and laptop costs silently did nothing. These now use a proper in-app dialog (with masked entry for secrets).",
-  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.98.zip",
-  "sha256": "0edc68b0744201e0ffb022e9a4c51dcfb4e67bccf289f5b285361ef3970b094d"
+  "version": "0.70.99",
+  "notes": "The Customer Report now shows your logo again. Electron can't fetch a local file, so the report quietly fell back to a plain-text name; the logo is now loaded via the app and prefers your white-label logo if you've set one.",
+  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.99.zip",
+  "sha256": "c6481bc9455986057d0b59c6d8803d9064b665973540f4c45622b891c755a64f"
 }

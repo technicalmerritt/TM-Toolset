@@ -1247,6 +1247,33 @@ function registerIpc() {
     }
   });
 
+  // The customer report inlines its logo so the exported HTML/PDF is
+  // self-contained. The renderer can't fetch() a file:// asset, so read it
+  // here: prefer the white-label logo, else the bundled light-background one.
+  ipcMain.handle('report:logo', async () => {
+    const rendererDir = path.join(__dirname, '..', 'renderer');
+    async function readBundled(name) {
+      const safe = path.basename(name || 'logo-light.svg');
+      const full = path.join(rendererDir, safe);
+      const ext = path.extname(safe).toLowerCase();
+      if (ext === '.svg') return { ok: true, svg: await fsp.readFile(full, 'utf8') };
+      const buf = await fsp.readFile(full);
+      const mime = ext === '.png' ? 'image/png' : (ext === '.jpg' || ext === '.jpeg') ? 'image/jpeg' : (ext === '.webp') ? 'image/webp' : (ext === '.gif') ? 'image/gif' : 'application/octet-stream';
+      return { ok: true, dataUrl: 'data:' + mime + ';base64,' + buf.toString('base64') };
+    }
+    try {
+      const cfg = await readConfig();
+      const logo = (cfg.theme && cfg.theme.logo) || '';
+      if (typeof logo === 'string' && logo.indexOf('data:') === 0) return { ok: true, dataUrl: logo };
+      if (logo && !/[\\/]/.test(logo)) {
+        try { return await readBundled(logo); } catch { /* fall through to default */ }
+      }
+      return await readBundled('logo-light.svg');
+    } catch (e) {
+      try { return await readBundled('logo-light.svg'); } catch { return { ok: false, error: (e && e.message) || String(e) }; }
+    }
+  });
+
   // ---- Industry news (RSS aggregation) ----
   ipcMain.handle('news:fetch', async () => {
     try {

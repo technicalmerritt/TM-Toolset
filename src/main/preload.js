@@ -111,6 +111,7 @@ contextBridge.exposeInMainWorld('news', {
 
 contextBridge.exposeInMainWorld('report', {
   saveHtml: (args) => ipcRenderer.invoke('report:saveHtml', args),
+  logo: () => ipcRenderer.invoke('report:logo'),
 });
 
 contextBridge.exposeInMainWorld('thermal', {

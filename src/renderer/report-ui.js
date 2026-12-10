@@ -280,8 +280,15 @@
     } catch {
       const st = document.createElement('style'); st.textContent = REPORT_CSS; document.head.appendChild(st);
     }
-    // Preload the logo for the report header.
-    fetch('logo-light.svg').then((r) => r.text()).then((t) => { if (t && t.indexOf('<svg') >= 0) logoSvg = t; }).catch(() => {});
+    // Preload the logo for the report header. Electron can't fetch() a file://
+    // asset, so the main process reads it (and prefers the white-label logo).
+    if (window.report && window.report.logo) {
+      window.report.logo().then((r) => {
+        if (!r || !r.ok) return;
+        if (r.svg && r.svg.indexOf('<svg') >= 0) logoSvg = r.svg;
+        else if (r.dataUrl) logoSvg = '<img src="' + r.dataUrl + '" alt="">';
+      }).catch(() => {});
+    }
 
     els.build.addEventListener('click', build);
     els.print.addEventListener('click', doPrint);
