@@ -1,6 +1,6 @@
 {
-  "version": "0.70.95",
-  "notes": "Accessibility and scannability: the Issue Scanner now auto-expands only Critical findings and adds Expand/Collapse-all; the Recommended Tools install dialog traps focus, closes on Escape and restores focus; live status lines announce to screen readers.",
-  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.95.zip",
-  "sha256": "576259de1328bbe7ba74dc624861a02597536fc5e5916a4aae4706282b16d497"
+  "version": "0.70.96",
+  "notes": "Filter the long lists: Debloat, Startup Items and the Installed Programs table now have a live search box (by name or publisher), with a running count of what's shown.",
+  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.96.zip",
+  "sha256": "bce6ba32f89931fd5ba82b89c99b2fbe708620ca408d93d50c84c5c34ef776fa"
 }

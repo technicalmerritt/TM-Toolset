@@ -250,16 +250,34 @@
     if (usb.length) hc.appendChild(el('p', 'info-line', 'USB devices seen — ' + usb.slice(0, 12).join(', ')));
     els.content.appendChild(hc);
 
-    // Installed programs
+    // Installed programs — with a live filter (this is the longest list here)
     const progs = arr(d.programs);
     const pc = card(`Installed programs (${progs.length})`);
     if (progs.length) {
-      pc.appendChild(
-        table(
-          ['Name', 'Version', 'Publisher', 'Installed'],
-          progs.map((p) => [p.name, p.version, p.publisher, p.installed])
-        )
+      const search = el('input', 'logs-search info-progsearch');
+      search.type = 'search';
+      search.placeholder = 'Filter by name or publisher…';
+      search.setAttribute('aria-label', 'Filter installed programs');
+      const count = el('p', 'muted info-progcount', progs.length + ' programs');
+      const tbl = table(
+        ['Name', 'Version', 'Publisher', 'Installed'],
+        progs.map((p) => [p.name, p.version, p.publisher, p.installed])
       );
+      const bodyRows = Array.from(tbl.tBodies[0] ? tbl.tBodies[0].rows : []);
+      const hay = progs.map((p) => ((p.name || '') + ' ' + (p.publisher || '')).toLowerCase());
+      search.addEventListener('input', () => {
+        const q = search.value.trim().toLowerCase();
+        let shown = 0;
+        bodyRows.forEach((tr, i) => {
+          const vis = !q || hay[i].indexOf(q) >= 0;
+          tr.style.display = vis ? '' : 'none';
+          if (vis) shown++;
+        });
+        count.textContent = q ? (shown + ' of ' + progs.length + ' programs') : (progs.length + ' programs');
+      });
+      pc.appendChild(search);
+      pc.appendChild(count);
+      pc.appendChild(tbl);
     } else {
       pc.appendChild(el('p', 'muted', 'No installed programs were enumerated.'));
     }

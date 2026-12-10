@@ -601,6 +601,9 @@
         <pre id="startupErrorDetail" class="finding__detail"></pre>
       </div>
 
+      <div class="logs-filterbar" id="startupFilterBar" hidden>
+        <input id="startupSearch" class="logs-search" type="search" placeholder="Filter by name, command or publisher…" aria-label="Filter startup items" />
+      </div>
       <div id="startupList" class="startup-list" hidden></div>
     </section>
 
@@ -1520,6 +1523,7 @@
         </div>
       </div>
       <div class="bk-actions">
+        <input id="dbSearch" class="logs-search db-search" type="search" placeholder="Filter by name or publisher…" aria-label="Filter installed software" />
         <label class="drv-auto"><input id="dbFlaggedOnly" type="checkbox" /> <span>Show flagged bloat only</span></label>
         <button id="dbUninstall" class="btn btn--primary btn--danger" type="button" hidden>Uninstall selected</button>
         <span id="dbTotal" class="dt-total"></span>

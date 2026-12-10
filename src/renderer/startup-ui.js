@@ -4,6 +4,7 @@
   const els = {};
   let loaded = false;
   let loading = false;
+  let allItems = [];
 
   function $(s) {
     return document.querySelector(s);
@@ -35,7 +36,8 @@
         showError(res ? res.error : 'Unknown error');
         return;
       }
-      render(arr(res.data && res.data.items));
+      allItems = arr(res.data && res.data.items);
+      render();
     } catch (e) {
       showError((e && e.message) || String(e));
     } finally {
@@ -50,15 +52,27 @@
     els.error.hidden = false;
   }
 
-  function render(items) {
+  function render() {
     els.status.hidden = true;
     els.error.hidden = true;
     els.list.hidden = false;
     els.list.innerHTML = '';
-    if (!items.length) {
+    if (els.filterBar) els.filterBar.hidden = !allItems.length;
+    if (!allItems.length) {
       const p = document.createElement('p');
       p.className = 'muted';
       p.textContent = 'No startup items found.';
+      els.list.appendChild(p);
+      return;
+    }
+    const q = (els.search && els.search.value || '').trim().toLowerCase();
+    const items = q
+      ? allItems.filter((it) => ((it.name || '') + ' ' + (it.command || '') + ' ' + (it.location || '') + ' ' + (it.publisher || '')).toLowerCase().indexOf(q) >= 0)
+      : allItems;
+    if (!items.length) {
+      const p = document.createElement('p');
+      p.className = 'muted';
+      p.textContent = 'No startup items match “' + (els.search ? els.search.value : '') + '”.';
       els.list.appendChild(p);
       return;
     }
@@ -196,9 +210,12 @@
     els.errorDetail = $('#startupErrorDetail');
     els.list = $('#startupList');
     els.refresh = $('#startupRefresh');
+    els.search = $('#startupSearch');
+    els.filterBar = $('#startupFilterBar');
     if (!els.list) return;
 
     els.refresh && els.refresh.addEventListener('click', load);
+    if (els.search) els.search.addEventListener('input', () => { if (allItems.length) render(); });
     // Lazy-load the first time the tab is opened.
     const tab = document.querySelector('.tab[data-tab="startup"]');
     if (tab) tab.addEventListener('click', () => { if (!loaded) load(); });

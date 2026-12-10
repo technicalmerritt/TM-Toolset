@@ -33,8 +33,14 @@
     els.list.hidden = false;
     els.list.innerHTML = '';
     const flaggedOnly = els.flaggedOnly.checked;
-    const shown = apps.filter((a) => !flaggedOnly || a.bloat);
-    els.total.textContent = apps.length + ' apps · ' + apps.filter((a) => a.bloat).length + ' flagged';
+    const q = (els.search && els.search.value || '').trim().toLowerCase();
+    const shown = apps.filter((a) => {
+      if (flaggedOnly && !a.bloat) return false;
+      if (q && ((a.name || '') + ' ' + (a.publisher || '')).toLowerCase().indexOf(q) < 0) return false;
+      return true;
+    });
+    const base = apps.length + ' apps · ' + apps.filter((a) => a.bloat).length + ' flagged';
+    els.total.textContent = (q || flaggedOnly) ? (base + ' · ' + shown.length + ' shown') : base;
     // flagged first, then by size
     shown.sort((a, b) => (b.bloat ? 1 : 0) - (a.bloat ? 1 : 0) || (b.sizeMB || 0) - (a.sizeMB || 0));
     if (!shown.length) { els.list.appendChild(el('p', 'muted', 'Nothing to show.')); return; }
@@ -92,11 +98,12 @@
   function appendLog(l) { els.log.textContent += String(l).replace(/\s+$/, '') + '\n'; els.log.scrollTop = els.log.scrollHeight; }
 
   window.addEventListener('DOMContentLoaded', () => {
-    els.scan = $('#dbScan'); els.flaggedOnly = $('#dbFlaggedOnly'); els.uninstall = $('#dbUninstall'); els.total = $('#dbTotal');
+    els.scan = $('#dbScan'); els.flaggedOnly = $('#dbFlaggedOnly'); els.uninstall = $('#dbUninstall'); els.total = $('#dbTotal'); els.search = $('#dbSearch');
     els.status = $('#dbStatus'); els.list = $('#dbList'); els.runner = $('#dbRunner'); els.state = $('#dbState'); els.log = $('#dbLog');
     if (!els.list) return;
     els.scan.addEventListener('click', scan);
     els.flaggedOnly.addEventListener('change', () => { if (apps.length) render(); });
+    if (els.search) els.search.addEventListener('input', () => { if (apps.length) render(); });
     els.uninstall.addEventListener('click', uninstall);
     if (window.debloat && window.debloat.onProgress) window.debloat.onProgress((m) => { if (busy) appendLog('   ' + m); });
     const tab = document.querySelector('.tab[data-tab="debloat"]');
