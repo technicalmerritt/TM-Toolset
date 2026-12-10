@@ -246,7 +246,9 @@
     // Pre-fill email from Syncro once.
     if (ctx.email == null && !ctx.emailTried && t.customerId && window.syncro && window.syncro.getCustomer) {
       ctx.emailTried = true;
+      var startedFor = ctx; // bind this lookup to THIS deploy modal
       window.syncro.getCustomer({ customerId: t.customerId }).then(function (r) {
+        if (ctx !== startedFor) return; // modal was closed/reopened for another customer — never cross-fill
         if (r && r.ok && r.customer && r.customer.email) { var inp = $('#emsEmail'); if (inp && !inp.value) inp.value = r.customer.email; ctx.email = r.customer.email; }
       }, function () { /* ignore */ });
     }
@@ -507,6 +509,7 @@
   }
   function postNote(res, statusNode, manual) {
     if (!(window.syncro && window.syncro.postNote && ctx.ticket && ctx.ticket.id)) return;
+    if (ctx.noted) return; // already posted or in flight — never double-post to the ticket (reset to false on failure below allows retry)
     ctx.noted = true;
     statusNode.textContent = 'Writing note to ticket #' + ctx.ticket.number + '…';
     statusNode.style.color = 'var(--text-dim)';

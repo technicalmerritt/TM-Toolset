@@ -189,7 +189,10 @@
         dk.appendChild(
           table(
             ['Drive', 'Label', 'File system', 'Free', 'Size', 'Free %'],
-            vols.map((v) => [v.drive, v.label, v.fs, v.freeGB + ' GB', v.sizeGB + ' GB', v.freePct + '%'])
+            vols.map((v) => [v.drive, v.label, v.fs,
+              v.freeGB != null ? v.freeGB + ' GB' : 'Unknown',
+              v.sizeGB != null ? v.sizeGB + ' GB' : 'Unknown',
+              v.freePct != null ? v.freePct + '%' : 'Unknown'])
           )
         );
       }

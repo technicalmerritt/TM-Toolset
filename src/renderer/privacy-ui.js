@@ -117,8 +117,8 @@
     } catch (e) {
       appendLog('[failed] ' + ((e && e.message) || e)); els.state.textContent = 'Failed'; els.state.className = 'repairs-state repairs-state--warn';
     }
-    busy = false; els.scan.disabled = false;
-    scan(); // refresh the Private/Exposed states
+    busy = false; els.scan.disabled = false; els.apply.disabled = false;
+    scan(); // refresh the Private/Exposed states (updateApply() recomputes once a scan succeeds; if it fails, Apply stays usable rather than stuck disabled)
   }
   function appendLog(l) { els.log.textContent += String(l).replace(/\s+$/, '') + '\n'; els.log.scrollTop = els.log.scrollHeight; }
 

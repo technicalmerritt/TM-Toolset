@@ -53,7 +53,11 @@ async function lookupTicket({ subdomain, token, number }) {
     let j = {};
     try { j = await res.json(); } catch { /* ignore */ }
     const list = (j && (j.tickets || j.data)) || [];
-    const t = list.find((x) => String(x.number) === num) || list[0];
+    // Require an EXACT number match. Never fall back to list[0]: Syncro's
+    // number filter can return near-misses, and binding the wrong ticket would
+    // file every later action (notes, agent enrol, deploys) against the wrong
+    // customer with no error shown.
+    const t = list.find((x) => String(x.number) === num);
     if (!t) return { ok: false, message: `No ticket #${num} found.` };
     const customerName =
       t.customer_business_then_name ||

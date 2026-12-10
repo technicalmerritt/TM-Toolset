@@ -1,6 +1,6 @@
 {
-  "version": "0.70.75",
-  "notes": "DNS benchmark is now a fair test, and the Checklists / Thermals / Customer Report tabs no longer hide the left-hand menu. Fair DNS test: the resolver benchmark used to favour whichever resolver you already use, because Windows was answering repeat lookups from its local cache. It now flushes that cache before every single lookup, tests each resolver directly, runs three rounds and reports the median — so switching resolvers gives a result you can trust. Layout: the Checklists, Thermals and Customer Report tabs opened full-width and covered the sidebar; they now open in the main content area with the menu always visible, like every other tab.",
-  "zip": "tmtoolset-app-0.70.75.zip",
-  "sha256": "3b015047d1fc10963226b9ce67018f7766a65dd594f5edfe1e4589659b4c64c1"
+  "version": "0.70.76",
+  "notes": "Thermals now explain what the numbers mean, plus a batch of accuracy and safety fixes. Thermals: each reading is judged against sensible bands for its sensor type (a GPU at 80 C is normal under load, not a fault), every tile has a plain-English note on hover, and a short reference guide explains typical idle/load ranges and that modern chips throttle by design. Accuracy: an unreadable battery wear no longer shows a fake \"100% / good\" — it reads \"Unknown\"; the Information tab no longer prints \"undefined GB\" for a volume with no size. Safety: the ticket lookup no longer falls back to a different customer's ticket when there is no exact number match; Emsisoft deploy no longer pre-fills one customer's email into another's invite if you switch tickets mid-deploy, and the \"Log to ticket\" note can't double-post. Hardening: identity-card delete is confined to its folder; the Emsisoft diagnostic trace masks install tokens and emails. The Battery, Crash and Drivers tabs no longer risk a duplicate Syncro note on a fast double-click.",
+  "zip": "tmtoolset-app-0.70.76.zip",
+  "sha256": "00e609715d3588e412cbe488c0f46ad18edb4862d128fb4f178155263b1f563c"
 }

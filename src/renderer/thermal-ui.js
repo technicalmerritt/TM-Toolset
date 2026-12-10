@@ -29,8 +29,71 @@
     b.appendChild(el('div', 'metric__lbl', label));
     return b;
   }
-  function cpuCls(c) { return c == null ? '' : c <= 60 ? 'good' : c <= 80 ? 'warn' : 'bad'; }
-  function driveCls(c) { return c == null ? '' : c <= 45 ? 'good' : c <= 55 ? 'warn' : 'bad'; }
+  // Interpretation bands PER SENSOR TYPE. A GPU die temp and a board/ACPI zone
+  // are not the same thing — 80 C is a hot board sensor but a perfectly normal
+  // GPU under load — so each type gets its own thresholds and a plain-English
+  // note shown on hover. 'good' = normal, 'warn' = warm (often normal under
+  // load), 'bad' = hot (fine in brief spikes, worth a look if sustained).
+  const BANDS = {
+    board: {
+      good: 70, warn: 90,
+      note: function (cls) {
+        return cls === 'good' ? 'typical for a board / CPU sensor.'
+          : cls === 'warn' ? 'normal under load, common on thin laptops.'
+          : 'brief spikes are fine (CPUs throttle around 95-100 C by design); if it stays here with fans maxed, check dust, airflow and thermal paste.';
+      },
+    },
+    gpu: {
+      good: 75, warn: 87,
+      note: function (cls) {
+        return cls === 'good' ? 'a normal GPU temperature.'
+          : cls === 'warn' ? 'typical under 3D / gaming load.'
+          : 'most laptop GPUs throttle near 87 C and are rated past 90 C; sustained above ~90 C warrants a cooling check.';
+      },
+    },
+    drive: {
+      good: 50, warn: 62,
+      note: function (cls) {
+        return cls === 'good' ? 'a normal drive temperature.'
+          : cls === 'warn' ? 'SSDs tolerate this fine; mechanical drives prefer cooler.'
+          : 'improve airflow. SSDs start throttling around 70 C.';
+      },
+    },
+  };
+  function bandCls(type, c) {
+    if (c == null) return '';
+    const b = BANDS[type]; if (!b) return '';
+    return c <= b.good ? 'good' : c <= b.warn ? 'warn' : 'bad';
+  }
+  function tempTile(label, c, type) {
+    const cls = bandCls(type, c);
+    const t = metric(label, (c != null ? c + ' °C' : '—'), cls);
+    const b = BANDS[type];
+    if (c != null && b) {
+      const word = cls === 'good' ? 'Normal' : cls === 'warn' ? 'Warm' : 'Hot';
+      t.title = word + ' — ' + b.note(cls);
+    }
+    return t;
+  }
+
+  // A compact, honest reference so a technician knows what a reading means.
+  function guide() {
+    const s = el('div', 'th-sec');
+    s.appendChild(el('h2', 'th-sec__h', 'Reading these temperatures'));
+    s.appendChild(el('p', 'muted th-sec__hint', 'A single number is rarely pass or fail on its own — what matters is whether the PC is idle or under load, and whether a high temperature is sustained. Modern CPUs and GPUs are built to run hot and will deliberately throttle before anything is at risk.'));
+    const add = function (h, body) {
+      const p = el('p', 'muted');
+      p.appendChild(el('b', null, h + ': '));
+      p.appendChild(document.createTextNode(body));
+      s.appendChild(p);
+    };
+    add('CPU / board', 'Idle 35-55 °C is normal; under load 70-95 °C is normal, especially on thin laptops. CPUs throttle around 95-100 °C by design — seeing that briefly is fine. Sitting there with the fans maxed means the cooling needs attention (dust, paste, airflow).');
+    add('Graphics (GPU)', 'Idle 35-50 °C; under gaming or 3D load 70-85 °C is normal. Laptop GPUs typically throttle near 87 °C and are rated past 90 °C, so a hot GPU under load is usually fine — sustained above ~90 °C is worth a cooling check.');
+    add('Drives', 'SSDs and NVMe are happy up to ~60-70 °C and throttle near 70-75 °C; mechanical hard drives prefer under 50 °C.');
+    add('Is cold ever a problem?', 'No — for a PC, cooler is always better and there is no "too cold" to worry about in normal use. The things to watch are a high temperature that stays high under load, or a fan that never spins up.');
+    s.appendChild(el('p', 'muted th-note', 'These are the limited figures Windows exposes without a kernel driver, and the ACPI "CPU / board" value is approximate. For exact per-core and per-sensor temperatures, use HWiNFO.'));
+    return s;
+  }
   function zoneShort(name) {
     // ACPI InstanceName looks like "ACPI\ThermalZone\TZ00_0" — show the tail.
     const m = String(name || '').match(/([^\\]+)$/);
@@ -55,7 +118,7 @@
     const zones = arr(d.zones);
     const cpu = section('CPU / board', 'ACPI thermal zones — board-reported and approximate, not a true CPU die sensor.');
     if (zones.length) {
-      zones.forEach((z, i) => cpu.row.appendChild(metric(zoneShort(z.name) || ('Zone ' + (i + 1)), (z.tempC != null ? z.tempC + ' °C' : '—'), cpuCls(z.tempC))));
+      zones.forEach((z, i) => cpu.row.appendChild(tempTile(zoneShort(z.name) || ('Zone ' + (i + 1)), z.tempC, 'board')));
     } else {
       cpu.row.appendChild(el('p', 'muted', 'No ACPI thermal zone is exposed on this PC. This is common on laptops — use HWiNFO for a full readout.'));
     }
@@ -65,7 +128,7 @@
     const gpus = arr(d.gpus);
     const gpu = section('Graphics (GPU)');
     if (d.gpuSource === 'nvidia-smi' && gpus.length) {
-      gpus.forEach((g) => gpu.row.appendChild(metric(g.name || 'GPU', (g.tempC != null ? g.tempC + ' °C' : '—'), cpuCls(g.tempC))));
+      gpus.forEach((g) => gpu.row.appendChild(tempTile(g.name || 'GPU', g.tempC, 'gpu')));
     } else {
       gpu.row.appendChild(el('p', 'muted', 'No NVIDIA GPU detected. Only NVIDIA GPUs can be read here (via nvidia-smi); Intel/AMD GPU temps need a dedicated tool.'));
     }
@@ -75,7 +138,7 @@
     const drv = section('Drives', 'Temperatures reported by each drive’s SMART data.');
     const withTemp = (lastDrives || []).filter((x) => typeof x.temperatureC === 'number' && x.temperatureC > 0);
     if (withTemp.length) {
-      withTemp.forEach((x) => drv.row.appendChild(metric((x.model || ('Disk ' + x.number)), x.temperatureC + ' °C', driveCls(x.temperatureC))));
+      withTemp.forEach((x) => drv.row.appendChild(tempTile((x.model || ('Disk ' + x.number)), x.temperatureC, 'drive')));
     } else {
       drv.row.appendChild(el('p', 'muted', 'No drive temperatures available (not all drives report one).'));
     }
@@ -90,6 +153,9 @@
       fan.row.appendChild(el('p', 'muted', 'Fan speeds aren’t exposed by Windows on this PC. (Most consumer hardware doesn’t report RPM without a vendor tool.)'));
     }
     host.appendChild(fan.s);
+
+    // Reference guide — what the numbers mean, honest about the sensor limits.
+    host.appendChild(guide());
   }
 
   async function read() {

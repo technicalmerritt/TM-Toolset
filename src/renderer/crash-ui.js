@@ -7,6 +7,7 @@
   let loaded = false;
   let loading = false;
   let lastCrash = null;
+  let syncroBusy = false;
 
   function $(s) { return document.querySelector(s); }
   function arr(v) { return Array.isArray(v) ? v : v == null ? [] : [v]; }
@@ -233,8 +234,10 @@
     if (!els.content) return;
     els.refresh && els.refresh.addEventListener('click', load);
     els.syncro && els.syncro.addEventListener('click', () => {
-      if (!loaded) { load().then(() => window.tmSyncroPost(els.syncro, 'TM Toolset — Crash Analysis', buildSyncroHtml())); }
-      else window.tmSyncroPost(els.syncro, 'TM Toolset — Crash Analysis', buildSyncroHtml());
+      if (syncroBusy) return; // don't let a fast second click post an empty note then a real one
+      const fire = () => window.tmSyncroPost(els.syncro, 'TM Toolset — Crash Analysis', buildSyncroHtml());
+      if (!loaded) { syncroBusy = true; load().then(fire).finally(() => { syncroBusy = false; }); }
+      else fire();
     });
     const tab = document.querySelector('.tab[data-tab="crash"]');
     if (tab) tab.addEventListener('click', () => { if (!loaded) load(); });

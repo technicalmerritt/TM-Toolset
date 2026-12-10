@@ -1987,7 +1987,11 @@ function registerIpc() {
     try {
       const dir = path.resolve(getIdentityDir());
       const full = path.resolve(file);
-      if (!full.startsWith(dir)) return { ok: false, error: 'bad-target' };
+      // Confine strictly to a .json file INSIDE the Identity folder. A plain
+      // startsWith(dir) was foolable by a sibling prefix (e.g. "<dir>-backup\x")
+      // and this handler runs elevated — match the feedback-audio guard.
+      if (full !== dir && !full.startsWith(dir + path.sep)) return { ok: false, error: 'bad-target' };
+      if (path.extname(full).toLowerCase() !== '.json') return { ok: false, error: 'bad-target' };
       if (fs.existsSync(full)) await fsp.unlink(full);
       return { ok: true };
     } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }

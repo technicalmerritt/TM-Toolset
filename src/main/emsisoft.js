@@ -73,7 +73,17 @@ async function request(key, method, pathname, opts) {
     clearTimeout(to);
   }
   out.ms = Date.now() - started;
-  if (Array.isArray(opts.trace)) opts.trace.push({ method, pathname: pathname, status: out.status, ms: out.ms, aborted: out.aborted, networkError: out.networkError, body: String(out.text || '').slice(0, 600) });
+  if (Array.isArray(opts.trace)) {
+    // The trace body is rendered in the UI (and may be screenshotted), so strip
+    // secrets before storing it: install tokens, tokenized download URLs and
+    // customer email must not sit in cleartext next to the masked token field.
+    const safeBody = String(out.text || '').slice(0, 600)
+      .replace(/("(?:install_?token|token)"\s*:\s*")[^"]*(")/gi, '$1***$2')
+      .replace(/("(?:download_?url|url)"\s*:\s*")[^"]*(")/gi, '$1***$2')
+      .replace(/("(?:customer_?email|email)"\s*:\s*")[^"]*(")/gi, '$1***$2')
+      .replace(/([?&](?:token|key|apikey)=)[^&"'\s]+/gi, '$1***');
+    opts.trace.push({ method, pathname: pathname, status: out.status, ms: out.ms, aborted: out.aborted, networkError: out.networkError, body: safeBody });
+  }
   return out;
 }
 
