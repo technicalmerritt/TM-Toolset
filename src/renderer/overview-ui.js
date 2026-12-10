@@ -213,7 +213,7 @@
     const devProblems = (d.dev && d.dev.ok && d.dev.data) ? num(d.dev.data.problemCount) : '—';
     return '<!doctype html><html><head><meta charset="utf-8"><title>Health Passport</title><style>'
       + 'body{font-family:Segoe UI,Arial,sans-serif;color:#1b2430;max-width:800px;margin:24px auto;padding:0 16px}'
-      + 'h1{color:#ff6600;margin:0 0 4px}h2{color:#15294a;border-bottom:2px solid #ff6600;padding-bottom:4px;margin-top:26px}'
+      + 'h1{color:#f26419;margin:0 0 4px}h2{color:#15294a;border-bottom:2px solid #f26419;padding-bottom:4px;margin-top:26px}'
       + 'table{width:100%;border-collapse:collapse;margin-top:6px}td{padding:6px 8px;border-bottom:1px solid #e3e7ee;font-size:14px}'
       + 'td:first-child{color:#5a6475;width:38%}.muted{color:#8a93a3;font-size:12px}ul{font-size:14px}</style></head><body>'
       + '<h1>Machine Health Passport</h1><p class="muted">' + esc(now) + ' · Technical Merritt Computer Services</p>'

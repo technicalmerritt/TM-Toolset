@@ -3,10 +3,19 @@
 // White-label theming: brand name, logo, and a colour scheme derived from a
 // base background + accent, with automatic light/dark text contrast.
 (function () {
-  const DEFAULT = { brand: '', accent: '#ff6600', bg: '#0e1b33', logo: '', appIcon: '' };
+  // Brand accent. The old default hot orange (#ff6600) read as neon; the brand
+  // orange is now a warmer, more refined "burnt" orange. LEGACY_ACCENT is
+  // migrated to BRAND_ACCENT on load so existing installs (whose stored theme
+  // still holds the old default) pick up the new colour, while anyone who chose
+  // a genuinely different accent keeps theirs.
+  const LEGACY_ACCENT = '#ff6600';
+  const BRAND_ACCENT = '#f26419';
+  function migrateAccent(a) { return (('' + a).toLowerCase() === LEGACY_ACCENT) ? BRAND_ACCENT : a; }
+
+  const DEFAULT = { brand: '', accent: BRAND_ACCENT, bg: '#0e1b33', logo: '', appIcon: '' };
   const PRESETS = [
-    ['TM Default', '#0e1b33', '#ff6600'],
-    ['Light', '#f4f6fa', '#ff6600'],
+    ['TM Default', '#0e1b33', BRAND_ACCENT],
+    ['Light', '#f4f6fa', BRAND_ACCENT],
     ['Graphite', '#1b1d22', '#4a9eff'],
     ['Slate', '#141a33', '#7b5cff'],
     ['Emerald', '#0f2420', '#16c784'],
@@ -27,13 +36,18 @@
   function toHex(r, g, b) { const c = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0'); return '#' + c(r) + c(g) + c(b); }
   function mix(a, b, t) { const A = hexToRgb(a), B = hexToRgb(b); return toHex(A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t); }
   function lum(h) { const p = hexToRgb(h).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]; }
+  function contrast(a, b) { const la = lum(a), lb = lum(b), hi = Math.max(la, lb), lo = Math.min(la, lb); return (hi + 0.05) / (lo + 0.05); }
   function isHex(h) { return /^#?[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test('' + h); }
 
   function derive(bg, accent) {
     const dark = lum(bg) < 0.4;
     const toward = dark ? '#ffffff' : '#000000';
     const text = dark ? '#f3f3f4' : '#16202e';
-    const onAccent = lum(accent) > 0.55 ? '#16202e' : '#ffffff';
+    // Text colour that sits on the accent (buttons, active chips): whichever of
+    // dark/white actually has the higher contrast, not a luminance guess. For
+    // the orange accents this correctly yields dark text (white on orange only
+    // reaches ~3:1 and fails AA); for blues/purples it yields white.
+    const onAccent = contrast(accent, '#16202e') >= contrast(accent, '#ffffff') ? '#16202e' : '#ffffff';
     return {
       '--bg': bg,
       '--bg-elev': mix(bg, toward, 0.06),
@@ -54,6 +68,7 @@
     const t = Object.assign({}, DEFAULT, theme || {});
     if (!isHex(t.bg)) t.bg = DEFAULT.bg;
     if (!isHex(t.accent)) t.accent = DEFAULT.accent;
+    t.accent = migrateAccent(t.accent);
     current = t;
     const vars = derive(t.bg, t.accent);
     const root = document.documentElement;
@@ -77,7 +92,7 @@
   // ---- Settings UI wiring ----
   function fillSettings() {
     const b = $('#brandName'); if (b) b.value = current.brand || '';
-    const a = $('#brandAccent'); if (a) a.value = isHex(current.accent) ? current.accent : '#ff6600';
+    const a = $('#brandAccent'); if (a) a.value = isHex(current.accent) ? current.accent : BRAND_ACCENT;
     const g = $('#brandBg'); if (g) g.value = isHex(current.bg) ? current.bg : '#0e1b33';
     const prev = $('#brandLogoPreview'); if (prev) { if (current.logo) { prev.src = current.logo; prev.hidden = false; } else prev.hidden = true; }
     const ip = $('#brandAppIconPreview');

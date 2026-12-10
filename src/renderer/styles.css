@@ -6,8 +6,8 @@
   --border: #2a4a7d;
   --text: #f3f3f4;
   --text-dim: #c5cbd3;
-  --accent: #ff6600;
-  --accent-hover: #ff7231;
+  --accent: #f26419;
+  --accent-hover: #f47b3c;
   --navy: #193661;
   --navy-2: #20447a;
   --danger: #ff5c6c;
@@ -199,7 +199,7 @@ body {
   align-self: flex-start;
   font-size: 11px;
   color: var(--accent);
-  background: rgba(255, 102, 0, 0.14);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
   border-radius: 6px;
   padding: 2px 8px;
 }
@@ -815,7 +815,7 @@ body {
   display: flex;
   align-items: center;
   gap: 14px;
-  background: rgba(255, 102, 0, 0.12);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
   border-bottom: 1px solid var(--accent);
   color: var(--text);
   padding: 10px 20px;
@@ -1207,8 +1207,8 @@ body {
 
 .btn--action {
   color: var(--accent);
-  border-color: rgba(255, 102, 0, 0.45);
-  background: rgba(255, 102, 0, 0.08);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .btn--action:hover {
@@ -1588,7 +1588,7 @@ body { display: flex; flex-direction: column; min-height: 100vh; }
    .tab:hover (0,2,0) otherwise outranks a single .tab--active (0,1,0) and
    used to wipe the highlight whenever the pointer was over the active tab. */
 .tab--active,
-.tab--active:hover { color: #fff; background: rgba(255, 102, 0, 0.16); font-weight: 600; }
+.tab--active:hover { color: #fff; background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 600; }
 .tab--active::before {
   content: ''; position: absolute; left: 3px; top: 7px; bottom: 7px;
   width: 3px; border-radius: 3px; background: var(--accent);
@@ -1735,7 +1735,7 @@ body { display: flex; flex-direction: column; min-height: 100vh; }
 .bk-disk__badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .bk-badge { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); }
 .bk-badge--sys { color: #7fb2ff; border-color: rgba(127, 178, 255, 0.5); background: rgba(127, 178, 255, 0.1); }
-.bk-badge--warn { color: #ff8a52; border-color: rgba(255, 102, 0, 0.5); background: rgba(255, 102, 0, 0.1); }
+.bk-badge--warn { color: #ff8a52; border-color: rgba(242, 100, 25, 0.5); background: rgba(242, 100, 25, 0.1); }
 
 /* proportional partition bar */
 .bk-bar {
@@ -1871,7 +1871,7 @@ body { display: flex; flex-direction: column; min-height: 100vh; }
 .drv-catrow__title { font-size: 12px; min-width: 0; word-break: break-word; }
 
 /* Driverpacks hero panel */
-.drv-panel--hero { border-color: var(--accent); background: linear-gradient(180deg, rgba(255,102,0,0.08), var(--bg-elev)); }
+.drv-panel--hero { border-color: var(--accent); background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 8%, transparent), var(--bg-elev)); }
 .drv-panel--hero h3 { color: var(--accent); }
 
 /* Driverpacks picker + auto-update */
