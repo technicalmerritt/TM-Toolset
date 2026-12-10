@@ -197,9 +197,9 @@
     }).catch((e) => endRun(false, 'Failed: ' + ((e && e.message) || e)));
   }
 
-  function fixAll() {
+  async function fixAll() {
     if (busy) { toast('Something is already running.'); return; }
-    if (!window.confirm('Install every library driver that matches this PC and is newer than what’s installed?\n\nWindows installs only better-ranked matches. A restart may be needed afterwards.')) return;
+    if (!await window.tmConfirm('Install every library driver that matches this PC and is newer than what’s installed?\n\nWindows installs only better-ranked matches. A restart may be needed afterwards.')) return;
     startRun(els.runnerLog, els.runnerState, 'Installing all matching drivers from the library…', els.runnerTitle);
     window.drivers.library({ action: 'install' }).then((res) => {
       const r = (res && res.data) || {};
@@ -293,8 +293,8 @@
       row.appendChild(info);
       const rm = el('button', 'btn btn--ghost btn--xs btn--danger', 'Remove');
       rm.type = 'button';
-      rm.addEventListener('click', () => {
-        if (!window.confirm('Remove this driver package from the library folder?\n\n' + p.folder)) return;
+      rm.addEventListener('click', async () => {
+        if (!await window.tmConfirm('Remove this driver package from the library folder?\n\n' + p.folder)) return;
         rm.disabled = true;
         window.drivers.library({ action: 'remove', target: p.folder }).then((res) => {
           if (res && res.ok && res.data && res.data.ok) { toast('Removed.'); loadLib(); }
@@ -381,9 +381,9 @@
       .finally(() => { els.packsCancel.hidden = true; window.TMActivity && window.TMActivity.end('drivers:pack'); });
   }
 
-  function fetchScope(scope, label) {
+  async function fetchScope(scope, label) {
     const big = scope.indexOf('*') >= 0;
-    if (!window.confirm('Download the ' + label + ' driverpack(s) over BitTorrent' + (big ? ' — this is the FULL set and can be tens of GB' : '') + ', extract and add them to your library?\n\nYou can cancel any time.')) return;
+    if (!await window.tmConfirm('Download the ' + label + ' driverpack(s) over BitTorrent' + (big ? ' — this is the FULL set and can be tens of GB' : '') + ', extract and add them to your library?\n\nYou can cancel any time.')) return;
     runPack(() => window.drivers.packsFetch(scope),
       'Downloading ' + label + ' packs…',
       (r) => 'Done — extracted ' + (r.extracted || 0) + ' of ' + (r.requested || 0) + ' pack(s). Rescan This PC to use them offline.');
@@ -446,10 +446,10 @@
     }
     els.pickerTotal.textContent = n ? (n + ' pack(s) selected · ' + fmtBytes(size)) : 'Tick the categories you want, then Download selected.';
   }
-  function downloadSelected() {
+  async function downloadSelected() {
     const names = checkedNames();
     if (!names.length) { toast('Tick at least one category.'); return; }
-    if (!window.confirm('Download ' + names.length + ' selected pack(s) over BitTorrent, extract and add to your library?')) return;
+    if (!await window.tmConfirm('Download ' + names.length + ' selected pack(s) over BitTorrent, extract and add to your library?')) return;
     runPack(() => window.drivers.packsDownload(names),
       'Downloading ' + names.length + ' selected pack(s)…',
       (r) => 'Done — extracted ' + (r.extracted || 0) + ' pack(s). Rescan This PC to use them offline.');
@@ -512,8 +512,8 @@
       window.drivers.setLibrary(p).then((r) => { if (r && r.ok) { els.libPath.value = r.path; loadLib(); loadedOnce = false; } });
     }));
     $('#drvLibOpen').addEventListener('click', () => window.drivers.openLibrary());
-    $('#drvHarvest').addEventListener('click', () => {
-      if (window.confirm('Export every third-party driver installed on THIS PC into the library? Great for building a pack from a known-good machine.')) libAction('harvest', null, 'Harvesting this PC’s drivers…');
+    $('#drvHarvest').addEventListener('click', async () => {
+      if (await window.tmConfirm('Export every third-party driver installed on THIS PC into the library? Great for building a pack from a known-good machine.')) libAction('harvest', null, 'Harvesting this PC’s drivers…');
     });
     $('#drvImport').addEventListener('click', () => window.drivers.pickFolder().then((p) => { if (p) libAction('import', { source: p }, 'Importing drivers from a folder…'); }));
     $('#drvRefreshLib').addEventListener('click', loadLib);

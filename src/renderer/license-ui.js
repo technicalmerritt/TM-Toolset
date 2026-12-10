@@ -82,8 +82,8 @@
 
     els.banner && $('#licBannerBtn').addEventListener('click', () => showGate('Enter a licence key, or close this to carry on with your trial.', false));
     $('#licSetActivate') && $('#licSetActivate').addEventListener('click', () => activate(els.setKey.value, els.setEmail.value, els.setStatus, () => { els.setKey.value = ''; }));
-    $('#licSetDeactivate') && $('#licSetDeactivate').addEventListener('click', () => {
-      if (!window.confirm('Deactivate the licence on this machine? The app will fall back to trial/locked.')) return;
+    $('#licSetDeactivate') && $('#licSetDeactivate').addEventListener('click', async () => {
+      if (!await window.tmConfirm('Deactivate the licence on this machine? The app will fall back to trial/locked.')) return;
       window.license.deactivate().then(() => { toast('Deactivated.'); refresh(); });
     });
     refresh();

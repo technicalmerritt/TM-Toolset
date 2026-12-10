@@ -56,10 +56,10 @@
     }).catch(() => { if (manual && els.status) els.status.textContent = 'Could not check for updates.'; });
   }
 
-  function install() {
+  async function install() {
     if (busy) return;
     if (!latestInfo || !latestInfo.newer) { check(true); return; }
-    if (!window.confirm('Download and install ' + latestInfo.latest + '? The app will close and reopen itself.')) return;
+    if (!await window.tmConfirm('Download and install ' + latestInfo.latest + '? The app will close and reopen itself.')) return;
     busy = true;
     if (els.install) els.install.disabled = true;
     setProg(0, 'Starting…');

@@ -1,6 +1,6 @@
 {
-  "version": "0.70.101",
-  "notes": "Keyboard access. The copyable fields in Apple Devices (serial, IMEI, UDID, MAC, etc.) and the expandable rows in Disk Tools' folder-usage view can now be reached with Tab and activated with Enter or Space, with a visible focus ring — they were mouse-only before.",
-  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.101.zip",
-  "sha256": "8402b5025af191014b4a94e05ee0a3eabf0a64d6332fcd9cc1e8ac0b1d93aa93"
+  "version": "0.70.102",
+  "notes": "Confirm dialogs now match the app. The destructive-action prompts (uninstall apps, delete drivers/identities/signatures/notes, clear logs, deactivate licence, reboot to recovery, apply privacy settings, install updates, and more) used the bright native Windows pop-up; they now use the app's own dark-themed dialog, with a red button on the irreversible ones. Same wording, same safety — it just looks like part of the app.",
+  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.102.zip",
+  "sha256": "148b2acda81427eaf133d30e35e388841cc8925dbef6975380b7ea465951c290"
 }

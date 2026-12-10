@@ -133,7 +133,7 @@
         else setStatus((r && r.message) || 'Paste a Syncro installer link.', false);
       });
       els.setClear.addEventListener('click', async () => {
-        if (!window.confirm('Remove the saved installer link?')) return;
+        if (!await window.tmConfirm('Remove the saved installer link?')) return;
         await window.agent.setLink({ clearAll: true }); setStatus('Saved link removed.', true); refreshSettings();
       });
       refreshSettings();

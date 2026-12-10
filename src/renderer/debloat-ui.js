@@ -76,7 +76,7 @@
     if (busy) return;
     const sel = selected();
     if (!sel.length) return;
-    if (!window.confirm('Uninstall ' + sel.length + ' app(s)?\n\nStore apps go quietly; traditional programs may pop up their own uninstaller. This cannot be undone.')) return;
+    if (!await window.tmConfirm('Uninstall ' + sel.length + ' app(s)?\n\nStore apps go quietly; traditional programs may pop up their own uninstaller. This cannot be undone.')) return;
     busy = true; els.uninstall.disabled = true; els.scan.disabled = true;
     els.runner.hidden = false; els.log.textContent = ''; els.state.textContent = 'Running…'; els.state.className = 'repairs-state repairs-state--run';
     let done = 0, failed = 0;

@@ -289,7 +289,7 @@
     });
     const del = el('button', 'btn btn--ghost btn--sm btn--danger', 'Delete');
     del.type = 'button';
-    del.addEventListener('click', () => { if (window.confirm('Delete this identity card?')) window.bios.identityDelete(c._file).then(() => loadVault()); });
+    del.addEventListener('click', async () => { if (await window.tmConfirm('Delete this identity card?')) window.bios.identityDelete(c._file).then(() => loadVault()); });
     acts.append(post, del);
     card.appendChild(acts);
     return card;

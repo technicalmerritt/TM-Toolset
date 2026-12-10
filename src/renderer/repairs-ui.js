@@ -36,9 +36,9 @@
     for (const b of buttons) b.disabled = v;
   }
 
-  function run(action, meta, btn) {
+  async function run(action, meta, btn) {
     if (running) return;
-    if (meta.danger && !window.confirm(meta.title + '\n\n' + meta.desc + '\n\nThis changes the system. Continue?')) return;
+    if (meta.danger && !await window.tmConfirm(meta.title + '\n\n' + meta.desc + '\n\nThis changes the system. Continue?')) return;
     running = true;
     setButtonsDisabled(true);
     els.runner.hidden = false;

@@ -136,7 +136,7 @@ async function launch(id) {
 }
 
 async function removeTool(tool) {
-  const ok = confirm(
+  const ok = await window.tmConfirm(
     `Remove "${tool.name}" from the launcher?\n\n(This only removes it from the list — it does not delete the program.)`
   );
   if (!ok) return;

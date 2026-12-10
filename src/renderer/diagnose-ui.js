@@ -225,8 +225,8 @@
       if (d.result) { const pre = el('pre', 'repairs-log'); pre.style.maxHeight = '120px'; pre.textContent = d.result; els.memResult.appendChild(pre); }
     }).catch(() => { els.memResult.innerHTML = ''; els.memResult.appendChild(el('p', 'test-err', 'Could not read the memory-diagnostic result.')); });
   }
-  function runMemLaunch() {
-    if (!window.confirm('This opens Windows Memory Diagnostic. If you choose "Restart now", the PC reboots immediately to run the test. Continue?')) return;
+  async function runMemLaunch() {
+    if (!await window.tmConfirm('This opens Windows Memory Diagnostic. If you choose "Restart now", the PC reboots immediately to run the test. Continue?')) return;
     window.diag.memtestLaunch().then((res) => {
       const d = (res && res.data) || {};
       if (d && d.error === 'admin') { els.memResult.innerHTML = ''; els.memResult.appendChild(el('p', 'test-err', 'Administrator rights are needed to launch the memory test. Relaunch TM Toolset as administrator.')); return; }

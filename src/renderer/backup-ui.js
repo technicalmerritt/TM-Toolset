@@ -377,7 +377,7 @@
       window.backup.pickSaveWim({ name }).then((p) => { if (p) els.target.value = p; });
     }
   }
-  function startCreate() {
+  async function startCreate() {
     if (busy) { toast('Another operation is running.'); return; }
     const mode = currentMode();
     const source = els.srcVol.value;
@@ -388,7 +388,7 @@
     const human = mode === 'systemimage'
       ? 'Create a full bootable system image of this PC onto ' + target + '?\n\nThe PC stays usable while it runs. This can take a while and needs plenty of free space.'
       : 'Capture volume ' + source + ' into:\n' + target + '?\n\nThe source volume is not changed.';
-    if (!window.confirm(human)) return;
+    if (!await window.tmConfirm(human)) return;
 
     busy = true;
     window.TMActivity && window.TMActivity.start('backup:image', mode === 'systemimage' ? 'Creating system image' : 'Capturing volume');
@@ -567,8 +567,8 @@
     $('#bkMountGo').addEventListener('click', doMount);
     $('#bkApplyPick').addEventListener('click', () => window.backup.pickImage().then((p) => { if (p) els.applyImg.value = p; }));
     $('#bkApplyStart').addEventListener('click', startApply);
-    $('#bkBootRecovery').addEventListener('click', () => {
-      if (window.confirm('Reboot this PC into the Windows Recovery Environment now?\n\nSave your work first — the PC will restart in a few seconds.')) {
+    $('#bkBootRecovery').addEventListener('click', async () => {
+      if (await window.tmConfirm('Reboot this PC into the Windows Recovery Environment now?\n\nSave your work first — the PC will restart in a few seconds.')) {
         window.backup.bootRecovery().then((r) => { if (!r || !r.ok) toast('Could not trigger a reboot to recovery.'); });
       }
     });

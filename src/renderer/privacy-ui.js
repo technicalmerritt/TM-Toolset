@@ -95,7 +95,7 @@
     const ids = selected();
     if (!ids.length) { toast('Tick the settings to apply.'); return; }
     const restore = els.restore.checked;
-    if (!window.confirm('Apply ' + ids.length + ' privacy setting(s) to this PC?' +
+    if (!await window.tmConfirm('Apply ' + ids.length + ' privacy setting(s) to this PC?' +
       (restore ? '\n\nA System Restore point will be created first.' : '\n\nNo restore point will be created.') +
       '\n\nPer-user settings apply to signed-in Windows users. Some changes take effect after sign-out or restart.')) return;
     busy = true; els.apply.disabled = true; els.scan.disabled = true;

@@ -542,7 +542,7 @@
         const load = el('button', 'btn btn--ghost btn--xs', 'Load'); load.type = 'button';
         load.addEventListener('click', () => window.power.getSig(it.id).then((r2) => { if (r2 && r2.ok) { samples = r2.sig.samples || []; markers.length = 0; (r2.sig.markers || []).forEach((m) => markers.push(m)); draw(); renderVerdict(analyse(samples)); updatePanels(true); toast('Loaded “' + (it.label || 'capture') + '”.'); } }));
         const del = el('button', 'btn btn--ghost btn--xs', 'Delete'); del.type = 'button';
-        del.addEventListener('click', () => { if (window.confirm('Delete this saved signature?')) window.power.deleteSig(it.id).then(loadLib); });
+        del.addEventListener('click', async () => { if (await window.tmConfirm('Delete this saved signature?')) window.power.deleteSig(it.id).then(loadLib); });
         acts.append(load, del);
         row.append(info, acts);
         els.lib.appendChild(row);

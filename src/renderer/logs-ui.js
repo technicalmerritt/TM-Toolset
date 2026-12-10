@@ -112,7 +112,7 @@
     if (!els.view) return;
     $('#logsRefresh').addEventListener('click', load);
     $('#logsOpen').addEventListener('click', () => window.logs.openDir());
-    $('#logsClear').addEventListener('click', () => { if (window.confirm('Clear the activity log?')) window.logs.clear().then(load); });
+    $('#logsClear').addEventListener('click', async () => { if (await window.tmConfirm('Clear the activity log?')) window.logs.clear().then(load); });
     if (els.search) els.search.addEventListener('input', render);
     if (els.cat) els.cat.addEventListener('change', render);
     const tab = document.querySelector('.tab[data-tab="logs"]');

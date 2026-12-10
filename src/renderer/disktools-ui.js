@@ -101,7 +101,7 @@
     if (cleanBusy) { toast('A clean-up is already running - please wait.', 'error'); return; }
     const ids = checkedIds();
     if (!ids.length) return;
-    if (!window.confirm('Delete the selected junk categories?\n\nThis permanently removes those cached/temporary files (safe, but not undoable). Continue?')) return;
+    if (!await window.tmConfirm('Delete the selected junk categories?\n\nThis permanently removes those cached/temporary files (safe, but not undoable). Continue?')) return;
     cleanBusy = true; els.cleanClean.disabled = true; els.cleanScan.disabled = true;
     els.cleanStatus.hidden = false; els.cleanStatusText.textContent = 'Cleaning...';
     try {

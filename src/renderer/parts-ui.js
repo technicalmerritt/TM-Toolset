@@ -1058,7 +1058,7 @@
     summary.appendChild(el('span', null, recs.length + ' distinct parts · ' + totalSearches + ' lookups' + (histWindow === '12' ? ' in the last 12 months' : ' all time')));
     if (stockPicks.length) summary.appendChild(el('span', 'parts-hist-sum__stock', '📦 ' + stockPicks.length + ' worth keeping in stock'));
     const clr = el('button', 'btn btn--ghost btn--sm', 'Clear history');
-    clr.addEventListener('click', async () => { if (!window.confirm('Clear all parts search history? This can’t be undone.')) return; await window.parts.historyClear(); renderBody(); });
+    clr.addEventListener('click', async () => { if (!await window.tmConfirm('Clear all parts search history? This can’t be undone.')) return; await window.parts.historyClear(); renderBody(); });
     summary.appendChild(clr);
     body.appendChild(summary);
 

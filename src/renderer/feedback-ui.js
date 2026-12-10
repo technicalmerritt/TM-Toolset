@@ -64,8 +64,8 @@
     });
     const del = el('button', 'btn btn--ghost btn--xs', 'Delete');
     del.type = 'button';
-    del.addEventListener('click', () => {
-      if (!window.confirm('Delete this note?')) return;
+    del.addEventListener('click', async () => {
+      if (!await window.tmConfirm('Delete this note?')) return;
       window.feedback.remove({ id: item.id, audioPath: item.audio || '' }).then(load);
     });
     acts.append(doneBtn, del);
