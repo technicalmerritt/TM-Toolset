@@ -45,17 +45,33 @@ if ($Kind -eq 'win32') {
     $g = [regex]::Match($cmd, '\{[0-9A-Fa-f\-]+\}').Value
     if ($g) {
       Step "msiexec /x $g /quiet /norestart"
-      $p = Start-Process 'msiexec.exe' -ArgumentList "/x $g /quiet /norestart" -Wait -PassThru
+      $p = Start-Process 'msiexec.exe' -ArgumentList @('/x', $g, '/quiet', '/norestart') -Wait -PassThru
       $code = $p.ExitCode
     } else {
       Step "Running: $cmd"
-      $p = Start-Process 'cmd.exe' -ArgumentList "/c `"$cmd`"" -Wait -PassThru
+      $p = Start-Process 'cmd.exe' -ArgumentList @('/c', $cmd) -Wait -PassThru
       $code = $p.ExitCode
     }
   } else {
-    Step "Launching uninstaller (may show its own window): $cmd"
-    $p = Start-Process 'cmd.exe' -ArgumentList "/c `"$cmd`"" -Wait -PassThru
-    $code = $p.ExitCode
+    # Split the UninstallString into its executable and the remaining arguments
+    # and launch the exe directly. Going through cmd.exe /c re-parses the whole
+    # string a second time, which mangles paths or args containing spaces, quotes
+    # or shell metacharacters. A quoted "C:\...\x.exe" <args> wins; otherwise the
+    # first whitespace-delimited token is the exe. cmd /c is kept only if we
+    # cannot isolate an executable at all.
+    $exe = ''; $rest = ''
+    if ($cmd -match '^\s*"([^"]+)"\s*(.*)$') { $exe = $Matches[1]; $rest = $Matches[2] }
+    elseif ($cmd -match '^\s*(\S+)\s*(.*)$') { $exe = $Matches[1]; $rest = $Matches[2] }
+    if ($exe) {
+      Step "Launching uninstaller (may show its own window): $exe"
+      if ($rest -and $rest.Trim()) { $p = Start-Process -FilePath $exe -ArgumentList $rest -Wait -PassThru }
+      else { $p = Start-Process -FilePath $exe -Wait -PassThru }
+      $code = $p.ExitCode
+    } else {
+      Step "Launching uninstaller (may show its own window): $cmd"
+      $p = Start-Process 'cmd.exe' -ArgumentList @('/c', $cmd) -Wait -PassThru
+      $code = $p.ExitCode
+    }
   }
   if ($null -eq $code) { $code = 0 }
   $out.exitCode = $code

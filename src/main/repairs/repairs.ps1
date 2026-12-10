@@ -8,6 +8,14 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 function Step { param($m) try { [Console]::Error.WriteLine('@@STEP@@' + $m) } catch { } }
 function Safe { param([scriptblock]$b) try { & $b } catch { $null } }
+# Export a registry key/value to a .reg file and confirm it actually wrote a
+# non-empty backup. Returns $true ONLY when a restorable backup now exists, so
+# callers can refuse to delete anything they could not first back up. This is
+# what keeps 'clearpending' genuinely reversible.
+function Export-Ok { param([string]$RegPath, [string]$File)
+  try { reg.exe export $RegPath $File /y | Out-Null } catch { return $false }
+  try { return ((Test-Path $File) -and ((Get-Item $File -ErrorAction Stop).Length -gt 0)) } catch { return $false }
+}
 trap {
   $e = [ordered]@{ action = $Action; ok = $false; error = "$($_.Exception.Message)"; line = $_.InvocationInfo.ScriptLineNumber }
   try { [Console]::Out.WriteLine(($e | ConvertTo-Json -Compress)) } catch { }
@@ -127,26 +135,35 @@ switch ($Action) {
     foreach ($k in @('RebootPending', 'RebootInProgress', 'PackagesPending')) {
       $full = Join-Path $cbs $k
       if (Test-Path $full) {
-        Step "Clearing CBS flag: $k"
-        Safe { reg.exe export ($full -replace '^HKLM:', 'HKLM') (Join-Path $bk "$k.reg") /y | Out-Null }
-        Safe { Remove-Item $full -Recurse -Force -ErrorAction SilentlyContinue }
+        if (Export-Ok ($full -replace '^HKLM:', 'HKLM') (Join-Path $bk "$k.reg")) {
+          Step "Clearing CBS flag: $k"
+          Safe { Remove-Item $full -Recurse -Force -ErrorAction SilentlyContinue }
+        } else {
+          Step "SKIPPED CBS flag $k - could not back it up first, so it was left unchanged (nothing lost)."
+        }
       }
     }
 
     # 4) Clear a stuck PendingFileRenameOperations (Session Manager).
     $sm = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager'
     if (Safe { (Get-ItemProperty -Path $sm -Name 'PendingFileRenameOperations' -ErrorAction SilentlyContinue).PendingFileRenameOperations }) {
-      Step 'Clearing stuck PendingFileRenameOperations...'
-      Safe { reg.exe export 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager' (Join-Path $bk 'SessionManager.reg') /y | Out-Null }
-      Safe { Remove-ItemProperty -Path $sm -Name 'PendingFileRenameOperations' -ErrorAction SilentlyContinue }
+      if (Export-Ok 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager' (Join-Path $bk 'SessionManager.reg')) {
+        Step 'Clearing stuck PendingFileRenameOperations...'
+        Safe { Remove-ItemProperty -Path $sm -Name 'PendingFileRenameOperations' -ErrorAction SilentlyContinue }
+      } else {
+        Step 'SKIPPED PendingFileRenameOperations - could not back it up first, so it was left unchanged.'
+      }
     }
 
     # 5) Clear the Windows Update "reboot required" marker.
     $wur = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'
     if (Test-Path $wur) {
-      Step 'Clearing Windows Update reboot-required flag...'
-      Safe { reg.exe export 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired' (Join-Path $bk 'WURebootRequired.reg') /y | Out-Null }
-      Safe { Remove-Item $wur -Recurse -Force -ErrorAction SilentlyContinue }
+      if (Export-Ok 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired' (Join-Path $bk 'WURebootRequired.reg')) {
+        Step 'Clearing Windows Update reboot-required flag...'
+        Safe { Remove-Item $wur -Recurse -Force -ErrorAction SilentlyContinue }
+      } else {
+        Step 'SKIPPED Windows Update reboot-required flag - could not back it up first, so it was left unchanged.'
+      }
     }
 
     Step 'Done. RESTART the PC, then run System File Checker again - it should now proceed.'

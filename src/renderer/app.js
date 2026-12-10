@@ -37,6 +37,7 @@ window.addEventListener('DOMContentLoaded', () => {
   // Some panels share one sidebar entry (e.g. Problem Devices sits under Drivers & Devices).
   const alias = { devices: 'drivers' };
   const ddBtns = Array.from(document.querySelectorAll('[data-dd]'));
+  const TKEY = 'tmLastTab';
 
   function select(name) {
     const hl = alias[name] || name;
@@ -44,6 +45,7 @@ window.addEventListener('DOMContentLoaded', () => {
     Object.entries(panels).forEach(([key, el]) => { if (el) el.hidden = key !== name; });
     if (name === 'drivers' || name === 'devices') ddBtns.forEach((b) => b.classList.toggle('dd-switch__btn--active', b.dataset.dd === name));
     expandGroupOf(hl);
+    try { localStorage.setItem(TKEY, name); } catch (e) { /* ignore */ }
   }
 
   tabs.forEach((t) => t.addEventListener('click', () => select(t.dataset.tab)));
@@ -69,6 +71,15 @@ window.addEventListener('DOMContentLoaded', () => {
     applyCollapse(label);
     label.addEventListener('click', () => { const k = groupKey(label); collapsed[k] = !collapsed[k]; saveCollapse(); applyCollapse(label); });
   });
+
+  // Restore the tab the technician last had open. This only toggles which panel
+  // is visible — every panel loads its data on an explicit button press, not on
+  // being shown — so reopening on, say, Drive Health never starts a scan by
+  // itself. Falls back to the HTML default if nothing valid is stored.
+  try {
+    const last = localStorage.getItem(TKEY);
+    if (last && panels[last]) select(last);
+  } catch (e) { /* ignore */ }
 
   // Show the running build number so the installed version is always verifiable.
   const verEl = document.getElementById('appVersion');

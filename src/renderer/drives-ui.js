@@ -89,7 +89,13 @@
     const nv = dr.nvme;
     if (nv) {
       let h = 100 - num(nv.percentageUsed);
-      if (num(nv.availableSpare) > 0 && num(nv.spareThreshold) > 0 && num(nv.availableSpare) <= num(nv.spareThreshold)) h = Math.min(h, 20);
+      // Available spare is a normalised 0–100 % (validated in drives.ps1), present
+      // only when real NVMe telemetry was read — so a reported 0 is a dead drive,
+      // not an absent field. The old `> 0` guard excluded exactly that worst case,
+      // leaving a spent-spare drive showing ~100% health (green). Catch spare at or
+      // below the drive's own threshold, AND treat 0% spare as effectively dead.
+      if (num(nv.spareThreshold) > 0 && num(nv.availableSpare) <= num(nv.spareThreshold)) h = Math.min(h, 20);
+      if (num(nv.availableSpare) <= 0) h = Math.min(h, 10);
       if (num(nv.mediaErrors) > 0) h -= Math.min(45, 10 + num(nv.mediaErrors));
       if (num(nv.criticalWarning) !== 0) h = Math.min(h, 25);
       const hs = (dr.health || '').toLowerCase();
@@ -357,7 +363,7 @@
     if (!nv) return null;
     const rows = [
       ['Percentage used', num(nv.percentageUsed) + ' %', num(nv.percentageUsed) >= 80 ? 'bad' : num(nv.percentageUsed) >= 50 ? 'warn' : 'ok'],
-      ['Available spare', num(nv.availableSpare) + ' %', num(nv.availableSpare) > 0 && num(nv.availableSpare) <= num(nv.spareThreshold) ? 'bad' : 'ok'],
+      ['Available spare', num(nv.availableSpare) + ' %', (num(nv.availableSpare) <= 0 || (num(nv.spareThreshold) > 0 && num(nv.availableSpare) <= num(nv.spareThreshold))) ? 'bad' : 'ok'],
       ['Spare threshold', num(nv.spareThreshold) + ' %', 'ok'],
       ['Media / data errors', String(num(nv.mediaErrors)), num(nv.mediaErrors) > 0 ? 'bad' : 'ok'],
       ['Unsafe shutdowns', String(num(nv.unsafeShutdowns)), 'ok'],

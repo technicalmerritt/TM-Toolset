@@ -2552,3 +2552,38 @@ body { display: flex; flex-direction: column; min-height: 100vh; }
 .parts-conf--mid { background: rgba(255,176,99,0.2); color: #ffc078; }
 .parts-conf--lo { background: rgba(255,107,107,0.18); color: #ff9a9a; }
 .parts-grp__hd .parts-conf { margin-left: 4px; }
+
+/* ---------------------------------------------------------------------------
+   Accessibility: keyboard focus + reduced motion
+   --------------------------------------------------------------------------- */
+
+/* A clear, consistent focus ring for keyboard users on every interactive
+   control. :focus-visible means it shows on keyboard/AT focus but not on plain
+   mouse clicks, so it never adds visual noise for pointer users. */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible,
+[role="button"]:focus-visible,
+[role="tab"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Respect the OS "reduce motion" setting: cut transitions and animations down
+   to near-instant for users who get motion sickness or find movement
+   distracting. Kept non-zero so state changes still register. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

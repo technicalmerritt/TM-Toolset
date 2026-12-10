@@ -323,9 +323,12 @@ async function checkForUpdate() {
   // The payload is a versioned filename, so the raw CDN can serve it safely
   // (a new version is always a new URL that was never cached).
   const base = 'https://raw.githubusercontent.com/' + repo + '/' + UPDATE_BRANCH + '/update/';
-  let assetUrl = man.zip || '';
-  if (assetUrl && !/^https?:\/\//i.test(assetUrl)) assetUrl = base + assetUrl.replace(/^\.?\//, '');
-  return { current, latest, newer: cmpVer(latest, current) > 0, notes: String(man.notes || '').slice(0, 4000), assetUrl, assetName: 'update', pageUrl: man.page || ('https://github.com/' + repo + '/commits/' + UPDATE_BRANCH) };
+  // Origin-pin: the code payload ALWAYS comes from this repo's raw base. We take
+  // only the filename from the manifest and ignore any absolute host it carries,
+  // so a tampered manifest can't redirect the download off GitHub.
+  const fname = String(man.zip || '').split(/[\\/]/).pop() || '';
+  const assetUrl = fname ? (base + fname.replace(/^\.?\//, '')) : '';
+  return { current, latest, newer: cmpVer(latest, current) > 0, notes: String(man.notes || '').slice(0, 4000), assetUrl, assetName: 'update', sha256: String(man.sha256 || '').trim().toLowerCase(), pageUrl: man.page || ('https://github.com/' + repo + '/commits/' + UPDATE_BRANCH) };
 }
 async function downloadTo(url, destPath, onProgress) {
   const res = await fetch(url, { headers: { 'User-Agent': 'TM-Toolset', Accept: 'application/octet-stream' } });
@@ -353,6 +356,40 @@ function run7z(args) {
     p.on('close', (code) => (code === 0 ? resolve() : reject(new Error('Extract failed (7za ' + code + '). ' + err))));
   });
 }
+// SHA-256 of a file on disk, lower-case hex.
+function sha256File(p) {
+  return new Promise((resolve, reject) => {
+    const h = crypto.createHash('sha256');
+    const s = fs.createReadStream(p);
+    s.on('data', (d) => h.update(d));
+    s.on('end', () => resolve(h.digest('hex')));
+    s.on('error', reject);
+  });
+}
+// List an archive's entry paths (7za -slt) so we can refuse a zip-slip payload.
+function list7z(zipPath) {
+  return new Promise((resolve, reject) => {
+    const exe = path.join(__dirname, 'drivers', 'bin', '7za.exe');
+    const p = spawn(exe, ['l', '-slt', zipPath], { windowsHide: true });
+    let out = '', err = '';
+    p.stdout.on('data', (d) => (out += d));
+    p.stderr.on('data', (d) => (err += d));
+    p.on('error', reject);
+    p.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error('List failed (7za ' + code + '). ' + err))));
+  });
+}
+// Refuse an update archive containing absolute or parent-traversal paths.
+async function assertSafeArchive(zipPath) {
+  const out = await list7z(zipPath);
+  for (const line of out.split(/\r?\n/)) {
+    if (!line.startsWith('Path = ')) continue;
+    const norm = line.slice(7).trim().replace(/\\/g, '/');
+    if (!norm) continue;
+    if (norm.startsWith('/') || /^[A-Za-z]:/.test(norm) || norm.split('/').some((seg) => seg === '..')) {
+      throw new Error('The update archive contains an unsafe path (' + norm + ') and was refused.');
+    }
+  }
+}
 // Copy every file from srcDir into dstDir, but never a folder named "bin"
 // (those hold the bundled tool executables, which updates must not touch).
 async function copyTree(srcDir, dstDir) {
@@ -372,11 +409,23 @@ async function applyUpdate() {
   const info = await checkForUpdate();
   if (!info.newer) return { ok: false, reason: 'already-latest', info };
   if (!info.assetUrl) return { ok: false, reason: 'The latest release has no update file attached. Use the full download from the Releases page.' };
+  // Fail closed: an update with no published SHA-256 checksum is refused, so the
+  // app never overlays its own code with bytes it could not verify.
+  if (!/^[0-9a-f]{64}$/.test(info.sha256 || '')) return { ok: false, reason: 'This update has no integrity checksum published, so it was refused for safety. Use the full download from the Releases page.' };
   const tmp = path.join(app.getPath('temp'), 'tmts-update-' + Date.now());
   await fsp.mkdir(tmp, { recursive: true });
   const zipPath = path.join(tmp, 'update.zip');
   sendUpdateProgress({ phase: 'download', pct: 0 });
   await downloadTo(info.assetUrl, zipPath, (pct, got, total) => sendUpdateProgress({ phase: 'download', pct, got, total }));
+  // Verify the download matches the published checksum BEFORE touching it.
+  const digest = await sha256File(zipPath);
+  if (digest !== info.sha256) {
+    try { await fsp.rm(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
+    tmLog('update', 'verify', 'hash-mismatch', info.latest + ' expected ' + info.sha256 + ' got ' + digest);
+    return { ok: false, reason: 'The downloaded update failed its integrity check (checksum mismatch) and was discarded. Try again, or use the full download.' };
+  }
+  // Refuse a zip-slip / absolute-path archive before extracting.
+  await assertSafeArchive(zipPath);
   sendUpdateProgress({ phase: 'extract', pct: -1 });
   const exDir = path.join(tmp, 'x');
   await fsp.mkdir(exDir, { recursive: true });
@@ -1343,7 +1392,14 @@ function registerIpc() {
   });
 
   ipcMain.handle('backup:openPath', async (_evt, p) => {
-    try { await shell.openPath(String(p || '')); return true; } catch { return false; }
+    // Reveal in Explorer rather than shell.openPath (which would EXECUTE/open a
+    // renderer-supplied path with its default handler — a confused-deputy risk).
+    try {
+      const resolved = path.resolve(String(p || ''));
+      if (!resolved || !fs.existsSync(resolved)) return false;
+      shell.showItemInFolder(resolved);
+      return true;
+    } catch { return false; }
   });
 
   ipcMain.handle('backup:bootRecovery', async () => {
@@ -2354,8 +2410,27 @@ function registerIpc() {
 
   // ---- Shared part-number database (harvest + pin, synced via GitHub) ----
   function partsDbPath() { return path.join(getDataDir(), 'parts-db.json'); }
-  async function readPartsDb() { try { const j = JSON.parse(await fsp.readFile(partsDbPath(), 'utf8')); return (j && j.entries) ? j : { version: 1, entries: {} }; } catch { return { version: 1, entries: {} }; } }
-  async function writePartsDb(db) { try { await fsp.writeFile(partsDbPath(), JSON.stringify(db), 'utf8'); } catch { /* ignore */ } }
+  async function readPartsDb() {
+    const p = partsDbPath();
+    let raw;
+    try { raw = await fsp.readFile(p, 'utf8'); } catch { return { version: 1, entries: {} }; } // no file yet
+    try { const j = JSON.parse(raw); return (j && j.entries) ? j : { version: 1, entries: {} }; }
+    catch (e) {
+      // An EXISTING file failed to parse (torn/corrupt write). Don't silently
+      // discard it — back it up and log, so a bad DB can be recovered.
+      try { await fsp.copyFile(p, p + '.corrupt-' + Date.now() + '.bak'); } catch { /* ignore */ }
+      tmLog('partsdb', 'read', 'corrupt', (e && e.message) || 'JSON parse failed');
+      return { version: 1, entries: {} };
+    }
+  }
+  async function writePartsDb(db) {
+    // Atomic: write a temp file then rename over the original, so a crash or a
+    // stick-pull mid-write can never truncate parts-db.json to empty.
+    const p = partsDbPath();
+    const tmp = p + '.tmp-' + process.pid;
+    try { await fsp.writeFile(tmp, JSON.stringify(db), 'utf8'); await fsp.rename(tmp, p); return true; }
+    catch (e) { try { await fsp.rm(tmp, { force: true }); } catch { /* ignore */ } tmLog('partsdb', 'write', 'failed', (e && e.message) || ''); return false; }
+  }
   function mergePartsDb(a, b) {
     const out = { version: Math.max((a && a.version) || 1, (b && b.version) || 1), entries: Object.assign({}, (a && a.entries) || {}), models: Object.assign({}, (a && a.models) || {}) };
     for (const [k, e] of Object.entries((b && b.models) || {})) { if (!out.models[k]) out.models[k] = e; }
@@ -2365,7 +2440,13 @@ function registerIpc() {
       cur.model = cur.model || e.model;
       (e.numbers || []).forEach((n) => {
         const ex = (cur.numbers || []).find((x) => String(x.pn).toUpperCase() === String(n.pn).toUpperCase());
-        if (ex) { ex.count = Math.max(ex.count || 1, n.count || 1); ex.confirmed = ex.confirmed || n.confirmed; if (!ex.note && n.note) ex.note = n.note; }
+        if (ex) {
+          ex.count = Math.max(ex.count || 1, n.count || 1);
+          ex.confirmed = ex.confirmed || n.confirmed;
+          // Never let a merge DOWNGRADE confidence; a confirmed number is 100%.
+          ex.confidence = Math.max(Number(ex.confidence) || 0, Number(n.confidence) || 0, (ex.confirmed ? 100 : 0));
+          if (!ex.note && n.note) ex.note = n.note;
+        }
         else { cur.numbers = cur.numbers || []; cur.numbers.push(n); }
       });
     }
@@ -2716,9 +2797,14 @@ function registerIpc() {
     try { if (picked) host = new URL(picked.url).hostname; } catch { /* ignore */ }
     return { hasLink: !!picked, host, customerId: custId, installed: syncroAgent.isInstalled(), savedCount: Object.keys(a.links).length };
   });
-  // Save an installer link. ANY real Syncro installer link is accepted — it is
-  // only a download source, and the customer is chosen at install time. So there
-  // is no per-customer "wrong link" to reject: one paste, ever, serves everyone.
+  // Save an installer link. We require the ACCOUNT-WIDE (generic) installer link
+  // — the one from Admin → RMM Settings → Migration Tools → Agent Installer. That
+  // link honours `--customerid`, so one paste serves every customer: the customer
+  // is chosen at install time. A PER-CUSTOMER link (`/dl/rs/` whose token decodes
+  // to `v1-<customerId>-...`) bakes the customer into the download and silently
+  // IGNORES `--customerid` — that is exactly what enrolled machines under the
+  // wrong customer before. So if the pasted link decodes to a customerId, reject
+  // it and point the technician at the account-wide installer.
   ipcMain.handle('agent:setLink', async (_evt, args) => {
     const raw = String((args && args.link) || '').trim();
     const cfg = await readConfig();
@@ -2727,12 +2813,17 @@ function registerIpc() {
     if (!raw) { cfg.syncroAgent = a; await writeConfig(cfg); return { ok: true, cleared: true }; }
     const link = syncroAgent.parseInstallerLink(raw);
     if (!link.ok) return link;
-    // Accept the GENERIC (account-wide) installer link — the one from Admin →
-    // RMM Settings → Migration Tools → Agent Installer, which honours
-    // --customerid. It does not decode to a per-customer token, so link.customerId
-    // is null; that is expected and fine. Key it under 'generic'; lastUrl is what
-    // the installer actually uses.
-    const key = link.customerId || 'generic';
+    if (link.customerId) {
+      return {
+        ok: false,
+        error: 'per_customer_link',
+        message: 'That is a per-customer installer link — it hard-codes one customer and ignores the --customerid flag, so every machine would enrol under that customer. Paste the ACCOUNT-WIDE installer link instead: in Syncro go to Admin → RMM Settings → Migration Tools → Agent Installer and copy the generic installer URL ($InstallerUrl). That one serves every customer.',
+      };
+    }
+    // Generic link: does not decode to a per-customer token, so link.customerId is
+    // null — expected and correct. Key it under 'generic'; lastUrl is what the
+    // installer actually uses.
+    const key = 'generic';
     a.links[key] = link.url;
     a.lastUrl = link.url;
     const tmpl = syncroAgent.templateFromUrl(link.url); if (tmpl) a.template = tmpl;
