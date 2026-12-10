@@ -172,9 +172,36 @@
     }).catch(() => { els.eventsResult.innerHTML = ''; els.eventsResult.appendChild(el('p', 'test-err', 'Could not read the event logs.')); });
   }
 
+  // ----- memory test (Windows Memory Diagnostic) -----
+  function runMemResult() {
+    els.memResult.innerHTML = '';
+    els.memResult.appendChild(el('p', 'muted', 'Reading last result…'));
+    window.diag.memtestResult().then((res) => {
+      const d = (res && res.data) || {}; els.memResult.innerHTML = '';
+      if (!res || !res.ok || d.ok !== true) { els.memResult.appendChild(el('p', 'test-err', 'Could not read the memory-diagnostic result.')); return; }
+      if (!d.found) { els.memResult.appendChild(el('p', 'muted', 'No Windows Memory Diagnostic result on record yet. Run the test (it completes at the next reboot), then come back and read it.')); return; }
+      const cls = d.passed === true ? 'ok' : d.passed === false ? 'bad' : 'warn';
+      const v = el('div', 'bios-verdict bios-verdict--' + (cls === 'ok' ? 'ok' : cls === 'bad' ? 'bad' : 'warn'));
+      v.appendChild(el('div', 'bios-verdict__txt', d.passed === true ? 'No memory errors detected.' : d.passed === false ? 'Memory errors were detected — replace/retest the RAM.' : 'Result recorded (see details below).'));
+      els.memResult.appendChild(v);
+      if (d.time) els.memResult.appendChild(el('p', 'muted', 'Last run: ' + d.time));
+      if (d.result) { const pre = el('pre', 'repairs-log'); pre.style.maxHeight = '120px'; pre.textContent = d.result; els.memResult.appendChild(pre); }
+    }).catch(() => { els.memResult.innerHTML = ''; els.memResult.appendChild(el('p', 'test-err', 'Could not read the memory-diagnostic result.')); });
+  }
+  function runMemLaunch() {
+    if (!window.confirm('This opens Windows Memory Diagnostic. If you choose "Restart now", the PC reboots immediately to run the test. Continue?')) return;
+    window.diag.memtestLaunch().then((res) => {
+      const d = (res && res.data) || {};
+      if (d && d.error === 'admin') { els.memResult.innerHTML = ''; els.memResult.appendChild(el('p', 'test-err', 'Administrator rights are needed to launch the memory test. Relaunch TM Toolset as administrator.')); return; }
+      if (!res || !res.ok || !d.ok) { els.memResult.innerHTML = ''; els.memResult.appendChild(el('p', 'test-err', 'Could not launch Windows Memory Diagnostic.')); return; }
+      els.memResult.innerHTML = '';
+      els.memResult.appendChild(el('p', 'muted', 'Windows Memory Diagnostic opened. Choose "Restart now" to run the test, then reopen this tab and read the result after the PC reboots.'));
+    }).catch(() => { els.memResult.innerHTML = ''; els.memResult.appendChild(el('p', 'test-err', 'Could not launch Windows Memory Diagnostic.')); });
+  }
+
   function showSub(name) {
     for (const b of document.querySelectorAll('#panel-diagnose .subtab')) b.classList.toggle('subtab--active', b.dataset.dgsub === name);
-    const map = { post: 'dg-post', events: 'dg-events', auth: 'dg-auth' };
+    const map = { post: 'dg-post', events: 'dg-events', auth: 'dg-auth', mem: 'dg-mem' };
     for (const k of Object.keys(map)) { const s = document.getElementById(map[k]); if (s) s.hidden = k !== name; }
   }
 
@@ -182,10 +209,13 @@
     els.postBox = $('#dgPostBox');
     els.authResult = $('#dgAuthResult');
     els.eventsResult = $('#dgEventsResult');
+    els.memResult = $('#dgMemResult');
     if (!els.postBox) return;
     for (const b of document.querySelectorAll('#panel-diagnose .subtab')) b.addEventListener('click', () => showSub(b.dataset.dgsub));
     $('#dgAuthGo').addEventListener('click', runAuth);
     $('#dgEventsGo').addEventListener('click', runEvents);
+    const mr = $('#dgMemResultGo'); if (mr) mr.addEventListener('click', runMemResult);
+    const ml = $('#dgMemLaunchGo'); if (ml) ml.addEventListener('click', runMemLaunch);
     renderNode('start');
   });
 })();

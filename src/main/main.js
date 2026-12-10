@@ -1776,6 +1776,14 @@ function registerIpc() {
     try { return { ok: true, data: await runPowerShellScript({ scriptPath: path.join(__dirname, 'diagnose', 'events.ps1'), timeoutMs: 120000 }) }; }
     catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
+  ipcMain.handle('diag:memtestResult', async () => {
+    try { return { ok: true, data: await runPowerShellScript({ scriptPath: path.join(__dirname, 'diagnose', 'memtest.ps1'), scriptArgs: ['-Action', 'result'], timeoutMs: 60000 }) }; }
+    catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
+  });
+  ipcMain.handle('diag:memtestLaunch', async () => {
+    try { const data = await runPowerShellScript({ scriptPath: path.join(__dirname, 'diagnose', 'memtest.ps1'), scriptArgs: ['-Action', 'launch'], timeoutMs: 30000 }); tmLog('diag', 'memtest', 'launch', JSON.stringify(data || {})); return { ok: true, data }; }
+    catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
+  });
 
   // ---- Debloat (installed software + bloat flags + uninstall) ----
   const debloatProgress = (msg) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('debloat:progress', msg); };

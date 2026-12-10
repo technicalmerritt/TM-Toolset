@@ -334,6 +334,8 @@ contextBridge.exposeInMainWorld('board', {
 contextBridge.exposeInMainWorld('diag', {
   authenticity: () => ipcRenderer.invoke('diag:authenticity'),
   events: () => ipcRenderer.invoke('diag:events'),
+  memtestResult: () => ipcRenderer.invoke('diag:memtestResult'),
+  memtestLaunch: () => ipcRenderer.invoke('diag:memtestLaunch'),
 });
 
 contextBridge.exposeInMainWorld('privacy', {

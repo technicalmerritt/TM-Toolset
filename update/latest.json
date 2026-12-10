@@ -1,6 +1,6 @@
 {
-  "version": "0.70.63",
-  "notes": "New features + nav tidy. Parts & Quotes: each quote now shows a profit badge — the £ gross profit and % margin on the ex-VAT price (part + fee + markup, minus cost); VAT and card fees are excluded (see the badge tooltip). Apple Devices: once a device is read you can register it as a Syncro asset on the current ticket’s customer in one click (serial, IMEI, model, iOS, battery health, storage, Activation Lock and more are filled in where the asset type has matching fields). Navigation: the overloaded Diagnose section is split into Diagnose (Issue Scanner, Diagnose, Crash Analysis) and a new Hardware section (Information, Storage, Battery, Networking, Apple Devices).",
-  "zip": "tmtoolset-app-0.70.63.zip",
-  "sha256": "6d9b67a7e372bd504cc39506b61c2c096c2cca741d245e98dc7f7c3344b8236e"
+  "version": "0.70.64",
+  "notes": "New feature: Memory Test. Diagnose now has a Memory Test sub-tab (Windows Memory Diagnostic). Read the last result straight from the event log (pass/fail with the full detail and run time), or launch the test — it reboots the PC to run, behind a clear confirmation. Honest about state: if no test has ever run, it says so rather than looking broken.",
+  "zip": "tmtoolset-app-0.70.64.zip",
+  "sha256": "db7c8cab79f92da06a9241f1699fb48f9208f18b6badafbfe7c8b26703bc2e47"
 }

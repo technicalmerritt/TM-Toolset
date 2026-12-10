@@ -1525,6 +1525,7 @@
         <button class="subtab subtab--active" data-dgsub="post" type="button">Won’t Power On / POST</button>
         <button class="subtab" data-dgsub="events" type="button">Recent Problems</button>
         <button class="subtab" data-dgsub="auth" type="button">Component Authenticity</button>
+        <button class="subtab" data-dgsub="mem" type="button">Memory Test</button>
       </div>
 
       <section id="dg-post" class="net-section">
@@ -1540,6 +1541,15 @@
       <section id="dg-auth" class="net-section" hidden>
         <div class="bk-actions"><button id="dgAuthGo" class="btn btn--primary" type="button">Check components</button></div>
         <div id="dgAuthResult"></div>
+      </section>
+
+      <section id="dg-mem" class="net-section" hidden>
+        <p class="muted">Windows Memory Diagnostic checks the RAM for faults. The result is only logged after the test runs at the next reboot, so read the last result first — if none is on record, run the test (the PC must restart to complete it).</p>
+        <div class="bk-actions">
+          <button id="dgMemResultGo" class="btn btn--primary" type="button">Read last result</button>
+          <button id="dgMemLaunchGo" class="btn btn--ghost" type="button">Run Windows Memory Diagnostic…</button>
+        </div>
+        <div id="dgMemResult"></div>
       </section>
     </main>
 
