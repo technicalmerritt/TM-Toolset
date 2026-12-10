@@ -1,6 +1,6 @@
 {
-  "version": "0.70.87",
-  "notes": "Disk Tools: each option (Clean Up, Disk Usage, Drive/USB Speed) now has a Send to Syncro button that posts a tidy summary of its results to the active ticket as a private note. The button appears once results are on screen.",
-  "zip": "tmtoolset-app-0.70.87.zip",
-  "sha256": "08720023c4b891efd675285b6e922755ecc0349a1c7a3758559f835c7b5de7c6"
+  "version": "0.70.88",
+  "notes": "Send to Syncro on every results page. Overview, System Information, Network, Startup, Installed Software / Debloat and the Activity Log now each have a Send to Syncro button that posts a tidy copy of what is on screen to the active ticket as a private note — matching the buttons already on Drives, Battery, BIOS, Disk Tools and the rest.",
+  "zip": "tmtoolset-app-0.70.88.zip",
+  "sha256": "b4ebddc76d1fb30d27369c105dc23ac365c2447f0cc0e01e460b511d1bc86e40"
 }
