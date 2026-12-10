@@ -1,6 +1,6 @@
 {
-  "version": "0.70.78",
-  "notes": "Interface polish for the left-hand navigation and panel headers. The active tab is now marked with a brand-tinted highlight and an orange accent bar down its left edge, and that highlight no longer disappears when you move the mouse over the active tab. The Issue Scanner's header no longer sits in a bordered box of its own — it now matches every other tab's header for a consistent look. Tidied the Settings 'updates come from GitHub' line so it never shows empty brackets before the repository name loads.",
-  "zip": "tmtoolset-app-0.70.78.zip",
-  "sha256": "e9dabaaf423999031f2dff50e7738ed59a8a113217b6232f5da73b53fa1fc0c3"
+  "version": "0.70.79",
+  "notes": "The left-hand navigation now uses a single, consistent set of line icons in the Technical Merritt orange, replacing the mixed emoji icons. They render identically on every PC (the old emoji looked different depending on the Windows version) and give the sidebar a cleaner, more professional, on-brand look. No features moved — only the icons changed.",
+  "zip": "tmtoolset-app-0.70.79.zip",
+  "sha256": "0b9f6240d1e1a5d528f84eb8c92c129d414e3c9cb0b0440723e2fee46f97e835"
 }

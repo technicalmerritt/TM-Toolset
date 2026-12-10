@@ -1569,6 +1569,15 @@ body { display: flex; flex-direction: column; min-height: 100vh; }
   width: 3px; border-radius: 3px; background: var(--accent);
 }
 .nav-ico { width: 20px; text-align: center; font-size: 14px; flex: 0 0 auto; }
+/* Sidebar navigation uses monochrome line icons in brand orange (A1). */
+.sidebar .nav-ico {
+  width: 20px; height: 20px; display: inline-flex; align-items: center;
+  justify-content: center; color: var(--accent);
+}
+.sidebar .nav-ico svg {
+  width: 20px; height: 20px; display: block; fill: none; stroke: currentColor;
+  stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
 .nav-label {
   font-size: 10px; text-transform: uppercase; letter-spacing: .08em;
   color: var(--text-dim); opacity: .72; padding: 14px 12px 4px; margin-top: 2px;
