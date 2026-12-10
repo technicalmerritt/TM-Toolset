@@ -2727,8 +2727,13 @@ function registerIpc() {
     if (!raw) { cfg.syncroAgent = a; await writeConfig(cfg); return { ok: true, cleared: true }; }
     const link = syncroAgent.parseInstallerLink(raw);
     if (!link.ok) return link;
-    if (!link.customerId) return { ok: false, message: 'That does not look like a Syncro RMM installer link. In Syncro: open any customer → New → RMM Agent Installer → Command Line → copy the link.' };
-    a.links[link.customerId] = link.url;
+    // Accept the GENERIC (account-wide) installer link — the one from Admin →
+    // RMM Settings → Migration Tools → Agent Installer, which honours
+    // --customerid. It does not decode to a per-customer token, so link.customerId
+    // is null; that is expected and fine. Key it under 'generic'; lastUrl is what
+    // the installer actually uses.
+    const key = link.customerId || 'generic';
+    a.links[key] = link.url;
     a.lastUrl = link.url;
     const tmpl = syncroAgent.templateFromUrl(link.url); if (tmpl) a.template = tmpl;
     cfg.syncroAgent = a; await writeConfig(cfg);
@@ -2754,11 +2759,11 @@ function registerIpc() {
     const cfg = await readConfig();
     const a = getAgentStore(cfg);
     const picked = pickAgentLink(a);
-    if (!picked) return { ok: false, needsLink: true, message: 'No Syncro installer link saved yet. Paste one (from any customer) — it is kept only as a download source and saved to all your machines, so this is the last time you will paste it.' };
+    if (!picked) return { ok: false, needsLink: true, message: 'No Syncro installer link saved yet. Paste your ACCOUNT-WIDE installer link from Admin → RMM Settings → Migration Tools → Agent Installer (the $InstallerUrl line in that script). It installs any customer and is saved to all your machines — the last time you will paste it.' };
     const onProgress = (msg) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('agent:progress', msg); };
     let destDir; try { destDir = app.getPath('downloads'); } catch { destDir = app.getPath('temp'); }
     const label = custName || ('Customer-' + custId);
-    const res = await syncroAgent.installForCustomer({ url: picked.url, customerId: custId, folderId: picked.folderId, destDir, onProgress, label });
+    const res = await syncroAgent.installForCustomer({ url: picked.url, customerId: custId, destDir, onProgress, label });
     tmLog('syncro-agent', 'install agent', res.ok ? ('ran for ' + label + ' (cust ' + custId + '), registered=' + (res.registered ? 'yes' : 'pending') + ', signed by ' + (res.signer || '?')) : 'failed', res.message || '');
     if (res.ok) { res.customerName = custName; res.customerId = custId; }
     return res;

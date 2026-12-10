@@ -225,14 +225,19 @@ function waitInstalled(ms) {
   });
 }
 
-// Install the agent for ONE customer: download+verify the account installer
-// from a real link, then run it with --console --customerid <id> [--folderid
-// <id>] and confirm the service registered. One real link installs any customer.
-async function installForCustomer({ url, customerId, folderId, destDir, onProgress, label }) {
+// Install the agent for ONE customer, exactly as Syncro's own "Agent Installer
+// Utility" generic deployer does:
+//   syncro-installer.exe --customerid <id> --console
+// The link must be the account-wide GENERIC installer (Admin → RMM Settings →
+// Migration Tools → Agent Installer). That installer HONOURS --customerid, so
+// the asset enrols under the ticket's customer. A per-customer /dl/rs/ link does
+// NOT — its baked-in customer wins and --customerid is ignored, which is why the
+// earlier approach mis-filed machines under the wrong customer.
+async function installForCustomer({ url, customerId, destDir, onProgress, label }) {
   if (process.platform !== 'win32') return { ok: false, message: 'The Syncro agent installer only runs on Windows.' };
   if (!isId(customerId)) return { ok: false, message: 'This ticket has no usable Syncro customer id, so the agent cannot be enrolled to the right customer.' };
-  let args;
-  try { args = buildArgs(customerId, folderId); } catch (e) { return { ok: false, message: (e && e.message) || String(e) }; }
+  // Mirror the deployer's exact invocation (customerid first, then --console).
+  const args = ['--customerid', String(customerId), '--console'];
   const prep = await prepare({ url, destDir, onProgress, label });
   if (!prep.ok) return prep;
   if (onProgress) onProgress('Installing the Syncro agent for ' + (label || ('customer ' + customerId)) + '… this can take a minute.');

@@ -37,7 +37,7 @@
     show(els.run, false);
     status(state.hasLink
       ? 'Installs the Syncro agent for ' + who + ' automatically — enrolled to the right customer from the ticket. Nothing to paste.'
-      : 'One-time setup: paste ANY Syncro RMM installer link (in Syncro, open any customer → New → RMM Agent Installer → Command Line → copy the link). It is saved to all your machines and used only as the download source — every install after this is a single click, for any customer.');
+      : 'One-time setup: paste your ACCOUNT-WIDE installer link from Syncro → Admin → RMM Settings → Migration Tools → Agent Installer (the $InstallerUrl line in that script). It installs ANY customer, is saved to all your machines, and every install after this is a single click. Do NOT paste a per-customer link, and never paste the Lookup Key.');
     els.modal.hidden = false;
   }
   function close() { if (!busy) els.modal.hidden = true; }

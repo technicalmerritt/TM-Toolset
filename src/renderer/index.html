@@ -398,8 +398,8 @@
 
       <section class="info-card settings-card">
         <h3 class="info-card__title">Syncro agent installer</h3>
-        <p class="muted settings-hint">Lets the <strong>Install agent</strong> button in the ticket bar install your Syncro agent on the PC you are working on, under that ticket's customer. In Syncro: New Asset, pick any customer, choose <strong>Command Line</strong>, and copy the link.</p>
-        <label class="field"><span>Installer link</span><input id="agentSetLink" type="text" placeholder="https://rmm.syncromsp.com/dl/rs/…" autocomplete="off" /></label>
+        <p class="muted settings-hint">Lets the <strong>Install agent</strong> button in the ticket bar install your Syncro agent on the PC you are working on, under that ticket's customer. In Syncro: <strong>Admin → RMM Settings → Migration Tools → Agent Installer</strong> — paste the <strong>$InstallerUrl</strong> line from that script (the account-wide installer). Never paste the Lookup Key.</p>
+        <label class="field"><span>Account-wide installer link</span><input id="agentSetLink" type="text" placeholder="https://rmm.syncromsp.com/dl/rs/…" autocomplete="off" /></label>
         <div class="settings-actions">
           <button id="agentSetSave" class="btn btn--primary" type="button">Save link</button>
           <button id="agentSetClear" class="btn btn--ghost" type="button">Remove</button>
@@ -2112,10 +2112,10 @@
         <p class="muted" id="agentWarn" hidden>A Syncro agent already looks to be present on this PC.</p>
         <div id="agentSetup" hidden>
           <label class="field">
-            <span>Your Syncro installer link (one-off setup)</span>
+            <span>Account-wide installer link (one-off setup)</span>
             <input id="agentLink" type="text" placeholder="https://rmm.syncromsp.com/dl/rs/…" autocomplete="off" />
           </label>
-          <p class="muted settings-hint">In Syncro: New Asset, pick any customer, choose <strong>Command Line</strong>, and copy the link (or the whole snippet). It is saved with your settings and reused.</p>
+          <p class="muted settings-hint">In Syncro: <strong>Admin → RMM Settings → Migration Tools → Agent Installer</strong>. Paste the <strong>$InstallerUrl</strong> line from that script (the account-wide installer that honours the customer). Saved and reused for every customer. Do <strong>not</strong> paste a per-customer link, and never paste the Lookup Key.</p>
         </div>
         <p class="muted settings-hint">TM Toolset downloads your installer straight from Syncro, verifies it is signed by <strong>Servably</strong> (Syncro), then installs it on this PC enrolled to the ticket's customer — using Syncro's own command-line install. The link is pasted once and reused for every customer on every machine; the customer comes from the ticket, not the link.</p>
         <p id="agentStatus" class="info-line"></p>
