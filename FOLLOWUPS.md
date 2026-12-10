@@ -2,7 +2,7 @@
 
 Dev notes only. **Not shipped to the fleet** (the release zips stage specific `src/` files; this file is never included). A running list of things that need hardware, a live Windows box, or a decision from Jonny before they can be finished. We'll work through these in a dedicated testing session.
 
-_Last updated: 2026-12-10 (audit sweep complete; 0.70.75–0.70.77 shipped)_
+_Last updated: 2026-12-10 (UX/nav pass; 0.70.75–0.70.79 shipped)_
 
 ---
 
@@ -46,6 +46,17 @@ The deep-audit sweep (six reviewers over the ~28 renderer + ~25 PowerShell modul
 - **Fake-drive capacity test:** on a drive where `Get-Volume` can't read the volume, "Reported size" shows **Unknown**, not 0 bytes.
 - **Parts make/model + Information inventory:** vendor strings with ®/™/accents display correctly (UTF-8), and the make/model detector returns a clean result on a VM/headless SKU (no `WmiMonitorID`).
 - **Backup unmount:** only ever removes its own `TM-WIM-*` temp folder.
+
+## 6. Broader emoji → line-icon sweep (preview first, then ship)
+**Status:** sidebar nav done in 0.70.79; the rest still uses emoji · **Approach:** build a visual sample for Jonny before changing (standing preference — always show samples for look/feel changes)
+
+0.70.79 converted the **sidebar** nav to the orange Feather-style line-icon set (direction A1). Emoji still live in these in-content spots and look half-done next to the new sidebar:
+- **Storage panel sub-tabs** (`index.html` ~543–545): 🩺 Drive Health, 🧹 Disk Tools, 💾 Backup & Clone (`.subtab .nav-ico`).
+- **Top-bar Search button** (`#quickFindBtn`): inline 🔍.
+- **Overview summary cards** + "Where to start" map: card icons (💽 🔋 💥 🔌 🌐 …) and the Build Health Passport button.
+- Scan through other panels for stray emoji in headings/badges/buttons.
+
+Plan: extend the same inline-SVG set (reuse the `ICONS` map from `apply_nav_icons.py`), add a shared `.ico` helper class so in-content icons can be mono/orange as appropriate, preview a before/after, then ship. Keep it CSP-safe (inline SVG, no runtime JS dependency).
 
 ## 5. Backup tab UX (deferred — safe, low priority)
 Two nits from the audit, not yet shipped (no data risk, purely feedback/visibility):
