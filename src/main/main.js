@@ -1002,12 +1002,27 @@ function registerIpc() {
     if (args.status) it.status = args.status === 'done' ? 'done' : 'open';
     await fbWrite(d); return { ok: true, item: it };
   });
+  // Confine a renderer-supplied audio path to the feedback-audio directory AND
+  // to a .webm file, so a tampered feedback.json / compromised renderer can't
+  // make this Administrator process delete or open an arbitrary file. Returns
+  // the safe absolute path, or null if it escapes the sandbox.
+  function safeFeedbackAudioPath(p) {
+    try {
+      const dir = path.resolve(path.join(getDataDir(), 'feedback-audio'));
+      const full = path.resolve(String(p || ''));
+      if (full !== dir && !full.startsWith(dir + path.sep)) return null;
+      if (path.extname(full).toLowerCase() !== '.webm') return null;
+      return full;
+    } catch { return null; }
+  }
   ipcMain.handle('feedback:remove', async (_evt, args) => {
     const d = await fbRead(); const before = (d.items || []).length;
     d.items = (d.items || []).filter((x) => x.id !== (args && args.id));
     await fbWrite(d);
-    // Best-effort: drop any linked voice memo.
-    try { const it = args && args.audioPath; if (it) await fsp.unlink(it); } catch { /* ignore */ }
+    // Best-effort: drop any linked voice memo, but only a real .webm inside the
+    // feedback-audio folder (never an arbitrary renderer-supplied path).
+    const safe = safeFeedbackAudioPath(args && args.audioPath);
+    if (safe) { try { await fsp.unlink(safe); } catch { /* ignore */ } }
     return { ok: true, removed: before - d.items.length };
   });
   ipcMain.handle('feedback:saveAudio', async (_evt, args) => {
@@ -1022,9 +1037,11 @@ function registerIpc() {
     } catch (e) { return { ok: false, error: e.message }; }
   });
   ipcMain.handle('feedback:playAudio', async (_evt, args) => {
-    const p = String((args && args.path) || '');
-    if (p && fs.existsSync(p)) { shell.openPath(p); return { ok: true }; }
-    return { ok: false, error: 'missing' };
+    // Only ever hand the OS a confined .webm from the feedback-audio folder, so
+    // a tampered path can't launch an arbitrary .exe/.bat/.lnk with admin rights.
+    const safe = safeFeedbackAudioPath(args && args.path);
+    if (safe && fs.existsSync(safe)) { shell.openPath(safe); return { ok: true }; }
+    return { ok: false, error: 'bad-target' };
   });
   ipcMain.handle('feedback:openDir', async () => { shell.openPath(getDataDir()); return { ok: true }; });
 
@@ -2038,7 +2055,9 @@ function registerIpc() {
     const cfg = await readConfig();
     cfg.license = key;
     await writeConfig(cfg);
-    tmLog('license', 'activated', 'ok', (payload.email || payload.name || ''));
+    // Never log the licensee's email or name (privacy invariant). Record only
+    // non-PII licence metadata so the activity log stays free of personal data.
+    tmLog('license', 'activated', 'ok', (payload.expires ? 'exp ' + payload.expires : 'licensed'));
     return { ok: true, status: await licenseStatus() };
   });
   ipcMain.handle('license:deactivate', async () => {
@@ -2073,6 +2092,10 @@ function registerIpc() {
     return { ok: true };
   });
   function sigDir() { const d = path.join(getDataDir(), 'power-signatures'); try { fs.mkdirSync(d, { recursive: true }); } catch { /* ignore */ } return d; }
+  // A signature id must be a plain slug — never a path. Without this, an id like
+  // "..\\..\\tools" would resolve out of power-signatures onto other .json files
+  // (including the secrets-bearing config), so get/save/delete reject anything else.
+  function validSigId(id) { const s = String(id == null ? '' : id); return /^[A-Za-z0-9_-]{1,64}$/.test(s) ? s : null; }
   ipcMain.handle('power:listSigs', async () => {
     try {
       const d = sigDir();
@@ -2086,13 +2109,14 @@ function registerIpc() {
     } catch (e) { return { ok: false, error: e.message }; }
   });
   ipcMain.handle('power:getSig', async (_evt, args) => {
-    try { const s = JSON.parse(await fsp.readFile(path.join(sigDir(), String(args.id) + '.json'), 'utf8')); return { ok: true, sig: s }; }
+    const id = validSigId(args && args.id); if (!id) return { ok: false, error: 'bad-id' };
+    try { const s = JSON.parse(await fsp.readFile(path.join(sigDir(), id + '.json'), 'utf8')); return { ok: true, sig: s }; }
     catch (e) { return { ok: false, error: e.message }; }
   });
   ipcMain.handle('power:saveSig', async (_evt, args) => {
     try {
       const s = (args && args.sig) || {};
-      s.id = s.id || ('sig' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+      s.id = validSigId(s.id) || ('sig' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
       s.created = s.created || new Date().toISOString();
       await fsp.writeFile(path.join(sigDir(), s.id + '.json'), JSON.stringify(s));
       tmLog('power', 'saved signature', 'ok', (s.device || '') + ' / ' + (s.fault || s.label || ''));
@@ -2100,7 +2124,8 @@ function registerIpc() {
     } catch (e) { return { ok: false, error: e.message }; }
   });
   ipcMain.handle('power:deleteSig', async (_evt, args) => {
-    try { await fsp.unlink(path.join(sigDir(), String(args.id) + '.json')); return { ok: true }; }
+    const id = validSigId(args && args.id); if (!id) return { ok: false, error: 'bad-id' };
+    try { await fsp.unlink(path.join(sigDir(), id + '.json')); return { ok: true }; }
     catch (e) { return { ok: false, error: e.message }; }
   });
   ipcMain.handle('power:openDir', async () => { shell.openPath(sigDir()); return { ok: true }; });

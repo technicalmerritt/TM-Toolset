@@ -5,6 +5,10 @@
   let loading = false;
   let logoSvg = '';
   let standaloneHtml = '';
+  // The ticket this report was actually built for. Captured at build() time so a
+  // later "Post to Syncro" cannot silently attach it to whatever ticket happens to
+  // be loaded in the top bar now (cross-customer leak).
+  let builtTicket = null;
 
   const REPORT_CSS = [
     '.report{background:#fff;color:#1a2230;max-width:820px;margin:0 auto;padding:34px 40px;border-radius:10px;box-shadow:0 6px 28px rgba(0,0,0,.28);font-family:"Poppins",system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.5;}',
@@ -210,6 +214,7 @@
       const r = buildReport({ inf, dr, bat, cr, dev, priv });
       els.preview.innerHTML = r.body;
       standaloneHtml = r.standalone;
+      builtTicket = (window.activeTicket && window.activeTicket.get()) || null;
       els.print.disabled = false; els.save.disabled = false; els.syncro.disabled = false;
       els.save.dataset.name = ('TM-Toolset-Report' + (r.customer ? '-' + r.customer.replace(/[^\w -]+/g, '') : '')).trim();
     } catch (e) {
@@ -234,12 +239,26 @@
   }
 
   async function doSyncro() {
-    const t = window.activeTicket && window.activeTicket.get();
-    if (!t) { toast('Load a ticket number in the bar up top first.', 'error'); return; }
     if (!els.preview.firstChild) return;
+    if (!builtTicket) {
+      toast('Build the report with a ticket loaded before posting to Syncro.', 'error');
+      return;
+    }
+    // Refuse to post if the loaded ticket has changed since the report was built,
+    // or the on-screen ticket field no longer matches what we built for. The report
+    // is specific to one customer's machine; posting it to a different ticket would
+    // leak one customer's device details into another's record.
+    const nowTicket = window.activeTicket && window.activeTicket.get();
+    const fieldNum = (els.ticket && els.ticket.value || '').trim();
+    if (!nowTicket || nowTicket.id !== builtTicket.id ||
+        (fieldNum && String(builtTicket.number) !== fieldNum)) {
+      toast('This report was built for ticket #' + builtTicket.number +
+        '. Re-build it for the ticket you want before posting.', 'error');
+      return;
+    }
     try {
-      const res = await window.syncro.postNote({ ticketId: t.id, subject: 'Service Report', body: els.preview.innerHTML, hidden: true });
-      if (res && res.ok) toast('Report posted to ticket #' + t.number + ' (private note).');
+      const res = await window.syncro.postNote({ ticketId: builtTicket.id, subject: 'Service Report', body: els.preview.innerHTML, hidden: true });
+      if (res && res.ok) toast('Report posted to ticket #' + builtTicket.number + ' (private note).');
       else toast('Syncro: ' + ((res && res.message) || 'failed'), 'error');
     } catch (e) { toast('Syncro error: ' + ((e && e.message) || e), 'error'); }
   }

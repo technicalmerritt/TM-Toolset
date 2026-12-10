@@ -102,12 +102,22 @@ function evaluate(d) {
   // ---------- Storage: SMART / physical health ----------
   for (const p of arr(d.physicalDisks)) {
     const health = (p.healthStatus || '').toLowerCase();
-    if (health && health !== 'healthy') {
+    if (health === 'unhealthy') {
       add('critical', 'Storage', `Drive health: ${p.friendlyName}`, `Windows reports this ${p.mediaType || 'disk'} as "${p.healthStatus}" (${p.operational || 'unknown'}).`, {
         recommendation: 'Back up this drive immediately and plan a replacement — this is an early-failure warning.',
         detail: diskDetail(p),
       });
     } else {
+      // NOTE: only an explicit "Unhealthy"/"Warning" is a fault. Windows reports
+      // "Unknown" (or a blank) when it simply can't read the drive's status —
+      // routine for USB-bridged, virtual and some RAID disks — so that must NOT
+      // raise a critical alert; fall through to the wear/temperature checks.
+      if (health === 'warning') {
+        add('warning', 'Storage', `Drive health warning: ${p.friendlyName}`, `Windows reports this ${p.mediaType || 'disk'} as "${p.healthStatus}" (${p.operational || 'unknown'}).`, {
+          recommendation: 'Back up important data and monitor this drive closely; check the SMART details.',
+          detail: diskDetail(p),
+        });
+      }
       const wear = num(p.wearPct, -1);
       if (wear >= 80) {
         add('warning', 'Storage', `SSD heavily worn: ${p.friendlyName}`, `Estimated wear is ${wear}% of rated endurance.`, {

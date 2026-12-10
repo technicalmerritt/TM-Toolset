@@ -118,9 +118,16 @@ function batteryHealth(raw) {
 }
 
 // Rated cycle life: older iPhones ~500, iPhone 15 and later ~1000.
+// The identifier family is mixed: iPhone15,2/15,3 are the iPhone 14 Pro/Pro Max
+// (rated 500), while iPhone15,4/15,5 are the iPhone 15 / 15 Plus (rated 1000).
+// iPhone 15 Pro/Pro Max jumped to the iPhone16,x family.
 function ratedCycles(productType) {
-  const m = /iPhone(\d+),/.exec(productType || '');
-  if (m && parseInt(m[1], 10) >= 16) return 1000; // iPhone 15 (iPhone16,x) and newer
+  const m = /iPhone(\d+),(\d+)/.exec(productType || '');
+  if (m) {
+    const major = parseInt(m[1], 10), minor = parseInt(m[2], 10);
+    if (major >= 16) return 1000; // iPhone 15 Pro (iPhone16,x) and all newer models
+    if (major === 15 && minor >= 4) return 1000; // iPhone 15 / 15 Plus
+  }
   return 500;
 }
 

@@ -1,6 +1,6 @@
 {
-  "version": "0.70.70",
-  "notes": "Important fix: the built-in updater was refusing every update. Its zip-safety check mistakenly treated the download's own file path as if it were a file inside the archive, so it rejected all updates as “unsafe path”. It now checks only the real contents of the archive (zip-slip and absolute-path protection is unchanged). Also includes the DNS & Wi-Fi tab fix from 0.70.69. NOTE: because the broken check is in the version you already have, this update must be installed once by hand — after that, automatic updates work again.",
-  "zip": "tmtoolset-app-0.70.70.zip",
-  "sha256": "9219c79b2d7911aa0849933a3e7f57802c341bde154bbeeb3ab3d22106adfe58"
+  "version": "0.70.71",
+  "notes": "Accuracy and safety fixes from the ongoing audit. Drive Health: USB-bridged drives that can't report real SMART no longer show a fabricated \"100%\" Performance — they read \"Unknown\", matching how Health already behaves. System scan: a drive whose Windows HealthStatus is \"Unknown\" (normal for USB, virtual and some RAID disks) is no longer flagged as a critical failure; only a real \"Unhealthy\" is critical and \"Warning\" is a warning. iPhone battery: the base iPhone 15 / 15 Plus are now correctly rated at 1000 charge cycles. Service Report posting is now tied to the ticket the report was built for, so it can't attach to a different customer's ticket if the top-bar ticket changed. Parts & Quotes: the Syncro buttons (add part, quote note, create estimate) are guarded against a double-click creating duplicates. Plus internal hardening of file and signature paths.",
+  "zip": "tmtoolset-app-0.70.71.zip",
+  "sha256": "2e3476230358d4b927b3db4f52eb3129002541c7c388ebe00cb7a66be09a4fe6"
 }

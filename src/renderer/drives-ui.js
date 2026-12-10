@@ -594,6 +594,11 @@
     const m = attrMap(dr);
     const card = el('section', 'drive-card');
     const perf = performancePct(dr, m);
+    // Performance % is derived from SMART reliability attributes. When the drive
+    // reports no trustworthy SMART (e.g. a USB-bridged disk showing placeholders),
+    // the number is a fabricated 100% — we must not present it as a real reading.
+    // A surface scan measures responsiveness directly, so it re-qualifies perf below.
+    const perfKnown = smartIsKnown(dr);
 
     // Header
     const head = el('div', 'drive-head');
@@ -619,7 +624,7 @@
     const healthMetric = metric('Health', '', 'warn');
     const healthMetricVal = healthMetric.querySelector('.metric__val');
     strip.appendChild(healthMetric);
-    const perfMetric = metric('Performance', perf + '%', healthClass(perf));
+    const perfMetric = metric('Performance', perfKnown ? perf + '%' : 'Unknown', perfKnown ? healthClass(perf) : 'warn');
     const perfMetricVal = perfMetric.querySelector('.metric__val');
     strip.appendChild(perfMetric);
     const poh = fmtHours(dr.powerOnHours);
@@ -643,16 +648,23 @@
       healthMetric.className = 'metric metric--' + a.cls;
       healthMetricVal.textContent = a.pct == null ? 'Unknown' : (a.pct + '%');
       // Slow regions also drag performance down, so it can't read 100% next to a failing drive.
+      // A surface scan is a direct measurement, so it gives a real performance figure even
+      // when SMART is unreadable; without SMART and without a scan we have nothing, so 'Unknown'.
       const surf = surfaceByDisk[dr.number];
-      let pf = perf;
-      if (surf) {
-        if (surf.maxMs >= 1200 || surf.slow >= 10) pf = Math.min(pf, 40);
-        else if (surf.maxMs >= 600 || surf.slow >= 3) pf = Math.min(pf, 65);
-        else if (surf.slow >= 1) pf = Math.min(pf, 85);
+      if (!perfKnown && !surf) {
+        perfMetric.className = 'metric metric--warn';
+        perfMetricVal.textContent = 'Unknown';
+      } else {
+        let pf = perf;
+        if (surf) {
+          if (surf.maxMs >= 1200 || surf.slow >= 10) pf = Math.min(pf, 40);
+          else if (surf.maxMs >= 600 || surf.slow >= 3) pf = Math.min(pf, 65);
+          else if (surf.slow >= 1) pf = Math.min(pf, 85);
+        }
+        pf = Math.max(1, Math.round(pf));
+        perfMetric.className = 'metric metric--' + healthClass(pf);
+        perfMetricVal.textContent = pf + '%';
       }
-      pf = Math.max(1, Math.round(pf));
-      perfMetric.className = 'metric metric--' + healthClass(pf);
-      perfMetricVal.textContent = pf + '%';
       verdict.className = 'drive-verdict drive-verdict--' + a.cls;
       verdict.innerHTML = '';
       const line = el('div', 'drive-verdict__line');
@@ -664,7 +676,7 @@
     applyAssess();
 
     if (rem && rem.note) {
-      const n = el('p', 'muted drive-estnote', '“Est. remaining life” is a ' + rem.note + '.');
+      const n = el('p', 'muted drive-estnote', '“Est. remaining life” is an ' + rem.note + '.');
       card.appendChild(n);
     }
 

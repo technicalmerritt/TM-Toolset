@@ -16,6 +16,7 @@
   let partsDb = { entries: {} };
   function pinnedFor(rm) { if (!rm) return []; const e = partsDb.entries[dbModelIdFor(rm) + '|' + ptype]; return (e && e.numbers) ? e.numbers : []; }
   let detect = null; // last "this PC" detection, for the banner
+  let syncroBusy = false; // guards the Syncro write calls against a double-click creating duplicates
   let liveResults = null; // { query, loading, items, perSupplier } for in-app price compare
   const EDID_MAKERS = { AUO: 'AU Optronics', BOE: 'BOE', LGD: 'LG Display', SHP: 'Sharp', CMN: 'Innolux', CMO: 'Innolux', INL: 'Innolux', SDC: 'Samsung', SEC: 'Samsung', SAM: 'Samsung', IVO: 'InfoVision', PnP: '', APP: 'Apple', LEN: 'Lenovo' };
   let phoneModel = '14pm';
@@ -99,9 +100,11 @@
     const t = window.activeTicket && window.activeTicket.get();
     if (!t || !t.id) { toast('Set a ticket in the top bar first.'); return; }
     if (!(window.syncro && window.syncro.addTicketPart)) { toast('Update the app to use this.'); return; }
+    if (syncroBusy) { toast('A Syncro update is already running.'); return; }
     const name = (dev.name || 'Device') + ' — ' + partLabel;
     const exVat = Math.round(basePrice(trade) * 100) / 100;
     const desc = partLabel + ' — ' + (sup.supplier || '') + (sup.product ? (' ' + sup.product) : '') + ' (fitting included)';
+    syncroBusy = true;
     toast('Adding to ticket…');
     try {
       const r = await window.syncro.addTicketPart({ ticketId: t.id, name, description: desc, price: exVat, cost: Math.round(Number(trade) * 100) / 100, taxable: !!store.settings.includeVat });
@@ -110,6 +113,7 @@
         toast('Added to ticket #' + t.number + ' — ' + money(quote(trade)) + act);
       } else toast('Syncro: ' + ((r && r.message) || 'failed'));
     } catch (e) { toast('Syncro error.'); }
+    finally { syncroBusy = false; }
   }
 
   // Build estimate line items for a phone/tablet quote (screen + battery).
@@ -132,7 +136,9 @@
     if (!(window.syncro && window.syncro.createEstimate)) { toast('Update the app to use this.'); return; }
     const lines = estimateLinesForMobile(id);
     if (!lines.length) { toast('No priced parts to quote.'); return; }
+    if (syncroBusy) { toast('A Syncro update is already running.'); return; }
     const d = deviceById(id) || {};
+    syncroBusy = true;
     toast('Creating estimate…');
     try {
       const r = await window.syncro.createEstimate({ customerId: t.customerId, ticketId: t.id, name: (d.name || 'Device') + ' repair quote', lines });
@@ -141,6 +147,7 @@
         if (r.url && window.sys && window.sys.openUrl) { try { window.sys.openUrl(r.url); } catch { /* ignore */ } }
       } else { toast('Syncro: ' + ((r && r.message) || 'failed')); }
     } catch (e) { toast('Syncro error.'); }
+    finally { syncroBusy = false; }
   }
 
   // ---- pricing settings bar ----
@@ -288,10 +295,13 @@
     tkBtn.addEventListener('click', async () => {
       const t = window.activeTicket && window.activeTicket.get();
       if (!t || !t.id) { toast('Set a ticket in the top bar first.'); return; }
+      if (syncroBusy) { toast('A Syncro update is already running.'); return; }
+      syncroBusy = true; tkBtn.disabled = true;
       try {
         const r = await window.syncro.postNote({ ticketId: t.id, subject: 'Repair quote', body: quoteHtml(id), hidden: true });
         toast(r && r.ok ? ('Quote note added to ticket #' + t.number + '.') : ('Syncro: ' + ((r && r.message) || 'failed')));
       } catch (e) { toast('Syncro error.'); }
+      finally { syncroBusy = false; tkBtn.disabled = false; }
     });
     const estBtn = el('button', 'btn btn--ghost', 'Quote → estimate');
     estBtn.title = 'Create a Syncro estimate for this customer with the screen and battery lines';
