@@ -1,6 +1,6 @@
 {
-  "version": "0.70.91",
-  "notes": "More readable News and Training. Industry News story summaries and Microsoft 365 course cards use larger, higher-contrast body text with roomier line spacing and wider cards, and a course title no longer collides with its category label. Removed a stray emoji from the News buttons.",
-  "zip": "tmtoolset-app-0.70.91.zip",
-  "sha256": "83f703f2084d01c1d39c9195971b7dd7c4041ee461303ef8b02e1a947d8f3f22"
+  "version": "0.70.92",
+  "notes": "Security hardening. The main window now blocks any attempt to navigate the page itself to a website (links still open in your browser as before), closing a path where a malicious link could gain the app's system access. Also tightened the content-security policy (base-uri, object-src, form-action).",
+  "zip": "tmtoolset-app-0.70.92.zip",
+  "sha256": "8fa25da7518f861f9923e6f2e36826da7a28eac0322831b01d981469215295ca"
 }

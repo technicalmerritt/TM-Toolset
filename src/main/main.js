@@ -2,6 +2,7 @@
 
 const { app, BrowserWindow, ipcMain, dialog, shell, nativeImage } = require('electron');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const { spawn, execFileSync } = require('node:child_process');
@@ -732,6 +733,23 @@ function createWindow() {
     if (url.startsWith('http://') || url.startsWith('https://')) shell.openExternal(url);
     return { action: 'deny' };
   });
+
+  // Lock top-frame navigation to our own local page. The app is a single local
+  // file:// page driven entirely by JS (panels show/hide; no full navigations,
+  // no location changes, the only form is preventDefaulted). Without this guard,
+  // any link, injected markup, redirect or form submit that navigated the main
+  // frame to a remote origin would RELOAD THE PRIVILEGED WINDOW WITH PRELOAD
+  // ATTACHED, handing that page the full IPC surface (launcher.launch spawns an
+  // executable as the — often elevated — app user). So allow navigation only
+  // within our renderer directory and send anything else to the system browser.
+  const rendererBase = pathToFileURL(path.join(__dirname, '..', 'renderer') + path.sep).href.toLowerCase();
+  const guardNavigation = (e, url) => {
+    if (typeof url === 'string' && url.toLowerCase().startsWith(rendererBase)) return;
+    e.preventDefault();
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+  };
+  mainWindow.webContents.on('will-navigate', guardNavigation);
+  mainWindow.webContents.on('will-redirect', guardNavigation);
 
   // Allow the microphone (for the Feedback tab's dictation / voice memos) but
   // deny everything else by default.
