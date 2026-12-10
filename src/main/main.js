@@ -381,7 +381,16 @@ function list7z(zipPath) {
 // Refuse an update archive containing absolute or parent-traversal paths.
 async function assertSafeArchive(zipPath) {
   const out = await list7z(zipPath);
+  // "7za l -slt" prints an archive-properties header block FIRST, and that
+  // block's own "Path =" line is the absolute path of the archive itself (the
+  // temp update.zip, e.g. C:\Users\...\update.zip). The real file entries only
+  // begin after the long dashed separator line. We must check ONLY those — the
+  // header's absolute path is not an entry, and checking it refused every single
+  // update (fixed in 0.70.70; was a false positive since 0.70.62).
+  let inEntries = false;
   for (const line of out.split(/\r?\n/)) {
+    if (/^-{5,}\s*$/.test(line)) { inEntries = true; continue; } // header/entries divider
+    if (!inEntries) continue;
     if (!line.startsWith('Path = ')) continue;
     const norm = line.slice(7).trim().replace(/\\/g, '/');
     if (!norm) continue;

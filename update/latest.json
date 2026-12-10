@@ -1,6 +1,6 @@
 {
-  "version": "0.70.69",
-  "notes": "Fix: the DNS & Wi-Fi tab now works. In 0.70.66 the “Run benchmark” button and the Wi-Fi card were wired up in the code but never actually connected to their buttons, so clicking Run benchmark did nothing and the Wi-Fi details never loaded. Both now work — the Wi-Fi card fills in when you open the tab, and the DNS benchmark runs on click and shows each resolver's average latency with the fastest highlighted.",
-  "zip": "tmtoolset-app-0.70.69.zip",
-  "sha256": "e323768e202bcd458747f06212bff29706dc5f76dc45d1cbff39a64066d09b30"
+  "version": "0.70.70",
+  "notes": "Important fix: the built-in updater was refusing every update. Its zip-safety check mistakenly treated the download's own file path as if it were a file inside the archive, so it rejected all updates as “unsafe path”. It now checks only the real contents of the archive (zip-slip and absolute-path protection is unchanged). Also includes the DNS & Wi-Fi tab fix from 0.70.69. NOTE: because the broken check is in the version you already have, this update must be installed once by hand — after that, automatic updates work again.",
+  "zip": "tmtoolset-app-0.70.70.zip",
+  "sha256": "9219c79b2d7911aa0849933a3e7f57802c341bde154bbeeb3ab3d22106adfe58"
 }
