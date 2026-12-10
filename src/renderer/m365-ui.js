@@ -26,7 +26,11 @@
     ['whatsnew', 'roadmap', 'training', 'resources'].forEach((n) => {
       const sec = $('#m365-' + n); if (sec) sec.hidden = n !== name;
     });
-    Array.from(document.querySelectorAll('.m365-tab')).forEach((b) => b.classList.toggle('m365-tab--active', b.dataset.m365 === name));
+    Array.from(document.querySelectorAll('.m365-tab')).forEach((b) => {
+      const on = b.dataset.m365 === name;
+      b.classList.toggle('m365-tab--active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
     if (name === 'roadmap' && !roadmapLoaded) loadRoadmap();
   }
 

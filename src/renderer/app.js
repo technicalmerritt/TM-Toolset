@@ -43,7 +43,13 @@ window.addEventListener('DOMContentLoaded', () => {
 
   function select(name) {
     const hl = alias[name] || name;
-    tabs.forEach((t) => t.classList.toggle('tab--active', t.dataset.tab === hl));
+    tabs.forEach((t) => {
+      const on = t.dataset.tab === hl;
+      t.classList.toggle('tab--active', on);
+      // aria-current marks the open section for assistive tech (these are
+      // navigation items that swap the main content, so "page" is the right token).
+      if (on) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
+    });
     Object.entries(panels).forEach(([key, el]) => { if (el) el.hidden = key !== name; });
     if (name === 'drivers' || name === 'devices') ddBtns.forEach((b) => b.classList.toggle('dd-switch__btn--active', b.dataset.dd === name));
     expandGroupOf(hl);
@@ -61,7 +67,7 @@ window.addEventListener('DOMContentLoaded', () => {
   try { collapsed = JSON.parse(localStorage.getItem(CKEY) || '{}') || {}; } catch (e) { collapsed = {}; }
   function groupKey(label) { return label.dataset.group || label.textContent.trim(); }
   function groupButtons(label) { const out = []; let n = label.nextElementSibling; while (n && !n.classList.contains('nav-label')) { if (n.classList && n.classList.contains('tab')) out.push(n); n = n.nextElementSibling; } return out; }
-  function applyCollapse(label) { const c = !!collapsed[groupKey(label)]; label.classList.toggle('nav-label--collapsed', c); groupButtons(label).forEach((b) => b.classList.toggle('tab--hidden', c)); }
+  function applyCollapse(label) { const c = !!collapsed[groupKey(label)]; label.classList.toggle('nav-label--collapsed', c); label.setAttribute('aria-expanded', String(!c)); groupButtons(label).forEach((b) => b.classList.toggle('tab--hidden', c)); }
   function saveCollapse() { try { localStorage.setItem(CKEY, JSON.stringify(collapsed)); } catch (e) { /* ignore */ } }
   function expandGroupOf(tabKey) {
     const btn = document.querySelector('.tab[data-tab="' + tabKey + '"]'); if (!btn) return;
@@ -70,8 +76,14 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   labels.forEach((label) => {
     label.classList.add('nav-label--toggle');
+    // These group headers collapse/expand a block of nav items, so expose them as
+    // real disclosure buttons: focusable, operable by Enter/Space, with state.
+    label.setAttribute('role', 'button');
+    if (!label.hasAttribute('tabindex')) label.setAttribute('tabindex', '0');
     applyCollapse(label);
-    label.addEventListener('click', () => { const k = groupKey(label); collapsed[k] = !collapsed[k]; saveCollapse(); applyCollapse(label); });
+    const toggle = () => { const k = groupKey(label); collapsed[k] = !collapsed[k]; saveCollapse(); applyCollapse(label); };
+    label.addEventListener('click', toggle);
+    label.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') { e.preventDefault(); toggle(); } });
   });
 
   // Restore the tab the technician last had open. This only toggles which panel

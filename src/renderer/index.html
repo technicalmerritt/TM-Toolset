@@ -49,7 +49,7 @@
 
     <div class="layout">
       <aside class="sidebar">
-        <nav class="tabs">
+        <nav class="tabs" aria-label="Sections">
           <button class="tab tab--active" data-tab="overview"><span class="nav-ico">🏠</span>Overview</button>
           <div class="nav-label" data-group="diagnose">Diagnose</div>
           <button class="tab" data-tab="scanner"><span class="nav-ico">🔍</span>Issue Scanner</button>
@@ -85,7 +85,7 @@
           <button class="tab" data-tab="settings"><span class="nav-ico">⚙️</span>Settings</button>
         </nav>
       </aside>
-      <div class="content">
+      <main class="content" id="appMain">
 
     <div id="licBanner" class="lic-banner" hidden>
       <span id="licBannerText"></span>
@@ -106,7 +106,7 @@
     </div>
 
     <!-- ================= OVERVIEW ================= -->
-    <main id="panel-overview" class="panel">
+    <section id="panel-overview" class="panel">
       <div class="info-top">
         <div class="info-top__text">
           <h1>Overview</h1>
@@ -121,10 +121,10 @@
       <div id="overviewStart" class="ov-start" hidden></div>
       <div id="overviewHeadline" class="ov-headline"></div>
       <div id="overviewGrid" class="ov-grid"></div>
-    </main>
+    </section>
 
     <!-- ================= INDUSTRY NEWS ================= -->
-    <main id="panel-news" class="panel" hidden>
+    <section id="panel-news" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Industry News</h1>
@@ -145,10 +145,10 @@
         <pre id="newsErrorDetail" class="finding__detail"></pre>
       </div>
       <div id="newsList" class="news-list" hidden></div>
-    </main>
+    </section>
 
     <!-- ================= INFORMATION ================= -->
-    <main id="panel-information" class="panel" hidden>
+    <section id="panel-information" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Information</h1>
@@ -173,10 +173,10 @@
       </div>
 
       <div id="infoContent" class="info-content" hidden></div>
-    </main>
+    </section>
 
     <!-- ================= ISSUE SCANNER ================= -->
-    <main id="panel-scanner" class="panel" hidden>
+    <section id="panel-scanner" class="panel" hidden>
       <div class="scan-intro">
         <div class="scan-intro__text">
           <h1>Issue Scanner</h1>
@@ -233,10 +233,10 @@
         </div>
         <div id="scanFindings" class="findings"></div>
       </div>
-    </main>
+    </section>
 
     <!-- ================= MICROSOFT 365 ================= -->
-    <main id="panel-m365" class="panel" hidden>
+    <section id="panel-m365" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Microsoft 365 &amp; training</h1>
@@ -244,15 +244,15 @@
         </div>
       </div>
 
-      <nav class="m365-tabs">
-        <button class="m365-tab m365-tab--active" data-m365="whatsnew" type="button">What's new</button>
-        <button class="m365-tab" data-m365="roadmap" type="button">Live roadmap</button>
-        <button class="m365-tab" data-m365="training" type="button">Training</button>
-        <button class="m365-tab" data-m365="resources" type="button">Official sources</button>
+      <nav class="m365-tabs" role="tablist" aria-label="Microsoft 365 views">
+        <button class="m365-tab m365-tab--active" data-m365="whatsnew" type="button" role="tab" id="m365tab-whatsnew" aria-controls="m365-whatsnew" aria-selected="true">What's new</button>
+        <button class="m365-tab" data-m365="roadmap" type="button" role="tab" id="m365tab-roadmap" aria-controls="m365-roadmap" aria-selected="false">Live roadmap</button>
+        <button class="m365-tab" data-m365="training" type="button" role="tab" id="m365tab-training" aria-controls="m365-training" aria-selected="false">Training</button>
+        <button class="m365-tab" data-m365="resources" type="button" role="tab" id="m365tab-resources" aria-controls="m365-resources" aria-selected="false">Official sources</button>
       </nav>
 
       <!-- What's new (curated, with impact) -->
-      <section id="m365-whatsnew" class="m365-section">
+      <section id="m365-whatsnew" class="m365-section" role="tabpanel" aria-labelledby="m365tab-whatsnew" tabindex="0">
         <div class="m365-legend">
           <span class="muted">Impact:</span>
           <span class="imp imp--high">High</span>
@@ -266,7 +266,7 @@
       </section>
 
       <!-- Live roadmap (straight from Microsoft) -->
-      <section id="m365-roadmap" class="m365-section" hidden>
+      <section id="m365-roadmap" class="m365-section" role="tabpanel" aria-labelledby="m365tab-roadmap" tabindex="0" hidden>
         <div class="m365-roadmap__head">
           <p class="muted">Pulled live from Microsoft's public roadmap - their own wording, newest first. Needs an internet connection.</p>
           <button id="m365RoadmapBtn" class="btn btn--primary btn--sm" type="button">Refresh from Microsoft</button>
@@ -276,21 +276,21 @@
       </section>
 
       <!-- Training -->
-      <section id="m365-training" class="m365-section" hidden>
+      <section id="m365-training" class="m365-section" role="tabpanel" aria-labelledby="m365tab-training" tabindex="0" hidden>
         <p class="muted">Free courses, kept current. Links open Microsoft Learn's live catalogue, so they stay accurate even as lessons change. Training is free; certification exams usually aren't.</p>
         <nav id="m365CourseCats" class="rec-cats m365-cats"></nav>
         <div id="m365Courses" class="rec-grid"></div>
       </section>
 
       <!-- Official sources -->
-      <section id="m365-resources" class="m365-section" hidden>
+      <section id="m365-resources" class="m365-section" role="tabpanel" aria-labelledby="m365tab-resources" tabindex="0" hidden>
         <p class="muted">Go straight to the source when you need the very latest or a per-client heads-up.</p>
         <div id="m365Resources" class="m365-res"></div>
       </section>
-    </main>
+    </section>
 
     <!-- ================= FEEDBACK & FIXES ================= -->
-    <main id="panel-feedback" class="panel" hidden>
+    <section id="panel-feedback" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Feedback &amp; fixes</h1>
@@ -330,10 +330,10 @@
         <div id="fbList" class="fb-list"></div>
         <p id="fbEmpty" class="muted" hidden>Nothing here yet. Add your first note above.</p>
       </section>
-    </main>
+    </section>
 
     <!-- ================= TOOLS (LAUNCHER) ================= -->
-    <main id="panel-tools" class="panel" hidden>
+    <section id="panel-tools" class="panel" hidden>
       <div class="toolsbar">
         <input id="search" class="search" type="search" placeholder="Search tools…" />
         <div class="toolsbar__actions">
@@ -358,10 +358,10 @@
         <nav id="recCats" class="rec-cats"></nav>
         <div id="recGrid" class="rec-grid"></div>
       </section>
-    </main>
+    </section>
 
     <!-- ================= SETTINGS ================= -->
-    <main id="panel-settings" class="panel" hidden>
+    <section id="panel-settings" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Settings</h1>
@@ -535,19 +535,19 @@
         </div>
         <p id="setM365FeedStatus" class="info-line"></p>
       </section>
-    </main>
+    </section>
 
     <!-- ============ STORAGE HUB (sub-nav for the 3 panels below) ============ -->
-    <main id="panel-storage" class="panel panel--bare" hidden>
+    <section id="panel-storage" class="panel panel--bare" hidden>
       <nav id="storageSub" class="storage-subtabs">
         <button class="subtab subtab--active" data-sub="health" type="button"><span class="nav-ico">🩺</span>Drive Health</button>
         <button class="subtab" data-sub="disktools" type="button"><span class="nav-ico">🧹</span>Disk Tools</button>
         <button class="subtab" data-sub="backup" type="button"><span class="nav-ico">💾</span>Backup &amp; Clone</button>
       </nav>
-    </main>
+    </section>
 
     <!-- ================= DRIVE HEALTH ================= -->
-    <main id="panel-drives" class="panel" hidden>
+    <section id="panel-drives" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Drive Health</h1>
@@ -570,10 +570,10 @@
       </div>
 
       <div id="drivesList" class="drives-list" hidden></div>
-    </main>
+    </section>
 
     <!-- ================= STARTUP ITEMS ================= -->
-    <main id="panel-startup" class="panel" hidden>
+    <section id="panel-startup" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Startup Items</h1>
@@ -595,10 +595,10 @@
       </div>
 
       <div id="startupList" class="startup-list" hidden></div>
-    </main>
+    </section>
 
     <!-- ================= CRASH ANALYSIS ================= -->
-    <main id="panel-crash" class="panel" hidden>
+    <section id="panel-crash" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Crash Analysis</h1>
@@ -621,10 +621,10 @@
       </div>
 
       <div id="crashContent" class="crash-content" hidden></div>
-    </main>
+    </section>
 
     <!-- ================= BATTERY ================= -->
-    <main id="panel-battery" class="panel" hidden>
+    <section id="panel-battery" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Battery Health</h1>
@@ -644,10 +644,10 @@
         <pre id="batteryErrorDetail" class="finding__detail"></pre>
       </div>
       <div id="batteryContent" class="drives-list" hidden></div>
-    </main>
+    </section>
 
     <!-- ================= DEVICES ================= -->
-    <main id="panel-devices" class="panel" hidden>
+    <section id="panel-devices" class="panel" hidden>
       <div class="dd-switch">
         <button class="dd-switch__btn" type="button" data-dd="drivers">🧩 Driver fix &amp; library</button>
         <button class="dd-switch__btn dd-switch__btn--active" type="button" data-dd="devices">🔍 Problem devices</button>
@@ -671,10 +671,10 @@
         <pre id="devicesErrorDetail" class="finding__detail"></pre>
       </div>
       <div id="devicesContent" class="crash-content" hidden></div>
-    </main>
+    </section>
 
     <!-- ================= APPLE DEVICES (iOS) ================= -->
-    <main id="panel-idevice" class="panel" hidden>
+    <section id="panel-idevice" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Apple Devices</h1>
@@ -719,10 +719,10 @@
       </div>
 
       <div id="idevContent" class="idev-content" hidden></div>
-    </main>
+    </section>
 
     <!-- ================= REPAIRS ================= -->
-    <main id="panel-repairs" class="panel" hidden>
+    <section id="panel-repairs" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Repairs</h1>
@@ -739,10 +739,10 @@
         </div>
         <pre id="repairsLog" class="repairs-log"></pre>
       </div>
-    </main>
+    </section>
 
     <!-- ================= DISK TOOLS ================= -->
-    <main id="panel-disktools" class="panel" hidden>
+    <section id="panel-disktools" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Disk Tools</h1>
@@ -809,10 +809,10 @@
         </div>
         <div id="speedResult" class="net-speed" hidden></div>
       </section>
-    </main>
+    </section>
 
     <!-- ================= BACKUP & IMAGING ================= -->
-    <main id="panel-backup" class="panel" hidden>
+    <section id="panel-backup" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Backup, Imaging &amp; Cloning</h1>
@@ -928,10 +928,10 @@
           <p class="muted bk-note">Tip: you can also clone with TM Toolset alone — <strong>capture</strong> the old drive to a <code>.wim</code>, then <strong>restore</strong> that <code>.wim</code> onto the new drive.</p>
         </div>
       </section>
-    </main>
+    </section>
 
     <!-- ================= ACTIVITY LOG ================= -->
-    <main id="panel-logs" class="panel" hidden>
+    <section id="panel-logs" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Activity Log</h1>
@@ -945,10 +945,10 @@
       </div>
       <p id="logsMeta" class="muted"></p>
       <pre id="logsView" class="repairs-log" style="max-height:60vh"></pre>
-    </main>
+    </section>
 
     <!-- ================= BOARD-LEVEL REPAIR ================= -->
-    <main id="panel-board" class="panel" hidden>
+    <section id="panel-board" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Board-Level Repair &amp; Micro-Soldering</h1>
@@ -1438,11 +1438,11 @@
           </div>
         </div>
       </section>
-    </main>
+    </section>
 
     <!-- ================= DEBLOAT ================= -->
     <!-- ================= PRIVACY ================= -->
-    <main id="panel-privacy" class="panel" hidden>
+    <section id="panel-privacy" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Privacy &amp; telemetry</h1>
@@ -1470,10 +1470,10 @@
         <div class="repairs-runner__head"><h3>Applying privacy settings</h3><span id="pvState" class="repairs-state"></span></div>
         <pre id="pvLog" class="repairs-log"></pre>
       </div>
-    </main>
+    </section>
 
     <!-- ================= PARTS & QUOTES ================= -->
-    <main id="panel-parts" class="panel" hidden>
+    <section id="panel-parts" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Parts &amp; Quotes</h1>
@@ -1489,10 +1489,10 @@
         <button class="subtab" type="button" data-sub="suppliers">Suppliers</button>
       </div>
       <div id="partsBody"></div>
-    </main>
+    </section>
 
     <!-- ================= DEBLOAT ================= -->
-    <main id="panel-debloat" class="panel" hidden>
+    <section id="panel-debloat" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Debloat</h1>
@@ -1513,10 +1513,10 @@
         <div class="repairs-runner__head"><h3>Uninstalling</h3><span id="dbState" class="repairs-state"></span></div>
         <pre id="dbLog" class="repairs-log"></pre>
       </div>
-    </main>
+    </section>
 
     <!-- ================= DIAGNOSE ================= -->
-    <main id="panel-diagnose" class="panel" hidden>
+    <section id="panel-diagnose" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Diagnose &amp; Verify</h1>
@@ -1553,10 +1553,10 @@
         </div>
         <div id="dgMemResult"></div>
       </section>
-    </main>
+    </section>
 
     <!-- ================= BIOS / UEFI ================= -->
-    <main id="panel-bios" class="panel" hidden>
+    <section id="panel-bios" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>BIOS / UEFI Firmware Bench</h1>
@@ -1768,10 +1768,10 @@
           </ul>
         </div>
       </section>
-    </main>
+    </section>
 
     <!-- ================= NETWORKING ================= -->
-    <main id="panel-network" class="panel" hidden>
+    <section id="panel-network" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Networking</h1>
@@ -1847,10 +1847,10 @@
           <div id="netDnsResult"></div>
         </div>
       </section>
-    </main>
+    </section>
 
     <!-- ================= DRIVERS ================= -->
-    <main id="panel-drivers" class="panel" hidden>
+    <section id="panel-drivers" class="panel" hidden>
       <div class="dd-switch">
         <button class="dd-switch__btn dd-switch__btn--active" type="button" data-dd="drivers">🧩 Driver fix &amp; library</button>
         <button class="dd-switch__btn" type="button" data-dd="devices">🔍 Problem devices</button>
@@ -1997,8 +1997,8 @@
           <p class="muted bk-note">These open the official vendor pages in your browser. TM Toolset doesn’t re-host vendor drivers — you grab them from the maker, then import once and they travel with your library.</p>
         </div>
       </section>
-    </main>
-      </div>
+    </section>
+      </main>
     </div>
 
     <!-- Backup action modal (partition ops + confirmations) -->
@@ -2015,7 +2015,7 @@
     </div>
 
     <!-- ================= CUSTOMER REPORT ================= -->
-    <main id="panel-thermal" class="panel" hidden>
+    <section id="panel-thermal" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Thermals</h1>
@@ -2035,9 +2035,9 @@
       <div id="thermalResult" class="th-result"></div>
 
       <p class="muted th-note">Windows exposes very little temperature data without a low-level driver. The “ACPI thermal zone” figures are board-reported and <b>approximate</b> — they are not a true CPU die temperature, and on many laptops they aren't exposed at all. For a full per-core / per-sensor readout, use a dedicated tool such as HWiNFO.</p>
-    </main>
+    </section>
 
-    <main id="panel-checklist" class="panel" hidden>
+    <section id="panel-checklist" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Intake &amp; QC checklists</h1>
@@ -2067,9 +2067,9 @@
         <div id="ckQcList" class="ck-list"></div>
         <label class="field field--wide"><span>QC notes</span><textarea id="ckQcNote" rows="3" placeholder="Final checks, anything left for the customer to know, anything deferred."></textarea></label>
       </section>
-    </main>
+    </section>
 
-    <main id="panel-report" class="panel" hidden>
+    <section id="panel-report" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
           <h1>Customer Report</h1>
@@ -2095,7 +2095,7 @@
         <p id="reportStatusText" class="muted">Gathering this PC's details…</p>
       </div>
       <div id="reportPreview" class="report-preview"></div>
-    </main>
+    </section>
 
     <!-- Quick-find / command palette -->
     <div id="quickFind" class="qf" hidden>

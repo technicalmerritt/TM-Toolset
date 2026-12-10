@@ -65,10 +65,20 @@
 
   function tile(tab, icon, title, val, sub, cls) {
     const t = el('section', 'ov-tile' + (cls ? ' ov-tile--' + cls : ''));
+    // A word for the status so severity isn't carried by colour alone (colour-blind
+    // readers, and screen readers via the aria-label). Only for the real states.
+    const sevWord = cls === 'bad' ? 'Needs attention' : cls === 'warn' ? 'Worth a look' : '';
     const head = el('div', 'ov-tile__head');
     head.append(el('span', 'ov-tile__title', title), el('span', 'ov-tile__ico', icon));
-    t.append(head, el('div', 'ov-tile__val', val), el('div', 'ov-tile__sub', sub || ''));
-    t.addEventListener('click', () => openTab(tab));
+    const subText = (sub || '') + (sevWord ? ((sub ? ' · ' : '') + sevWord) : '');
+    t.append(head, el('div', 'ov-tile__val', val), el('div', 'ov-tile__sub', subText));
+    // The tile acts as a button (opens its tab), so make it operable by keyboard too.
+    t.setAttribute('role', 'button');
+    t.setAttribute('tabindex', '0');
+    t.setAttribute('aria-label', title + ': ' + val + (subText ? (', ' + subText) : ''));
+    const go = () => openTab(tab);
+    t.addEventListener('click', go);
+    t.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') { e.preventDefault(); go(); } });
     return t;
   }
 
