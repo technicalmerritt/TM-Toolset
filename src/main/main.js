@@ -1645,6 +1645,19 @@ function registerIpc() {
     try { return { ok: true, data: await netspeed.speedTest(netProgress) }; }
     catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
+  // DNS/Wi-Fi extras run from a SEPARATE script (netdiag.ps1) so a bug there
+  // can never break the core net.ps1 features above.
+  const netdiagScript = (scriptArgs, onProgress, timeoutMs) => runPowerShellScript({
+    scriptPath: path.join(__dirname, 'net', 'netdiag.ps1'), scriptArgs, onProgress, timeoutMs: timeoutMs || 60000,
+  });
+  ipcMain.handle('net:wifi', async () => {
+    try { return { ok: true, data: await netdiagScript(['-Action', 'wifi'], null, 30000) }; }
+    catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
+  });
+  ipcMain.handle('net:dnsbench', async () => {
+    try { return { ok: true, data: await netdiagScript(['-Action', 'dnsbench'], netProgress, 60000) }; }
+    catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
+  });
 
   // ---- BIOS / UEFI firmware bench ----
   const biosProgress = (msg) => {

@@ -1,6 +1,6 @@
 {
-  "version": "0.70.65",
-  "notes": "New feature: Quote → Syncro estimate. In Parts & Quotes (iPhone/iPad), a new “Quote → estimate” button creates a Syncro estimate for the current ticket’s customer with the screen and battery lines filled in (ex-VAT price + VAT handled by Syncro, cost recorded for margin). It links to the ticket and opens the estimate in your browser when done. Lines are added one by one and the result reports how many were added, so a failure never leaves you guessing. Uses Syncro’s documented estimate API; needs the token to have the Estimates permissions.",
-  "zip": "tmtoolset-app-0.70.65.zip",
-  "sha256": "5acf2988b23bcde2d181dc5f50e6ceee90da9867f5e8f732b5a58b9aaf70180a"
+  "version": "0.70.66",
+  "notes": "New feature: DNS & Wi-Fi diagnostics. Networking now has a “DNS & Wi-Fi” tab. The Wi-Fi card shows the current connection — signal strength, band, channel, radio type and link rates — or tells you plainly when the PC is wired. The DNS card benchmarks the main public resolvers (Cloudflare, Google, Quad9) alongside whatever this PC is currently using, times real lookups across several domains, and highlights the fastest so you can spot a slow or flaky resolver at a glance. Read-only: nothing is changed on the machine.",
+  "zip": "tmtoolset-app-0.70.66.zip",
+  "sha256": "d397644ec6c6abe1073721c2d533582971bdda7d18b69e732c5c23303ec9190c"
 }

@@ -365,6 +365,8 @@ contextBridge.exposeInMainWorld('net', {
   discover: () => ipcRenderer.invoke('net:discover'),
   setPrivate: () => ipcRenderer.invoke('net:setprivate'),
   speed: () => ipcRenderer.invoke('net:speed'),
+  wifi: () => ipcRenderer.invoke('net:wifi'),
+  dnsBench: () => ipcRenderer.invoke('net:dnsbench'),
   onProgress: (cb) => {
     const handler = (_e, msg) => cb(msg);
     ipcRenderer.on('net:progress', handler);

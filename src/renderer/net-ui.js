@@ -168,11 +168,63 @@
       .finally(() => { busy = false; progressMode = null; els.discoverGo.disabled = false; });
   }
 
+  // ---------- DNS & Wi-Fi ----------
+  function loadWifi() {
+    els.wifiResult.innerHTML = '';
+    els.wifiResult.appendChild(el('p', 'muted', 'Reading Wi-Fi…'));
+    window.net.wifi().then((res) => {
+      const d = (res && res.data) || {};
+      els.wifiResult.innerHTML = '';
+      if (!res || !res.ok || d.ok !== true) { els.wifiResult.appendChild(el('p', 'test-err', 'Could not read Wi-Fi.')); return; }
+      if (!d.connected) { els.wifiResult.appendChild(el('p', 'muted', 'No active Wi-Fi connection (this PC is wired or the adapter is off).')); return; }
+      const row = el('div', 'net-speed');
+      if (d.signalPct != null) row.appendChild(metric('Signal', d.signalPct + ' %', d.signalPct >= 70 ? 'good' : d.signalPct >= 40 ? 'warn' : 'bad'));
+      if (d.rxMbps) row.appendChild(metric('Receive', d.rxMbps + ' Mbps'));
+      if (d.txMbps) row.appendChild(metric('Transmit', d.txMbps + ' Mbps'));
+      if (row.childNodes.length) els.wifiResult.appendChild(row);
+      const add = (k, v) => { if (!v) return; const r = el('div', 'net-dev'); r.appendChild(el('span', 'net-dev__name', k)); r.appendChild(el('span', 'muted net-dev__ms', v)); els.wifiResult.appendChild(r); };
+      add('Network (SSID)', d.ssid);
+      add('Band', d.band);
+      add('Channel', d.channel);
+      add('Radio type', d.radio);
+      add('State', d.state);
+    }).catch(() => { els.wifiResult.innerHTML = ''; els.wifiResult.appendChild(el('p', 'test-err', 'Could not read Wi-Fi.')); });
+  }
+
+  function runDnsBench() {
+    if (busy) { toast('Something is already running.'); return; }
+    busy = true; progressMode = 'dns';
+    els.dnsResult.innerHTML = '';
+    els.dnsHint.textContent = 'Benchmarking…';
+    els.dnsGo.disabled = true;
+    window.net.dnsBench().then((res) => {
+      const d = (res && res.data) || {};
+      els.dnsResult.innerHTML = '';
+      if (!res || !res.ok || d.ok !== true) { els.dnsHint.textContent = ''; els.dnsResult.appendChild(el('p', 'test-err', 'Benchmark failed: ' + ((res && res.error) || (d && d.error) || 'error'))); return; }
+      const list = d.resolvers || [];
+      const answered = list.filter((r) => r.ok && r.avgMs != null);
+      const best = answered.length ? Math.min.apply(null, answered.map((r) => r.avgMs)) : null;
+      els.dnsHint.textContent = answered.length ? ('Fastest: ' + answered.reduce((a, b) => (a.avgMs <= b.avgMs ? a : b)).name) : 'No resolver answered.';
+      const row = el('div', 'net-speed');
+      for (const r of list) {
+        if (!r.ok || r.avgMs == null) { row.appendChild(metric(r.name + ' (' + r.ip + ')', 'no resp.', 'bad')); continue; }
+        const cls = (best != null && r.avgMs === best) ? 'good' : r.avgMs <= 40 ? 'good' : r.avgMs <= 90 ? 'warn' : 'bad';
+        const tile = metric(r.name + ' (' + r.ip + ')', r.avgMs + ' ms', cls);
+        if (r.failed) tile.title = r.failed + ' of ' + r.total + ' lookups failed';
+        row.appendChild(tile);
+      }
+      els.dnsResult.appendChild(row);
+    }).catch((e) => { els.dnsHint.textContent = ''; els.dnsResult.appendChild(el('p', 'test-err', 'Benchmark failed: ' + ((e && e.message) || e))); })
+      .finally(() => { busy = false; progressMode = null; els.dnsGo.disabled = false; });
+  }
+
   // ---------- sub-nav ----------
+  let wifiLoaded = false;
   function showSub(name) {
     for (const b of document.querySelectorAll('#panel-network .subtab')) b.classList.toggle('subtab--active', b.dataset.nsub === name);
-    const map = { status: 'net-status', speed: 'net-speed', lan: 'net-lan' };
+    const map = { status: 'net-status', speed: 'net-speed', lan: 'net-lan', dns: 'net-dns' };
     for (const k of Object.keys(map)) { const s = document.getElementById(map[k]); if (s) s.hidden = k !== name; }
+    if (name === 'dns' && !wifiLoaded) { wifiLoaded = true; loadWifi(); }
   }
 
   function wire() {

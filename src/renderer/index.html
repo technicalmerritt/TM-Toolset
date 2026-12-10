@@ -1784,6 +1784,7 @@
         <button class="subtab subtab--active" data-nsub="status" type="button">Status &amp; Gotchas</button>
         <button class="subtab" data-nsub="speed" type="button">Internet Speed</button>
         <button class="subtab" data-nsub="lan" type="button">LAN Tools</button>
+        <button class="subtab" data-nsub="dns" type="button">DNS &amp; Wi-Fi</button>
       </div>
 
       <!-- STATUS & GOTCHAS -->
@@ -1824,6 +1825,24 @@
             <span id="netDiscoverHint" class="muted"></span>
           </div>
           <div id="netDiscoverList" class="net-devices"></div>
+        </div>
+      </section>
+
+      <section id="net-dns" class="net-section" hidden>
+        <div class="drv-panel">
+          <h3>Current Wi-Fi</h3>
+          <p class="muted">The wireless link this PC is on — signal, band, channel and negotiated rate. Wired-only machines show no Wi-Fi.</p>
+          <div class="bk-actions"><button id="netWifiGo" class="btn btn--ghost" type="button">Refresh Wi-Fi</button></div>
+          <div id="netWifiResult"></div>
+        </div>
+        <div class="drv-panel">
+          <h3>DNS resolver benchmark</h3>
+          <p class="muted">Times how fast each resolver answers lookups — Cloudflare (1.1.1.1), Google (8.8.8.8), Quad9 (9.9.9.9) and this PC's current/ISP DNS. Lower average is faster. Indicative only (caching and network vary).</p>
+          <div class="bk-actions">
+            <button id="netDnsGo" class="btn btn--primary" type="button">Run benchmark</button>
+            <span id="netDnsHint" class="muted"></span>
+          </div>
+          <div id="netDnsResult"></div>
         </div>
       </section>
     </main>
