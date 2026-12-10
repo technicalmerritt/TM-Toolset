@@ -1,6 +1,6 @@
 {
-  "version": "0.70.92",
-  "notes": "Security hardening. The main window now blocks any attempt to navigate the page itself to a website (links still open in your browser as before), closing a path where a malicious link could gain the app's system access. Also tightened the content-security policy (base-uri, object-src, form-action).",
-  "zip": "tmtoolset-app-0.70.92.zip",
-  "sha256": "8fa25da7518f861f9923e6f2e36826da7a28eac0322831b01d981469215295ca"
+  "version": "0.70.93",
+  "notes": "Fixes rendering bugs surfaced by the security pass: iDevice battery/storage bars now fill, the Customer Report preview is styled, and the activity log keeps its scroll height — all via CSP-safe styling.",
+  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.93.zip",
+  "sha256": "42aa3ccfaa2ff6cb2cbf4185ed485691cca1bc716e66919a0d83bd93e4325fec"
 }

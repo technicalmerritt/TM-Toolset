@@ -92,7 +92,7 @@
     if (!b) return '';
     const pct = b.healthPct;
     const cls = healthClass(b.verdict);
-    const bar = pct != null ? `<div class="idev-bar"><div class="idev-bar__fill idev-bar__fill--${cls}" style="width:${Math.max(3, pct)}%"></div></div>` : '';
+    const bar = pct != null ? `<div class="idev-bar"><div class="idev-bar__fill idev-bar__fill--${cls}" data-fill="${Math.max(3, pct)}"></div></div>` : '';
     const rows = [];
     if (b.cycleCount != null) rows.push(field('Cycle count', String(b.cycleCount)));
     if (b.designCapacity) rows.push(field('Design capacity', b.designCapacity + ' mAh'));
@@ -115,7 +115,7 @@
     const cls = freePct <= 5 ? 'bad' : freePct <= 12 ? 'warn' : 'ok';
     return `<section class="idev-card">
       <h2>Storage</h2>
-      <div class="idev-bar"><div class="idev-bar__fill idev-bar__fill--${cls}" style="width:${Math.max(3, usedPct)}%"></div></div>
+      <div class="idev-bar"><div class="idev-bar__fill idev-bar__fill--${cls}" data-fill="${Math.max(3, usedPct)}"></div></div>
       <p class="muted">${s.usedGB != null ? s.usedGB + ' GB used · ' : ''}${s.freeGB} GB free of ${s.totalGB} GB (${freePct}% free)</p>
     </section>`;
   }
@@ -193,6 +193,13 @@
         ${findingsCard(an)}
       </div>`;
     show(els.content, true);
+
+    // Set bar widths via CSSOM (the strict style-src CSP blocks inline style
+    // attributes parsed from innerHTML, so a template "style=width:X%" never
+    // applied — the bars rendered empty). Setting .style via script is allowed.
+    els.content.querySelectorAll('.idev-bar__fill[data-fill]').forEach((f) => {
+      f.style.width = f.getAttribute('data-fill') + '%';
+    });
 
     // click-to-copy
     els.content.querySelectorAll('.idev-copy').forEach((el) => {

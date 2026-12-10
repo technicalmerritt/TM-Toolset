@@ -269,8 +269,17 @@
     els.status = $('#reportStatus'); els.preview = $('#reportPreview');
     if (!els.preview) return;
 
-    // Inject report CSS so the on-screen preview matches the saved file.
-    const st = document.createElement('style'); st.textContent = REPORT_CSS; document.head.appendChild(st);
+    // Apply report CSS to the on-screen preview via a constructable stylesheet.
+    // A <style> element with textContent is treated as inline style and blocked
+    // by the strict style-src CSP (so the preview rendered unstyled); CSSOM
+    // adoptedStyleSheets are exempt. Falls back to a <style> tag if unsupported.
+    try {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(REPORT_CSS);
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    } catch {
+      const st = document.createElement('style'); st.textContent = REPORT_CSS; document.head.appendChild(st);
+    }
     // Preload the logo for the report header.
     fetch('logo-light.svg').then((r) => r.text()).then((t) => { if (t && t.indexOf('<svg') >= 0) logoSvg = t; }).catch(() => {});
 

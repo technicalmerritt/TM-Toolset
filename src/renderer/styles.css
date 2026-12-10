@@ -1467,6 +1467,7 @@ body {
 .repairs-state--good { color: #3ec07a; }
 .repairs-state--warn { color: #f3b23c; }
 .repairs-state--bad { color: #ff5c6c; }
+.repairs-log--tall { max-height: 60vh; }
 .repairs-log {
   margin: 12px 0 0;
   background: #0b1526;
