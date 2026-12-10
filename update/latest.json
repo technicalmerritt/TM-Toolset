@@ -1,6 +1,6 @@
 {
-  "version": "0.70.80",
-  "notes": "Accessibility and clarity fixes for buttons and controls. Disabled buttons are now visibly dimmed with a 'not-allowed' cursor, so you can tell at a glance which buttons are available and which aren't (previously a disabled button looked identical to an active one). Added proper screen-reader labels to the Disk Tools drive and test-size drop-downs.",
-  "zip": "tmtoolset-app-0.70.80.zip",
-  "sha256": "52b64812603fd39718abfe38eb887b0cc4620541dab7bd3b6284147e2198df18"
+  "version": "0.70.81",
+  "notes": "Primary (orange) buttons now use black label text with a fine white outline, instead of plain white text. White-on-orange was hard to read (it failed the standard readability contrast guideline); black text on orange is high-contrast and passes it, and the thin white outline keeps the text crisp and defined. Any icon inside a primary button gets the same treatment.",
+  "zip": "tmtoolset-app-0.70.81.zip",
+  "sha256": "dccea96956f3e48998bbeea4d8db35455ab471583c425d92fe6da0a7f5184ae6"
 }
