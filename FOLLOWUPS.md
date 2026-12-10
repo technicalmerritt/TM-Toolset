@@ -2,7 +2,7 @@
 
 Dev notes only. **Not shipped to the fleet** (the release zips stage specific `src/` files; this file is never included). A running list of things that need hardware, a live Windows box, or a decision from Jonny before they can be finished. We'll work through these in a dedicated testing session.
 
-_Last updated: 2026-12-10_
+_Last updated: 2026-12-10 (audit sweep complete; 0.70.75–0.70.77 shipped)_
 
 ---
 
@@ -37,5 +37,17 @@ Structurally validated only (brace balance, ASCII-only, LF, path confinement). P
 
 ---
 
-## (pending audit) deep-audit workflow findings
-A fresh reviewer sweep over the ~28 renderer + ~25 PowerShell modules not covered by 0.70.62–0.70.74 is running. Confirmed fixes will ship as normal releases; anything that needs hardware or a live Windows box to verify gets appended here.
+## 4. Windows spot-check of the 0.70.77 PowerShell batch
+**Status:** structurally validated only (can't run PowerShell in the Linux build container) — needs a real Windows box
+
+The deep-audit sweep (six reviewers over the ~28 renderer + ~25 PowerShell modules not covered by 0.70.62–0.70.74) is complete. 18 findings; all confirmed against the code and fixed in 0.70.76 (JS) and 0.70.77 (PowerShell). The PowerShell fixes need a live spot-check:
+- **Diagnose → recent problems:** category counts are now real (were all showing the same number). Check a PC with a mix of event types shows different, plausible counts.
+- **Disk Cleanup:** "space freed" is now the re-measured delta; run with a browser open (locked cache) and confirm the freed figure is realistic, and file counts look right.
+- **Fake-drive capacity test:** on a drive where `Get-Volume` can't read the volume, "Reported size" shows **Unknown**, not 0 bytes.
+- **Parts make/model + Information inventory:** vendor strings with ®/™/accents display correctly (UTF-8), and the make/model detector returns a clean result on a VM/headless SKU (no `WmiMonitorID`).
+- **Backup unmount:** only ever removes its own `TM-WIM-*` temp folder.
+
+## 5. Backup tab UX (deferred — safe, low priority)
+Two nits from the audit, not yet shipped (no data risk, purely feedback/visibility):
+- **Restore** (the most destructive op) isn't registered with the global top-bar activity indicator the way image *creation* is, so switching tabs mid-restore shows no running-task hint. Wire `window.TMActivity.start/update/end('backup:restore', …)` into `startApply()` like `startCreate()` does.
+- Destructive trigger buttons (create / restore / per-partition format/resize) don't disable or show an in-flight label during a run (re-entry is only blocked by a `busy` flag + toast). Disable the initiating button for the duration, as repairs-ui / privacy-ui already do.
