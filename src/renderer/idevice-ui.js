@@ -357,12 +357,17 @@
       content: $('#idevContent'),
       readBtn: $('#idevReadBtn'), reportBtn: $('#idevReportBtn'), syncroBtn: $('#idevSyncroBtn'),
       installBtn: $('#idevInstallBtn'), openDirBtn: $('#idevOpenDirBtn'), installMsg: $('#idevInstallMsg'),
+      downloadBtn: $('#idevDownloadBtn'),
       assetModal: $('#idevAssetModal'), assetType: $('#idevAssetType'), assetName: $('#idevAssetName'),
       assetTarget: $('#idevAssetTarget'), assetCreate: $('#idevAssetCreate'), assetCancel: $('#idevAssetCancel'),
     };
     if (!els.readBtn) return; // panel not present
 
     if (els.installBtn) els.installBtn.addEventListener('click', installTools);
+    if (els.downloadBtn) els.downloadBtn.addEventListener('click', () => {
+      // Opens the vetted libimobiledevice Windows releases page in the system browser.
+      try { if (window.sys && window.sys.openUrl) window.sys.openUrl('https://github.com/libimobiledevice-win32/imobiledevice-net/releases'); } catch { /* ignore */ }
+    });
     if (els.openDirBtn) els.openDirBtn.addEventListener('click', () => { try { window.idevice.openToolsDir(); } catch { /* ignore */ } });
 
     els.readBtn.addEventListener('click', readDevice);

@@ -699,10 +699,11 @@
         <p class="muted" id="idevSetupMsg"></p>
         <ol class="muted idev-setup-list">
           <li><strong>Apple driver:</strong> install Apple’s Mobile Device driver via <strong>iTunes</strong> or the free <strong>Apple Devices</strong> app from the Microsoft Store (this provides the USB connection service).</li>
-          <li><strong>Reader tools:</strong> get a vetted copy of the open-source <strong>libimobiledevice</strong> Windows tools (a .zip containing <code>ideviceinfo.exe</code>, <code>idevice_id.exe</code>, <code>idevicediagnostics.exe</code> and their DLLs), then click <em>Install from file…</em> below. They’re saved onto your USB stick so they travel with it.</li>
+          <li><strong>Reader tools:</strong> click <em>Download tools…</em> below to get the open-source <strong>libimobiledevice</strong> Windows tools (download the latest <code>.zip</code> containing <code>ideviceinfo.exe</code>, <code>idevice_id.exe</code>, <code>idevicediagnostics.exe</code> and their DLLs), then click <em>Install from file…</em> to load it. They’re saved onto your USB stick so they travel with it.</li>
           <li>Connect a device, unlock it and tap <strong>Trust</strong>, then press <em>Read device</em>.</li>
         </ol>
         <div class="idev-setup-actions">
+          <button id="idevDownloadBtn" class="btn btn--ghost" type="button" title="Opens the libimobiledevice Windows releases page in your browser">Download tools…</button>
           <button id="idevInstallBtn" class="btn btn--primary" type="button">Install from file…</button>
           <button id="idevOpenDirBtn" class="btn btn--ghost" type="button">Open tools folder</button>
         </div>
