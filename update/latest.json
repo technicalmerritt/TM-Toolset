@@ -1,6 +1,6 @@
 {
-  "version": "0.70.85",
-  "notes": "New accent colour: a warmer, more refined \"burnt\" orange replaces the old hot/neon orange across nav, buttons, tabs, links and reports. Existing installs on the default orange migrate automatically; custom accents are kept. Also fixed text on accent-coloured chips/tabs to use the higher-contrast colour (was hard-to-read white on orange).",
-  "zip": "tmtoolset-app-0.70.85.zip",
-  "sha256": "c8a27d931a8aa335c47adda4f9cf4bf5605e81e637119f32d9174292df443334"
+  "version": "0.70.86",
+  "notes": "Faster startup: the 43 panel scripts now load deferred so the window paints and becomes interactive sooner instead of waiting for all of them to parse first (roughly 30-40% quicker to interactive in testing; more on slower PCs). No functional change.",
+  "zip": "tmtoolset-app-0.70.86.zip",
+  "sha256": "225fc1c7f604c9cb58930c3104a096caa736611d9ad09defd8bdcebc10800869"
 }
