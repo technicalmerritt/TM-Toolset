@@ -28,7 +28,7 @@
       <div class="ticket" id="ticketControl">
         <form id="ticketForm" class="ticket__form">
           <span class="ticket__hash">#</span>
-          <input id="ticketInput" class="ticket__input" type="text" inputmode="numeric" placeholder="Ticket" autocomplete="off" title="Type a ticket number and press Enter" />
+          <input id="ticketInput" aria-label="Ticket number" class="ticket__input" type="text" inputmode="numeric" placeholder="Ticket" autocomplete="off" title="Type a ticket number and press Enter" />
           <button id="ticketPickBtn" class="ticket__pick" type="button" title="Pick from recent live tickets">▾</button>
         </form>
         <div id="ticketInfo" class="ticket__info" hidden>
@@ -41,7 +41,7 @@
           <button id="ticketClear" class="ticket__clear" type="button" title="Clear ticket">&times;</button>
         </div>
         <div id="ticketPicker" class="ticket__picker" hidden>
-          <input id="ticketPickFilter" class="ticket__pickfilter" type="text" placeholder="Filter live tickets…" autocomplete="off" />
+          <input id="ticketPickFilter" aria-label="Filter tickets" class="ticket__pickfilter" type="text" placeholder="Filter live tickets…" autocomplete="off" />
           <div id="ticketPickList" class="ticket__picklist"></div>
         </div>
       </div>
@@ -306,7 +306,7 @@
           </div>
           <button id="fbMic" class="btn btn--ghost fb-mic" type="button" title="Tap to talk">🎤 Dictate</button>
         </div>
-        <textarea id="fbText" class="fb-text" rows="4" placeholder="What did you notice? e.g. 'On the Drivers tab the scan button stays greyed out after a cancel' or 'Add a dark-mode toggle to the toolbar'."></textarea>
+        <textarea id="fbText" aria-label="Feedback details" class="fb-text" rows="4" placeholder="What did you notice? e.g. 'On the Drivers tab the scan button stays greyed out after a cancel' or 'Add a dark-mode toggle to the toolbar'."></textarea>
         <div id="fbMicMsg" class="muted fb-mic-msg" hidden></div>
         <div class="fb-compose__actions">
           <button id="fbAdd" class="btn btn--primary" type="button">Add to list</button>
@@ -335,7 +335,7 @@
     <!-- ================= TOOLS (LAUNCHER) ================= -->
     <section id="panel-tools" class="panel" hidden>
       <div class="toolsbar">
-        <input id="search" class="search" type="search" placeholder="Search tools…" />
+        <input id="search" aria-label="Search tools" class="search" type="search" placeholder="Search tools…" />
         <div class="toolsbar__actions">
           <button id="revealBtn" class="btn btn--ghost" title="Open the config file location">Config</button>
           <button id="addBtn" class="btn btn--primary">+ Add tool</button>
@@ -886,7 +886,7 @@
       <section id="bk-mount" class="bk-section" hidden>
         <p class="muted">Open an image to browse its contents and copy individual files back out. Images are mounted <strong>read-only</strong>. Supports .wim, .vhdx, .vhd and .iso.</p>
         <div class="bk-actions">
-          <input id="bkMountPath" class="bk-pathinput" type="text" placeholder="Choose an image file…" readonly />
+          <input id="bkMountPath" aria-label="Image file to mount" class="bk-pathinput" type="text" placeholder="Choose an image file…" readonly />
           <button id="bkMountPick" class="btn btn--ghost" type="button">Choose…</button>
           <button id="bkMountGo" class="btn btn--primary" type="button" disabled>Mount</button>
         </div>
@@ -976,7 +976,7 @@
           <h3>iFixit repair guides</h3>
           <p class="muted">Step-by-step teardowns and repair guides for almost any device. Type a model to jump straight to its guides.</p>
           <div class="bk-actions">
-            <input id="brIfixitQ" class="bk-pathinput" type="text" placeholder="e.g. iPhone 12, PS5, Dell XPS 15, MacBook Pro A1708" />
+            <input id="brIfixitQ" aria-label="Search iFixit guides" class="bk-pathinput" type="text" placeholder="e.g. iPhone 12, PS5, Dell XPS 15, MacBook Pro A1708" />
             <button id="brIfixitGo" class="btn btn--primary" type="button">Search iFixit guides</button>
             <button class="btn btn--ghost" type="button" data-openurl="https://www.ifixit.com/Guide">Browse all</button>
           </div>
@@ -1415,13 +1415,13 @@
           <h3>Your reference library</h3>
           <p class="muted">Keep your own schematics, boardviews and datasheets, filed by model, so they travel with your USB. <strong>I don’t ship or link pirated schematics</strong> — import the files you’re entitled to use; open each with the right viewer in one click.</p>
           <div class="bk-actions">
-            <input id="brModel" class="bk-pathinput" type="text" placeholder="Model / label (optional, e.g. Dell 7490)" />
+            <input id="brModel" aria-label="Model or label" class="bk-pathinput" type="text" placeholder="Model / label (optional, e.g. Dell 7490)" />
             <button id="brImport" class="btn btn--primary" type="button">Import file(s)…</button>
             <button id="brImportFolder" class="btn btn--primary" type="button">Import a folder…</button>
             <button id="brOpenLib" class="btn btn--ghost" type="button">Open folder</button>
           </div>
           <div class="bk-actions">
-            <input id="brSearch" class="bk-pathinput" type="text" placeholder="Filter library by name or model…" />
+            <input id="brSearch" aria-label="Filter repair library" class="bk-pathinput" type="text" placeholder="Filter library by name or model…" />
             <button id="brRefresh" class="btn btn--ghost" type="button">Refresh</button>
             <span id="brLibCount" class="dt-total"></span>
           </div>
@@ -1585,7 +1585,7 @@
       <section id="bios-dump" class="bios-section" hidden>
         <p class="muted">Open a dumped <code>.bin</code> (from your T76) and TM Toolset decodes it: regions, Intel ME, UEFI volumes, vendor, readable identity strings and integrity checks.</p>
         <div class="bk-actions">
-          <input id="biosDumpPath" class="bk-pathinput" type="text" placeholder="Choose a dump…" readonly />
+          <input id="biosDumpPath" aria-label="BIOS dump file" class="bk-pathinput" type="text" placeholder="Choose a dump…" readonly />
           <button id="biosDumpPick" class="btn btn--ghost" type="button">Choose…</button>
           <button id="biosDumpGo" class="btn btn--primary" type="button" disabled>Analyze</button>
         </div>
@@ -1616,7 +1616,7 @@
           <h3>Find a clean BIOS file</h3>
           <p class="muted" id="biosModelLine">Search by board/model. Your Bad Caps membership lets you open and download from threads it finds.</p>
           <div class="bk-actions">
-            <input id="biosSearchQ" class="bk-pathinput" type="text" placeholder="e.g. Dell 0ABCD1 bios, or a board model" />
+            <input id="biosSearchQ" aria-label="Search for BIOS or firmware" class="bk-pathinput" type="text" placeholder="e.g. Dell 0ABCD1 bios, or a board model" />
             <button id="biosSearchBadcaps" class="btn btn--primary" type="button">Search Bad Caps</button>
             <button id="biosSearchWeb" class="btn btn--ghost" type="button">Search the web</button>
           </div>
@@ -1674,7 +1674,7 @@
           <h3>SPI chip helper</h3>
           <p class="muted">Type the marking printed on the flash chip and I’ll tell you its capacity, voltage (the board-killer — 1.8 V vs 3.3 V) and how to approach it on your T76.</p>
           <div class="bk-actions">
-            <input id="spiInput" class="bk-pathinput" type="text" placeholder="e.g. W25Q128FV, MX25L6406E, GD25Q64, MT25QL256" />
+            <input id="spiInput" aria-label="SPI flash chip part number" class="bk-pathinput" type="text" placeholder="e.g. W25Q128FV, MX25L6406E, GD25Q64, MT25QL256" />
             <button id="spiGo" class="btn btn--primary" type="button">Identify</button>
           </div>
           <div id="spiResult" class="net-kv" hidden></div>
@@ -1686,15 +1686,15 @@
         <div class="drv-panel">
           <h3>Firmware Diff — compare two dumps</h3>
           <p class="muted">See exactly what differs between two images: verify a flash actually took, spot a tampered/implanted BIOS, or confirm an ME clean only touched the ME region.</p>
-          <div class="bk-actions"><input id="diffA" class="bk-pathinput" type="text" readonly placeholder="File A (e.g. before / suspect)…" /><button id="diffPickA" class="btn btn--ghost" type="button">Choose A…</button></div>
-          <div class="bk-actions"><input id="diffB" class="bk-pathinput" type="text" readonly placeholder="File B (e.g. after / known-clean)…" /><button id="diffPickB" class="btn btn--ghost" type="button">Choose B…</button><button id="diffGo" class="btn btn--primary" type="button">Compare</button></div>
+          <div class="bk-actions"><input id="diffA" aria-label="File A to compare" class="bk-pathinput" type="text" readonly placeholder="File A (e.g. before / suspect)…" /><button id="diffPickA" class="btn btn--ghost" type="button">Choose A…</button></div>
+          <div class="bk-actions"><input id="diffB" aria-label="File B to compare" class="bk-pathinput" type="text" readonly placeholder="File B (e.g. after / known-clean)…" /><button id="diffPickB" class="btn btn--ghost" type="button">Choose B…</button><button id="diffGo" class="btn btn--primary" type="button">Compare</button></div>
           <div id="diffResult" class="bios-report"></div>
         </div>
         <div class="drv-panel">
           <h3>Pre-flash safety check</h3>
           <p class="muted">Before you write, check a clean candidate image against the chip you just read off the board. I give a <strong>go / no-go</strong> so a size or layout mismatch doesn’t brick it.</p>
-          <div class="bk-actions"><input id="pfTarget" class="bk-pathinput" type="text" readonly placeholder="Target — the dump from THIS board…" /><button id="pfPickT" class="btn btn--ghost" type="button">Choose target…</button></div>
-          <div class="bk-actions"><input id="pfCand" class="bk-pathinput" type="text" readonly placeholder="Candidate — the clean image you want to flash…" /><button id="pfPickC" class="btn btn--ghost" type="button">Choose candidate…</button><button id="pfGo" class="btn btn--primary" type="button">Check</button></div>
+          <div class="bk-actions"><input id="pfTarget" aria-label="Target dump from this board" class="bk-pathinput" type="text" readonly placeholder="Target — the dump from THIS board…" /><button id="pfPickT" class="btn btn--ghost" type="button">Choose target…</button></div>
+          <div class="bk-actions"><input id="pfCand" aria-label="Candidate image to flash" class="bk-pathinput" type="text" readonly placeholder="Candidate — the clean image you want to flash…" /><button id="pfPickC" class="btn btn--ghost" type="button">Choose candidate…</button><button id="pfGo" class="btn btn--primary" type="button">Check</button></div>
           <div id="pfResult" class="bios-report"></div>
         </div>
       </section>
@@ -1719,7 +1719,7 @@
           <h3>Board Identity Vault</h3>
           <p class="muted">Before you swap a board or BIOS chip, capture its identity — serial, UUID, baseboard serial, asset tag and NIC MAC(s). It’s saved in the app (travels with your USB) so you can restore the board’s own identity onto the new chip afterwards, and optionally post it to the Syncro ticket.</p>
           <div class="bk-actions">
-            <input id="vaultNote" class="bk-pathinput" type="text" placeholder="Ticket # / customer / note (optional)" />
+            <input id="vaultNote" aria-label="Vault note (ticket or customer)" class="bk-pathinput" type="text" placeholder="Ticket # / customer / note (optional)" />
             <button id="vaultCapture" class="btn btn--primary" type="button">Capture this PC</button>
             <button id="vaultOpenDir" class="btn btn--ghost" type="button">Open folder</button>
           </div>
@@ -1814,7 +1814,7 @@
           <h3>Ping</h3>
           <p class="muted">Latency, jitter and packet loss to a host. Leave blank to ping your gateway.</p>
           <div class="bk-actions">
-            <input id="netPingTarget" class="bk-pathinput" type="text" placeholder="e.g. 8.8.8.8, google.com, or a PC name" />
+            <input id="netPingTarget" aria-label="Ping target (IP, host or PC name)" class="bk-pathinput" type="text" placeholder="e.g. 8.8.8.8, google.com, or a PC name" />
             <button id="netPingGo" class="btn btn--primary" type="button">Ping</button>
           </div>
           <div id="netPingResult" class="net-speed" hidden></div>
@@ -1915,7 +1915,7 @@
           <h3>Microsoft Update Catalog</h3>
           <p class="muted">Search Microsoft’s official, signed driver catalog by hardware ID (e.g. <code>PCI\VEN_8086&amp;DEV_1234</code>) or name (e.g. “Intel Wi-Fi”), and download straight into your library. Best-effort — the catalog has no official API.</p>
           <div class="bk-actions">
-            <input id="drvCatQuery" class="bk-pathinput" type="text" placeholder="hardware ID or driver name…" />
+            <input id="drvCatQuery" aria-label="Search drivers by hardware ID or name" class="bk-pathinput" type="text" placeholder="hardware ID or driver name…" />
             <button id="drvCatSearch" class="btn btn--primary" type="button">Search</button>
           </div>
           <div id="drvCatStatus" class="scan-status" hidden><div class="spinner" aria-hidden="true"></div><p class="muted">Searching catalog…</p></div>
@@ -2100,7 +2100,7 @@
     <!-- Quick-find / command palette -->
     <div id="quickFind" class="qf" hidden>
       <div class="qf__panel" role="dialog" aria-modal="true" aria-label="Quick find">
-        <input id="qfInput" class="qf__input" type="text" placeholder="Jump to a tab, tool or task… (e.g. “fake drive”, “BitLocker”, “clean ME”)" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="qfResults" aria-autocomplete="list" aria-activedescendant="" />
+        <input id="qfInput" aria-label="Quick find: jump to a tab, tool or task" class="qf__input" type="text" placeholder="Jump to a tab, tool or task… (e.g. “fake drive”, “BitLocker”, “clean ME”)" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="qfResults" aria-autocomplete="list" aria-activedescendant="" />
         <div id="qfResults" class="qf__results" role="listbox" aria-label="Quick find results"></div>
         <div class="qf__hint">↑↓ to move · Enter to open · Esc to close</div>
       </div>

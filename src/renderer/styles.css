@@ -1595,19 +1595,22 @@ body { display: flex; flex-direction: column; min-height: 100vh; }
    .tab:hover (0,2,0) otherwise outranks a single .tab--active (0,1,0) and
    used to wipe the highlight whenever the pointer was over the active tab. */
 .tab--active,
-.tab--active:hover { color: #fff; background: rgba(255, 102, 0, 0.16); }
+.tab--active:hover { color: #fff; background: rgba(255, 102, 0, 0.16); font-weight: 600; }
 .tab--active::before {
   content: ''; position: absolute; left: 3px; top: 7px; bottom: 7px;
   width: 3px; border-radius: 3px; background: var(--accent);
 }
 .nav-ico { width: 20px; text-align: center; font-size: 14px; flex: 0 0 auto; }
-/* Sidebar navigation uses monochrome line icons in brand orange (A1). */
+/* Sidebar navigation uses monochrome line icons in brand orange (A1).
+   Weight tuned to best practice (option B): 18px icon at stroke-width 2 on a
+   24 viewBox = 1.5px effective stroke (Octicon weight), so the icon's visual
+   mass matches the label and the text leads rather than the icon. */
 .sidebar .nav-ico {
-  width: 20px; height: 20px; display: inline-flex; align-items: center;
+  width: 18px; height: 18px; display: inline-flex; align-items: center;
   justify-content: center; color: var(--accent);
 }
 .sidebar .nav-ico svg {
-  width: 20px; height: 20px; display: block; fill: none; stroke: currentColor;
+  width: 18px; height: 18px; display: block; fill: none; stroke: currentColor;
   stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
 }
 .nav-label {

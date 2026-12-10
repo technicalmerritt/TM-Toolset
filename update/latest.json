@@ -1,6 +1,6 @@
 {
-  "version": "0.70.81",
-  "notes": "Primary (orange) buttons now use black label text with a fine white outline, instead of plain white text. White-on-orange was hard to read (it failed the standard readability contrast guideline); black text on orange is high-contrast and passes it, and the thin white outline keeps the text crisp and defined. Any icon inside a primary button gets the same treatment.",
-  "zip": "tmtoolset-app-0.70.81.zip",
-  "sha256": "dccea96956f3e48998bbeea4d8db35455ab471583c425d92fe6da0a7f5184ae6"
+  "version": "0.70.82",
+  "notes": "Navigation icon balance and screen-reader labels. The left-hand nav icons are now tuned to best-practice weight (slightly smaller with a finer line) so the text leads and the icons read as quiet wayfinding, and the current tab's label is now semibold. Separately, every text box and drop-down that previously relied only on its on-screen hint now has a proper screen-reader label (ticket, search, repair/BIOS tools, drive selectors, checklist notes, and more), so the app is usable with assistive technology.",
+  "zip": "tmtoolset-app-0.70.82.zip",
+  "sha256": "60a30f19c7490da5ecc24f713ec4fd4c65b7eb6343ba38ee197cee221ca4dc19"
 }

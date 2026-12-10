@@ -62,7 +62,7 @@
         '<span class="ck-item__label">' + esc(def.label) + '</span>' +
         '<div class="ck-item__states">' + btn('ok', '&#10003;', 'OK / Yes') + btn('issue', '!', 'Issue / No') + btn('na', 'N/A', 'Not applicable') + '</div>' +
       '</div>' +
-      '<input class="ck-item__note" type="text" placeholder="Note (optional)" value="' + esc(note) + '" />' +
+      '<input class="ck-item__note" type="text" placeholder="Note (optional)" aria-label="Note: ' + esc(def.label) + '" value="' + esc(note) + '" />' +
     '</div>';
   }
 
