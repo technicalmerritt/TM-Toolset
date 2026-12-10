@@ -250,6 +250,54 @@ async function addTicketLineItem({ subdomain, token, ticketId, name, description
   }
 }
 
+// Create an estimate for a customer, then add priced line items. Two-step by
+// necessity: the nested line_items on POST /estimates accept only item/name/
+// product_id/quantity (no price/cost/taxable, per the API spec), so each priced
+// line is POSTed to /estimates/{id}/line_items. Estimates are NOT idempotent,
+// so this NEVER auto-retries — it reports how many lines were added vs failed.
+// Date is required by Syncro (a 422 returns "date can't be blank").
+async function createEstimate({ subdomain, token, customerId, ticketId, name, note, lines }) {
+  const base = normalizeBase(subdomain);
+  if (!base) return { ok: false, message: 'Syncro subdomain is not set.' };
+  if (!token) return { ok: false, message: 'Syncro API token is not set.' };
+  const cid = String(customerId || '').trim();
+  if (!/^\d+$/.test(cid)) return { ok: false, message: 'No customer selected — set a ticket first so the estimate attaches to the right customer.' };
+  try {
+    const body = { customer_id: Number(cid), date: new Date().toISOString(), status: 'Fresh' };
+    if (name) body.name = String(name);
+    if (note) body.note = String(note);
+    if (ticketId != null && /^\d+$/.test(String(ticketId))) body.ticket_id = Number(ticketId);
+    const res = await apiRequest(base, token, '/estimates', { method: 'POST', body });
+    if (!(res.status >= 200 && res.status < 300)) {
+      const detail = await readError(res);
+      if (res.status === 401 || res.status === 403) return { ok: false, message: `Syncro rejected it (HTTP ${res.status}).${detail ? ' ' + detail : ' The token needs the Estimates - Create permission.'}` };
+      return { ok: false, message: `Syncro returned HTTP ${res.status}.${detail ? ' ' + detail : ''}` };
+    }
+    let id = null, number = null;
+    try { const j = await res.json(); const e = (j && j.estimate) || j || {}; id = e.id || null; number = e.number || null; } catch { /* ignore */ }
+    if (!id) return { ok: false, message: 'Syncro created the estimate but did not return its id.' };
+    const url = base.replace('/api/v1', '') + '/estimates/' + id;
+    let added = 0; const failed = [];
+    for (const ln of (lines || [])) {
+      const itemName = String(ln.name || ln.item || 'Part').trim();
+      const lbody = { item: String(ln.item || ln.name || 'Part'), name: itemName, quantity: ln.quantity || 1 };
+      if (ln.price != null) lbody.price = Math.round(Number(ln.price) * 100) / 100;
+      if (ln.cost != null) lbody.cost = Math.round(Number(ln.cost) * 100) / 100;
+      if (ln.taxable != null) lbody.taxable = !!ln.taxable;
+      try {
+        const lr = await apiRequest(base, token, '/estimates/' + id + '/line_items', { method: 'POST', body: lbody });
+        if (lr.status >= 200 && lr.status < 300) added++;
+        else { const d = await readError(lr); failed.push(itemName + (d ? ' (' + d + ')' : '')); }
+      } catch (e) { failed.push(itemName + ' (' + e.message + ')'); }
+    }
+    let message = `Estimate ${number ? '#' + number + ' ' : ''}created with ${added} line${added === 1 ? '' : 's'}.`;
+    if (failed.length) message += ` ${failed.length} line(s) could not be added: ${failed.join('; ')}`;
+    return { ok: true, estimateId: id, number, url, added, failed, message };
+  } catch (e) {
+    return { ok: false, message: 'Could not reach Syncro: ' + e.message };
+  }
+}
+
 async function readError(res) {
   let bodyText = '';
   try { bodyText = await res.text(); } catch { /* ignore */ }
@@ -364,4 +412,4 @@ function buildFindingsComment(result) {
   return out.join('\n');
 }
 
-module.exports = { testConnection, lookupTicket, listActiveTickets, getCustomer, postComment, listAssetTypes, createAsset, upsertProduct, addTicketLineItem, buildFindingsComment, normalizeBase };
+module.exports = { testConnection, lookupTicket, listActiveTickets, getCustomer, postComment, listAssetTypes, createAsset, upsertProduct, addTicketLineItem, createEstimate, buildFindingsComment, normalizeBase };

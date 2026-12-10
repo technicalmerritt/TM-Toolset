@@ -156,6 +156,7 @@ contextBridge.exposeInMainWorld('syncro', {
   createAsset: (args) => ipcRenderer.invoke('syncro:createAsset', args),
   upsertProduct: (args) => ipcRenderer.invoke('syncro:upsertProduct', args),
   addTicketPart: (args) => ipcRenderer.invoke('syncro:addTicketPart', args),
+  createEstimate: (args) => ipcRenderer.invoke('syncro:createEstimate', args),
 });
 
 contextBridge.exposeInMainWorld('parts', {

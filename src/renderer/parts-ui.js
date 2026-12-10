@@ -112,6 +112,37 @@
     } catch (e) { toast('Syncro error.'); }
   }
 
+  // Build estimate line items for a phone/tablet quote (screen + battery).
+  // Price is ex-VAT (Syncro applies tax from the taxable flag), cost is trade —
+  // matching the per-line convention in addPartToTicket.
+  function estimateLinesForMobile(id) {
+    const d = deviceById(id) || {};
+    const { scr, bat } = quoteParts(id);
+    const taxable = !!store.settings.includeVat;
+    const mk = (label, trade) => ({ item: (d.name || 'Device') + ' — ' + label, name: (d.name || 'Device') + ' — ' + label, price: Math.round(basePrice(trade) * 100) / 100, cost: Math.round(Number(trade) * 100) / 100, quantity: 1, taxable });
+    const lines = [];
+    if (scr) lines.push(mk('Screen replacement', sTrade(id, scr)));
+    if (bat) lines.push(mk('Battery replacement', bTrade(id, bat)));
+    return lines;
+  }
+  async function sendMobileQuoteToEstimate(id) {
+    const t = window.activeTicket && window.activeTicket.get();
+    if (!t || !t.id) { toast('Set a ticket in the top bar first.'); return; }
+    if (!t.customerId) { toast('That ticket has no customer on file.'); return; }
+    if (!(window.syncro && window.syncro.createEstimate)) { toast('Update the app to use this.'); return; }
+    const lines = estimateLinesForMobile(id);
+    if (!lines.length) { toast('No priced parts to quote.'); return; }
+    const d = deviceById(id) || {};
+    toast('Creating estimate…');
+    try {
+      const r = await window.syncro.createEstimate({ customerId: t.customerId, ticketId: t.id, name: (d.name || 'Device') + ' repair quote', lines });
+      if (r && r.ok) {
+        toast(r.message || 'Estimate created.');
+        if (r.url && window.sys && window.sys.openUrl) { try { window.sys.openUrl(r.url); } catch { /* ignore */ } }
+      } else { toast('Syncro: ' + ((r && r.message) || 'failed')); }
+    } catch (e) { toast('Syncro error.'); }
+  }
+
   // ---- pricing settings bar ----
   function renderPricing() {
     const s = store.settings;
@@ -262,7 +293,10 @@
         toast(r && r.ok ? ('Quote note added to ticket #' + t.number + '.') : ('Syncro: ' + ((r && r.message) || 'failed')));
       } catch (e) { toast('Syncro error.'); }
     });
-    col3.appendChild(copyBtn); col3.appendChild(tkBtn);
+    const estBtn = el('button', 'btn btn--ghost', 'Quote → estimate');
+    estBtn.title = 'Create a Syncro estimate for this customer with the screen and battery lines';
+    estBtn.addEventListener('click', () => sendMobileQuoteToEstimate(id));
+    col3.appendChild(copyBtn); col3.appendChild(tkBtn); col3.appendChild(estBtn);
     hc.appendChild(col3);
     wrap.appendChild(hc);
 

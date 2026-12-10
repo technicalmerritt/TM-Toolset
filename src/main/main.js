@@ -2786,6 +2786,12 @@ function registerIpc() {
     if (li && li.ok) return { ok: true, productId, productAction: productMsg };
     return li;
   });
+  ipcMain.handle('syncro:createEstimate', async (_evt, args) => {
+    const { subdomain, token } = await settings.getForApi();
+    if (!subdomain || !token) return { ok: false, message: 'Configure Syncro in the Settings tab first.' };
+    const a = args || {};
+    return syncro.createEstimate({ subdomain, token, customerId: a.customerId, ticketId: a.ticketId, name: a.name, note: a.note, lines: a.lines });
+  });
 
   // ---- Install the Syncro RMM agent on this PC for the active ticket's customer ----
   ipcMain.handle('agent:get', async () => {

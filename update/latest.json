@@ -1,6 +1,6 @@
 {
-  "version": "0.70.64",
-  "notes": "New feature: Memory Test. Diagnose now has a Memory Test sub-tab (Windows Memory Diagnostic). Read the last result straight from the event log (pass/fail with the full detail and run time), or launch the test — it reboots the PC to run, behind a clear confirmation. Honest about state: if no test has ever run, it says so rather than looking broken.",
-  "zip": "tmtoolset-app-0.70.64.zip",
-  "sha256": "db7c8cab79f92da06a9241f1699fb48f9208f18b6badafbfe7c8b26703bc2e47"
+  "version": "0.70.65",
+  "notes": "New feature: Quote → Syncro estimate. In Parts & Quotes (iPhone/iPad), a new “Quote → estimate” button creates a Syncro estimate for the current ticket’s customer with the screen and battery lines filled in (ex-VAT price + VAT handled by Syncro, cost recorded for margin). It links to the ticket and opens the estimate in your browser when done. Lines are added one by one and the result reports how many were added, so a failure never leaves you guessing. Uses Syncro’s documented estimate API; needs the token to have the Estimates permissions.",
+  "zip": "tmtoolset-app-0.70.65.zip",
+  "sha256": "5acf2988b23bcde2d181dc5f50e6ceee90da9867f5e8f732b5a58b9aaf70180a"
 }
