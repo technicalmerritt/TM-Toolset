@@ -1,6 +1,6 @@
 {
-  "version": "0.70.97",
-  "notes": "Diagnose's guided POST troubleshooter gains a Back button so a wrong turn no longer means starting over. The Parts subtab is relabelled 'Laptop parts' (it covers more than screens), and the Settings subtitle now describes everything that lives there.",
-  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.97.zip",
-  "sha256": "982d06cd3aed4d0a62fcf4b995ff4ad2ddbc4f079c1c1bfd52388017dea3d6ea"
+  "version": "0.70.98",
+  "notes": "Fixes credential and price entry in Parts & Quotes: Electron blocks the native text-entry popup, so setting trade prices, product links, eBay/Target keys, the GitHub sync token and laptop costs silently did nothing. These now use a proper in-app dialog (with masked entry for secrets).",
+  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.98.zip",
+  "sha256": "0edc68b0744201e0ffb022e9a4c51dcfb4e67bccf289f5b285361ef3970b094d"
 }

@@ -80,15 +80,23 @@
   }
 
   // ---- inline edits ----
-  function editPrice(kind, id, sup, curr, redraw) {
-    const v = window.prompt('Trade price (£) for ' + sup.supplier + ' — ' + (kind === 's' ? 'screen' : 'battery') + '.\nLeave blank to reset to the estimate.', curr.toFixed(2));
+  async function editPrice(kind, id, sup, curr, redraw) {
+    const v = await window.tmPrompt({
+      title: 'Trade price',
+      message: 'Trade price (£) for ' + sup.supplier + ' — ' + (kind === 's' ? 'screen' : 'battery') + '.\nLeave blank to reset to the estimate.',
+      value: curr.toFixed(2),
+    });
     if (v === null) return;
     const k = kind + ':' + id + '_' + sup.supplier;
     if (!v.trim()) delete store.prices[k]; else store.prices[k] = parseFloat(v) || 0;
     persist({ prices: store.prices }); redraw();
   }
-  function editUrl(kind, id, supplier, curr, redraw) {
-    const v = window.prompt('Direct product link for ' + supplier + '.\nLeave blank to reset to a catalogue search.', curr);
+  async function editUrl(kind, id, supplier, curr, redraw) {
+    const v = await window.tmPrompt({
+      title: 'Direct product link',
+      message: 'Direct product link for ' + supplier + '.\nLeave blank to reset to a catalogue search.',
+      value: curr,
+    });
     if (v === null) return;
     const k = kind + 'u:' + id + '_' + supplier;
     if (!v.trim()) delete store.urls[k]; else store.urls[k] = v.trim();
@@ -529,9 +537,9 @@
     eb.appendChild(erow); panel.appendChild(eb);
     if (window.ebay && window.ebay.get) window.ebay.get().then((s) => { status.textContent = (s && s.hasKeys) ? '✓ eBay keys saved — live eBay on' : 'Not set'; }).catch(() => { status.textContent = ''; });
     setBtn.addEventListener('click', async () => {
-      const appId = window.prompt('eBay App ID (Client ID) — from your eBay developer account, Production keyset:');
+      const appId = await window.tmPrompt({ title: 'eBay App ID', message: 'eBay App ID (Client ID) — from your eBay developer account, Production keyset:' });
       if (appId === null) return;
-      const certId = window.prompt('eBay Cert ID (Client Secret) — Production keyset:');
+      const certId = await window.tmPrompt({ title: 'eBay Cert ID', message: 'eBay Cert ID (Client Secret) — Production keyset:', password: true });
       if (certId === null) return;
       try { const r = await window.ebay.save({ appId: appId.trim(), certId: certId.trim() }); status.textContent = (r && r.hasKeys) ? '✓ eBay keys saved — live eBay on' : 'Not set'; toast((r && r.hasKeys) ? 'eBay keys saved. Hit Test.' : 'Keys not saved.'); } catch (e) { toast('Save failed.'); }
     });
@@ -550,9 +558,9 @@
     tg.appendChild(trow); panel.appendChild(tg);
     if (window.target && window.target.get) window.target.get().then((s) => { tstatus.textContent = (s && s.hasKeys) ? '✓ Target keys saved — live trade prices on' : 'Not set'; }).catch(() => { tstatus.textContent = ''; });
     tset.addEventListener('click', async () => {
-      const account = window.prompt('Target account code (e.g. ABC00123):');
+      const account = await window.tmPrompt({ title: 'Target account code', message: 'Target account code (e.g. ABC00123):' });
       if (account === null) return;
-      const security = window.prompt('Target XML security code (emailed when the XML service was activated):');
+      const security = await window.tmPrompt({ title: 'Target security code', message: 'Target XML security code (emailed when the XML service was activated):', password: true });
       if (security === null) return;
       try { const r = await window.target.save({ account: account.trim(), security: security.trim() }); tstatus.textContent = (r && r.hasKeys) ? '✓ Target keys saved — live trade prices on' : 'Not set'; toast((r && r.hasKeys) ? 'Target keys saved. Hit Test.' : 'Keys not saved.'); redraw(); } catch (e) { toast('Save failed.'); }
     });
@@ -570,7 +578,7 @@
     gh.appendChild(grow); panel.appendChild(gh);
     if (window.github && window.github.get) window.github.get().then((s) => { gstatus.textContent = (s && s.hasToken) ? '✓ Token saved — sync on' : 'Not set'; }).catch(() => { gstatus.textContent = ''; });
     gset.addEventListener('click', async () => {
-      const t = window.prompt('GitHub fine-grained Personal Access Token (Contents: read & write on the tm-toolset repo):');
+      const t = await window.tmPrompt({ title: 'GitHub token', message: 'GitHub fine-grained Personal Access Token (Contents: read & write on the tm-toolset repo):', password: true });
       if (t === null) return;
       try { const r = await window.github.save({ token: t.trim() }); gstatus.textContent = (r && r.hasToken) ? '✓ Token saved — sync on' : 'Not set'; toast((r && r.hasToken) ? 'Token saved. Hit Test.' : 'Token cleared.'); } catch (e) { toast('Save failed.'); }
     });
@@ -957,9 +965,13 @@
     tradeLine.appendChild(el('span', 'muted', 'Trade: '));
     tradeLine.appendChild(el('strong', custom ? 'parts-custom' : null, money(cost)));
     const editP = el('button', 'btn btn--ghost btn--sm', custom ? 'Edit ✓' : 'Edit');
-    editP.addEventListener('click', (e) => {
+    editP.addEventListener('click', async (e) => {
       e.preventDefault();
-      const v = window.prompt('Trade cost (£) for ' + lp.model + ' ' + (lkind === 'screen' ? 'screen' : 'battery') + '.\nBlank to reset.', (cost || 0).toFixed(2));
+      const v = await window.tmPrompt({
+        title: 'Trade cost',
+        message: 'Trade cost (£) for ' + lp.model + ' ' + (lkind === 'screen' ? 'screen' : 'battery') + '.\nBlank to reset.',
+        value: (cost || 0).toFixed(2),
+      });
       if (v === null) return;
       if (!v.trim()) delete store.laptopCost[key]; else store.laptopCost[key] = parseFloat(v) || 0;
       persist({ laptopCost: store.laptopCost }); drawLaptopResults(container);
