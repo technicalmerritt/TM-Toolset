@@ -1,6 +1,6 @@
 {
-  "version": "0.70.66",
-  "notes": "New feature: DNS & Wi-Fi diagnostics. Networking now has a “DNS & Wi-Fi” tab. The Wi-Fi card shows the current connection — signal strength, band, channel, radio type and link rates — or tells you plainly when the PC is wired. The DNS card benchmarks the main public resolvers (Cloudflare, Google, Quad9) alongside whatever this PC is currently using, times real lookups across several domains, and highlights the fastest so you can spot a slow or flaky resolver at a glance. Read-only: nothing is changed on the machine.",
-  "zip": "tmtoolset-app-0.70.66.zip",
-  "sha256": "d397644ec6c6abe1073721c2d533582971bdda7d18b69e732c5c23303ec9190c"
+  "version": "0.70.67",
+  "notes": "New feature: Intake & QC checklists. A new “Checklists” tab (under Deliver) gives you two tick-lists per job — an Intake list for recording the device's condition on arrival (powers on, screen, damage, adapter, passwords, backup needed) and a QC / handback list for the quality checks before it goes back (boots cleanly, issue resolved, updates, drivers, Wi-Fi, audio, battery, cleanup, data intact, and more). Each item is OK / Issue / N/A with an optional note. It saves automatically, per ticket, so it's exactly as you left it when you reopen the job, and you can post it to the ticket as a private note. When a QC list is filled in, the Customer Report picks it up and adds a tidy “Quality checks” section — nothing changes on the report if you don't use it.",
+  "zip": "tmtoolset-app-0.70.67.zip",
+  "sha256": "6c12ee37284e8c65c6daeafa799b90cc7cd2520583746ed664943c73d57c6f7c"
 }

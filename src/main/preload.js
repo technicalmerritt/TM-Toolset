@@ -113,6 +113,11 @@ contextBridge.exposeInMainWorld('report', {
   saveHtml: (args) => ipcRenderer.invoke('report:saveHtml', args),
 });
 
+contextBridge.exposeInMainWorld('checklist', {
+  get: (args) => ipcRenderer.invoke('checklist:get', args),
+  save: (args) => ipcRenderer.invoke('checklist:save', args),
+});
+
 contextBridge.exposeInMainWorld('battery', {
   list: () => ipcRenderer.invoke('battery:list'),
 });

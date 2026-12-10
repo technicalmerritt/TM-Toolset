@@ -2358,6 +2358,47 @@ function registerIpc() {
     return syncro.testConnection({ subdomain, token });
   });
 
+  // ---- Intake / QC checklists: per-ticket, portable sidecar JSON ----
+  function checklistPath() { return path.join(getDataDir(), 'checklists.json'); }
+  async function readChecklists() {
+    const p = checklistPath();
+    let raw;
+    try { raw = await fsp.readFile(p, 'utf8'); } catch { return { version: 1, tickets: {} }; } // no file yet
+    try { const j = JSON.parse(raw); return (j && j.tickets) ? j : { version: 1, tickets: {} }; }
+    catch (e) {
+      // An EXISTING file failed to parse (torn/corrupt write). Back it up rather
+      // than discard a technician's logged intake/QC state.
+      try { await fsp.copyFile(p, p + '.corrupt-' + Date.now() + '.bak'); } catch { /* ignore */ }
+      tmLog('checklist', 'read', 'corrupt', (e && e.message) || 'JSON parse failed');
+      return { version: 1, tickets: {} };
+    }
+  }
+  async function writeChecklists(db) {
+    // Atomic: temp file then rename, so a crash or stick-pull mid-write can
+    // never truncate checklists.json to empty.
+    const p = checklistPath();
+    const tmp = p + '.tmp-' + process.pid;
+    try { await fsp.writeFile(tmp, JSON.stringify(db), 'utf8'); await fsp.rename(tmp, p); return true; }
+    catch (e) { try { await fsp.rm(tmp, { force: true }); } catch { /* ignore */ } tmLog('checklist', 'write', 'failed', (e && e.message) || ''); return false; }
+  }
+  function checklistKey(k) { return (k == null || k === '') ? 'no-ticket' : String(k); }
+  ipcMain.handle('checklist:get', async (_evt, args) => {
+    const key = checklistKey(args && args.ticketId);
+    const db = await readChecklists();
+    return { ok: true, key, data: (db.tickets && db.tickets[key]) || null };
+  });
+  ipcMain.handle('checklist:save', async (_evt, args) => {
+    const key = checklistKey(args && args.ticketId);
+    const entry = (args && args.data && typeof args.data === 'object') ? args.data : null;
+    if (!entry) return { ok: false, error: 'no data' };
+    const db = await readChecklists();
+    db.tickets = db.tickets || {};
+    entry.updatedAt = Date.now();
+    db.tickets[key] = entry;
+    const ok = await writeChecklists(db);
+    return { ok, key };
+  });
+
   // ---- Parts & Quotes: shop pricing + per-shop price/URL overrides (portable) ----
   ipcMain.handle('parts:get', async () => {
     const cfg = await readConfig();

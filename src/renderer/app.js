@@ -29,6 +29,7 @@ window.addEventListener('DOMContentLoaded', () => {
     logs: document.getElementById('panel-logs'),
     backup: document.getElementById('panel-backup'),
     drivers: document.getElementById('panel-drivers'),
+    checklist: document.getElementById('panel-checklist'),
     report: document.getElementById('panel-report'),
     tools: document.getElementById('panel-tools'),
     settings: document.getElementById('panel-settings'),

@@ -2594,3 +2594,44 @@ summary:focus-visible,
     scroll-behavior: auto !important;
   }
 }
+
+/* ---- Intake / QC checklists ---- */
+.ck-saved { font-size: 12px; color: var(--text-dim); min-width: 56px; }
+.ck-meta { margin: 6px 0 14px; font-size: 13px; }
+.ck-tabs { display: flex; gap: 8px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
+.ck-tab {
+  background: none; border: none; color: var(--text-dim); cursor: pointer;
+  padding: 8px 14px; font-size: 14px; font-weight: 600; border-bottom: 2px solid transparent;
+  display: inline-flex; align-items: center; gap: 8px;
+}
+.ck-tab:hover { color: var(--text); }
+.ck-tab--active { color: var(--accent); border-bottom-color: var(--accent); }
+.ck-badge {
+  font-size: 11px; font-weight: 700; color: var(--text-dim);
+  background: var(--bg-elev-2); border-radius: 999px; padding: 1px 8px; min-width: 18px; text-align: center;
+}
+.ck-badge--done { color: #0c2a18; background: #3ec07a; }
+.ck-badge--issue { color: #fff; background: var(--danger); }
+.ck-section { margin-bottom: 18px; }
+.ck-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.ck-item {
+  background: var(--bg-elev); border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px;
+}
+.ck-item__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ck-item__label { font-size: 13.5px; color: var(--text); flex: 1; }
+.ck-item__states { display: inline-flex; gap: 4px; flex: none; }
+.ck-st {
+  min-width: 34px; height: 28px; padding: 0 8px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--bg-elev-2); color: var(--text-dim);
+  font-size: 13px; font-weight: 700; line-height: 1; display: inline-flex; align-items: center; justify-content: center;
+}
+.ck-st:hover { color: var(--text); border-color: var(--navy-2); }
+.ck-st--ok.ck-st--active { background: #1f9d55; border-color: #1f9d55; color: #fff; }
+.ck-st--issue.ck-st--active { background: var(--danger); border-color: var(--danger); color: #fff; }
+.ck-st--na.ck-st--active { background: var(--navy-2); border-color: var(--navy-2); color: #fff; }
+.ck-item__note {
+  width: 100%; margin-top: 7px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+  color: var(--text); padding: 5px 9px; font-size: 12.5px;
+}
+.ck-item__note:focus { outline: none; border-color: var(--accent); }
+.ck-item__note:placeholder-shown { color: var(--text-dim); }

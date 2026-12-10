@@ -73,6 +73,7 @@
           <div class="nav-label" data-group="parts">Parts &amp; sourcing</div>
           <button class="tab" data-tab="parts"><span class="nav-ico">💷</span>Parts &amp; Quotes</button>
           <div class="nav-label" data-group="deliver">Deliver</div>
+          <button class="tab" data-tab="checklist"><span class="nav-ico">✅</span>Checklists</button>
           <button class="tab" data-tab="report"><span class="nav-ico">📄</span>Customer Report</button>
           <button class="tab" data-tab="logs"><span class="nav-ico">📜</span>Activity Log</button>
           <div class="nav-label" data-group="workshop">Workshop</div>
@@ -2013,6 +2014,38 @@
     </div>
 
     <!-- ================= CUSTOMER REPORT ================= -->
+    <main id="panel-checklist" class="panel" hidden>
+      <div class="info-top">
+        <div class="info-top__text">
+          <h1>Intake &amp; QC checklists</h1>
+          <p class="muted">Record the device's condition on intake and tick off the quality checks before it goes back. Saved per ticket, so it's there when you reopen the job.</p>
+        </div>
+        <div class="info-top__actions">
+          <button id="ckPost" class="btn btn--ghost" type="button" disabled>Post to Syncro</button>
+          <span id="ckSaved" class="ck-saved" aria-live="polite"></span>
+        </div>
+      </div>
+
+      <div class="ck-meta">
+        <span id="ckScope" class="muted">No ticket loaded &mdash; this checklist is saved to a general bucket. Load a ticket up top to tie it to the job.</span>
+      </div>
+
+      <div class="ck-tabs" role="tablist">
+        <button class="ck-tab ck-tab--active" data-cksub="intake" role="tab" type="button">Intake <span id="ckIntakeBadge" class="ck-badge"></span></button>
+        <button class="ck-tab" data-cksub="qc" role="tab" type="button">QC / handback <span id="ckQcBadge" class="ck-badge"></span></button>
+      </div>
+
+      <section id="ck-intake" class="ck-section">
+        <div id="ckIntakeList" class="ck-list"></div>
+        <label class="field field--wide"><span>Intake notes</span><textarea id="ckIntakeNote" rows="3" placeholder="Anything worth recording on arrival — visible damage, what the customer reported, passwords left, etc."></textarea></label>
+      </section>
+
+      <section id="ck-qc" class="ck-section" hidden>
+        <div id="ckQcList" class="ck-list"></div>
+        <label class="field field--wide"><span>QC notes</span><textarea id="ckQcNote" rows="3" placeholder="Final checks, anything left for the customer to know, anything deferred."></textarea></label>
+      </section>
+    </main>
+
     <main id="panel-report" class="panel" hidden>
       <div class="info-top">
         <div class="info-top__text">
@@ -2247,6 +2280,7 @@
     <script src="feedback-ui.js"></script>
     <script src="updates-ui.js"></script>
     <script src="news-ui.js"></script>
+    <script src="checklist-ui.js"></script>
     <script src="report-ui.js"></script>
     <script src="app.js"></script>
     <script src="storage-ui.js"></script>

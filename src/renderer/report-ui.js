@@ -121,6 +121,27 @@
         '</div><p class="rep-line" style="margin-top:8px">We reviewed this PC&rsquo;s Windows privacy and telemetry settings &mdash; turning off usage tracking, advertising IDs and unnecessary background data collection where appropriate.</p></div>';
     }
 
+    // Intake / QC checklist (optional). Only renders if the Checklists tab has
+    // QC data for THIS ticket; otherwise the report is exactly as it was.
+    let checklistSec = '';
+    try {
+      const ck = (window.tmChecklist && window.tmChecklist.getForReport) ? window.tmChecklist.getForReport() : null;
+      if (ck && (ck.items.length || ck.note)) {
+        let ckRows = '';
+        for (const it of ck.items) {
+          const ok = it.state === 'ok';
+          ckRows += '<tr><td>' + esc(it.label) + '</td><td><span class="rep-pill rep-pill--' + (ok ? 'good' : 'bad') + '">' + (ok ? 'Passed' : 'Issue') + '</span>' + (it.note ? ' <span style="color:#6b7280">' + esc(it.note) + '</span>' : '') + '</td></tr>';
+        }
+        const passed = ck.items.filter((i) => i.state === 'ok').length;
+        if (ck.items.some((i) => i.state === 'issue')) issues.push('qc');
+        checklistSec = '<div class="rep-sec"><h2>Quality checks</h2>' +
+          '<p class="rep-line" style="margin-bottom:8px">Before returning this computer we verified ' + passed + ' of ' + ck.items.length + ' quality checks.</p>' +
+          '<table class="rep-table"><tbody>' + ckRows + '</tbody></table>' +
+          (ck.note ? '<p class="rep-line" style="margin-top:8px">' + esc(ck.note) + '</p>' : '') +
+          '</div>';
+      }
+    } catch (e) { checklistSec = ''; }
+
     // Verdict
     const verdictLevel = issues.length ? 'warn' : 'good';
     const verdict = issues.length
@@ -159,6 +180,8 @@
       '<div class="rep-sec"><h2>Hardware &amp; drivers</h2><p class="rep-line">' + esc(deviceLine) + '</p></div>' +
 
       privacySec +
+
+      checklistSec +
 
       (notes ? '<div class="rep-sec"><h2>Work performed</h2><div class="rep-notes">' + esc(notes) + '</div></div>' : '') +
 

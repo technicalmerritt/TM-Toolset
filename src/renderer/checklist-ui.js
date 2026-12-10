@@ -1,0 +1,308 @@
+'use strict';
+
+// Intake / QC checklists. Per-ticket, saved to a portable sidecar JSON via the
+// main process. The item *definitions* live here (renderer) so they can evolve
+// without a data migration — stored data only keys items by id + state/note.
+(function () {
+  const INTAKE = [
+    { id: 'powers-on', label: 'Powers on' },
+    { id: 'boots', label: 'Boots to Windows / OS' },
+    { id: 'screen', label: 'Screen intact — no cracks / dead pixels' },
+    { id: 'physical', label: 'Physical condition noted (dents / scratches)' },
+    { id: 'liquid', label: 'No signs of liquid damage' },
+    { id: 'adapter', label: 'Power adapter / charger received' },
+    { id: 'accessories', label: 'Other accessories received (bag, dongles…)' },
+    { id: 'creds', label: 'Login password / PIN provided' },
+    { id: 'bootpw', label: 'BIOS / boot password noted (if any)' },
+    { id: 'data', label: 'Customer data present — do not wipe' },
+    { id: 'backup', label: 'Backup required before work' },
+  ];
+  const QC = [
+    { id: 'boots-clean', label: 'Powers on & boots cleanly' },
+    { id: 'issue-resolved', label: 'Reported issue resolved & verified' },
+    { id: 'updates', label: 'Windows / OS updates applied' },
+    { id: 'drivers', label: 'No Device Manager errors' },
+    { id: 'defender', label: 'Antivirus / Defender active & updated' },
+    { id: 'wifi', label: 'Wi-Fi / network connects' },
+    { id: 'audio', label: 'Audio output works' },
+    { id: 'usb', label: 'USB ports tested' },
+    { id: 'input', label: 'Keyboard & trackpad / mouse tested' },
+    { id: 'battery', label: 'Battery health acceptable (laptops)' },
+    { id: 'storage', label: 'Drive health OK (SMART)' },
+    { id: 'temps', label: 'Thermals / fans OK' },
+    { id: 'cleanup', label: 'Temp files & tech tools removed' },
+    { id: 'data-intact', label: 'Customer data intact' },
+    { id: 'physical-clean', label: 'Device cleaned physically' },
+  ];
+  const DEFS = { intake: INTAKE, qc: QC };
+  const LABEL = {};
+  for (const k of Object.keys(DEFS)) for (const it of DEFS[k]) LABEL[k + '/' + it.id] = it.label;
+
+  let els = {};
+  let state = emptyState();
+  let currentKey = null;      // the ticket id (or null) this in-memory state belongs to
+  let saveTimer = null;
+  let suppress = false;       // true while we populate the DOM, so it doesn't trigger a save
+
+  function emptyState() { return { intake: { items: {}, note: '' }, qc: { items: {}, note: '' } }; }
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function ticketId() { const t = window.activeTicket && window.activeTicket.get(); return (t && t.id) || null; }
+
+  function stateLabel(st) { return st === 'ok' ? 'OK' : st === 'issue' ? 'Issue' : st === 'na' ? 'N/A' : ''; }
+
+  // ---------- rendering ----------
+  function itemHtml(section, def, cur) {
+    const st = (cur && cur.state) || '';
+    const note = (cur && cur.note) || '';
+    const btn = (val, sym, title) =>
+      '<button type="button" class="ck-st ck-st--' + val + (st === val ? ' ck-st--active' : '') +
+      '" data-st="' + val + '" title="' + title + '" aria-pressed="' + (st === val) + '">' + sym + '</button>';
+    return '<div class="ck-item" data-id="' + esc(def.id) + '">' +
+      '<div class="ck-item__row">' +
+        '<span class="ck-item__label">' + esc(def.label) + '</span>' +
+        '<div class="ck-item__states">' + btn('ok', '&#10003;', 'OK / Yes') + btn('issue', '!', 'Issue / No') + btn('na', 'N/A', 'Not applicable') + '</div>' +
+      '</div>' +
+      '<input class="ck-item__note" type="text" placeholder="Note (optional)" value="' + esc(note) + '" />' +
+    '</div>';
+  }
+
+  function renderSection(section) {
+    const host = section === 'intake' ? els.intakeList : els.qcList;
+    if (!host) return;
+    const items = state[section].items || {};
+    host.innerHTML = DEFS[section].map((def) => itemHtml(section, def, items[def.id])).join('');
+  }
+
+  function renderAll() {
+    suppress = true;
+    renderSection('intake');
+    renderSection('qc');
+    if (els.intakeNote) els.intakeNote.value = state.intake.note || '';
+    if (els.qcNote) els.qcNote.value = state.qc.note || '';
+    suppress = false;
+    updateBadges();
+  }
+
+  function sectionStats(section) {
+    const items = state[section].items || {};
+    let set = 0, issues = 0;
+    for (const def of DEFS[section]) {
+      const st = items[def.id] && items[def.id].state;
+      if (st === 'ok' || st === 'na') set++;
+      else if (st === 'issue') { set++; issues++; }
+    }
+    return { set, issues, total: DEFS[section].length };
+  }
+
+  function badgeText(s) {
+    let t = s.set + '/' + s.total;
+    if (s.issues) t += ' · ' + s.issues + ' issue' + (s.issues === 1 ? '' : 's');
+    return t;
+  }
+
+  function updateBadges() {
+    const i = sectionStats('intake'), q = sectionStats('qc');
+    if (els.intakeBadge) { els.intakeBadge.textContent = badgeText(i); els.intakeBadge.className = 'ck-badge' + (i.issues ? ' ck-badge--issue' : i.set === i.total ? ' ck-badge--done' : ''); }
+    if (els.qcBadge) { els.qcBadge.textContent = badgeText(q); els.qcBadge.className = 'ck-badge' + (q.issues ? ' ck-badge--issue' : q.set === q.total ? ' ck-badge--done' : ''); }
+    const any = i.set || q.set || (state.intake.note || '').trim() || (state.qc.note || '').trim();
+    if (els.post) els.post.disabled = !any;
+  }
+
+  // ---------- persistence ----------
+  function markSaved(txt) { if (els.saved) els.saved.textContent = txt || ''; }
+
+  function queueSave() {
+    if (suppress) return;
+    updateBadges();
+    markSaved('Saving…');
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(doSave, 600);
+  }
+
+  async function doSave() {
+    const key = currentKey;
+    try {
+      const res = await window.checklist.save({ ticketId: key, data: payload() });
+      // Ignore a late save that returns after the ticket changed.
+      if (key !== currentKey) return;
+      markSaved(res && res.ok ? 'Saved' : 'Save failed');
+    } catch (e) { if (key === currentKey) markSaved('Save failed'); }
+  }
+
+  function payload() {
+    const t = window.activeTicket && window.activeTicket.get();
+    return {
+      intake: state.intake,
+      qc: state.qc,
+      ticketNumber: (t && t.number) || null,
+      customerName: (t && t.customerName) || null,
+    };
+  }
+
+  function normalize(data) {
+    const out = emptyState();
+    if (!data || typeof data !== 'object') return out;
+    for (const section of ['intake', 'qc']) {
+      const src = data[section] || {};
+      out[section].note = typeof src.note === 'string' ? src.note : '';
+      const items = (src.items && typeof src.items === 'object') ? src.items : {};
+      for (const def of DEFS[section]) {
+        const v = items[def.id];
+        if (v && typeof v === 'object') {
+          const st = ['ok', 'issue', 'na'].indexOf(v.state) >= 0 ? v.state : '';
+          const note = typeof v.note === 'string' ? v.note : '';
+          if (st || note) out[section].items[def.id] = { state: st, note };
+        }
+      }
+    }
+    return out;
+  }
+
+  async function loadForCurrentTicket() {
+    // Flush any pending debounced edit for the ticket we're leaving, so a quick
+    // edit-then-switch can't drop the last change (state is about to be replaced).
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; try { await window.checklist.save({ ticketId: currentKey, data: payload() }); } catch (e) { /* ignore */ } }
+    const key = ticketId();
+    currentKey = key;
+    markSaved('Loading…');
+    try {
+      const res = await window.checklist.get({ ticketId: key });
+      if (key !== currentKey) return; // ticket changed while loading
+      state = normalize(res && res.data);
+    } catch (e) { state = emptyState(); }
+    renderAll();
+    const t = window.activeTicket && window.activeTicket.get();
+    if (els.scope) {
+      els.scope.textContent = t
+        ? ('Checklist for ticket #' + esc(t.number) + (t.customerName ? ' — ' + esc(t.customerName) : ''))
+        : 'No ticket loaded — this checklist is saved to a general bucket. Load a ticket up top to tie it to the job.';
+    }
+    markSaved('');
+  }
+
+  // ---------- events ----------
+  function onListClick(section, e) {
+    const btn = e.target.closest('.ck-st');
+    if (!btn) return;
+    const itemEl = btn.closest('.ck-item');
+    if (!itemEl) return;
+    const id = itemEl.dataset.id;
+    const val = btn.dataset.st;
+    const items = state[section].items;
+    const cur = items[id] || { state: '', note: '' };
+    cur.state = (cur.state === val) ? '' : val; // click the active one again to clear
+    items[id] = cur;
+    // Repaint just this item's buttons.
+    for (const b of itemEl.querySelectorAll('.ck-st')) {
+      const on = b.dataset.st === cur.state;
+      b.classList.toggle('ck-st--active', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+    queueSave();
+  }
+
+  function onListInput(section, e) {
+    const inp = e.target.closest('.ck-item__note');
+    if (!inp) return;
+    const itemEl = inp.closest('.ck-item');
+    if (!itemEl) return;
+    const id = itemEl.dataset.id;
+    const items = state[section].items;
+    const cur = items[id] || { state: '', note: '' };
+    cur.note = inp.value;
+    items[id] = cur;
+    queueSave();
+  }
+
+  function showSub(name) {
+    for (const b of document.querySelectorAll('#panel-checklist .ck-tab')) b.classList.toggle('ck-tab--active', b.dataset.cksub === name);
+    if (els.intakeSec) els.intakeSec.hidden = name !== 'intake';
+    if (els.qcSec) els.qcSec.hidden = name !== 'qc';
+  }
+
+  function doPost() {
+    if (window.tmSyncroPost) window.tmSyncroPost(els.post, 'TM Toolset — Intake / QC checklist', buildSyncroHtml());
+  }
+
+  function rowsHtml(section) {
+    const items = state[section].items || {};
+    let rows = '';
+    for (const def of DEFS[section]) {
+      const v = items[def.id];
+      const st = v && v.state;
+      if (!st && !(v && v.note)) continue;
+      const cls = st === 'ok' ? 'good' : st === 'issue' ? 'bad' : 'warn';
+      const word = stateLabel(st) || '—';
+      rows += '<tr><td style="padding:3px 8px;border-bottom:1px solid #eceff3">' + esc(def.label) + '</td>' +
+        '<td style="padding:3px 8px;border-bottom:1px solid #eceff3"><b style="color:' + (cls === 'good' ? '#1f7a44' : cls === 'bad' ? '#b91c1c' : '#b45309') + '">' + esc(word) + '</b></td>' +
+        '<td style="padding:3px 8px;border-bottom:1px solid #eceff3;color:#444">' + esc((v && v.note) || '') + '</td></tr>';
+    }
+    return rows;
+  }
+
+  function sectionTable(title, section, note) {
+    const rows = rowsHtml(section);
+    if (!rows && !(note || '').trim()) return '';
+    return '<h3 style="margin:14px 0 4px">' + esc(title) + '</h3>' +
+      (rows ? '<table style="border-collapse:collapse;width:100%;font-size:13px"><tbody>' + rows + '</tbody></table>' : '') +
+      ((note || '').trim() ? '<p style="margin:6px 0;white-space:pre-wrap"><i>' + esc(note) + '</i></p>' : '');
+  }
+
+  function buildSyncroHtml() {
+    return sectionTable('Intake', 'intake', state.intake.note) + sectionTable('QC / handback', 'qc', state.qc.note);
+  }
+
+  // Guarded hook the Customer Report uses. Returns QC rows worth showing, or
+  // null if there's nothing set — the report renders exactly as before then.
+  function getForReport() {
+    try {
+      // Only surface the checklist that belongs to the ticket currently loaded,
+      // so a previous job's QC can never bleed into another customer's report.
+      if (ticketId() !== currentKey) return null;
+      const items = state.qc.items || {};
+      const list = [];
+      for (const def of DEFS.qc) {
+        const v = items[def.id];
+        if (v && (v.state === 'ok' || v.state === 'issue')) list.push({ label: def.label, state: v.state, note: v.note || '' });
+      }
+      if (!list.length && !(state.qc.note || '').trim()) return null;
+      return { items: list, note: (state.qc.note || '').trim() };
+    } catch (e) { return null; }
+  }
+
+  window.tmChecklist = { getForReport };
+
+  window.addEventListener('DOMContentLoaded', () => {
+    els.intakeList = document.getElementById('ckIntakeList');
+    els.qcList = document.getElementById('ckQcList');
+    els.intakeNote = document.getElementById('ckIntakeNote');
+    els.qcNote = document.getElementById('ckQcNote');
+    els.intakeBadge = document.getElementById('ckIntakeBadge');
+    els.qcBadge = document.getElementById('ckQcBadge');
+    els.intakeSec = document.getElementById('ck-intake');
+    els.qcSec = document.getElementById('ck-qc');
+    els.saved = document.getElementById('ckSaved');
+    els.scope = document.getElementById('ckScope');
+    els.post = document.getElementById('ckPost');
+    if (!els.intakeList) return;
+
+    renderAll();
+
+    els.intakeList.addEventListener('click', (e) => onListClick('intake', e));
+    els.qcList.addEventListener('click', (e) => onListClick('qc', e));
+    els.intakeList.addEventListener('input', (e) => onListInput('intake', e));
+    els.qcList.addEventListener('input', (e) => onListInput('qc', e));
+    if (els.intakeNote) els.intakeNote.addEventListener('input', () => { state.intake.note = els.intakeNote.value; queueSave(); });
+    if (els.qcNote) els.qcNote.addEventListener('input', () => { state.qc.note = els.qcNote.value; queueSave(); });
+    for (const b of document.querySelectorAll('#panel-checklist .ck-tab')) b.addEventListener('click', () => showSub(b.dataset.cksub));
+    if (els.post) els.post.addEventListener('click', doPost);
+
+    // Load (or reload for the current ticket) whenever the tab is opened — the
+    // ticket in the bar may have changed since last time.
+    const tab = document.querySelector('.tab[data-tab="checklist"]');
+    if (tab) tab.addEventListener('click', () => { if (ticketId() !== currentKey) loadForCurrentTicket(); });
+
+    // First load (handles the case where the app reopens on this tab).
+    loadForCurrentTicket();
+  });
+})();
