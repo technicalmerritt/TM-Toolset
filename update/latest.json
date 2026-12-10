@@ -1,6 +1,6 @@
 {
-  "version": "0.70.68",
-  "notes": "New feature: Thermals tab (Hardware). Shows the temperatures Windows will report without installing a low-level kernel driver — honestly labelled. ACPI thermal-zone readings (board-reported and clearly marked approximate, not a true CPU die sensor), NVIDIA GPU temperature via nvidia-smi when that tool is present, drive temperatures reused from the SMART read, and a best-effort fan readout that says plainly when Windows doesn't expose fan RPM. Colour-coded, with a note pointing to HWiNFO for a full per-sensor readout, and a one-click post to the ticket. No external binary is bundled or installed.",
-  "zip": "tmtoolset-app-0.70.68.zip",
-  "sha256": "7d71afa0902842651663e6992137a95883e36e8d93c02bb9043b7e3ac627012c"
+  "version": "0.70.69",
+  "notes": "Fix: the DNS & Wi-Fi tab now works. In 0.70.66 the “Run benchmark” button and the Wi-Fi card were wired up in the code but never actually connected to their buttons, so clicking Run benchmark did nothing and the Wi-Fi details never loaded. Both now work — the Wi-Fi card fills in when you open the tab, and the DNS benchmark runs on click and shows each resolver's average latency with the fastest highlighted.",
+  "zip": "tmtoolset-app-0.70.69.zip",
+  "sha256": "e323768e202bcd458747f06212bff29706dc5f76dc45d1cbff39a64066d09b30"
 }

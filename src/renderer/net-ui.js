@@ -233,6 +233,8 @@
     els.speedGo = $('#netSpeedGo'); els.speedResult = $('#netSpeedResult'); els.speedRunner = $('#netSpeedRunner'); els.speedState = $('#netSpeedState'); els.speedLog = $('#netSpeedLog');
     els.pingTarget = $('#netPingTarget'); els.pingGo = $('#netPingGo'); els.pingResult = $('#netPingResult');
     els.discoverGo = $('#netDiscoverGo'); els.discoverHint = $('#netDiscoverHint'); els.discoverList = $('#netDiscoverList');
+    els.wifiGo = $('#netWifiGo'); els.wifiResult = $('#netWifiResult');
+    els.dnsGo = $('#netDnsGo'); els.dnsHint = $('#netDnsHint'); els.dnsResult = $('#netDnsResult');
     if (!els.warnings) return;
 
     for (const b of document.querySelectorAll('#panel-network .subtab')) b.addEventListener('click', () => showSub(b.dataset.nsub));
@@ -241,11 +243,14 @@
     els.pingGo.addEventListener('click', runPing);
     els.pingTarget.addEventListener('keydown', (e) => { if (e.key === 'Enter') runPing(); });
     els.discoverGo.addEventListener('click', runDiscover);
+    if (els.wifiGo) els.wifiGo.addEventListener('click', loadWifi);
+    if (els.dnsGo) els.dnsGo.addEventListener('click', runDnsBench);
 
     if (window.net && window.net.onProgress) {
       window.net.onProgress((msg) => {
         if (progressMode === 'speed') appendSpeed(msg);
         else if (progressMode === 'discover') els.discoverHint.textContent = msg;
+        else if (progressMode === 'dns' && els.dnsHint) els.dnsHint.textContent = msg;
       });
     }
 
