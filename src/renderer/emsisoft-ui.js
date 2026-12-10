@@ -152,8 +152,21 @@
     var policyReload = $('#emsDefPolicyReload');
     if (policyReload) policyReload.addEventListener('click', function () { if (policyHint) policyHint.textContent = 'Loading…'; loadPolicyTemplates(); });
 
-    loadProducts();
-    refresh().then(function () { loadPolicyTemplates(); });
+    // Defer the Settings-card data fetches (product list, partner-API key
+    // status, policy templates) until the Settings tab is first opened. The
+    // panel is hidden at boot, and the deploy modal loads its own data, so
+    // these three IPC/network calls on startup are wasted work. The event
+    // listeners above are still wired at boot so the controls work on open.
+    var settingsTab = document.querySelector('.tab[data-tab="settings"]');
+    function loadSettingsData() { loadProducts(); refresh().then(function () { loadPolicyTemplates(); }); }
+    if (settingsTab) {
+      var emsStarted = false;
+      settingsTab.addEventListener('click', function () {
+        if (!emsStarted) { emsStarted = true; loadSettingsData(); }
+      });
+    } else {
+      loadSettingsData();
+    }
   }
 
   // ───────────────────────── Deploy modal ─────────────────────────

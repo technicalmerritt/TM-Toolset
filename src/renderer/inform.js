@@ -410,7 +410,20 @@
       });
     }
 
-    // Auto-load the front page on startup.
-    load();
+    // Defer the system-information collector until the Information tab is first
+    // opened. The panel is hidden at boot, so running the full PowerShell
+    // collector on startup is wasted work that slows first paint.
+    const infoTab = document.querySelector('.tab[data-tab="information"]');
+    if (infoTab) {
+      let started = false;
+      infoTab.addEventListener('click', () => {
+        if (!started) {
+          started = true;
+          load();
+        }
+      });
+    } else {
+      load();
+    }
   });
 })();

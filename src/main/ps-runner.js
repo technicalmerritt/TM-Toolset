@@ -10,15 +10,23 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
 
+let _psPath = null;
 function powershellPath() {
+  // Memoized: the resolved path never changes within a run, so avoid an
+  // fs.existsSync() on every single PowerShell invocation.
+  if (_psPath) return _psPath;
   const root = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
   const full = path.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   try {
-    if (fs.existsSync(full)) return full;
+    if (fs.existsSync(full)) {
+      _psPath = full;
+      return _psPath;
+    }
   } catch {
     /* ignore */
   }
-  return 'powershell.exe';
+  _psPath = 'powershell.exe';
+  return _psPath;
 }
 
 function runPowerShellScript(opts) {

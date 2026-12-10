@@ -711,6 +711,10 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // No spellcheck: this is a technician tool whose inputs are ticket
+      // numbers, paths and keys, so the red squiggles are noise — and skipping
+      // it avoids loading spellcheck dictionaries at window creation.
+      spellcheck: false,
     },
   });
 

@@ -1,6 +1,6 @@
 {
-  "version": "0.70.88",
-  "notes": "Send to Syncro on every results page. Overview, System Information, Network, Startup, Installed Software / Debloat and the Activity Log now each have a Send to Syncro button that posts a tidy copy of what is on screen to the active ticket as a private note — matching the buttons already on Drives, Battery, BIOS, Disk Tools and the rest.",
-  "zip": "tmtoolset-app-0.70.88.zip",
-  "sha256": "b4ebddc76d1fb30d27369c105dc23ac365c2447f0cc0e01e460b511d1bc86e40"
+  "version": "0.70.89",
+  "notes": "Faster startup. The Information collector, the Apple-device check with its USB watcher, and the Emsisoft settings fetch no longer run at launch — each now loads the first time you open its tab, so the app paints sooner and does no hidden work for tabs you do not visit. Also: PowerShell path lookup is memoised, and spellcheck squiggles are off in input fields.",
+  "zip": "tmtoolset-app-0.70.89.zip",
+  "sha256": "2173d8202d1e4f88e49696bd132d53e8d88b52b5fc7c2f08ab1f86b8af12e477"
 }

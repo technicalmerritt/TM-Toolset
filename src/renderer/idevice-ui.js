@@ -380,7 +380,21 @@
     if (els.assetCancel) els.assetCancel.addEventListener('click', closeAssetModal);
     if (els.assetModal) els.assetModal.addEventListener('click', (e) => { if (e.target === els.assetModal) closeAssetModal(); });
 
-    refreshStatus(); // starts the connect-watcher itself once tools are confirmed
+    // Defer the device-status check and USB connect-watcher until the Apple
+    // Devices tab is first opened. The panel is hidden at boot, so probing for
+    // tools and starting a watcher on startup is wasted work.
+    const idTab = document.querySelector('.tab[data-tab="idevice"]');
+    if (idTab) {
+      let started = false;
+      idTab.addEventListener('click', () => {
+        if (!started) {
+          started = true;
+          refreshStatus(); // starts the connect-watcher itself once tools are confirmed
+        }
+      });
+    } else {
+      refreshStatus(); // starts the connect-watcher itself once tools are confirmed
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
