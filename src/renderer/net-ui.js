@@ -202,15 +202,24 @@
       els.dnsResult.innerHTML = '';
       if (!res || !res.ok || d.ok !== true) { els.dnsHint.textContent = ''; els.dnsResult.appendChild(el('p', 'test-err', 'Benchmark failed: ' + ((res && res.error) || (d && d.error) || 'error'))); return; }
       const list = d.resolvers || [];
-      const answered = list.filter((r) => r.ok && r.avgMs != null);
-      const best = answered.length ? Math.min.apply(null, answered.map((r) => r.avgMs)) : null;
-      els.dnsHint.textContent = answered.length ? ('Fastest: ' + answered.reduce((a, b) => (a.avgMs <= b.avgMs ? a : b)).name) : 'No resolver answered.';
+      // Prefer the median (robust to one blip); fall back to avgMs for older data.
+      const scoreOf = (r) => (r.medianMs != null ? r.medianMs : r.avgMs);
+      const answered = list.filter((r) => r.ok && scoreOf(r) != null);
+      const best = answered.length ? Math.min.apply(null, answered.map(scoreOf)) : null;
+      els.dnsHint.textContent = answered.length
+        ? ('Fastest: ' + answered.reduce((a, b) => (scoreOf(a) <= scoreOf(b) ? a : b)).name + ' — median over ' + (d.rounds || 1) + ' rounds, cache flushed each lookup')
+        : 'No resolver answered.';
       const row = el('div', 'net-speed');
       for (const r of list) {
-        if (!r.ok || r.avgMs == null) { row.appendChild(metric(r.name + ' (' + r.ip + ')', 'no resp.', 'bad')); continue; }
-        const cls = (best != null && r.avgMs === best) ? 'good' : r.avgMs <= 40 ? 'good' : r.avgMs <= 90 ? 'warn' : 'bad';
-        const tile = metric(r.name + ' (' + r.ip + ')', r.avgMs + ' ms', cls);
-        if (r.failed) tile.title = r.failed + ' of ' + r.total + ' lookups failed';
+        const score = scoreOf(r);
+        if (!r.ok || score == null) { row.appendChild(metric(r.name + ' (' + r.ip + ')', 'no resp.', 'bad')); continue; }
+        const cls = (best != null && score === best) ? 'good' : score <= 40 ? 'good' : score <= 90 ? 'warn' : 'bad';
+        const tile = metric(r.name + ' (' + r.ip + ')', score + ' ms', cls);
+        const bits = [];
+        if (r.medianMs != null) bits.push('median of ' + (r.samples != null ? r.samples : '?') + ' samples');
+        if (r.minMs != null && r.maxMs != null) bits.push('range ' + r.minMs + '–' + r.maxMs + ' ms');
+        if (r.failed) bits.push(r.failed + ' of ' + r.total + ' lookups failed');
+        if (bits.length) tile.title = bits.join(' · ');
         row.appendChild(tile);
       }
       els.dnsResult.appendChild(row);

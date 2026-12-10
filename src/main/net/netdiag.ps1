@@ -49,8 +49,25 @@ function Get-Wifi {
   }
 }
 
+function Get-Median {
+  param($vals)
+  if ((-not $vals) -or ($vals.Count -eq 0)) { return $null }
+  $s = @($vals | Sort-Object)
+  $n = $s.Count
+  if (($n % 2) -eq 1) { return [double]$s[[int](($n - 1) / 2)] }
+  return [double](($s[$n / 2 - 1] + $s[$n / 2]) / 2.0)
+}
+
 function Get-DnsBench {
+  # Fair-benchmark method. Each resolver is queried DIRECTLY by IP, but the
+  # Windows DNS Client cache is flushed before EVERY single lookup: without it,
+  # Resolve-DnsName returns a locally cached record even when -Server is set, so
+  # whichever resolver the OS already used (the current one, warmed by normal
+  # browsing) always "wins" on repeat runs. Flushing forces a real round-trip to
+  # the named server every time. We interleave resolvers inside each round and
+  # take the MEDIAN across rounds so one blip or one warm cache cannot skew it.
   $domains = @('google.com', 'cloudflare.com', 'microsoft.com', 'wikipedia.org')
+  $rounds  = 3
   $resolvers = @(
     [ordered]@{ name = 'Cloudflare'; ip = '1.1.1.1' },
     [ordered]@{ name = 'Google';     ip = '8.8.8.8' },
@@ -70,26 +87,37 @@ function Get-DnsBench {
     }
   } catch { }
 
+  $acc = @{}
+  foreach ($r in $resolvers) { $acc[$r.ip] = [ordered]@{ times = @(); fail = 0 } }
+
+  for ($round = 1; $round -le $rounds; $round++) {
+    Step ('Round ' + $round + ' of ' + $rounds + ' (flushing cache for a fair test)...')
+    foreach ($d in $domains) {
+      foreach ($r in $resolvers) {
+        try { Clear-DnsClientCache -ErrorAction SilentlyContinue } catch { }
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        try {
+          $null = Resolve-DnsName -Name $d -Server $r.ip -Type A -DnsOnly -NoHostsFile -QuickTimeout -ErrorAction Stop
+          $sw.Stop(); $acc[$r.ip].times += $sw.Elapsed.TotalMilliseconds
+        } catch { $sw.Stop(); $acc[$r.ip].fail++ }
+      }
+    }
+  }
+
   $out = @()
   foreach ($r in $resolvers) {
-    Step ('Testing ' + $r.name + ' (' + $r.ip + ')...')
-    $times = @(); $fail = 0
-    foreach ($d in $domains) {
-      $sw = [Diagnostics.Stopwatch]::StartNew()
-      try {
-        $null = Resolve-DnsName -Name $d -Server $r.ip -Type A -DnsOnly -QuickTimeout -ErrorAction Stop
-        $sw.Stop(); $times += $sw.Elapsed.TotalMilliseconds
-      } catch { $sw.Stop(); $fail++ }
-    }
-    $avg = $null; $min = $null; $max = $null
+    $times = @($acc[$r.ip].times)
+    $fail  = $acc[$r.ip].fail
+    $med = $null; $avg = $null; $min = $null; $max = $null
     if ($times.Count -gt 0) {
+      $med = [math]::Round((Get-Median $times), 1)
       $avg = [math]::Round((($times | Measure-Object -Average).Average), 1)
       $min = [math]::Round((($times | Measure-Object -Minimum).Minimum), 1)
       $max = [math]::Round((($times | Measure-Object -Maximum).Maximum), 1)
     }
-    $out += [ordered]@{ name = $r.name; ip = $r.ip; avgMs = $avg; minMs = $min; maxMs = $max; failed = $fail; total = $domains.Count; ok = ($times.Count -gt 0) }
+    $out += [ordered]@{ name = $r.name; ip = $r.ip; medianMs = $med; avgMs = $avg; minMs = $min; maxMs = $max; samples = $times.Count; failed = $fail; total = ($domains.Count * $rounds); ok = ($times.Count -gt 0) }
   }
-  return [ordered]@{ ok = $true; resolvers = $out }
+  return [ordered]@{ ok = $true; rounds = $rounds; resolvers = $out }
 }
 
 switch ($Action) {
