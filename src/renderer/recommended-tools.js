@@ -27,16 +27,32 @@
   function openUrl(url) { try { if (window.sys && window.sys.openUrl) window.sys.openUrl(url); } catch { /* ignore */ } }
 
   // ---------- install chooser modal ----------
-  function closeModal() { const m = $('#recModal'); if (m) m.remove(); activeDl = null; }
+  let modalKeydown = null;    // focus-trap / Escape handler
+  let modalReturnFocus = null; // element to restore focus to on close
+
+  function closeModal() {
+    const m = $('#recModal');
+    if (modalKeydown) { document.removeEventListener('keydown', modalKeydown, true); modalKeydown = null; }
+    if (m) m.remove();
+    activeDl = null;
+    const back = modalReturnFocus; modalReturnFocus = null;
+    if (back && typeof back.focus === 'function') { try { back.focus(); } catch { /* ignore */ } }
+  }
 
   async function openModal(t) {
     closeModal();
+    modalReturnFocus = document.activeElement;
     if (!dataInfo && window.launcher && window.launcher.dataInfo) {
       try { dataInfo = await window.launcher.dataInfo(); } catch { dataInfo = null; }
     }
     const overlay = el('div', 'modal'); overlay.id = 'recModal';
     const panel = el('div', 'modal__panel');
-    panel.appendChild(el('h2', null, t.name));
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-modal', 'true');
+    const titleEl = el('h2', null, t.name);
+    titleEl.id = 'recModalTitle';
+    panel.setAttribute('aria-labelledby', 'recModalTitle');
+    panel.appendChild(titleEl);
     panel.appendChild(el('p', 'muted', t.desc));
     if (t.why) panel.appendChild(el('p', 'rec-why', 'Why it’s popular: ' + t.why));
 
@@ -82,7 +98,23 @@
 
     overlay.appendChild(panel);
     overlay.addEventListener('click', (e) => { if (e.target === overlay) closeModal(); });
+
+    // Escape to close + focus trap within the dialog.
+    modalKeydown = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); closeModal(); return; }
+      if (e.key !== 'Tab') return;
+      const nodes = panel.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+      const list = Array.from(nodes).filter((n) => !n.disabled && n.offsetParent !== null);
+      if (!list.length) return;
+      const first = list[0], last = list[list.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', modalKeydown, true);
+
     document.body.appendChild(overlay);
+    const firstBtn = panel.querySelector('button');
+    if (firstBtn) { try { firstBtn.focus(); } catch { /* ignore */ } }
   }
 
   function setProgress(pct, text) {

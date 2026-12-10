@@ -1,6 +1,6 @@
 {
-  "version": "0.70.94",
-  "notes": "Activity Log is now a filterable table — search any text, filter by category, and read status at a glance with colour and symbol coding. Filtered views can be sent straight to Syncro.",
-  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.94.zip",
-  "sha256": "b15daecdffce2705ebe55a61989c7a095e517eacf8cd679b24b57aa2573ba92e"
+  "version": "0.70.95",
+  "notes": "Accessibility and scannability: the Issue Scanner now auto-expands only Critical findings and adds Expand/Collapse-all; the Recommended Tools install dialog traps focus, closes on Escape and restores focus; live status lines announce to screen readers.",
+  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.95.zip",
+  "sha256": "576259de1328bbe7ba74dc624861a02597536fc5e5916a4aae4706282b16d497"
 }

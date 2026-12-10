@@ -1125,6 +1125,13 @@ body {
   background: #3ec07a;
 }
 
+.findings-bar {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin: 14px 0 2px;
+}
+
 .fgroup {
   margin-bottom: 22px;
 }

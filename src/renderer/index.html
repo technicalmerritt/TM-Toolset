@@ -120,7 +120,7 @@
         </div>
       </div>
       <div id="overviewStart" class="ov-start" hidden></div>
-      <div id="overviewHeadline" class="ov-headline"></div>
+      <div id="overviewHeadline" class="ov-headline" role="status" aria-live="polite"></div>
       <div id="overviewGrid" class="ov-grid"></div>
     </section>
 
@@ -204,7 +204,7 @@
 
       <div id="scanStatus" class="scan-status" hidden>
         <div class="spinner" aria-hidden="true"></div>
-        <p id="scanStatusText" class="muted"></p>
+        <p id="scanStatusText" class="muted" role="status" aria-live="polite"></p>
         <button id="scanStop" class="btn btn--ghost btn--danger" type="button">Stop</button>
       </div>
 
@@ -232,6 +232,10 @@
               <button id="scanToSyncro" class="btn btn--primary">Send to Syncro…</button>
             </div>
           </div>
+        </div>
+        <div class="findings-bar" id="scanFindingsBar" hidden>
+          <button id="scanExpandAll" class="btn btn--ghost btn--sm" type="button">Expand all</button>
+          <button id="scanCollapseAll" class="btn btn--ghost btn--sm" type="button">Collapse all</button>
         </div>
         <div id="scanFindings" class="findings"></div>
       </div>
@@ -691,7 +695,7 @@
       </div>
 
       <!-- connection / tools status strip -->
-      <div id="idevConn" class="idev-conn">
+      <div id="idevConn" class="idev-conn" role="status" aria-live="polite">
         <span id="idevConnDot" class="idev-dot idev-dot--off" aria-hidden="true"></span>
         <span id="idevConnText" class="muted">Checking for Apple device tools…</span>
       </div>
@@ -2028,7 +2032,7 @@
 
       <div id="thermalStatus" class="scan-status" hidden>
         <div class="spinner" aria-hidden="true"></div>
-        <p id="thermalStatusText" class="muted">Reading temperatures…</p>
+        <p id="thermalStatusText" class="muted" role="status" aria-live="polite">Reading temperatures…</p>
       </div>
 
       <div id="thermalResult" class="th-result"></div>

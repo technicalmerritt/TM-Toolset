@@ -105,6 +105,7 @@
 
     els.findings.innerHTML = '';
     const list = result.findings || [];
+    if (els.findingsBar) els.findingsBar.hidden = !list.length;
     if (!list.length) {
       const empty = document.createElement('div');
       empty.className = 'fgroup fgroup--empty';
@@ -143,6 +144,7 @@
     const head = document.createElement('button');
     head.className = 'finding__head';
     head.type = 'button';
+    head.setAttribute('aria-expanded', 'false');
 
     const dot = document.createElement('span');
     dot.className = 'finding__dot';
@@ -207,18 +209,31 @@
       body.appendChild(d);
     }
 
-    if (f.severity === 'critical' || f.severity === 'warning') {
-      body.hidden = false;
-      el.classList.add('finding--open');
+    function setOpen(open) {
+      body.hidden = !open;
+      el.classList.toggle('finding--open', open);
+      head.setAttribute('aria-expanded', open ? 'true' : 'false');
     }
 
-    head.addEventListener('click', () => {
-      body.hidden = !body.hidden;
-      el.classList.toggle('finding--open', !body.hidden);
-    });
+    // Auto-expand Critical findings only; warnings and below start collapsed
+    // so the list stays scannable. Expand/Collapse-all covers the rest.
+    setOpen(f.severity === 'critical');
+    head.addEventListener('click', () => setOpen(body.hidden));
 
     el.append(head, body);
     return el;
+  }
+
+  // Open or close every finding card currently rendered.
+  function setAllFindings(open) {
+    if (!els.findings) return;
+    els.findings.querySelectorAll('.finding').forEach((card) => {
+      const body = card.querySelector('.finding__body');
+      const head = card.querySelector('.finding__head');
+      if (body) body.hidden = !open;
+      card.classList.toggle('finding--open', open);
+      if (head) head.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
   }
 
   async function exportReport() {
@@ -366,6 +381,9 @@
     els.summary = $('#scanSummary');
     els.counts = $('#scanCounts');
     els.findings = $('#scanFindings');
+    els.findingsBar = $('#scanFindingsBar');
+    els.expandAll = $('#scanExpandAll');
+    els.collapseAll = $('#scanCollapseAll');
     els.exportBtn = $('#scanExport');
     els.error = $('#scanError');
     els.errorMsg = $('#scanErrorMsg');
@@ -389,6 +407,8 @@
     els.rerunBtn && els.rerunBtn.addEventListener('click', runScan);
     els.stopBtn && els.stopBtn.addEventListener('click', stopScan);
     els.exportBtn && els.exportBtn.addEventListener('click', exportReport);
+    els.expandAll && els.expandAll.addEventListener('click', () => setAllFindings(true));
+    els.collapseAll && els.collapseAll.addEventListener('click', () => setAllFindings(false));
     els.errorCopy && els.errorCopy.addEventListener('click', copyError);
     els.errorRetry && els.errorRetry.addEventListener('click', runScan);
     els.syncBtn && els.syncBtn.addEventListener('click', openSyncro);
