@@ -79,8 +79,27 @@
     },
   };
 
+  // Guided POST troubleshooter navigation, with a step-back history so a wrong
+  // turn doesn't force a full restart.
+  let dgHistory = [];
+  let dgCurrent = null;
+
+  function goNode(key) {
+    if (dgCurrent && dgCurrent !== key) dgHistory.push(dgCurrent);
+    renderNode(key);
+  }
+  function goBack() {
+    if (!dgHistory.length) return;
+    renderNode(dgHistory.pop());
+  }
+  function startOver() {
+    dgHistory = [];
+    renderNode('start');
+  }
+
   function renderNode(key) {
     const node = NODES[key] || NODES.start;
+    dgCurrent = NODES[key] ? key : 'start';
     els.postBox.innerHTML = '';
     if (node.q) {
       els.postBox.appendChild(el('h3', 'dg-q', node.q));
@@ -88,10 +107,17 @@
       for (const [label, next] of node.opts) {
         const b = el('button', 'btn btn--ghost dg-opt', label);
         b.type = 'button';
-        b.addEventListener('click', () => renderNode(next));
+        b.addEventListener('click', () => goNode(next));
         opts.appendChild(b);
       }
       els.postBox.appendChild(opts);
+      if (dgHistory.length) {
+        const bar = el('div', 'bk-actions');
+        const back = el('button', 'btn btn--ghost btn--sm', '← Back');
+        back.type = 'button'; back.addEventListener('click', goBack);
+        bar.appendChild(back);
+        els.postBox.appendChild(bar);
+      }
     } else {
       const v = el('div', 'bios-verdict bios-verdict--warn');
       v.appendChild(el('div', 'bios-verdict__txt', node.advice));
@@ -101,8 +127,13 @@
       els.postBox.appendChild(ol);
       const bar = el('div', 'bk-actions');
       for (const [label, tab] of (node.links || [])) { const b = el('button', 'btn btn--ghost btn--sm', label); b.type = 'button'; b.addEventListener('click', () => openTab(tab)); bar.appendChild(b); }
+      if (dgHistory.length) {
+        const back = el('button', 'btn btn--ghost btn--sm', '← Back');
+        back.type = 'button'; back.addEventListener('click', goBack);
+        bar.appendChild(back);
+      }
       const restart = el('button', 'btn btn--primary btn--sm', 'Start over');
-      restart.type = 'button'; restart.addEventListener('click', () => renderNode('start'));
+      restart.type = 'button'; restart.addEventListener('click', startOver);
       bar.appendChild(restart);
       els.postBox.appendChild(bar);
     }

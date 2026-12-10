@@ -1,6 +1,6 @@
 {
-  "version": "0.70.96",
-  "notes": "Filter the long lists: Debloat, Startup Items and the Installed Programs table now have a live search box (by name or publisher), with a running count of what's shown.",
-  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.96.zip",
-  "sha256": "bce6ba32f89931fd5ba82b89c99b2fbe708620ca408d93d50c84c5c34ef776fa"
+  "version": "0.70.97",
+  "notes": "Diagnose's guided POST troubleshooter gains a Back button so a wrong turn no longer means starting over. The Parts subtab is relabelled 'Laptop parts' (it covers more than screens), and the Settings subtitle now describes everything that lives there.",
+  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.97.zip",
+  "sha256": "982d06cd3aed4d0a62fcf4b995ff4ad2ddbc4f079c1c1bfd52388017dea3d6ea"
 }
