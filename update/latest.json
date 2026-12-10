@@ -1,6 +1,6 @@
 {
-  "version": "0.70.83",
-  "notes": "Apple Devices: added a \"Download tools…\" link that opens the libimobiledevice Windows releases page, so techs can get the file before installing it.",
-  "zip": "tmtoolset-app-0.70.83.zip",
-  "sha256": "31512b1ea613c5b151ebdc97c0aac3744e4917934e69948f831c6ae5bf061bbb"
+  "version": "0.70.84",
+  "notes": "Primary buttons: removed the fine white text outline on the orange buttons — black text on orange is already high-contrast, so the label is now clean and crisp instead of rough.",
+  "zip": "tmtoolset-app-0.70.84.zip",
+  "sha256": "0b3e7dba40024ef0c8f460b9e0b256097cef1970cb6f6615fa476e8633b5c312"
 }

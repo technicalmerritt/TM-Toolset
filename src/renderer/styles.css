@@ -245,17 +245,10 @@ body {
 .btn--primary {
   background: var(--accent);
   border-color: var(--accent);
-  /* Black label on the orange accent: 7:1 contrast (passes WCAG AA; white was
-     only 2.9:1 and failed). A fine white text outline keeps it crisp and adds
-     a subtle polished edge. paint-order draws the stroke behind the fill so the
-     glyphs stay sharp rather than eroded. */
+  /* Solid black label on the orange accent: 7:1 contrast (passes WCAG AAA;
+     white was only 2.9:1 and failed). No text outline — black on orange
+     needs no help, and a stroke only erodes the glyphs. */
   color: #000;
-  -webkit-text-stroke: 0.6px rgba(255, 255, 255, 0.65);
-  paint-order: stroke fill;
-}
-/* Icons inside a primary button take the same black fill + fine white halo. */
-.btn--primary svg {
-  filter: drop-shadow(0 0 0.7px rgba(255, 255, 255, 0.85));
 }
 
 .btn--primary:hover {
