@@ -1,6 +1,6 @@
 {
-  "version": "0.70.122",
-  "notes": "Information tab now paints the hardware specs the instant you open it. A fast pass reads the OS, CPU, motherboard, memory, graphics and drives first and shows them straight away, while installed software, security, network and history fill in a moment later — no more staring at a blank spinner waiting for the whole inventory. If the slower pass fails, the hardware you can already see stays put.",
-  "zip": "tmtoolset-app-0.70.122.zip",
-  "sha256": "9094e0ac2e213afeba3e7a37965804403459a8b78f82c0cbd0a881d785c03b3e"
+  "version": "0.70.123",
+  "notes": "New One-Click Backup tab under Backup, Imaging & Cloning. Save your workshop NAS (TrueNAS / network share) once — host, share, folder and login — then, for the ticket you're working on, back up the customer's files and create a full bootable system image straight to the NAS in two clicks. Each job gets its own folder named after the ticket and customer, the files stage copies every user's Desktop, Documents, mail and browser profiles, and a Test connection button checks the share is reachable and writable with free space before you start.",
+  "zip": "tmtoolset-app-0.70.123.zip",
+  "sha256": "dbbbdbf996441811fd3389f30e874c04882e6cf352569f6165205a73e8723bf4"
 }

@@ -875,14 +875,66 @@
       </div>
 
       <div class="subnav">
-        <button class="subtab subtab--active" data-bsub="map" type="button">Disk Map</button>
+        <button class="subtab subtab--active" data-bsub="nas" type="button">One-Click Backup</button>
+        <button class="subtab" data-bsub="map" type="button">Disk Map</button>
         <button class="subtab" data-bsub="create" type="button">Create Image</button>
         <button class="subtab" data-bsub="mount" type="button">Mount &amp; Browse</button>
         <button class="subtab" data-bsub="restore" type="button">Restore &amp; Clone</button>
       </div>
 
+      <!-- ONE-CLICK BACKUP (to the workshop NAS) -->
+      <section id="bk-nas" class="bk-section">
+        <div class="bk-panel bk-nas-target">
+          <div class="bk-nas-target__head">
+            <h3>Backup target</h3>
+            <div class="bk-actions">
+              <button id="bkNasTest" class="btn btn--ghost" type="button">Test connection</button>
+              <button id="bkNasEdit" class="btn btn--ghost" type="button">Edit target…</button>
+            </div>
+          </div>
+          <p id="bkNasTargetPath" class="bk-mono bk-nas-path">No target set up yet — click “Edit target…”.</p>
+          <p id="bkNasTargetSub" class="muted" hidden></p>
+          <div id="bkNasTestResult" class="bk-nas-testresult" hidden></div>
+        </div>
+
+        <div class="bk-nas-job">
+          <span class="muted">Backing up for:</span>
+          <strong id="bkNasJob">No ticket selected — files go in a dated folder.</strong>
+        </div>
+
+        <div class="bk-panel bk-nas-stage">
+          <div class="bk-nas-stage__head">
+            <span class="bk-nas-step">1</span>
+            <div class="bk-nas-stage__text">
+              <h3>Back up customer files</h3>
+              <p class="muted">Copies Desktop, Documents, Downloads, Pictures, Videos, Music, mail (Outlook) and browser profiles from every user on this PC to the NAS. The PC is not changed.</p>
+            </div>
+            <button id="bkNasFilesStart" class="btn btn--primary" type="button">Back up files</button>
+          </div>
+          <div id="bkNasFilesRunner" class="repairs-runner" hidden>
+            <div class="repairs-runner__head"><h3 id="bkNasFilesTitle">Backing up files…</h3><span id="bkNasFilesState" class="repairs-state"></span></div>
+            <pre id="bkNasFilesLog" class="repairs-log"></pre>
+          </div>
+        </div>
+
+        <div class="bk-panel bk-nas-stage">
+          <div class="bk-nas-stage__head">
+            <span class="bk-nas-step">2</span>
+            <div class="bk-nas-stage__text">
+              <h3>Create a full image</h3>
+              <p class="muted">A complete bootable system image of this PC (wbadmin, all critical volumes) written to the NAS — restore it onto a new SSD from Windows install media. Needs administrator rights. Best done once the file backup has succeeded.</p>
+            </div>
+            <button id="bkNasImageStart" class="btn btn--primary" type="button">Create image</button>
+          </div>
+          <div id="bkNasImageRunner" class="repairs-runner" hidden>
+            <div class="repairs-runner__head"><h3 id="bkNasImageTitle">Creating image…</h3><span id="bkNasImageState" class="repairs-state"></span></div>
+            <pre id="bkNasImageLog" class="repairs-log"></pre>
+          </div>
+        </div>
+      </section>
+
       <!-- DISK MAP -->
-      <section id="bk-map" class="bk-section">
+      <section id="bk-map" class="bk-section" hidden>
         <div id="bkMapStatus" class="scan-status" hidden>
           <div class="spinner" aria-hidden="true"></div>
           <p class="muted">Reading disks and partitions…</p>

@@ -1952,6 +1952,27 @@ body { display: flex; flex-direction: column; min-height: 100vh; }
 .bk-panel--danger h3 { color: #ff7a88; }
 .bk-note { font-size: 12px; margin-top: 10px !important; }
 
+/* One-click workshop backup (NAS) */
+.bk-nas-target__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.bk-nas-target__head h3 { margin: 0; }
+.bk-nas-path { font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin: 10px 0 0; word-break: break-all; }
+.bk-nas-target .bk-nas-path + .muted { margin: 8px 0 0; font-size: 12px; }
+.bk-nas-testresult { margin-top: 10px; font-size: 13px; color: var(--text-dim); white-space: pre-wrap; }
+.bk-nas-testresult--ok { color: #3ec07a; }
+.bk-nas-testresult--bad { color: var(--danger); }
+.bk-nas-job { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 2px 2px 14px; }
+.bk-nas-job strong { color: var(--accent); }
+.bk-nas-stage__head { display: flex; align-items: flex-start; gap: 14px; }
+.bk-nas-stage__head h3 { margin: 0 0 4px; }
+.bk-nas-stage__text { flex: 1 1 auto; min-width: 0; }
+.bk-nas-stage__text p { margin: 0; }
+.bk-nas-stage__head .btn { flex: 0 0 auto; align-self: center; }
+.bk-nas-step { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; background: var(--accent); color: #fff; margin-top: 2px; }
+@media (max-width: 640px) {
+  .bk-nas-stage__head { flex-wrap: wrap; }
+  .bk-nas-stage__head .btn { width: 100%; }
+}
+
 @media (max-width: 820px) {
   .bk-modes, .bk-form { grid-template-columns: 1fr; }
 }

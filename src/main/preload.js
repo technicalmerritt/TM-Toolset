@@ -272,6 +272,12 @@ contextBridge.exposeInMainWorld('backup', {
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
   openPath: (p) => ipcRenderer.invoke('backup:openPath', p),
   bootRecovery: () => ipcRenderer.invoke('backup:bootRecovery'),
+  // One-click workshop backup to the TrueNAS share.
+  navGetTarget: () => ipcRenderer.invoke('backup:navGetTarget'),
+  navSaveTarget: (args) => ipcRenderer.invoke('backup:navSaveTarget', args),
+  navTest: (args) => ipcRenderer.invoke('backup:navTest', args),
+  navFiles: (args) => ipcRenderer.invoke('backup:navFiles', args),
+  navImage: (args) => ipcRenderer.invoke('backup:navImage', args),
   onProgress: (cb) => {
     const handler = (_e, msg) => cb(msg);
     ipcRenderer.on('backup:progress', handler);

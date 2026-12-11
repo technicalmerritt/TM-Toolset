@@ -13,6 +13,7 @@ const inform = require('./inform/inform');
 const gpu = require('./gpu/gpu');
 const actions = require('./actions');
 const settings = require('./settings');
+const backupNas = require('./backup/backup-nas');
 const syncro = require('./syncro');
 const syncroAgent = require('./syncro-agent');
 const emsisoft = require('./emsisoft');
@@ -1510,6 +1511,43 @@ function registerIpc() {
       spawn('shutdown.exe', ['/r', '/o', '/t', '8'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
       return { ok: true };
     } catch (e) { return { ok: false, error: e.message }; }
+  });
+
+  // ---- One-click workshop backup (TrueNAS / SMB target) ----
+  // Distinct channel names (backup:nav*) so they never collide with the imaging
+  // handlers above. The live PowerShell output rides the same backup:progress
+  // channel, so the existing onProgress listener in the renderer picks it up.
+  ipcMain.handle('backup:navGetTarget', async () => {
+    try { return { ok: true, data: await settings.getBackupPublic() }; }
+    catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
+  });
+
+  ipcMain.handle('backup:navSaveTarget', async (_evt, args) => {
+    try { return { ok: true, data: await settings.saveBackup(args || {}) }; }
+    catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
+  });
+
+  ipcMain.handle('backup:navTest', async (_evt, args) => {
+    try {
+      const data = await backupNas.test((args && args.target) || null, backupProgress);
+      return { ok: true, data };
+    } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
+  });
+
+  ipcMain.handle('backup:navFiles', async (_evt, args) => {
+    try {
+      const data = await backupNas.runFiles((args && args.job) || {}, backupProgress);
+      tmLog('backup', 'nas-files', (data && data.ok) ? 'ok' : ('err ' + ((data && data.error) || '')), (data && data.dest) || '');
+      return { ok: true, data };
+    } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
+  });
+
+  ipcMain.handle('backup:navImage', async (_evt, args) => {
+    try {
+      const data = await backupNas.runImage((args && args.job) || {}, backupProgress);
+      tmLog('backup', 'nas-image', (data && data.ok) ? 'ok' : ('err ' + ((data && data.error) || (data && data.exitCode) || '')), (data && data.dest) || '');
+      return { ok: true, data };
+    } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
 
   // ---- Drivers (offline library, scan/match/fix, Windows Update, catalog) ----

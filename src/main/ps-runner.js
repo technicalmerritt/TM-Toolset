@@ -30,7 +30,7 @@ function powershellPath() {
 }
 
 function runPowerShellScript(opts) {
-  const { scriptPath, onProgress, onChild, timeoutMs = 120000, scriptArgs } = opts || {};
+  const { scriptPath, onProgress, onChild, timeoutMs = 120000, scriptArgs, env } = opts || {};
   return new Promise((resolve, reject) => {
     if (!scriptPath || !fs.existsSync(scriptPath)) {
       reject(new Error('Script not found: ' + scriptPath));
@@ -43,7 +43,12 @@ function runPowerShellScript(opts) {
 
     let child;
     try {
-      child = spawn(powershellPath(), args, { windowsHide: true });
+      // `env`, when given, carries per-run values (e.g. a NAS password) that must
+      // be passed OFF the command line. Merge it over the inherited environment so
+      // the child keeps PATH/SystemRoot etc. Never logged.
+      const spawnOpts = { windowsHide: true };
+      if (env && typeof env === 'object') spawnOpts.env = Object.assign({}, process.env, env);
+      child = spawn(powershellPath(), args, spawnOpts);
     } catch (e) {
       reject(new Error('Could not start PowerShell: ' + e.message));
       return;

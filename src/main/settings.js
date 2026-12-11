@@ -255,10 +255,71 @@ async function saveGithub({ token } = {}) {
   return { hasToken: !!(next.token && next.token.v) };
 }
 
+// ─────────────────────────────────────────────────────────────────────────
+//  Workshop backup target (TrueNAS / SMB share) for the one-click customer
+//  backup flow. Host / share / base folder / username are plain config; the
+//  share PASSWORD is obfuscated the same way as every other secret, so the
+//  whole target travels on the USB stick. Not strong encryption — the stick is
+//  the security boundary (see the header note above).
+// ─────────────────────────────────────────────────────────────────────────
+async function readBackup() {
+  if (!_readConfig) return {};
+  let cfg; try { cfg = await _readConfig(); } catch { cfg = null; }
+  cfg = cfg && typeof cfg === 'object' ? cfg : {};
+  return (cfg.backup && typeof cfg.backup === 'object') ? cfg.backup : {};
+}
+async function getBackupPublic() {
+  const b = await readBackup();
+  return {
+    host: (b && b.host) || '',
+    share: (b && b.share) || '',
+    base: (b && b.base) || '',
+    username: (b && b.username) || '',
+    hasPassword: !!(b && b.password && b.password.v),
+  };
+}
+async function getBackupForApi() {
+  const b = await readBackup();
+  return {
+    host: (b && b.host) || '',
+    share: (b && b.share) || '',
+    base: (b && b.base) || '',
+    username: (b && b.username) || '',
+    password: unpackToken(b && b.password),
+  };
+}
+async function saveBackup({ host, share, base, username, password } = {}) {
+  if (!_readConfig || !_writeConfig) throw new Error('Settings store not initialised.');
+  const cfg = (await _readConfig()) || {};
+  const cur = (cfg.backup && typeof cfg.backup === 'object') ? cfg.backup : {};
+  const next = {
+    host: cur.host || '',
+    share: cur.share || '',
+    base: cur.base || '',
+    username: cur.username || '',
+    password: cur.password || null,
+  };
+  if (host !== undefined) next.host = String(host || '').trim();
+  if (share !== undefined) next.share = String(share || '').trim().replace(/^[\\/]+|[\\/]+$/g, '');
+  if (base !== undefined) next.base = String(base || '').trim().replace(/^[\\/]+|[\\/]+$/g, '');
+  if (username !== undefined) next.username = String(username || '').trim();
+  // A blank password means "keep the existing one" (so the tech can edit the
+  // host without re-typing it); pass null to explicitly clear.
+  if (password === null) next.password = null;
+  else if (typeof password === 'string' && password.length) next.password = packToken(password);
+  cfg.backup = next;
+  await _writeConfig(cfg);
+  return {
+    host: next.host, share: next.share, base: next.base, username: next.username,
+    hasPassword: !!(next.password && next.password.v),
+  };
+}
+
 module.exports = {
   configure, getPublic, getForApi, save,
   getEmsisoftPublic, getEmsisoftForApi, saveEmsisoft,
   getEbayPublic, getEbayForApi, saveEbay,
   getTargetPublic, getTargetForApi, saveTarget,
   getGithubPublic, getGithubForApi, saveGithub,
+  getBackupPublic, getBackupForApi, saveBackup,
 };

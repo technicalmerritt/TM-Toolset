@@ -515,12 +515,172 @@
       .finally(() => { busy = false; els.mountGo.disabled = false; els.mountGo.textContent = 'Mount'; });
   }
 
+  // ---------- one-click workshop backup (NAS) ----------
+  let nasTarget = null; // last-known public target { host, share, base, username, hasPassword }
+
+  // Mirror of the main-process folder-naming so the preview matches exactly.
+  function sanitizeSeg(s) {
+    return String(s == null ? '' : s)
+      .replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/[. ]+$/g, '')
+      .trim()
+      .slice(0, 80);
+  }
+  function currentTicket() {
+    return (window.activeTicket && window.activeTicket.get) ? window.activeTicket.get() : null;
+  }
+  function buildSubLabel(t) {
+    const num = sanitizeSeg(t && t.number);
+    const cust = sanitizeSeg(t && t.customerName);
+    if (num && cust) return num + ' — ' + cust;
+    if (num) return num;
+    if (cust) return cust;
+    return 'job ' + new Date().toISOString().slice(0, 10);
+  }
+  function nasJob() {
+    const t = currentTicket();
+    if (t && (t.number || t.customerName)) return { ticketNumber: t.number, customerName: t.customerName };
+    return {};
+  }
+
+  function renderNasSub() {
+    if (!els.nasTargetSub) return;
+    if (!nasTarget || !nasTarget.host || !nasTarget.share) { els.nasTargetSub.hidden = true; return; }
+    const sub = buildSubLabel(currentTicket());
+    els.nasTargetSub.textContent = 'This job → …\\' + (nasTarget.base ? nasTarget.base + '\\' : '') + sub + '\\ {Files, Image} \\ <time>';
+    els.nasTargetSub.hidden = false;
+  }
+  function renderNasTarget() {
+    if (!els.nasTargetPath) return;
+    const t = nasTarget;
+    if (!t || !t.host || !t.share) {
+      els.nasTargetPath.textContent = 'No target set up yet — click “Edit target…”.';
+      if (els.nasTargetSub) els.nasTargetSub.hidden = true;
+      return;
+    }
+    let p = '\\\\' + t.host + '\\' + t.share;
+    if (t.base) p += '\\' + t.base;
+    els.nasTargetPath.textContent = p + '\\';
+    renderNasSub();
+  }
+  function updateNasJob() {
+    if (els.nasJob) {
+      const t = currentTicket();
+      if (t && (t.number || t.customerName)) {
+        els.nasJob.textContent = (t.number ? '#' + t.number : '') + (t.number && t.customerName ? ' — ' : '') + (t.customerName || '');
+      } else {
+        els.nasJob.textContent = 'No ticket selected — files go in a dated folder.';
+      }
+    }
+    renderNasSub();
+  }
+  function loadNasTarget() {
+    if (!window.backup || !window.backup.navGetTarget) return;
+    window.backup.navGetTarget().then((res) => {
+      nasTarget = (res && res.ok && res.data) || null;
+      renderNasTarget();
+    }).catch(() => { /* leave the default placeholder */ });
+  }
+
+  function editNasTarget() {
+    const t = nasTarget || {};
+    openModal({
+      title: 'Backup target (TrueNAS / network share)',
+      msg: 'Where backups are written. The password is stored on your USB stick in obfuscated form and is never shown again.',
+      fields: [
+        { key: 'host', label: 'NAS host or IP', type: 'text', value: t.host || '', placeholder: '192.168.1.20' },
+        { key: 'share', label: 'Share name', type: 'text', value: t.share || '', placeholder: 'Workbench' },
+        { key: 'base', label: 'Base folder (optional)', type: 'text', value: t.base || '', placeholder: 'backups' },
+        { key: 'username', label: 'Username', type: 'text', value: t.username || '', placeholder: 'backupuser' },
+        { key: 'password', label: t.hasPassword ? 'Password (leave blank to keep current)' : 'Password', type: 'password', placeholder: t.hasPassword ? '••••••••' : '' },
+      ],
+      okText: 'Save target',
+      validate: (v) => ((!(v.host || '').trim() || !(v.share || '').trim()) ? 'Enter at least the host and share.' : ''),
+      onOk: (v) => {
+        window.backup.navSaveTarget({ host: v.host, share: v.share, base: v.base, username: v.username, password: v.password }).then((res) => {
+          if (res && res.ok) { nasTarget = res.data; renderNasTarget(); toast('Backup target saved.'); }
+          else { toast('Could not save: ' + ((res && res.error) || 'error')); }
+        }).catch((e) => toast('Could not save: ' + ((e && e.message) || e)));
+      },
+    });
+  }
+
+  function showTest(ok, msg) {
+    if (!els.nasTestResult) return;
+    els.nasTestResult.hidden = false;
+    els.nasTestResult.className = 'bk-nas-testresult ' + (ok ? 'bk-nas-testresult--ok' : 'bk-nas-testresult--bad');
+    els.nasTestResult.textContent = msg;
+  }
+  function testNasTarget() {
+    if (busy) { toast('Another operation is running.'); return; }
+    if (!nasTarget || !nasTarget.host) { toast('Set up a target first.'); return; }
+    els.nasTestResult.hidden = false;
+    els.nasTestResult.className = 'bk-nas-testresult';
+    els.nasTestResult.textContent = 'Testing connection…';
+    els.nasTest.disabled = true;
+    window.backup.navTest({}).then((res) => {
+      const d = (res && res.data) || {};
+      if (!res || !res.ok) { showTest(false, 'Failed: ' + ((res && res.error) || 'error')); return; }
+      if (d.ok) {
+        let msg = 'Connected and writable.';
+        if (d.freeBytes != null) msg += '  ' + fmt(d.freeBytes) + ' free' + (d.totalBytes ? ' of ' + fmt(d.totalBytes) : '') + '.';
+        showTest(true, msg);
+      } else {
+        showTest(false, d.error || (!d.reachable ? 'Could not reach the share — check the host, share and credentials.' : 'Connected, but the folder is not writable.'));
+      }
+    }).catch((e) => showTest(false, 'Failed: ' + ((e && e.message) || e)))
+      .finally(() => { els.nasTest.disabled = false; });
+  }
+
+  async function startNasStage(kind) {
+    if (busy) { toast('Another operation is running.'); return; }
+    if (!nasTarget || !nasTarget.host || !nasTarget.share) { toast('Set up a backup target first.'); return; }
+    const isImage = kind === 'image';
+    const runner = isImage ? els.nasImageRunner : els.nasFilesRunner;
+    const titleEl = isImage ? els.nasImageTitle : els.nasFilesTitle;
+    const stateEl = isImage ? els.nasImageState : els.nasFilesState;
+    const logEl = isImage ? els.nasImageLog : els.nasFilesLog;
+    const job = nasJob();
+    const subLabel = buildSubLabel(currentTicket());
+    const human = isImage
+      ? 'Create a full system image of this PC to the NAS?\n\nFolder: ' + subLabel + ' \\ Image\n\nThis needs administrator rights and can take a while. The PC stays usable.'
+      : 'Back up all customer files on this PC to the NAS?\n\nFolder: ' + subLabel + ' \\ Files\n\nThe PC is not changed.';
+    if (!await window.tmConfirm(human)) return;
+
+    busy = true;
+    const actKey = isImage ? 'backup:navImage' : 'backup:navFiles';
+    window.TMActivity && window.TMActivity.start(actKey, isImage ? 'Imaging to NAS' : 'Backing up files to NAS');
+    runner.hidden = false;
+    titleEl.textContent = isImage ? 'Creating full image…' : 'Backing up customer files…';
+    stateEl.textContent = 'Running…';
+    stateEl.className = 'repairs-state repairs-state--run';
+    logEl.textContent = '';
+    activeLog = logEl;
+    appendLog(activeLog, 'Starting…');
+    runner.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+    const call = isImage ? window.backup.navImage({ job }) : window.backup.navFiles({ job });
+    call.then((res) => {
+      const d = (res && res.data) || {};
+      if (!res || !res.ok) { finishRun(stateEl, false, 'Failed: ' + ((res && res.error) || 'error')); return; }
+      if (d.ok) {
+        let msg = isImage ? 'Image complete.' : ('Files backed up — ' + fmt(d.totalBytes || 0) + ' in ' + (d.totalFiles || 0) + ' files.');
+        if (d.dest) msg += '\nSaved to: ' + d.dest;
+        finishRun(stateEl, true, msg);
+      } else {
+        finishRun(stateEl, false, d.error || ('Finished with errors' + (d.exitCode != null ? ' (exit ' + d.exitCode + ')' : '') + '.'));
+      }
+    }).catch((e) => finishRun(stateEl, false, 'Failed: ' + ((e && e.message) || e)))
+      .finally(() => { busy = false; activeLog = null; window.TMActivity && window.TMActivity.end(actKey); });
+  }
+
   // ---------- sub-nav ----------
   function showSub(name) {
     for (const b of document.querySelectorAll('#panel-backup .subtab')) {
       b.classList.toggle('subtab--active', b.dataset.bsub === name);
     }
-    const sections = { map: 'bk-map', create: 'bk-create', mount: 'bk-mount', restore: 'bk-restore' };
+    const sections = { nas: 'bk-nas', map: 'bk-map', create: 'bk-create', mount: 'bk-mount', restore: 'bk-restore' };
     for (const key of Object.keys(sections)) {
       const s = document.getElementById(sections[key]);
       if (s) s.hidden = key !== name;
@@ -557,6 +717,23 @@
     els.modalFields = $('#bkModalFields');
     els.modalOk = $('#bkModalOk');
     els.modalCancel = $('#bkModalCancel');
+    // One-click NAS backup
+    els.nasTargetPath = $('#bkNasTargetPath');
+    els.nasTargetSub = $('#bkNasTargetSub');
+    els.nasTestResult = $('#bkNasTestResult');
+    els.nasTest = $('#bkNasTest');
+    els.nasEdit = $('#bkNasEdit');
+    els.nasJob = $('#bkNasJob');
+    els.nasFilesStart = $('#bkNasFilesStart');
+    els.nasFilesRunner = $('#bkNasFilesRunner');
+    els.nasFilesTitle = $('#bkNasFilesTitle');
+    els.nasFilesState = $('#bkNasFilesState');
+    els.nasFilesLog = $('#bkNasFilesLog');
+    els.nasImageStart = $('#bkNasImageStart');
+    els.nasImageRunner = $('#bkNasImageRunner');
+    els.nasImageTitle = $('#bkNasImageTitle');
+    els.nasImageState = $('#bkNasImageState');
+    els.nasImageLog = $('#bkNasImageLog');
     if (!els.disks) return;
 
     for (const b of document.querySelectorAll('#panel-backup .subtab')) {
@@ -581,13 +758,28 @@
     els.modalCancel.addEventListener('click', closeModal);
     els.modal.addEventListener('click', (e) => { if (e.target === els.modal) closeModal(); });
 
+    // One-click NAS backup
+    if (els.nasTest) els.nasTest.addEventListener('click', testNasTarget);
+    if (els.nasEdit) els.nasEdit.addEventListener('click', editNasTarget);
+    if (els.nasFilesStart) els.nasFilesStart.addEventListener('click', () => startNasStage('files'));
+    if (els.nasImageStart) els.nasImageStart.addEventListener('click', () => startNasStage('image'));
+    if (window.activeTicket && window.activeTicket.onChange) window.activeTicket.onChange(updateNasJob);
+    updateNasJob();
+
     if (window.backup && window.backup.onProgress) {
       window.backup.onProgress((msg) => { if (activeLog) { appendLog(activeLog, msg); window.TMActivity && window.TMActivity.update('backup:image', String(msg)); } });
     }
     syncCreateMode();
 
     // Loaded lazily when the Storage hub shows the Backup & Clone sub-tab.
-    window.addEventListener('tm-storage-show', (e) => { if (e.detail === 'backup' && !loadedOnce) { loadedOnce = true; loadMap(); } });
+    window.addEventListener('tm-storage-show', (e) => {
+      if (e.detail === 'backup' && !loadedOnce) {
+        loadedOnce = true;
+        loadMap();
+        loadNasTarget();
+        updateNasJob();
+      }
+    });
   }
 
   window.addEventListener('DOMContentLoaded', wire);
