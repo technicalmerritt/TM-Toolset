@@ -1,6 +1,6 @@
 {
-  "version": "0.73.0",
-  "notes": "New PC Builder tab (Parts & sourcing): build a PC from live Target stock at the counter. Pick Budget, Mid-range or High-end plus the games and uses it's for, and \"Pick a build for this\" chooses a compatible build that hits the frame-rate target (built-in graphics when they're enough, with room to upgrade on mid-range and high-end). Every part is checked for socket, memory type, case size, cooler and power; Windows 11 Home is included by default and can be removed. Product photos, estimated frame rates from published benchmarks, a customer view that hides trade prices, and quotes that go to the Syncro ticket or a basket on your Target account (never ordered automatically). Needs your Target keys (Parts & Quotes). Battery tab: the finder now shows the packs that fit, every number each pack is sold under and other packs that also fit, from a researched cross-reference of 172 laptops. Fixes: model matching could pick the wrong laptop when another model listed it as an alias (HP 255 G8 vs 250 G8); the 255 G8 battery is HW03XL.",
-  "zip": "tmtoolset-app-0.73.0.zip",
-  "sha256": "bb93b57e7fbc5c4ee57ac4cb473391be6f1a44c75ac94c1cb05cd972e74b467a"
+  "version": "0.73.1",
+  "notes": "Target keys are now easy to enter. Settings has a new Supplier accounts section for your Target Components, eBay and part-number sync keys (with Test connection and Remove). The PC Builder asks for your Target account code and XML security code right on its start screen and loads parts as soon as they're saved. Fixed: the PC Builder's Settings button did nothing before keys were added. Parts & Quotes now shows which accounts are on and links to Settings instead of keeping its own key boxes.",
+  "zip": "tmtoolset-app-0.73.1.zip",
+  "sha256": "3889b42e7ec418a91f94dd67f914c80110fb9a94a127e678394b5d6d13c896c4"
 }

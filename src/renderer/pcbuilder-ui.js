@@ -143,13 +143,16 @@
     els.root.textContent = '';
     els.panel.setAttribute('data-view', st.view);
     syncViewButtons();
-    if (st.settings && !st.settings.hasKeys) { els.root.appendChild(noKeysCard()); return; }
+    if (st.settings && !st.settings.hasKeys) {
+      if (st.showSettings && st.view === 'tech') els.root.appendChild(settingsPanel());
+      els.root.appendChild(noKeysCard()); return;
+    }
     const errs = Object.entries(st.errors);
     if (errs.length) {
       const allFailed = E().SLOTS.every((s) => st.errors[s]);
       const box = el('div', 'pcb-error');
       box.appendChild(ico('alert'));
-      box.appendChild(el('span', null, allFailed ? (errs[0][1] + ' Check your Target keys in Parts & Quotes, or try again.') : ('Some part types didn’t load (' + errs.map(([k]) => SLOT_META[k].name).join(', ') + '). ' + errs[0][1])));
+      box.appendChild(el('span', null, allFailed ? (errs[0][1] + ' Check your Target keys in Settings → Supplier accounts, or try again.') : ('Some part types didn’t load (' + errs.map(([k]) => SLOT_META[k].name).join(', ') + '). ' + errs[0][1])));
       box.appendChild(btn('btn btn--sm', 'Try again', 'refresh', () => loadCatalog(true)));
       els.root.appendChild(box);
       if (allFailed) return;
@@ -165,8 +168,32 @@
   function noKeysCard() {
     const c = el('div', 'pcb-card pcb-empty');
     c.appendChild(el('h2', null, 'Add your Target keys to start'));
-    c.appendChild(el('p', 'muted', 'The PC Builder uses your Target Components trade account for live stock, trade prices and product photos. Add your account code and XML security code under Parts & Quotes → Laptop parts → Suppliers to search, then come back here.'));
-    c.appendChild(btn('btn btn--primary', 'Open Parts & Quotes', null, () => { const t = $('.tab[data-tab="parts"]'); if (t) t.click(); }));
+    c.appendChild(el('p', 'muted', 'The PC Builder uses your Target Components trade account for live stock, trade prices and product photos. Enter your account code and XML security code here. They are saved on this USB stick and you can change them later in Settings → Supplier accounts.'));
+    const g = el('div', 'pcb-setgrid pcb-keys');
+    const field = (id, label, type, ph) => { const f = el('div', 'pcb-field'); const l = el('label', null, label); l.htmlFor = id; const i = el('input'); i.id = id; i.type = type; i.placeholder = ph; i.autocomplete = 'off'; i.spellcheck = false; f.append(l, i); g.appendChild(f); return i; };
+    const acc = field('pcbKeyAccount', 'Account code', 'text', 'e.g. ABC00123');
+    const sec = field('pcbKeySecurity', 'XML security code', 'password', 'From Target’s XML e-mail');
+    c.appendChild(g);
+    const msg = el('p', 'pcb-keys__msg', ''); msg.setAttribute('role', 'status'); msg.setAttribute('aria-live', 'polite');
+    const row = el('div', 'pcb-row');
+    const go = btn('btn btn--primary', 'Save and load parts', null, async () => {
+      const a = acc.value.trim(), k = sec.value.trim();
+      if (!a || !k) { msg.textContent = 'Enter both the account code and the XML security code.'; (a ? sec : acc).focus(); return; }
+      if (!window.target || !window.target.save) { msg.textContent = 'Keys can’t be saved in this build.'; return; }
+      go.disabled = true; msg.textContent = 'Saving…';
+      try {
+        const r = await window.target.save({ account: a, security: k });
+        if (!(r && r.hasKeys)) { msg.textContent = 'Those keys weren’t saved. Check them and try again.'; go.disabled = false; return; }
+        try { document.dispatchEvent(new CustomEvent('tm:supplier-keys', { detail: { kind: 'target', from: 'pcbuilder' } })); } catch (e) { /* ignore */ }
+        toast('Target keys saved. Loading parts…');
+        await loadSettings(); render(); if (st.settings.hasKeys) loadCatalog(true);
+      } catch (e) { msg.textContent = 'Could not save the keys.'; go.disabled = false; }
+    });
+    [acc, sec].forEach((i) => i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go.click(); } }));
+    row.appendChild(go);
+    row.appendChild(btn('btn btn--ghost', 'Open Settings', null, () => { if (window.tmOpenSupplierAccounts) window.tmOpenSupplierAccounts('#acctTgtAccount'); }));
+    c.appendChild(row); c.appendChild(msg);
+    c.appendChild(el('p', 'muted pcb-hint', 'No XML security code yet? Ask your Target account manager to switch on XML Services for your account.'));
     return c;
   }
 
@@ -356,6 +383,11 @@
   // Settings (tech view only)
   function settingsPanel() {
     const s = st.settings; const sec = el('section', 'pcb-card pcb-settings'); sec.setAttribute('aria-label', 'PC Builder settings');
+    sec.appendChild(el('div', 'pcb-sub', 'Target account'));
+    const kr = el('div', 'pcb-row pcb-keyrow');
+    kr.appendChild(el('span', s.hasKeys ? 'pcb-keyok' : 'muted', s.hasKeys ? 'Target keys saved.' : 'No Target keys yet.'));
+    kr.appendChild(btn('btn btn--ghost btn--sm', s.hasKeys ? 'Change keys in Settings' : 'Add keys in Settings', null, () => { if (window.tmOpenSupplierAccounts) window.tmOpenSupplierAccounts('#acctTgtAccount'); }));
+    sec.appendChild(kr);
     sec.appendChild(el('div', 'pcb-sub', 'Pricing'));
     const g = el('div', 'pcb-setgrid');
     const field = (id, label, value, type, attrs) => { const f = el('div', 'pcb-field'); const l = el('label', null, label); l.htmlFor = id; const i = el('input'); i.id = id; i.type = type || 'text'; i.value = value == null ? '' : value; Object.assign(i, attrs || {}); f.append(l, i); g.appendChild(f); return i; };
@@ -456,6 +488,14 @@
     els.settingsBtn && els.settingsBtn.addEventListener('click', () => { st.showSettings = !st.showSettings; render(); });
     els.refresh && els.refresh.addEventListener('click', async () => { if (!st.settings) await loadSettings(); if (st.settings.hasKeys) loadCatalog(true); else { await loadSettings(); render(); if (st.settings.hasKeys) loadCatalog(true); } });
     const tab = $('.tab[data-tab="pcbuilder"]'); if (tab) tab.addEventListener('click', open);
+    // Keys added or removed in Settings (or here): pick the change up straight away.
+    document.addEventListener('tm:supplier-keys', async (e) => {
+      if (!e.detail || e.detail.kind !== 'target' || e.detail.from === 'pcbuilder' || !st.opened) return;
+      const had = !!(st.settings && st.settings.hasKeys);
+      await loadSettings();
+      if (st.settings.hasKeys) loadCatalog(true); else { st.ready = false; render(); }
+      if (!had && st.settings.hasKeys) toast('Target keys found. Loading parts…');
+    });
     // Opened directly (remembered last tab)?
     if (!els.panel.hidden) open();
   });

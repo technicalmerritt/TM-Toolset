@@ -476,6 +476,47 @@
         <p id="setStatus" class="info-line" role="status" aria-live="polite"></p>
       </section>
 
+      <section class="info-card settings-card" id="settingsSuppliers">
+        <h3 class="info-card__title">Supplier accounts</h3>
+        <p class="muted settings-hint">Keys for the parts search and PC Builder. Stored on the USB stick (obfuscated, like the other keys). Type each one once; it is never shown again.</p>
+
+        <h4 class="settings-subhead">Target Components</h4>
+        <p id="acctTgtState" class="info-line" role="status" aria-live="polite"></p>
+        <label class="field"><span>Account code</span><input id="acctTgtAccount" type="text" placeholder="e.g. ABC00123" autocomplete="off" /></label>
+        <label class="field"><span>XML security code</span><input id="acctTgtSecurity" type="password" placeholder="From the e-mail Target sent when XML was switched on" autocomplete="off" /></label>
+        <p class="muted settings-hint">Used by the PC Builder and for live trade prices in the parts search. If you don’t have a security code yet, ask your Target account manager to switch on XML Services.</p>
+        <div class="settings-actions">
+          <button id="acctTgtSave" class="btn btn--primary" type="button">Save</button>
+          <button id="acctTgtTest" class="btn btn--ghost" type="button">Test connection</button>
+          <button id="acctTgtClear" class="btn btn--ghost" type="button">Remove</button>
+        </div>
+        <p id="acctTgtStatus" class="info-line" role="status" aria-live="polite"></p>
+
+        <h4 class="settings-subhead">eBay (optional)</h4>
+        <p id="acctEbayState" class="info-line" role="status" aria-live="polite"></p>
+        <label class="field"><span>App ID (Client ID)</span><input id="acctEbayApp" type="text" placeholder="From your eBay developer account, Production keyset" autocomplete="off" /></label>
+        <label class="field"><span>Cert ID (Client Secret)</span><input id="acctEbayCert" type="password" placeholder="Production keyset" autocomplete="off" /></label>
+        <p class="muted settings-hint">Free developer keys make eBay prices in the parts search reliable. Without them, eBay is a best-effort web read.</p>
+        <div class="settings-actions">
+          <button id="acctEbaySave" class="btn btn--primary" type="button">Save</button>
+          <button id="acctEbayTest" class="btn btn--ghost" type="button">Test connection</button>
+          <button id="acctEbayClear" class="btn btn--ghost" type="button">Remove</button>
+          <button id="acctEbayHelp" class="btn btn--ghost" type="button">Get keys</button>
+        </div>
+        <p id="acctEbayStatus" class="info-line" role="status" aria-live="polite"></p>
+
+        <h4 class="settings-subhead">Part-number sync (optional)</h4>
+        <p id="acctGhState" class="info-line" role="status" aria-live="polite"></p>
+        <label class="field"><span>GitHub token</span><input id="acctGhToken" type="password" placeholder="Fine-grained token: Contents read &amp; write on the tm-toolset repo" autocomplete="off" /></label>
+        <p class="muted settings-hint">Syncs the part numbers you pin across all your devices. Without it, pins stay on this stick.</p>
+        <div class="settings-actions">
+          <button id="acctGhSave" class="btn btn--primary" type="button">Save</button>
+          <button id="acctGhTest" class="btn btn--ghost" type="button">Test connection</button>
+          <button id="acctGhClear" class="btn btn--ghost" type="button">Remove</button>
+        </div>
+        <p id="acctGhStatus" class="info-line" role="status" aria-live="polite"></p>
+      </section>
+
       <section class="info-card settings-card">
         <h3 class="info-card__title">Emsisoft deployment</h3>
         <label class="field">
@@ -2412,6 +2453,7 @@
     <script defer src="gpu-data.js"></script>
     <script defer src="gpu-ui.js"></script>
     <script defer src="settings-ui.js"></script>
+    <script defer src="accounts-ui.js"></script>
     <script defer src="emsisoft-ui.js"></script>
     <script defer src="startup-ui.js"></script>
     <script defer src="syncro-export.js"></script>

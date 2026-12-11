@@ -3104,6 +3104,10 @@ summary:focus-visible,
 .pcb-sub { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-dim); }
 .pcb-empty { align-items: flex-start; max-width: 720px; }
 .pcb-empty h2 { margin: 0; font-size: 18px; }
+.pcb-empty .pcb-keys { width: 100%; max-width: 520px; }
+.pcb-keys__msg { margin: 0; min-height: 1.3em; font-size: 13px; color: var(--text-dim); }
+.pcb-keyrow { align-items: center; gap: 10px; }
+.pcb-keyok { color: var(--ok-text, #3ec07a); font-weight: 600; }
 .pcb-error { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 14px; border-radius: 10px; border: 1px solid rgba(243,178,60,0.45); background: rgba(243,178,60,0.1); font-size: 13px; }
 .pcb-error .tm-ico { color: color-mix(in srgb, #f3b23c 65%, var(--text)); }
 .pcb-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }

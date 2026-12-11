@@ -541,65 +541,27 @@
     });
     panel.appendChild(grid);
 
-    // eBay developer keys (optional) for reliable live eBay prices
-    const eb = el('div', 'parts-ebay');
-    eb.appendChild(el('div', 'parts-ebay__hd', 'eBay live prices (optional): add free eBay developer keys for reliable in-app eBay results. Without them, eBay is a best-effort web read.'));
-    const erow = el('div', 'parts-ebay__row');
-    const status = el('span', 'muted parts-ebay__status', 'checking…');
-    const setBtn = el('button', 'btn btn--ghost btn--sm', 'Set keys');
-    const testBtn = el('button', 'btn btn--ghost btn--sm', 'Test');
-    const helpBtn = el('button', 'btn btn--ghost btn--sm', 'Get keys ↗');
-    erow.appendChild(status); erow.appendChild(setBtn); erow.appendChild(testBtn); erow.appendChild(helpBtn);
-    eb.appendChild(erow); panel.appendChild(eb);
-    if (window.ebay && window.ebay.get) window.ebay.get().then((s) => { status.textContent = (s && s.hasKeys) ? '✓ eBay keys saved — live eBay on' : 'Not set'; }).catch(() => { status.textContent = ''; });
-    setBtn.addEventListener('click', async () => {
-      const appId = await window.tmPrompt({ title: 'eBay App ID', message: 'eBay App ID (Client ID) — from your eBay developer account, Production keyset:' });
-      if (appId === null) return;
-      const certId = await window.tmPrompt({ title: 'eBay Cert ID', message: 'eBay Cert ID (Client Secret) — Production keyset:', password: true });
-      if (certId === null) return;
-      try { const r = await window.ebay.save({ appId: appId.trim(), certId: certId.trim() }); status.textContent = (r && r.hasKeys) ? '✓ eBay keys saved — live eBay on' : 'Not set'; toast((r && r.hasKeys) ? 'eBay keys saved. Hit Test.' : 'Keys not saved.'); } catch (e) { toast('Save failed.'); }
-    });
-    testBtn.addEventListener('click', async () => { testBtn.disabled = true; testBtn.textContent = 'Testing…'; try { const r = await window.ebay.test(); toast((r && r.message) || (r && r.ok ? 'OK' : 'Failed')); } catch (e) { toast('Test failed.'); } testBtn.disabled = false; testBtn.textContent = 'Test'; });
-    helpBtn.addEventListener('click', () => openUrl('https://developer.ebay.com/join'));
-
-    // Target Components XML keys — live trade stock + price. Stored locally on
-    // this machine only (never synced), the same as the eBay keys.
-    const tg = el('div', 'parts-ebay');
-    tg.appendChild(el('div', 'parts-ebay__hd', 'Target Components live prices (optional): add your Target XML account code + security code to show live trade stock and price (ex-VAT) next to the others. Keys stay on this machine only.'));
-    const trow = el('div', 'parts-ebay__row');
-    const tstatus = el('span', 'muted parts-ebay__status', 'checking…');
-    const tset = el('button', 'btn btn--ghost btn--sm', 'Set keys');
-    const ttest = el('button', 'btn btn--ghost btn--sm', 'Test');
-    trow.appendChild(tstatus); trow.appendChild(tset); trow.appendChild(ttest);
-    tg.appendChild(trow); panel.appendChild(tg);
-    if (window.target && window.target.get) window.target.get().then((s) => { tstatus.textContent = (s && s.hasKeys) ? '✓ Target keys saved — live trade prices on' : 'Not set'; }).catch(() => { tstatus.textContent = ''; });
-    tset.addEventListener('click', async () => {
-      const account = await window.tmPrompt({ title: 'Target account code', message: 'Target account code (e.g. ABC00123):' });
-      if (account === null) return;
-      const security = await window.tmPrompt({ title: 'Target security code', message: 'Target XML security code (emailed when the XML service was activated):', password: true });
-      if (security === null) return;
-      try { const r = await window.target.save({ account: account.trim(), security: security.trim() }); tstatus.textContent = (r && r.hasKeys) ? '✓ Target keys saved — live trade prices on' : 'Not set'; toast((r && r.hasKeys) ? 'Target keys saved. Hit Test.' : 'Keys not saved.'); redraw(); } catch (e) { toast('Save failed.'); }
-    });
-    ttest.addEventListener('click', async () => { ttest.disabled = true; ttest.textContent = 'Testing…'; try { const r = await window.target.test(); toast((r && r.message) || (r && r.ok ? 'OK' : 'Failed')); } catch (e) { toast('Test failed.'); } ttest.disabled = false; ttest.textContent = 'Test'; });
-
-    // Shared part-number database (GitHub sync)
-    const gh = el('div', 'parts-ebay');
-    gh.appendChild(el('div', 'parts-ebay__hd', 'Part-number database sync (optional): add a GitHub token (Contents: read & write on your tm-toolset repo) so the part numbers you pin sync across all your devices. Without one, pins stay on this machine/stick.'));
-    const grow = el('div', 'parts-ebay__row');
-    const gstatus = el('span', 'muted parts-ebay__status', 'checking…');
-    const gset = el('button', 'btn btn--ghost btn--sm', 'Set token');
-    const gtest = el('button', 'btn btn--ghost btn--sm', 'Test');
-    const gsync = el('button', 'btn btn--ghost btn--sm', 'Sync now');
-    grow.appendChild(gstatus); grow.appendChild(gset); grow.appendChild(gtest); grow.appendChild(gsync);
-    gh.appendChild(grow); panel.appendChild(gh);
-    if (window.github && window.github.get) window.github.get().then((s) => { gstatus.textContent = (s && s.hasToken) ? '✓ Token saved — sync on' : 'Not set'; }).catch(() => { gstatus.textContent = ''; });
-    gset.addEventListener('click', async () => {
-      const t = await window.tmPrompt({ title: 'GitHub token', message: 'GitHub fine-grained Personal Access Token (Contents: read & write on the tm-toolset repo):', password: true });
-      if (t === null) return;
-      try { const r = await window.github.save({ token: t.trim() }); gstatus.textContent = (r && r.hasToken) ? '✓ Token saved — sync on' : 'Not set'; toast((r && r.hasToken) ? 'Token saved. Hit Test.' : 'Token cleared.'); } catch (e) { toast('Save failed.'); }
-    });
-    gtest.addEventListener('click', async () => { gtest.disabled = true; gtest.textContent = 'Testing…'; try { const r = await window.partsdb.test(); toast((r && r.message) || 'Done.'); } catch (e) { toast('Test failed.'); } gtest.disabled = false; gtest.textContent = 'Test'; });
-    gsync.addEventListener('click', async () => { gsync.disabled = true; gsync.textContent = 'Syncing…'; try { const r = await window.partsdb.sync(); if (r && r.db) { partsDb = r.db; toast(r.ok ? 'Database synced.' : (r.message || 'Sync failed.')); if (sub === 'laptops') renderBody(); } } catch (e) { toast('Sync failed.'); } gsync.disabled = false; gsync.textContent = 'Sync now'; });
+    // Supplier keys now live in Settings → Supplier accounts. Show what is
+    // set here, with a jump to Settings and the one action that isn't a
+    // setting (sync the part-number database now).
+    const ac = el('div', 'parts-ebay');
+    ac.appendChild(el('div', 'parts-ebay__hd', 'Accounts: Target and eBay keys give live trade and eBay prices; a GitHub token syncs your pinned part numbers. Add or change them in Settings → Supplier accounts.'));
+    const arow = el('div', 'parts-ebay__row');
+    const astatus = el('span', 'muted parts-ebay__status', 'checking…');
+    const manage = el('button', 'btn btn--ghost btn--sm', 'Manage keys in Settings');
+    const gsync = el('button', 'btn btn--ghost btn--sm', 'Sync part numbers now');
+    arow.appendChild(astatus); arow.appendChild(manage); arow.appendChild(gsync);
+    ac.appendChild(arow); panel.appendChild(ac);
+    async function showAccounts() {
+      const get = async (api, key) => { try { return !!(api && api.get && (await api.get())[key]); } catch (e) { return false; } };
+      const [t, e, g] = await Promise.all([get(window.target, 'hasKeys'), get(window.ebay, 'hasKeys'), get(window.github, 'hasToken')]);
+      astatus.textContent = 'Target ' + (t ? 'on' : 'not set') + ' · eBay ' + (e ? 'on' : 'not set') + ' · Sync ' + (g ? 'on' : 'not set');
+      gsync.hidden = !g;
+    }
+    showAccounts();
+    document.addEventListener('tm:supplier-keys', () => { if (astatus.isConnected) showAccounts(); });
+    manage.addEventListener('click', () => { if (window.tmOpenSupplierAccounts) window.tmOpenSupplierAccounts(); });
+    gsync.addEventListener('click', async () => { gsync.disabled = true; gsync.textContent = 'Syncing…'; try { const r = await window.partsdb.sync(); if (r && r.db) { partsDb = r.db; toast(r.ok ? 'Database synced.' : (r.message || 'Sync failed.')); if (sub === 'laptops') renderBody(); } } catch (e) { toast('Sync failed.'); } gsync.disabled = false; gsync.textContent = 'Sync part numbers now'; });
     return panel;
   }
 
