@@ -179,6 +179,7 @@ window.TM_PARTS = {
   // routed via a site-scoped Google search so the link always lands.
   laptopSuppliers: [
     { id: 'ajparts', name: 'AJ Parts', kinds: 'both', note: 'UK · Dell partner 10+ yrs · 6-mo warranty', live: 'shopify', base: 'https://www.ajparts.co.uk', url: (q) => 'https://www.ajparts.co.uk/search?q=' + encodeURIComponent(q) },
+    { id: 'laptopsandspares', name: 'Laptops and Spares', kinds: 'both', note: 'UK · batteries, chargers & screens · mostly compatible packs · 1-yr warranty · no live prices (site blocks automated search)', url: (q) => 'https://www.laptopsandspares.com/index.php?route=product/search&filter_name=' + encodeURIComponent(q) },
     { id: 'ebay', name: 'eBay UK', kinds: 'both', note: 'Huge new/used pool — match the exact part number', live: 'ebay', url: (q) => 'https://www.ebay.co.uk/sch/i.html?_nkw=' + encodeURIComponent(q) },
     { id: 'target', name: 'Target Components', kinds: 'both', note: 'UK trade distributor · live stock + trade price (ex-VAT) · needs your XML keys', live: 'target', url: (q) => 'https://www.targetcomponents.co.uk/' },
     { id: 'oem', name: 'Manufacturer (direct)', kinds: 'both', note: 'The laptop brand’s own parts / support site', oem: true },

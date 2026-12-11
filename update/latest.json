@@ -1,6 +1,6 @@
 {
-  "version": "0.71.1",
-  "notes": "Backup & Clone: a running job is now obvious. Restoring an image (the most destructive job on the tab) now appears in the top-bar background-activity indicator with live progress, the same way creating an image already did, so switching tabs mid-restore no longer hides that it's running. While any backup job runs (create image, restore, mount, the two One-Click NAS backups, or a partition letter / label / resize / format) every button that could start another one is disabled, and the button you pressed shows what it's doing (\"Restoring…\", \"Creating image…\", \"Backing up…\", \"Mounting…\"). Everything re-enables itself when the job finishes or fails. Includes the 0.71.0 GPU live sensors.",
-  "zip": "tmtoolset-app-0.71.1.zip",
-  "sha256": "79d0fcad87882d0b16e7a6833cb6ca91b0cda6300e6150fe42a7c8d390c3a7d4"
+  "version": "0.71.2",
+  "notes": "Parts → Laptops: Laptops and Spares added to the supplier list (and the Suppliers tick-list). Its button opens a Laptops and Spares search for the part number or model, for batteries, chargers and screens. It can't show live prices in-app because the site blocks automated searches; AJ Parts and Target Components still price live. Includes 0.71.1 (Backup tab shows and locks a running job) and 0.71.0 (GPU live sensors).",
+  "zip": "tmtoolset-app-0.71.2.zip",
+  "sha256": "4b9214e2ad53ba673dec56e5a7d98ac763c3ed9f18d94fe8f07d999d7065a1e6"
 }
