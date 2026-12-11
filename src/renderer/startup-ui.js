@@ -26,10 +26,10 @@
   async function load() {
     if (loading) return;
     loading = true;
-    loaded = true;
     els.status.hidden = false;
     els.error.hidden = true;
     els.list.hidden = true;
+    if (els.refresh) els.refresh.disabled = true;
     try {
       const res = await window.startupItems.list();
       if (!res || res.ok !== true) {
@@ -38,10 +38,15 @@
       }
       allItems = arr(res.data && res.data.items);
       render();
+      // Only mark loaded once a load actually succeeded, so a failed first
+      // attempt retries the next time the tab is opened (rather than showing a
+      // stale error with no way to recover short of Refresh).
+      loaded = true;
     } catch (e) {
       showError((e && e.message) || String(e));
     } finally {
       loading = false;
+      if (els.refresh) els.refresh.disabled = false;
     }
   }
 
@@ -85,7 +90,7 @@
     els.list.appendChild(legend);
 
     const groups = {};
-    for (const it of items) (groups[it.type] = groups[it.type] || []).push(it);
+    for (const it of items) { const type = it.type || 'Other'; (groups[type] = groups[type] || []).push(it); }
     for (const type of Object.keys(groups).sort()) {
       const sec = document.createElement('section');
       sec.className = 'su-group';
@@ -132,9 +137,9 @@
       return { level: 'review', label: 'Review', reason: 'This program is not digitally signed' + (userExe ? ' and runs from a user folder' : '') + '. Not necessarily bad, but worth confirming what it is.' };
     }
     if (signed === 'valid') {
-      return { level: 'optional', label: 'Optional', reason: 'Signed by ' + (it.signer || 'a known publisher') + '. Disabling only stops it auto-starting - keep it if you use ' + (it.name || 'it') + ' regularly.' };
+      return { level: 'optional', label: 'Safe to disable', reason: 'Signed by ' + (it.signer || 'a known publisher') + '. Disabling only stops it auto-starting - keep it if you use ' + (it.name || 'it') + ' regularly.' };
     }
-    return { level: 'optional', label: 'Optional', reason: 'Disabling only stops it auto-starting at boot.' };
+    return { level: 'optional', label: 'Safe to disable', reason: 'Disabling only stops it auto-starting at boot.' };
   }
 
   function row(it) {

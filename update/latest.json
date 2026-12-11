@@ -1,6 +1,6 @@
 {
-  "version": "0.70.124",
-  "notes": "Backup → Restore & Clone: replaced the retired “Macrium Reflect Free” shortcut (Macrium ended its free version in January 2024) with Rescuezilla, a genuinely free, open-source graphical front-end for the Clonezilla engine — so both disk-to-disk clone shortcuts now point at tools that are actually free.",
-  "zip": "tmtoolset-app-0.70.124.zip",
-  "sha256": "ef24562081c8e5d6626efd16ecc98a5a6242b04e084a6b1af8df2640f86a5846"
+  "version": "0.70.125",
+  "notes": "Tab hardening across Overview, Devices, Report, Checklists and Startup. Fixes a data-integrity bug where Save/Print/Send-to-Syncro on the Customer Report could act on the previous customer's report after a failed or cleared rebuild. Devices no longer reads as \"all OK\" before a scan has run. Status messages now announce to screen readers, toggle buttons carry proper labels, and several confusing labels and storage descriptions were corrected. The branding editor no longer writes to the USB stick on every keystroke.",
+  "zip": "tmtoolset-app-0.70.125.zip",
+  "sha256": "ddb2ff54962a8ce432257a338c9a6ecd2fc0588d1d7e2ff47cc2c8626252724b"
 }

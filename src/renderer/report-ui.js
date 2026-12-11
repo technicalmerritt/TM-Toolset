@@ -202,6 +202,10 @@
     els.status.hidden = false;
     els.preview.innerHTML = '';
     els.build.disabled = true;
+    // Invalidate the previous report immediately: if this rebuild fails or is in
+    // flight, Save/Print/Syncro must not act on the LAST customer's report.
+    els.print.disabled = true; els.save.disabled = true; els.syncro.disabled = true;
+    standaloneHtml = ''; builtTicket = null;
     try {
       const [inf, dr, bat, cr, dev, priv] = await Promise.all([
         safe(window.inform && window.inform.run()),

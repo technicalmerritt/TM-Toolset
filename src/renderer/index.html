@@ -114,7 +114,7 @@
           <p class="muted">A one-glance health check of this PC. Click a card to open the full tab.</p>
         </div>
         <div class="info-top__actions">
-          <button id="overviewStartBtn" class="btn btn--ghost" type="button">Where to start</button>
+          <button id="overviewStartBtn" class="btn btn--ghost" type="button" aria-controls="overviewStart" aria-expanded="false">Where to start</button>
           <button id="overviewPassport" class="btn btn--primary" type="button">Build Health Passport</button>
           <button id="overviewRefresh" class="btn btn--ghost" type="button">Refresh</button>
           <button class="btn btn--primary" type="button" data-syncro-subject="TM Toolset — Overview" data-syncro-target="#overviewHeadline, #overviewGrid">Send to Syncro</button>
@@ -465,7 +465,8 @@
         </label>
         <p class="muted settings-hint">
           Create a token in Syncro under <strong>Admin → API Tokens → New Token</strong>, with ticket
-          view/edit permissions. It is stored encrypted on this PC only and is never shown again.
+          view/edit permissions. Stored on the USB stick (obfuscated, like the other keys) so it travels
+          with you — the stick itself is the security boundary. Type it once; it is never shown again.
         </p>
         <div class="settings-actions">
           <button id="setSave" class="btn btn--primary" type="button">Save</button>
@@ -576,7 +577,7 @@
         <div class="settings-actions">
           <button id="setM365FeedSave" class="btn btn--primary" type="button">Save feed URL</button>
         </div>
-        <p id="setM365FeedStatus" class="info-line"></p>
+        <p id="setM365FeedStatus" class="info-line" role="status" aria-live="polite"></p>
       </section>
     </section>
 
@@ -628,12 +629,12 @@
         </div>
       </div>
 
-      <div id="startupStatus" class="scan-status" hidden>
+      <div id="startupStatus" class="scan-status" role="status" aria-live="polite" hidden>
         <div class="spinner" aria-hidden="true"></div>
         <p class="muted">Loading startup items…</p>
       </div>
 
-      <div id="startupError" class="scan-error" hidden>
+      <div id="startupError" class="scan-error" role="alert" hidden>
         <h3>Couldn’t load startup items</h3>
         <pre id="startupErrorDetail" class="finding__detail"></pre>
       </div>
@@ -696,8 +697,8 @@
     <!-- ================= DEVICES ================= -->
     <section id="panel-devices" class="panel" hidden>
       <div class="dd-switch">
-        <button class="dd-switch__btn" type="button" data-dd="drivers"><svg class="dd-ico" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>Driver fix &amp; library</button>
-        <button class="dd-switch__btn dd-switch__btn--active" type="button" data-dd="devices"><svg class="dd-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>Problem devices</button>
+        <button class="dd-switch__btn" type="button" data-dd="drivers" aria-pressed="false"><svg class="dd-ico" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>Driver fix &amp; library</button>
+        <button class="dd-switch__btn dd-switch__btn--active" type="button" data-dd="devices" aria-pressed="true"><svg class="dd-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>Problem devices</button>
       </div>
       <div class="info-top">
         <div class="info-top__text">
@@ -709,15 +710,15 @@
           <button id="devicesRefresh" class="btn btn--ghost" type="button">Refresh</button>
         </div>
       </div>
-      <div id="devicesStatus" class="scan-status" hidden>
+      <div id="devicesStatus" class="scan-status" role="status" aria-live="polite" hidden>
         <div class="spinner" aria-hidden="true"></div>
         <p class="muted">Scanning devices…</p>
       </div>
-      <div id="devicesError" class="scan-error" hidden>
+      <div id="devicesError" class="scan-error" role="alert" hidden>
         <h3>Couldn’t read devices</h3>
         <pre id="devicesErrorDetail" class="finding__detail"></pre>
       </div>
-      <div id="devicesContent" class="crash-content" hidden></div>
+      <div id="devicesContent" class="crash-content" aria-live="polite" hidden></div>
     </section>
 
     <!-- ================= APPLE DEVICES (iOS) ================= -->
@@ -2188,7 +2189,7 @@
 
       <div id="reportStatus" class="scan-status" hidden>
         <div class="spinner" aria-hidden="true"></div>
-        <p id="reportStatusText" class="muted">Gathering this PC's details…</p>
+        <p id="reportStatusText" class="muted" role="status" aria-live="polite">Gathering this PC's details…</p>
       </div>
       <div id="reportPreview" class="report-preview"></div>
     </section>

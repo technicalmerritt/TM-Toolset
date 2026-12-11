@@ -52,7 +52,7 @@ window.addEventListener('DOMContentLoaded', () => {
       if (on) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
     });
     Object.entries(panels).forEach(([key, el]) => { if (el) el.hidden = key !== name; });
-    if (name === 'drivers' || name === 'devices') ddBtns.forEach((b) => b.classList.toggle('dd-switch__btn--active', b.dataset.dd === name));
+    if (name === 'drivers' || name === 'devices') ddBtns.forEach((b) => { const on = b.dataset.dd === name; b.classList.toggle('dd-switch__btn--active', on); b.setAttribute('aria-pressed', String(on)); });
     expandGroupOf(hl);
     try { localStorage.setItem(TKEY, name); } catch (e) { /* ignore */ }
   }

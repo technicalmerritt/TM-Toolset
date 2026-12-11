@@ -5,9 +5,11 @@
   let loaded = false;
   let loading = false;
   let lastDevices = null;
+  let lastOk = false;        // true only after a scan actually rendered real results
   let syncroBusy = false;
 
   function $(s) { return document.querySelector(s); }
+  function toast(msg) { const t = document.getElementById('toast'); if (t && msg) { t.textContent = msg; t.classList.add('toast--show'); setTimeout(() => t.classList.remove('toast--show'), 3000); } }
   function arr(v) { return Array.isArray(v) ? v : v == null ? [] : [v]; }
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -48,14 +50,15 @@
 
   async function load() {
     if (loading) return;
-    loading = true; loaded = true;
+    loading = true; loaded = true; lastOk = false;
+    if (els.refresh) els.refresh.disabled = true;  // visible busy state; ignore repeat clicks
     els.status.hidden = false; els.error.hidden = true; els.content.hidden = true;
     try {
       const res = await ((window.TMPrefetch && window.TMPrefetch.take('devices')) || window.devices.list());
       if (!res || res.ok !== true) { showError(res ? res.error : 'Unknown error'); return; }
       render(res.data || {});
     } catch (e) { showError((e && e.message) || String(e)); }
-    finally { loading = false; }
+    finally { loading = false; if (els.refresh) els.refresh.disabled = false; }
   }
 
   function showError(msg) {
@@ -96,7 +99,9 @@
   }
 
   function buildSyncroHtml() {
-    const e = window.tmEsc || ((s) => s);
+    // Real escaper fallback (never an identity pass-through) so device-manager strings
+    // can't corrupt the note body if syncro-export.js is absent or reordered.
+    const e = window.tmEsc || ((s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
     const data = lastDevices || {};
     const problems = arr(data.problems);
     const out = ['<p><strong>TM Toolset — Drivers &amp; Devices</strong><br>' + e(new Date().toLocaleString()) + '</p>'];
@@ -121,6 +126,7 @@
       return;
     }
     els.status.hidden = true; els.error.hidden = true; els.content.hidden = false;
+    lastOk = true;  // a real scan rendered — safe to export
     els.content.innerHTML = '';
     const problems = arr(data.problems);
     const summary = el('section', 'crash-summary');
@@ -148,8 +154,14 @@
     els.refresh && els.refresh.addEventListener('click', load);
     els.syncro && els.syncro.addEventListener('click', () => {
       if (syncroBusy) return; // don't let a fast second click post an empty note then a real one
-      const fire = () => window.tmSyncroPost(els.syncro, 'TM Toolset — Drivers & Devices', buildSyncroHtml());
-      if (!loaded) { syncroBusy = true; load().then(fire).finally(() => { syncroBusy = false; }); }
+      const fire = () => {
+        // Never post a note from a failed/empty scan — that would put a falsely
+        // reassuring "all devices OK" onto a live customer ticket.
+        if (!lastOk || !lastDevices) { toast('Run or refresh the scan first — nothing to send yet.'); return; }
+        if (!window.tmSyncroPost) { toast('Syncro not available.'); return; }
+        window.tmSyncroPost(els.syncro, 'TM Toolset — Drivers & Devices', buildSyncroHtml());
+      };
+      if (!loaded || !lastOk) { syncroBusy = true; load().then(fire).finally(() => { syncroBusy = false; }); }
       else fire();
     });
     const tab = document.querySelector('.tab[data-tab="devices"]');

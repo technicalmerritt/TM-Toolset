@@ -57,7 +57,7 @@
     const note = (cur && cur.note) || '';
     const btn = (val, sym, title) =>
       '<button type="button" class="ck-st ck-st--' + val + (st === val ? ' ck-st--active' : '') +
-      '" data-st="' + val + '" title="' + title + '" aria-pressed="' + (st === val) + '">' + sym + '</button>';
+      '" data-st="' + val + '" title="' + title + '" aria-label="' + title + '" aria-pressed="' + (st === val) + '">' + sym + '</button>';
     return '<div class="ck-item" data-id="' + esc(def.id) + '">' +
       '<div class="ck-item__row">' +
         '<span class="ck-item__label">' + esc(def.label) + '</span>' +
@@ -101,11 +101,23 @@
     return t;
   }
 
+  // Does any item carry content worth sending? Mirrors rowsHtml()'s inclusion
+  // rule (a state OR a per-item note) so the Send button enables whenever the
+  // posted report would have rows — an item with only a note counts too.
+  function sectionHasContent(section) {
+    const items = state[section].items || {};
+    for (const def of DEFS[section]) {
+      const v = items[def.id];
+      if (v && (v.state || (v.note || '').trim())) return true;
+    }
+    return (state[section].note || '').trim() ? true : false;
+  }
+
   function updateBadges() {
     const i = sectionStats('intake'), q = sectionStats('qc');
     if (els.intakeBadge) { els.intakeBadge.textContent = badgeText(i); els.intakeBadge.className = 'ck-badge' + (i.issues ? ' ck-badge--issue' : i.set === i.total ? ' ck-badge--done' : ''); }
     if (els.qcBadge) { els.qcBadge.textContent = badgeText(q); els.qcBadge.className = 'ck-badge' + (q.issues ? ' ck-badge--issue' : q.set === q.total ? ' ck-badge--done' : ''); }
-    const any = i.set || q.set || (state.intake.note || '').trim() || (state.qc.note || '').trim();
+    const any = sectionHasContent('intake') || sectionHasContent('qc');
     if (els.post) els.post.disabled = !any;
   }
 
@@ -179,8 +191,10 @@
     renderAll();
     const t = window.activeTicket && window.activeTicket.get();
     if (els.scope) {
+      // textContent already neutralises markup — esc() here would double-escape
+      // (e.g. "Marks & Spencer" would show as "Marks &amp; Spencer").
       els.scope.textContent = t
-        ? ('Checklist for ticket #' + esc(t.number) + (t.customerName ? ' — ' + esc(t.customerName) : ''))
+        ? ('Checklist for ticket #' + t.number + (t.customerName ? ' — ' + t.customerName : ''))
         : 'No ticket loaded — this checklist is saved to a general bucket. Load a ticket up top to tie it to the job.';
     }
     markSaved('');
@@ -242,6 +256,14 @@
       return;
     }
     if (window.tmSyncroPost) window.tmSyncroPost(els.post, 'TM Toolset — Intake / QC checklist', buildSyncroHtml());
+    else {
+      const t = document.getElementById('toast');
+      if (t) {
+        t.textContent = 'Syncro isn’t available — check the connection in Settings.';
+        t.className = 'toast toast--show toast--error';
+        clearTimeout(doPost._t); doPost._t = setTimeout(() => (t.className = 'toast'), 4200);
+      }
+    }
   }
 
   function rowsHtml(section) {

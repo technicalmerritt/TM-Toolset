@@ -107,7 +107,12 @@
   function wireSettings() {
     const name = $('#brandName'), acc = $('#brandAccent'), bg = $('#brandBg');
     if (!bg) return;
-    const live = () => { apply({ brand: name.value, accent: acc.value, bg: bg.value, logo: current.logo, appIcon: current.appIcon }); save(); };
+    // Preview instantly on every keystroke / colour-drag tick, but debounce the
+    // write to disk — the colour inputs fire 'input' continuously while dragging,
+    // and current.* is on a USB stick, so saving every tick thrashes the stick.
+    let saveTimer = null;
+    const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, 250); };
+    const live = () => { apply({ brand: name.value, accent: acc.value, bg: bg.value, logo: current.logo, appIcon: current.appIcon }); saveSoon(); };
     name.addEventListener('input', live);
     acc.addEventListener('input', live);
     bg.addEventListener('input', live);

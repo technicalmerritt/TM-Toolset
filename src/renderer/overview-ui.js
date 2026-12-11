@@ -16,6 +16,7 @@
     return n;
   }
   function safe(p) { return Promise.resolve(p).then((r) => r).catch(() => null); }
+  function syncStartAria() { if (els.startBtn && els.start) els.startBtn.setAttribute('aria-expanded', String(!els.start.hidden)); }
 
   // Line-icon set for the dashboard tiles — the same paths the sidebar nav uses
   // for each section, so a tile reads as the section it opens.
@@ -61,8 +62,8 @@
     els.start.innerHTML = '';
     const head = el('div', 'ov-start__head');
     head.appendChild(el('strong', null, 'Where to start'));
-    const x = el('button', 'ov-start__x', '×'); x.type = 'button'; x.title = 'Hide';
-    x.addEventListener('click', () => { els.start.hidden = true; try { localStorage.setItem('tmStartHidden', '1'); } catch { /* ignore */ } });
+    const x = el('button', 'ov-start__x', '×'); x.type = 'button'; x.title = 'Hide'; x.setAttribute('aria-label', 'Hide the where-to-start guide');
+    x.addEventListener('click', () => { els.start.hidden = true; syncStartAria(); try { localStorage.setItem('tmStartHidden', '1'); } catch { /* ignore */ } });
     head.appendChild(x);
     els.start.appendChild(head);
     els.start.appendChild(el('p', 'muted ov-start__sub', 'Big toolkit — here’s the quick map. Click a job to jump to the right tab.'));
@@ -113,20 +114,28 @@
   async function load() {
     if (loading) return;
     loading = true; loaded = true;
+    if (els.refresh) els.refresh.disabled = true;  // visible busy state; ignore repeat clicks
     skeleton();
-    const [dr, bat, cr, dev, net] = await Promise.all([
-      safe(window.drives && pf('drives', () => window.drives.list())),
-      safe(window.battery && pf('battery', () => window.battery.list())),
-      safe(window.crash && pf('crash', () => window.crash.list())),
-      safe(window.devices && pf('devices', () => window.devices.list())),
-      safe(window.net && pf('net', () => window.net.info())),
-    ]);
-    render(dr, bat, cr, dev, net);
-    loading = false;
+    try {
+      const [dr, bat, cr, dev, net] = await Promise.all([
+        safe(window.drives && pf('drives', () => window.drives.list())),
+        safe(window.battery && pf('battery', () => window.battery.list())),
+        safe(window.crash && pf('crash', () => window.crash.list())),
+        safe(window.devices && pf('devices', () => window.devices.list())),
+        safe(window.net && pf('net', () => window.net.info())),
+      ]);
+      render(dr, bat, cr, dev, net);
+    } finally {
+      loading = false;
+      if (els.refresh) els.refresh.disabled = false;
+    }
   }
 
   function render(drRes, batRes, crRes, devRes, netRes) {
     const attention = [];
+    let failed = 0;   // quick checks that could not be read at all
+    let maxSev = '';  // worst tile severity seen ('bad' outranks 'warn')
+    const bump = (cls) => { if (cls === 'bad') maxSev = 'bad'; else if (cls === 'warn' && maxSev !== 'bad') maxSev = 'warn'; };
     els.grid.innerHTML = '';
 
     // Drive health
@@ -143,15 +152,18 @@
       } else if (known === 0) {
         // Every drive's SMART is unreadable (e.g. all behind USB bridges).
         attention.push('a drive whose health can’t be read (USB enclosure?)');
+        bump('warn');
         els.grid.appendChild(tile('drives', '💽', 'Drive Health', '?', unknown + ' drive' + (unknown === 1 ? '' : 's') + ' — SMART not readable', 'warn'));
       } else {
         const cls = worst >= 85 ? 'good' : worst >= 55 ? 'warn' : 'bad';
+        bump(cls);
         if (worst < 85) attention.push('a drive at ' + worst + '% health');
         if (unknown > 0) attention.push(unknown + ' drive' + (unknown === 1 ? '' : 's') + ' whose SMART can’t be read');
-        const sub = ds.length + ' drive' + (ds.length === 1 ? '' : 's') + ' - worst health' + (unknown ? ' · ' + unknown + ' unreadable' : '');
+        const sub = ds.length + ' drive' + (ds.length === 1 ? '' : 's') + ' · worst health' + (unknown ? ' · ' + unknown + ' unreadable' : '');
         els.grid.appendChild(tile('drives', '💽', 'Drive Health', worst + '%', sub, cls));
       }
     } else {
+      failed++;
       els.grid.appendChild(tile('drives', '💽', 'Drive Health', '—', 'could not read', ''));
     }
 
@@ -167,15 +179,18 @@
         // Battery tab does (num(null) would otherwise default to 0 = "100% good").
         const wearKnown = typeof b.wearPct === 'number' && Number.isFinite(b.wearPct);
         if (!wearKnown) {
+          bump('warn');
           els.grid.appendChild(tile('battery', '🔋', 'Battery', '?', 'wear could not be read', 'warn'));
         } else {
           const wear = b.wearPct;
           const cls = wear >= 40 ? 'bad' : wear >= 25 ? 'warn' : 'good';
+          bump(cls);
           if (wear >= 25) attention.push('battery ' + wear + '% worn');
-          els.grid.appendChild(tile('battery', '🔋', 'Battery', (100 - Math.round(wear)) + '%', 'health - ' + wear + '% worn', cls));
+          els.grid.appendChild(tile('battery', '🔋', 'Battery', (100 - Math.round(wear)) + '%', 'health · ' + wear + '% worn', cls));
         }
       }
     } else {
+      failed++;
       els.grid.appendChild(tile('battery', '🔋', 'Battery', '—', 'could not read', ''));
     }
 
@@ -183,9 +198,11 @@
     if (crRes && crRes.ok && crRes.data) {
       const dumps = arr(crRes.data.dumps).length;
       const cls = dumps > 0 ? 'warn' : 'good';
+      bump(cls);
       if (dumps > 0) attention.push(dumps + ' crash dump' + (dumps === 1 ? '' : 's'));
       els.grid.appendChild(tile('crash', '💥', 'Crashes', String(dumps), dumps ? 'recent blue screens' : 'no recent crashes', cls));
     } else {
+      failed++;
       els.grid.appendChild(tile('crash', '💥', 'Crashes', '—', 'could not read', ''));
     }
 
@@ -193,9 +210,11 @@
     if (devRes && devRes.ok && devRes.data) {
       const pc = num(devRes.data.problemCount);
       const cls = pc > 0 ? 'bad' : 'good';
+      bump(cls);
       if (pc > 0) attention.push(pc + ' device problem' + (pc === 1 ? '' : 's'));
       els.grid.appendChild(tile('devices', '🔌', 'Devices', String(pc), pc ? 'with driver problems' : 'all drivers OK', cls));
     } else {
+      failed++;
       els.grid.appendChild(tile('devices', '🔌', 'Devices', '—', 'could not read', ''));
     }
 
@@ -205,19 +224,29 @@
       const bad = w.filter((x) => x && x.sev === 'bad').length;
       const hasPublic = w.some((x) => x && x.id === 'public');
       const cls = bad > 0 ? 'bad' : w.length > 0 ? 'warn' : 'good';
+      bump(cls);
       if (hasPublic) attention.push('network set to Public');
       else if (w.length) attention.push(w.length + ' network gotcha' + (w.length === 1 ? '' : 's'));
-      els.grid.appendChild(tile('network', '🌐', 'Network', w.length ? String(w.length) : 'OK', w.length ? (hasPublic ? 'set to Public - blocks sharing' : 'gotcha(s) to review') : 'no gotchas', cls));
+      els.grid.appendChild(tile('network', '🌐', 'Network', w.length ? String(w.length) : 'OK', w.length ? (hasPublic ? 'set to Public · blocks sharing' : 'gotcha(s) to review') : 'no gotchas', cls));
     } else {
+      failed++;
       els.grid.appendChild(tile('network', '🌐', 'Network', '—', 'could not read', ''));
     }
 
     if (attention.length) {
-      els.headline.className = 'ov-headline ov-headline--' + (attention.length >= 2 ? 'bad' : 'warn');
-      els.headline.textContent = attention.length + ' thing' + (attention.length === 1 ? '' : 's') + ' to look at: ' + attention.join(', ') + '.';
+      // Colour by the WORST problem found, not by how many there are.
+      els.headline.className = 'ov-headline ov-headline--' + (maxSev === 'bad' ? 'bad' : 'warn');
+      let msg = attention.length + ' thing' + (attention.length === 1 ? '' : 's') + ' to look at: ' + attention.join(', ') + '.';
+      if (failed > 0) msg += ' ' + failed + ' check' + (failed === 1 ? '' : 's') + ' couldn’t run.';
+      els.headline.textContent = msg;
+    } else if (failed > 0) {
+      // Never show a green "all clear" when checks failed to run — that would hand a
+      // machine back as healthy when nothing was actually inspected.
+      els.headline.className = 'ov-headline ov-headline--warn';
+      els.headline.textContent = failed + ' quick check' + (failed === 1 ? '' : 's') + ' couldn’t run — results incomplete, nothing confirmed clear.';
     } else {
       els.headline.className = 'ov-headline ov-headline--good';
-      els.headline.textContent = 'All clear - no problems found in the quick checks.';
+      els.headline.textContent = 'All clear — no problems found in the quick checks.';
     }
   }
 
@@ -267,11 +296,18 @@
       // never get stuck on "Gathering…" (the one busy-flow that lacked this guard).
       btn.disabled = false; btn.textContent = orig;
     }
+    const toast = (msg) => {
+      const t = document.getElementById('toast');
+      if (t && msg) { t.textContent = msg; t.classList.add('toast--show'); setTimeout(() => t.classList.remove('toast--show'), 3000); }
+    };
     try {
       const res = await window.report.saveHtml({ name: 'TM-Health-Passport-' + new Date().toISOString().slice(0, 10), html });
-      const t = document.getElementById('toast');
-      if (t) { t.textContent = (res && res.ok) ? 'Health passport saved.' : ((res && res.cancelled) ? '' : 'Save failed.'); if (t.textContent) { t.classList.add('toast--show'); setTimeout(() => t.classList.remove('toast--show'), 3000); } }
-    } catch { /* ignore */ }
+      toast((res && res.ok) ? 'Health passport saved.' : ((res && res.cancelled) ? '' : 'Save failed.'));
+    } catch {
+      // A thrown save (not just a falsy result) must still be reported, or the button
+      // flicks back to normal with no file and no message — a silent failure.
+      toast('Save failed.');
+    }
   }
 
   window.addEventListener('DOMContentLoaded', () => {
@@ -288,8 +324,10 @@
     renderStart();
     let startHidden = false; try { startHidden = localStorage.getItem('tmStartHidden') === '1'; } catch { /* ignore */ }
     els.start.hidden = startHidden;
+    syncStartAria();
     els.startBtn && els.startBtn.addEventListener('click', () => {
       els.start.hidden = !els.start.hidden;
+      syncStartAria();
       try { localStorage.setItem('tmStartHidden', els.start.hidden ? '1' : '0'); } catch { /* ignore */ }
     });
     const tab = document.querySelector('.tab[data-tab="overview"]');
