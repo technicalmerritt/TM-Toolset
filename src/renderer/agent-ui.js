@@ -15,6 +15,10 @@
   let readyPath = null; // the verified installer on disk (manual fallback)
 
   function $(s) { return document.querySelector(s); }
+  // Shared toast (writes to the global #toast). Needed because the no-ticket guard
+  // in open() fires before the modal — and its els.status — exists; without this,
+  // that guard threw ReferenceError and silently did nothing.
+  function toast(msg, err) { const t = $('#toast'); if (!t) return; t.textContent = msg; t.className = 'toast toast--show' + (err ? ' toast--error' : ''); clearTimeout(toast._t); toast._t = setTimeout(() => (t.className = 'toast'), 3600); }
   function status(msg, kind) {
     els.status.textContent = msg || '';
     els.status.style.color = kind === 'error' ? 'var(--danger)' : kind === 'ok' ? '#7fd6a0' : 'var(--text-dim)';

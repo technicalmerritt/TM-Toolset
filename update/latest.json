@@ -1,6 +1,6 @@
 {
-  "version": "0.70.107",
-  "notes": "Wording & consistency polish across the whole app (no behaviour changes). Every 'post this tab to the ticket' button now reads 'Send to Syncro' (was 'Post to Syncro' / 'Post to Syncro ticket' on BIOS, Thermals, Checklist, Report and BitLocker). The 'load a ticket first' prompt is now worded the same everywhere. Fixed a drive-test tip that pointed at an old menu name (now 'Storage → Backup & Clone → Disk Map → Format'). The Tools tab now shows a clear message instead of a blank area when its feed is empty or offline. Tidied progress text ('Measuring…', 'Downloading…') and a couple of mislabelled names so the same feature isn't called three things.",
-  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.107.zip",
-  "sha256": "39a96bf76bf0dc38ae0cc7d676d8cf18cc38c3c155a86c0f206197567387e94c"
+  "version": "0.70.108",
+  "notes": "Bug fix: the 'Install agent' button in the ticket bar did nothing when no ticket was loaded — instead of showing 'Pick a ticket first', it hit a missing helper and silently failed. It now shows the prompt as intended. (The agent installer itself was unaffected; this only fixes the no-ticket guard message.)",
+  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.108.zip",
+  "sha256": "81cfdf643333050a100835203efb0a322649ab5f7a9a4af55673fe3b76ffd847"
 }
