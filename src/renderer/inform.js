@@ -180,7 +180,6 @@
         ['Activation', os.activation],
       ])
     );
-    els.content.appendChild(osCard);
 
     // Hardware
     const hw = card('Hardware');
@@ -228,15 +227,14 @@
         )
       );
     }
-    els.content.appendChild(hw);
-
     // Disks & volumes
+    let dkCard = null;
     const disks = arr(d.disks);
     const vols = arr(d.volumes);
     if (disks.length || vols.length) {
-      const dk = card('Disks & volumes');
+      dkCard = card('Disks & volumes');
       if (disks.length) {
-        dk.appendChild(
+        dkCard.appendChild(
           table(
             ['Drive', 'Type', 'Bus', 'Size', 'Health', 'Wear'],
             disks.map((x) => [x.model, x.media, x.bus, x.sizeGB ? x.sizeGB + ' GB' : '', x.health, x.wearPct != null ? x.wearPct + '%' : ''])
@@ -244,8 +242,8 @@
         );
       }
       if (vols.length) {
-        dk.appendChild(el('h4', 'info-sub', 'Volumes'));
-        dk.appendChild(
+        dkCard.appendChild(el('h4', 'info-sub', 'Volumes'));
+        dkCard.appendChild(
           table(
             ['Drive', 'Label', 'File system', 'Free', 'Size', 'Free %'],
             vols.map((v) => [v.drive, v.label, v.fs,
@@ -255,7 +253,6 @@
           )
         );
       }
-      els.content.appendChild(dk);
     }
 
     // Security
@@ -273,8 +270,6 @@
     if (fw.length) sc.appendChild(el('p', 'info-line', 'Firewall — ' + fw.map((f) => `${f.profile}: ${f.enabled ? 'on' : 'off'}`).join(', ')));
     const avs = arr(sec.avProducts);
     if (avs.length) sc.appendChild(el('p', 'info-line', 'Antivirus — ' + avs.map((a) => `${a.name}${a.active ? ' (active)' : ' (inactive)'}`).join(', ')));
-    els.content.appendChild(sc);
-
     // Network
     const nc = card('Network');
     nc.appendChild(
@@ -293,8 +288,6 @@
         )
       );
     }
-    els.content.appendChild(nc);
-
     // History
     const hc = card('History');
     hc.appendChild(
@@ -307,8 +300,6 @@
     );
     const usb = arr(hist.usbDevices);
     if (usb.length) hc.appendChild(el('p', 'info-line', 'USB devices seen — ' + usb.slice(0, 12).join(', ')));
-    els.content.appendChild(hc);
-
     // Installed programs — with a live filter (this is the longest list here)
     const progs = arr(d.programs);
     const pc = card(`Installed programs (${progs.length})`);
@@ -340,7 +331,14 @@
     } else {
       pc.appendChild(el('p', 'muted', 'No installed programs were enumerated.'));
     }
-    els.content.appendChild(pc);
+    // Lay out the cards: Hardware full-width first (it's what a tech checks
+    // first, and its wide tables earn the room), then the four short cards pair
+    // two-per-row, then the remaining wide cards. Spanning the data-heavy cards
+    // keeps every row full, so no short card is stranded beside a tall one.
+    hw.classList.add('info-card--span');
+    if (dkCard) dkCard.classList.add('info-card--span');
+    pc.classList.add('info-card--span');
+    [hw, osCard, sc, nc, hc, dkCard, pc].forEach((cardEl) => cardEl && els.content.appendChild(cardEl));
   }
 
   async function exportText() {

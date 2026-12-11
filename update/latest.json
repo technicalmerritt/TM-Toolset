@@ -1,6 +1,6 @@
 {
-  "version": "0.70.113",
-  "notes": "System Information now shows full RAM detail. Each memory module lists its generation (DDR4, DDR5, LPDDR5, etc.), form factor (DIMM for desktops, SODIMM for laptops) and both its rated and actual running speed. The summary line reads at a glance - e.g. '16 GB - DDR5 - 1 of 2 slots used' - and a plain-English note tells you whether the RAM is upgradeable (free slots), replaceable (socketed but full) or possibly soldered to the board, plus the board's maximum supported capacity. The DDR generation is also written to the Syncro asset's RAM field when you create one.",
-  "zip": "tmtoolset-app-0.70.113.zip",
-  "sha256": "9bec08e958cfcbd2eee9666cc20f7587b27f0ee9a39c81103328200d6daaa35f"
+  "version": "0.70.114",
+  "notes": "System Information is tidier and easier to read. Hardware now sits full-width at the top (it's usually the first thing you check, and its tables finally have room), the four short cards - Operating System, Security, Network, History - pair up two per row, and the wide cards (Disks & volumes, Installed programs) span the full width. No more big empty gap beside a short card. On a narrow window it all drops cleanly to a single column.",
+  "zip": "tmtoolset-app-0.70.114.zip",
+  "sha256": "821993ceca9a3b5020ebb6015d7cb0d0b1dedad871dfbbe0dd930d65338aa283"
 }

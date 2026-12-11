@@ -944,9 +944,22 @@ body {
 
 .info-content {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: 1fr 1fr;
   gap: 14px;
   align-items: start;
+}
+
+/* Narrow panel: drop to a single column so cards never get cramped. */
+@media (max-width: 760px) {
+  .info-content {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Data-heavy cards (Hardware, Disks, Installed programs) span both columns so
+   every grid row stays full and no short card is stranded beside a tall one. */
+.info-card--span {
+  grid-column: 1 / -1;
 }
 
 .info-card {
