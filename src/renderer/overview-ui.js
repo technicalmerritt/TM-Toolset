@@ -241,13 +241,19 @@
   async function buildPassport() {
     const btn = els.passport; if (!btn) return;
     btn.disabled = true; const orig = btn.textContent; btn.textContent = 'Gathering…';
-    const [dr, bat, cr, dev, net, bios] = await Promise.all([
-      safe(window.drives && window.drives.list()), safe(window.battery && window.battery.list()),
-      safe(window.crash && window.crash.list()), safe(window.devices && window.devices.list()),
-      safe(window.net && window.net.info()), safe(window.bios && window.bios.info()),
-    ]);
-    const html = passportHtml({ dr, bat, cr, dev, net, bios });
-    btn.disabled = false; btn.textContent = orig;
+    let html;
+    try {
+      const [dr, bat, cr, dev, net, bios] = await Promise.all([
+        safe(window.drives && window.drives.list()), safe(window.battery && window.battery.list()),
+        safe(window.crash && window.crash.list()), safe(window.devices && window.devices.list()),
+        safe(window.net && window.net.info()), safe(window.bios && window.bios.info()),
+      ]);
+      html = passportHtml({ dr, bat, cr, dev, net, bios });
+    } finally {
+      // Always restore the button, even if gathering/formatting throws, so it can
+      // never get stuck on "Gathering…" (the one busy-flow that lacked this guard).
+      btn.disabled = false; btn.textContent = orig;
+    }
     try {
       const res = await window.report.saveHtml({ name: 'TM-Health-Passport-' + new Date().toISOString().slice(0, 10), html });
       const t = document.getElementById('toast');

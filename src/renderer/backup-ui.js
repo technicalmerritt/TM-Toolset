@@ -468,7 +468,7 @@
     if (!mounted.length) return;
     const h = el('h4', 'info-sub', 'Mounted images');
     els.mounts.appendChild(h);
-    mounted.forEach((m, i) => {
+    mounted.forEach((m) => {
       const row = el('div', 'bk-mountrow');
       const info = el('div', 'bk-mountrow__info');
       info.appendChild(el('span', 'bk-mono', m.name));
@@ -485,7 +485,10 @@
         umBtn.disabled = true;
         window.backup.mount({ action: 'unmount', imagePath: m.path, mountDir: m.mountDir }).then((res) => {
           const d = (res && res.data) || {};
-          if (res && res.ok && d.ok) { mounted.splice(i, 1); renderMounts(); toast('Unmounted.'); }
+          // Splice by identity, not the render-time index `i`: unmount only disables
+          // its own button, so two concurrent unmounts can resolve out of order and a
+          // stale `i` would remove the wrong row (desyncing the list from reality).
+          if (res && res.ok && d.ok) { const idx = mounted.indexOf(m); if (idx >= 0) mounted.splice(idx, 1); renderMounts(); toast('Unmounted.'); }
           else { toast('Unmount failed: ' + explainErr(d.error || (res && res.error))); umBtn.disabled = false; }
         }).catch((e) => { toast('Unmount failed: ' + ((e && e.message) || e)); umBtn.disabled = false; });
       });

@@ -1,6 +1,6 @@
 {
-  "version": "0.70.104",
-  "notes": "Checklist reliability fix. When you switched from one ticket to another while a checklist edit was still saving in the background, that pending save could be stamped with the new ticket's number and customer instead of the one it belonged to — quietly mislabelling the saved checklist. Saves are now always tagged with the correct ticket. Also a small internal tidy-up to the motherboard power diagnostic (no visible change).",
-  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.104.zip",
-  "sha256": "d79213b4f0ac10612365fa800b8719436c13f5d40b35124d3e1ac463f2b05d35"
+  "version": "0.70.105",
+  "notes": "Reliability fixes. (1) The checklist 'Post to Syncro' button now refuses to post if you changed the ticket in the top bar after opening the checklist — previously it could attach one customer's checklist to another customer's ticket; reopen the Checklists tab to load the current ticket first. (2) Debloat: ticked apps are no longer cleared when you type in the search box or toggle 'Flagged only' — your selection now survives filtering. (3) Backup: unmounting one of several mounted images no longer removes the wrong row from the list. (4) Feedback: a fast double-click on 'Add' no longer creates a duplicate note. Plus small internal safety tidy-ups on the Overview health-passport and Drive Health 'Send to Syncro'.",
+  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.105.zip",
+  "sha256": "a92bea852e469642a7252c47cf1576bbede07901df560ac6feb70c28d5ec4b10"
 }

@@ -824,8 +824,22 @@
     if (!els.list) return;
     els.refresh && els.refresh.addEventListener('click', load);
     els.syncro && els.syncro.addEventListener('click', () => {
-      if (!loaded) { load().then(() => window.tmSyncroPost(els.syncro, 'TM Toolset — Drive Health', buildSyncroHtml())); }
-      else window.tmSyncroPost(els.syncro, 'TM Toolset — Drive Health', buildSyncroHtml());
+      const post = () => window.tmSyncroPost(els.syncro, 'TM Toolset — Drive Health', buildSyncroHtml());
+      if (!loaded) {
+        // First click auto-loads, then posts. load() is async and the top bar is
+        // reachable meanwhile, so re-check the ticket didn't change during the load
+        // before posting — otherwise the report could land on the wrong ticket.
+        const before = window.activeTicket && window.activeTicket.get();
+        load().then(() => {
+          const after = window.activeTicket && window.activeTicket.get();
+          if (before && after && before.id !== after.id) {
+            const t = document.getElementById('toast');
+            if (t) { t.textContent = 'Ticket changed while loading — click Send to Syncro again to post to the current ticket.'; t.className = 'toast toast--show toast--error'; setTimeout(() => (t.className = 'toast'), 4200); }
+            return;
+          }
+          post();
+        });
+      } else post();
     });
     if (window.drives && window.drives.onTestProgress) {
       window.drives.onTestProgress((p) => {

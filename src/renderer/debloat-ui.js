@@ -4,6 +4,7 @@
 (function () {
   const els = {};
   let apps = [];
+  const selKeys = new Set(); // uninstall selections, kept across search/filter re-renders
   let busy = false;
   let loadedOnce = false;
 
@@ -25,6 +26,7 @@
       const d = (res && res.data) || {};
       if (!res || !res.ok || d.ok !== true) { showScanError((d && d.error) || (res && res.error)); return; }
       apps = d.apps || [];
+      selKeys.clear(); // a fresh scan starts with nothing selected
       render();
     }).catch((e) => { showScanError((e && e.message) || ''); });
   }
@@ -47,7 +49,8 @@
     for (const a of shown) {
       const row = el('label', 'db-row' + (a.bloat ? ' db-row--bloat' : ''));
       const cb = el('input'); cb.type = 'checkbox'; cb.dataset.kind = a.kind; cb.dataset.key = a.key;
-      cb.addEventListener('change', updateBtn);
+      cb.checked = selKeys.has(a.key); // restore selection after a search/filter re-render
+      cb.addEventListener('change', () => { if (cb.checked) selKeys.add(a.key); else selKeys.delete(a.key); updateBtn(); });
       row.appendChild(cb);
       const info = el('div', 'db-row__info');
       const title = el('div', 'db-row__name', a.name);
@@ -64,7 +67,9 @@
   }
 
   function selected() {
-    return Array.from(els.list.querySelectorAll('input[type=checkbox]:checked')).map((c) => ({ kind: c.dataset.kind, key: c.dataset.key }));
+    // From the backing Set, not the live DOM, so selections survive a search/filter
+    // re-render and still include rows currently filtered out of view.
+    return apps.filter((a) => selKeys.has(a.key)).map((a) => ({ kind: a.kind, key: a.key }));
   }
   function updateBtn() {
     const n = selected().length;

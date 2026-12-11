@@ -8,6 +8,7 @@
   const els = {};
   let ITEMS = [];
   let filter = 'open';
+  let adding = false;                         // guards against a double-click adding the note twice
   let recog = null, listening = false;       // speech-to-text
   let mediaRec = null, recording = false, chunks = []; // voice-memo fallback
   const speechSupported = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -88,13 +89,16 @@
 
   // ---------- add ----------
   function addItem(extra) {
+    if (adding) return; // a fast double-click would otherwise add the same note twice
     const text = (els.text.value || '').trim();
     const payload = Object.assign({ type: typeChecked(), text }, extra || {});
     if (!payload.text && !payload.audio) { toast('Type something or record a memo first.'); return; }
+    adding = true;
+    const addBtn = document.getElementById('fbAdd'); if (addBtn) addBtn.disabled = true;
     window.feedback.add(payload).then((r) => {
       if (r && r.ok) { els.text.value = ''; toast('Added.'); load(); }
       else toast('Could not add that.');
-    }).catch(() => toast('Could not add that.'));
+    }).catch(() => toast('Could not add that.')).finally(() => { adding = false; if (addBtn) addBtn.disabled = false; });
   }
 
   // ---------- mic: dictation ----------

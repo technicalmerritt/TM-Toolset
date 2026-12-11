@@ -227,6 +227,20 @@
   }
 
   function doPost() {
+    // The on-screen checklist belongs to currentKey (captured at load). The panel
+    // does NOT auto-reload while its tab is already open, so if the active ticket
+    // changed in the top bar since load, tmSyncroPost would send THIS ticket's
+    // checklist to the DIFFERENT live ticket — a cross-customer bleed into Syncro.
+    // Refuse and tell the tech to reopen the tab, mirroring getForReport()'s guard.
+    if (ticketId() !== currentKey) {
+      const t = document.getElementById('toast');
+      if (t) {
+        t.textContent = 'This checklist is for ticket #' + (currentMeta.number || '?') + '. Reopen the Checklists tab to load the current ticket before posting.';
+        t.className = 'toast toast--show toast--error';
+        clearTimeout(doPost._t); doPost._t = setTimeout(() => (t.className = 'toast'), 4200);
+      }
+      return;
+    }
     if (window.tmSyncroPost) window.tmSyncroPost(els.post, 'TM Toolset — Intake / QC checklist', buildSyncroHtml());
   }
 
