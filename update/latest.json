@@ -1,6 +1,6 @@
 {
-  "version": "0.70.105",
-  "notes": "Reliability fixes. (1) The checklist 'Post to Syncro' button now refuses to post if you changed the ticket in the top bar after opening the checklist — previously it could attach one customer's checklist to another customer's ticket; reopen the Checklists tab to load the current ticket first. (2) Debloat: ticked apps are no longer cleared when you type in the search box or toggle 'Flagged only' — your selection now survives filtering. (3) Backup: unmounting one of several mounted images no longer removes the wrong row from the list. (4) Feedback: a fast double-click on 'Add' no longer creates a duplicate note. Plus small internal safety tidy-ups on the Overview health-passport and Drive Health 'Send to Syncro'.",
-  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.105.zip",
-  "sha256": "a92bea852e469642a7252c47cf1576bbede07901df560ac6feb70c28d5ec4b10"
+  "version": "0.70.106",
+  "notes": "Battery accuracy + checklist convenience. (1) When a laptop's battery wear can't be read (the firmware reports no design capacity), the Overview dashboard and the printed customer Health Passport no longer show a misleading '100% health / 0% worn' — they now say 'wear could not be read', matching the Battery tab. (2) The Checklists panel now follows the ticket you have loaded in the top bar: switch tickets and it reloads to that ticket automatically, so you always see — and post — the right customer's checklist.",
+  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.106.zip",
+  "sha256": "a0d14ff2197eba95831742d20c41f7f4d628cf30aaa588a84eca1f8ec00486b4"
 }

@@ -324,5 +324,14 @@
 
     // First load (handles the case where the app reopens on this tab).
     loadForCurrentTicket();
+
+    // Keep the panel synced when the active ticket changes in the top bar, even
+    // while this tab is already open — otherwise it would keep showing (and the
+    // Post button could send) a previous ticket's checklist. The guard mirrors
+    // the tab-click handler; onChange fires once immediately on subscribe, which
+    // the guard no-ops (currentKey already equals the live ticket after first load).
+    if (window.activeTicket && window.activeTicket.onChange) {
+      window.activeTicket.onChange(() => { if (ticketId() !== currentKey) loadForCurrentTicket(); });
+    }
   });
 })();

@@ -157,10 +157,18 @@
         els.grid.appendChild(tile('battery', '🔋', 'Battery', 'N/A', 'no battery (desktop)', ''));
       } else {
         const b = arr(d.batteries)[0] || {};
-        const wear = num(b.wearPct);
-        const cls = wear >= 40 ? 'bad' : wear >= 25 ? 'warn' : 'good';
-        if (wear >= 25) attention.push('battery ' + wear + '% worn');
-        els.grid.appendChild(tile('battery', '🔋', 'Battery', (100 - Math.round(wear)) + '%', 'health - ' + wear + '% worn', cls));
+        // Wear can be genuinely unreadable (firmware reports no design capacity).
+        // Don't fabricate a reassuring 100%/green — show it as unknown, like the
+        // Battery tab does (num(null) would otherwise default to 0 = "100% good").
+        const wearKnown = typeof b.wearPct === 'number' && Number.isFinite(b.wearPct);
+        if (!wearKnown) {
+          els.grid.appendChild(tile('battery', '🔋', 'Battery', '?', 'wear could not be read', 'warn'));
+        } else {
+          const wear = b.wearPct;
+          const cls = wear >= 40 ? 'bad' : wear >= 25 ? 'warn' : 'good';
+          if (wear >= 25) attention.push('battery ' + wear + '% worn');
+          els.grid.appendChild(tile('battery', '🔋', 'Battery', (100 - Math.round(wear)) + '%', 'health - ' + wear + '% worn', cls));
+        }
       }
     } else {
       els.grid.appendChild(tile('battery', '🔋', 'Battery', '—', 'could not read', ''));
@@ -220,7 +228,7 @@
       }
     }
     let batt = '';
-    if (d.bat && d.bat.ok && d.bat.data && d.bat.data.hasBattery) { const b = arr(d.bat.data.batteries)[0] || {}; batt = row('Battery', (100 - Math.round(num(b.wearPct))) + '% health (' + num(b.wearPct) + '% worn)'); }
+    if (d.bat && d.bat.ok && d.bat.data && d.bat.data.hasBattery) { const b = arr(d.bat.data.batteries)[0] || {}; const wk = typeof b.wearPct === 'number' && Number.isFinite(b.wearPct); batt = row('Battery', wk ? ((100 - Math.round(b.wearPct)) + '% health (' + b.wearPct + '% worn)') : 'wear could not be read'); }
     const bios = (d.bios && d.bios.ok && d.bios.data) ? d.bios.data : {};
     const net = (d.net && d.net.ok && d.net.data) ? d.net.data : {};
     const warns = arr(net.warnings).map((w) => '<li>' + esc(w.title) + '</li>').join('');
