@@ -1,6 +1,6 @@
 {
-  "version": "0.70.123",
-  "notes": "New One-Click Backup tab under Backup, Imaging & Cloning. Save your workshop NAS (TrueNAS / network share) once — host, share, folder and login — then, for the ticket you're working on, back up the customer's files and create a full bootable system image straight to the NAS in two clicks. Each job gets its own folder named after the ticket and customer, the files stage copies every user's Desktop, Documents, mail and browser profiles, and a Test connection button checks the share is reachable and writable with free space before you start.",
-  "zip": "tmtoolset-app-0.70.123.zip",
-  "sha256": "dbbbdbf996441811fd3389f30e874c04882e6cf352569f6165205a73e8723bf4"
+  "version": "0.70.124",
+  "notes": "Backup → Restore & Clone: replaced the retired “Macrium Reflect Free” shortcut (Macrium ended its free version in January 2024) with Rescuezilla, a genuinely free, open-source graphical front-end for the Clonezilla engine — so both disk-to-disk clone shortcuts now point at tools that are actually free.",
+  "zip": "tmtoolset-app-0.70.124.zip",
+  "sha256": "ef24562081c8e5d6626efd16ecc98a5a6242b04e084a6b1af8df2640f86a5846"
 }
