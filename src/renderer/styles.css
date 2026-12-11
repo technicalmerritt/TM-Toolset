@@ -2909,16 +2909,42 @@ summary:focus-visible,
 .gpu-sep { border: none; border-top: 1px solid var(--bg-elev-2); margin: 12px 0; }
 .gpu-foot { font-size: 12px; margin: 8px 0 0; }
 
-.gpu-tiles { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0 2px; }
+.gpu-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 14px 0 2px; }
 .gpu-stat {
   background: var(--bg-elev-2); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 10px 16px; min-width: 104px;
+  border-radius: var(--radius); padding: 10px 16px; min-width: 0; overflow: hidden;
+  /* Column layout with the sparkline pushed down, so labels line up along the
+     bottom of a row even when one tile has a second line ("limit 170 W"). */
+  display: flex; flex-direction: column; gap: 3px;
 }
-.gpu-stat__val { font-size: 22px; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; }
+.gpu-stat .spark, .gpu-stat__val + .gpu-stat__lbl { margin-top: auto; }
+.gpu-stat__val { font-size: 22px; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.gpu-stat__val .u { font-size: 13px; font-weight: 600; color: var(--text-dim); margin-left: 2px; }
+.gpu-stat__sub { font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums; min-height: 14px; }
 .gpu-stat__lbl { font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .03em; margin-top: 2px; }
 .gpu-stat--good .gpu-stat__val { color: #3ec07a; }
 .gpu-stat--warn .gpu-stat__val { color: #f3b23c; }
 .gpu-stat--bad .gpu-stat__val { color: var(--danger); }
+.gpu-stat--muted .gpu-stat__val { color: var(--text-dim); opacity: .55; }
+.gpu-stat--muted .spark { opacity: .25; }
+.spark { display: block; width: 100%; height: 30px; margin-top: 6px; }
+
+/* Live-sensors panel (Phase 2) */
+.gpu-live-panel { margin-top: 18px; }
+.gpu-live-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.gpu-live-head .gpu-subhead { margin: 0; }
+.gpu-live-head__spacer { flex: 1 1 auto; }
+.live-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim); }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border); flex: none; }
+.live-dot--on { background: #3ec07a; animation: gpuLivePulse 1.6s infinite; }
+@keyframes gpuLivePulse {
+  0% { box-shadow: 0 0 0 0 rgba(62, 192, 122, 0.55); }
+  70% { box-shadow: 0 0 0 7px rgba(62, 192, 122, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(62, 192, 122, 0); }
+}
+@media (prefers-reduced-motion: reduce) { .live-dot--on { animation: none; } }
+.btn--stop { background: transparent; border-color: var(--danger); color: var(--danger); }
+.btn--stop:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); }
 
 .gpu-banner {
   border-radius: var(--radius); padding: 10px 14px; margin: 12px 0;

@@ -727,8 +727,13 @@ function createWindow() {
   // Apply the saved per-theme app icon (window + taskbar) once we have a window.
   readConfig().then((cfg) => { const t = cfg.theme || {}; if (t.appIcon) applyAppIcon(t.appIcon); }).catch(() => {});
   mainWindow.on('closed', () => {
+    try { gpu.stopGpuLive(); } catch { /* ignore */ }
     mainWindow = null;
   });
+  // If the page crashes it can't ask us to stop, so the live GPU monitor is
+  // stopped from this side too. (A reload is covered by the page's own
+  // beforeunload handler, and by its stop call when the GPU tab loads again.)
+  mainWindow.webContents.on('render-process-gone', () => { try { gpu.stopGpuLive(); } catch { /* ignore */ } });
 
   // Open any target=_blank / external links in the system browser, never in-app.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -1147,6 +1152,32 @@ function registerIpc() {
     } catch (err) {
       return { ok: false, error: (err && err.message) || String(err) };
     }
+  });
+
+  // Live GPU sensors (Phase 2). Streams one sample per tick to the renderer
+  // over 'gpu:sample' until stopped (or the window closes). READ-ONLY.
+  ipcMain.handle('gpu:liveStart', (_evt, opts) => {
+    const intervalMs = (opts && Number(opts.intervalMs)) || 2000;
+    try {
+      const child = gpu.startGpuLive({
+        intervalMs,
+        onSample: (sample) => {
+          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('gpu:sample', sample);
+        },
+        onError: (msg) => {
+          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('gpu:sample', { ok: false, error: msg });
+        },
+      });
+      if (!child) return { ok: false, error: 'Could not start live monitoring.' };
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || String(err) };
+    }
+  });
+
+  ipcMain.handle('gpu:liveStop', () => {
+    try { gpu.stopGpuLive(); return { ok: true }; }
+    catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
 
   ipcMain.handle('inform:export', async (_evt, data) => {
@@ -3203,4 +3234,7 @@ if (_elevating) {
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
   });
+
+  // Never leave the live GPU monitor's PowerShell running after the app exits.
+  app.on('before-quit', () => { try { gpu.stopGpuLive(); } catch { /* ignore */ } });
 }

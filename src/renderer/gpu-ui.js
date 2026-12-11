@@ -12,6 +12,10 @@
   let loading = false;
   let selectedOpt = null; // the advisor option currently chosen for the estimate
 
+  // Live-sensors state (Phase 2). Only ever one monitor runs; it's opt-in
+  // (Start/Stop) and stops when the tab is left or the window closes.
+  const live = { running: false, gotData: false, off: null, watchdog: null, hist: {}, tileEls: {}, els: {}, full: false, vramTotalMB: null };
+
   function $(s) { return document.querySelector(s); }
   function arr(v) { return Array.isArray(v) ? v : v == null ? [] : [v]; }
   // PowerShell can wrap a failed collector block as a one-element array holding
@@ -199,12 +203,6 @@
     }
     return grid;
   }
-  function stat(val, label, variant) {
-    const s = el('div', 'gpu-stat' + (variant ? ' gpu-stat--' + variant : ''));
-    s.appendChild(el('div', 'gpu-stat__val', val));
-    s.appendChild(el('div', 'gpu-stat__lbl', label));
-    return s;
-  }
   function tempVariant(t) {
     if (t == null) return '';
     if (t >= 85) return 'bad';
@@ -216,6 +214,7 @@
 
   async function load() {
     if (loading) return;
+    stopLive(); // a reload rebuilds the panel — drop any monitor bound to old DOM first
     loading = true;
     els.status.hidden = false;
     els.error.hidden = true;
@@ -287,19 +286,309 @@
         ['Device status', statusTxt],
       ]));
     });
-    // Live NVIDIA sensors, when the driver's nvidia-smi was present.
-    if (nvidiaRows.length) {
-      const r = nvidiaRows[0];
-      const tiles = el('div', 'gpu-tiles');
-      if (r.tempC != null) tiles.appendChild(stat(r.tempC + '°C', 'GPU temp', tempVariant(r.tempC)));
-      if (r.utilPct != null) tiles.appendChild(stat(r.utilPct + '%', 'Utilisation'));
-      if (r.powerW != null) tiles.appendChild(stat(Math.round(r.powerW) + ' W', 'Board power'));
-      if (r.pcieGen && r.pcieWidth) tiles.appendChild(stat('x' + r.pcieWidth + ' ' + r.pcieGen + '.0', 'PCIe link', 'good'));
-      if (r.coreClockMHz != null) tiles.appendChild(stat(r.coreClockMHz + ' MHz', 'Core clock'));
-      c.appendChild(tiles);
-    }
-    c.appendChild(el('p', 'muted gpu-foot', 'Live temps/clocks show when an NVIDIA driver (nvidia-smi) is present. AMD/Intel live sensors: a later phase.'));
+    // Live sensors panel (Phase 2): opt-in Start/Stop monitoring with sparklines.
+    if (adapters.length) c.appendChild(buildLivePanel(primary, nvidiaRows));
     return c;
+  }
+
+  // ---------- Card A: live sensors (Phase 2) ----------
+
+  // Each tile. full=true tiles only have data on NVIDIA (temp/clocks/fan/power);
+  // util + VRAM work on every vendor via Windows GPU performance counters.
+  const LIVE_TILES = [
+    { key: 'temp',  lbl: 'GPU temp',     full: true,  color: 'temp' },
+    { key: 'util',  lbl: 'Utilisation',  full: false, color: 'info' },
+    { key: 'power', lbl: 'Board power',  full: true,  color: 'accent', sub: true },
+    { key: 'core',  lbl: 'Core clock',   full: true,  color: 'accent' },
+    { key: 'mem',   lbl: 'Memory clock', full: true,  color: 'accent' },
+    { key: 'fan',   lbl: 'Fan',          full: true,  color: 'accent' },
+    { key: 'vram',  lbl: 'VRAM used',    full: false, color: 'info', sub: true },
+    { key: 'pcie',  lbl: 'PCIe link',    full: true,  color: 'good', static: true },
+  ];
+
+  function fmtMB(mb) { return mb >= 1024 ? Math.round(mb / 1024) + ' GB' : mb + ' MB'; }
+
+  // "x16 4.0" from an nvidia-smi row, or null. nvidia-smi prints "[N/A]" for an
+  // unreadable link, and the one-shot collector passes that text through, so only
+  // real numbers count — otherwise the tile and the checklist would show it as a link.
+  function pcieLabel(nv) {
+    if (!nv) return null;
+    const num = (x) => (/^\d+$/.test(String(x == null ? '' : x).trim()) ? String(x).trim() : null);
+    const width = num(nv.pcieWidth);
+    if (!width) return null;
+    return 'x' + width + ' ' + (num(nv.pcieGen) || '?') + '.0';
+  }
+
+  // Normalise a raw sample into a flat view. For NVIDIA, the per-GPU nvidia-smi
+  // figures win over the machine-wide performance counters; util + VRAM fall
+  // back to the counters (which cover AMD/Intel too).
+  function liveView(s) {
+    if (!s) return null;
+    const nv = s.nvidia || null;
+    return {
+      util: nv && nv.utilPct != null ? nv.utilPct : (s.util != null ? s.util : null),
+      vram: nv && nv.vramUsedMB != null ? nv.vramUsedMB : (s.vramUsedMB != null ? s.vramUsedMB : null),
+      vramTotal: nv && nv.vramTotalMB != null ? nv.vramTotalMB : live.vramTotalMB,
+      temp: nv ? nv.tempC : null,
+      power: nv && nv.powerW != null ? Math.round(nv.powerW) : null,
+      powerLimit: nv && nv.powerLimitW != null ? Math.round(nv.powerLimitW) : null,
+      core: nv ? nv.coreClockMHz : null,
+      mem: nv ? nv.memClockMHz : null,
+      fan: nv ? nv.fanPct : null,
+      pcie: pcieLabel(nv),
+    };
+  }
+
+  function liveTileText(key, v) {
+    if (!v) return { val: '—', unit: '', sub: '' };
+    switch (key) {
+      case 'temp':  return { val: v.temp == null ? '—' : String(v.temp), unit: v.temp == null ? '' : '°C', sub: '' };
+      case 'util':  return { val: v.util == null ? '—' : String(v.util), unit: v.util == null ? '' : '%', sub: '' };
+      case 'power': return { val: v.power == null ? '—' : String(v.power), unit: v.power == null ? '' : 'W', sub: v.powerLimit != null ? 'limit ' + v.powerLimit + ' W' : '' };
+      case 'core':  return { val: v.core == null ? '—' : String(v.core), unit: v.core == null ? '' : 'MHz', sub: '' };
+      case 'mem':   return { val: v.mem == null ? '—' : String(v.mem), unit: v.mem == null ? '' : 'MHz', sub: '' };
+      case 'fan':   return { val: v.fan == null ? '—' : String(v.fan), unit: v.fan == null ? '' : '%', sub: '' };
+      case 'vram': {
+        const sub = v.vramTotal ? 'of ' + fmtMB(v.vramTotal) : '';
+        if (v.vram == null) return { val: '—', unit: '', sub: sub };
+        const useGB = v.vram >= 1024;
+        return { val: useGB ? (v.vram / 1024).toFixed(1) : String(v.vram), unit: useGB ? 'GB' : 'MB', sub: sub };
+      }
+      case 'pcie':  return { val: v.pcie || '—', unit: '', sub: '' };
+      default:      return { val: '—', unit: '', sub: '' };
+    }
+  }
+
+  function liveHistVal(key, v) {
+    if (!v) return null;
+    return { temp: v.temp, util: v.util, power: v.power, core: v.core, mem: v.mem, fan: v.fan, vram: v.vram }[key];
+  }
+
+  function liveColor(key, v) {
+    if (key === 'temp' && v && v.temp != null) return v.temp >= 85 ? 'rgb(255,92,108)' : v.temp >= 70 ? 'rgb(243,178,60)' : 'rgb(62,192,122)';
+    const def = (LIVE_TILES.find((t) => t.key === key) || {}).color || 'accent';
+    return { info: 'rgb(76,141,255)', accent: 'rgb(242,100,25)', good: 'rgb(62,192,122)', temp: 'rgb(62,192,122)' }[def] || 'rgb(242,100,25)';
+  }
+
+  // Minimal area sparkline on a canvas (CSP-safe — no inline anything).
+  function drawSpark(canvas, dataArr, color) {
+    const d = (dataArr || []).filter((x) => x != null);
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const w = canvas.clientWidth || 130;
+    const h = 30;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, w, h);
+    if (d.length < 2) return;
+    let min = Math.min.apply(null, d);
+    let max = Math.max.apply(null, d);
+    if (max - min < 1) { min -= 1; max += 1; }
+    const pad = 3;
+    const x = (i) => (i / (d.length - 1)) * (w - 2) + 1;
+    const y = (val) => h - pad - ((val - min) / (max - min)) * (h - pad * 2);
+    const rgba = color.replace('rgb(', 'rgba(').replace(')', ',0.14)');
+    ctx.beginPath();
+    ctx.moveTo(x(0), h);
+    d.forEach((val, i) => ctx.lineTo(x(i), y(val)));
+    ctx.lineTo(x(d.length - 1), h);
+    ctx.closePath();
+    ctx.fillStyle = rgba;
+    ctx.fill();
+    ctx.beginPath();
+    d.forEach((val, i) => (i ? ctx.lineTo(x(i), y(val)) : ctx.moveTo(x(i), y(val))));
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.6;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    const lx = x(d.length - 1);
+    const ly = y(d[d.length - 1]);
+    ctx.beginPath();
+    ctx.arc(lx, ly, 2.2, 0, 7);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  function livePaint(v) {
+    LIVE_TILES.forEach((def) => {
+      const refs = live.tileEls[def.key];
+      if (!refs) return;
+      const isLive = def.full ? live.full : true;
+      if (!isLive) return; // muted tiles keep their "n/a"
+      refs.tile.className = 'gpu-stat';
+      if (def.key === 'temp' && v && v.temp != null) { const tc = tempVariant(v.temp); if (tc) refs.tile.className = 'gpu-stat gpu-stat--' + tc; }
+      const txt = liveTileText(def.key, v);
+      refs.val.textContent = txt.val;
+      refs.unit.textContent = txt.unit;
+      if (refs.sub) refs.sub.textContent = txt.sub;
+      if (refs.spark) {
+        const hv = liveHistVal(def.key, v);
+        if (hv != null) {
+          if (!live.hist[def.key]) live.hist[def.key] = [];
+          live.hist[def.key].push(hv);
+          if (live.hist[def.key].length > 60) live.hist[def.key].shift();
+        }
+        drawSpark(refs.spark, live.hist[def.key] || [], liveColor(def.key, v));
+      }
+    });
+  }
+
+  // gapSec (optional, 'on' only): measured seconds between the last two samples,
+  // so the chip states the real cadence rather than the requested one.
+  function setChip(state, gapSec) {
+    const on = state === 'on' || state === 'starting';
+    if (live.els.monitorPill) {
+      live.els.monitorPill.className = 'gpu-pill gpu-pill--' + (on ? 'ok' : 'info');
+      live.els.monitorPill.textContent = on ? 'Monitoring live' : 'Auto monitor';
+    }
+    if (!live.els.dot || !live.els.chipText) return;
+    if (state === 'on') {
+      live.els.dot.className = 'live-dot live-dot--on';
+      live.els.chipText.textContent = gapSec ? 'Monitoring · every ~' + Math.max(1, Math.round(gapSec)) + ' s' : 'Monitoring · live';
+    }
+    else if (state === 'starting') { live.els.dot.className = 'live-dot live-dot--on'; live.els.chipText.textContent = 'Starting…'; }
+    else if (state === 'snapshot') { live.els.dot.className = 'live-dot'; live.els.chipText.textContent = 'Snapshot — press Start for live'; }
+    else { live.els.dot.className = 'live-dot'; live.els.chipText.textContent = 'Not monitoring'; }
+  }
+  function setToggle(running) {
+    if (!live.els.toggle) return;
+    live.els.toggle.textContent = running ? 'Stop' : 'Start live monitoring';
+    live.els.toggle.className = running ? 'btn btn--stop btn--sm' : 'btn btn--primary btn--sm';
+    live.els.toggle.setAttribute('aria-pressed', String(!!running));
+  }
+  function showLiveError(msg) { if (live.els.err) { live.els.err.textContent = msg; live.els.err.hidden = false; } }
+
+  // Re-armed only by ticks that carry READABLE data, so if it ever fires, 20s
+  // have passed with nothing to show — either from Start (a machine with no
+  // readable sensors: the collector still emits all-null ticks there, which must
+  // not count) or since the last good tick (the stream stalled). 20s is generous
+  // on purpose: PowerShell can be slow to start on a sick machine or a USB stick.
+  const LIVE_WATCHDOG_MS = 20000;
+  function armWatchdog() {
+    if (live.watchdog) clearTimeout(live.watchdog);
+    live.watchdog = setTimeout(() => {
+      if (!live.running) return;
+      showLiveError(live.gotData
+        ? 'Live sensor data stopped arriving, so monitoring was stopped. Press Start to try again.'
+        : 'No readable sensor data came back — this machine may not expose GPU sensors to Windows (common under remote desktop, with a basic display driver, or for AMD/Intel on non-English Windows).');
+      stopLive();
+    }, LIVE_WATCHDOG_MS);
+  }
+
+  function onLiveSample(s) {
+    if (!live.running) return; // a sample can arrive in-flight just after Stop — ignore it
+    if (s && s.ok === false) { showLiveError('Live monitoring stopped: ' + (s.error || 'read failed') + '.'); stopLive(); return; }
+    const hasData = !!(s && (s.util != null || s.vramUsedMB != null || s.nvidia));
+    if (!hasData) return; // empty tick: don't re-arm — the watchdog decides it's a no-sensor machine
+    const now = Date.now();
+    const gap = live.lastAt ? (now - live.lastAt) / 1000 : null;
+    live.lastAt = now;
+    live.gotData = true;
+    if (live.els.err) live.els.err.hidden = true;
+    setChip('on', gap);
+    livePaint(liveView(s));
+    armWatchdog();
+  }
+
+  async function startLive() {
+    if (live.running) return;
+    if (!(window.gpu && window.gpu.liveStart && window.gpu.onSample)) { showLiveError('Update the app to use live monitoring.'); return; }
+    live.running = true;
+    live.gotData = false;
+    live.lastAt = null;
+    live.hist = {};
+    if (live.els.err) live.els.err.hidden = true;
+    setToggle(true);
+    setChip('starting');
+    try { live.off = window.gpu.onSample(onLiveSample); } catch (e) { /* ignore */ }
+    armWatchdog();
+    let r = null;
+    try { r = await window.gpu.liveStart({ intervalMs: 2000 }); } catch (e) { r = { ok: false, error: (e && e.message) || String(e) }; }
+    if (!r || !r.ok) { showLiveError((r && r.error) || 'Could not start live monitoring.'); stopLive(); }
+  }
+
+  function stopLive() {
+    const was = live.running;
+    live.running = false;
+    if (live.off) { try { live.off(); } catch (e) { /* ignore */ } live.off = null; }
+    if (live.watchdog) { clearTimeout(live.watchdog); live.watchdog = null; }
+    // Always tell main to stop, even if this page thinks nothing is running: after
+    // a renderer reload main may still hold a child this page knows nothing about.
+    if (window.gpu && window.gpu.liveStop) {
+      try { const p = window.gpu.liveStop(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* ignore */ }
+    }
+    if (was) setToggle(false);
+    setChip('idle');
+  }
+
+  function buildLivePanel(primary, nvidiaRows) {
+    stopLive(); // a re-render replaces these elements — never leave a monitor bound to stale DOM
+    const wrap = el('div', 'gpu-live-panel');
+    live.full = nvidiaRows.length > 0;
+    const nv0 = live.full ? nvidiaRows[0] : null;
+    live.vramTotalMB = nv0 && nv0.vramTotalMB != null ? nv0.vramTotalMB : (primary && primary.vramMB) || null;
+    live.tileEls = {};
+
+    const head = el('div', 'gpu-live-head');
+    head.appendChild(el('h4', 'gpu-subhead', 'Live sensors'));
+    head.appendChild(el('span', 'gpu-live-head__spacer'));
+    const chip = el('span', 'live-chip');
+    const dot = el('span', 'live-dot');
+    const chipText = el('span', null, 'Not monitoring');
+    chip.appendChild(dot);
+    chip.appendChild(chipText);
+    head.appendChild(chip);
+    const toggle = el('button', 'btn btn--primary btn--sm', 'Start live monitoring');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-pressed', 'false');
+    head.appendChild(toggle);
+    wrap.appendChild(head);
+    live.els = { dot: dot, chipText: chipText, toggle: toggle, err: null };
+
+    const tiles = el('div', 'gpu-tiles');
+    LIVE_TILES.forEach((def) => {
+      const isLive = def.full ? live.full : true;
+      const tile = el('div', 'gpu-stat' + (isLive ? '' : ' gpu-stat--muted'));
+      const valWrap = el('div', 'gpu-stat__val');
+      // A tile this card can't feed reads "n/a" (the footnote says why); a live
+      // tile reads "—" until its first value arrives.
+      const valText = document.createTextNode(isLive ? '—' : 'n/a');
+      const unit = el('span', 'u', '');
+      valWrap.appendChild(valText);
+      valWrap.appendChild(unit);
+      tile.appendChild(valWrap);
+      let sub = null;
+      if (def.sub) { sub = el('div', 'gpu-stat__sub', ''); tile.appendChild(sub); }
+      let spark = null;
+      if (!def.static) { spark = el('canvas', 'spark'); tile.appendChild(spark); }
+      tile.appendChild(el('div', 'gpu-stat__lbl', def.lbl));
+      tiles.appendChild(tile);
+      live.tileEls[def.key] = { tile: tile, val: valText, unit: unit, sub: sub, spark: spark };
+    });
+    wrap.appendChild(tiles);
+
+    const err = el('p', 'gpu-banner gpu-banner--warn');
+    err.hidden = true;
+    err.setAttribute('role', 'alert');
+    wrap.appendChild(err);
+    live.els.err = err;
+
+    wrap.appendChild(el('p', 'muted gpu-foot', live.full
+      ? 'Live temperature, clocks, fan and power read from the NVIDIA driver (nvidia-smi). Monitoring is off until you start it, and stops when you leave the tab.'
+      : 'Windows exposes live utilisation and VRAM for this card, but not temperature, clocks, fan or power — those need a tool like HWiNFO. Monitoring is off until you start it.'));
+
+    // Seed from the one-shot snapshot so the panel shows real numbers before Start.
+    // History is cleared on BOTH sides of the seed paint: before, so points kept
+    // from an earlier monitoring run can't be drawn into the fresh tiles; after,
+    // so the snapshot itself isn't the first point of the next run's sparkline.
+    live.hist = {};
+    if (nv0) { livePaint(liveView({ nvidia: nv0 })); live.hist = {}; setChip('snapshot'); }
+    else { setChip('idle'); }
+
+    toggle.addEventListener('click', () => { if (live.running) stopLive(); else startLive(); });
+    return wrap;
   }
 
   // ---------- Card B: upgrade advisor ----------
@@ -650,13 +939,14 @@
     const vramOk = p.vramMB && p.vramMB > 0;
     const drvOk = !!p.driverVersion;
     const nv = haveNv ? nvidiaRows[0] : null;
-    const pcieOk = nv && nv.pcieWidth;
+    const pcieTxt = pcieLabel(nv);
+    const pcieOk = !!pcieTxt;
     return [
       { label: 'Card detected & correct model (not “Basic Display Adapter”)', mode: 'auto', verdict: okName ? 'pass' : 'fail' },
       { label: 'No Code 43 / device error', mode: 'auto', verdict: !haveAdapter ? 'check' : (noErr ? 'pass' : 'fail') },
       { label: 'VRAM size reported (not 0 MB)', mode: 'auto', verdict: vramOk ? 'pass' : 'fail' },
       { label: 'Driver installed (compare version to the pre-swap baseline)', mode: 'auto', verdict: drvOk ? 'info' : 'fail', pill: drvOk ? (p.driverVersion) : null },
-      { label: 'PCIe link width/speed — check under load', mode: 'auto', verdict: pcieOk ? 'info' : 'check', pill: pcieOk ? ('x' + nv.pcieWidth + ' ' + (nv.pcieGen || '?') + '.0') : null },
+      { label: 'PCIe link width/speed — check under load', mode: 'auto', verdict: pcieOk ? 'info' : 'check', pill: pcieTxt },
       { label: 'Temps / clocks / power under load within spec', mode: haveNv ? 'monitor' : 'guide' },
       { label: 'No display artifacts (flicker / corruption)', mode: 'guide' },
       { label: 'Short stress run completes with no crash / TDR', mode: 'guide' },
@@ -677,7 +967,10 @@
       const txt = r.pill ? ('Auto · ' + r.pill) : ('Auto · ' + (r.verdict === 'pass' ? 'pass' : r.verdict === 'fail' ? 'fail' : 'check'));
       pill = el('span', 'gpu-pill gpu-pill--' + kind, txt);
     } else if (r.mode === 'monitor') {
+      // Reflects the Card-A live monitor: turns green while it's running.
       pill = el('span', 'gpu-pill gpu-pill--info', 'Auto monitor');
+      live.els.monitorPill = pill;
+      if (live.running) { pill.className = 'gpu-pill gpu-pill--ok'; pill.textContent = 'Monitoring live'; }
     } else {
       pill = el('span', 'gpu-pill gpu-pill--warn', 'Guide');
     }
@@ -714,5 +1007,16 @@
     } else {
       load();
     }
+
+    // Stop live monitoring whenever the GPU tab is left (robust across tab
+    // restore and programmatic switches), the window is hidden, or it unloads —
+    // polling a GPU the tech isn't looking at is wasted CPU.
+    const panel = document.getElementById('panel-gpu');
+    if (panel && 'MutationObserver' in window) {
+      const mo = new MutationObserver(() => { if (panel.hidden && live.running) stopLive(); });
+      mo.observe(panel, { attributes: true, attributeFilter: ['hidden'] });
+    }
+    document.addEventListener('visibilitychange', () => { if (document.hidden && live.running) stopLive(); });
+    window.addEventListener('beforeunload', () => { if (live.running) stopLive(); });
   });
 })();

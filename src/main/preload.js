@@ -58,6 +58,15 @@ contextBridge.exposeInMainWorld('gpu', {
     ipcRenderer.on('gpu:progress', handler);
     return () => ipcRenderer.removeListener('gpu:progress', handler);
   },
+  // Live sensors (Phase 2): start/stop a streaming read; onSample delivers one
+  // sample per tick while it runs.
+  liveStart: (opts) => ipcRenderer.invoke('gpu:liveStart', opts),
+  liveStop: () => ipcRenderer.invoke('gpu:liveStop'),
+  onSample: (cb) => {
+    const handler = (_e, sample) => cb(sample);
+    ipcRenderer.on('gpu:sample', handler);
+    return () => ipcRenderer.removeListener('gpu:sample', handler);
+  },
 });
 
 contextBridge.exposeInMainWorld('sys', {

@@ -136,4 +136,4 @@ function runPowerShellScript(opts) {
   });
 }
 
-module.exports = { runPowerShellScript };
+module.exports = { runPowerShellScript, powershellPath };
