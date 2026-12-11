@@ -1,6 +1,6 @@
 {
-  "version": "0.70.116",
-  "notes": "Drivers & Devices — Scan & Fix revamp. The old '307 devices / 126 problems' is replaced by four honest counts of physical devices: Need a driver, Faulting, Updates available, Healthy. Dozens of duplicate HID entries from one gaming mouse now fold into a single row (e.g. 'Razer Basilisk V3  ×6 interfaces'), and devices no longer connected are moved into a collapsed 'Leftovers & duplicates' section instead of counting as problems. Every flagged item now carries a plain-English 'what this means' and 'what to do', with a one-click fix where your library or Windows Update can help. A scope banner explains exactly what's being scanned.",
-  "zip": "tmtoolset-app-0.70.116.zip",
-  "sha256": "8ed6fbab86211d0eb48b51d17a2d2d1b635f8f0df3dd3f4eb0ab1812e30efa6f"
+  "version": "0.70.117",
+  "notes": "System Information now advises, not just reports. A new 'Insights & recommendations' panel sits at the top of the tab and surfaces what actually matters — a failing or worn drive (back up first), RAM holding back a capable CPU + discrete GPU (upgrade to 16 GB), memory running single-channel with free slots (easy dual-channel win), a memory profile (XMP/EXPO) that looks disabled because RAM is running below its rated speed, and Secure Boot being off. Each finding is worded to its confidence and comes with a plain 'what to do', and the whole set can be sent to a Syncro ticket in one click. A healthy PC shows a simple all-clear.",
+  "zip": "tmtoolset-app-0.70.117.zip",
+  "sha256": "cf51a79ebd7c12bd7a93f882229909d6dc3baf1fdc525c30a87a098a19fbb056"
 }

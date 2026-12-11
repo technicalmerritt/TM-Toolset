@@ -149,6 +149,192 @@
     return (m.speedMHz || m.configuredMHz) + ' MHz';
   }
 
+  // ---- Insights: advice, not just specs. Everything here is derived from data
+  //      the collector already returns; each finding is worded honestly to its
+  //      confidence (direct reads stated plainly, inferences hedged). ----
+  function isDiscreteGpu(name) {
+    const n = ('' + (name || '')).toLowerCase();
+    if (!n) return false;
+    if (/(uhd|hd graphics|iris|intel.*graphics|radeon\(tm\) graphics|radeon graphics|vega \d+ graphics|microsoft basic|basic display|meta|parsec|ddm)/.test(n)) return false;
+    return /(geforce|\brtx\b|\bgtx\b|radeon rx|\brx ?\d{3,}|\barc\b|quadro|titan|radeon pro)/.test(n);
+  }
+  function driveSignal(x) {
+    const h = ('' + (x.health == null ? '' : x.health)).trim();
+    const wl = h.toLowerCase();
+    const pm = h.match(/(\d{1,3})\s*%/);
+    if (pm) {
+      const pct = +pm[1];
+      if (pct <= 50) return { level: 'crit', why: 'SMART health ' + pct + '%' };
+      if (pct <= 70) return { level: 'warn', why: 'SMART health ' + pct + '%' };
+    } else if (wl && !/(health|good|^ok$|^100)/.test(wl) && /(fail|bad|caution|warn|unhealth|pred|degrad)/.test(wl)) {
+      return { level: /(fail|bad|unhealth|pred)/.test(wl) ? 'crit' : 'warn', why: 'drive status: ' + h };
+    }
+    if (x.wearPct != null) {
+      if (x.wearPct >= 90) return { level: 'crit', why: 'wear ' + x.wearPct + '%' };
+      if (x.wearPct >= 80) return { level: 'warn', why: 'wear ' + x.wearPct + '%' };
+    }
+    return { level: null };
+  }
+  function computeInsights(d) {
+    const out = [];
+    const mem = d.memory || {};
+    const mods = arr(mem.modules);
+    const cpu = d.cpu || {};
+    const b = d.board || {};
+    const gpus = arr(d.graphics);
+    const disks = arr(d.disks);
+
+    // 1. Failing / worn storage (direct from SMART) — most important.
+    const bad = disks.map((x) => ({ x, s: driveSignal(x) })).filter((r) => r.s.level);
+    const crit = bad.filter((r) => r.s.level === 'crit');
+    const worn = bad.filter((r) => r.s.level === 'warn');
+    if (crit.length) {
+      out.push({
+        sev: 'crit', icon: '💾', tag: 'Back up now',
+        title: crit.length === 1 ? 'A drive is failing' : crit.length + ' drives are failing',
+        found: crit.map((r) => (r.x.model || 'Drive') + ' — ' + r.s.why).join('; ') + '. This can fail with little warning.',
+        doText: "Back up the user's files before any other work, then image if time allows, and quote a replacement.",
+      });
+    } else if (worn.length) {
+      out.push({
+        sev: 'warn', icon: '💾', tag: 'Watch',
+        title: 'A drive is wearing out',
+        found: worn.map((r) => (r.x.model || 'Drive') + ' — ' + r.s.why).join('; ') + '.',
+        doText: 'Back up and plan a replacement soon; keep an eye on SMART health.',
+      });
+    }
+
+    // 2. Low RAM / bottleneck (total RAM; discrete-GPU aware).
+    const totalGB = mem.totalGB;
+    if (totalGB != null && totalGB <= 8.9) {
+      const dgpu = gpus.find((g) => isDiscreteGpu(g.name));
+      if (dgpu) {
+        out.push({
+          sev: 'warn', icon: '🧠', tag: 'Upgrade',
+          title: 'RAM is the likely bottleneck',
+          found: 'A ' + (cpu.name ? cpu.name.replace(/\(R\)|\(TM\)/g, '').trim() : 'capable CPU') + ' paired with ' + (dgpu.name || 'a discrete GPU') + ' is held back by only ' + Math.round(totalGB) + ' GB of RAM — modern games and heavy multitasking will stutter and swap to disk.',
+          doText: 'Fit 16 GB as 2 × 8 GB (dual-channel) — the biggest real-world gain for the money on this build.',
+        });
+      } else {
+        out.push({
+          sev: 'warn', icon: '🧠', tag: 'Upgrade',
+          title: 'Low memory for modern Windows',
+          found: 'Only ' + Math.round(totalGB) + ' GB of RAM — tight for Windows 11 with a browser and apps open.',
+          doText: 'Recommend 16 GB (ideally 2 × 8 GB dual-channel) for a smoother everyday experience.',
+        });
+      }
+    }
+
+    // 3. Single-channel memory (one stick, spare slots).
+    const used = mem.usedSlots != null ? mem.usedSlots : mods.length;
+    const total = mem.totalSlots;
+    if (used === 1 && total && total > 1) {
+      out.push({
+        sev: 'warn', icon: '🧩', tag: 'Easy win',
+        title: 'Memory is running single-channel',
+        found: 'One stick is populated with ' + (total - used) + ' slot' + (total - used === 1 ? '' : 's') + ' free. Single-channel can cost 10–30% in games and on any integrated graphics.',
+        doText: 'Add a matched second stick to run dual-channel. A kit of two matched sticks is the safest way to guarantee it.',
+      });
+    }
+
+    // 4. Memory profile (XMP/EXPO) likely off — inferred from rated vs actual speed.
+    let xmp = null;
+    for (const m of mods) {
+      if (m.speedMHz && m.configuredMHz && m.configuredMHz < m.speedMHz * 0.95) {
+        if (!xmp || m.speedMHz > xmp.speedMHz) xmp = m;
+      }
+    }
+    if (xmp) {
+      out.push({
+        sev: 'warn', icon: '⚡', tag: 'BIOS',
+        title: 'Memory profile (XMP/EXPO) looks off',
+        found: 'The RAM is rated ' + xmp.speedMHz + ' MHz but running at ' + xmp.configuredMHz + ' MHz — the stock speed, so the XMP/DOCP/EXPO profile is almost certainly disabled.',
+        doText: 'Enable the memory profile in BIOS to get the speed the customer paid for. (Confirm stability afterwards.)',
+      });
+    }
+
+    // 5. Secure Boot off (direct read).
+    if (b.secureBoot === false) {
+      out.push({
+        sev: 'info', icon: '🔒', tag: 'Note',
+        title: 'Secure Boot is off',
+        found: 'Secure Boot is disabled — it’s required for some Windows 11 security features and a few anti-cheat games.',
+        doText: 'Enable it in BIOS if the customer wants it, only after confirming Windows is installed in UEFI mode.',
+      });
+    }
+
+    return out;
+  }
+
+  const SEV_RANK = { crit: 0, warn: 1, info: 2, ok: 3 };
+  function insightsSyncroHtml(list) {
+    const e = window.tmEsc || ((s) => ('' + s));
+    const out = ['<p><strong>TM Toolset — System insights</strong><br>' + e(new Date().toLocaleString()) + '</p>'];
+    if (!list.length) { out.push('<p>No issues flagged — the system looks healthy.</p>'); }
+    else {
+      out.push('<ul>');
+      for (const i of list) out.push('<li><strong>' + e(i.title) + '</strong> — ' + e(i.found) + ' <em>What to do:</em> ' + e(i.doText) + '</li>');
+      out.push('</ul>');
+    }
+    out.push('<p><em>Generated by TM Toolset · Technical Merritt Computer Services</em></p>');
+    return out.join('\n');
+  }
+  function renderInsights(list) {
+    const panel = el('section', 'insights');
+    const head = el('div', 'insights__head');
+    const title = el('div', 'insights__title');
+    title.appendChild(el('span', 'insights__dot'));
+    title.appendChild(document.createTextNode('Insights & recommendations'));
+    head.appendChild(title);
+    const counts = el('div', 'insights__count');
+    const nCrit = list.filter((i) => i.sev === 'crit').length;
+    const nWarn = list.filter((i) => i.sev === 'warn').length;
+    const nInfo = list.filter((i) => i.sev === 'info').length;
+    if (nCrit) counts.appendChild(el('span', 'pill pill--crit', nCrit + ' urgent'));
+    if (nWarn) counts.appendChild(el('span', 'pill pill--warn', nWarn + (nWarn === 1 ? ' worth fixing' : ' worth fixing')));
+    if (nInfo) counts.appendChild(el('span', 'pill pill--info', nInfo + ' note' + (nInfo === 1 ? '' : 's')));
+    if (list.length) head.appendChild(counts);
+    panel.appendChild(head);
+
+    if (!list.length) {
+      panel.appendChild(el('p', 'insights__lead', 'Nothing needs attention — RAM, drives, memory speed and Secure Boot all look healthy.'));
+      return panel;
+    }
+    panel.appendChild(el('p', 'insights__lead', 'We looked past the spec sheet and found a few things worth acting on — most important first.'));
+
+    const cards = el('div', 'insights__cards');
+    const sorted = list.slice().sort((a, b) => SEV_RANK[a.sev] - SEV_RANK[b.sev]);
+    for (const i of sorted) {
+      const cd = el('div', 'ins-card ins-card--' + i.sev);
+      const top = el('div', 'ins-card__top');
+      top.appendChild(el('div', 'ins-ic ins-ic--' + i.sev, i.icon));
+      const body = el('div', 'ins-card__body');
+      const h = el('p', 'ins-card__title');
+      h.appendChild(document.createTextNode(i.title));
+      if (i.tag) h.appendChild(el('span', 'ins-tag ins-tag--' + i.sev, i.tag));
+      body.appendChild(h);
+      body.appendChild(el('p', 'ins-card__found', i.found));
+      const todo = el('p', 'ins-card__do');
+      todo.appendChild(el('b', null, 'What to do: '));
+      todo.appendChild(document.createTextNode(i.doText));
+      body.appendChild(todo);
+      top.appendChild(body);
+      cd.appendChild(top);
+      cards.appendChild(cd);
+    }
+    panel.appendChild(cards);
+
+    if (window.tmSyncroPost) {
+      const acts = el('div', 'insights__acts');
+      const btn = el('button', 'btn btn--ghost btn--sm', 'Send insights to Syncro');
+      btn.type = 'button';
+      btn.addEventListener('click', () => window.tmSyncroPost(btn, 'TM Toolset — System insights', insightsSyncroHtml(sorted)));
+      acts.appendChild(btn);
+      panel.appendChild(acts);
+    }
+    return panel;
+  }
+
   function render(d) {
     els.status.hidden = true;
     els.error.hidden = true;
@@ -338,6 +524,14 @@
     hw.classList.add('info-card--span');
     if (dkCard) dkCard.classList.add('info-card--span');
     pc.classList.add('info-card--span');
+    // Insights panel spans the full width and leads the page — the "so what?"
+    // above the spec cards.
+    try {
+      const insights = computeInsights(d);
+      const panel = renderInsights(insights);
+      panel.classList.add('info-card--span');
+      els.content.appendChild(panel);
+    } catch (e) { /* never let an insight error hide the specs */ }
     [hw, osCard, sc, nc, hc, dkCard, pc].forEach((cardEl) => cardEl && els.content.appendChild(cardEl));
   }
 
