@@ -1,6 +1,6 @@
 {
-  "version": "0.70.114",
-  "notes": "System Information is tidier and easier to read. Hardware now sits full-width at the top (it's usually the first thing you check, and its tables finally have room), the four short cards - Operating System, Security, Network, History - pair up two per row, and the wide cards (Disks & volumes, Installed programs) span the full width. No more big empty gap beside a short card. On a narrow window it all drops cleanly to a single column.",
-  "zip": "tmtoolset-app-0.70.114.zip",
-  "sha256": "821993ceca9a3b5020ebb6015d7cb0d0b1dedad871dfbbe0dd930d65338aa283"
+  "version": "0.70.115",
+  "notes": "The Issue Scanner progress bar now shows time remaining. It learns how long each step takes on that specific PC, so from the second scan onward it shows an honest '~Xs left' that ticks down; the very first scan on a machine just shows elapsed time (no guessing until it has real data to go on). A slow drive or a big event log is learned automatically after a run or two.",
+  "zip": "tmtoolset-app-0.70.115.zip",
+  "sha256": "74b7ad99b1f017606d4146c5ef8d2fff61e1db3aa824ea88548065e2c49a1d2b"
 }

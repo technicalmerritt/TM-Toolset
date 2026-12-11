@@ -209,7 +209,10 @@
           <div class="scan-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Scan progress">
             <div id="scanProgressFill" class="scan-progress__fill"></div>
           </div>
-          <p id="scanProgressStep" class="scan-progress__step muted" aria-hidden="true"></p>
+          <div class="scan-progress__meta">
+            <span id="scanProgressStep" class="scan-progress__step muted" aria-hidden="true"></span>
+            <span id="scanProgressEta" class="scan-progress__eta muted" role="status" aria-live="polite"></span>
+          </div>
         </div>
         <button id="scanStop" class="btn btn--ghost btn--danger" type="button">Stop</button>
       </div>
@@ -2299,6 +2302,7 @@
     <script defer src="elevate.js"></script>
     <script defer src="ticket.js"></script>
     <script defer src="agent-ui.js"></script>
+    <script defer src="eta.js"></script>
     <script defer src="scanner.js"></script>
     <script defer src="inform.js"></script>
     <script defer src="settings-ui.js"></script>

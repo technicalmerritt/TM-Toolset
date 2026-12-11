@@ -11,6 +11,7 @@
   const els = {};
   let lastResult = null;
   let scanning = false;
+  let tickerId = null; // per-second ETA ticker while a scan runs
 
   function $(sel) {
     return document.querySelector(sel);
@@ -49,13 +50,28 @@
     if (els.progressFill) els.progressFill.style.width = pct + '%';
     if (els.progressBar) els.progressBar.setAttribute('aria-valuenow', String(pct));
     if (els.progressStep) els.progressStep.textContent = `Step ${n} of ${total}`;
+    if (window.TMEta) updateEta(window.TMEta.step('scan', n, total));
     return `${text} (${n}/${total})`;
+  }
+
+  // Show "~Xs left" once this machine has a completed scan to learn from;
+  // otherwise just count up elapsed time so the bar never feels stuck.
+  function updateEta(est) {
+    if (!els.progressEta) return;
+    if (!est) {
+      els.progressEta.textContent = '';
+    } else if (est.remainingMs != null) {
+      els.progressEta.textContent = '~' + window.TMEta.fmt(est.remainingMs) + ' left';
+    } else {
+      els.progressEta.textContent = window.TMEta.fmt(est.elapsedMs) + ' elapsed';
+    }
   }
 
   function resetProgress() {
     if (els.progressFill) els.progressFill.style.width = '0%';
     if (els.progressBar) els.progressBar.setAttribute('aria-valuenow', '0');
     if (els.progressStep) els.progressStep.textContent = '';
+    if (els.progressEta) els.progressEta.textContent = '';
   }
 
   async function runScan() {
@@ -68,10 +84,18 @@
     els.runBtn.disabled = true;
     setStatus('Starting…');
     resetProgress();
+    if (window.TMEta) {
+      window.TMEta.begin('scan');
+      updateEta(window.TMEta.estimate('scan'));
+      tickerId = setInterval(() => {
+        if (scanning && window.TMEta) updateEta(window.TMEta.estimate('scan'));
+      }, 1000);
+    }
 
     try {
       const res = await window.scanner.run();
       if (!res || res.ok !== true) {
+        window.TMEta && window.TMEta.abort('scan');
         if (res && res.cancelled) {
           els.status.hidden = true;
           toast('Scan stopped.');
@@ -80,12 +104,19 @@
         showError(res ? res.error : 'Unknown error', res ? res.detail : '');
         return;
       }
+      window.TMEta && window.TMEta.end('scan'); // learn this machine's step times
       lastResult = res.result;
       render(lastResult);
     } catch (err) {
+      window.TMEta && window.TMEta.abort('scan');
       showError((err && err.message) || String(err), '');
     } finally {
       scanning = false;
+      if (tickerId) {
+        clearInterval(tickerId);
+        tickerId = null;
+      }
+      if (els.progressEta) els.progressEta.textContent = '';
       window.TMActivity && window.TMActivity.end('scan');
       els.runBtn.disabled = false;
     }
@@ -401,6 +432,7 @@
     els.statusText = $('#scanStatusText');
     els.progressFill = $('#scanProgressFill');
     els.progressStep = $('#scanProgressStep');
+    els.progressEta = $('#scanProgressEta');
     els.progressBar = $('#scanStatus .scan-progress');
     els.results = $('#scanResults');
     els.score = $('#scanScore');
