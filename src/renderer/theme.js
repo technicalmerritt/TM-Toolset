@@ -60,6 +60,15 @@
       '--on-accent': onAccent,
       '--navy': mix(bg, toward, 0.10),
       '--navy-2': mix(bg, toward, 0.16),
+      // Status text (warning/success/error/info) is tuned for dark grounds
+      // and goes faint on light ones. On light themes these tokens swap in
+      // darker shades of the same colours; on dark themes they are removed so
+      // every rule falls back to its original bright colour.
+      '--warn-text': dark ? '' : '#8a5a00',
+      '--ok-text': dark ? '' : '#1d7344',
+      '--bad-text': dark ? '' : '#b42335',
+      '--info-text': dark ? '' : '#2457c5',
+      '--danger': dark ? '' : '#b42335',
       '_dark': dark,
     };
   }
@@ -72,7 +81,7 @@
     current = t;
     const vars = derive(t.bg, t.accent);
     const root = document.documentElement;
-    for (const k of Object.keys(vars)) { if (k[0] === '-') root.style.setProperty(k, vars[k]); }
+    for (const k of Object.keys(vars)) { if (k[0] !== '-') continue; if (vars[k]) root.style.setProperty(k, vars[k]); else root.style.removeProperty(k); }
     // logo: custom, else the built-in that suits the background
     const img = document.querySelector('.brand__logo');
     if (img) {

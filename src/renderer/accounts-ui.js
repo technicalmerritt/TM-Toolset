@@ -100,14 +100,9 @@
 
   // Jump to this card from elsewhere (PC Builder, parts search).
   window.tmOpenSupplierAccounts = function (focusSel) {
+    if (window.tmSettingsGo) { window.tmSettingsGo('suppliers', focusSel); return; }
     const tab = document.querySelector('.tab[data-tab="settings"]');
     if (tab) tab.click();
-    setTimeout(() => {
-      const card = document.getElementById('settingsSuppliers');
-      if (card) card.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      const f = focusSel && document.querySelector(focusSel);
-      if (f) setTimeout(() => f.focus({ preventScroll: true }), 250);
-    }, 60);
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

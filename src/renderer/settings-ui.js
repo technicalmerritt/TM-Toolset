@@ -10,7 +10,7 @@
   function status(msg, kind) {
     if (!els.status) return;
     els.status.textContent = msg || '';
-    els.status.style.color = kind === 'error' ? 'var(--danger)' : kind === 'ok' ? '#7fd6a0' : 'var(--text-dim)';
+    els.status.style.color = kind === 'error' ? 'var(--danger)' : kind === 'ok' ? 'var(--ok-text, #7fd6a0)' : 'var(--text-dim)';
   }
 
   async function refresh() {

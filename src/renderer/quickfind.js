@@ -35,6 +35,11 @@
     ['Activity Log', 'logs', null, 'log audit history what did i do'],
     ['Tools', 'tools', null, 'tools launcher recommended download'],
     ['Settings', 'settings', null, 'settings syncro api token'],
+    ['Check for updates / licence', 'settings', ['data-ssub', 'general'], 'update upgrade version licence license activate'],
+    ['Syncro & Emsisoft connections', 'settings', ['data-ssub', 'connections'], 'syncro api token subdomain agent installer emsisoft key'],
+    ['Supplier accounts (Target, eBay keys)', 'settings', ['data-ssub', 'suppliers'], 'target keys account security code xml ebay github token supplier'],
+    ['Branding & theme', 'settings', ['data-ssub', 'branding'], 'brand logo theme colour color white label light dark'],
+    ['Recommended-tools & Microsoft 365 feeds', 'settings', ['data-ssub', 'feeds'], 'feed recommended tools microsoft 365 m365'],
 
     // tasks -> tab (+ subtab)
     ['Fake / counterfeit drive capacity test', 'drives', null, 'fake counterfeit capacity usb sd card h2testw'],

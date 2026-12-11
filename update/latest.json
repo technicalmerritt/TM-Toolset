@@ -1,6 +1,6 @@
 {
-  "version": "0.73.1",
-  "notes": "Target keys are now easy to enter. Settings has a new Supplier accounts section for your Target Components, eBay and part-number sync keys (with Test connection and Remove). The PC Builder asks for your Target account code and XML security code right on its start screen and loads parts as soon as they're saved. Fixed: the PC Builder's Settings button did nothing before keys were added. Parts & Quotes now shows which accounts are on and links to Settings instead of keeping its own key boxes.",
-  "zip": "tmtoolset-app-0.73.1.zip",
-  "sha256": "3889b42e7ec418a91f94dd67f914c80110fb9a94a127e678394b5d6d13c896c4"
+  "version": "0.73.2",
+  "notes": "Settings is split into five sub-tabs so each fits on a screen: General (updates, licence), Syncro & Emsisoft, Supplier accounts (Target, eBay, part-number sync), Branding and Feeds. It remembers the one you used last, and Search (Ctrl K) can jump straight to each. The cards no longer touch each other. On the Light, Paper and Oaklands themes, warning, success, error and info text now uses darker shades so it is easy to read; dark themes are unchanged.",
+  "zip": "tmtoolset-app-0.73.2.zip",
+  "sha256": "ded54a5dd5df8ba54d7f02a5110ea3d456a9176c44f0c1555f406ac5e95e5a3a"
 }

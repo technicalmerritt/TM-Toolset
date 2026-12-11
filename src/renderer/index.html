@@ -409,11 +409,19 @@
       <div class="info-top">
         <div class="info-top__text">
           <h1>Settings</h1>
-          <p class="muted">Everything that configures TM Toolset — app updates and licence, your Syncro connection and agent installer, Emsisoft deployment, branding/white-label, and the recommended-tools and Microsoft 365 feeds.</p>
+          <p class="muted">App updates and licence, your Syncro and Emsisoft connections, supplier keys, branding and feeds.</p>
         </div>
       </div>
 
-      <section class="info-card settings-card">
+      <div class="subnav settings-subnav" id="settingsSub" role="group" aria-label="Settings sections">
+        <button class="subtab subtab--active" data-ssub="general" type="button" aria-pressed="true">General</button>
+        <button class="subtab" data-ssub="connections" type="button" aria-pressed="false">Syncro &amp; Emsisoft</button>
+        <button class="subtab" data-ssub="suppliers" type="button" aria-pressed="false">Supplier accounts</button>
+        <button class="subtab" data-ssub="branding" type="button" aria-pressed="false">Branding</button>
+        <button class="subtab" data-ssub="feeds" type="button" aria-pressed="false">Feeds</button>
+      </div>
+
+      <section class="info-card settings-card" data-sgroup="general">
         <h3 class="info-card__title">Updates</h3>
         <p class="info-line">Installed: <span id="updCurrent" class="bk-mono">—</span> &nbsp; Latest: <span id="updLatest" class="bk-mono">—</span></p>
         <div class="settings-actions">
@@ -430,7 +438,7 @@
         <p class="muted settings-hint">Updates come straight from GitHub<span id="updRepo" class="bk-mono"></span> and only run while licensed or on trial. The app restarts itself when done. Your bundled tools and settings are left untouched.</p>
       </section>
 
-      <section class="info-card settings-card">
+      <section class="info-card settings-card" data-sgroup="general">
         <h3 class="info-card__title">Licence</h3>
         <p id="licStatusLine" class="info-line" role="status" aria-live="polite"></p>
         <label class="field"><span>E-mail on your licence</span><input id="licSetEmail" type="email" placeholder="you@example.com" autocomplete="off" /></label>
@@ -443,18 +451,7 @@
         <p id="licSetStatus" class="info-line" role="status" aria-live="polite"></p>
       </section>
 
-      <section class="info-card settings-card">
-        <h3 class="info-card__title">Syncro agent installer</h3>
-        <p class="muted settings-hint">Lets the <strong>Install agent</strong> button in the ticket bar install your Syncro agent on the PC you are working on, under that ticket's customer. In Syncro: <strong>Admin → RMM Settings → Migration Tools → Agent Installer</strong> — paste the <strong>$InstallerUrl</strong> line from that script (the account-wide installer). Never paste the Lookup Key.</p>
-        <label class="field"><span>Account-wide installer link</span><input id="agentSetLink" type="text" placeholder="https://rmm.syncromsp.com/dl/rs/…" autocomplete="off" /></label>
-        <div class="settings-actions">
-          <button id="agentSetSave" class="btn btn--primary" type="button">Save link</button>
-          <button id="agentSetClear" class="btn btn--ghost" type="button">Remove</button>
-        </div>
-        <p id="agentSetStatus" class="info-line" role="status" aria-live="polite"></p>
-      </section>
-
-      <section class="info-card settings-card">
+      <section class="info-card settings-card" data-sgroup="connections" hidden>
         <h3 class="info-card__title">Syncro integration</h3>
         <label class="field">
           <span>Syncro subdomain</span>
@@ -476,7 +473,18 @@
         <p id="setStatus" class="info-line" role="status" aria-live="polite"></p>
       </section>
 
-      <section class="info-card settings-card" id="settingsSuppliers">
+      <section class="info-card settings-card" data-sgroup="connections" hidden>
+        <h3 class="info-card__title">Syncro agent installer</h3>
+        <p class="muted settings-hint">Lets the <strong>Install agent</strong> button in the ticket bar install your Syncro agent on the PC you are working on, under that ticket's customer. In Syncro: <strong>Admin → RMM Settings → Migration Tools → Agent Installer</strong> — paste the <strong>$InstallerUrl</strong> line from that script (the account-wide installer). Never paste the Lookup Key.</p>
+        <label class="field"><span>Account-wide installer link</span><input id="agentSetLink" type="text" placeholder="https://rmm.syncromsp.com/dl/rs/…" autocomplete="off" /></label>
+        <div class="settings-actions">
+          <button id="agentSetSave" class="btn btn--primary" type="button">Save link</button>
+          <button id="agentSetClear" class="btn btn--ghost" type="button">Remove</button>
+        </div>
+        <p id="agentSetStatus" class="info-line" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="info-card settings-card" id="settingsSuppliers" data-sgroup="suppliers" hidden>
         <h3 class="info-card__title">Supplier accounts</h3>
         <p class="muted settings-hint">Keys for the parts search and PC Builder. Stored on the USB stick (obfuscated, like the other keys). Type each one once; it is never shown again.</p>
 
@@ -517,7 +525,7 @@
         <p id="acctGhStatus" class="info-line" role="status" aria-live="polite"></p>
       </section>
 
-      <section class="info-card settings-card">
+      <section class="info-card settings-card" data-sgroup="connections" hidden>
         <h3 class="info-card__title">Emsisoft deployment</h3>
         <label class="field">
           <span>Emsisoft partner API key</span>
@@ -562,7 +570,7 @@
         <p id="emsDefStatus" class="info-line" role="status" aria-live="polite"></p>
       </section>
 
-      <section class="info-card settings-card">
+      <section class="info-card settings-card" data-sgroup="branding" hidden>
         <h3 class="info-card__title">Branding &amp; theme (white-label)</h3>
         <label class="field"><span>Brand name</span><input id="brandName" type="text" placeholder="Your company name" autocomplete="off" /></label>
         <div class="brand-row">
@@ -592,7 +600,7 @@
         <p id="brandStatus" class="info-line" role="status" aria-live="polite"></p>
       </section>
 
-      <section class="info-card settings-card">
+      <section class="info-card settings-card" data-sgroup="feeds" hidden>
         <h3 class="info-card__title">Recommended-tools feed</h3>
         <label class="field">
           <span>Feed URL (optional)</span>
@@ -607,7 +615,7 @@
         <p id="setFeedStatus" class="info-line" role="status" aria-live="polite"></p>
       </section>
 
-      <section class="info-card settings-card">
+      <section class="info-card settings-card" data-sgroup="feeds" hidden>
         <h3 class="info-card__title">Microsoft 365 feed</h3>
         <label class="field">
           <span>Feed URL (optional)</span>
@@ -2454,6 +2462,7 @@
     <script defer src="gpu-ui.js"></script>
     <script defer src="settings-ui.js"></script>
     <script defer src="accounts-ui.js"></script>
+    <script defer src="settings-tabs.js"></script>
     <script defer src="emsisoft-ui.js"></script>
     <script defer src="startup-ui.js"></script>
     <script defer src="syncro-export.js"></script>

@@ -314,8 +314,8 @@
       const s = await window.settings.get();
       if (!s || !s.subdomain || !s.hasToken) {
         toast('Set up Syncro in the Settings tab first.', 'error');
-        const tab = document.querySelector('.tab[data-tab="settings"]');
-        if (tab) tab.click();
+        if (window.tmSettingsGo) window.tmSettingsGo('connections', '#setSubdomain');
+        else { const tab = document.querySelector('.tab[data-tab="settings"]'); if (tab) tab.click(); }
         return;
       }
     } catch {

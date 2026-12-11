@@ -22,7 +22,7 @@
   function toast(msg, err) { const t = $('#toast'); if (!t) return; t.textContent = msg; t.className = 'toast toast--show' + (err ? ' toast--error' : ''); clearTimeout(toast._t); toast._t = setTimeout(() => (t.className = 'toast'), 3600); }
   function status(msg, kind) {
     els.status.textContent = msg || '';
-    els.status.style.color = kind === 'error' ? 'var(--danger)' : kind === 'ok' ? '#7fd6a0' : 'var(--text-dim)';
+    els.status.style.color = kind === 'error' ? 'var(--danger)' : kind === 'ok' ? 'var(--ok-text, #7fd6a0)' : 'var(--text-dim)';
   }
   function show(el, on) { if (el) el.hidden = !on; }
 
@@ -105,7 +105,7 @@
       }
     } catch { /* ignore */ }
   }
-  function setStatus(msg, ok) { els.setStatus.textContent = msg || ''; els.setStatus.style.color = ok ? '#7fd6a0' : 'var(--danger)'; }
+  function setStatus(msg, ok) { els.setStatus.textContent = msg || ''; els.setStatus.style.color = ok ? 'var(--ok-text, #7fd6a0)' : 'var(--danger)'; }
 
   window.addEventListener('DOMContentLoaded', () => {
     els.btn = $('#ticketAgent');

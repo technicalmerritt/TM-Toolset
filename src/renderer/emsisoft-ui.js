@@ -72,7 +72,7 @@
     var defPolicy = $('#emsDefPolicy'), policyHint = $('#emsDefPolicyHint');
     var policyTemplates = [];
 
-    function setStatus(node, msg, kind) { if (!node) return; node.textContent = msg || ''; node.style.color = kind === 'error' ? 'var(--danger)' : kind === 'ok' ? '#7fd6a0' : 'var(--text-dim)'; }
+    function setStatus(node, msg, kind) { if (!node) return; node.textContent = msg || ''; node.style.color = kind === 'error' ? 'var(--danger)' : kind === 'ok' ? 'var(--ok-text, #7fd6a0)' : 'var(--text-dim)'; }
 
     async function loadPolicyTemplates() {
       if (!defPolicy) return;
@@ -190,6 +190,7 @@
 
   function goSettings() {
     closeModal();
+    if (window.tmSettingsGo) { window.tmSettingsGo('connections', '#emsKey'); return; }
     var tab = document.querySelector('.tab[data-tab="settings"]');
     if (tab) tab.click();
   }
@@ -384,7 +385,7 @@
       if (off) off();
       if (r && r.ok) {
         btn.disabled = false; btn.textContent = 'Download again';
-        status.textContent = 'Saved to Downloads: ' + (r.name || '') + '  '; status.style.color = '#7fd6a0';
+        status.textContent = 'Saved to Downloads: ' + (r.name || '') + '  '; status.style.color = 'var(--ok-text, #7fd6a0)';
         status.appendChild(el('button', { class: 'btn btn--ghost btn--sm', type: 'button', text: 'Open folder', onclick: function () { window.emsisoft.reveal({ path: r.path }); } }));
       } else {
         btn.disabled = false; btn.textContent = 'Download installer to Downloads';
@@ -541,14 +542,14 @@
       // already posted or in flight — never double-post to the ticket (reset to
       // false on failure below allows retry). On a manual click, say so rather
       // than appear to do nothing.
-      if (manual && statusNode) { statusNode.textContent = '✓ Already logged to ticket #' + ctx.ticket.number + '.'; statusNode.style.color = '#7fd6a0'; }
+      if (manual && statusNode) { statusNode.textContent = '✓ Already logged to ticket #' + ctx.ticket.number + '.'; statusNode.style.color = 'var(--ok-text, #7fd6a0)'; }
       return;
     }
     ctx.noted = true;
     statusNode.textContent = 'Writing note to ticket #' + ctx.ticket.number + '…';
     statusNode.style.color = 'var(--text-dim)';
     window.syncro.postNote({ ticketId: ctx.ticket.id, subject: 'Emsisoft deployed', body: noteBody(res), hidden: true }).then(function (r) {
-      if (r && r.ok) { statusNode.textContent = '✓ Private note added to ticket #' + ctx.ticket.number + '.'; statusNode.style.color = '#7fd6a0'; }
+      if (r && r.ok) { statusNode.textContent = '✓ Private note added to ticket #' + ctx.ticket.number + '.'; statusNode.style.color = 'var(--ok-text, #7fd6a0)'; }
       else { statusNode.textContent = 'Couldn’t add the note: ' + ((r && r.message) || 'unknown error'); statusNode.style.color = 'var(--danger)'; ctx.noted = false; }
     }, function (e) { statusNode.textContent = 'Couldn’t add the note: ' + ((e && e.message) || e); statusNode.style.color = 'var(--danger)'; ctx.noted = false; });
   }

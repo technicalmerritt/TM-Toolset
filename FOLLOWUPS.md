@@ -75,13 +75,11 @@ detection), the fitted pack's reported id turns into a sensible part number
 Parts with the number. A pack that reports only "Primary" should say so and
 let you type the number from the label.
 
-## 10. Amber status text on light themes (app-wide)
-
-Warning text across the app uses `#f3b23c`, which is faint on the Light,
-Paper and Oaklands presets. The battery finder now blends its small status
-text toward `--text` (`color-mix(in srgb, #f3b23c 62%, var(--text))`) and
-reads well on both. Applying the same blend app-wide is a look/feel change,
-so it needs a before/after sample first.
+## 10. Amber status text on light themes — DONE (0.73.2)
+Status text now uses `var(--warn-text|--ok-text|--bad-text|--info-text, <original>)`;
+theme.js sets darker shades on light themes only (and a darker `--danger`) and
+removes them on dark ones, so dark themes are pixel-identical. Canvas charts
+(Board Repair power graph) still use fixed colours on their own dark plot.
 
 ## 11. PC Builder: first run with real Target keys (0.73.0)
 
