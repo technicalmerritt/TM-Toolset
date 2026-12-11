@@ -158,6 +158,7 @@ async function target(name, query, creds, limit = 15) {
     });
     text = await res.text();
   } finally { clearTimeout(t); }
+  if (typeof text === 'string' && text.length < 4000 && /DOWN\s+FOR\s+MAINTENANCE/i.test(text) && !/<result>/i.test(text)) return { ok: false, status: res.status, maintenance: true };
   if (!res.ok) return { ok: false, status: res.status };
   const result = (tagOf(text, 'result') || '').toUpperCase();
   if (result !== 'OK') return { ok: false, status: res.status, apiError: result || 'error' };
@@ -185,6 +186,7 @@ async function testTarget(creds) {
   try {
     const r = await target('Target Components', 'test', creds, 1);
     if (r.ok) return { ok: true, message: 'Target keys verified — live trade prices are on.' };
+    if (r.maintenance) return { ok: false, message: 'Target’s XML service is down for maintenance right now. That’s on Target’s side, not your keys. Try again later.' };
     const e = (r.apiError || '').toUpperCase();
     if (e.indexOf('ACCOUNT') >= 0) return { ok: false, message: 'Target rejected the account code. Check it (e.g. ABC00123).' };
     if (e.indexOf('SECURITY') >= 0) return { ok: false, message: 'Target rejected the security code — that’s the XML security code emailed when the service was activated.' };

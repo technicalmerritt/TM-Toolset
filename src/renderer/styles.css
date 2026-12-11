@@ -1582,6 +1582,15 @@ body {
 .info-progcount { margin: 0 0 10px; }
 .tmprompt-msg { white-space: pre-line; margin: 2px 0 12px; }
 .tmprompt-input { width: 100%; box-sizing: border-box; margin: 2px 0 4px; }
+/* Panels that stay dark on every theme (log tables, raw monitors, code
+   chips). They carry their own dark-theme text colours so light themes don't
+   put dark text on them; "initial" makes the status-colour tokens fall back
+   to their original bright values inside. */
+.logs-table-wrap, .repairs-log, .pw-raw, .parts-sku__term, .parts-help__body code, .pn-legend, .bk-seg--free {
+  --text: #f3f3f4; --text-dim: #c5cbd3; --danger: #ff5c6c;
+  --warn-text: initial; --ok-text: initial; --bad-text: initial; --info-text: initial;
+}
+.logs-table-wrap, .parts-help__body code, .pn-legend { color: var(--text); }
 .logs-table-wrap { margin: 10px 0 0; background: #0b1526; border: 1px solid var(--border); border-radius: 8px; overflow: auto; }
 .logs-table-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .logs-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
@@ -3231,3 +3240,17 @@ summary:focus-visible,
 .bf-notes p { margin: 6px 0 0; max-width: 90ch; }
 .bf-matched { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 10.5px; color: var(--text-dim); }
 .bf-alt { font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: color-mix(in srgb, #f3b23c 65%, var(--text)); }
+
+/* Show/hide (eye) button inside password boxes — reveal.js */
+.pw-reveal { position: relative; display: flex; align-items: stretch; min-width: 0; }
+.pw-reveal > input { flex: 1 1 auto; min-width: 0; width: 100%; padding-right: 40px !important; }
+.pw-reveal__btn {
+  position: absolute; top: 50%; right: 4px; transform: translateY(-50%);
+  width: 32px; height: 30px; display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 6px; background: transparent; color: var(--text-dim); cursor: pointer; padding: 0;
+}
+.pw-reveal__btn:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
+.pw-reveal__btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pw-reveal__btn .tm-ico { width: 17px; height: 17px; }
+.tmprompt-input + .pw-reveal__btn, .pw-reveal > .tmprompt-input { margin: 0; }
+.pw-reveal:has(> .tmprompt-input) { margin: 2px 0 4px; }

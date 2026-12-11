@@ -152,7 +152,7 @@
       const allFailed = E().SLOTS.every((s) => st.errors[s]);
       const box = el('div', 'pcb-error');
       box.appendChild(ico('alert'));
-      box.appendChild(el('span', null, allFailed ? (errs[0][1] + ' Check your Target keys in Settings → Supplier accounts, or try again.') : ('Some part types didn’t load (' + errs.map(([k]) => SLOT_META[k].name).join(', ') + '). ' + errs[0][1])));
+      box.appendChild(el('span', null, allFailed ? (errs[0][1] + (/maintenance/i.test(errs[0][1]) ? '' : ' Check your Target keys in Settings → Supplier accounts, or try again.')) : ('Some part types didn’t load (' + errs.map(([k]) => SLOT_META[k].name).join(', ') + '). ' + errs[0][1])));
       box.appendChild(btn('btn btn--sm', 'Try again', 'refresh', () => loadCatalog(true)));
       els.root.appendChild(box);
       if (allFailed) return;
@@ -165,6 +165,7 @@
     save();
   }
 
+  const keyDraft = { account: '', security: '' };
   function noKeysCard() {
     const c = el('div', 'pcb-card pcb-empty');
     c.appendChild(el('h2', null, 'Add your Target keys to start'));
@@ -173,6 +174,11 @@
     const field = (id, label, type, ph) => { const f = el('div', 'pcb-field'); const l = el('label', null, label); l.htmlFor = id; const i = el('input'); i.id = id; i.type = type; i.placeholder = ph; i.autocomplete = 'off'; i.spellcheck = false; f.append(l, i); g.appendChild(f); return i; };
     const acc = field('pcbKeyAccount', 'Account code', 'text', 'e.g. ABC00123');
     const sec = field('pcbKeySecurity', 'XML security code', 'password', 'From Target’s XML e-mail');
+    // Keep what was typed if the screen redraws (Settings button, view switch).
+    // Held only until the keys are saved; never written anywhere.
+    acc.value = keyDraft.account; sec.value = keyDraft.security;
+    acc.addEventListener('input', () => { keyDraft.account = acc.value; });
+    sec.addEventListener('input', () => { keyDraft.security = sec.value; });
     c.appendChild(g);
     const msg = el('p', 'pcb-keys__msg', ''); msg.setAttribute('role', 'status'); msg.setAttribute('aria-live', 'polite');
     const row = el('div', 'pcb-row');
@@ -184,6 +190,7 @@
       try {
         const r = await window.target.save({ account: a, security: k });
         if (!(r && r.hasKeys)) { msg.textContent = 'Those keys weren’t saved. Check them and try again.'; go.disabled = false; return; }
+        keyDraft.account = ''; keyDraft.security = '';
         try { document.dispatchEvent(new CustomEvent('tm:supplier-keys', { detail: { kind: 'target', from: 'pcbuilder' } })); } catch (e) { /* ignore */ }
         toast('Target keys saved. Loading parts…');
         await loadSettings(); render(); if (st.settings.hasKeys) loadCatalog(true);

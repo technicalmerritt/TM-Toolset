@@ -65,7 +65,7 @@
       saveB.disabled = true;
       try {
         await api.save(payload);
-        inputs.forEach((i) => { i.value = ''; });
+        inputs.forEach((i) => { i.value = ''; if (window.TMReveal) window.TMReveal.hide(i); });
         await refresh();
         say(status, saved ? 'Saved. Use Test connection to check it works.' : 'Not saved. Check the values and try again.', saved ? 'ok' : 'error');
         changed(row.kind);

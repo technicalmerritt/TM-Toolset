@@ -121,7 +121,7 @@
       var payload = {};
       if (key.value) payload.key = key.value;
       if (!key.value) { setStatus(st, 'Enter the API key to save (or it is already saved).', 'error'); return; }
-      try { await window.emsisoft.save(payload); key.value = ''; await refresh(); loadPolicyTemplates(); setStatus(st, 'Saved.', 'ok'); }
+      try { await window.emsisoft.save(payload); key.value = ''; if (window.TMReveal) window.TMReveal.hide(key); await refresh(); loadPolicyTemplates(); setStatus(st, 'Saved.', 'ok'); }
       catch (e) { setStatus(st, 'Could not save: ' + ((e && e.message) || e), 'error'); }
     });
     test.addEventListener('click', async function () {

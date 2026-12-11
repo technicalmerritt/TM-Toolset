@@ -17,6 +17,10 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 
+// Target's XML endpoint answers every request with a plain "DOWN FOR
+// MAINTENANCE <date>" page (HTTP 200, no XML) while it is offline.
+const MAINTENANCE_MSG = 'Target’s XML service is down for maintenance right now. That’s on Target’s side, not your keys. Try again later.';
+function isMaintenance(text) { return typeof text === 'string' && text.length < 4000 && /DOWN\s+FOR\s+MAINTENANCE/i.test(text) && !/<result>/i.test(text); }
 const ENDPOINT = 'https://xml.targetcomponents.co.uk/tcxmlv3.asp';
 // Hosts Target serves product images from (pictureserver.co.uk since XML v2.2).
 const IMAGE_HOSTS = ['pictureserver.co.uk', 'targetcomponents.co.uk', 'instorepcbuilder.co.uk'];
@@ -66,6 +70,7 @@ async function request(creds, action, inner, timeoutMs = 20000) {
   } catch (e) {
     return { ok: false, code: 'network', message: (e && e.name === 'AbortError') ? 'Target took too long to answer.' : 'Could not reach Target.' };
   } finally { clearTimeout(t); }
+  if (isMaintenance(text)) return { ok: false, code: 'maintenance', message: MAINTENANCE_MSG };
   if (!res.ok) return { ok: false, code: 'http', message: 'Target answered HTTP ' + res.status + '.' };
   const result = (tagOf(text, 'result') || '').toUpperCase();
   if (result !== 'OK') {

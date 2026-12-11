@@ -524,6 +524,7 @@
     return holder;
   }
 
+  let accountsRefresh = null, accountsListening = false;
   function supplierChooser(redraw) {
     const panel = el('details', 'parts-suppliers');
     panel.appendChild(iel('summary', null, 'sliders', 'Suppliers to search (all on — untick any you don’t use)'));
@@ -556,10 +557,11 @@
       const get = async (api, key) => { try { return !!(api && api.get && (await api.get())[key]); } catch (e) { return false; } };
       const [t, e, g] = await Promise.all([get(window.target, 'hasKeys'), get(window.ebay, 'hasKeys'), get(window.github, 'hasToken')]);
       astatus.textContent = 'Target ' + (t ? 'on' : 'not set') + ' · eBay ' + (e ? 'on' : 'not set') + ' · Sync ' + (g ? 'on' : 'not set');
-      gsync.hidden = !g;
     }
     showAccounts();
-    document.addEventListener('tm:supplier-keys', () => { if (astatus.isConnected) showAccounts(); });
+    // One document listener for the module; it refreshes whichever summary is on screen now.
+    accountsRefresh = () => { if (astatus.isConnected) showAccounts(); };
+    if (!accountsListening) { accountsListening = true; document.addEventListener('tm:supplier-keys', () => { if (accountsRefresh) accountsRefresh(); }); }
     manage.addEventListener('click', () => { if (window.tmOpenSupplierAccounts) window.tmOpenSupplierAccounts(); });
     gsync.addEventListener('click', async () => { gsync.disabled = true; gsync.textContent = 'Syncing…'; try { const r = await window.partsdb.sync(); if (r && r.db) { partsDb = r.db; toast(r.ok ? 'Database synced.' : (r.message || 'Sync failed.')); if (sub === 'laptops') renderBody(); } } catch (e) { toast('Sync failed.'); } gsync.disabled = false; gsync.textContent = 'Sync part numbers now'; });
     return panel;

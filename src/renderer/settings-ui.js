@@ -28,7 +28,7 @@
     if (els.token.value) payload.token = els.token.value;
     try {
       await window.settings.save(payload);
-      els.token.value = '';
+      els.token.value = ''; if (window.TMReveal) window.TMReveal.hide(els.token);
       await refresh();
       status('Saved.', 'ok');
     } catch (e) {
