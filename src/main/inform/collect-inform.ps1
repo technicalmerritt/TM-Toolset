@@ -173,7 +173,7 @@ Step 'Network'
 $out.network = [ordered]@{
   status    = Safe { $cx = (Get-NetConnectionProfile | Select-Object -First 1).IPv4Connectivity; if ($cx) { "$cx" } else { 'Unknown' } }
   proxy     = Safe { (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings').ProxyServer }
-  hostsCount = Safe { @(Get-Content "$env:SystemRoot\System32\drivers\etc\hosts" | Where-Object { $_ -match '^\s*[^#\s]' }).Count }
+  hostsCount = Safe { @(Get-Content "$env:SystemRoot\System32\drivers\etc\hosts" | ForEach-Object { $_.Trim([char]0xFEFF).Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') }).Count }
   adapters  = Safe {
     @(Get-NetAdapter | Where-Object { $_.Status -ne 'Not Present' } | ForEach-Object {
       $ip = (Get-NetIPAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1).IPAddress

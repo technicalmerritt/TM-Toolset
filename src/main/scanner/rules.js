@@ -236,14 +236,36 @@ function evaluate(d) {
 
   // ---------- Network tamper indicators ----------
   const net = d.network || {};
-  const hosts = arr(net.hostsEntries).filter((l) => l && !/^\s*127\.0\.0\.1\s+localhost|::1\s+localhost/i.test(l));
-  if (hosts.length) {
-    add('warning', 'Security', 'Custom entries in the hosts file', `${hosts.length} non-default hosts entr${hosts.length === 1 ? 'y' : 'ies'} found. Malware and cracks often redirect domains here.`, {
-      recommendation: 'Review the entries; remove anything you do not recognise.',
+  // Hosts file: only genuinely suspicious entries deserve a Security warning. The
+  // old rule flagged ANY non-localhost line, so benign ad-block lists and dev
+  // entries ("it always says something's not normal") tripped a false alarm.
+  // Now: parse each entry, drop localhost self-maps, and split into
+  //  (a) suspicious — a sensitive domain (Windows Update / activation / an AV /
+  //      a bank) being tampered with, OR a redirect to a real (non-dead) IP:
+  //      the actual malware / cracked-software signature; and
+  //  (b) benign blocking — a domain pointed at a dead/loopback address, which is
+  //      normal for ad-blockers and development and only warrants a calm note.
+  const SENSITIVE = /(^|\.)(microsoft\.com|microsoftonline\.com|windowsupdate\.com|update\.microsoft\.com|msftncsi\.com|msftconnecttest\.com|office\.com|office365\.com|live\.com|windows\.com|apple\.com|mzstatic\.com|icloud\.com|google\.com|mozilla\.org|adobe\.com|activation|licensing)(\.|$)|\b(mcafee|norton|symantec|avast|avg|malwarebytes|emsisoft|bitdefender|kaspersky|eset|sophos|avira|trendmicro|windefend|defender|avcdn)\b|\b(paypal|hsbc|barclays|natwest|lloyds|santander|halifax|monzo|starling|revolut|nationwide|tsb|chase)\b/i;
+  const isDeadTarget = (ip) => /^(0\.0\.0\.0|127\.0\.0\.1|::1|::|0:0:0:0:0:0:0:0|255\.255\.255\.255)$/i.test(ip);
+  const hostEntries = arr(net.hostsEntries)
+    .map((l) => String(l == null ? '' : l).trim())
+    .filter((l) => l && !l.startsWith('#'))
+    .map((l) => { const p = l.split(/\s+/); return { line: l, ip: p[0] || '', host: (p[1] || '').toLowerCase() }; })
+    .filter((e) => e.ip && e.host && !(e.host === 'localhost' && /^(127\.0\.0\.1|::1)$/i.test(e.ip)));
+  const suspicious = hostEntries.filter((e) => SENSITIVE.test(e.host) || !isDeadTarget(e.ip));
+  const blocking = hostEntries.filter((e) => !(SENSITIVE.test(e.host) || !isDeadTarget(e.ip)));
+  if (suspicious.length) {
+    add('warning', 'Security', 'Suspicious hosts-file entries', `${suspicious.length} hosts-file entr${suspicious.length === 1 ? 'y' : 'ies'} either redirect a site to a specific server or tamper with a sensitive domain (Windows Update, an antivirus, or a bank). Malware and cracked software do exactly this.`, {
+      recommendation: 'Review these entries and remove anything you do not recognise.',
       explain:
-        'The hosts file maps website names to IP addresses before normal DNS is consulted. There are legit uses (software development, ad-blocking lists), but malware and pirated/cracked software frequently abuse it — redirecting real sites to fake ones, or pointing antivirus and activation servers at 0.0.0.0 / 127.0.0.1 to block updates. Anything here sending a well-known domain (microsoft.com, your bank, an AV vendor) to an odd or dead address is a red flag.',
+        'The hosts file maps website names to IP addresses before normal DNS is consulted. Blocking ad/tracker domains here is normal (ad-blockers, development). What is NOT normal — and what this flags — is a well-known domain (microsoft.com, Windows Update, an antivirus vendor, your bank) being redirected to a specific server, or its updates being blocked. That is a classic malware / pirated-software trick to send you to fake sites or stop security updates.',
       actions: [{ label: 'Open hosts file', token: 'hosts-file' }],
-      detail: hosts.slice(0, 20).join('\n'),
+      detail: suspicious.map((e) => e.line).slice(0, 20).join('\n'),
+    });
+  } else if (blocking.length) {
+    add('info', 'Security', 'Custom hosts-file entries (look normal)', `${blocking.length} custom hosts entr${blocking.length === 1 ? 'y' : 'ies'} found, all blocking domains by pointing them at a dead address — normal for ad-blockers or development. Nothing to worry about unless you did not set them up.`, {
+      recommendation: 'No action needed unless these are unexpected.',
+      detail: blocking.map((e) => e.line).slice(0, 20).join('\n'),
     });
   }
   if (net.proxyServer || net.autoConfig) {

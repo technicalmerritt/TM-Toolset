@@ -1,6 +1,6 @@
 {
-  "version": "0.70.108",
-  "notes": "Bug fix: the 'Install agent' button in the ticket bar did nothing when no ticket was loaded — instead of showing 'Pick a ticket first', it hit a missing helper and silently failed. It now shows the prompt as intended. (The agent installer itself was unaffected; this only fixes the no-ticket guard message.)",
-  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.108.zip",
-  "sha256": "81cfdf643333050a100835203efb0a322649ab5f7a9a4af55673fe3b76ffd847"
+  "version": "0.70.109",
+  "notes": "Issue Scanner: fixed the hosts-file check crying wolf. It used to flag ANY custom line in the hosts file as suspicious — so ad-blocker lists, development entries, and even a harmless byte-order mark on the file tripped a Security warning on nearly every machine. It now only warns when something genuinely dodgy is there: a well-known domain (Windows Update, an antivirus, or a bank) being tampered with, or a site redirected to a specific server — the actual malware / cracked-software signature. Ordinary ad-block/dev entries now show as a calm, non-alarming note instead. Also fixes the 'Hosts entries' count on the System Information tab for files that carry a byte-order mark.",
+  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.109.zip",
+  "sha256": "f5d0c3eb5c09c994bedc77dccf074c6c90e68e217d87d53dc66b4b5e775db351"
 }
