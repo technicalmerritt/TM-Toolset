@@ -1,6 +1,6 @@
 {
-  "version": "0.70.125",
-  "notes": "Tab hardening across Overview, Devices, Report, Checklists and Startup. Fixes a data-integrity bug where Save/Print/Send-to-Syncro on the Customer Report could act on the previous customer's report after a failed or cleared rebuild. Devices no longer reads as \"all OK\" before a scan has run. Status messages now announce to screen readers, toggle buttons carry proper labels, and several confusing labels and storage descriptions were corrected. The branding editor no longer writes to the USB stick on every keystroke.",
-  "zip": "tmtoolset-app-0.70.125.zip",
-  "sha256": "ddb2ff54962a8ce432257a338c9a6ecd2fc0588d1d7e2ff47cc2c8626252724b"
+  "version": "0.70.126",
+  "notes": "Customer-files backup now copies with robocopy /MT:16 (16 parallel threads) — markedly faster on folders full of small files such as browser profiles and Documents. No change to what is backed up or to error handling.",
+  "zip": "tmtoolset-app-0.70.126.zip",
+  "sha256": "6b61a7effc8aef721b2dffc61da5cb2314134b661501e73b4dbd479c6491d07a"
 }

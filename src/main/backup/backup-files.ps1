@@ -79,7 +79,10 @@ function DoCopy {
   Step ('Copying ' + $label)
   $xd = @()
   foreach ($d in $excludeDirs) { $xd += '/XD'; $xd += $d }
-  $rcArgs = @($src, $dst, '/E', '/ZB', '/R:1', '/W:1', '/XJ', '/NP', '/NFL', '/NDL', '/NJH', '/NJS', '/BYTES') + $xd
+  # /MT:16 = 16 parallel copy threads. Big speedup on many-small-file folders
+  # (browser profiles, Documents) where per-file overhead dominates. Compatible
+  # with /ZB and the quiet-output flags; exit-code semantics are unchanged.
+  $rcArgs = @($src, $dst, '/E', '/ZB', '/MT:16', '/R:1', '/W:1', '/XJ', '/NP', '/NFL', '/NDL', '/NJH', '/NJS', '/BYTES') + $xd
   Safe { & robocopy.exe @rcArgs | Out-Null }
   $code = $LASTEXITCODE
   $bytes = FolderBytes $dst
