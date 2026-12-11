@@ -114,7 +114,7 @@
       lastFreed = num(d.totalFreed);
       await cleanupScan(); // refresh sizes
     } catch (e) { toast('Clean failed: ' + ((e && e.message) || e), 'error'); }
-    finally { cleanBusy = false; els.cleanScan.disabled = false; els.cleanStatus.hidden = true; }
+    finally { cleanBusy = false; els.cleanScan.disabled = false; els.cleanStatus.hidden = true; updateCleanButton(); }
   }
 
   // ---------------- Disk Usage ----------------

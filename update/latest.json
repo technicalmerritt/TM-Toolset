@@ -1,6 +1,6 @@
 {
-  "version": "0.70.102",
-  "notes": "Confirm dialogs now match the app. The destructive-action prompts (uninstall apps, delete drivers/identities/signatures/notes, clear logs, deactivate licence, reboot to recovery, apply privacy settings, install updates, and more) used the bright native Windows pop-up; they now use the app's own dark-themed dialog, with a red button on the irreversible ones. Same wording, same safety — it just looks like part of the app.",
-  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.102.zip",
-  "sha256": "148b2acda81427eaf133d30e35e388841cc8925dbef6975380b7ea465951c290"
+  "version": "0.70.103",
+  "notes": "Disk Tools fix. If a clean-up failed, the 'Clean selected' button stayed greyed out even though your selections were still ticked — you had to untick and re-tick to try again. It now re-enables itself after a failed clean, so you can retry straight away.",
+  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.103.zip",
+  "sha256": "1726e54e9c959a0676fa58bfffcc4955bebf2f6a6d2c9f217c486dbb986e62a8"
 }
