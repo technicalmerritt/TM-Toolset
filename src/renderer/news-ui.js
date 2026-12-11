@@ -16,7 +16,9 @@
 
   // Relevance to a PC-repair technician, from title + summary keywords.
   const HIGH_RE = /\b(windows|microsoft|update|patch|driver|bsod|blue screen|crash|ssd|nvme|hard drive|storage|cpu|gpu|ram|memory|bios|uefi|motherboard|laptop|desktop|boot|malware|ransomware|virus|trojan|phishing|vulnerab|cve|exploit|security|breach|hack|data recovery|repair|hardware|firmware|intel|amd|nvidia|chrome|edge|firefox|outlook|office|microsoft 365|printer|network|router|wi-?fi|password|backup|encrypt|powershell|registry|activation|overheat|battery|usb|azure|active directory|vpn|firewall|zero-?day|patch tuesday|windows 11|windows 10)\b/gi;
-  const LOW_RE = /\b(netflix|movie|film|tv show|streaming|trailer|series|episode|best shows|game review|playstation|xbox|nintendo|sports|celebrity|discount|coupon|gift|shopping|recipe|tesla|nasa|space|stock market|box office|prime video|disney|wordle|headphones|earbuds|smartwatch)\b/gi;
+  // "space" alone would wrongly match repair-relevant "disk space" / "free up
+  // space" stories, so match only the outer-space sense.
+  const LOW_RE = /\b(netflix|movie|film|tv show|streaming|trailer|series|episode|best shows|game review|playstation|xbox|nintendo|sports|celebrity|discount|coupon|gift|shopping|recipe|tesla|nasa|outer space|stock market|box office|prime video|disney|wordle|headphones|earbuds|smartwatch)\b/gi;
   function relevance(it) {
     const text = ((it.title || '') + ' ' + (it.summary || '')).toLowerCase();
     const hi = (text.match(HIGH_RE) || []).length;
@@ -83,12 +85,15 @@
 
   async function fetchNews() {
     if (loading) return;
-    loading = true; loaded = true;
+    // Only mark loaded once a fetch succeeds, so returning to the tab after a
+    // transient failure retries instead of leaving a stale error panel.
+    loading = true;
     els.status.hidden = false; els.error.hidden = true; els.list.hidden = true;
     try {
       const res = await window.news.fetch();
       if (!res || res.ok !== true) { showError(res ? res.error : 'Unknown error'); return; }
       items = arr(res.items);
+      loaded = true;
       render();
     } catch (e) { showError((e && e.message) || String(e)); }
     finally { loading = false; }
@@ -143,6 +148,7 @@
     const hide = el('button', 'news-x', '×');
     hide.type = 'button';
     hide.title = 'Hide this story';
+    hide.setAttribute('aria-label', 'Hide this story');
     hide.addEventListener('click', () => { addDismissed(it.link); render(); });
     actions.append(read, notint, hide);
     c.appendChild(actions);
@@ -171,7 +177,8 @@
       if (loaded) render();
     });
     els.refresh && els.refresh.addEventListener('click', () => { loaded = false; fetchNews(); });
-    els.reset && els.reset.addEventListener('click', () => {
+    els.reset && els.reset.addEventListener('click', async () => {
+      if (!await window.tmConfirm('Reset all news learning and un-hide every story you have hidden? This can’t be undone.')) return;
       save(PREF_KEY, { sources: {}, keywords: {} }); save(DISMISS_KEY, []);
       toast('Learning reset.'); render();
     });

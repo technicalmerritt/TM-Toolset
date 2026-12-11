@@ -82,11 +82,13 @@
     // progress
     const prog = el('div', 'rec-prog'); prog.hidden = true;
     const track = el('div', 'rec-prog__track'); const fill = el('div', 'rec-prog__fill');
+    track.setAttribute('role', 'progressbar'); track.setAttribute('aria-valuemin', '0'); track.setAttribute('aria-valuemax', '100');
     track.appendChild(fill);
     const ptext = el('div', 'rec-prog__txt muted', '');
+    ptext.setAttribute('role', 'status'); ptext.setAttribute('aria-live', 'polite');
     prog.append(ptext, track);
     panel.appendChild(prog);
-    els.prog = prog; els.progFill = fill; els.progText = ptext;
+    els.prog = prog; els.progFill = fill; els.progText = ptext; els.progTrack = track;
 
     if (where) panel.appendChild(el('p', 'muted rec-modal__where', where));
 
@@ -120,8 +122,13 @@
   function setProgress(pct, text) {
     if (!els.prog) return;
     els.prog.hidden = false;
-    if (pct >= 0) els.progFill.style.width = Math.max(2, Math.min(100, pct)) + '%';
-    else els.progFill.style.width = '100%';
+    if (pct >= 0) {
+      els.progFill.style.width = Math.max(2, Math.min(100, pct)) + '%';
+      if (els.progTrack) els.progTrack.setAttribute('aria-valuenow', String(Math.round(Math.max(0, Math.min(100, pct)))));
+    } else {
+      els.progFill.style.width = '100%';
+      if (els.progTrack) els.progTrack.removeAttribute('aria-valuenow');
+    }
     els.progText.textContent = text;
   }
 
@@ -162,6 +169,7 @@
     for (const c of cats) {
       const b = el('button', 'rec-cat' + (c === filter ? ' rec-cat--active' : ''), c);
       b.type = 'button';
+      b.setAttribute('aria-pressed', String(c === filter));
       b.addEventListener('click', () => { filter = c; renderCats(); renderGrid(); });
       els.cats.appendChild(b);
     }
@@ -181,7 +189,7 @@
       card.appendChild(head);
       card.appendChild(el('p', 'rec-card__desc', t.desc));
       if (t.why) card.appendChild(el('p', 'rec-why', t.why));
-      const btn = el('button', 'btn btn--primary btn--sm', t.direct ? 'Get' : 'Download');
+      const btn = el('button', 'btn btn--primary btn--sm', t.direct ? 'Get' : 'Install options…');
       btn.type = 'button';
       btn.addEventListener('click', () => openModal(t));
       card.appendChild(btn);
@@ -247,13 +255,18 @@
         toast(NEW.size + ' new tool' + (NEW.size === 1 ? '' : 's') + ' in the Tools tab.');
       }
       // Clear the "new" flag once the tech actually opens the Tools tab.
+      // Bind the mark-seen handler once — loadFeed re-runs on every feed save,
+      // which would otherwise stack a fresh listener (and redundant IPC) each time.
       const tab = document.querySelector('.tab[data-tab="tools"]');
-      if (tab) tab.addEventListener('click', () => {
-        if (NEW.size && window.launcher.toolsMarkSeen) {
-          window.launcher.toolsMarkSeen(TOOLS.map((t) => t.id));
-        }
-        navBadge(false);
-      });
+      if (tab && !tab.dataset.recSeenBound) {
+        tab.dataset.recSeenBound = '1';
+        tab.addEventListener('click', () => {
+          if (NEW.size && window.launcher.toolsMarkSeen) {
+            window.launcher.toolsMarkSeen(TOOLS.map((t) => t.id));
+          }
+          navBadge(false);
+        });
+      }
     }).catch(() => { renderCats(); renderGrid(); });
   }
 })();

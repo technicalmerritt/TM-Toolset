@@ -18,12 +18,12 @@
       </div>
       <button id="quickFindBtn" class="qf-btn" type="button" title="Search / jump (Ctrl+K)"><span class="qf-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></span> Search<kbd>Ctrl K</kbd></button>
       <div id="activity" class="activity" hidden>
-        <button id="activityBtn" class="activity__btn" type="button" title="Background activity">
+        <button id="activityBtn" class="activity__btn" type="button" title="Background activity" aria-haspopup="menu" aria-expanded="false">
           <span class="activity__spin" aria-hidden="true"></span>
           <span id="activityCount" class="activity__count">0</span>
           <span id="activityLabel" class="activity__lbl">running</span>
         </button>
-        <div id="activityMenu" class="activity__menu" hidden></div>
+        <div id="activityMenu" class="activity__menu" role="menu" hidden></div>
       </div>
       <div class="ticket" id="ticketControl">
         <form id="ticketForm" class="ticket__form">
@@ -93,7 +93,7 @@
       <button id="licBannerBtn" class="btn btn--sm btn--action" type="button">Activate</button>
     </div>
 
-    <div id="updBanner" class="upd-banner" hidden>
+    <div id="updBanner" class="upd-banner" role="status" aria-live="polite" hidden>
       <span id="updBannerText"></span>
       <span class="upd-banner__btns">
         <button id="updBannerNotes" class="btn btn--sm btn--ghost" type="button">What's new</button>
@@ -134,19 +134,19 @@
         </div>
         <div class="info-top__actions">
           <button id="newsFocus" class="btn btn--primary" type="button" title="Hide off-topic (entertainment) stories">Repair focus: On</button>
-          <button id="newsReset" class="btn btn--ghost" type="button" title="Forget what I've marked not interested">Reset learning</button>
+          <button id="newsReset" class="btn btn--ghost" type="button" title="Forget 'not interested' learning and un-hide all hidden stories">Reset learning</button>
           <button id="newsRefresh" class="btn btn--ghost" type="button">Refresh</button>
         </div>
       </div>
-      <div id="newsStatus" class="scan-status" hidden>
+      <div id="newsStatus" class="scan-status" role="status" aria-live="polite" hidden>
         <div class="spinner" aria-hidden="true"></div>
         <p class="muted">Fetching the latest headlines…</p>
       </div>
-      <div id="newsError" class="scan-error" hidden>
+      <div id="newsError" class="scan-error" role="alert" aria-live="assertive" hidden>
         <h3>Couldn’t fetch news</h3>
         <pre id="newsErrorDetail" class="finding__detail"></pre>
       </div>
-      <div id="newsList" class="news-list" hidden></div>
+      <div id="newsList" class="news-list" aria-live="polite" hidden></div>
     </section>
 
     <!-- ================= INFORMATION ================= -->
@@ -350,7 +350,7 @@
           <button id="fbMic" class="btn btn--ghost fb-mic" type="button" title="Tap to talk">🎤 Dictate</button>
         </div>
         <textarea id="fbText" aria-label="Feedback details" class="fb-text" rows="4" placeholder="What did you notice? e.g. 'On the Drivers tab the scan button stays greyed out after a cancel' or 'Add a dark-mode toggle to the toolbar'."></textarea>
-        <div id="fbMicMsg" class="muted fb-mic-msg" hidden></div>
+        <div id="fbMicMsg" class="muted fb-mic-msg" role="status" aria-live="polite" hidden></div>
         <div class="fb-compose__actions">
           <button id="fbAdd" class="btn btn--primary" type="button">Add to list</button>
           <span id="fbCount" class="muted"></span>
@@ -421,8 +421,8 @@
           <button id="updPage" class="btn btn--ghost" type="button" hidden>Open Releases page</button>
         </div>
         <div id="updProg" class="rec-prog" hidden>
-          <div id="updProgText" class="rec-prog__txt muted"></div>
-          <div class="rec-prog__track"><div id="updProgFill" class="rec-prog__fill"></div></div>
+          <div id="updProgText" class="rec-prog__txt muted" role="status" aria-live="polite"></div>
+          <div class="rec-prog__track"><div id="updProgFill" class="rec-prog__fill" role="progressbar" aria-valuemin="0" aria-valuemax="100"></div></div>
         </div>
         <p id="updStatus" class="info-line" role="status" aria-live="polite"></p>
         <p id="updNotes" class="muted upd-notes" hidden></p>
@@ -431,7 +431,7 @@
 
       <section class="info-card settings-card">
         <h3 class="info-card__title">Licence</h3>
-        <p id="licStatusLine" class="info-line"></p>
+        <p id="licStatusLine" class="info-line" role="status" aria-live="polite"></p>
         <label class="field"><span>E-mail on your licence</span><input id="licSetEmail" type="email" placeholder="you@example.com" autocomplete="off" /></label>
         <label class="field"><span>Licence key</span><textarea id="licSetKey" rows="3" placeholder="Paste a licence key to activate or change" autocomplete="off"></textarea></label>
         <div class="settings-actions">
@@ -2221,7 +2221,7 @@
 
     <!-- Licence activation gate (blocks the app when unlicensed/expired) -->
     <div id="licenseGate" class="lic-gate" hidden>
-      <div class="lic-gate__panel">
+      <div class="lic-gate__panel" role="dialog" aria-modal="true" aria-labelledby="licGateTitle">
         <button id="licGateClose" class="lic-gate__x" type="button" title="Back to the app" aria-label="Close" hidden>&times;</button>
         <h2 id="licGateTitle">Activate this app</h2>
         <p id="licGateMsg" class="muted"></p>
@@ -2231,7 +2231,7 @@
           <button id="licActivate" class="btn btn--primary" type="button">Activate</button>
           <button id="licGateBack" class="btn btn--ghost" type="button" hidden>Back to the app</button>
         </div>
-        <p id="licGateErr" class="info-line"></p>
+        <p id="licGateErr" class="info-line" role="alert" aria-live="assertive"></p>
         <p class="muted" id="licBuy">One licence covers one user across the machines you work on. To purchase, contact your supplier.</p>
         <p class="muted lic-mid">Support reference (this machine): <span id="licMid" class="bk-mono"></span></p>
       </div>
@@ -2317,7 +2317,7 @@
           <p class="muted settings-hint">In Syncro: <strong>Admin → RMM Settings → Migration Tools → Agent Installer</strong>. Paste the <strong>$InstallerUrl</strong> line from that script (the account-wide installer that honours the customer). Saved and reused for every customer. Do <strong>not</strong> paste a per-customer link, and never paste the Lookup Key.</p>
         </div>
         <p class="muted settings-hint">TM Toolset downloads your installer straight from Syncro, verifies it is signed by <strong>Servably</strong> (Syncro), then installs it on this PC enrolled to the ticket's customer — using Syncro's own command-line install. The link is pasted once and reused for every customer on every machine; the customer comes from the ticket, not the link.</p>
-        <p id="agentStatus" class="info-line"></p>
+        <p id="agentStatus" class="info-line" role="status" aria-live="polite"></p>
         <div class="modal__actions">
           <button id="agentCancel" class="btn btn--ghost" type="button">Close</button>
           <button id="agentReveal" class="btn btn--ghost" type="button" hidden>Open folder</button>
@@ -2367,7 +2367,7 @@
     </div>
 
     <!-- Emsisoft deploy dialog (built dynamically by emsisoft-ui.js) -->
-    <div id="emsModal" class="modal" hidden>
+    <div id="emsModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="emsTitle" hidden>
       <div class="modal__panel ems-panel">
         <div class="ems-head">
           <h2 id="emsTitle">Deploy Emsisoft</h2>

@@ -9,11 +9,14 @@
   const tasks = new Map(); // id -> { label, text }
   const els = {};
 
+  // Keep the disclosure button's aria-expanded in sync with the menu's state.
+  function setMenu(open) { if (!els.menu) return; els.menu.hidden = !open; if (els.btn) els.btn.setAttribute('aria-expanded', String(!!open)); }
+
   function render() {
     if (!els.root) return;
     const n = tasks.size;
     els.root.hidden = n === 0;
-    if (n === 0) { if (els.menu) els.menu.hidden = true; return; }
+    if (n === 0) { setMenu(false); return; }
     els.count.textContent = String(n);
     els.label.textContent = n === 1 ? 'running' : 'running';
     els.btn.title = n + (n === 1 ? ' task running' : ' tasks running');
@@ -46,7 +49,7 @@
 
   // Jump to the tab a background task belongs to (clicking its row in the menu).
   function goToTab(name) {
-    if (els.menu) els.menu.hidden = true;
+    setMenu(false);
     if (!name) return;
     const btn = document.querySelector('.tab[data-tab="' + name + '"]');
     if (btn) btn.click();
@@ -67,8 +70,8 @@
     els.count = document.getElementById('activityCount');
     els.label = document.getElementById('activityLabel');
     els.menu = document.getElementById('activityMenu');
-    if (els.btn) els.btn.addEventListener('click', (e) => { e.stopPropagation(); if (els.menu) els.menu.hidden = !els.menu.hidden; });
-    document.addEventListener('click', (e) => { if (els.root && els.menu && !els.root.contains(e.target)) els.menu.hidden = true; });
+    if (els.btn) els.btn.addEventListener('click', (e) => { e.stopPropagation(); setMenu(els.menu && els.menu.hidden); });
+    document.addEventListener('click', (e) => { if (els.root && els.menu && !els.root.contains(e.target)) setMenu(false); });
     render();
   });
 })();

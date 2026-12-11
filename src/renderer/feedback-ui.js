@@ -89,16 +89,16 @@
 
   // ---------- add ----------
   function addItem(extra) {
-    if (adding) return; // a fast double-click would otherwise add the same note twice
+    if (adding) return Promise.resolve(null); // a fast double-click would otherwise add the same note twice
     const text = (els.text.value || '').trim();
     const payload = Object.assign({ type: typeChecked(), text }, extra || {});
-    if (!payload.text && !payload.audio) { toast('Type something or record a memo first.'); return; }
+    if (!payload.text && !payload.audio) { toast('Type something or record a memo first.'); return Promise.resolve(null); }
     adding = true;
     const addBtn = document.getElementById('fbAdd'); if (addBtn) addBtn.disabled = true;
-    window.feedback.add(payload).then((r) => {
-      if (r && r.ok) { els.text.value = ''; toast('Added.'); load(); }
-      else toast('Could not add that.');
-    }).catch(() => toast('Could not add that.')).finally(() => { adding = false; if (addBtn) addBtn.disabled = false; });
+    return window.feedback.add(payload).then((r) => {
+      if (r && r.ok) { els.text.value = ''; toast('Added.'); load(); return r; }
+      toast('Could not add that.'); return r || { ok: false };
+    }).catch(() => { toast('Could not add that.'); return { ok: false }; }).finally(() => { adding = false; if (addBtn) addBtn.disabled = false; });
   }
 
   // ---------- mic: dictation ----------
@@ -143,8 +143,14 @@
         const blob = new Blob(chunks, { type: 'audio/webm' });
         const data = await blobToDataUrl(blob);
         const saved = await window.feedback.saveAudio(data);
-        if (saved && saved.ok) { addItem({ audio: saved.path }); micMsg('Voice memo saved to the list. Add a typed note too if you like.'); }
-        else micMsg('Could not save the memo.');
+        if (saved && saved.ok) {
+          // Only claim it reached the list once the add actually succeeds — the
+          // memo file is already on disk, so a failed add would otherwise orphan it.
+          const added = await addItem({ audio: saved.path });
+          micMsg(added && added.ok
+            ? 'Voice memo saved to the list. Add a typed note too if you like.'
+            : 'Memo recorded but could not be added to the list — tap the mic to try again.');
+        } else micMsg('Could not save the memo.');
       };
       mediaRec.start(); recording = true; setMic(true, 'Recording… tap to stop');
     } catch (e) {
@@ -189,17 +195,22 @@
     els.mic.addEventListener('click', toggleMic);
     if (!speechSupported) els.mic.title = 'Record a voice memo (live dictation not available in this build)';
 
-    Array.from(document.querySelectorAll('.fb-f')).forEach((b) => b.addEventListener('click', () => {
-      filter = b.dataset.fbf;
-      Array.from(document.querySelectorAll('.fb-f')).forEach((x) => x.classList.toggle('fb-f--active', x === b));
-      renderList();
-    }));
+    Array.from(document.querySelectorAll('.fb-f')).forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.classList.contains('fb-f--active')));
+      b.addEventListener('click', () => {
+        filter = b.dataset.fbf;
+        Array.from(document.querySelectorAll('.fb-f')).forEach((x) => { const on = x === b; x.classList.toggle('fb-f--active', on); x.setAttribute('aria-pressed', String(on)); });
+        renderList();
+      });
+    });
 
     $('#fbCopy').addEventListener('click', () => { copyText(batchText()) ? toast('Open items copied to clipboard.') : toast('Could not copy.'); });
     $('#fbAskClaude').addEventListener('click', () => {
-      copyText(batchText());
+      const ok = copyText(batchText());
       openUrl('https://claude.ai/new');
-      toast('Opened claude.ai - your notes are on the clipboard, just paste them in.');
+      toast(ok
+        ? 'Opened claude.ai - your notes are on the clipboard, just paste them in.'
+        : 'Opened claude.ai, but copying failed - use “Copy batch” and paste manually.');
     });
     $('#fbOpenDir').addEventListener('click', () => window.feedback.openDir());
 

@@ -173,8 +173,20 @@
   var modal, body, titleEl;
   var ctx = null;
 
-  function openModal() { if (modal) { modal.hidden = false; } }
-  function closeModal() { if (modal) { modal.hidden = true; } ctx = null; }
+  var lastFocus = null;
+  function openModal() {
+    if (!modal) return;
+    try { lastFocus = document.activeElement; } catch (e) { lastFocus = null; }
+    modal.hidden = false;
+    // Move focus into the dialog so keyboard/screen-reader users land inside it.
+    setTimeout(function () { try { var c = $('#emsClose') || body; if (c && c.focus) c.focus(); } catch (e) { /* ignore */ } }, 0);
+  }
+  function closeModal() {
+    if (modal) { modal.hidden = true; }
+    ctx = null;
+    try { if (lastFocus && lastFocus.focus) lastFocus.focus(); } catch (e) { /* ignore */ }
+    lastFocus = null;
+  }
 
   function goSettings() {
     closeModal();
@@ -357,7 +369,7 @@
   // Download an installer to the Downloads folder via the app (no browser, no
   // auto-install). Returns a row with a button + status.
   function downloadRow(url) {
-    var status = el('div', { class: 'info-line', style: 'margin-top:4px' });
+    var status = el('div', { class: 'info-line', 'role': 'status', 'aria-live': 'polite', style: 'margin-top:4px' });
     var btn = el('button', { class: 'btn btn--primary btn--sm', type: 'button', text: 'Download installer to Downloads' });
     btn.addEventListener('click', function () { downloadInstaller(url, btn, status); });
     return el('div', { class: 'ems-dl' }, [btn, status]);
@@ -480,7 +492,7 @@
         revealBtn.addEventListener('click', function () { revealed = !revealed; tokVal.textContent = revealed ? links.installToken : '•••••• hidden'; revealBtn.textContent = revealed ? 'Hide token' : 'Reveal install token'; });
         tokRow.appendChild(el('p', { class: 'muted ems-hint', text: 'Install token — activates software against your licence with no login. Never share it publicly.' }));
         tokRow.appendChild(el('div', { class: 'ems-token__row' }, [tokVal, revealBtn, copyBtn(links.installToken)]));
-        tokRow.appendChild(el('p', { class: 'muted ems-hint', text: links.tokenExpiration ? ('Token expires ' + fmtDate(links.tokenExpiration) + '.') : 'Token does not expire.' }));
+        tokRow.appendChild(el('p', { class: 'muted ems-hint', text: links.tokenExpiration ? ('Token expires ' + fmtDate(links.tokenExpiration) + '.') : 'Token expiry not reported by Emsisoft.' }));
         kids.push(tokRow);
       }
     } else if (res.message) {
@@ -488,7 +500,7 @@
     }
 
     // Syncro note status line.
-    var noteStatus = el('p', { class: 'info-line' });
+    var noteStatus = el('p', { class: 'info-line', 'role': 'status', 'aria-live': 'polite' });
     kids.push(noteStatus);
     kids.push(traceEl(res, !res.links)); // expand the detail when no links came back
 
@@ -505,8 +517,11 @@
     fill(body, kids);
 
     // Auto-post the private note once if the default is on and a ticket is active.
-    // Skip auto-posting for a reused/existing workspace (nothing new was deployed).
-    if (defaults.logToTicket !== false && ctx.ticket && ctx.ticket.id && !ctx.noted && !res.reused) postNote(res, noteStatus, false);
+    // Skip auto-posting for a reused/existing workspace (nothing new was deployed),
+    // and when no installer links came back — a link-less result has nothing worth
+    // logging, and silently consuming the one-shot note would leave a later retry
+    // (with real links) unable to post. The tech can still post manually.
+    if (defaults.logToTicket !== false && ctx.ticket && ctx.ticket.id && !ctx.noted && !res.reused && res.links) postNote(res, noteStatus, false);
   }
 
   function noteBody(res) {
@@ -522,7 +537,13 @@
   }
   function postNote(res, statusNode, manual) {
     if (!(window.syncro && window.syncro.postNote && ctx.ticket && ctx.ticket.id)) return;
-    if (ctx.noted) return; // already posted or in flight — never double-post to the ticket (reset to false on failure below allows retry)
+    if (ctx.noted) {
+      // already posted or in flight — never double-post to the ticket (reset to
+      // false on failure below allows retry). On a manual click, say so rather
+      // than appear to do nothing.
+      if (manual && statusNode) { statusNode.textContent = '✓ Already logged to ticket #' + ctx.ticket.number + '.'; statusNode.style.color = '#7fd6a0'; }
+      return;
+    }
     ctx.noted = true;
     statusNode.textContent = 'Writing note to ticket #' + ctx.ticket.number + '…';
     statusNode.style.color = 'var(--text-dim)';

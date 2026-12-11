@@ -24,6 +24,10 @@
     els.prog.hidden = false;
     els.progText.textContent = text;
     els.progFill.style.width = (pct >= 0 ? Math.max(3, Math.min(100, pct)) : 100) + '%';
+    if (els.progFill) {
+      if (pct >= 0) els.progFill.setAttribute('aria-valuenow', String(Math.max(0, Math.min(100, Math.round(pct)))));
+      else els.progFill.removeAttribute('aria-valuenow'); // indeterminate phase
+    }
   }
 
   function applyInfo(info) {
@@ -39,6 +43,11 @@
     } else {
       hideBanner();
       if (els.install) els.install.hidden = true;
+      // Hide the update detail too, so a re-check after an update lands (or on a
+      // machine already current) doesn't leave a stale "ready to install" panel
+      // and old release notes on screen.
+      if (els.page) els.page.hidden = true;
+      if (els.notes) els.notes.hidden = true;
       if (els.status) els.status.textContent = 'You’re on the latest version.';
     }
   }

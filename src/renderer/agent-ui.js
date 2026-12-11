@@ -13,6 +13,7 @@
   let busy = false;
   let state = { hasLink: false, installed: false };
   let readyPath = null; // the verified installer on disk (manual fallback)
+  let pending = null;   // customer snapshot taken when the modal opened
 
   function $(s) { return document.querySelector(s); }
   // Shared toast (writes to the global #toast). Needed because the no-ticket guard
@@ -28,6 +29,10 @@
   async function open() {
     const t = window.activeTicket && window.activeTicket.get();
     if (!t || !t.customerId) { toast('Pick a ticket first so the agent enrols the right customer.'); return; }
+    // Snapshot the customer now; go() installs against THIS, and refuses if the
+    // active ticket has changed since — an RMM agent enrolled to the wrong
+    // customer is a real cross-customer leak.
+    pending = { customerId: t.customerId, customerName: t.customerName, number: t.number };
     try { state = await window.agent.forCustomer({ customerId: t.customerId }); } catch { state = { hasLink: false, installed: false }; }
     readyPath = null;
     const who = t.customerName || 'this customer';
@@ -47,11 +52,15 @@
   function close() { if (!busy) els.modal.hidden = true; }
 
   async function go() {
-    const t = window.activeTicket && window.activeTicket.get();
-    if (busy || !t || !t.customerId) return;
+    if (busy || !pending || !pending.customerId) return;
+    const live = window.activeTicket && window.activeTicket.get();
+    if (!live || !live.customerId || String(live.customerId) !== String(pending.customerId)) {
+      status('Ticket changed since you opened this — reopen the installer so the agent enrols the right customer.', 'error');
+      return;
+    }
     busy = true; els.go.disabled = true; els.cancel.disabled = true;
     const key = 'syncro-agent';
-    const who = t.customerName || 'this customer';
+    const who = pending.customerName || 'this customer';
     try {
       if (!state.hasLink) {
         const saved = await window.agent.setLink({ link: els.link.value });
@@ -60,7 +69,7 @@
       }
       status('Starting…');
       window.TMActivity && window.TMActivity.start(key, 'Installing Syncro agent');
-      const res = await window.agent.install({ customerId: t.customerId, customerName: t.customerName });
+      const res = await window.agent.install({ customerId: pending.customerId, customerName: pending.customerName });
       if (res && res.ok) {
         readyPath = res.path || null;
         status(res.registered
