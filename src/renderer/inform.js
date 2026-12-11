@@ -102,6 +102,53 @@
     return v === true ? yes : v === false ? no : null;
   }
 
+  // One-line memory summary: total  ·  DDR generation(s)  ·  slots used.
+  function memorySummary(mem, mods) {
+    const gens = [...new Set(mods.map((m) => m.generation).filter(Boolean))];
+    const used = mem.usedSlots != null ? mem.usedSlots : mods.length;
+    const total = mem.totalSlots;
+    const parts = [];
+    if (mem.totalGB != null) parts.push(mem.totalGB + ' GB');
+    if (gens.length) parts.push(gens.join(' / '));
+    if (total) parts.push(used + ' of ' + total + ' slot' + (total === 1 ? '' : 's') + ' used');
+    return parts.join('  ·  ') || null;
+  }
+
+  // Plain-language upgradeability verdict, derived honestly from slot counts and
+  // form factor. Free slots = definitely upgradeable; socketed + full = replaceable;
+  // unknown/chip form factor = possibly soldered (say so rather than guess).
+  function upgradeNote(mem, mods) {
+    const total = mem.totalSlots;
+    const used = mem.usedSlots != null ? mem.usedSlots : mods.length;
+    const free = mem.freeSlots != null ? mem.freeSlots : total ? Math.max(0, total - used) : null;
+    const ffs = [...new Set(mods.map((m) => m.formFactor).filter(Boolean))];
+    const ff = ffs.length === 1 ? ffs[0] : null;
+    const socketed = ff === 'DIMM' || ff === 'SODIMM' || ff === 'RIMM' || ff === 'SRIMM' || ff === 'SIMM';
+    const bits = [];
+    if (free != null && free > 0) {
+      bits.push(`Upgradeable — ${free} free slot${free === 1 ? '' : 's'}${ff ? ' (' + ff + ')' : ''}.`);
+    } else if (total && socketed) {
+      bits.push(`All ${total} slot${total === 1 ? '' : 's'} in use — ${ff} modules are replaceable; swap to a larger size to upgrade.`);
+    } else if (socketed) {
+      bits.push(`${ff} modules — replaceable.`);
+    } else if (ff && ff !== 'Unknown' && ff !== 'Other') {
+      bits.push(`Form factor reported as "${ff}" — may be soldered to the board; verify visually before quoting an upgrade.`);
+    } else {
+      bits.push('Could not tell whether the memory is socketed or soldered — verify visually.');
+    }
+    if (mem.maxCapacityGB) bits.push(`Board maximum: ${mem.maxCapacityGB} GB.`);
+    return bits.join(' ');
+  }
+
+  // Rated speed, with the actual running speed shown only when it differs.
+  function memSpeed(m) {
+    if (!m.speedMHz && !m.configuredMHz) return '';
+    if (m.configuredMHz && m.speedMHz && m.configuredMHz !== m.speedMHz) {
+      return m.speedMHz + ' MHz (' + m.configuredMHz + ' actual)';
+    }
+    return (m.speedMHz || m.configuredMHz) + ' MHz';
+  }
+
   function render(d) {
     els.status.hidden = true;
     els.error.hidden = true;
@@ -150,7 +197,7 @@
         ['BIOS', [b.biosVersion, b.biosDate].filter(Boolean).join('  ·  ')],
         ['Secure Boot', yesNo(b.secureBoot, 'On', 'Off')],
         ['TPM', yesNo(b.tpm, 'Present', 'Not present')],
-        ['Memory', mem.totalGB != null ? mem.totalGB + ' GB' : null],
+        ['Memory', memorySummary(mem, arr(mem.modules))],
       ])
     );
     const mods = arr(mem.modules);
@@ -158,10 +205,18 @@
       hw.appendChild(el('h4', 'info-sub', 'Memory modules'));
       hw.appendChild(
         table(
-          ['Slot', 'Capacity', 'Speed', 'Part number'],
-          mods.map((m) => [m.slot, m.capacityGB != null ? m.capacityGB + ' GB' : '', m.speedMHz ? m.speedMHz + ' MHz' : '', m.partNumber])
+          ['Slot', 'Capacity', 'Type', 'Speed', 'Form factor', 'Part number'],
+          mods.map((m) => [
+            m.slot,
+            m.capacityGB != null ? m.capacityGB + ' GB' : '',
+            m.generation || '',
+            memSpeed(m),
+            m.formFactor || '',
+            m.partNumber,
+          ])
         )
       );
+      hw.appendChild(el('p', 'info-line', upgradeNote(mem, mods)));
     }
     const gpus = arr(d.graphics);
     if (gpus.length) {
@@ -370,7 +425,12 @@
       Serial: c.serial,
       OS: osStr ? osStr + (os.build ? ` (build ${os.build})` : '') : undefined,
       CPU: cpu.name,
-      RAM: mem.totalGB != null ? mem.totalGB + ' GB' : undefined,
+      RAM: mem.totalGB != null
+        ? mem.totalGB + ' GB' + (() => {
+            const g = [...new Set(arr(mem.modules).map((m) => m.generation).filter(Boolean))];
+            return g.length ? ' ' + g.join('/') : '';
+          })()
+        : undefined,
       Video: gpus,
       Disks: disks,
       Board: [board.manufacturer, board.product].filter(Boolean).join(' '),

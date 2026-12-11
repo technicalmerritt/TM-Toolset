@@ -66,20 +66,45 @@ $out.board = [ordered]@{
   secureBoot   = Safe { [bool](Confirm-SecureBootUEFI) }
   tpm          = Safe { [bool]((Get-Tpm).TpmPresent) }
 }
+# Memory: enrich each module with DDR generation (from the SMBIOS type code)
+# and form factor, and report slot usage + the board's maximum so the tech can
+# see at a glance whether RAM is upgradeable (free slots), replaceable (socketed,
+# all slots full) or possibly soldered.
+$memArray = Safe { Get-CimInstance Win32_PhysicalMemoryArray | Select-Object -First 1 }
+# Win32_PhysicalMemory.FormFactor (CIM enum)
+$ffMap = @{ 0='Unknown';1='Other';2='SIP';3='DIP';4='ZIP';5='SOJ';6='Proprietary';7='SIMM';8='DIMM';9='TSOP';10='PGA';11='RIMM';12='SODIMM';13='SRIMM';14='SMD';15='SSMP';16='QFP';17='TQFP';18='SOIC';19='LCC';20='PLCC';21='BGA';22='FPBGA';23='LGA' }
+# Win32_PhysicalMemory.SMBIOSMemoryType (SMBIOS spec memory-device type codes)
+$ddrMap = @{ 18='DDR';19='DDR2';20='DDR2 FB-DIMM';24='DDR3';25='FBD2';26='DDR4';27='LPDDR';28='LPDDR2';29='LPDDR3';30='LPDDR4';32='HBM';33='HBM2';34='DDR5';35='LPDDR5';36='HBM3' }
+$memModules = Safe {
+  @(Get-CimInstance Win32_PhysicalMemory | ForEach-Object {
+    [ordered]@{
+      slot          = $_.DeviceLocator
+      bank          = ("$($_.BankLabel)").Trim()
+      capacityGB    = [math]::Round($_.Capacity / 1GB)
+      speedMHz      = $_.Speed
+      configuredMHz = $_.ConfiguredClockSpeed
+      generation    = $ddrMap[[int]$_.SMBIOSMemoryType]
+      formFactor    = $ffMap[[int]$_.FormFactor]
+      manufacturer  = ("$($_.Manufacturer)").Trim()
+      partNumber    = ("$($_.PartNumber)").Trim()
+    }
+  })
+}
+if (-not $memModules) { $memModules = @() }
+$usedSlots  = @($memModules).Count
+$totalSlots = Safe { [int]$memArray.MemoryDevices }
 $out.memory = [ordered]@{
-  totalGB = Safe { [math]::Round($cs.TotalPhysicalMemory / 1GB, 1) }
-  usedPct = Safe { [math]::Round((1 - ($os.FreePhysicalMemory / $os.TotalVisibleMemorySize)) * 100) }
-  modules = Safe {
-    @(Get-CimInstance Win32_PhysicalMemory | ForEach-Object {
-      [ordered]@{
-        slot        = $_.DeviceLocator
-        capacityGB  = [math]::Round($_.Capacity / 1GB)
-        speedMHz    = $_.Speed
-        manufacturer = ("$($_.Manufacturer)").Trim()
-        partNumber  = ("$($_.PartNumber)").Trim()
-      }
-    })
+  totalGB    = Safe { [math]::Round($cs.TotalPhysicalMemory / 1GB, 1) }
+  usedPct    = Safe { [math]::Round((1 - ($os.FreePhysicalMemory / $os.TotalVisibleMemorySize)) * 100) }
+  totalSlots = $totalSlots
+  usedSlots  = $usedSlots
+  freeSlots  = Safe { if ($totalSlots) { [math]::Max(0, $totalSlots - $usedSlots) } else { $null } }
+  maxCapacityGB = Safe {
+    # Both MaxCapacity (uint32) and MaxCapacityEx (uint64) are in kilobytes.
+    $kb = if ($memArray.MaxCapacityEx -and $memArray.MaxCapacityEx -gt 0) { [double]$memArray.MaxCapacityEx } else { [double]$memArray.MaxCapacity }
+    if ($kb -gt 0) { [math]::Round($kb / 1MB) } else { $null }
   }
+  modules = $memModules
 }
 $out.graphics = Safe {
   @(Get-CimInstance Win32_VideoController | ForEach-Object {
