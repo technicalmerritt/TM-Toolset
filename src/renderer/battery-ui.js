@@ -5,6 +5,7 @@
   let loaded = false;
   let loading = false;
   let lastBattery = null;
+  let lastOk = false;        // true only after a successful, error-free render — gates Send to Syncro
   let syncroBusy = false;
 
   function $(s) { return document.querySelector(s); }
@@ -26,7 +27,7 @@
 
   async function load() {
     if (loading) return;
-    loading = true; loaded = true;
+    loading = true; loaded = true; lastOk = false;
     els.status.hidden = false; els.error.hidden = true; els.content.hidden = true;
     try {
       const res = await ((window.TMPrefetch && window.TMPrefetch.take('battery')) || window.battery.list());
@@ -37,6 +38,7 @@
   }
 
   function showError(msg) {
+    lastOk = false;
     els.status.hidden = true; els.content.hidden = true;
     els.errorDetail.textContent = msg || '(no detail)';
     els.error.hidden = false;
@@ -93,6 +95,10 @@
   }
 
   function buildSyncroHtml() {
+    // Refuse to emit a report unless the last read genuinely succeeded. Returning
+    // '' lets tmSyncroPost's empty-html guard show "Nothing to send yet" instead
+    // of posting a false "No battery detected" note after a failed/in-flight read.
+    if (!lastOk) return '';
     const e = window.tmEsc || ((s) => s);
     const data = lastBattery || {};
     const out = ['<p><strong>TM Toolset — Battery Health</strong><br>' + e(new Date().toLocaleString()) + '</p>'];
@@ -118,10 +124,14 @@
 
   function render(data) {
     lastBattery = data;
+    lastOk = false;
     if (data && data.error) {
       showError(data.error + (data.line ? '  (line ' + data.line + ': ' + (data.near || '') + ')' : ''));
       return;
     }
+    // Past the error gate: a valid, error-free read. "No battery" is a legitimate
+    // desktop result and is fine to send; only a failed/incomplete read is not.
+    lastOk = true;
     els.status.hidden = true; els.error.hidden = true; els.content.hidden = false;
     els.content.innerHTML = '';
     if (!data.hasBattery) {

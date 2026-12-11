@@ -108,7 +108,7 @@
       els.speedResult.innerHTML = '';
       els.speedResult.appendChild(metric('Download', (d.downloadMbps != null ? d.downloadMbps : '—') + ' Mbps', d.downloadMbps >= 100 ? 'good' : d.downloadMbps >= 25 ? 'warn' : 'bad'));
       els.speedResult.appendChild(metric('Upload', (d.uploadMbps != null ? d.uploadMbps : '—') + ' Mbps', d.uploadMbps >= 20 ? 'good' : d.uploadMbps >= 5 ? 'warn' : 'bad'));
-      els.speedResult.appendChild(metric('Latency', (d.latencyMs != null ? d.latencyMs : '—') + ' ms', d.latencyMs <= 30 ? 'good' : d.latencyMs <= 80 ? 'warn' : 'bad'));
+      els.speedResult.appendChild(metric('Latency', (d.latencyMs != null ? d.latencyMs : '—') + ' ms', d.latencyMs == null ? 'bad' : d.latencyMs <= 30 ? 'good' : d.latencyMs <= 80 ? 'warn' : 'bad'));
     }).catch((e) => { els.speedState.textContent = 'Failed'; els.speedState.className = 'repairs-state repairs-state--bad'; appendSpeed('[error] ' + ((e && e.message) || e)); })
       .finally(() => { busy = false; progressMode = null; els.speedGo.disabled = false; });
   }
@@ -132,9 +132,9 @@
       }
       els.pingResult.appendChild(el('p', 'muted', 'Target: ' + d.target));
       const row = el('div', 'net-speed');
-      row.appendChild(metric('Avg', (d.avgMs != null ? d.avgMs : '—') + ' ms', d.avgMs <= 30 ? 'good' : d.avgMs <= 80 ? 'warn' : 'bad'));
+      row.appendChild(metric('Avg', (d.avgMs != null ? d.avgMs : '—') + ' ms', d.avgMs == null ? 'bad' : d.avgMs <= 30 ? 'good' : d.avgMs <= 80 ? 'warn' : 'bad'));
       row.appendChild(metric('Min / Max', d.minMs + ' / ' + d.maxMs + ' ms'));
-      row.appendChild(metric('Jitter', d.jitterMs + ' ms', d.jitterMs <= 10 ? 'good' : d.jitterMs <= 30 ? 'warn' : 'bad'));
+      row.appendChild(metric('Jitter', (d.jitterMs != null ? d.jitterMs : '—') + ' ms', d.jitterMs == null ? 'bad' : d.jitterMs <= 10 ? 'good' : d.jitterMs <= 30 ? 'warn' : 'bad'));
       row.appendChild(metric('Loss', d.lossPct + ' %', d.lossPct === 0 ? 'good' : d.lossPct <= 10 ? 'warn' : 'bad'));
       els.pingResult.appendChild(row);
     }).catch((e) => { els.pingResult.innerHTML = ''; els.pingResult.appendChild(el('p', 'test-err', 'Ping failed: ' + ((e && e.message) || e))); })

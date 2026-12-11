@@ -179,7 +179,9 @@
       }
       last = res.data;
       render(res.data);
-      els.syncro.disabled = false;
+      // Only offer Send to Syncro when at least one sensor actually reported —
+      // otherwise the note would carry only the caveat line and no readings.
+      els.syncro.disabled = !hasReadings();
     } catch (e) {
       els.result.innerHTML = '';
       els.result.appendChild(el('p', 'test-err', 'Could not read temperatures: ' + ((e && e.message) || e)));
@@ -189,8 +191,18 @@
     }
   }
 
+  // True when at least one temperature/fan value was actually captured.
+  function hasReadings() {
+    if (!last) return false;
+    const zones = arr(last.zones).some((z) => z.tempC != null);
+    const gpus = (last.gpuSource === 'nvidia-smi' ? arr(last.gpus) : []).some((g) => g.tempC != null);
+    const drvs = (lastDrives || []).some((x) => typeof x.temperatureC === 'number' && x.temperatureC > 0);
+    const fans = (last.fansSupported ? arr(last.fans) : []).some((f) => f.speed || f.active);
+    return zones || gpus || drvs || fans;
+  }
+
   function syncroHtml() {
-    if (!last) return '';
+    if (!last || !hasReadings()) return '';
     const rows = (title, items) => items.length
       ? '<p style="margin:6px 0 2px"><b>' + title + '</b></p><ul style="margin:0 0 6px 18px">' + items.join('') + '</ul>'
       : '';

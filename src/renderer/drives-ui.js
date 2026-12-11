@@ -565,9 +565,12 @@
       head.appendChild(el('strong', null, 'Fake / mis-reporting drive'));
       head.appendChild(el('span', 'muted', '  Reports ' + fmtBytes(d.claimedSizeBytes) + ', but only about ' + fmtBytes(d.realCapacityBytes) + ' is real.'));
     } else {
-      head.appendChild(el('strong', null, 'No fakery detected'));
+      // A quick/partial run only proves the part that was written — a drive that
+      // lies only beyond that point would still pass. Don't let the headline read
+      // as a full clean pass when only part of the drive was tested.
       const full = d.writtenBytes >= d.targetBytes;
-      head.appendChild(el('span', 'muted', '  Verified ' + fmtBytes(d.verifiedBytes) + ' written and read back correctly' + (full ? ' across the whole free space.' : ' (partial test).')));
+      head.appendChild(el('strong', null, full ? 'No fakery detected' : 'No fakery detected in the ' + fmtBytes(d.verifiedBytes) + ' tested'));
+      head.appendChild(el('span', 'muted', '  Verified ' + fmtBytes(d.verifiedBytes) + ' written and read back correctly' + (full ? ' across the whole free space.' : ' (partial test — see note below).')));
     }
     box.appendChild(head);
 
@@ -762,20 +765,26 @@
     return card;
   }
 
-  // One drive's HTML block for a Syncro ticket.
+  // One drive's HTML block for a Syncro ticket. Uses the SAME combined verdict as
+  // the on-screen card (assess folds in any surface-scan result), so a drive the
+  // app shows as "Failing" can never be posted to the ticket as healthy.
   function driveSyncroRow(dr) {
     const e = window.tmEsc || ((s) => s);
     const m = attrMap(dr);
-    const known = smartIsKnown(dr);
-    const h = known ? healthPct(dr, m) : null, perf = performancePct(dr, m);
-    return '<p><strong>' + e(dr.model || ('Disk ' + dr.number)) + '</strong> — ' +
+    const a = assess(dr, m);
+    const perf = performancePct(dr, m);
+    const healthStr = a.pct == null ? (e(a.label) + ' — ' + e(a.basis)) : (a.pct + '% · ' + e(a.label));
+    let html = '<p><strong>' + e(dr.model || ('Disk ' + dr.number)) + '</strong> — ' +
       [dr.mediaType, dr.interface || dr.busType, dr.sizeGB ? dr.sizeGB + ' GB' : ''].filter(Boolean).map(e).join(' · ') + '<br>' +
-      'Health <strong>' + (h == null ? 'Unknown' : h + '%') + '</strong>' +
-      (h == null ? ' (SMART not readable through this connection — connect the drive directly)' : ' · Performance ' + perf + '%') +
+      'Health <strong>' + healthStr + '</strong>' +
+      (a.pct == null ? '' : ' · Performance ' + perf + '%') +
       (dr.temperatureC != null ? ' · ' + e(dr.temperatureC) + ' °C' : '') +
       (dr.powerOnHours != null ? ' · ' + e(dr.powerOnHours) + ' h on' : '') +
-      (dr.wearPct != null && known ? ' · wear ' + e(dr.wearPct) + '%' : '') +
-      '<br><em>SMART source:</em> ' + e(dr.smartSource || 'n/a') + '</p>';
+      (dr.wearPct != null && smartIsKnown(dr) ? ' · wear ' + e(dr.wearPct) + '%' : '') +
+      '<br><em>Based on:</em> ' + e(a.basis) + ' · <em>SMART source:</em> ' + e(dr.smartSource || 'n/a') + '</p>';
+    // Carry the specific surface-scan / health reasons into the note too.
+    if (a.reasons && a.reasons.length) html += '<ul>' + a.reasons.map((r) => '<li>' + e(r) + '</li>').join('') + '</ul>';
+    return html;
   }
   function syncroWrap(rowsHtml) {
     const e = window.tmEsc || ((s) => s);

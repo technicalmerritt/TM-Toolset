@@ -603,12 +603,12 @@
         </div>
       </div>
 
-      <div id="drivesStatus" class="scan-status" hidden>
+      <div id="drivesStatus" class="scan-status" role="status" aria-live="polite" hidden>
         <div class="spinner" aria-hidden="true"></div>
         <p class="muted">Reading drive health…</p>
       </div>
 
-      <div id="drivesError" class="scan-error" hidden>
+      <div id="drivesError" class="scan-error" role="alert" hidden>
         <h3>Couldn’t read drive health</h3>
         <pre id="drivesErrorDetail" class="finding__detail"></pre>
       </div>
@@ -658,12 +658,12 @@
         </div>
       </div>
 
-      <div id="crashStatus" class="scan-status" hidden>
+      <div id="crashStatus" class="scan-status" role="status" aria-live="polite" hidden>
         <div class="spinner" aria-hidden="true"></div>
         <p class="muted">Reading crash history…</p>
       </div>
 
-      <div id="crashError" class="scan-error" hidden>
+      <div id="crashError" class="scan-error" role="alert" hidden>
         <h3>Couldn’t read crash history</h3>
         <pre id="crashErrorDetail" class="finding__detail"></pre>
       </div>
@@ -683,11 +683,11 @@
           <button id="batteryRefresh" class="btn btn--ghost" type="button">Refresh</button>
         </div>
       </div>
-      <div id="batteryStatus" class="scan-status" hidden>
+      <div id="batteryStatus" class="scan-status" role="status" aria-live="polite" hidden>
         <div class="spinner" aria-hidden="true"></div>
         <p class="muted">Reading battery report…</p>
       </div>
-      <div id="batteryError" class="scan-error" hidden>
+      <div id="batteryError" class="scan-error" role="alert" hidden>
         <h3>Couldn’t read battery health</h3>
         <pre id="batteryErrorDetail" class="finding__detail"></pre>
       </div>
@@ -812,7 +812,7 @@
           <span id="cleanupTotal" class="dt-total"></span>
           <button id="cleanupSyncro" class="btn btn--primary" type="button" hidden>Send to Syncro</button>
         </div>
-        <div id="cleanupStatus" class="scan-status" hidden>
+        <div id="cleanupStatus" class="scan-status" role="status" aria-live="polite" hidden>
           <div class="spinner" aria-hidden="true"></div>
           <p id="cleanupStatusText" class="muted">Measuring…</p>
         </div>
@@ -827,7 +827,7 @@
           <span id="usageCrumb" class="dt-crumb"></span>
           <button id="usageSyncro" class="btn btn--primary" type="button" hidden>Send to Syncro</button>
         </div>
-        <div id="usagePac" class="pac-banner" hidden>
+        <div id="usagePac" class="pac-banner" role="status" aria-live="polite" hidden>
           <span class="pacman" aria-hidden="true"></span>
           <span id="usagePacText" class="muted">Scanning...</span>
         </div>
@@ -855,7 +855,7 @@
           <button id="speedCancel" class="btn btn--ghost btn--danger" type="button" hidden>Cancel</button>
           <button id="speedSyncro" class="btn btn--primary" type="button" hidden>Send to Syncro</button>
         </div>
-        <div id="speedStatus" class="scan-status" hidden>
+        <div id="speedStatus" class="scan-status" role="status" aria-live="polite" hidden>
           <div class="spinner" aria-hidden="true"></div>
           <p id="speedStatusText" class="muted">Testing…</p>
         </div>
@@ -1648,12 +1648,12 @@
       <section id="dg-events" class="net-section" hidden>
         <p class="muted">The nasties from the last 7 days of Windows event logs, grouped and explained — unexpected shutdowns, disk errors, hardware (WHEA) errors, blue screens, service failures and app crashes.</p>
         <div class="bk-actions"><button id="dgEventsGo" class="btn btn--primary" type="button">Scan recent problems</button></div>
-        <div id="dgEventsResult"></div>
+        <div id="dgEventsResult" role="status" aria-live="polite"></div>
       </section>
 
       <section id="dg-auth" class="net-section" hidden>
         <div class="bk-actions"><button id="dgAuthGo" class="btn btn--primary" type="button">Check components</button></div>
-        <div id="dgAuthResult"></div>
+        <div id="dgAuthResult" role="status" aria-live="polite"></div>
       </section>
 
       <section id="dg-mem" class="net-section" hidden>
@@ -1662,7 +1662,7 @@
           <button id="dgMemResultGo" class="btn btn--primary" type="button">Read last result</button>
           <button id="dgMemLaunchGo" class="btn btn--ghost" type="button">Run Windows Memory Diagnostic…</button>
         </div>
-        <div id="dgMemResult"></div>
+        <div id="dgMemResult" role="status" aria-live="polite"></div>
       </section>
     </section>
 
@@ -1700,7 +1700,7 @@
           <button id="biosDumpPick" class="btn btn--ghost" type="button">Choose…</button>
           <button id="biosDumpGo" class="btn btn--primary" type="button" disabled>Analyze</button>
         </div>
-        <div id="biosReport" class="bios-report" hidden></div>
+        <div id="biosReport" class="bios-report" role="status" aria-live="polite" hidden></div>
 
         <div id="biosUefiActions" class="bk-actions" hidden>
           <button id="biosUefiReport" class="btn btn--ghost" type="button">Full UEFI report</button>
@@ -1715,7 +1715,7 @@
           <label class="drv-auto"><input id="biosMeReloc" type="checkbox" /> <span>Relocate FTPR (-r) — try if truncate alone fails to boot</span></label>
           <div class="bk-actions"><button id="biosMeGo" class="btn btn--primary" type="button">Clean ME region</button></div>
           <div id="biosMeRunner" class="repairs-runner" hidden>
-            <div class="repairs-runner__head"><h3>me_cleaner</h3><span id="biosMeState" class="repairs-state"></span></div>
+            <div class="repairs-runner__head"><h3>me_cleaner</h3><span id="biosMeState" class="repairs-state" role="status" aria-live="polite"></span></div>
             <pre id="biosMeLog" class="repairs-log"></pre>
           </div>
         </div>
@@ -1799,14 +1799,14 @@
           <p class="muted">See exactly what differs between two images: verify a flash actually took, spot a tampered/implanted BIOS, or confirm an ME clean only touched the ME region.</p>
           <div class="bk-actions"><input id="diffA" aria-label="File A to compare" class="bk-pathinput" type="text" readonly placeholder="File A (e.g. before / suspect)…" /><button id="diffPickA" class="btn btn--ghost" type="button">Choose A…</button></div>
           <div class="bk-actions"><input id="diffB" aria-label="File B to compare" class="bk-pathinput" type="text" readonly placeholder="File B (e.g. after / known-clean)…" /><button id="diffPickB" class="btn btn--ghost" type="button">Choose B…</button><button id="diffGo" class="btn btn--primary" type="button">Compare</button></div>
-          <div id="diffResult" class="bios-report"></div>
+          <div id="diffResult" class="bios-report" role="status" aria-live="polite"></div>
         </div>
         <div class="drv-panel">
           <h3>Pre-flash safety check</h3>
           <p class="muted">Before you write, check a clean candidate image against the chip you just read off the board. I give a <strong>go / no-go</strong> so a size or layout mismatch doesn’t brick it.</p>
           <div class="bk-actions"><input id="pfTarget" aria-label="Target dump from this board" class="bk-pathinput" type="text" readonly placeholder="Target — the dump from THIS board…" /><button id="pfPickT" class="btn btn--ghost" type="button">Choose target…</button></div>
           <div class="bk-actions"><input id="pfCand" aria-label="Candidate image to flash" class="bk-pathinput" type="text" readonly placeholder="Candidate — the clean image you want to flash…" /><button id="pfPickC" class="btn btn--ghost" type="button">Choose candidate…</button><button id="pfGo" class="btn btn--primary" type="button">Check</button></div>
-          <div id="pfResult" class="bios-report"></div>
+          <div id="pfResult" class="bios-report" role="status" aria-live="polite"></div>
         </div>
       </section>
 
@@ -1820,7 +1820,7 @@
             <button id="blSave" class="btn btn--ghost" type="button" hidden>Save recovery keys (.txt)</button>
             <button id="blSyncro" class="btn btn--ghost" type="button" hidden>Send to Syncro</button>
           </div>
-          <div id="blResult"></div>
+          <div id="blResult" role="status" aria-live="polite"></div>
         </div>
       </section>
 
@@ -1903,8 +1903,8 @@
 
       <!-- STATUS & GOTCHAS -->
       <section id="net-status" class="net-section">
-        <div id="netStatusBusy" class="scan-status" hidden><div class="spinner" aria-hidden="true"></div><p class="muted">Reading network status…</p></div>
-        <div id="netError" class="scan-error" hidden><h3>Couldn’t read network status</h3><pre id="netErrorDetail" class="finding__detail"></pre></div>
+        <div id="netStatusBusy" class="scan-status" role="status" aria-live="polite" hidden><div class="spinner" aria-hidden="true"></div><p class="muted">Reading network status…</p></div>
+        <div id="netError" class="scan-error" role="alert" hidden><h3>Couldn’t read network status</h3><pre id="netErrorDetail" class="finding__detail"></pre></div>
         <div id="netWarnings" class="net-warnings"></div>
         <div id="netCards" class="net-cards"></div>
       </section>
@@ -1915,7 +1915,7 @@
         <div class="bk-actions"><button id="netSpeedGo" class="btn btn--primary" type="button">Run speed test</button></div>
         <div id="netSpeedResult" class="net-speed" hidden></div>
         <div id="netSpeedRunner" class="repairs-runner" hidden>
-          <div class="repairs-runner__head"><h3>Speed test</h3><span id="netSpeedState" class="repairs-state"></span></div>
+          <div class="repairs-runner__head"><h3>Speed test</h3><span id="netSpeedState" class="repairs-state" role="status" aria-live="polite"></span></div>
           <pre id="netSpeedLog" class="repairs-log"></pre>
         </div>
       </section>
@@ -1936,7 +1936,7 @@
           <p class="muted">Sweeps your subnet and lists everything that answers — handy for spotting the printer/NAS or an unknown device.</p>
           <div class="bk-actions">
             <button id="netDiscoverGo" class="btn btn--primary" type="button">Scan my network</button>
-            <span id="netDiscoverHint" class="muted"></span>
+            <span id="netDiscoverHint" class="muted" role="status" aria-live="polite"></span>
           </div>
           <div id="netDiscoverList" class="net-devices"></div>
         </div>
@@ -1951,10 +1951,10 @@
         </div>
         <div class="drv-panel">
           <h3>DNS resolver benchmark</h3>
-          <p class="muted">Times how fast each resolver answers lookups — Cloudflare (1.1.1.1), Google (8.8.8.8), Quad9 (9.9.9.9) and this PC's current/ISP DNS. Lower average is faster. Indicative only (caching and network vary).</p>
+          <p class="muted">Times how fast each resolver answers lookups — Cloudflare (1.1.1.1), Google (8.8.8.8), Quad9 (9.9.9.9) and this PC's current/ISP DNS. Lower median is faster. Indicative only (caching and network vary).</p>
           <div class="bk-actions">
             <button id="netDnsGo" class="btn btn--primary" type="button">Run benchmark</button>
-            <span id="netDnsHint" class="muted"></span>
+            <span id="netDnsHint" class="muted" role="status" aria-live="polite"></span>
           </div>
           <div id="netDnsResult"></div>
         </div>
@@ -2129,7 +2129,7 @@
         <p id="thermalStatusText" class="muted" role="status" aria-live="polite">Reading temperatures…</p>
       </div>
 
-      <div id="thermalResult" class="th-result"></div>
+      <div id="thermalResult" class="th-result" role="status" aria-live="polite"></div>
 
       <p class="muted th-note">Windows exposes very little temperature data without a low-level driver. The “ACPI thermal zone” figures are board-reported and <b>approximate</b> — they are not a true CPU die temperature, and on many laptops they aren't exposed at all. For a full per-core / per-sensor readout, use a dedicated tool such as HWiNFO.</p>
     </section>

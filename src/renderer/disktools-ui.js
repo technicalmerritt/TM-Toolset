@@ -414,7 +414,7 @@
 
   // ---------------- sub-nav ----------------
   function selectSub(name) {
-    els.subtabs.forEach((t) => t.classList.toggle('subtab--active', t.dataset.sub === name));
+    els.subtabs.forEach((t) => { const on = t.dataset.sub === name; t.classList.toggle('subtab--active', on); t.setAttribute('aria-pressed', String(on)); });
     els.secCleanup.hidden = name !== 'cleanup';
     els.secUsage.hidden = name !== 'usage';
     els.secSpeed.hidden = name !== 'speed';

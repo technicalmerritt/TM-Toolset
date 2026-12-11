@@ -284,8 +284,17 @@
     const post = el('button', 'btn btn--ghost btn--sm', 'Send to Syncro');
     post.type = 'button';
     post.addEventListener('click', () => {
-      if (window.tmSyncroPost) window.tmSyncroPost(post, 'TM Toolset — Board Identity', cardSyncroHtml(c));
-      else toast('Syncro posting is not available.');
+      if (!window.tmSyncroPost) { toast('Syncro posting is not available.'); return; }
+      // Each card is bound to the ticket it was captured under (c.ticket), but
+      // tmSyncroPost always posts to the ticket loaded in the top bar. Guard
+      // against writing one customer's board identity onto another customer's
+      // ticket, mirroring checklist-ui.js doPost().
+      const t = window.activeTicket && window.activeTicket.get();
+      if (c.ticket && t && String(c.ticket).trim() !== String(t.number).trim()) {
+        toast('This identity card is for ticket ' + c.ticket + '. Load that ticket in the top bar before sending it.');
+        return;
+      }
+      window.tmSyncroPost(post, 'TM Toolset — Board Identity', cardSyncroHtml(c));
     });
     const del = el('button', 'btn btn--ghost btn--sm btn--danger', 'Delete');
     del.type = 'button';
@@ -416,7 +425,7 @@
 
   // ---------- sub-nav ----------
   function showSub(name) {
-    for (const b of document.querySelectorAll('#panel-bios .subtab')) b.classList.toggle('subtab--active', b.dataset.bbsub === name);
+    for (const b of document.querySelectorAll('#panel-bios .subtab')) { const on = b.dataset.bbsub === name; b.classList.toggle('subtab--active', on); b.setAttribute('aria-pressed', String(on)); }
     const map = { sys: 'bios-sys', dump: 'bios-dump', compare: 'bios-compare', get: 'bios-get', tools: 'bios-tools', vault: 'bios-vault', safeguards: 'bios-safeguards', guide: 'bios-guide' };
     for (const k of Object.keys(map)) { const s = document.getElementById(map[k]); if (s) s.hidden = k !== name; }
     if (name === 'get' && !sysInfo) loadSys();

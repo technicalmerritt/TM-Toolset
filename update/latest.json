@@ -1,6 +1,6 @@
 {
-  "version": "0.70.126",
-  "notes": "Customer-files backup now copies with robocopy /MT:16 (16 parallel threads) — markedly faster on folders full of small files such as browser profiles and Documents. No change to what is backed up or to error handling.",
-  "zip": "tmtoolset-app-0.70.126.zip",
-  "sha256": "6b61a7effc8aef721b2dffc61da5cb2314134b661501e73b4dbd479c6491d07a"
+  "version": "0.70.127",
+  "notes": "Integrity hardening across Battery, Crash, Drive Health, BIOS, Thermals, Network and Diagnose. Send-to-Syncro on Battery and Crash no longer posts a false \"all clear\" when the read failed or was still running; Drive Health's ticket note now reflects surface-scan results (a drive shown as Failing can't be sent as healthy); the BIOS Identity Vault refuses to post one customer's board identity onto a different customer's loaded ticket; Thermals won't send a readings-free note; Network latency/ping tiles no longer show green when a figure wasn't measured; the authenticity check no longer shows a green all-clear when no components could be read. Plus screen-reader announcements on these tabs' status/result regions and a DNS wording fix.",
+  "zip": "tmtoolset-app-0.70.127.zip",
+  "sha256": "72298b9a602e16d7bcd7617551467a820136dd65edd1351a0825969691c126ea"
 }

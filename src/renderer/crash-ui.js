@@ -7,6 +7,7 @@
   let loaded = false;
   let loading = false;
   let lastCrash = null;
+  let lastOk = false;        // true only after a successful render — gates Send to Syncro
   let syncroBusy = false;
 
   function $(s) { return document.querySelector(s); }
@@ -74,6 +75,7 @@
     if (loading) return;
     loading = true;
     loaded = true;
+    lastOk = false;
     els.status.hidden = false;
     els.error.hidden = true;
     els.content.hidden = true;
@@ -89,6 +91,7 @@
   }
 
   function showError(msg) {
+    lastOk = false;
     els.status.hidden = true;
     els.content.hidden = true;
     els.errorDetail.textContent = msg || '(no detail)';
@@ -148,6 +151,10 @@
   }
 
   function buildSyncroHtml() {
+    // Refuse to emit unless the last read genuinely succeeded. Returning '' lets
+    // tmSyncroPost's empty-html guard show "Nothing to send yet" rather than
+    // posting a false "Clean recent history" note after a failed/in-flight read.
+    if (!lastOk) return '';
     const e = window.tmEsc || ((s) => s);
     const data = lastCrash || {};
     const dumps = arr(data.dumps), events = arr(data.events);
@@ -222,6 +229,9 @@
       }
       els.content.appendChild(tl);
     }
+
+    // Reached only on a successful render — safe to send to Syncro now.
+    lastOk = true;
   }
 
   window.addEventListener('DOMContentLoaded', () => {

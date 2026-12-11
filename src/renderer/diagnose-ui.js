@@ -151,10 +151,19 @@
         const w = el('div', 'net-warn net-warn--warn'); const b = el('div', 'net-warn__body');
         b.appendChild(el('div', 'net-warn__title', '⚠ ' + f)); w.appendChild(b); els.authResult.appendChild(w);
       }
+      // Only claim a clean bill of health when components were actually read.
+      // authenticity.ps1 returns ok:true even when WMI yields no RAM/disk rows
+      // (restricted account, some VMs, a damaged WMI repo); a green "no tells"
+      // there would imply genuine hardware when nothing was inspected at all.
+      const readAnything = (d.ram && d.ram.length) || (d.disks && d.disks.length);
       if (!flags.length) {
-        const w = el('div', 'net-warn net-warn--good'); const b = el('div', 'net-warn__body');
-        b.appendChild(el('div', 'net-warn__title', '✓ No counterfeit or relabel tells in what the hardware reports'));
-        w.appendChild(b); els.authResult.appendChild(w);
+        if (readAnything) {
+          const w = el('div', 'net-warn net-warn--good'); const b = el('div', 'net-warn__body');
+          b.appendChild(el('div', 'net-warn__title', '✓ No counterfeit or relabel tells in what the hardware reports'));
+          w.appendChild(b); els.authResult.appendChild(w);
+        } else {
+          els.authResult.appendChild(el('p', 'test-err', 'No memory or storage could be read, so nothing was checked. Try again as administrator, or the hardware/WMI may not be reporting on this PC.'));
+        }
       }
       if (d.ram && d.ram.length) {
         els.authResult.appendChild(el('h4', 'info-sub', 'Memory (as reported)'));
@@ -187,7 +196,7 @@
       const d = (res && res.data) || {}; els.eventsResult.innerHTML = '';
       if (!res || !res.ok || d.ok !== true) { els.eventsResult.appendChild(el('p', 'test-err', 'Could not read the event logs.')); return; }
       const cats = (d.categories || []).filter((c) => c.count > 0);
-      if (!cats.length) { els.eventsResult.appendChild(el('div', 'net-ok', '✓ No critical or error events in the last ' + d.days + ' days.')); return; }
+      if (!cats.length) { els.eventsResult.appendChild(el('div', 'net-ok', '✓ No critical or error events were found in the last ' + d.days + ' days.')); return; }
       els.eventsResult.appendChild(el('p', 'muted', d.total + ' problem event(s) in the last ' + d.days + ' days:'));
       for (const c of cats) {
         const card = el('div', 'drv-panel');
@@ -237,7 +246,7 @@
   }
 
   function showSub(name) {
-    for (const b of document.querySelectorAll('#panel-diagnose .subtab')) b.classList.toggle('subtab--active', b.dataset.dgsub === name);
+    for (const b of document.querySelectorAll('#panel-diagnose .subtab')) { const on = b.dataset.dgsub === name; b.classList.toggle('subtab--active', on); b.setAttribute('aria-pressed', String(on)); }
     const map = { post: 'dg-post', events: 'dg-events', auth: 'dg-auth', mem: 'dg-mem' };
     for (const k of Object.keys(map)) { const s = document.getElementById(map[k]); if (s) s.hidden = k !== name; }
   }

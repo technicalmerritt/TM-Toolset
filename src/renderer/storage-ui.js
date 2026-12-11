@@ -17,7 +17,7 @@
     if (!SUBS[sub]) sub = 'health';
     current = sub;
     const nav = document.getElementById('storageSub');
-    if (nav) nav.querySelectorAll('.subtab').forEach((b) => b.classList.toggle('subtab--active', b.dataset.sub === sub));
+    if (nav) nav.querySelectorAll('.subtab').forEach((b) => { const on = b.dataset.sub === sub; b.classList.toggle('subtab--active', on); b.setAttribute('aria-pressed', String(on)); });
     setPanels(sub);
     // Let the underlying module lazy-load its data the first time it's shown.
     window.dispatchEvent(new CustomEvent('tm-storage-show', { detail: sub }));
