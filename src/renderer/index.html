@@ -164,12 +164,12 @@
         </div>
       </div>
 
-      <div id="infoStatus" class="scan-status">
+      <div id="infoStatus" class="scan-status" role="status" aria-live="polite">
         <div class="spinner" aria-hidden="true"></div>
         <p id="infoStatusText" class="muted">Gathering system information…</p>
       </div>
 
-      <div id="infoError" class="scan-error" hidden>
+      <div id="infoError" class="scan-error" role="alert" hidden>
         <h3 id="infoErrorMsg">Could not gather system information</h3>
         <pre id="infoErrorDetail" class="finding__detail"></pre>
         <button id="infoRetry" class="btn btn--primary" type="button">Try again</button>
@@ -191,12 +191,12 @@
         </div>
       </div>
 
-      <div id="gpuStatus" class="scan-status">
+      <div id="gpuStatus" class="scan-status" role="status" aria-live="polite">
         <div class="spinner" aria-hidden="true"></div>
         <p id="gpuStatusText" class="muted">Reading graphics hardware…</p>
       </div>
 
-      <div id="gpuError" class="scan-error" hidden>
+      <div id="gpuError" class="scan-error" role="alert" hidden>
         <h3 id="gpuErrorMsg">Could not read the graphics hardware</h3>
         <pre id="gpuErrorDetail" class="finding__detail"></pre>
         <button id="gpuRetry" class="btn btn--primary" type="button">Try again</button>
@@ -223,11 +223,11 @@
 
       <div id="surfaceBox" class="surface-box" hidden>
         <h3>Surface / file-system scan</h3>
-        <div id="surfaceStatus" class="scan-status" hidden>
+        <div id="surfaceStatus" class="scan-status" role="status" aria-live="polite" hidden>
           <div class="spinner" aria-hidden="true"></div>
           <p id="surfaceStatusText" class="muted"></p>
         </div>
-        <div id="surfaceResults"></div>
+        <div id="surfaceResults" role="status" aria-live="polite"></div>
       </div>
 
       <div id="scanStatus" class="scan-status" hidden>
@@ -245,7 +245,7 @@
         <button id="scanStop" class="btn btn--ghost btn--danger" type="button">Stop</button>
       </div>
 
-      <div id="scanError" class="scan-error" hidden>
+      <div id="scanError" class="scan-error" role="alert" hidden>
         <h3 id="scanErrorMsg">The scan hit a problem</h3>
         <p class="muted">Please copy the details below and send them over so I can pinpoint it.</p>
         <pre id="scanErrorDetail" class="finding__detail"></pre>
@@ -315,7 +315,7 @@
           <button id="m365RoadmapBtn" class="btn btn--primary btn--sm" type="button">Refresh from Microsoft</button>
         </div>
         <div id="m365RoadmapList" class="m365-updates"></div>
-        <p id="m365RoadmapMsg" class="muted"></p>
+        <p id="m365RoadmapMsg" class="muted" role="status" aria-live="polite"></p>
       </section>
 
       <!-- Training -->
@@ -784,9 +784,9 @@
       <div id="repairsRunner" class="repairs-runner" hidden>
         <div class="repairs-runner__head">
           <h3 id="repairsTitle">Running…</h3>
-          <span id="repairsState" class="repairs-state"></span>
+          <span id="repairsState" class="repairs-state" role="status" aria-live="polite"></span>
         </div>
-        <pre id="repairsLog" class="repairs-log"></pre>
+        <pre id="repairsLog" class="repairs-log" aria-live="polite" aria-label="Repair output"></pre>
       </div>
     </section>
 
@@ -1561,8 +1561,8 @@
           <button id="pvScan" class="btn btn--primary" type="button">Scan privacy settings</button>
         </div>
       </div>
-      <div id="pvStatus" class="scan-status" hidden><div class="spinner" aria-hidden="true"></div><p class="muted">Reading privacy settings…</p></div>
-      <div id="pvSummary" class="info-line" hidden></div>
+      <div id="pvStatus" class="scan-status" role="status" aria-live="polite" hidden><div class="spinner" aria-hidden="true"></div><p class="muted">Reading privacy settings…</p></div>
+      <div id="pvSummary" class="info-line" role="status" aria-live="polite" hidden></div>
       <div class="bk-actions" id="pvTools" hidden>
         <button id="pvSelRec" class="btn btn--ghost" type="button">Select recommended</button>
         <button id="pvSelNone" class="btn btn--ghost" type="button">Clear all</button>
@@ -1609,7 +1609,7 @@
         </div>
         <div class="info-top__actions">
           <button id="dbScan" class="btn btn--primary" type="button">Scan installed software</button>
-          <button class="btn btn--primary" type="button" data-syncro-subject="TM Toolset — Installed Software / Debloat" data-syncro-target="#dbList, #dbLog">Send to Syncro</button>
+          <button class="btn btn--primary" type="button" data-syncro-subject="TM Toolset — Installed Software / Debloat" data-syncro-target="#dbTotal, #dbList, #dbLog">Send to Syncro</button>
         </div>
       </div>
       <div class="bk-actions">
@@ -1618,10 +1618,11 @@
         <button id="dbUninstall" class="btn btn--primary btn--danger" type="button" hidden>Uninstall selected</button>
         <span id="dbTotal" class="dt-total"></span>
       </div>
-      <div id="dbStatus" class="scan-status" hidden><div class="spinner" aria-hidden="true"></div><p class="muted">Reading installed software…</p></div>
+      <div id="dbStatus" class="scan-status" role="status" aria-live="polite" hidden><div class="spinner" aria-hidden="true"></div><p class="muted">Reading installed software…</p></div>
+      <div id="dbError" class="scan-error" role="alert" hidden></div>
       <div id="dbList" class="db-list" hidden></div>
       <div id="dbRunner" class="repairs-runner" hidden>
-        <div class="repairs-runner__head"><h3>Uninstalling</h3><span id="dbState" class="repairs-state"></span></div>
+        <div class="repairs-runner__head"><h3>Uninstalling</h3><span id="dbState" class="repairs-state" role="status" aria-live="polite"></span></div>
         <pre id="dbLog" class="repairs-log"></pre>
       </div>
     </section>

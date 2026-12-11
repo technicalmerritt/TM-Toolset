@@ -10,7 +10,7 @@
     { id: 'wureset', title: 'Reset Windows Update', desc: 'Clear the Windows Update cache to fix stuck or broken updates. Makes a restore point first.', danger: true },
     { id: 'netreset', title: 'Reset Network Stack', desc: 'Reset Winsock + TCP/IP and flush DNS. A restart is required afterwards.', danger: true },
     { id: 'flushdns', title: 'Flush DNS Cache', desc: 'Clear the DNS resolver cache.', danger: false },
-    { id: 'cleartemp', title: 'Clear Temp Files', desc: 'Delete temporary files from the user and Windows temp folders.', danger: false },
+    { id: 'cleartemp', title: 'Clear Temp Files', desc: 'Delete temporary files from the user and Windows temp folders.', danger: true },
   ];
 
   const els = {};
@@ -92,6 +92,9 @@
       card.appendChild(el('p', 'repair-card__desc', meta.desc));
       const btn = el('button', 'btn btn--primary btn--sm', 'Run');
       btn.type = 'button';
+      // The visible label is just "Run"; give each button a distinct accessible
+      // name so a screen reader doesn't read nine identical "Run" buttons.
+      btn.setAttribute('aria-label', 'Run ' + meta.title);
       btn.addEventListener('click', () => run(meta.id, meta, btn));
       buttons.push(btn);
       card.appendChild(btn);

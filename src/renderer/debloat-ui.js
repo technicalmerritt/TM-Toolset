@@ -14,14 +14,22 @@
 
   function showScanError(detail) {
     els.status.hidden = true; els.total.textContent = ''; els.uninstall.hidden = true;
-    els.list.hidden = false; els.list.innerHTML = '';
-    els.list.appendChild(el('p', 'test-err', 'Could not read the installed software' + (detail ? ' (' + detail + ')' : '') + '. Run as administrator and try again.'));
+    els.list.hidden = true; els.list.innerHTML = '';
+    const msg = 'Could not read the installed software' + (detail ? ' (' + detail + ')' : '') + '. Run as administrator and try again.';
+    if (els.error) { els.error.hidden = false; els.error.textContent = msg; }
+    else { els.list.hidden = false; els.list.appendChild(el('p', 'test-err', msg)); }
   }
 
   function scan() {
     if (busy) { toast('Busy — wait for the current job.'); return; }
+    if (els.error) els.error.hidden = true;
     els.status.hidden = false; els.list.hidden = true; els.total.textContent = ''; els.uninstall.hidden = true;
-    ((window.TMPrefetch && window.TMPrefetch.take('debloat')) || window.debloat.list()).then((res) => {
+    // Guard the bridge: without preload, window.debloat.list() would throw a
+    // synchronous TypeError before .catch() is attached, leaving the spinner up
+    // forever. Resolve the promise defensively and route a missing bridge to the error.
+    const p = (window.TMPrefetch && window.TMPrefetch.take('debloat')) || (window.debloat && window.debloat.list && window.debloat.list());
+    if (!p || typeof p.then !== 'function') { showScanError('software bridge unavailable'); return; }
+    p.then((res) => {
       els.status.hidden = true;
       const d = (res && res.data) || {};
       if (!res || !res.ok || d.ok !== true) { showScanError((d && d.error) || (res && res.error)); return; }
@@ -32,6 +40,7 @@
   }
 
   function render() {
+    if (els.error) els.error.hidden = true;
     els.list.hidden = false;
     els.list.innerHTML = '';
     const flaggedOnly = els.flaggedOnly.checked;
@@ -104,7 +113,7 @@
 
   window.addEventListener('DOMContentLoaded', () => {
     els.scan = $('#dbScan'); els.flaggedOnly = $('#dbFlaggedOnly'); els.uninstall = $('#dbUninstall'); els.total = $('#dbTotal'); els.search = $('#dbSearch');
-    els.status = $('#dbStatus'); els.list = $('#dbList'); els.runner = $('#dbRunner'); els.state = $('#dbState'); els.log = $('#dbLog');
+    els.status = $('#dbStatus'); els.error = $('#dbError'); els.list = $('#dbList'); els.runner = $('#dbRunner'); els.state = $('#dbState'); els.log = $('#dbLog');
     if (!els.list) return;
     els.scan.addEventListener('click', scan);
     els.flaggedOnly.addEventListener('change', () => { if (apps.length) render(); });

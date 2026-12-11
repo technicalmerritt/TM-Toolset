@@ -7,6 +7,7 @@
   let UPDATES = [], COURSES = [], RESOURCES = [], NEW = new Set();
   let upFilter = 'All', crsFilter = 'All';
   let roadmapLoaded = false;
+  let rmSeq = 0; // sequence token so an older in-flight roadmap fetch can't append stale/duplicate cards
 
   function $(s) { return document.querySelector(s); }
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
@@ -42,6 +43,7 @@
     for (const c of cats) {
       const b = el('button', 'rec-cat' + (c === upFilter ? ' rec-cat--active' : ''), c);
       b.type = 'button';
+      b.setAttribute('aria-pressed', c === upFilter ? 'true' : 'false');
       b.addEventListener('click', () => { upFilter = c; renderUpCats(); renderUpdates(); });
       els.cats.appendChild(b);
     }
@@ -50,8 +52,14 @@
     const card = el('div', 'm365-up' + (isNew ? ' m365-up--new' : ''));
     const head = el('div', 'm365-up__head');
     const ik = impKey(u.impact);
-    const imp = IMP[ik] || IMP.low;
-    head.appendChild(el('span', 'imp ' + imp.cls, imp.label));
+    const imp = IMP[ik];
+    if (imp) {
+      head.appendChild(el('span', 'imp ' + imp.cls, imp.label));
+    } else if (u.impact) {
+      // Unknown/custom rating from a user-configured feed — show it verbatim with
+      // a neutral badge rather than silently downgrading an important item to "Low".
+      head.appendChild(el('span', 'imp imp--heads', String(u.impact)));
+    }
     head.appendChild(el('span', 'm365-up__cat', u.cat || ''));
     if (u.date) head.appendChild(el('span', 'm365-up__date muted', u.date));
     if (isNew) head.appendChild(el('span', 'rec-new', 'New'));
@@ -85,6 +93,7 @@
     for (const c of cats) {
       const b = el('button', 'rec-cat' + (c === crsFilter ? ' rec-cat--active' : ''), c);
       b.type = 'button';
+      b.setAttribute('aria-pressed', c === crsFilter ? 'true' : 'false');
       b.addEventListener('click', () => { crsFilter = c; renderCrsCats(); renderCourses(); });
       els.crsCats.appendChild(b);
     }
@@ -125,9 +134,11 @@
   function loadRoadmap() {
     if (!(window.m365 && window.m365.roadmap)) return;
     roadmapLoaded = true;
+    const seq = ++rmSeq; // only the latest fetch may paint the list
     els.rmMsg.textContent = 'Fetching the latest from Microsoft…';
     els.rmList.innerHTML = '';
     window.m365.roadmap().then((res) => {
+      if (seq !== rmSeq) return; // a newer fetch superseded this one — drop its result
       if (!res || !res.ok) {
         roadmapLoaded = false;
         els.rmMsg.textContent = 'Could not reach Microsoft right now (' + ((res && res.error) || 'offline') + '). The curated "What’s new" tab still works offline.';
@@ -135,6 +146,7 @@
       }
       els.rmMsg.textContent = '';
       if (!res.items.length) { els.rmMsg.textContent = 'No roadmap items came back.'; return; }
+      els.rmList.innerHTML = ''; // clear again in case an earlier fetch had partially filled it
       for (const it of res.items) {
         const card = el('div', 'm365-up');
         const head = el('div', 'm365-up__head');
@@ -149,7 +161,7 @@
         card.appendChild(a);
         els.rmList.appendChild(card);
       }
-    }).catch(() => { roadmapLoaded = false; els.rmMsg.textContent = 'Could not load the live roadmap.'; });
+    }).catch(() => { if (seq === rmSeq) { roadmapLoaded = false; els.rmMsg.textContent = 'Could not load the live roadmap.'; } });
   }
 
   // ---------- nav badge for new items ----------
@@ -161,17 +173,25 @@
     else if (dot) dot.remove();
   }
 
+  function feedFailed() {
+    // Don't leave "What's new" silently blank — distinguish "failed to load" from
+    // "loaded, nothing new". Only show the notice when we have nothing to display.
+    if (els.updates && !UPDATES.length) {
+      els.updates.innerHTML = '';
+      els.updates.appendChild(el('p', 'muted', 'Could not load the latest updates right now. Check the connection and reopen the tab to retry.'));
+    }
+  }
   function loadFeed() {
     if (!(window.m365 && window.m365.feed)) return;
     window.m365.feed().then((res) => {
-      if (!res || !res.ok) return;
+      if (!res || !res.ok) { feedFailed(); return; }
       UPDATES = res.updates || []; COURSES = res.courses || []; RESOURCES = res.resources || [];
       NEW = new Set((res.newIds || []).map(String));
       if (els.updated && res.updated) els.updated.textContent = 'Last reviewed ' + res.updated + '.';
       if (els.note && res.note) els.note.textContent = res.note;
       renderUpCats(); renderUpdates(); renderCrsCats(); renderCourses(); renderResources();
       if (NEW.size) { navBadge(true, NEW.size); toast(NEW.size + ' new Microsoft 365 update' + (NEW.size === 1 ? '' : 's') + '.'); }
-    }).catch(() => {});
+    }).catch(() => { feedFailed(); });
   }
 
   window.addEventListener('DOMContentLoaded', () => {

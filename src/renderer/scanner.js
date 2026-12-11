@@ -170,7 +170,7 @@
       empty.className = 'fgroup fgroup--empty';
       const p = document.createElement('p');
       p.className = 'muted';
-      p.textContent = 'No issues found — this PC looks healthy.';
+      p.textContent = 'No issues found in the checks that ran — this PC looks healthy.';
       empty.appendChild(p);
       els.findings.appendChild(empty);
       return;
@@ -330,6 +330,9 @@
     }
     els.syncTarget.textContent = `Ticket #${tk.number} — ${tk.customerName}${tk.subject ? ' · ' + tk.subject : ''}`;
     els.syncHidden.checked = true;
+    // Remember which ticket this confirmation is for, so a ticket change in the
+    // top bar before "Post" can't silently send the scan to a different customer.
+    els.syncroModal.dataset.ticketId = String(tk.id);
     els.syncroModal.hidden = false;
   }
 
@@ -341,6 +344,11 @@
     const tk = window.activeTicket && window.activeTicket.get();
     if (!tk) {
       toast('Load a ticket in the top bar first.', 'error');
+      return;
+    }
+    // Refuse if the live ticket no longer matches the one this dialog confirmed.
+    if (els.syncroModal.dataset.ticketId && String(tk.id) !== els.syncroModal.dataset.ticketId) {
+      toast('The active ticket changed since you opened this — close and reopen “Send to Syncro”.', 'error');
       return;
     }
     els.syncPost.disabled = true;

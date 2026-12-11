@@ -204,7 +204,9 @@
       const pct = +pm[1];
       if (pct <= 50) return { level: 'crit', why: 'SMART health ' + pct + '%' };
       if (pct <= 70) return { level: 'warn', why: 'SMART health ' + pct + '%' };
-    } else if (wl && !/(health|good|^ok$|^100)/.test(wl) && /(fail|bad|caution|warn|unhealth|pred|degrad)/.test(wl)) {
+    } else if (wl && /(fail|bad|caution|warn|unhealth|pred|degrad)/.test(wl)) {
+      // NB: test the failure words directly — do NOT pre-filter on a "health"
+      // substring, or "Unhealthy" (which contains "health") slips through as OK.
       return { level: /(fail|bad|unhealth|pred)/.test(wl) ? 'crit' : 'warn', why: 'drive status: ' + h };
     }
     if (x.wearPct != null) {
@@ -298,6 +300,27 @@
         title: 'Secure Boot is off',
         found: 'Secure Boot is disabled — it’s required for some Windows 11 security features and a few anti-cheat games.',
         doText: 'Enable it in BIOS if the customer wants it, only after confirming Windows is installed in UEFI mode.',
+      });
+    }
+
+    // 6. Data-gathering gaps — never let an UNMEASURED domain read as "healthy".
+    // The Storage/SMART cmdlets return nothing without admin rights (or when the
+    // Storage service is unavailable); flag that explicitly so the empty-state
+    // "all look healthy" lead and the Syncro note can't imply a drive was checked.
+    if (!disks.length) {
+      out.push({
+        sev: 'info', icon: '💾', tag: 'Incomplete',
+        title: 'Drive health could not be read',
+        found: 'No physical-disk / SMART data came back — usually because the scan ran without administrator rights, or the Storage service was unavailable.',
+        doText: 'Re-run TM Toolset as administrator and re-check before giving the drive a clean bill of health.',
+      });
+    }
+    if (mem.totalGB == null && !mods.length) {
+      out.push({
+        sev: 'info', icon: '🧠', tag: 'Incomplete',
+        title: 'Memory details could not be read',
+        found: 'No RAM module information came back, so the capacity, channel and speed checks could not run.',
+        doText: 'Re-run as administrator for a full memory assessment.',
       });
     }
 
@@ -647,6 +670,10 @@
       const c = data.computer || {};
       els.assetName.value = [c.manufacturer, c.model].filter(Boolean).join(' ').trim() || 'PC';
       els.assetTarget.textContent = `Customer: ${tk.customerName}`;
+      // Bind the dialog to the customer it is showing, so a ticket change in the
+      // top bar before "Create" can't silently write the asset to another customer.
+      els.assetModal.dataset.customerId = String(tk.customerId);
+      els.assetModal.dataset.customerName = tk.customerName || '';
       els.assetModal.hidden = false;
     } catch (err) {
       toast('Asset error: ' + ((err && err.message) || err), 'error');
@@ -663,6 +690,13 @@
     const tk = window.activeTicket && window.activeTicket.get();
     if (!tk || !tk.customerId) {
       toast('No customer — set a ticket first.', 'error');
+      return;
+    }
+    // Guard against the active ticket having changed since the dialog opened —
+    // otherwise the asset would be created under a different customer than the
+    // dialog shows (mirrors checklist-ui.js doPost()).
+    if (els.assetModal.dataset.customerId && String(tk.customerId) !== els.assetModal.dataset.customerId) {
+      toast('The active ticket changed to a different customer. Reopen “Create Syncro asset” for the current ticket.', 'error');
       return;
     }
     const assetTypeId = parseInt(els.assetType.value, 10);

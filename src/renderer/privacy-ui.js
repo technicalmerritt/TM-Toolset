@@ -19,12 +19,13 @@
       els.status.hidden = true;
       const d = (res && res.data) || {};
       if (!res || !res.ok || d.ok !== true) {
-        els.summary.hidden = false; els.summary.textContent = (res && res.error) || 'Scan failed. Run TM Toolset as administrator and try again.';
+        items = []; // drop any previous scan so the exposedOnly toggle can't repaint stale results over the error
+        els.summary.hidden = false; els.summary.className = 'info-line'; els.summary.textContent = (res && res.error) || 'Scan failed. Run TM Toolset as administrator and try again.';
         return;
       }
       items = d.items || [];
       render();
-    }).catch((e) => { els.status.hidden = true; els.summary.hidden = false; els.summary.textContent = 'Scan failed: ' + ((e && e.message) || e); });
+    }).catch((e) => { items = []; els.status.hidden = true; els.summary.hidden = false; els.summary.className = 'info-line'; els.summary.textContent = 'Scan failed: ' + ((e && e.message) || e); });
   }
 
   function scoreOf(list) {
@@ -48,15 +49,25 @@
     const exposed = items.filter((i) => i.state === 'exposed').length;
     els.summary.hidden = false;
     els.summary.textContent = '';
-    els.summary.className = 'info-line pv-scoreline';
     const sc = scoreOf(items);
-    const badge = sc.pct >= 90 ? 'pv-score--ok' : sc.pct >= 50 ? 'pv-score--warn' : 'pv-score--bad';
-    els.summary.appendChild(el('span', 'pv-score ' + badge, sc.pct + '%'));
-    const lbl = el('span', 'pv-score__lbl');
-    lbl.appendChild(el('strong', null, 'Privacy rating: ' + sc.rating));
-    lbl.appendChild(el('span', 'muted', '  ·  ' + sc.priv + ' of ' + sc.total + ' settings private' + (exposed ? '  ·  ' + exposed + ' to review (recommended pre-ticked)' : ' — all done 👍')));
-    els.summary.appendChild(lbl);
-    els.count.textContent = items.length + ' settings · ' + exposed + ' not private';
+    if (sc.total === 0) {
+      // Nothing applicable was read — don't paint a green 100% "Excellent / all
+      // done", which would imply a perfect privacy posture when nothing was measured.
+      els.summary.className = 'info-line';
+      els.summary.appendChild(el('span', 'muted', 'No applicable privacy settings were read on this PC — nothing to rate. Re-run as administrator if this looks wrong.'));
+      els.count.textContent = items.length ? items.length + ' settings (none applicable)' : '';
+    } else {
+      els.summary.className = 'info-line pv-scoreline';
+      const badge = sc.pct >= 90 ? 'pv-score--ok' : sc.pct >= 50 ? 'pv-score--warn' : 'pv-score--bad';
+      els.summary.appendChild(el('span', 'pv-score ' + badge, sc.pct + '%'));
+      const lbl = el('span', 'pv-score__lbl');
+      lbl.appendChild(el('strong', null, 'Privacy rating: ' + sc.rating));
+      lbl.appendChild(el('span', 'muted', '  ·  ' + sc.priv + ' of ' + sc.total + ' settings private' + (exposed ? '  ·  ' + exposed + ' to review (recommended pre-ticked)' : ' — all done 👍')));
+      els.summary.appendChild(lbl);
+      // Count applicable settings (matching the summary denominator), not raw item
+      // count — otherwise the header and the rating line disagree on the total.
+      els.count.textContent = sc.total + ' settings · ' + exposed + ' not private';
+    }
 
     const cats = [], byCat = {};
     for (const it of items) { if (!byCat[it.cat]) { byCat[it.cat] = []; cats.push(it.cat); } byCat[it.cat].push(it); }

@@ -1,6 +1,6 @@
 {
-  "version": "0.70.127",
-  "notes": "Integrity hardening across Battery, Crash, Drive Health, BIOS, Thermals, Network and Diagnose. Send-to-Syncro on Battery and Crash no longer posts a false \"all clear\" when the read failed or was still running; Drive Health's ticket note now reflects surface-scan results (a drive shown as Failing can't be sent as healthy); the BIOS Identity Vault refuses to post one customer's board identity onto a different customer's loaded ticket; Thermals won't send a readings-free note; Network latency/ping tiles no longer show green when a figure wasn't measured; the authenticity check no longer shows a green all-clear when no components could be read. Plus screen-reader announcements on these tabs' status/result regions and a DNS wording fix.",
-  "zip": "tmtoolset-app-0.70.127.zip",
-  "sha256": "72298b9a602e16d7bcd7617551467a820136dd65edd1351a0825969691c126ea"
+  "version": "0.70.128",
+  "notes": "Information, GPU and action-tab integrity hardening. Information: an \"Unhealthy\" drive is no longer read as healthy, and the \"everything looks healthy\" lead/Syncro note only appears when drive and memory details were actually read. Creating a Syncro asset now refuses to attach it to a ticket loaded for a different customer. GPU verification: the \"No Code 43 / device error\" check no longer shows a green pass when no adapter was detected. Scanner and Privacy no longer post a reassuring \"all clear\" when a scan failed or read nothing, and the Scanner's Send-to-Syncro refuses to post onto a ticket that changed since the panel opened. Debloat now shows a clear error when the software list can't be read instead of a blank list; M365 stops guessing an \"impact\" badge and no longer duplicates roadmap cards. The Clear Temp Files repair now asks for confirmation before running. Plus screen-reader labelling across these tabs' status regions, run buttons and checklist controls.",
+  "zip": "tmtoolset-app-0.70.128.zip",
+  "sha256": "ceccd0e39091a57a80a5f0a4474bccbc6d12b17474b81b79873825d1d201a2c7"
 }

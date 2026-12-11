@@ -369,6 +369,7 @@
     const er = el('div', 'gpu-row gpu-row--estimate');
     const priceLab = el('label', 'muted');
     priceLab.textContent = 'Estimate price (£)';
+    priceLab.setAttribute('for', 'gpuEstPrice');
     const price = el('input', 'gpu-input');
     price.type = 'number';
     price.step = '5';
@@ -643,6 +644,7 @@
   function buildChecklist(primary, nvidiaRows) {
     const p = primary || {};
     const haveNv = nvidiaRows.length > 0;
+    const haveAdapter = !!p.name; // nothing was read ⇒ don't assert a passing device-error check
     const okName = p.name && !isBasicDisplay(p.name);
     const noErr = !p.errorCode || p.errorCode === 0;
     const vramOk = p.vramMB && p.vramMB > 0;
@@ -651,7 +653,7 @@
     const pcieOk = nv && nv.pcieWidth;
     return [
       { label: 'Card detected & correct model (not “Basic Display Adapter”)', mode: 'auto', verdict: okName ? 'pass' : 'fail' },
-      { label: 'No Code 43 / device error', mode: 'auto', verdict: noErr ? 'pass' : 'fail' },
+      { label: 'No Code 43 / device error', mode: 'auto', verdict: !haveAdapter ? 'check' : (noErr ? 'pass' : 'fail') },
       { label: 'VRAM size reported (not 0 MB)', mode: 'auto', verdict: vramOk ? 'pass' : 'fail' },
       { label: 'Driver installed (compare version to the pre-swap baseline)', mode: 'auto', verdict: drvOk ? 'info' : 'fail', pill: drvOk ? (p.driverVersion) : null },
       { label: 'PCIe link width/speed — check under load', mode: 'auto', verdict: pcieOk ? 'info' : 'check', pill: pcieOk ? ('x' + nv.pcieWidth + ' ' + (nv.pcieGen || '?') + '.0') : null },
@@ -666,6 +668,7 @@
     const wrap = el('div', 'gpu-chk');
     const box = el('input');
     box.type = 'checkbox';
+    box.setAttribute('aria-label', r.label);
     let pill;
     if (r.mode === 'auto') {
       box.checked = r.verdict === 'pass';
