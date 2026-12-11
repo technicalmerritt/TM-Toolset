@@ -9,6 +9,9 @@
   let activeLog = null;           // <pre> the live PowerShell output is routed to
   let curActKey = 'backup:image'; // activity key the running job was registered under
   const mounted = [];             // currently-mounted images for the Mount & Browse list
+  let testingNas = false;         // a NAS connection test is in flight
+  let lockedBtns = [];            // [{ btn, was }] buttons disabled for the current job
+  let labelled = null;            // { btn, text } the button showing an in-flight label
 
   function $(s) { return document.querySelector(s); }
   function el(tag, cls, text) {
@@ -24,6 +27,29 @@
     let i = 0, v = b;
     while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
     return (v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)) + ' ' + u[i];
+  }
+  // One job at a time. `busy` already blocks re-entry; this makes it visible:
+  // every button that could start another job is disabled for the duration and
+  // the one that started it shows what it is doing.
+  function setBusy(on, initBtn, label) {
+    busy = !!on;
+    if (busy) {
+      const list = ['#bkCreateStart', '#bkApplyStart', '#bkMountGo', '#bkNasFilesStart', '#bkNasImageStart', '#bkNasTest']
+        .map($).filter(Boolean)
+        .concat(Array.from(document.querySelectorAll('#bkDisks button')));
+      lockedBtns = list.map((b) => ({ btn: b, was: b.disabled }));
+      for (const x of lockedBtns) x.btn.disabled = true;
+      if (initBtn && label) { labelled = { btn: initBtn, text: initBtn.textContent }; initBtn.textContent = label; }
+      return;
+    }
+    for (const x of lockedBtns) x.btn.disabled = x.was;
+    lockedBtns = [];
+    if (labelled) { labelled.btn.textContent = labelled.text; labelled = null; }
+    // The disk map may have been redrawn mid-job (its buttons are never disabled
+    // for any other reason), and these two have their own enable rules.
+    for (const b of document.querySelectorAll('#bkDisks button')) b.disabled = false;
+    if (els.mountGo) els.mountGo.disabled = !els.mountPath.value;
+    if (els.nasTest) els.nasTest.disabled = testingNas;
   }
   function toast(msg) {
     const t = $('#toast');
@@ -239,6 +265,7 @@
       card.appendChild(table);
       host.appendChild(card);
     }
+    if (busy) for (const b of host.querySelectorAll('button')) b.disabled = true;
   }
 
   function loadMap() {
@@ -266,7 +293,7 @@
   // ---------- partition actions ----------
   function runPartition(args, okMsg) {
     if (busy) { toast('Another operation is running.'); return; }
-    busy = true;
+    setBusy(true);
     window.backup.partition(args).then((res) => {
       const d = (res && res.data) || {};
       if (!res || !res.ok || d.ok !== true) {
@@ -276,7 +303,7 @@
       toast(okMsg || 'Done.');
       loadMap();
     }).catch((e) => toast('Failed: ' + ((e && e.message) || e)))
-      .finally(() => { busy = false; });
+      .finally(() => { setBusy(false); });
   }
 
   function explainErr(code) {
@@ -390,8 +417,9 @@
       ? 'Create a full bootable system image of this PC onto ' + target + '?\n\nThe PC stays usable while it runs. This can take a while and needs plenty of free space.'
       : 'Capture volume ' + source + ' into:\n' + target + '?\n\nThe source volume is not changed.';
     if (!await window.tmConfirm(human)) return;
+    if (busy) { toast('Another operation is running.'); return; }
 
-    busy = true;
+    setBusy(true, $('#bkCreateStart'), mode === 'systemimage' ? 'Creating image…' : 'Capturing…');
     curActKey = 'backup:image';
     window.TMActivity && window.TMActivity.start('backup:image', mode === 'systemimage' ? 'Creating system image' : 'Capturing volume');
     els.createRunner.hidden = false;
@@ -409,7 +437,7 @@
       if (d.error) { finishRun(els.createState, false, errLine(d)); return; }
       finishRun(els.createState, d.ok, d.ok ? 'Completed.' : ('Finished (exit ' + d.exitCode + ').'));
     }).catch((e) => finishRun(els.createState, false, 'Failed: ' + ((e && e.message) || e)))
-      .finally(() => { busy = false; activeLog = null; window.TMActivity && window.TMActivity.end('backup:image'); });
+      .finally(() => { setBusy(false); activeLog = null; window.TMActivity && window.TMActivity.end('backup:image'); });
   }
 
   // ---------- apply / restore ----------
@@ -428,7 +456,10 @@
       okText: 'Overwrite & restore',
       validate: (v) => ((v.confirm || '').trim().toUpperCase() !== dest.toUpperCase() ? 'Type ' + dest + ' exactly to confirm.' : ''),
       onOk: (v) => {
-        busy = true;
+        if (busy) { toast('Another operation is running.'); return; }
+        setBusy(true, $('#bkApplyStart'), 'Restoring…');
+        curActKey = 'backup:restore';
+        window.TMActivity && window.TMActivity.start('backup:restore', 'Restoring image onto ' + dest);
         els.applyRunner.hidden = false;
         els.applyTitle.textContent = 'Restoring image onto ' + dest + '…';
         els.applyState.textContent = 'Running…';
@@ -444,7 +475,7 @@
           finishRun(els.applyState, d.ok, d.ok ? 'Restore complete.' : ('Finished (exit ' + d.exitCode + ').'));
           if (d.ok) loadMap();
         }).catch((e) => finishRun(els.applyState, false, 'Failed: ' + ((e && e.message) || e)))
-          .finally(() => { busy = false; activeLog = null; });
+          .finally(() => { setBusy(false); activeLog = null; window.TMActivity && window.TMActivity.end('backup:restore'); });
       },
     });
   }
@@ -504,9 +535,7 @@
     const p = els.mountPath.value;
     if (!p) return;
     if (busy) { toast('Another operation is running.'); return; }
-    busy = true;
-    els.mountGo.disabled = true;
-    els.mountGo.textContent = 'Mounting…';
+    setBusy(true, els.mountGo, 'Mounting…');
     window.backup.mount({ action: 'mount', imagePath: p, index: 1 }).then((res) => {
       const d = (res && res.data) || {};
       if (!res || !res.ok || d.ok !== true) { toast('Mount failed: ' + explainErr(d.error || (res && res.error))); return; }
@@ -514,7 +543,7 @@
       renderMounts();
       toast('Mounted read-only.');
     }).catch((e) => toast('Mount failed: ' + ((e && e.message) || e)))
-      .finally(() => { busy = false; els.mountGo.disabled = false; els.mountGo.textContent = 'Mount'; });
+      .finally(() => { setBusy(false); });
   }
 
   // ---------- one-click workshop backup (NAS) ----------
@@ -620,6 +649,7 @@
     els.nasTestResult.hidden = false;
     els.nasTestResult.className = 'bk-nas-testresult';
     els.nasTestResult.textContent = 'Testing connection…';
+    testingNas = true;
     els.nasTest.disabled = true;
     window.backup.navTest({}).then((res) => {
       const d = (res && res.data) || {};
@@ -632,7 +662,7 @@
         showTest(false, d.error || (!d.reachable ? 'Could not reach the share — check the host, share and credentials.' : 'Connected, but the folder is not writable.'));
       }
     }).catch((e) => showTest(false, 'Failed: ' + ((e && e.message) || e)))
-      .finally(() => { els.nasTest.disabled = false; });
+      .finally(() => { testingNas = false; els.nasTest.disabled = busy; });
   }
 
   async function startNasStage(kind) {
@@ -649,8 +679,9 @@
       ? 'Create a full system image of this PC to the NAS?\n\nFolder: ' + subLabel + ' \\ Image\n\nThis needs administrator rights and can take a while. The PC stays usable.'
       : 'Back up all customer files on this PC to the NAS?\n\nFolder: ' + subLabel + ' \\ Files\n\nThe PC is not changed.';
     if (!await window.tmConfirm(human)) return;
+    if (busy) { toast('Another operation is running.'); return; }
 
-    busy = true;
+    setBusy(true, isImage ? els.nasImageStart : els.nasFilesStart, isImage ? 'Creating image…' : 'Backing up…');
     const actKey = isImage ? 'backup:navImage' : 'backup:navFiles';
     curActKey = actKey;
     window.TMActivity && window.TMActivity.start(actKey, isImage ? 'Imaging to NAS' : 'Backing up files to NAS');
@@ -680,7 +711,7 @@
         finishRun(stateEl, false, d.error || ('Finished with errors' + (d.exitCode != null ? ' (exit ' + d.exitCode + ')' : '') + '.'));
       }
     }).catch((e) => finishRun(stateEl, false, 'Failed: ' + ((e && e.message) || e)))
-      .finally(() => { busy = false; activeLog = null; window.TMActivity && window.TMActivity.end(actKey); });
+      .finally(() => { setBusy(false); activeLog = null; window.TMActivity && window.TMActivity.end(actKey); });
   }
 
   // ---------- sub-nav ----------
@@ -754,7 +785,7 @@
     for (const r of document.querySelectorAll('input[name="bkMode"]')) r.addEventListener('change', syncCreateMode);
     $('#bkTargetPick').addEventListener('click', pickCreateTarget);
     $('#bkCreateStart').addEventListener('click', startCreate);
-    $('#bkMountPick').addEventListener('click', () => window.backup.pickImage().then((p) => { if (p) { els.mountPath.value = p; els.mountGo.disabled = false; } }));
+    $('#bkMountPick').addEventListener('click', () => window.backup.pickImage().then((p) => { if (p) { els.mountPath.value = p; els.mountGo.disabled = busy; } }));
     $('#bkMountGo').addEventListener('click', doMount);
     $('#bkApplyPick').addEventListener('click', () => window.backup.pickImage().then((p) => { if (p) els.applyImg.value = p; }));
     $('#bkApplyStart').addEventListener('click', startApply);

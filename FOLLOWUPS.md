@@ -2,7 +2,7 @@
 
 Dev notes only. **Not shipped to the fleet** (the release zips stage specific `src/` files; this file is never included). A running list of things that need hardware, a live Windows box, or a decision from Jonny before they can be finished. We'll work through these in a dedicated testing session.
 
-_Last updated: 2026-12-10 (UX/nav pass; 0.70.75–0.70.79 shipped)_
+_Last updated: 2026-12-11 (GPU live sensors 0.71.0; Backup busy-lock 0.71.1)_
 
 ---
 
@@ -48,7 +48,7 @@ The deep-audit sweep (six reviewers over the ~28 renderer + ~25 PowerShell modul
 - **Backup unmount:** only ever removes its own `TM-WIM-*` temp folder.
 
 ## 6. Broader emoji → line-icon sweep (preview first, then ship)
-**Status:** sidebar nav done in 0.70.79; the rest still uses emoji · **Approach:** build a visual sample for Jonny before changing (standing preference — always show samples for look/feel changes)
+**Status:** sidebar nav done in 0.70.79, top-bar chrome + dashboard done in 0.70.90; in-content emoji remain (Overview cards, Parts categories/badges, Diagnose categories, Information headings, Feedback type buttons, a few status glyphs) · **Approach:** build a visual sample for Jonny before changing (standing preference — always show samples for look/feel changes)
 
 0.70.79 converted the **sidebar** nav to the orange Feather-style line-icon set (direction A1). Emoji still live in these in-content spots and look half-done next to the new sidebar:
 - **Storage panel sub-tabs** (`index.html` ~543–545): 🩺 Drive Health, 🧹 Disk Tools, 💾 Backup & Clone (`.subtab .nav-ico`).
@@ -58,7 +58,14 @@ The deep-audit sweep (six reviewers over the ~28 renderer + ~25 PowerShell modul
 
 Plan: extend the same inline-SVG set (reuse the `ICONS` map from `apply_nav_icons.py`), add a shared `.ico` helper class so in-content icons can be mono/orange as appropriate, preview a before/after, then ship. Keep it CSP-safe (inline SVG, no runtime JS dependency).
 
-## 5. Backup tab UX (deferred — safe, low priority)
-Two nits from the audit, not yet shipped (no data risk, purely feedback/visibility):
-- **Restore** (the most destructive op) isn't registered with the global top-bar activity indicator the way image *creation* is, so switching tabs mid-restore shows no running-task hint. Wire `window.TMActivity.start/update/end('backup:restore', …)` into `startApply()` like `startCreate()` does.
-- Destructive trigger buttons (create / restore / per-partition format/resize) don't disable or show an in-flight label during a run (re-entry is only blocked by a `busy` flag + toast). Disable the initiating button for the duration, as repairs-ui / privacy-ui already do.
+## 7. Windows bench check of GPU live sensors (0.71.0)
+**File:** `src/main/gpu/collect-gpu-live.ps1` · **Status:** never run on Windows (Linux build container). The streaming path (main) and the panel (renderer) are covered by scripted tests against a fake collector; the PowerShell itself is only structurally checked (ASCII-only, balanced braces).
+
+GPU tab -> Live sensors -> Start monitoring:
+- **NVIDIA card:** all eight tiles fill and move under load (temp, utilisation, power vs limit, core/memory clock, fan, VRAM, PCIe link).
+- **AMD or Intel (integrated counts):** utilisation and VRAM in use fill and move; the other six tiles read "n/a".
+- **Over RDP:** GPU counters can behave differently in a remote session; confirm it reads or stops cleanly.
+- If the panel stops after 20 s with "no readable sensor data", the Windows counter read is failing - note the Windows language (counter names are English-only; a locale-independent lookup is a possible follow-up).
+
+## 8. Remaining GPU-tab ideas (not started)
+From the original GPU plan, after live sensors: launch an installed DDU / OCCT from the tab, PCIe-link-under-load check, live pricing for upgrade targets via the parts search, a curated GPU compatibility list.

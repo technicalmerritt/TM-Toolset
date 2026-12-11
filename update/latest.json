@@ -1,6 +1,6 @@
 {
-  "version": "0.71.0",
-  "notes": "GPU tab: live sensors. A new Live sensors panel with a Start / Stop monitoring button (off by default) shows readings that update about every 2 seconds, each with a small history sparkline. NVIDIA cards show temperature, utilisation, power draw against the power limit, core and memory clock, fan speed, VRAM in use and the PCIe link, with temperature and utilisation colour-coded as they climb. AMD and Intel cards show utilisation and VRAM in use from Windows' own performance counters; temperature, clocks, fan and power are shown honestly as n/a because Windows doesn't expose them without a vendor tool. Monitoring stops by itself when you leave the GPU tab, hide the window or refresh, so nothing keeps polling in the background. The stress-test checklist's monitoring row now shows \"Monitoring live\" while it's running. If no readable sensor data arrives for 20 seconds the panel says so and stops rather than sitting on stale numbers. Also: an unreadable PCIe link is no longer shown as if it were a real link in the checklist.",
-  "zip": "tmtoolset-app-0.71.0.zip",
-  "sha256": "4c6cbce3627db9564084336f6a81eb50ae8c937ea372c215ec91a12580602184"
+  "version": "0.71.1",
+  "notes": "Backup & Clone: a running job is now obvious. Restoring an image (the most destructive job on the tab) now appears in the top-bar background-activity indicator with live progress, the same way creating an image already did, so switching tabs mid-restore no longer hides that it's running. While any backup job runs (create image, restore, mount, the two One-Click NAS backups, or a partition letter / label / resize / format) every button that could start another one is disabled, and the button you pressed shows what it's doing (\"Restoring…\", \"Creating image…\", \"Backing up…\", \"Mounting…\"). Everything re-enables itself when the job finishes or fails. Includes the 0.71.0 GPU live sensors.",
+  "zip": "tmtoolset-app-0.71.1.zip",
+  "sha256": "79d0fcad87882d0b16e7a6833cb6ca91b0cda6300e6150fe42a7c8d390c3a7d4"
 }
