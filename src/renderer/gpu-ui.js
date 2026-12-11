@@ -14,6 +14,9 @@
 
   function $(s) { return document.querySelector(s); }
   function arr(v) { return Array.isArray(v) ? v : v == null ? [] : [v]; }
+  // PowerShell can wrap a failed collector block as a one-element array holding
+  // null (e.g. @($null)), so always drop non-object entries before reading them.
+  function objArr(v) { return arr(v).filter((x) => x && typeof x === 'object'); }
 
   function toast(message, kind) {
     const t = document.getElementById('toast');
@@ -149,7 +152,7 @@
   // Pick the adapter to advise on: first that matches the table, else the first
   // non-basic adapter, else the first adapter.
   function primaryAdapter(adapters) {
-    const list = arr(adapters);
+    const list = objArr(adapters);
     if (!list.length) return null;
     for (const a of list) { if (matchGpu(a.name)) return a; }
     for (const a of list) { if (!isBasicDisplay(a.name)) return a; }
@@ -233,18 +236,20 @@
   }
 
   function render(d) {
+    d = d || {};
     els.status.hidden = true;
     els.error.hidden = true;
     els.content.hidden = false;
     els.content.innerHTML = '';
     selectedOpt = null;
 
-    const adapters = arr(d.adapters);
+    const adapters = objArr(d.adapters);
+    const rawCount = arr(d.adapters).length; // may include entries we couldn't read
     const primary = primaryAdapter(adapters);
     const cpuName = (d.cpu && d.cpu.name) || '';
-    const nvidiaRows = d.nvidia && d.nvidia.present ? arr(d.nvidia.rows) : [];
+    const nvidiaRows = d.nvidia && d.nvidia.present ? objArr(d.nvidia.rows) : [];
 
-    els.content.appendChild(renderCurrent(adapters, primary, nvidiaRows));
+    els.content.appendChild(renderCurrent(adapters, primary, nvidiaRows, rawCount));
     els.content.appendChild(renderAdvisor(primary, cpuName, adapters));
     els.content.appendChild(renderDDU());
     els.content.appendChild(renderStress(primary, nvidiaRows));
@@ -252,13 +257,16 @@
 
   // ---------- Card A: current graphics ----------
 
-  function renderCurrent(adapters, primary, nvidiaRows) {
+  function renderCurrent(adapters, primary, nvidiaRows, rawCount) {
     const c = card('Current graphics');
     if (!adapters.length) {
-      c.appendChild(el('p', 'muted', 'No graphics adapter was detected.'));
+      c.appendChild(el('p', 'muted', rawCount
+        ? 'Graphics hardware was detected, but its details couldn’t be read on this machine. The upgrade, driver-cleanup and stress-test tools below still work.'
+        : 'No graphics adapter was detected.'));
       return c;
     }
     adapters.forEach((a, i) => {
+      if (!a) return;
       if (i > 0) c.appendChild(el('hr', 'gpu-sep'));
       const vram = a.vramMB ? (a.vramMB >= 1024 ? Math.round(a.vramMB / 1024) + ' GB' : a.vramMB + ' MB') : null;
       const statusTxt = a.errorCode === 43
@@ -267,7 +275,7 @@
           ? 'Device error (code ' + a.errorCode + ')'
           : (a.deviceStatus || 'Working properly');
       c.appendChild(kvGrid([
-        ['Adapter', a.name + (vram ? ' (' + vram + ')' : '')],
+        ['Adapter', (a.name || 'Unknown adapter') + (vram ? ' (' + vram + ')' : '')],
         ['Driver', [a.driverVersion, a.driverDate].filter(Boolean).join('  ')],
         ['Resolution', a.resolution ? a.resolution + (a.refreshHz ? '  ' + a.refreshHz + ' Hz' : '') : null],
         ['Device status', statusTxt],

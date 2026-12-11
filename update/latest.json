@@ -1,6 +1,6 @@
 {
-  "version": "0.70.118",
-  "notes": "New GPU tab (Hardware section). Current graphics shows the adapter, driver, VRAM, resolution, device status and Code 43, plus live NVIDIA temps/clocks when an NVIDIA driver is present. The Upgrade advisor matches the fitted card to a performance index, suggests up to four sensible upgrades with an 'up to +X%' uplift and a plain-English verdict, a UK price band, and a CPU-bottleneck heads-up at 1080p — then sends the options to a Syncro ticket or builds an estimate in one click. A Driver cleanup (DDU) card links the official download with a safe-mode checklist, and a Stress test & health check card carries a safety warning, links to OCCT/Superposition, and an auto-filled post-upgrade verification checklist. All read-only; it makes no changes.",
-  "zip": "tmtoolset-app-0.70.118.zip",
-  "sha256": "1a7829d968cc817828b6a645ab3a7c7fcd697d022b1fabc1ab623790989f29d7"
+  "version": "0.70.119",
+  "notes": "Fix: the GPU tab could fail with “cannot read properties of null (reading 'name')” and show “unable to read hardware” on some PCs. The collector used $pid — a reserved PowerShell variable — which made the adapter list come back with an empty entry that the tab then tripped over; that is renamed, each adapter is now read independently so one odd card can't break the rest, and the tab is hardened to skip any unreadable entry and still show the upgrade, driver-cleanup and stress-test tools.",
+  "zip": "tmtoolset-app-0.70.119.zip",
+  "sha256": "276f1a91eb37d82bf8bf25e289754a78913274b35fdc6d9cc02909a255fa3915"
 }

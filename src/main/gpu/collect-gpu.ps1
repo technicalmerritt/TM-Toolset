@@ -47,29 +47,37 @@ Safe {
 }
 
 Step 'Graphics adapters'
-$out.adapters = @(Safe {
+# NOTE: $pid is a read-only automatic variable in PowerShell — never assign it.
+# Each adapter is built inside its own Safe{} so one bad controller is skipped,
+# not fatal; $ctrl captures the pipeline item because $_ is not bound inside Safe.
+$adapters = Safe {
   Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object {
-    $name = Clean $_.Name
-    $pid = ("" + $_.PNPDeviceID).ToUpper()
-    $vram = $null
-    if ($vramByDesc.ContainsKey($name)) { $vram = [math]::Round($vramByDesc[$name] / 1MB) }
-    elseif ($_.AdapterRAM) { $vram = [math]::Round([double]$_.AdapterRAM / 1MB) }
-    $st = $pnpById[$pid]
-    [ordered]@{
-      name          = $name
-      driverVersion = Clean $_.DriverVersion
-      driverDate    = Safe { ([datetime]$_.DriverDate).ToString('yyyy-MM-dd') }
-      vramMB        = $vram
-      resolution    = if ($_.CurrentHorizontalResolution) { "$($_.CurrentHorizontalResolution) x $($_.CurrentVerticalResolution)" } else { $null }
-      horiz         = [int]$_.CurrentHorizontalResolution
-      vert          = [int]$_.CurrentVerticalResolution
-      refreshHz     = [int]$_.CurrentRefreshRate
-      pnpDeviceId   = $pid
-      deviceStatus  = if ($st) { $st.status } else { Clean $_.Status }
-      errorCode     = if ($st) { $st.errorCode } else { 0 }
+    $ctrl = $_
+    Safe {
+      $name = Clean $ctrl.Name
+      $pnpId = ("" + $ctrl.PNPDeviceID).ToUpper()
+      $vram = $null
+      if ($name -and $vramByDesc.ContainsKey($name)) { $vram = [math]::Round($vramByDesc[$name] / 1MB) }
+      elseif ($ctrl.AdapterRAM) { $vram = [math]::Round([double]$ctrl.AdapterRAM / 1MB) }
+      $st = $pnpById[$pnpId]
+      [ordered]@{
+        name          = $name
+        driverVersion = Clean $ctrl.DriverVersion
+        driverDate    = Safe { ([datetime]$ctrl.DriverDate).ToString('yyyy-MM-dd') }
+        vramMB        = $vram
+        resolution    = if ($ctrl.CurrentHorizontalResolution) { "$($ctrl.CurrentHorizontalResolution) x $($ctrl.CurrentVerticalResolution)" } else { $null }
+        horiz         = [int]$ctrl.CurrentHorizontalResolution
+        vert          = [int]$ctrl.CurrentVerticalResolution
+        refreshHz     = [int]$ctrl.CurrentRefreshRate
+        pnpDeviceId   = $pnpId
+        deviceStatus  = if ($st) { $st.status } else { Clean $ctrl.Status }
+        errorCode     = if ($st) { [int]$st.errorCode } else { 0 }
+      }
     }
   }
-})
+}
+if ($null -eq $adapters) { $adapters = @() }
+$out.adapters = @($adapters | Where-Object { $_ -ne $null })
 
 # Live NVIDIA sensors — only if the driver's nvidia-smi is on PATH. Absent on
 # AMD/Intel/no-driver, in which case nvidia stays null and the tab hides temps.
