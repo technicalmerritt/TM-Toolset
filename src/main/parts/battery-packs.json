@@ -1,6 +1,6 @@
 {
  "version": 1,
- "updated": "2026-12-11T22:37:18Z",
+ "updated": "2026-12-11T23:50:24Z",
  "about": "Laptop battery cross-reference for TM Toolset. Each pack lists every number it is sold under; each laptop lists the packs that fit it. Researched against maker sources and UK listings; confidence is 0-100.",
  "packs": {
   "AP19B8K": {
@@ -689,37 +689,463 @@
     "https://www.ebay.co.uk/itm/384894790532"
    ]
   },
+  "69KF2": {
+   "primary": "69KF2",
+   "codes": [
+    "69KF2",
+    "069KF2",
+    "70N2F",
+    "070N2F",
+    "M59JH",
+    "0M59JH"
+   ],
+   "cells": 6,
+   "volts": 11.4,
+   "wh": 86,
+   "confidence": 80,
+   "sources": [
+    "https://dl.dell.com/topicspdf/xps-15-9500-laptop_Users-Guide_en-us.pdf",
+    "https://www.bestbuy.ca/en-ca/product/86wh-69kf2-battery-for-dell-xps-15-9500-9510-9520-precision-5550-5560-5570-a-lienware-m15-r3-r4-r5-r6-r7-m16-r1-m17-r3-r4-g7-15-7500-g15-5510-5511-5515-5520-inspiron-7510-7610/19614318",
+    "https://www.cdw.com/product/bti-69kf2-bti-11.4v-86whr-li-ion-battery-070n2f-0m59jh-69kf2-cn-070n2f/7225187",
+    "https://www.digitec.ch/en/s1/product/dell-m59jh-6-cells-7200-mah-notebook-batteries-43775696",
+    "https://www.ebay.de/itm/236205591943",
+    "https://www.ifixit.com/Parts/Dell_XPS_15_9500"
+   ]
+  },
+  "8FCTC": {
+   "primary": "8FCTC",
+   "codes": [
+    "8FCTC",
+    "08FCTC",
+    "P8P1P",
+    "0P8P1P",
+    "DVG8M",
+    "0DVG8M"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 56,
+   "confidence": 75,
+   "sources": [
+    "https://www.cdw.com/product/bti-8fctc-bti-11.4v-56whr-li-ion-battery-0dvg8m-0p8p1p-8fctc-cn-0dvg8m/7346025",
+    "https://www.dell.com/en-ie/shop/dell-3-cell-56-wh-lithium-ion-replacement-battery-for-select-laptops/apd/cpl-p8p1p/pc-accessories",
+    "https://www.ipc-computer.eu/dell/notebook/g-serie/g15-5520/",
+    "https://www.ipc-computer.eu/dell/notebook/g-serie/g15-5520/battery-100773672",
+    "https://www.manualslib.com/manual/3126994/Dell-G15-5520.html?page=17"
+   ]
+  },
+  "266J9": {
+   "primary": "266J9",
+   "codes": [
+    "266J9",
+    "0266J9",
+    "415CG",
+    "0415CG",
+    "M4GWP",
+    "0M4GWP",
+    "PN1VN",
+    "0PN1VN",
+    "C9VNH"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 51,
+   "confidence": 82,
+   "sources": [
+    "https://dl.dell.com/topicspdf/g-series-15-3500-laptop_service-manual_en-us.pdf",
+    "https://ebay.com/itm/205074031799",
+    "https://laptopbatteryexpress.com/Dell-MV07R-51-Whr-Battery-for-G3-15-3500-p/dell-g315-typea-mv07r.htm",
+    "https://www.bestbuy.ca/en-ca/product/battdepot-new-0266j9-0m4gwp-0pn1vn-266j9-c9vnh-m4gwp-p89f-p89f001-pn1vn-laptop-battery-for-dell-g3-15-3500-g3-15-3590-g3-15-3790-dell-g5-15-5500-g5-5505-se-inspiron-14-5490-p89f/17921436",
+    "https://www.bestbuy.ca/en-ca/product/dr-battery-266j9-laptop-battery-for-dell-g3-15-3500-g3-15-3590-g3-15-3790-dell-g5-15-5500-g5-5505-se-inspiron-14-5490-p89f-p89f001-p89f002-p89f003-p89f004-c9vnh-free-shipping/18168821",
+    "https://www.digitec.ch/en/s1/product/dell-415cg-3-cells-4254-mah-notebook-batteries-46774318"
+   ]
+  },
+  "MV07R": {
+   "primary": "MV07R",
+   "codes": [
+    "MV07R",
+    "W5W19",
+    "72WGV",
+    "JJRRD",
+    "0JJRRD"
+   ],
+   "cells": 4,
+   "volts": 15.2,
+   "wh": 68,
+   "confidence": 78,
+   "sources": [
+    "https://drivesolutions.com/dell-g3-3500-gaming-laptop-ssd-dll2457.html",
+    "https://laptopbatteryexpress.com/Dell-MV07R-51-Whr-Battery-for-G3-15-3500-p/dell-g315-typea-mv07r.htm",
+    "https://www.dell.com/community/en/conversations/inspiron/g3-3500-storage-configuration/647f8ec0f4ccf8a8defb3ceb",
+    "https://www.ebay.com/itm/276820506118",
+    "https://www.ifixit.com/Parts/Dell_G3_15-3500"
+   ]
+  },
+  "G91J0": {
+   "primary": "G91J0",
+   "codes": [
+    "G91J0",
+    "0G91J0",
+    "6TW9W",
+    "MGCM5",
+    "PG8YJ",
+    "927N5",
+    "FH3K2"
+   ],
+   "cells": 3,
+   "volts": 11.25,
+   "wh": 41,
+   "confidence": 90,
+   "sources": [
+    "https://bigbuildtechnology.com/products/dell-fh3k2-battery-3-cell-41wh-lithium-black",
+    "https://laptopmedia.com/in/highlights/inside-dell-vostro-15-3510-disassembly-and-upgrade-options/",
+    "https://manualshive.com/en/manual/dell/inspiron-15-3521/82413?page=17",
+    "https://parts-people.com/index.php?action=category&id=145&refine=battery&subid=1570",
+    "https://www.amazon.co.uk/Dell-Genuine-Original-Battery-Latitude/dp/B0FHKWN2VK",
+    "https://www.bestbuy.ca/en-ca/product/genuine-dell-inspiron-15-replacement-battery-41wh-for-models-3510-3511-3515-3520-3521-3525/17170447"
+   ]
+  },
+  "V6W33": {
+   "primary": "V6W33",
+   "codes": [
+    "V6W33",
+    "WV3K8",
+    "XDY9K",
+    "0V6W33",
+    "XPHX8",
+    "MVK11",
+    "VKYJX",
+    "CFD72"
+   ],
+   "cells": 4,
+   "volts": 15,
+   "wh": 54,
+   "confidence": 85,
+   "sources": [
+    "https://dl.dell.com/topicspdf/inspiron-15-3511-laptop_owners-manual_en-us.pdf",
+    "https://laptopmedia.com/in/highlights/inside-dell-vostro-15-3510-disassembly-and-upgrade-options/",
+    "https://www.amazon.co.uk/ASUNCELL-V6W33-Battery-Latitude-Inspiron/dp/B0F1SYF3J8",
+    "https://www.dell.com/en-ca/shop/dell-4-cell-54-wh-lithium-ion-replacement-battery-for-select-laptops/apd/xdy9k/pc-accessories",
+    "https://www.dell.com/en-hk/work/shop/laptop-notebook-computers/inspiron-15-laptop/spd/inspiron-15-3520-laptop",
+    "https://www.ebay.co.uk/itm/137329758407"
+   ]
+  },
+  "YRDD6": {
+   "primary": "YRDD6",
+   "codes": [
+    "YRDD6",
+    "0YRDD6",
+    "1VX1H",
+    "01VX1H",
+    "VM732",
+    "0VM732",
+    "WJPC4",
+    "0WJPC4",
+    "FDRHM"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 42,
+   "confidence": 88,
+   "sources": [
+    "https://dl.dell.com/topicspdf/vostro-15-3500-laptop_owners-manual2_en-us.pdf",
+    "https://ubbcentral.com/store/item/3Cell-42Wh-Battery-VM732-YRDD6-for-Dell-Latitude-3500-2in1-Laptop-DP-N-0VM732_125025361506.html",
+    "https://ubbcentral.com/store/item/NEW-Genuine-YRDD6-For-Dell-Inspiron-5485-5493-5593-5488-3582-Latitude-3400-3500_126353716878.html",
+    "https://www.amazon.co.uk/Dell-Inspiron-Latitude-YRDD6-PART4YOU/dp/B0857HYH8Z",
+    "https://www.aztekcomputers.com/yrdd6-tm-dell-42whr-3-cell-lithium-ion-battery-replacement-total-micro/p",
+    "https://www.bestbuy.ca/en-ca/product/new-genuine-dell-yrdd6-0yrdd6-fdrhm-wjpc4-1vx1h-vm732-battery-42wh/16551838"
+   ]
+  },
+  "33YDH": {
+   "primary": "33YDH",
+   "codes": [
+    "33YDH",
+    "033YDH",
+    "PVHT1",
+    "0PVHT1",
+    "81PF3",
+    "081PF3"
+   ],
+   "cells": 4,
+   "volts": 15.2,
+   "wh": 56,
+   "confidence": 82,
+   "sources": [
+    "https://www.bestbuy.ca/en-ca/product/dr-battery-pvht1-battery-for-dell-latitude-3490-3500/19970505",
+    "https://www.dell.com/en-ie/shop/dell-4-cell-56-wh-lithium-ion-replacement-battery-for-select-laptops/apd/451-bcqy/pc-accessories",
+    "https://www.ipc-computer.eu/dell/notebook/latitude-serie/15/latitude-15-3500/battery-97129348",
+    "https://www.walmart.com/ip/56WH-33YDH-Laptop-Battery-for-Dell-Latitude-13-3380-14-3490-15-3590-3580-PVHT1/1174593638"
+   ]
+  },
+  "4GVMP": {
+   "primary": "4GVMP",
+   "codes": [
+    "4GVMP",
+    "451-BCNX",
+    "451-BCMN",
+    "C5GV2",
+    "RF7WM",
+    "X77XY",
+    "9JRYT",
+    "WJDPW",
+    "04GVMP",
+    "MCV1G",
+    "5H46R"
+   ],
+   "cells": 4,
+   "volts": 7.6,
+   "wh": 68,
+   "confidence": 75,
+   "sources": [
+    "https://dl.dell.com/content/manual42799432-latitude-5410-setup-and-specifications-guide.pdf?language=en-us",
+    "https://dl.dell.com/topicspdf/latitude-14-5400-laptop_owners-manual_en-us.pdf",
+    "https://drivesolutions.com/dell-latitude-5410-laptop-ssd-dll1243.html",
+    "https://www.cdw.com/product/bti-451-bcmn-bti-4-cell-15.2v-li-ion-battery-for-dell-latitude-5400-5400-c/8266582",
+    "https://www.cdw.com/product/total-micro-battery-dell-latitude-5400-latitude-5500-4-cell-68whr/7085095",
+    "https://www.dell.com/en-uk/work/shop/dell-68whr-4-cell-battery/apd/451-bcnx/pc-accessories"
+   ]
+  },
+  "1V1XF": {
+   "primary": "1V1XF",
+   "codes": [
+    "1V1XF",
+    "7VTMN",
+    "XV8CJ",
+    "0XV8CJ",
+    "27W58",
+    "451-BCLI",
+    "01V1XF"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 42,
+   "confidence": 90,
+   "sources": [
+    "https://dl.dell.com/content/manual42799432-latitude-5410-setup-and-specifications-guide.pdf?language=en-us",
+    "https://www.amazon.co.uk/Dell-Latitude-Precision-compatible-1V1XF/dp/B0857GY3G5",
+    "https://www.cdw.com/product/bti-1v1xf-bti-11.4v-42whr-li-ion-battery-0xv8cj-1v1xf-27w58-451-bcli-7v/7346007",
+    "https://www.dell.com/en-ie/shop/dell-3-cell-42-wh-lithium-ion-replacement-battery-for-select-laptops/apd/cpl-7vtmn/pc-accessories",
+    "https://www.dell.com/en-us/shop/p/APD/CPX-7VTMN/",
+    "https://www.ebay.co.uk/itm/305490752568"
+   ]
+  },
+  "R8D7N": {
+   "primary": "R8D7N",
+   "codes": [
+    "R8D7N",
+    "W8GMW",
+    "0R8D7N",
+    "49HG8",
+    "TNT6H"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 51,
+   "confidence": 88,
+   "sources": [
+    "https://dl.dell.com/content/manual42799432-latitude-5410-setup-and-specifications-guide.pdf?language=en-us",
+    "https://www.dell.com/en-in/shop/dell-3-cell-51-wh-lithium-ion-replacement-battery-for-select-laptops/apd/cpa-w8gmw/pc-accessories",
+    "https://www.ebay.co.uk/itm/136472938021",
+    "https://www.ebay.com/itm/388438124907",
+    "https://www.ipc-computer.eu/dell/notebook/latitude-serie/14/latitude-14-5410/",
+    "https://www.parts-people.com/index.php?action=item&id=30355"
+   ]
+  },
+  "3HWPP": {
+   "primary": "3HWPP",
+   "codes": [
+    "3HWPP",
+    "03HWPP",
+    "3PCVM",
+    "10X1J",
+    "1VY7F",
+    "3YNXM",
+    "T6DC2",
+    "YPVX3",
+    "JG75F"
+   ],
+   "cells": 4,
+   "volts": 15.2,
+   "wh": 68,
+   "confidence": 70,
+   "sources": [
+    "https://dl.dell.com/content/manual42799432-latitude-5410-setup-and-specifications-guide.pdf?language=en-us",
+    "https://dl.dell.com/topicspdf/latitude-14-5411-laptop_owners-manual2_en-us.pdf",
+    "https://drivesolutions.com/dell-latitude-5410-laptop-ssd-dll1243.html",
+    "https://www.amazon.co.uk/Dell-Battery-Latitude-Precision-Inspiron/dp/B09VMTZMZB",
+    "https://www.ebay.co.uk/itm/127285315606",
+    "https://www.ipc-computer.eu/dell/notebook/latitude-serie/14/latitude-14-5410/"
+   ]
+  },
+  "RJ40G": {
+   "primary": "RJ40G",
+   "codes": [
+    "RJ40G",
+    "0RJ40G",
+    "M033W",
+    "1K2CF",
+    "01K2CF",
+    "75X16",
+    "075X16"
+   ],
+   "cells": 4,
+   "volts": 15.2,
+   "wh": 63,
+   "confidence": 92,
+   "sources": [
+    "https://dl.dell.com/topicspdf/latitude-15-5520-laptop_owners-manual_en-us.pdf",
+    "https://laptopbattery.co.uk/laptop-batteries/laptop-battery-for-dell-latitude-5520-5420-precision-3560-15-2v-3940mah/",
+    "https://www.ebay.co.uk/itm/194255609851",
+    "https://www.ebay.co.uk/itm/297535866888",
+    "https://www.parts-people.com/index.php?action=item&id=36166"
+   ]
+  },
+  "WY9DX": {
+   "primary": "WY9DX",
+   "codes": [
+    "WY9DX",
+    "0WY9DX",
+    "M3KCN",
+    "0M3KCN",
+    "WK3F1",
+    "0WK3F1",
+    "R89GC",
+    "05R42",
+    "005R42"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 42,
+   "confidence": 90,
+   "sources": [
+    "https://dl.dell.com/topicspdf/latitude-15-5520-laptop_owners-manual_en-us.pdf",
+    "https://www.ebay.co.uk/itm/115149059165",
+    "https://www.ebay.co.uk/itm/176522977330",
+    "https://www.parts-people.com/index.php?action=item&id=35698"
+   ]
+  },
+  "MXV9V": {
+   "primary": "MXV9V",
+   "codes": [
+    "MXV9V",
+    "0MXV9V",
+    "5VC2M",
+    "05VC2M",
+    "N2K62",
+    "829MX",
+    "CR8V9",
+    "WXW80",
+    "K4Y2J"
+   ],
+   "cells": 4,
+   "volts": 7.6,
+   "wh": 60,
+   "confidence": 92,
+   "sources": [
+    "https://dl.dell.com/topicspdf/latitude-14-7400-laptop_owners-manual2_en-us.pdf",
+    "https://laptopbattery.co.uk/laptop-batteries/original-dell-mxv9v-battery-latitude-7400-7300-4c-7-6v-7500mah-60wh/",
+    "https://www.ebay.co.uk/itm/184650969955",
+    "https://www.ebay.co.uk/itm/275093657775",
+    "https://www.parts-people.com/index.php?action=item&id=30460"
+   ]
+  },
+  "0G74G": {
+   "primary": "0G74G",
+   "codes": [
+    "0G74G",
+    "00G74G",
+    "2PFPW",
+    "3KF82",
+    "8JYHH"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 42,
+   "confidence": 87,
+   "sources": [
+    "https://dl.dell.com/topicspdf/latitude-14-7400-laptop_owners-manual2_en-us.pdf",
+    "https://www.parts-people.com/index.php?action=category&id=140&subid=1293&refine=battery",
+    "https://www.parts-people.com/index.php?action=item&id=31360"
+   ]
+  },
+  "7FMXV": {
+   "primary": "7FMXV",
+   "codes": [
+    "7FMXV",
+    "07FMXV",
+    "TN2GY",
+    "0TN2GY",
+    "4M1JN"
+   ],
+   "cells": 4,
+   "volts": 15.2,
+   "wh": 63,
+   "confidence": 88,
+   "sources": [
+    "https://laptopbattery.co.uk/laptop-batteries/genuine-original-dell-7fmxv-laptop-battery-for-latitude-7420-latitude-7520/",
+    "https://laptopbatteryexpress.com/Dell-1PP63-Battery-p/dell-9jm71-1pp63.htm",
+    "https://parts-people.com/index.php?action=category&id=140&refine=battery&subid=1472",
+    "https://www.amazon.co.uk/Dell-Genuine-4-Cells-Original-Latitude/dp/B0FHJCXGMG",
+    "https://www.parts-people.com/index.php?action=item&id=36163"
+   ]
+  },
+  "9JM71": {
+   "primary": "9JM71",
+   "codes": [
+    "9JM71",
+    "09JM71",
+    "HDGJ8"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 42,
+   "confidence": 85,
+   "sources": [
+    "https://laptopbattery.co.uk/laptop-batteries/genuine-original-dell-9jm71-laptop-battery-for-latitude-5320-latitude-7320-latitude-7420-latitude-7520/",
+    "https://parts-people.com/index.php?action=category&id=140&refine=battery&subid=1472",
+    "https://www.cdw.com/product/bti-9jm71-bti-11.4v-42whr-li-ion-battery-9jm71-cn-0gh5y5-cn-0hdgj8-cn-0m/7344859",
+    "https://www.dell.com/en-sg/shop/dell-3-cell-42-wh-lithium-ion-replacement-battery-for-select-laptops/apd/cpa-hdgj8/pc-accessories"
+   ]
+  },
+  "TN70C": {
+   "primary": "TN70C",
+   "codes": [
+    "TN70C",
+    "0TN70C",
+    "JGCCT",
+    "N9XX1"
+   ],
+   "cells": 4,
+   "volts": 15.2,
+   "wh": 64,
+   "confidence": 50,
+   "sources": [
+    "https://laptopmedia.com/in/highlights/inside-dell-vostro-15-3510-disassembly-and-upgrade-options/",
+    "https://www.amazon.co.uk/LUSONBAY-V6W33-Battery-Inspiron-Latitude/dp/B0D17NNFPS",
+    "https://www.parts-people.com/index.php?action=item&id=39899"
+   ]
+  },
   "DXGH8": {
    "primary": "DXGH8",
    "codes": [
     "DXGH8",
+    "0DXGH8",
     "G8VCF",
+    "0G8VCF",
     "H754V",
     "0H754V"
    ],
    "cells": 4,
    "volts": 7.6,
    "wh": 52,
-   "confidence": 68,
+   "confidence": 93,
    "sources": [
+    "https://dl.dell.com/topicspdf/xps-13-9370-laptop_setup-guide_en-us.pdf",
+    "https://www.amazon.co.uk/Dell-Battery-4-Cell-6500mAh-Latitude/dp/B0C28F5YS9",
+    "https://www.ebay.co.uk/itm/184801246671",
+    "https://www.ebay.co.uk/itm/277416235502",
     "https://www.ifixit.com/Parts/Dell_XPS_13_9380",
     "https://www.ifixit.com/products/dell-xps-13-battery-dxgh8"
-   ]
-  },
-  "69KF2": {
-   "primary": "69KF2",
-   "codes": [
-    "69KF2"
-   ],
-   "cells": 6,
-   "volts": 11.4,
-   "wh": 86,
-   "confidence": 68,
-   "sources": [
-    "https://www.ifixit.com/Parts/Dell_XPS_15_9500",
-    "https://www.ifixit.com/Parts/Dell_XPS_15_9510",
-    "https://www.ifixit.com/products/dell-69kf2-battery",
-    "https://www.ifixit.com/products/dell-xps-15-9500-battery"
    ]
   },
   "6GTPY": {
@@ -3374,6 +3800,324 @@
    "note": "The 90Wh C41N2013 is shared with Strix G513/G713, Scar G533 and Zephyrus M16. No smaller-capacity GA503 pack was found.",
    "wrongInDb": []
   },
+  "dell-g15-5520": {
+   "packs": [
+    {
+     "pack": "69KF2",
+     "role": "standard",
+     "confidence": 80,
+     "differs": "The 86Wh 6-cell pack. It is the same size as the 56Wh 8FCTC, so it fits any G15 5520. Do not accept a listing that names 8FCTC, P8P1P or DVG8M as 86Wh codes."
+    },
+    {
+     "pack": "8FCTC",
+     "role": "standard",
+     "confidence": 75,
+     "differs": "The 56Wh 3-cell pack. It is the same size as the 86Wh 69KF2, so it fits any G15 5520. Check the Wh on the old label before ordering."
+    }
+   ],
+   "note": "The G15 5520 takes one of two Dell packs: 69KF2 (6-cell, 86Wh, 11.4V) or 8FCTC (3-cell, 56Wh, 11.4V). Dell's G15 5520 spec sheet gives both packs the same size (295.2 x 77.5 x 7.56mm), so either one fits any 5520. The machine has no drive-bay restriction on batteries. The XPS 15 9500 uses the same pair of packs at the same size, which is why sellers list the XPS and the G15 together. Some seller listings wrongly put 8FCTC, P8P1P and DVG8M among the 86Wh codes. Read the Wh figure on the old pack's label and order by that. IPC-Computer also sells a 90Wh 11.7V original for the 5520, but no part number for it has been found, so it is not listed. The replacement pack comes without a cable; reuse the old one.",
+   "wrongInDb": []
+  },
+  "dell-g3-15-3500": {
+   "packs": [
+    {
+     "pack": "266J9",
+     "role": "standard",
+     "confidence": 82,
+     "differs": "The short 3-cell pack."
+    },
+    {
+     "pack": "MV07R",
+     "role": "standard",
+     "confidence": 78,
+     "differs": "The long 4-cell 68Wh pack. It sits over the 2.5in drive bay, so fit it only to units that have no 2.5in drive (units that shipped with the 4-cell pack)."
+    }
+   ],
+   "note": "The G3 3500 shipped with either a 3-cell 51Wh pack (266J9, 11.4V) or a longer 4-cell 68Wh pack (MV07R, 15.2V). Dell's manual says the 2.5in hard drive is supported only on units shipped with the 3-cell 51Wh battery, because the 4-cell pack sits over the drive bay. If the laptop has a 2.5in drive, or a drive bracket and cable, order only the 266J9. The two packs are not interchangeable, whatever some sellers claim.",
+   "wrongInDb": []
+  },
+  "dell-insp-15-3511": {
+   "packs": [
+    {
+     "pack": "G91J0",
+     "role": "standard",
+     "confidence": 88,
+     "differs": ""
+    },
+    {
+     "pack": "V6W33",
+     "role": "alternative",
+     "confidence": 68,
+     "differs": "The longer 4-cell 54Wh 15V pack, about 272mm long against 206mm for the 3-cell. It takes the space of the 2.5in drive, so fit it only where the old battery is the 4-cell type and no 2.5in drive is installed."
+    }
+   ],
+   "note": "The standard pack is the Dell 3-cell 41Wh 11.25V G91J0. Dell sells it as 927N5 and lists the Inspiron 15 3511 and 3520. Dell's 3511 manual also covers removing a 4-cell battery. This is the 54Wh 15V pack (V6W33/WV3K8), which is about 65mm longer than the 3-cell and takes up the 2.5in drive space. Order it only if the old battery is the 4-cell type. WJPC4 is a 42Wh 11.4V YRDD6-family code, a different pack, and does not fit this model.",
+   "wrongInDb": [
+    "WJPC4"
+   ]
+  },
+  "dell-insp-15-3520": {
+   "packs": [
+    {
+     "pack": "G91J0",
+     "role": "standard",
+     "confidence": 88,
+     "differs": ""
+    },
+    {
+     "pack": "V6W33",
+     "role": "alternative",
+     "confidence": 72,
+     "differs": "The longer 4-cell 54Wh 15V pack (271.9mm against 206.4mm for the 3-cell). Fit it only where the old battery is the 4-cell type and no 2.5in drive is installed."
+    }
+   ],
+   "note": "Dell's Inspiron 15 3520 spec lists two batteries: a 3-cell 41Wh 11.25V (206.4mm long) and a 4-cell 54Wh 15.0V (271.9mm long). The usual pack is the 3-cell G91J0 (Dell 927N5). The 4-cell V6W33/WV3K8 fits only units that shipped with the 4-cell, which are the ones without a 2.5in drive. Check the old pack's label. WJPC4 is a 42Wh 11.4V YRDD6-family code and does not fit this model.",
+   "wrongInDb": [
+    "WJPC4"
+   ]
+  },
+  "dell-insp-15-3521": {
+   "packs": [
+    {
+     "pack": "G91J0",
+     "role": "standard",
+     "confidence": 85,
+     "differs": ""
+    }
+   ],
+   "note": "This is the 2022 Inspiron 15 3521 (P112F), not the 2013 3521, which used a removable battery. The usual pack is the 3-cell 41Wh 11.25V G91J0. Dell's setup and specifications guide for the P112F also lists a 4-cell 54Wh 15V option (the V6W33/WV3K8 pack used in the 3520). That 4-cell is not yet in this entry, so if the old pack is 4-cell, order the V6W33 listed under the Inspiron 15 3520. WJPC4 (42Wh 11.4V YRDD6 family) is wrong for this model.",
+   "wrongInDb": [
+    "WJPC4"
+   ]
+  },
+  "dell-insp-15-5593": {
+   "packs": [
+    {
+     "pack": "YRDD6",
+     "role": "standard",
+     "confidence": 85,
+     "differs": "The 3-cell 42Wh pack. Before ordering, check the connector position against the old pack (IPC's 3.5cm and 1.5cm variants)."
+    }
+   ],
+   "note": "All of these codes are one Dell pack: 3-cell, 42Wh, 11.4V. Dell's own 1VX1H page lists the Inspiron 15 5000 (5593). IPC lists VM732, 1VX1H, FDRHM and WJPC4 as sub-part numbers of the same original pack. Putting WJPC4 here does not contradict dropping it from the Inspiron 3511/3520/3521: those use a different 41Wh 11.25V pack (G91J0). Dell built this battery in two connector positions; IPC calls WJPC4 the 3.5cm variant and WDX0R the 1.5cm variant. Compare where the connector sits on the old pack before ordering.",
+   "wrongInDb": []
+  },
+  "dell-lat-3400": {
+   "packs": [
+    {
+     "pack": "YRDD6",
+     "role": "standard",
+     "confidence": 65,
+     "differs": "The 3-cell pack. Check the connector position against the old pack: IPC-Computer sells 1.5cm and 3.5cm variants for this chassis."
+    },
+    {
+     "pack": "33YDH",
+     "role": "standard",
+     "confidence": 80,
+     "differs": "The 4-cell pack. Fit it only to units that shipped with a 4-cell battery; IPC-Computer gives this warning for the sister model, the Latitude 3500."
+    }
+   ],
+   "note": "There are two packs. The 3-cell 42Wh 11.4V pack is the YRDD6 family. Dell's own 1VX1H page does not list the Latitude 3400; the 3400 rests on Total Micro and other sellers, plus IPC's listings for the sister Latitude 3500. Check the connector position, since the 1.5cm and 3.5cm variants exist. The 4-cell 56Wh 15.2V 33YDH is listed by Dell as 451-BCQY for the Latitude 3400. Fit the 4-cell only where the old battery is 4-cell. WDX0R is not confirmed.",
+   "wrongInDb": []
+  },
+  "dell-lat-3500": {
+   "packs": [
+    {
+     "pack": "YRDD6",
+     "role": "standard",
+     "confidence": 72,
+     "differs": "The 3-cell pack. Check the connector position (about 3.5cm from the left holder)."
+    },
+    {
+     "pack": "33YDH",
+     "role": "standard",
+     "confidence": 82,
+     "differs": "The 4-cell pack. IPC-Computer says it is intended only for units that shipped with a 4-cell battery."
+    }
+   ],
+   "note": "IPC sells two original packs for the Latitude 15 3500: a 3-cell 42Wh 11.4V ('3.5cm variant', the YRDD6/WJPC4 connector position) and a 4-cell 56Wh 15.2V. IPC says the 4-cell is only for units that shipped with a 4-cell. Dell lists its 4-cell 56Wh (451-BCQY) for the Latitude 3500. WDX0R (the 1.5cm variant) is not confirmed, so check the old pack's connector position.",
+   "wrongInDb": []
+  },
+  "dell-lat-5400": {
+   "packs": [
+    {
+     "pack": "4GVMP",
+     "role": "standard",
+     "confidence": 72,
+     "differs": "The 4-cell 68Wh 7.6V pack. It extends over the 2.5in drive slot, so fit it only to units that shipped with the 4-cell and have no 2.5in drive."
+    },
+    {
+     "pack": "1V1XF",
+     "role": "standard",
+     "confidence": 85,
+     "differs": "The 3-cell 42Wh pack."
+    },
+    {
+     "pack": "R8D7N",
+     "role": "standard",
+     "confidence": 78,
+     "differs": "The 3-cell 51Wh pack, the same short size class as the 42Wh pack, so it does not block the 2.5in drive slot."
+    }
+   ],
+   "note": "There are three packs. 1V1XF/7VTMN is the 3-cell 42Wh 11.4V; Dell lists it for the Latitude 5400, 5500 and 5510 and the Precision 3540 and 3550. R8D7N/W8GMW is the 3-cell 51Wh 11.4V; Dell lists it for the Latitude 5400, 5401, 5410, 5411, 5500, 5501, 5510 and 5511 and the Precision 3540, 3541, 3550 and 3551. 4GVMP is the 4-cell 68Wh 7.6V. Dell's Latitude 5400 manual says the 4-cell battery extends over the hard-drive slot. So the 68Wh pack fits only units with no 2.5in drive, and a unit with a 2.5in drive needs one of the 3-cell packs. 1VX1H is an Inspiron/Vostro/Latitude 3000 pack and does not fit this model.",
+   "wrongInDb": [
+    "1VX1H"
+   ]
+  },
+  "dell-lat-5410": {
+   "packs": [
+    {
+     "pack": "3HWPP",
+     "role": "alternative",
+     "confidence": 70,
+     "differs": "Long 4-cell 15.2V 68Wh pack (5401/5411/5501/5511 family). Dell's 5410 spec lists the 68Wh option at 7.6V, so only fit this if the old pack is a 3HWPP-family 15.2V pack. It takes up the 2.5in drive bay, so it will not fit HDD builds."
+    },
+    {
+     "pack": "1V1XF",
+     "role": "standard",
+     "confidence": 90,
+     "differs": "Short 3-cell base pack. 7VTMN is the number Dell sells the replacement kit under."
+    },
+    {
+     "pack": "R8D7N",
+     "role": "standard",
+     "confidence": 88,
+     "differs": "Short 3-cell 51Wh option. It is the same size as the 42Wh pack."
+    },
+    {
+     "pack": "4GVMP",
+     "role": "standard",
+     "confidence": 75,
+     "differs": "Long 4-cell 7.6V 68Wh pack. This is the voltage Dell's 5410 spec gives for the 68Wh option. Different voltage from the 3HWPP, so match the old label. It takes up the 2.5in drive bay, so it will not fit HDD builds."
+    }
+   ],
+   "note": "Four Dell packs fit the 5410, but not in every build. The 3-cell 42Wh (1V1XF) and 3-cell 51Wh (R8D7N) packs fit every 5410. The two 68Wh 4-cell packs only fit machines that have no 2.5in hard drive, because the long pack takes up the drive bay. If the machine has a 2.5in drive, order a 3-cell pack. There are two different 68Wh packs. Dell's own 5410 spec sheet lists the 68Wh pack at 7.6V, which is the 4GVMP. Parts-People and IPC also sell the 15.2V 3HWPP for the 5410. Read the old pack's label and order the same part number and voltage. Do not swap a 7.6V pack for a 15.2V one.",
+   "wrongInDb": []
+  },
+  "dell-lat-5420": {
+   "packs": [
+    {
+     "pack": "RJ40G",
+     "role": "standard",
+     "confidence": 92,
+     "differs": "Long 4-cell pack."
+    },
+    {
+     "pack": "WY9DX",
+     "role": "standard",
+     "confidence": 90,
+     "differs": "Short 3-cell pack. Not interchangeable with the RJ40G."
+    }
+   ],
+   "note": "The database is right that RJ40G and WY9DX are two separate packs. Sellers often list WY9DX as a 'replaces' number on RJ40G listings and the other way round, but they are different voltages and sizes.",
+   "wrongInDb": []
+  },
+  "dell-lat-5520": {
+   "packs": [
+    {
+     "pack": "RJ40G",
+     "role": "standard",
+     "confidence": 92,
+     "differs": "Long 4-cell pack."
+    },
+    {
+     "pack": "WY9DX",
+     "role": "standard",
+     "confidence": 90,
+     "differs": "Short 3-cell pack. Not interchangeable with the RJ40G."
+    }
+   ],
+   "note": "Same two packs as the Latitude 5420 and Precision 3560.",
+   "wrongInDb": []
+  },
+  "dell-lat-7400": {
+   "packs": [
+    {
+     "pack": "MXV9V",
+     "role": "standard",
+     "confidence": 92,
+     "differs": "Long 4-cell pack. Shared with the Latitude 5300/5310/7300."
+    },
+    {
+     "pack": "0G74G",
+     "role": "standard",
+     "confidence": 87,
+     "differs": "Short 3-cell base pack."
+    }
+   ],
+   "note": "Applies to the clamshell 7400 only. The 7400 2-in-1 uses a different pack and is not covered here. The database's 5VC2M is correct: Dell lists it as an alternate DP/N of the MXV9V 60Wh pack, which is the number most sellers use.",
+   "wrongInDb": []
+  },
+  "dell-lat-7420": {
+   "packs": [
+    {
+     "pack": "7FMXV",
+     "role": "standard",
+     "confidence": 88,
+     "differs": "4-cell 15.2V 63Wh pack. Shared with the 5320/7320/7520 and the 5320/7320/7420 2-in-1s, but not the 7320 Detachable."
+    },
+    {
+     "pack": "9JM71",
+     "role": "standard",
+     "confidence": 85,
+     "differs": "3-cell base pack. HDGJ8 is the number Dell sells the 3-cell 42Wh kit under."
+    }
+   ],
+   "note": "Two packs fit the 7420: the 4-cell 63Wh 15.2V 7FMXV and the 3-cell 42Wh 11.4V 9JM71. Sellers list both MHR4G and 1PP63 under both packs, so do not order by either of those numbers. Order by 7FMXV or 9JM71 and check the Wh and voltage on the old label.",
+   "wrongInDb": []
+  },
+  "dell-vostro-15-3500": {
+   "packs": [
+    {
+     "pack": "YRDD6",
+     "role": "standard",
+     "confidence": 88,
+     "differs": "3-cell 11.4V 42Wh pack, not the same as the WDX0R 42Wh pack. IPC notes that the connector position varies between versions, so match it to the old pack."
+    }
+   ],
+   "note": "This is the 2020 Vostro 15 3500. Dell's spec lists only a 42Wh 11.4V pack, and Dell's 1VX1H kit page lists the Vostro 15 3000 (3500). WJPC4 is the same pack as YRDD6/1VX1H, so it is correct here even though it is wrong for the Vostro 3510. Some versions of this pack have the connector in a different position, so compare the connector with the old pack before fitting.",
+   "wrongInDb": []
+  },
+  "dell-vostro-15-3510": {
+   "packs": [
+    {
+     "pack": "G91J0",
+     "role": "standard",
+     "confidence": 90,
+     "differs": "3-cell base pack. 927N5 is the number Dell sells the 41Wh replacement kit under."
+    },
+    {
+     "pack": "V6W33",
+     "role": "standard",
+     "confidence": 85,
+     "differs": "4-cell 15V 54Wh factory option. It takes up the 2.5in drive bay, so it only fits machines without a 2.5in hard drive (M.2 only). HDD builds must use the 41Wh G91J0."
+    },
+    {
+     "pack": "TN70C",
+     "role": "alternative",
+     "confidence": 50,
+     "differs": "64Wh 4-cell 15.2V upsize pack (Inspiron 14 Plus family). It is not a Dell factory option for the 3510. It takes up the 2.5in drive bay, so only fit it in M.2-only machines."
+    }
+   ],
+   "note": "The 3510 takes the 3-cell 41Wh G91J0 or the 4-cell 54Wh V6W33. The 4-cell pack is longer and takes up the 2.5in drive bay. If the machine has a 2.5in hard drive, only the 41Wh G91J0 fits. Only fit a 54Wh or 64Wh 4-cell pack in an M.2-only machine. WJPC4 is not a 3510 pack: it is the YRDD6/1VX1H 42Wh pack for the Vostro 3500/Inspiron 3501, and Dell's 1VX1H kit page does not list the 3510.",
+   "wrongInDb": [
+    "WJPC4"
+   ]
+  },
+  "dell-xps-13-9370": {
+   "packs": [
+    {
+     "pack": "DXGH8",
+     "role": "standard",
+     "confidence": 93,
+     "differs": ""
+    }
+   ],
+   "note": "Only one pack fits: the 52Wh 4-cell 7.6V DXGH8 (also labelled G8VCF or H754V), shared with the XPS 13 9380/7390. 52TWH is wrong for this model; it is the XPS 13 7390 2-in-1 pack.",
+   "wrongInDb": [
+    "52TWH"
+   ]
+  },
   "dell-xps-13-9380": {
    "packs": [
     {
@@ -4935,23 +5679,5 @@
    "wrongInDb": []
   }
  },
- "unverified": [
-  "dell-g15-5520",
-  "dell-g3-15-3500",
-  "dell-insp-15-3511",
-  "dell-insp-15-3520",
-  "dell-insp-15-3521",
-  "dell-insp-15-5593",
-  "dell-lat-3400",
-  "dell-lat-3500",
-  "dell-lat-5400",
-  "dell-lat-5410",
-  "dell-lat-5420",
-  "dell-lat-5520",
-  "dell-lat-7400",
-  "dell-lat-7420",
-  "dell-vostro-15-3500",
-  "dell-vostro-15-3510",
-  "dell-xps-13-9370"
- ]
+ "unverified": []
 }
