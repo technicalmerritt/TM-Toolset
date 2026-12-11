@@ -31,7 +31,11 @@
     els.content.hidden = true;
     els.statusText.textContent = 'Gathering system information…';
     try {
-      const res = await window.inform.run();
+      // Adopt a background-prefetched result if one is ready (or in flight),
+      // so the tab shows data instantly instead of spinning. Falls back to a
+      // fresh run on Refresh/Retry or if nothing was pre-warmed.
+      const warm = window.TMPrefetch && window.TMPrefetch.take('inform');
+      const res = await (warm || window.inform.run());
       if (!res || res.ok !== true) {
         showError(res ? res.error : 'Unknown error');
         return;

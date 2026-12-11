@@ -1,6 +1,6 @@
 {
-  "version": "0.70.110",
-  "notes": "Issue Scanner now shows real progress instead of just a spinner. As the scan runs you get a progress bar and a \"Step N of 11\" label (Reading system information - Checking storage - Security - Devices - Event logs - Malware - Network - and so on), so there's a clear sense of how far along it is and how much is left - handy when scanning a customer's machine. The same live step also shows in the top-bar background-activity pill.",
-  "zip": "tmtoolset-app-0.70.110.zip",
-  "sha256": "c2bbdb2c91801903377bc28abc9064778dc4df38e88bdc6c3b019c4ee47126e7"
+  "version": "0.70.111",
+  "notes": "Tabs start warming in the background as soon as the app opens, so you spend less time watching a spinner. First up is the System Information tab (the slowest one): it now gathers in the background right after launch, and when you open the tab the details are already there instead of making you wait. You can see it working in the background-activity pill at the top. Nothing heavy or risky is ever pre-run - full scans, driver scans and anything that changes the PC still only happen when you ask. More tabs (Drive Health, Crash, Problem Devices, Network, Privacy, Debloat) will be warmed the same way next.",
+  "zip": "tmtoolset-app-0.70.111.zip",
+  "sha256": "0bf100441018c8a23258d61a3c654da40d7ed1dcf60b98f3ef179d961d53e84e"
 }

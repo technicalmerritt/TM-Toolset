@@ -1,0 +1,78 @@
+'use strict';
+
+// Background prefetch manager.
+//
+// The frustration this solves: opening almost any tab used to show a spinner
+// while its data loaded on demand. Right after the window paints, this warms a
+// small set of READ-ONLY tab data-loads in the background so that opening those
+// tabs shows data immediately. Each result is cached by key; the owning tab
+// adopts the warm result via TMPrefetch.take(key) instead of re-fetching.
+//
+// SAFETY: only cheap, read-only reads are ever warmed here. Heavy or stateful
+// operations (the full Issue Scanner, driver scans, anything that writes to or
+// reboots the machine, or anything that needs an active ticket) are NEVER
+// prefetched — they stay manual, exactly as before.
+(function () {
+  const cache = new Map(); // key -> Promise (consumed once, by the owning tab)
+
+  const API = {
+    // Begin warming `key` using `fn` (which returns a Promise). Idempotent: a
+    // second warm for a key already in flight/done returns the same promise.
+    warm(key, fn) {
+      if (cache.has(key)) return cache.get(key);
+      let p;
+      try {
+        p = Promise.resolve().then(fn);
+      } catch (e) {
+        p = Promise.reject(e);
+      }
+      // Swallow unhandled-rejection noise; take() still surfaces the same error
+      // to the tab, whose Retry button then does a fresh fetch.
+      p.catch(() => {});
+      cache.set(key, p);
+      return p;
+    },
+    // Hand the warm promise to the owning tab, ONCE. After this a later load
+    // (e.g. the tab's Refresh button) falls through to a fresh fetch.
+    take(key) {
+      const p = cache.get(key);
+      if (p) cache.delete(key);
+      return p || null;
+    },
+    has(key) {
+      return cache.has(key);
+    },
+  };
+  window.TMPrefetch = API;
+
+  // The warm queue — read-only reads only, in priority order. Each job names the
+  // IPC call it makes and a human label for the top-bar activity pill. Guarded
+  // so a missing preload API or a single failure never stalls the rest.
+  function jobs() {
+    const list = [];
+    if (window.inform && window.inform.run) {
+      // Information tab — the slowest spinner and the top priority.
+      list.push({ key: 'inform', label: 'Gathering system information', fn: () => window.inform.run() });
+    }
+    return list;
+  }
+
+  async function runQueue() {
+    for (const job of jobs()) {
+      const id = 'prefetch:' + job.key;
+      if (window.TMActivity) window.TMActivity.start(id, job.label);
+      try {
+        await API.warm(job.key, job.fn);
+      } catch {
+        /* the owning tab retries on open */
+      }
+      if (window.TMActivity) window.TMActivity.end(id);
+    }
+  }
+
+  // Wait for the window to actually paint before warming, so prefetch never
+  // delays first paint — the whole point of doing this in the background.
+  window.addEventListener('load', () => {
+    setTimeout(runQueue, 1000);
+  });
+})();
