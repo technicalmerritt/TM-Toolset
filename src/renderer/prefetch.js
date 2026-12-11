@@ -52,7 +52,13 @@
     const list = [];
     if (window.inform && window.inform.run) {
       // Information tab — the slowest spinner and the top priority.
-      list.push({ key: 'inform', label: 'Gathering system information', fn: () => window.inform.run() });
+      list.push({ key: 'inform', tab: 'information', label: 'Gathering system information', fn: () => window.inform.run() });
+    }
+    if (window.privacy && window.privacy.scan) {
+      list.push({ key: 'privacy', tab: 'privacy', label: 'Checking privacy settings', fn: () => window.privacy.scan() });
+    }
+    if (window.debloat && window.debloat.list) {
+      list.push({ key: 'debloat', tab: 'debloat', label: 'Listing installed apps', fn: () => window.debloat.list() });
     }
     return list;
   }
@@ -60,7 +66,7 @@
   async function runQueue() {
     for (const job of jobs()) {
       const id = 'prefetch:' + job.key;
-      if (window.TMActivity) window.TMActivity.start(id, job.label);
+      if (window.TMActivity) window.TMActivity.start(id, job.label, job.tab);
       try {
         await API.warm(job.key, job.fn);
       } catch {

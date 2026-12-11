@@ -78,7 +78,7 @@
     els.error.hidden = true;
     els.content.hidden = true;
     try {
-      const res = await window.crash.list();
+      const res = await ((window.TMPrefetch && window.TMPrefetch.take('crash')) || window.crash.list());
       if (!res || res.ok !== true) { showError(res ? res.error : 'Unknown error'); return; }
       render(res.data || {});
     } catch (e) {

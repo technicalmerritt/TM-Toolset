@@ -15,7 +15,7 @@
   function scan() {
     if (busy) { toast('Busy — wait for the current job.'); return Promise.resolve(); }
     els.status.hidden = false; els.list.hidden = true; els.tools.hidden = true; els.applyRow.hidden = true;
-    return window.privacy.scan().then((res) => {
+    return ((window.TMPrefetch && window.TMPrefetch.take('privacy')) || window.privacy.scan()).then((res) => {
       els.status.hidden = true;
       const d = (res && res.data) || {};
       if (!res || !res.ok || d.ok !== true) {

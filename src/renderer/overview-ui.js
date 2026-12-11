@@ -105,16 +105,21 @@
     for (const [tab, icon, title] of items) els.grid.appendChild(tile(tab, icon, title, '…', 'checking…', 'busy'));
   }
 
+  // Route each read through the shared prefetch cache so the standalone tabs
+  // (Drive Health, Battery, Crash, Problem Devices, Network) can adopt the same
+  // warm result instead of re-running the collector — one fetch, reused.
+  function pf(key, fn) { return window.TMPrefetch ? window.TMPrefetch.warm(key, fn) : fn(); }
+
   async function load() {
     if (loading) return;
     loading = true; loaded = true;
     skeleton();
     const [dr, bat, cr, dev, net] = await Promise.all([
-      safe(window.drives && window.drives.list()),
-      safe(window.battery && window.battery.list()),
-      safe(window.crash && window.crash.list()),
-      safe(window.devices && window.devices.list()),
-      safe(window.net && window.net.info()),
+      safe(window.drives && pf('drives', () => window.drives.list())),
+      safe(window.battery && pf('battery', () => window.battery.list())),
+      safe(window.crash && pf('crash', () => window.crash.list())),
+      safe(window.devices && pf('devices', () => window.devices.list())),
+      safe(window.net && pf('net', () => window.net.info())),
     ]);
     render(dr, bat, cr, dev, net);
     loading = false;

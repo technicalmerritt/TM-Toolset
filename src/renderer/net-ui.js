@@ -32,7 +32,7 @@
     els.error.hidden = true;
     els.warnings.innerHTML = '';
     els.cards.innerHTML = '';
-    return window.net.info().then((res) => {
+    return ((window.TMPrefetch && window.TMPrefetch.take('net')) || window.net.info()).then((res) => {
       els.statusBusy.hidden = true;
       if (!res || !res.ok) { els.error.hidden = false; els.errorDetail.textContent = (res && res.error) || 'Unknown error.'; return; }
       renderStatus(res.data || {});

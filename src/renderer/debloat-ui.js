@@ -21,7 +21,7 @@
   function scan() {
     if (busy) { toast('Busy — wait for the current job.'); return; }
     els.status.hidden = false; els.list.hidden = true; els.total.textContent = ''; els.uninstall.hidden = true;
-    window.debloat.list().then((res) => {
+    ((window.TMPrefetch && window.TMPrefetch.take('debloat')) || window.debloat.list()).then((res) => {
       els.status.hidden = true;
       const d = (res && res.data) || {};
       if (!res || !res.ok || d.ok !== true) { showScanError((d && d.error) || (res && res.error)); return; }

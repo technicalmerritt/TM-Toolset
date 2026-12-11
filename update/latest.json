@@ -1,6 +1,6 @@
 {
-  "version": "0.70.111",
-  "notes": "Tabs start warming in the background as soon as the app opens, so you spend less time watching a spinner. First up is the System Information tab (the slowest one): it now gathers in the background right after launch, and when you open the tab the details are already there instead of making you wait. You can see it working in the background-activity pill at the top. Nothing heavy or risky is ever pre-run - full scans, driver scans and anything that changes the PC still only happen when you ask. More tabs (Drive Health, Crash, Problem Devices, Network, Privacy, Debloat) will be warmed the same way next.",
-  "zip": "tmtoolset-app-0.70.111.zip",
-  "sha256": "0bf100441018c8a23258d61a3c654da40d7ed1dcf60b98f3ef179d961d53e84e"
+  "version": "0.70.112",
+  "notes": "More tabs now warm up in the background so they open instantly instead of showing a spinner. On top of System Information (already instant), Drive Health, Crash History, Problem Devices and Network are gathered quietly right after launch, and Privacy and Debloat warm next in the background queue. The top activity pill now lists what is warming, and each item is clickable - click \"Gathering system information\" (or any job) to jump straight to that tab. Nothing heavy or risky is pre-run: full issue scans, driver scans and anything that changes the PC still only happen when you ask.",
+  "zip": "tmtoolset-app-0.70.112.zip",
+  "sha256": "a9dac585086cde34687343e8f08b0e10933f8312cfb1401cf0b3a332bd2d9788"
 }

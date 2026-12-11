@@ -60,7 +60,7 @@
 
   async function runScan() {
     scanning = true;
-    window.TMActivity && window.TMActivity.start('scan', 'Issue scan');
+    window.TMActivity && window.TMActivity.start('scan', 'Issue scan', 'scanner');
     lastResult = null;
     els.results.hidden = true;
     els.error.hidden = true;

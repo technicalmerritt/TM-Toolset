@@ -291,7 +291,7 @@
     els.error.hidden = true;
     els.list.hidden = true;
     try {
-      const res = await window.drives.list();
+      const res = await ((window.TMPrefetch && window.TMPrefetch.take('drives')) || window.drives.list());
       if (!res || res.ok !== true) { showError(res ? res.error : 'Unknown error'); return; }
       render(arr(res.data && res.data.drives));
     } catch (e) {

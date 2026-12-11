@@ -24,19 +24,36 @@
     head.textContent = n === 1 ? '1 background task' : n + ' background tasks';
     els.menu.appendChild(head);
     for (const [, t] of tasks) {
-      const row = document.createElement('div'); row.className = 'activity__row';
+      // Rows that name a tab become clickable and jump straight to that tab.
+      const row = document.createElement(t.tab ? 'button' : 'div');
+      row.className = 'activity__row' + (t.tab ? ' activity__row--link' : '');
+      if (t.tab) {
+        row.type = 'button';
+        row.title = 'Go to ' + t.label;
+        const target = t.tab;
+        row.addEventListener('click', (e) => { e.stopPropagation(); goToTab(target); });
+      }
       const dot = document.createElement('span'); dot.className = 'activity__dot';
       const txt = document.createElement('div'); txt.className = 'activity__rowtext';
       const lab = document.createElement('div'); lab.className = 'activity__rowlabel'; lab.textContent = t.label;
       txt.appendChild(lab);
       if (t.text) { const sub = document.createElement('div'); sub.className = 'activity__rowsub'; sub.textContent = t.text; txt.appendChild(sub); }
       row.append(dot, txt);
+      if (t.tab) { const go = document.createElement('span'); go.className = 'activity__go'; go.textContent = '→'; go.setAttribute('aria-hidden', 'true'); row.appendChild(go); }
       els.menu.appendChild(row);
     }
   }
 
+  // Jump to the tab a background task belongs to (clicking its row in the menu).
+  function goToTab(name) {
+    if (els.menu) els.menu.hidden = true;
+    if (!name) return;
+    const btn = document.querySelector('.tab[data-tab="' + name + '"]');
+    if (btn) btn.click();
+  }
+
   const API = {
-    start(id, label) { if (!id) return id; tasks.set(id, { label: label || 'Working…', text: '' }); render(); return id; },
+    start(id, label, tab) { if (!id) return id; tasks.set(id, { label: label || 'Working…', text: '', tab: tab || '' }); render(); return id; },
     update(id, text) { const t = tasks.get(id); if (t) { t.text = text || ''; render(); } },
     end(id) { if (tasks.delete(id)) render(); },
     has(id) { return tasks.has(id); },

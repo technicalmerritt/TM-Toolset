@@ -29,7 +29,7 @@
     loading = true; loaded = true;
     els.status.hidden = false; els.error.hidden = true; els.content.hidden = true;
     try {
-      const res = await window.battery.list();
+      const res = await ((window.TMPrefetch && window.TMPrefetch.take('battery')) || window.battery.list());
       if (!res || res.ok !== true) { showError(res ? res.error : 'Unknown error'); return; }
       render(res.data || {});
     } catch (e) { showError((e && e.message) || String(e)); }
