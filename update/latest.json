@@ -1,6 +1,6 @@
 {
-  "version": "0.72.0",
-  "notes": "Battery tab: new replacement battery finder. When a pack is worn it shows the part numbers that fit (read from the fitted pack and the parts database, click to copy), what to match before buying, and a list of reputable UK sources: the laptop maker's own parts store, authorised resellers and established specialists (no marketplaces). \"Check live prices\" pulls real prices and stock from Tekeurope, Genius Parts and AJ Parts, plus Target Components once your keys are in Parts, and tags each listing Genuine, Compatible or Check listing. \"Quote this battery in Parts\" opens Parts with the number ready. The Syncro note now includes the replacement part numbers. Healthy packs keep it folded away. Includes 0.71.2 (Laptops and Spares in Parts), 0.71.1 (Backup job lock) and 0.71.0 (GPU live sensors).",
-  "zip": "tmtoolset-app-0.72.0.zip",
-  "sha256": "1cd8aa79dddffa4c521c1a25136addbbe2838d49022cd898e5089bfa0b1bf6ea"
+  "version": "0.72.1",
+  "notes": "Colour emoji replaced with the same thin line icons the sidebar uses, across Information insights, Diagnose event headings, Parts & Quotes (buttons, headings, stock hints), Feedback, the Board Repair file list, the Disk usage tree, Backup and Privacy. The Parts part-type list is now plain text. Includes 0.72.0 (battery finder on the Battery tab).",
+  "zip": "tmtoolset-app-0.72.1.zip",
+  "sha256": "ce0f21a0e043348c7398e5ba2d06cf23e6406c7b9c7605972725343f3b1dd35d"
 }

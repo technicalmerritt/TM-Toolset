@@ -188,7 +188,7 @@
   }
 
   // ----- recent problems (event log) -----
-  const EV_ICON = { power: '⚡', disk: '💽', whea: '⚙', bsod: '💥', service: '🔧', appcrash: '🐞', other: 'ℹ' };
+  const EV_ICON = { power: 'zap', disk: 'drive', whea: 'chip', bsod: 'octagon', service: 'wrench', appcrash: 'bug', other: 'info' };
   function runEvents() {
     els.eventsResult.innerHTML = '';
     els.eventsResult.appendChild(el('p', 'muted', 'Reading event logs…'));
@@ -201,7 +201,10 @@
       for (const c of cats) {
         const card = el('div', 'drv-panel');
         const h = el('div', 'bios-id__head');
-        h.appendChild(el('strong', null, (EV_ICON[c.key] || '') + '  ' + c.meaning.split(' - ')[0]));
+        const ht = el('strong', 'ev-title');
+        if (window.TMIcon) ht.appendChild(window.TMIcon(EV_ICON[c.key] || 'info', 'tm-ico--dim'));
+        ht.appendChild(document.createTextNode(c.meaning.split(' - ')[0]));
+        h.appendChild(ht);
         h.appendChild(el('span', 'db-tag db-tag--bloat', String(c.count)));
         if (c.latest) h.appendChild(el('span', 'muted bios-id__date', 'latest ' + c.latest));
         card.appendChild(h);

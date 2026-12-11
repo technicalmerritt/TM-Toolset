@@ -344,10 +344,10 @@
       <section class="info-card fb-compose">
         <div class="fb-compose__row">
           <div class="fb-type">
-            <label><input type="radio" name="fbType" value="bug" checked /> 🐛 Bug / fix needed</label>
-            <label><input type="radio" name="fbType" value="idea" /> 💡 Idea / suggestion</label>
+            <label><input type="radio" name="fbType" value="bug" checked /> <span class="tm-ico-slot" data-icon="bug"></span> Bug / fix needed</label>
+            <label><input type="radio" name="fbType" value="idea" /> <span class="tm-ico-slot" data-icon="bulb"></span> Idea / suggestion</label>
           </div>
-          <button id="fbMic" class="btn btn--ghost fb-mic" type="button" title="Tap to talk">🎤 Dictate</button>
+          <button id="fbMic" class="btn btn--ghost fb-mic" type="button" title="Tap to talk"><span class="tm-ico-slot" data-icon="mic"></span> Dictate</button>
         </div>
         <textarea id="fbText" aria-label="Feedback details" class="fb-text" rows="4" placeholder="What did you notice? e.g. 'On the Drivers tab the scan button stays greyed out after a cancel' or 'Add a dark-mode toggle to the toolbar'."></textarea>
         <div id="fbMicMsg" class="muted fb-mic-msg" role="status" aria-live="polite" hidden></div>
@@ -2378,6 +2378,7 @@
     </div>
 
     <script src="theme.js"></script>
+    <script defer src="icons.js"></script>
     <script defer src="activity.js"></script>
     <script defer src="prefetch.js"></script>
     <script defer src="renderer.js"></script>

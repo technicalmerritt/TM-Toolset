@@ -1649,7 +1649,6 @@ body {
 .dt-bar__val { font-size: 12px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; flex: 0 0 auto; }
 .dt-bar__track { height: 7px; background: var(--bg-elev-2); border-radius: 5px; overflow: hidden; }
 .dt-bar__fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-hover)); border-radius: 5px; }
-.dt-bar--link .dt-bar__label::before { content: "📁  "; }
 
 /* Disk Usage live view */
 .pac-banner { display: flex; align-items: center; gap: 12px; margin: 6px 0 14px; }
@@ -3064,3 +3063,31 @@ summary:focus-visible,
   .bf-src__mid { flex: 1 1 100%; }
   .bf-src__price { text-align: left; }
 }
+
+/* ================= Shared line icons (icons.js) ================= */
+/* Same look as the sidebar nav icons; replaces the old colour emoji. */
+.tm-ico { width: 16px; height: 16px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
+.tm-ico--sm { width: 14px; height: 14px; vertical-align: -2px; }
+.tm-ico--dim { color: var(--text-dim); }
+.tm-ico-slot { display: inline-flex; vertical-align: -2px; }
+.tm-ico-slot .tm-ico { vertical-align: 0; }
+/* Information insight badges take their severity colour. */
+.ins-ic--crit { color: #ff5c6c; }
+.ins-ic--warn { color: color-mix(in srgb, #f3b23c 70%, var(--text)); }
+.ins-ic--info { color: #4c8dff; }
+/* Diagnose event headings */
+.ev-title { display: inline-flex; align-items: center; gap: 8px; }
+/* Feedback list */
+.fb-item__ico { display: inline-flex; align-items: center; color: var(--text-dim); }
+.fb-item__ico .tm-ico { width: 18px; height: 18px; }
+/* Parts icon-only spots */
+.parts-sku__ico { display: inline-flex; }
+.parts-sku__ico .tm-ico { width: 13px; height: 13px; }
+.parts-detect__ico, .parts-modelnote__ico { display: inline-flex; color: var(--text-dim); }
+.parts-detect__ico .tm-ico { width: 20px; height: 20px; }
+.parts-modelnote__ico .tm-ico { width: 18px; height: 18px; }
+/* Disk usage tree, Privacy summary */
+.du-ico { display: inline-flex; vertical-align: -2px; }
+.du-ico .tm-ico { vertical-align: 0; }
+.pv-done { display: inline-flex; margin-left: 6px; color: #3ec07a; vertical-align: -2px; }
+.pv-done .tm-ico { vertical-align: 0; }

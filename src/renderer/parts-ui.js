@@ -25,6 +25,9 @@
 
   function $(s) { return document.querySelector(s); }
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  // Element holding a line icon followed by text (falls back to text alone).
+  function iel(tag, cls, icon, text) { const n = el(tag, cls); if (window.TMIcon) n.appendChild(window.TMIcon.label(icon, text, 'tm-ico--sm')); else n.textContent = text; return n; }
+  function icoOnly(cls, icon) { const n = el('span', cls); if (window.TMIcon) n.appendChild(window.TMIcon(icon)); return n; }
   function money(n) { return '£' + (Number(n) || 0).toFixed(2); }
   function toast(m) { const t = $('#toast'); if (!t) return; t.textContent = m; t.classList.add('toast--show'); setTimeout(() => t.classList.remove('toast--show'), 2800); }
   function persist(patch) { if (window.parts && window.parts.save) window.parts.save(patch).catch(() => {}); }
@@ -200,7 +203,7 @@
     const head = el('div', 'parts-card__head');
     const tags = el('div', 'parts-card__tags');
     tags.appendChild(el('span', 'parts-tag', sup.supplier));
-    if (sup.preferred) tags.appendChild(el('span', 'parts-tag parts-tag--pref', '★ Preferred'));
+    if (sup.preferred) tags.appendChild(iel('span', 'parts-tag parts-tag--pref', 'star', 'Preferred'));
     head.appendChild(tags);
     card.appendChild(head);
     card.appendChild(el('h4', 'parts-card__name', sup.product));
@@ -214,7 +217,7 @@
 
     // copyable precise search term (the "SKU" to paste into the supplier site)
     const skuRow = el('div', 'parts-sku');
-    skuRow.appendChild(el('span', 'parts-sku__ico', '🔎'));
+    skuRow.appendChild(icoOnly('parts-sku__ico', 'search'));
     skuRow.appendChild(el('code', 'parts-sku__term', term));
     const cp = el('button', 'btn btn--ghost btn--sm', 'Copy');
     cp.addEventListener('click', (e) => { e.preventDefault(); copyText(term, 'Search term copied.'); });
@@ -324,7 +327,7 @@
     const stoolbar = el('div', 'parts-toolbar');
     stoolbar.appendChild(el('h3', 'parts-h3', 'Screen suppliers'));
     const seg = el('div', 'parts-seg');
-    const bt1 = el('button', 'btn btn--sm' + (tier === 'preferred' ? ' btn--primary' : ' btn--ghost'), '★ Preferred');
+    const bt1 = iel('button', 'btn btn--sm' + (tier === 'preferred' ? ' btn--primary' : ' btn--ghost'), 'star', 'Preferred');
     bt1.setAttribute('aria-pressed', String(tier === 'preferred'));
     bt1.addEventListener('click', () => { tier = 'preferred'; renderBody(); });
     const bt2 = el('button', 'btn btn--sm' + (tier === 'all' ? ' btn--primary' : ' btn--ghost'), 'All ' + screenSuppliersAll(id).length + ' tiers');
@@ -468,7 +471,7 @@
   }
   function pinBox(rm) {
     const box = el('div', 'parts-pinbox');
-    box.appendChild(el('div', 'parts-pinbox__hd', '📌 Saved part numbers for ' + rm.brand + ' ' + rm.model + ' — ' + ptDef().short));
+    box.appendChild(iel('div', 'parts-pinbox__hd', 'pin', 'Saved part numbers for ' + rm.brand + ' ' + rm.model + ' — ' + ptDef().short));
     const pinned = pinnedFor(rm);
     const prow = el('div', 'parts-chips');
     if (pinned.length) {
@@ -519,7 +522,7 @@
 
   function supplierChooser(redraw) {
     const panel = el('details', 'parts-suppliers');
-    panel.appendChild(el('summary', null, '⚙ Suppliers to search (all on — untick any you don’t use)'));
+    panel.appendChild(iel('summary', null, 'sliders', 'Suppliers to search (all on — untick any you don’t use)'));
     const grid = el('div', 'parts-suppliers__grid');
     (D.laptopSuppliers || []).forEach((s) => {
       const lab = el('label', 'parts-supchk');
@@ -598,7 +601,7 @@
 
   function identifyHelp() {
     const d = el('details', 'parts-help');
-    d.appendChild(el('summary', null, lkind === 'screen' ? '📋 How to nail the exact screen (revisions & misreads — read me)' : '📋 How to nail the exact battery'));
+    d.appendChild(iel('summary', null, 'clipboard', lkind === 'screen' ? 'How to nail the exact screen (revisions & misreads — read me)' : 'How to nail the exact battery'));
     const body = el('div', 'parts-help__body');
     if (lkind === 'screen') {
       body.innerHTML = '<p>One laptop can ship several panels. The <strong>panel part number</strong> on the sticker (behind the panel) is what matters. Match these and a different brand/part is still compatible — that’s how you find cheaper alternatives:</p>'
@@ -785,10 +788,10 @@
 
   async function findThisPc(btn) {
     if (!(window.parts && window.parts.thisPc)) { toast('Update the app to use this.'); return; }
-    const orig = btn.textContent; btn.disabled = true; btn.textContent = 'Detecting…';
+    const orig = [...btn.childNodes]; btn.disabled = true; btn.textContent = 'Detecting…';
     let r = null;
     try { r = await window.parts.thisPc(); } catch (e) { /* ignore */ }
-    btn.disabled = false; btn.textContent = orig;
+    btn.disabled = false; btn.replaceChildren(...orig);
     if (!r || !r.ok) { toast('Couldn’t read this PC’s model.'); return; }
     detect = r;
     lq = (r.query || '').trim();
@@ -799,7 +802,7 @@
   function detectBanner() {
     const d = detect || {};
     const b = el('div', 'parts-detect');
-    b.appendChild(el('span', 'parts-detect__ico', '💻'));
+    b.appendChild(icoOnly('parts-detect__ico', 'laptop'));
     const t = el('div', 'parts-detect__t');
     const title = el('div', 'parts-detect__title');
     title.appendChild(el('strong', null, 'This PC: ' + (d.brand ? d.brand + ' ' : '') + (d.friendly || d.model || 'Unknown')));
@@ -848,7 +851,7 @@
           : 'Laptop model — e.g. Dell Latitude 5520 (searches ' + ptDef().short.toLowerCase() + ')';
     search.value = lq;
     search.addEventListener('input', () => { lq = search.value; redraw(); });
-    const thisBtn = el('button', 'btn btn--primary btn--sm parts-thispc', '💻 Find for THIS PC');
+    const thisBtn = iel('button', 'btn btn--primary btn--sm parts-thispc', 'laptop', 'Find for THIS PC');
     thisBtn.addEventListener('click', () => findThisPc(thisBtn));
     bar.appendChild(ptWrap); bar.appendChild(search); bar.appendChild(thisBtn);
     wrap.appendChild(bar);
@@ -865,7 +868,7 @@
     ctx = ctx || {};
     const row = el('div', 'parts-chips' + (cls ? ' ' + cls : ''));
     const sups = enabledSuppliers(lkind);
-    if (!sups.length) { row.appendChild(el('span', 'muted', 'No suppliers ticked — open ⚙ Suppliers above.')); return row; }
+    if (!sups.length) { row.appendChild(el('span', 'muted', 'No suppliers ticked — open Suppliers to search above.')); return row; }
     sups.forEach((s) => {
       let label = s.name, href = null, off = false;
       if (s.oem) {
@@ -888,7 +891,7 @@
 
   function modelNoteBox(rm, note) {
     const box = el('div', 'parts-modelnote');
-    box.appendChild(el('span', 'parts-modelnote__ico', '📌'));
+    box.appendChild(icoOnly('parts-modelnote__ico', 'pin'));
     const t = el('div', 'parts-modelnote__t');
     t.appendChild(el('strong', null, rm.brand + ' ' + rm.model + ' — ' + ptDef().short));
     t.appendChild(el('p', 'parts-modelnote__p', note));
@@ -913,7 +916,7 @@
     const se = el('div', 'parts-searchrow');
     const seHead = el('div', 'parts-searchrow__head');
     seHead.appendChild(el('div', 'parts-searchrow__lbl', q ? ('Compare “' + q + '” in-app, or open a supplier’s own search:') : 'Type a model or part number, then compare prices in-app:'));
-    const cmp = el('button', 'btn btn--primary btn--sm', '💷 Compare prices in-app');
+    const cmp = iel('button', 'btn btn--primary btn--sm', 'pound', 'Compare prices in-app');
     if (!q) cmp.disabled = true;
     cmp.addEventListener('click', () => runLiveCompare(q));
     seHead.appendChild(cmp);
@@ -1081,7 +1084,7 @@
     const stockPicks = recs.filter((r) => histCount(r) >= 3);
     const summary = el('div', 'parts-hist-sum');
     summary.appendChild(el('span', null, recs.length + ' distinct parts · ' + totalSearches + ' lookups' + (histWindow === '12' ? ' in the last 12 months' : ' all time')));
-    if (stockPicks.length) summary.appendChild(el('span', 'parts-hist-sum__stock', '📦 ' + stockPicks.length + ' worth keeping in stock'));
+    if (stockPicks.length) summary.appendChild(iel('span', 'parts-hist-sum__stock', 'package', stockPicks.length + ' worth keeping in stock'));
     const clr = el('button', 'btn btn--ghost btn--sm', 'Clear history');
     clr.addEventListener('click', async () => { if (!await window.tmConfirm('Clear all parts search history? This can’t be undone.')) return; await window.parts.historyClear(); renderBody(); });
     summary.appendChild(clr);
@@ -1103,7 +1106,7 @@
     head.appendChild(badge);
     card.appendChild(head);
 
-    if (count >= 3) card.appendChild(el('div', 'parts-hist-stock', '📦 Searched ' + count + ' times — consider keeping one in stock.'));
+    if (count >= 3) card.appendChild(iel('div', 'parts-hist-stock', 'package', 'Searched ' + count + ' times — consider keeping one in stock.'));
 
     const kv = el('div', 'parts-card__kv');
     const row = (k, v) => { if (!v) return; kv.appendChild(el('span', 'parts-card__k', k)); kv.appendChild(el('span', 'parts-card__v', v)); };
@@ -1130,7 +1133,7 @@
     }
 
     const act = el('div', 'parts-card__act');
-    const again = el('button', 'btn btn--primary btn--sm parts-ticketbtn', '🔎 Look up again');
+    const again = iel('button', 'btn btn--primary btn--sm parts-ticketbtn', 'search', 'Look up again');
     again.addEventListener('click', () => { sub = 'laptops'; setPtype(r.kind || 'screen'); const q = (r.kind === 'screen' || r.kind === 'battery') ? r.pn : (r.pn.split(' · ')[0] || r.pn); lq = q; renderBody(); runLiveCompare(q); syncSubtabs(); });
     act.appendChild(again); card.appendChild(act);
     return card;

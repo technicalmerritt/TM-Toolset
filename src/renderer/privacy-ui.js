@@ -62,7 +62,8 @@
       els.summary.appendChild(el('span', 'pv-score ' + badge, sc.pct + '%'));
       const lbl = el('span', 'pv-score__lbl');
       lbl.appendChild(el('strong', null, 'Privacy rating: ' + sc.rating));
-      lbl.appendChild(el('span', 'muted', '  ·  ' + sc.priv + ' of ' + sc.total + ' settings private' + (exposed ? '  ·  ' + exposed + ' to review (recommended pre-ticked)' : ' — all done 👍')));
+      lbl.appendChild(el('span', 'muted', '  ·  ' + sc.priv + ' of ' + sc.total + ' settings private' + (exposed ? '  ·  ' + exposed + ' to review (recommended pre-ticked)' : ' — all done')));
+      if (!exposed && window.TMIcon) { const ok = el('span', 'pv-done'); ok.appendChild(window.TMIcon('checkCircle', 'tm-ico--sm')); lbl.appendChild(ok); }
       els.summary.appendChild(lbl);
       // Count applicable settings (matching the summary denominator), not raw item
       // count — otherwise the header and the rating line disagree on the total.

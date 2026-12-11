@@ -46,7 +46,8 @@
 
   function row(item) {
     const r = el('div', 'fb-item' + (item.status === 'done' ? ' fb-item--done' : ''));
-    const ico = el('span', 'fb-item__ico', item.type === 'idea' ? '💡' : '🐛');
+    const ico = el('span', 'fb-item__ico');
+    if (window.TMIcon) ico.appendChild(window.TMIcon(item.type === 'idea' ? 'bulb' : 'bug'));
     const body = el('div', 'fb-item__body');
     const txt = el('div', 'fb-item__text', item.text || (item.audio ? '(voice memo)' : ''));
     body.appendChild(txt);
@@ -160,7 +161,7 @@
   }
   function blobToDataUrl(blob) { return new Promise((res) => { const fr = new FileReader(); fr.onloadend = () => res(fr.result); fr.readAsDataURL(blob); }); }
 
-  function setMic(active, label) { els.mic.classList.toggle('fb-mic--on', !!active); els.mic.textContent = active ? ('⏹ ' + (label || 'Stop')) : '🎤 Dictate'; }
+  function setMic(active, label) { els.mic.classList.toggle('fb-mic--on', !!active); const txt = active ? (label || 'Stop') : 'Dictate'; if (window.TMIcon) window.TMIcon.set(els.mic, active ? 'stop' : 'mic', txt, 'tm-ico--sm'); else els.mic.textContent = txt; }
   function micMsg(m) { if (!els.micMsg) return; els.micMsg.hidden = !m; els.micMsg.textContent = m || ''; }
 
   function stopMic() {

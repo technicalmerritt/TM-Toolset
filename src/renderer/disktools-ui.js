@@ -253,7 +253,8 @@
       if (row.loading) arrow = el('span', 'du-arrow du-arrow--load');
       else if (canExpand) arrow = el('span', 'du-arrow', row.expanded ? '▼' : '▶');
       else arrow = el('span', 'du-arrow');
-      const icon = el('span', 'du-ico', isFiles ? '📄' : (row.isDir ? '📁' : '📄'));
+      const icon = el('span', 'du-ico');
+      if (window.TMIcon) icon.appendChild(window.TMIcon(!isFiles && row.isDir ? 'folder' : 'file', 'tm-ico--sm tm-ico--dim'));
       nameTd.append(arrow, icon, el('span', 'du-nm', row.name));
       tr.appendChild(nameTd);
 

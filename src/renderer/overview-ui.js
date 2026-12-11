@@ -79,7 +79,7 @@
     els.start.appendChild(grid);
   }
 
-  function tile(tab, icon, title, val, sub, cls) {
+  function tile(tab, title, val, sub, cls) {
     const t = el('section', 'ov-tile' + (cls ? ' ov-tile--' + cls : ''));
     // A word for the status so severity isn't carried by colour alone (colour-blind
     // readers, and screen readers via the aria-label). Only for the real states.
@@ -102,8 +102,8 @@
     els.headline.className = 'ov-headline';
     els.headline.textContent = 'Running quick checks…';
     els.grid.innerHTML = '';
-    const items = [['drives', '💽', 'Drive Health'], ['battery', '🔋', 'Battery'], ['crash', '💥', 'Crashes'], ['devices', '🔌', 'Devices'], ['network', '🌐', 'Network']];
-    for (const [tab, icon, title] of items) els.grid.appendChild(tile(tab, icon, title, '…', 'checking…', 'busy'));
+    const items = [['drives', 'Drive Health'], ['battery', 'Battery'], ['crash', 'Crashes'], ['devices', 'Devices'], ['network', 'Network']];
+    for (const [tab, title] of items) els.grid.appendChild(tile(tab, title, '…', 'checking…', 'busy'));
   }
 
   // Route each read through the shared prefetch cache so the standalone tabs
@@ -148,30 +148,30 @@
         known++; if (h < worst) worst = h;
       }
       if (!ds.length) {
-        els.grid.appendChild(tile('drives', '💽', 'Drive Health', 'N/A', '0 drives', ''));
+        els.grid.appendChild(tile('drives', 'Drive Health', 'N/A', '0 drives', ''));
       } else if (known === 0) {
         // Every drive's SMART is unreadable (e.g. all behind USB bridges).
         attention.push('a drive whose health can’t be read (USB enclosure?)');
         bump('warn');
-        els.grid.appendChild(tile('drives', '💽', 'Drive Health', '?', unknown + ' drive' + (unknown === 1 ? '' : 's') + ' — SMART not readable', 'warn'));
+        els.grid.appendChild(tile('drives', 'Drive Health', '?', unknown + ' drive' + (unknown === 1 ? '' : 's') + ' — SMART not readable', 'warn'));
       } else {
         const cls = worst >= 85 ? 'good' : worst >= 55 ? 'warn' : 'bad';
         bump(cls);
         if (worst < 85) attention.push('a drive at ' + worst + '% health');
         if (unknown > 0) attention.push(unknown + ' drive' + (unknown === 1 ? '' : 's') + ' whose SMART can’t be read');
         const sub = ds.length + ' drive' + (ds.length === 1 ? '' : 's') + ' · worst health' + (unknown ? ' · ' + unknown + ' unreadable' : '');
-        els.grid.appendChild(tile('drives', '💽', 'Drive Health', worst + '%', sub, cls));
+        els.grid.appendChild(tile('drives', 'Drive Health', worst + '%', sub, cls));
       }
     } else {
       failed++;
-      els.grid.appendChild(tile('drives', '💽', 'Drive Health', '—', 'could not read', ''));
+      els.grid.appendChild(tile('drives', 'Drive Health', '—', 'could not read', ''));
     }
 
     // Battery
     if (batRes && batRes.ok && batRes.data) {
       const d = batRes.data;
       if (!d.hasBattery) {
-        els.grid.appendChild(tile('battery', '🔋', 'Battery', 'N/A', 'no battery (desktop)', ''));
+        els.grid.appendChild(tile('battery', 'Battery', 'N/A', 'no battery (desktop)', ''));
       } else {
         const b = arr(d.batteries)[0] || {};
         // Wear can be genuinely unreadable (firmware reports no design capacity).
@@ -180,18 +180,18 @@
         const wearKnown = typeof b.wearPct === 'number' && Number.isFinite(b.wearPct);
         if (!wearKnown) {
           bump('warn');
-          els.grid.appendChild(tile('battery', '🔋', 'Battery', '?', 'wear could not be read', 'warn'));
+          els.grid.appendChild(tile('battery', 'Battery', '?', 'wear could not be read', 'warn'));
         } else {
           const wear = b.wearPct;
           const cls = wear >= 40 ? 'bad' : wear >= 25 ? 'warn' : 'good';
           bump(cls);
           if (wear >= 25) attention.push('battery ' + wear + '% worn');
-          els.grid.appendChild(tile('battery', '🔋', 'Battery', (100 - Math.round(wear)) + '%', 'health · ' + wear + '% worn', cls));
+          els.grid.appendChild(tile('battery', 'Battery', (100 - Math.round(wear)) + '%', 'health · ' + wear + '% worn', cls));
         }
       }
     } else {
       failed++;
-      els.grid.appendChild(tile('battery', '🔋', 'Battery', '—', 'could not read', ''));
+      els.grid.appendChild(tile('battery', 'Battery', '—', 'could not read', ''));
     }
 
     // Crashes
@@ -200,10 +200,10 @@
       const cls = dumps > 0 ? 'warn' : 'good';
       bump(cls);
       if (dumps > 0) attention.push(dumps + ' crash dump' + (dumps === 1 ? '' : 's'));
-      els.grid.appendChild(tile('crash', '💥', 'Crashes', String(dumps), dumps ? 'recent blue screens' : 'no recent crashes', cls));
+      els.grid.appendChild(tile('crash', 'Crashes', String(dumps), dumps ? 'recent blue screens' : 'no recent crashes', cls));
     } else {
       failed++;
-      els.grid.appendChild(tile('crash', '💥', 'Crashes', '—', 'could not read', ''));
+      els.grid.appendChild(tile('crash', 'Crashes', '—', 'could not read', ''));
     }
 
     // Devices
@@ -212,10 +212,10 @@
       const cls = pc > 0 ? 'bad' : 'good';
       bump(cls);
       if (pc > 0) attention.push(pc + ' device problem' + (pc === 1 ? '' : 's'));
-      els.grid.appendChild(tile('devices', '🔌', 'Devices', String(pc), pc ? 'with driver problems' : 'all drivers OK', cls));
+      els.grid.appendChild(tile('devices', 'Devices', String(pc), pc ? 'with driver problems' : 'all drivers OK', cls));
     } else {
       failed++;
-      els.grid.appendChild(tile('devices', '🔌', 'Devices', '—', 'could not read', ''));
+      els.grid.appendChild(tile('devices', 'Devices', '—', 'could not read', ''));
     }
 
     // Network
@@ -227,10 +227,10 @@
       bump(cls);
       if (hasPublic) attention.push('network set to Public');
       else if (w.length) attention.push(w.length + ' network gotcha' + (w.length === 1 ? '' : 's'));
-      els.grid.appendChild(tile('network', '🌐', 'Network', w.length ? String(w.length) : 'OK', w.length ? (hasPublic ? 'set to Public · blocks sharing' : 'gotcha(s) to review') : 'no gotchas', cls));
+      els.grid.appendChild(tile('network', 'Network', w.length ? String(w.length) : 'OK', w.length ? (hasPublic ? 'set to Public · blocks sharing' : 'gotcha(s) to review') : 'no gotchas', cls));
     } else {
       failed++;
-      els.grid.appendChild(tile('network', '🌐', 'Network', '—', 'could not read', ''));
+      els.grid.appendChild(tile('network', 'Network', '—', 'could not read', ''));
     }
 
     if (attention.length) {

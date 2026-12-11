@@ -193,7 +193,9 @@
   function partActions(d, p) {
     const wrap = el('div', 'bk-pacts');
     if (p.protected) {
-      wrap.appendChild(el('span', 'bk-lock', '🔒 protected'));
+      const lk = el('span', 'bk-lock');
+      if (window.TMIcon) lk.appendChild(window.TMIcon.label('lock', 'protected', 'tm-ico--sm')); else lk.textContent = 'protected';
+      wrap.appendChild(lk);
       return wrap;
     }
     const mk = (label, fn, danger) => {

@@ -49,8 +49,9 @@
         const row = el('div', 'drv-pkg');
         const info = el('div', 'drv-pkg__info');
         const ext = (f.ext || '').toLowerCase();
-        const icon = ext === 'pdf' ? '📄' : '🔲';
-        info.appendChild(el('span', 'drv-pkg__prov', icon + ' ' + f.name));
+        const prov = el('span', 'drv-pkg__prov');
+        if (window.TMIcon) prov.appendChild(window.TMIcon.label(ext === 'pdf' ? 'file' : 'board', f.name, 'tm-ico--dim')); else prov.textContent = f.name;
+        info.appendChild(prov);
         info.appendChild(el('span', 'muted drv-pkg__meta', (f.ext || '').toUpperCase() + '  ·  ' + fmtBytes(f.size)));
         row.appendChild(info);
         const open = el('button', 'btn btn--primary btn--sm', 'Open');
