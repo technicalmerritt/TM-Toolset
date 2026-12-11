@@ -27,13 +27,24 @@ try {
   if ($cs) { $make = Clean $cs.Manufacturer; $model = Clean $cs.Model }
 } catch { }
 
-# Problem devices by InstanceId.
+# Problem devices + presence by InstanceId (read-only).
 $probMap = @{}
+$presMap = @{}
 try {
   foreach ($d in (Get-PnpDevice -ErrorAction SilentlyContinue)) {
+    $iid = ("" + $d.InstanceId).ToUpper()
+    if ($iid) { $presMap[$iid] = [bool]$d.Present }
     if ($d.Status -and $d.Status -ne 'OK') {
-      $probMap[("" + $d.InstanceId).ToUpper()] = [ordered]@{ status = Clean $d.Status; class = Clean $d.Class; name = Clean $d.FriendlyName; problem = Clean $d.Problem }
+      $probMap[$iid] = [ordered]@{ status = Clean $d.Status; class = Clean $d.Class; name = Clean $d.FriendlyName; problem = Clean $d.Problem }
     }
+  }
+} catch { }
+# Numeric Device Manager error codes (ConfigManagerErrorCode is reliable on Win32_PnPEntity).
+$codeMap = @{}
+try {
+  foreach ($e in (Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue)) {
+    $iid = ("" + $e.PNPDeviceID).ToUpper()
+    if ($iid -and $null -ne $e.ConfigManagerErrorCode) { $codeMap[$iid] = [int]$e.ConfigManagerErrorCode }
   }
 } catch { }
 
@@ -58,6 +69,9 @@ foreach ($drv in (Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyCon
     status = $st
     problem = $pr
     hasProblem = [bool]$prob
+    errorCode = $(if ($codeMap.ContainsKey($id)) { $codeMap[$id] } else { 0 })
+    present = $(if ($presMap.ContainsKey($id)) { [bool]$presMap[$id] } else { $true })
+    containerId = ''
     libPresent = $false; libNewer = $false; libVersion = ''; libDate = ''; libInf = ''
   }
   $seen[$id] = $true
@@ -75,6 +89,9 @@ foreach ($id in $probMap.Keys) {
   $devices += [ordered]@{
     name = $p.name; class = $cls.ToUpper(); hwid = $hw; version = ''; provider = ''; date = ''
     inf = ''; status = $p.status; problem = $p.problem; hasProblem = $true
+    errorCode = $(if ($codeMap.ContainsKey($id)) { $codeMap[$id] } else { 0 })
+    present = $(if ($presMap.ContainsKey($id)) { [bool]$presMap[$id] } else { $true })
+    containerId = ''
     libPresent = $false; libNewer = $false; libVersion = ''; libDate = ''; libInf = ''
   }
 }

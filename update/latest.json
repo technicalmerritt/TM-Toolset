@@ -1,6 +1,6 @@
 {
-  "version": "0.70.115",
-  "notes": "The Issue Scanner progress bar now shows time remaining. It learns how long each step takes on that specific PC, so from the second scan onward it shows an honest '~Xs left' that ticks down; the very first scan on a machine just shows elapsed time (no guessing until it has real data to go on). A slow drive or a big event log is learned automatically after a run or two.",
-  "zip": "tmtoolset-app-0.70.115.zip",
-  "sha256": "74b7ad99b1f017606d4146c5ef8d2fff61e1db3aa824ea88548065e2c49a1d2b"
+  "version": "0.70.116",
+  "notes": "Drivers & Devices — Scan & Fix revamp. The old '307 devices / 126 problems' is replaced by four honest counts of physical devices: Need a driver, Faulting, Updates available, Healthy. Dozens of duplicate HID entries from one gaming mouse now fold into a single row (e.g. 'Razer Basilisk V3  ×6 interfaces'), and devices no longer connected are moved into a collapsed 'Leftovers & duplicates' section instead of counting as problems. Every flagged item now carries a plain-English 'what this means' and 'what to do', with a one-click fix where your library or Windows Update can help. A scope banner explains exactly what's being scanned.",
+  "zip": "tmtoolset-app-0.70.116.zip",
+  "sha256": "8ed6fbab86211d0eb48b51d17a2d2d1b635f8f0df3dd3f4eb0ab1812e30efa6f"
 }

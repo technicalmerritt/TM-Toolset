@@ -112,77 +112,350 @@
     }).catch((e) => { els.scanStatus.hidden = true; els.scanError.hidden = false; els.scanErrorDetail.textContent = (e && e.message) || String(e); });
   }
 
+  // ---- Device Manager error-code decoder (mirrors devices-ui.js CODES; kept
+  //      local so the two panels stay independent of script load order) ----
+  const CODES = {
+    1: ['Not configured correctly — no working driver', 'Install the correct driver for this device.'],
+    3: ['Driver may be corrupted, or the system is low on memory', 'Reinstall the driver; check RAM if it persists.'],
+    9: ['Windows can’t identify this device', 'Uninstall it and scan for hardware changes; then install the driver.'],
+    10: ['Cannot start', 'Update or reinstall the driver; the device may be faulty.'],
+    12: ['Not enough free resources', 'Free up IRQ/memory in BIOS, or disable another device.'],
+    14: ['Needs a restart to work', 'Restart the PC.'],
+    18: ['Drivers need reinstalling', 'Reinstall the driver.'],
+    19: ['Registry entry is corrupted', 'Uninstall the device and reinstall the driver.'],
+    21: ['Windows is removing it', 'Restart the PC.'],
+    22: ['Disabled', 'Enable the device in Device Manager.'],
+    24: ['Not present, not working, or missing a driver', 'Reconnect the device and install its driver.'],
+    28: ['Driver is NOT installed', 'Install the correct driver for this device.'],
+    29: ['Disabled by firmware', 'Enable the device in BIOS/UEFI.'],
+    31: ['Not working — the driver may be failing', 'Update or reinstall the driver.'],
+    32: ['Its start-up service is disabled', 'Set the device’s driver service back to a normal start type.'],
+    33: ['Windows can’t determine which resources it needs', 'Likely a hardware fault — check the device.'],
+    37: ['Driver failed to initialise', 'Reinstall the driver.'],
+    39: ['Driver is corrupted or missing', 'Reinstall the driver.'],
+    40: ['Service key in the registry is invalid', 'Reinstall the driver.'],
+    42: ['Duplicate device detected', 'Restart the PC; if it persists, update the chipset/bus driver and firmware.'],
+    43: ['Windows stopped it because it reported a problem', 'Update the driver; often a hardware fault (common for failing USB/GPU).'],
+    44: ['Stopped by an application or service', 'Restart the PC.'],
+    45: ['Not currently connected', 'Reconnect it if it should be present — otherwise it’s a leftover entry.'],
+    48: ['Blocked because it’s known to be incompatible', 'Get an updated, compatible driver from the maker.'],
+    52: ['Driver can’t be verified (signature)', 'Install a properly signed driver from the maker.'],
+  };
+  function decodeCode(code) {
+    return CODES[code] || ['Problem code ' + code, 'Update or reinstall the driver; check the maker’s support site.'];
+  }
+
+  const NEED_DRIVER = new Set([1, 24, 28, 37, 39]);
+  const FAULTING = new Set([3, 10, 12, 31, 40, 43, 48, 52]);
+  const DISABLED = new Set([22, 29, 32]);
+  const PENDING = new Set([14, 21]);
+
+  // Reduce a hardware ID to its vendor&device core (fallback grouping key when
+  // the collector gives no containerId).
+  function coreKeyJs(hw) {
+    const h = ('' + (hw || '')).toUpperCase();
+    let m = h.match(/VEN_[0-9A-F]+&DEV_[0-9A-F]+/); if (m) return m[0];
+    m = h.match(/VID_[0-9A-F]+&PID_[0-9A-F]+/); if (m) return m[0];
+    return h;
+  }
+  function hasCode(d) { return typeof d.errorCode === 'number' && d.errorCode > 0; }
+  function isGhost(d) { return d.present === false || d.errorCode === 45; }
+  // Per Windows entry → {rank, kind}: 3 red (act now), 2 amber (attention), 1 grey (ghost), 0 healthy.
+  function devSeverity(d) {
+    if (isGhost(d)) return { rank: 1, kind: 'ghost' };
+    if (hasCode(d)) {
+      const c = d.errorCode;
+      if (NEED_DRIVER.has(c)) return { rank: 3, kind: 'needDriver' };
+      if (FAULTING.has(c)) return { rank: 3, kind: 'faulting' };
+      if (DISABLED.has(c)) return { rank: 2, kind: 'disabled' };
+      if (PENDING.has(c)) return { rank: 2, kind: 'pending' };
+      return { rank: 3, kind: 'faulting' };
+    }
+    if (d.hasProblem) return { rank: 3, kind: (d.inf ? 'faulting' : 'needDriver') };
+    return { rank: 0, kind: 'ok' };
+  }
+
+  function groupKey(d) {
+    const cid = ('' + (d.containerId || '')).replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+    if (cid && !/^0+$/.test(cid)) return 'C:' + cid;
+    const ck = coreKeyJs(d.hwid);
+    if (ck) return 'K:' + ck;
+    return 'N:' + ('' + (d.name || '')).toUpperCase();
+  }
+  function bestName(members) {
+    const names = members.map((m) => m.name).filter(Boolean);
+    if (!names.length) return '(unnamed device)';
+    const good = names.filter((n) => !/^(HID-compliant|USB (Composite|Input)|Generic |Microsoft )/i.test(n));
+    const pool = good.length ? good : names;
+    return pool.slice().sort((a, b) => b.length - a.length)[0];
+  }
+  function flattenDevices(d) {
+    const out = [];
+    for (const c of (d.classes || [])) for (const dev of (c.devices || [])) out.push(dev);
+    return out;
+  }
+  // Fold every Windows entry of one physical device into a single group.
+  function buildGroups(devices) {
+    const map = new Map();
+    for (const dev of devices) {
+      const k = groupKey(dev);
+      let g = map.get(k);
+      if (!g) { g = { key: k, members: [] }; map.set(k, g); }
+      g.members.push(dev);
+    }
+    const groups = [];
+    for (const g of map.values()) {
+      g.count = g.members.length;
+      g.notPresent = g.members.filter(isGhost);
+      g.present = g.members.filter((m) => !isGhost(m));
+      g.updMember = g.members.find((m) => m.libNewer && m.libInf) || null;
+      g.updatable = !!g.updMember;
+      let worst = { rank: -1, kind: 'ok' }, worstDev = null;
+      for (const m of (g.present.length ? g.present : g.members)) {
+        const s = devSeverity(m);
+        if (s.rank > worst.rank) { worst = s; worstDev = m; }
+      }
+      g.sev = worst.rank < 0 ? { rank: 0, kind: 'ok' } : worst;
+      g.worstDev = worstDev || g.members[0];
+      g.name = bestName(g.members);
+      g.cls = (g.members.find((m) => m.class) || {}).class || 'OTHER';
+      g.hwid = (g.members.find((m) => m.hwid) || {}).hwid || '';
+      groups.push(g);
+    }
+    return groups;
+  }
+
   function renderScan(d) {
-    const classes = d.classes || [];
-    // Summary
+    const devices = flattenDevices(d);
+    const groups = buildGroups(devices);
+
+    // Classify physical devices into actionable buckets.
+    let needDriver = 0, faulting = 0, updates = 0, healthy = 0;
+    const attention = [], leftovers = [], healthyGroups = [];
+    for (const g of groups) {
+      if (g.present.length === 0 && g.notPresent.length > 0) { leftovers.push(g); continue; }
+      const rank = g.sev.rank, kind = g.sev.kind;
+      if (rank === 3) {
+        if (kind === 'needDriver') needDriver++; else faulting++;
+        if (g.updatable) updates++;
+        attention.push(g);
+      } else if (rank === 2) {
+        if (g.updatable) updates++;
+        attention.push(g);
+      } else {
+        healthy++;
+        if (g.updatable) { updates++; attention.push(g); }
+        else if (g.count > 1 || g.notPresent.length) leftovers.push(g);
+        else healthyGroups.push(g);
+      }
+    }
+    const kindRank = { needDriver: 0, faulting: 1, disabled: 2, pending: 3, ok: 4, ghost: 5 };
+    attention.sort((a, b) => (b.sev.rank - a.sev.rank)
+      || ((kindRank[a.sev.kind] == null ? 9 : kindRank[a.sev.kind]) - (kindRank[b.sev.kind] == null ? 9 : kindRank[b.sev.kind]))
+      || ((b.updatable ? 1 : 0) - (a.updatable ? 1 : 0)));
+
+    const entryCount = devices.length;
+    const physCount = groups.length;
+    const notPresentCount = groups.reduce((n, g) => n + g.notPresent.length, 0);
+
+    // ---------- summary: scope banner + tiles + raw sub-line ----------
     els.summary.hidden = false;
     els.summary.innerHTML = '';
+    const banner = el('div', 'drv-scope');
+    banner.appendChild(el('p', 'drv-scope__lead', 'Scanning every device on this PC — connected and previously-connected — and checking each against your offline library and Windows Update. The counts below are physical devices, not Windows entries.'));
+    const machine = [d.make, d.model].filter(Boolean).join(' ');
+    if (machine) banner.appendChild(el('p', 'muted drv-scope__mc', 'This PC: ' + machine));
+    if (d.isAdmin === false) banner.appendChild(el('p', 'drv-scope__admin', '⚠ Not running as administrator — installs and fixes will be blocked. Relaunch with “Run as administrator”.'));
+    els.summary.appendChild(banner);
+
+    const tiles = el('div', 'drv-tiles');
     const bits = [
-      ['Devices', d.deviceCount || 0, ''],
-      ['Problems', d.problemCount || 0, (d.problemCount ? 'bad' : 'good')],
-      ['Fixable from pack', d.fixableCount || 0, (d.fixableCount ? 'warn' : 'good')],
-      ['Library packages', d.libIndexed || 0, ''],
+      ['Need a driver', needDriver, needDriver ? 'bad' : 'good'],
+      ['Faulting', faulting, faulting ? 'bad' : 'good'],
+      ['Updates available', updates, updates ? 'warn' : 'good'],
+      ['Healthy', healthy, 'good'],
     ];
     for (const [lbl, val, cls] of bits) {
       const b = el('div', 'drv-stat' + (cls ? ' drv-stat--' + cls : ''));
       b.appendChild(el('div', 'drv-stat__val', String(val)));
       b.appendChild(el('div', 'drv-stat__lbl', lbl));
-      els.summary.appendChild(b);
+      tiles.appendChild(b);
     }
-    if (d.make || d.model) {
-      const mm = el('p', 'muted drv-machine', ('This PC: ' + [d.make, d.model].filter(Boolean).join(' ')).trim());
-      els.summary.appendChild(mm);
-    }
+    els.summary.appendChild(tiles);
+
+    els.summary.appendChild(el('p', 'muted drv-subline',
+      entryCount + ' Windows entries · ' + physCount + ' physical devices'
+      + (notPresentCount ? ' · ' + notPresentCount + ' not connected (leftovers)' : '')
+      + ' · ' + (d.libIndexed || 0) + ' library packages'));
     if (d.libIndexed === 0) {
-      els.summary.appendChild(el('p', 'muted drv-machine', 'Your offline library is empty or not indexed yet — go to Offline Library to harvest or import drivers, then rescan.'));
+      els.summary.appendChild(el('p', 'muted drv-subline', 'Your offline library is empty or not indexed yet — go to Offline Library to harvest or import drivers, then rescan.'));
     }
 
     els.scanActions.hidden = false;
     els.fixAll.disabled = !(d.fixableCount > 0);
     els.fixAll.textContent = d.fixableCount > 0 ? ('Fix all from library (' + d.fixableCount + ')') : 'Nothing to fix from library';
 
-    // Classes — fixable first
+    // ---------- lists ----------
     els.classes.hidden = false;
     els.classes.innerHTML = '';
-    const sorted = classes.slice().sort((a, b) => (b.fixable - a.fixable) || (b.problems - a.problems) || a.class.localeCompare(b.class));
-    for (const c of sorted) {
-      const card = el('section', 'drv-class');
-      const head = el('div', 'drv-class__head');
-      head.appendChild(el('span', 'drv-class__name', classLabel(c.class)));
-      const tags = el('span', 'drv-class__tags');
-      if (c.fixable) tags.appendChild(el('span', 'drv-tag drv-tag--fix', c.fixable + ' fixable'));
-      if (c.problems) tags.appendChild(el('span', 'drv-tag drv-tag--bad', c.problems + ' problem'));
-      tags.appendChild(el('span', 'drv-tag', c.count + ' device' + (c.count === 1 ? '' : 's')));
-      head.appendChild(tags);
-      card.appendChild(head);
 
-      for (const dev of (c.devices || [])) {
-        const row = el('div', 'drv-dev' + (dev.libNewer ? ' drv-dev--fix' : dev.hasProblem ? ' drv-dev--bad' : ''));
-        const info = el('div', 'drv-dev__info');
-        info.appendChild(el('div', 'drv-dev__name', dev.name || '(unnamed device)'));
-        const meta = [];
-        if (dev.provider) meta.push(dev.provider);
-        if (dev.version) meta.push('v' + dev.version);
-        if (dev.date) meta.push(dev.date);
-        if (dev.hasProblem) meta.push('⚠ ' + (dev.status || 'problem'));
-        info.appendChild(el('div', 'drv-dev__meta muted', meta.join('  ·  ')));
-        if (dev.libPresent) {
-          const lm = dev.libNewer
-            ? ('Pack has v' + dev.libVersion + (dev.libDate ? ' (' + dev.libDate + ')' : '') + ' — newer')
-            : ('Pack match: v' + dev.libVersion + (dev.libDate ? ' (' + dev.libDate + ')' : '') + ' — not newer');
-          info.appendChild(el('div', 'drv-dev__lib' + (dev.libNewer ? ' drv-dev__lib--fix' : ''), lm));
-        }
-        row.appendChild(info);
-        if (dev.libNewer && dev.libInf) {
-          const fix = el('button', 'btn btn--primary btn--sm', dev.hasProblem ? 'Install' : 'Update');
-          fix.type = 'button';
-          fix.addEventListener('click', () => fixOne(dev));
-          row.appendChild(fix);
-        }
-        card.appendChild(row);
-      }
-      els.classes.appendChild(card);
+    if (!devices.length) { els.classes.appendChild(el('p', 'muted', 'No devices found.')); return; }
+
+    if (attention.length) {
+      els.classes.appendChild(sectionHead('Needs attention', attention.length));
+      for (const g of attention) els.classes.appendChild(attentionRow(g));
+    } else {
+      const ok = el('section', 'crash-summary crash-summary--good');
+      ok.appendChild(el('h2', null, 'No driver problems'));
+      ok.appendChild(el('p', 'muted', 'All ' + physCount + ' physical devices are working — nothing needs a driver or is faulting.'));
+      els.classes.appendChild(ok);
     }
+
+    if (leftovers.length) {
+      const det = el('details', 'drv-fold');
+      const sm = el('summary', 'drv-fold__sum');
+      sm.appendChild(el('span', 'drv-fold__t', 'Leftovers & duplicates'));
+      sm.appendChild(el('span', 'drv-tag drv-tag--ghost', leftovers.length + ' item' + (leftovers.length === 1 ? '' : 's')));
+      det.appendChild(sm);
+      det.appendChild(el('p', 'muted drv-fold__note', 'Safe to ignore. These are devices no longer connected (leftover entries), or one physical device showing several interfaces — not faults.'));
+      for (const g of leftovers) det.appendChild(leftoverRow(g));
+      els.classes.appendChild(det);
+    }
+
+    // Healthy devices, grouped by class, collapsed.
+    const healthyByClass = {};
+    for (const g of healthyGroups) { (healthyByClass[g.cls] = healthyByClass[g.cls] || []).push(g); }
+    const classKeys = Object.keys(healthyByClass).sort();
+    if (classKeys.length) {
+      const det = el('details', 'drv-fold');
+      const sm = el('summary', 'drv-fold__sum');
+      sm.appendChild(el('span', 'drv-fold__t', 'Healthy devices'));
+      sm.appendChild(el('span', 'drv-tag drv-tag--ok', String(healthyGroups.length)));
+      det.appendChild(sm);
+      for (const c of classKeys) {
+        const card = el('section', 'drv-class');
+        const head = el('div', 'drv-class__head');
+        head.appendChild(el('span', 'drv-class__name', classLabel(c)));
+        const tags = el('span', 'drv-class__tags');
+        tags.appendChild(el('span', 'drv-tag', healthyByClass[c].length + ' device' + (healthyByClass[c].length === 1 ? '' : 's')));
+        head.appendChild(tags);
+        card.appendChild(head);
+        for (const g of healthyByClass[c]) {
+          const row = el('div', 'drv-dev');
+          const info = el('div', 'drv-dev__info');
+          info.appendChild(el('div', 'drv-dev__name', g.name));
+          const dev0 = g.worstDev || g.members[0];
+          const meta = [];
+          if (dev0.provider) meta.push(dev0.provider);
+          if (dev0.version) meta.push('v' + dev0.version);
+          if (dev0.date) meta.push(dev0.date);
+          if (g.count > 1) meta.push(g.count + ' interfaces');
+          info.appendChild(el('div', 'drv-dev__meta muted', meta.join('  ·  ')));
+          row.appendChild(info);
+          card.appendChild(row);
+        }
+        det.appendChild(card);
+      }
+      els.classes.appendChild(det);
+    }
+  }
+
+  function sectionHead(title, n) {
+    const h = el('div', 'drv-sechead');
+    h.appendChild(el('span', 'drv-sechead__t', title));
+    if (n != null) h.appendChild(el('span', 'drv-tag drv-tag--bad', String(n)));
+    return h;
+  }
+
+  function sevClass(g) {
+    if (g.sev.rank === 3) return 'drv-item--red';
+    if (g.sev.rank === 2 || g.updatable) return 'drv-item--amber';
+    return 'drv-item--grey';
+  }
+
+  function attentionRow(g) {
+    const dev = g.worstDev || g.members[0];
+    const row = el('section', 'drv-item ' + sevClass(g));
+    const head = el('div', 'drv-item__head');
+    const left = el('div', 'drv-item__titlewrap');
+    left.appendChild(el('span', 'drv-item__name', g.name));
+    const badges = el('span', 'drv-item__badges');
+    if (g.count > 1) badges.appendChild(el('span', 'drv-tag drv-tag--dup', '×' + g.count + ' interfaces'));
+    if (g.notPresent.length) badges.appendChild(el('span', 'drv-tag drv-tag--ghost', g.notPresent.length + ' not connected'));
+    if (g.updatable) badges.appendChild(el('span', 'drv-tag drv-tag--fix', 'update available'));
+    left.appendChild(badges);
+    head.appendChild(left);
+    row.appendChild(head);
+
+    const sub = [classLabel(g.cls)];
+    if (dev.provider) sub.push(dev.provider);
+    row.appendChild(el('div', 'drv-item__sub muted', sub.join('  ·  ')));
+
+    let meaning, fix;
+    if (hasCode(dev)) { const dc = decodeCode(dev.errorCode); meaning = dc[0]; fix = dc[1]; }
+    else if (g.sev.kind === 'needDriver') { meaning = 'No working driver is installed'; fix = 'Install the correct driver.'; }
+    else if (g.sev.rank === 3) { meaning = dev.problem || dev.status || 'Device is reporting a problem'; fix = 'Update or reinstall the driver.'; }
+    else if (g.updatable) { meaning = 'A newer driver is available'; fix = 'Update from your offline library or Windows Update.'; }
+    else { meaning = 'Working'; fix = ''; }
+    row.appendChild(el('p', 'drv-item__mean', meaning + '.'));
+    if (fix) {
+      const todo = el('p', 'drv-item__todo');
+      todo.appendChild(el('span', 'drv-item__todolbl', 'What to do: '));
+      todo.appendChild(document.createTextNode(fix));
+      row.appendChild(todo);
+    }
+
+    const acts = el('div', 'drv-item__acts');
+    if (g.updMember) {
+      const btn = el('button', 'btn btn--primary btn--sm', g.updMember.hasProblem ? 'Install driver' : 'Update driver');
+      btn.type = 'button';
+      btn.addEventListener('click', () => fixOne(g.updMember));
+      acts.appendChild(btn);
+    } else if (g.sev.rank === 3) {
+      const btn = el('button', 'btn btn--ghost btn--sm', 'Find a driver');
+      btn.type = 'button';
+      btn.addEventListener('click', () => findDriverFor(g));
+      acts.appendChild(btn);
+    }
+    if (acts.childNodes.length) row.appendChild(acts);
+
+    // Expander: the raw Windows entries behind this one physical device.
+    const det = el('details', 'drv-exp');
+    det.appendChild(el('summary', 'drv-exp__sum', 'Show ' + g.count + ' Windows ' + (g.count === 1 ? 'entry' : 'entries')));
+    for (const m of g.members) {
+      const mr = el('div', 'drv-exp__row');
+      mr.appendChild(el('div', 'drv-exp__nm', m.name || '(unnamed)'));
+      const mm = [];
+      if (m.class) mm.push(classLabel(m.class));
+      if (isGhost(m)) mm.push('not connected');
+      else if (hasCode(m)) mm.push('code ' + m.errorCode);
+      else if (m.hasProblem) mm.push(m.status || 'problem');
+      if (m.hwid) mm.push(m.hwid);
+      mr.appendChild(el('div', 'drv-exp__meta muted', mm.join('  ·  ')));
+      det.appendChild(mr);
+    }
+    row.appendChild(det);
+    return row;
+  }
+
+  function leftoverRow(g) {
+    const row = el('div', 'drv-item drv-item--grey');
+    const head = el('div', 'drv-item__head');
+    const left = el('div', 'drv-item__titlewrap');
+    left.appendChild(el('span', 'drv-item__name', g.name));
+    const badges = el('span', 'drv-item__badges');
+    if (g.count > 1) badges.appendChild(el('span', 'drv-tag drv-tag--dup', '×' + g.count + ' interfaces'));
+    if (g.notPresent.length) badges.appendChild(el('span', 'drv-tag drv-tag--ghost', g.notPresent.length + ' not connected'));
+    left.appendChild(badges);
+    head.appendChild(left);
+    row.appendChild(head);
+    row.appendChild(el('div', 'drv-item__sub muted', classLabel(g.cls)));
+    return row;
+  }
+
+  function findDriverFor(g) {
+    showSub('get');
+    if (els.catQuery && g.hwid) { els.catQuery.value = g.hwid; catSearch(); }
   }
 
   function fixOne(dev) {
