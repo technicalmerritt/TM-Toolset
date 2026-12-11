@@ -69,3 +69,21 @@ GPU tab -> Live sensors -> Start monitoring:
 
 ## 8. Remaining GPU-tab ideas (not started)
 From the original GPU plan, after live sensors: launch an installed DDU / OCCT from the tab, PCIe-link-under-load check, live pricing for upgrade targets via the parts search, a curated GPU compatibility list.
+
+## 9. Windows check of the battery finder (0.72.0)
+
+Tested in a browser with mocked Windows data only. On a real laptop, open
+the Battery tab and confirm: the model line fills in (from Parts' "this PC"
+detection), the fitted pack's reported id turns into a sensible part number
+(Dell `DELL 1VX1H93` → `1VX1H`, HP `SS03050XL` → `SS03XL`, Lenovo FRU),
+"Check live prices" returns prices, and "Quote this battery in Parts" opens
+Parts with the number. A pack that reports only "Primary" should say so and
+let you type the number from the label.
+
+## 10. Amber status text on light themes (app-wide)
+
+Warning text across the app uses `#f3b23c`, which is faint on the Light,
+Paper and Oaklands presets. The battery finder now blends its small status
+text toward `--text` (`color-mix(in srgb, #f3b23c 62%, var(--text))`) and
+reads well on both. Applying the same blend app-wide is a look/feel change,
+so it needs a before/after sample first.
