@@ -41,6 +41,7 @@
   let els = {};
   let state = emptyState();
   let currentKey = null;      // the ticket id (or null) this in-memory state belongs to
+  let currentMeta = { number: null, customerName: null }; // identity of currentKey's ticket, captured at load so a flush during a switch stamps the OUTGOING ticket, not the new active one
   let saveTimer = null;
   let suppress = false;       // true while we populate the DOM, so it doesn't trigger a save
 
@@ -130,12 +131,15 @@
   }
 
   function payload() {
-    const t = window.activeTicket && window.activeTicket.get();
+    // Stamp the metadata of the ticket this state BELONGS to (currentKey), captured
+    // at load — NOT the live active ticket. Otherwise a flush during a ticket switch
+    // saves the outgoing ticket's checklist under the incoming ticket's number/customer
+    // (cross-customer bleed into the persisted sidecar).
     return {
       intake: state.intake,
       qc: state.qc,
-      ticketNumber: (t && t.number) || null,
-      customerName: (t && t.customerName) || null,
+      ticketNumber: currentMeta.number,
+      customerName: currentMeta.customerName,
     };
   }
 
@@ -164,6 +168,8 @@
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; try { await window.checklist.save({ ticketId: currentKey, data: payload() }); } catch (e) { /* ignore */ } }
     const key = ticketId();
     currentKey = key;
+    const at = window.activeTicket && window.activeTicket.get();
+    currentMeta = { number: (at && at.number) || null, customerName: (at && at.customerName) || null };
     markSaved('Loading…');
     try {
       const res = await window.checklist.get({ ticketId: key });

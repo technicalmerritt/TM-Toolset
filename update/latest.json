@@ -1,6 +1,6 @@
 {
-  "version": "0.70.103",
-  "notes": "Disk Tools fix. If a clean-up failed, the 'Clean selected' button stayed greyed out even though your selections were still ticked — you had to untick and re-tick to try again. It now re-enables itself after a failed clean, so you can retry straight away.",
-  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.103.zip",
-  "sha256": "1726e54e9c959a0676fa58bfffcc4955bebf2f6a6d2c9f217c486dbb986e62a8"
+  "version": "0.70.104",
+  "notes": "Checklist reliability fix. When you switched from one ticket to another while a checklist edit was still saving in the background, that pending save could be stamped with the new ticket's number and customer instead of the one it belonged to — quietly mislabelling the saved checklist. Saves are now always tagged with the correct ticket. Also a small internal tidy-up to the motherboard power diagnostic (no visible change).",
+  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.104.zip",
+  "sha256": "d79213b4f0ac10612365fa800b8719436c13f5d40b35124d3e1ac463f2b05d35"
 }

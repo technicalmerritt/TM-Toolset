@@ -411,8 +411,6 @@
     els.verdict.appendChild(el('h4', 'pw-verdict__h', 'Signature analysis'));
     for (const it of res.items) {
       const row = el('div', 'pw-finding');
-      const bar = el('span', 'pw-finding__conf');
-      bar.style.setProperty('--c', Math.round(it.conf * 100));
       const head = el('div', 'pw-finding__head');
       head.append(el('strong', null, it.label), el('span', 'muted', '  ' + Math.round(it.conf * 100) + '% match'));
       row.append(head, el('p', 'pw-finding__why', it.why));
