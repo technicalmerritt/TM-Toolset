@@ -262,7 +262,7 @@
     els.summary.hidden = false;
     els.summary.innerHTML = '';
     const banner = el('div', 'drv-scope');
-    banner.appendChild(el('p', 'drv-scope__lead', 'Scanning every device on this PC — connected and previously-connected — and checking each against your offline library and Windows Update. The counts below are physical devices, not Windows entries.'));
+    banner.appendChild(el('p', 'drv-scope__lead', 'Scanning every device on this PC — connected and previously-connected — and checking each against your offline library. Use “Check Windows Update” for online driver updates. The counts below are physical devices, not Windows entries.'));
     const machine = [d.make, d.model].filter(Boolean).join(' ');
     if (machine) banner.appendChild(el('p', 'muted drv-scope__mc', 'This PC: ' + machine));
     if (d.isAdmin === false) banner.appendChild(el('p', 'drv-scope__admin', '⚠ Not running as administrator — installs and fixes will be blocked. Relaunch with “Run as administrator”.'));
@@ -489,6 +489,10 @@
     window.drivers.wu('scan').then((res) => {
       const r = (res && res.data) || {};
       if (!res || !res.ok) { endRun(false, 'Failed: ' + ((res && res.error) || 'error')); return; }
+      // Don't report "up to date" when the query itself failed (admin/COM/service
+      // error, or no result set came back) — that would be a false all-clear.
+      if (r.error) { endRun(false, 'Error: ' + explain(r.error)); return; }
+      if (!Array.isArray(r.available)) { endRun(false, 'Windows Update did not return a result — check the Windows Update service and try again.'); return; }
       const list = r.available || [];
       appendLog(list.length ? (list.length + ' driver update(s) available:') : 'No driver updates available — Windows thinks this PC is up to date.');
       for (const u of list) appendLog('  • ' + u.title);
@@ -623,7 +627,11 @@
     startRun(els.getRunnerLog, els.getRunnerState, 'Downloading: ' + r.title + '…', els.getRunnerTitle);
     window.drivers.catalogDownload({ id: r.id, title: r.title }).then((res) => {
       if (!res || !res.ok) { endRun(false, 'Download failed: ' + ((res && res.error) || 'error')); btn.disabled = false; return; }
-      endRun(true, 'Saved ' + (res.files || 0) + ' file(s) to the library and re-indexed. Rescan This PC to match it.');
+      // The catalog has no official API, so an "ok" with nothing extracted is a
+      // real outcome — don't claim the driver is now in the library when it isn't.
+      const n = res.files || 0;
+      if (!n) { endRun(false, 'No files were saved — the catalog returned nothing usable for this entry.'); btn.disabled = false; return; }
+      endRun(true, 'Saved ' + n + ' file(s) to the library and re-indexed. Rescan This PC to match it.');
       btn.textContent = 'Downloaded ✓';
     }).catch((e) => { endRun(false, 'Download failed: ' + ((e && e.message) || e)); btn.disabled = false; });
   }
@@ -752,7 +760,7 @@
 
   // ================= sub-nav =================
   function showSub(name) {
-    for (const b of document.querySelectorAll('#panel-drivers .subtab')) b.classList.toggle('subtab--active', b.dataset.dsub === name);
+    for (const b of document.querySelectorAll('#panel-drivers .subtab')) { const on = b.dataset.dsub === name; b.classList.toggle('subtab--active', on); b.setAttribute('aria-pressed', String(on)); }
     const map = { scan: 'drv-scan', library: 'drv-library', get: 'drv-get', packs: 'drv-packs' };
     for (const k of Object.keys(map)) { const s = document.getElementById(map[k]); if (s) s.hidden = k !== name; }
     if (name === 'library' && !els.libClasses.dataset.loaded) { els.libClasses.dataset.loaded = '1'; refreshLibPath().then(loadLib); }
@@ -775,7 +783,7 @@
     els.picker = $('#drvPicker'); els.pickerCats = $('#drvPickerCats'); els.pickerTotal = $('#drvPickerTotal');
     if (!els.classes) return;
 
-    for (const b of document.querySelectorAll('#panel-drivers .subtab')) b.addEventListener('click', () => showSub(b.dataset.dsub));
+    for (const b of document.querySelectorAll('#panel-drivers .subtab')) { b.addEventListener('click', () => showSub(b.dataset.dsub)); b.setAttribute('aria-pressed', String(b.classList.contains('subtab--active'))); }
     $('#drvRescan').addEventListener('click', loadScan);
     els.fixAll.addEventListener('click', fixAll);
     els.wuBtn.addEventListener('click', wuScan);

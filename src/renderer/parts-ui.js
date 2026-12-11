@@ -281,6 +281,7 @@
 
     const hc = el('div', 'info-card parts-head');
     const msel = el('select', 'parts-input parts-model');
+    msel.setAttribute('aria-label', (sub === 'ipad' ? 'iPad' : 'iPhone') + ' model');
     list.forEach((x) => { const o = el('option', null, x.name + ' (' + x.a + ')'); o.value = x.id; if (x.id === id) o.selected = true; msel.appendChild(o); });
     msel.addEventListener('change', () => { setModel(msel.value); renderBody(); });
     const col1 = el('div', 'parts-head__col');
@@ -324,8 +325,10 @@
     stoolbar.appendChild(el('h3', 'parts-h3', 'Screen suppliers'));
     const seg = el('div', 'parts-seg');
     const bt1 = el('button', 'btn btn--sm' + (tier === 'preferred' ? ' btn--primary' : ' btn--ghost'), '★ Preferred');
+    bt1.setAttribute('aria-pressed', String(tier === 'preferred'));
     bt1.addEventListener('click', () => { tier = 'preferred'; renderBody(); });
     const bt2 = el('button', 'btn btn--sm' + (tier === 'all' ? ' btn--primary' : ' btn--ghost'), 'All ' + screenSuppliersAll(id).length + ' tiers');
+    bt2.setAttribute('aria-pressed', String(tier === 'all'));
     bt2.addEventListener('click', () => { tier = 'all'; renderBody(); });
     seg.appendChild(bt1); seg.appendChild(bt2); stoolbar.appendChild(seg);
     wrap.appendChild(stoolbar);
@@ -474,7 +477,13 @@
         c.appendChild(el('code', null, n.pn));
         const b = confBadge(n.confidence != null ? n.confidence : (n.confirmed ? 100 : null)); if (b) c.appendChild(b);
         if (n.note) c.appendChild(el('span', 'parts-pin__note', n.note));
-        const x = el('button', 'parts-pin__x', '×'); x.title = 'Remove'; x.addEventListener('click', () => unpinNumber(rm, n.pn));
+        const x = el('button', 'parts-pin__x', '×'); x.title = 'Remove'; x.setAttribute('aria-label', 'Remove pinned part number ' + n.pn);
+        x.addEventListener('click', async () => {
+          // This removal also syncs to every other device, with no undo — confirm
+          // it, like the Clear-history action does for its local-only clear.
+          if (!await window.tmConfirm('Remove pinned part number “' + n.pn + '”?\n\nThis also removes it from your other synced devices and can’t be undone.')) return;
+          unpinNumber(rm, n.pn);
+        });
         c.appendChild(x); prow.appendChild(c);
       });
     } else prow.appendChild(el('span', 'muted', 'None yet — pin one below and it becomes the search next time (and syncs to your other devices).'));
@@ -490,7 +499,7 @@
     }
     // manual add
     const add = el('div', 'parts-pinadd');
-    const inp = el('input', 'parts-input'); inp.type = 'text'; inp.placeholder = 'Add a part number by hand…';
+    const inp = el('input', 'parts-input'); inp.type = 'text'; inp.placeholder = 'Add a part number by hand…'; inp.setAttribute('aria-label', 'Add a part number by hand');
     const btn = el('button', 'btn btn--ghost btn--sm', 'Pin'); btn.addEventListener('click', () => { const v = inp.value.trim(); if (v) { pinNumber(rm, v); inp.value = ''; } });
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const v = inp.value.trim(); if (v) { pinNumber(rm, v); inp.value = ''; } } });
     add.appendChild(inp); add.appendChild(btn); box.appendChild(add);
@@ -665,9 +674,21 @@
     const noun = lkind === 'screen' ? 'panel' : 'battery';
     const box = el('div', 'parts-psum');
     const one = terms.length === 1;
-    box.appendChild(el('div', 'parts-psum__hd' + (one ? ' parts-psum__hd--ok' : ' parts-psum__hd--warn'),
-      one ? ('✓ This model uses a single ' + noun + ' (' + terms[0] + ') — you can usually order without opening it up.')
-        : ('⚠ This model takes ' + terms.length + ' different ' + noun + 's — they’re cross-compatible, but check the number on the back before you order.')));
+    // Only claim "single / multiple panels for this model" when a model actually
+    // resolved. A bare part-number search tells us nothing about the model's panel
+    // count, so make no "order without opening it up" guarantee there.
+    let hdCls, hdText;
+    if (!liveResults.resolved) {
+      hdCls = '';
+      hdText = 'Searching this exact ' + noun + ' number (' + terms[0] + '). Check the revision / connector against the old part before ordering.';
+    } else if (one) {
+      hdCls = ' parts-psum__hd--ok';
+      hdText = '✓ This model uses a single ' + noun + ' (' + terms[0] + ') — you can usually order without opening it up.';
+    } else {
+      hdCls = ' parts-psum__hd--warn';
+      hdText = '⚠ This model takes ' + terms.length + ' different ' + noun + 's — they’re cross-compatible, but check the number on the back before you order.';
+    }
+    box.appendChild(el('div', 'parts-psum__hd' + hdCls, hdText));
     const row = el('div', 'parts-psum__row');
     terms.forEach((t, i) => {
       const chip = el('div', 'parts-psum__chip hue' + (i % 4));
@@ -808,6 +829,8 @@
   function renderLaptops() {
     const wrap = el('div', 'parts-view');
     const results = el('div');
+    results.setAttribute('role', 'status');
+    results.setAttribute('aria-live', 'polite');
     const redraw = () => drawLaptopResults(results);
 
     const bar = el('div', 'parts-toolbar parts-ltoolbar');
@@ -818,6 +841,7 @@
     psel.addEventListener('change', () => { setPtype(psel.value); renderBody(); });
     ptWrap.appendChild(psel);
     const search = el('input', 'parts-input parts-search'); search.type = 'search';
+    search.setAttribute('aria-label', 'Laptop model or part number');
     search.placeholder = ptype === 'screen' ? 'Laptop model or panel part number — e.g. Dell Latitude 5520, or N156HGA-EA3'
       : ptype === 'battery' ? 'Laptop model or battery part number — e.g. HP 250 G8, or AP18C8K'
         : ptype === 'other' ? 'Model + the part you need — e.g. Dell Latitude 5520 CMOS battery'
@@ -1035,6 +1059,7 @@
     const seg = el('div', 'parts-seg');
     [['all', 'All time'], ['12', 'Last 12 months']].forEach(([v, t]) => {
       const bt = el('button', 'btn btn--sm' + (histWindow === v ? ' btn--primary' : ' btn--ghost'), t);
+      bt.setAttribute('aria-pressed', String(histWindow === v));
       bt.addEventListener('click', () => { histWindow = v; renderBody(); });
       seg.appendChild(bt);
     });
@@ -1111,7 +1136,7 @@
     return card;
   }
 
-  function syncSubtabs() { if (els.sub) els.sub.querySelectorAll('[data-sub]').forEach((x) => x.classList.toggle('subtab--active', x.dataset.sub === sub)); }
+  function syncSubtabs() { if (els.sub) els.sub.querySelectorAll('[data-sub]').forEach((x) => { const on = x.dataset.sub === sub; x.classList.toggle('subtab--active', on); x.setAttribute('aria-pressed', String(on)); }); }
 
   function renderBody() {
     renderPricing();
@@ -1132,11 +1157,14 @@
   window.addEventListener('DOMContentLoaded', () => {
     els.pricing = $('#partsPricing'); els.body = $('#partsBody'); els.sub = $('#partsSub');
     if (!els.body) return;
-    if (els.sub) els.sub.querySelectorAll('[data-sub]').forEach((b) => b.addEventListener('click', () => {
-      sub = b.dataset.sub;
-      els.sub.querySelectorAll('[data-sub]').forEach((x) => x.classList.toggle('subtab--active', x === b));
-      renderBody();
-    }));
+    if (els.sub) els.sub.querySelectorAll('[data-sub]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.classList.contains('subtab--active')));
+      b.addEventListener('click', () => {
+        sub = b.dataset.sub;
+        els.sub.querySelectorAll('[data-sub]').forEach((x) => { const on = x === b; x.classList.toggle('subtab--active', on); x.setAttribute('aria-pressed', String(on)); });
+        renderBody();
+      });
+    });
     const tab = document.querySelector('.tab[data-tab="parts"]');
     if (tab) tab.addEventListener('click', load);
   });

@@ -7,6 +7,7 @@
   let loadedOnce = false;
   let busy = false;
   let activeLog = null;           // <pre> the live PowerShell output is routed to
+  let curActKey = 'backup:image'; // activity key the running job was registered under
   const mounted = [];             // currently-mounted images for the Mount & Browse list
 
   function $(s) { return document.querySelector(s); }
@@ -391,6 +392,7 @@
     if (!await window.tmConfirm(human)) return;
 
     busy = true;
+    curActKey = 'backup:image';
     window.TMActivity && window.TMActivity.start('backup:image', mode === 'systemimage' ? 'Creating system image' : 'Capturing volume');
     els.createRunner.hidden = false;
     els.createTitle.textContent = mode === 'systemimage' ? 'Creating system image…' : 'Capturing volume…';
@@ -650,6 +652,7 @@
 
     busy = true;
     const actKey = isImage ? 'backup:navImage' : 'backup:navFiles';
+    curActKey = actKey;
     window.TMActivity && window.TMActivity.start(actKey, isImage ? 'Imaging to NAS' : 'Backing up files to NAS');
     runner.hidden = false;
     titleEl.textContent = isImage ? 'Creating full image…' : 'Backing up customer files…';
@@ -664,7 +667,12 @@
     call.then((res) => {
       const d = (res && res.data) || {};
       if (!res || !res.ok) { finishRun(stateEl, false, 'Failed: ' + ((res && res.error) || 'error')); return; }
-      if (d.ok) {
+      if (d.ok && !isImage && !d.totalFiles) {
+        // robocopy can exit "success" (0–7) having enumerated nothing — a wrong
+        // profile path, a swallowed access error, an empty source. Don't tell the
+        // tech the customer's files are safe when zero files were copied.
+        finishRun(stateEl, false, 'No files were copied — nothing was backed up. Check the source profiles and the share, then run it again.');
+      } else if (d.ok) {
         let msg = isImage ? 'Image complete.' : ('Files backed up — ' + fmt(d.totalBytes || 0) + ' in ' + (d.totalFiles || 0) + ' files.');
         if (d.dest) msg += '\nSaved to: ' + d.dest;
         finishRun(stateEl, true, msg);
@@ -678,7 +686,9 @@
   // ---------- sub-nav ----------
   function showSub(name) {
     for (const b of document.querySelectorAll('#panel-backup .subtab')) {
-      b.classList.toggle('subtab--active', b.dataset.bsub === name);
+      const on = b.dataset.bsub === name;
+      b.classList.toggle('subtab--active', on);
+      b.setAttribute('aria-pressed', String(on));
     }
     const sections = { nas: 'bk-nas', map: 'bk-map', create: 'bk-create', mount: 'bk-mount', restore: 'bk-restore' };
     for (const key of Object.keys(sections)) {
@@ -738,6 +748,7 @@
 
     for (const b of document.querySelectorAll('#panel-backup .subtab')) {
       b.addEventListener('click', () => showSub(b.dataset.bsub));
+      b.setAttribute('aria-pressed', String(b.classList.contains('subtab--active')));
     }
     $('#bkRefresh').addEventListener('click', loadMap);
     for (const r of document.querySelectorAll('input[name="bkMode"]')) r.addEventListener('change', syncCreateMode);
@@ -767,7 +778,7 @@
     updateNasJob();
 
     if (window.backup && window.backup.onProgress) {
-      window.backup.onProgress((msg) => { if (activeLog) { appendLog(activeLog, msg); window.TMActivity && window.TMActivity.update('backup:image', String(msg)); } });
+      window.backup.onProgress((msg) => { if (activeLog) { appendLog(activeLog, msg); window.TMActivity && window.TMActivity.update(curActKey, String(msg)); } });
     }
     syncCreateMode();
 

@@ -19,11 +19,20 @@
   }
 
   let libFiles = [];
+  function libReadFailed() {
+    libFiles = [];
+    els.libList.innerHTML = '';
+    els.libList.appendChild(el('p', 'muted', 'Could not read your library — click Refresh to try again.'));
+    if (els.libCount) els.libCount.textContent = '';
+  }
   function loadLib() {
     window.board.list().then((res) => {
-      libFiles = (res && res.ok && res.files) || [];
+      // A failed read must not masquerade as "your library is empty" — that would
+      // suggest the imported schematics/boardviews were lost and invite re-importing.
+      if (!res || !res.ok) { libReadFailed(); return; }
+      libFiles = res.files || [];
       renderLib();
-    }).catch(() => {});
+    }).catch(() => { libReadFailed(); });
   }
   function renderLib() {
     els.libList.innerHTML = '';
@@ -54,7 +63,7 @@
   }
 
   function showSub(name) {
-    for (const b of document.querySelectorAll('#panel-board .subtab')) b.classList.toggle('subtab--active', b.dataset.brsub === name);
+    for (const b of document.querySelectorAll('#panel-board .subtab')) { const on = b.dataset.brsub === name; b.classList.toggle('subtab--active', on); b.setAttribute('aria-pressed', String(on)); }
     const map = { guides: 'br-guides', circuits: 'br-circuits', testing: 'br-testing', heat: 'br-heat', jobs: 'br-jobs', fault: 'br-fault', power: 'br-power', lib: 'br-lib' };
     for (const k of Object.keys(map)) { const s = document.getElementById(map[k]); if (s) s.hidden = k !== name; }
     if (name === 'lib' && !els.libList.dataset.loaded) { els.libList.dataset.loaded = '1'; loadLib(); }
@@ -63,7 +72,7 @@
   window.addEventListener('DOMContentLoaded', () => {
     els.libList = $('#brLibList'); els.model = $('#brModel'); els.search = $('#brSearch'); els.libCount = $('#brLibCount');
     if (!els.libList) return;
-    for (const b of document.querySelectorAll('#panel-board .subtab')) b.addEventListener('click', () => showSub(b.dataset.brsub));
+    for (const b of document.querySelectorAll('#panel-board .subtab')) { b.addEventListener('click', () => showSub(b.dataset.brsub)); b.setAttribute('aria-pressed', String(b.classList.contains('subtab--active'))); }
     const ifixit = () => { const q = ($('#brIfixitQ').value || '').trim(); window.sys.openUrl(q ? ('https://www.ifixit.com/Search?query=' + encodeURIComponent(q) + '&doctype=guide') : 'https://www.ifixit.com/Guide'); };
     $('#brIfixitGo').addEventListener('click', ifixit);
     $('#brIfixitQ').addEventListener('keydown', (e) => { if (e.key === 'Enter') ifixit(); });

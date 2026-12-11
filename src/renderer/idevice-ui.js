@@ -9,6 +9,10 @@
   let els = {};
   let devices = [];
   let current = null; // last read record
+  // Customer the asset modal was opened for — so a ticket switch between opening
+  // the dialog and clicking Create can't register the device on the wrong account.
+  let modalCustomerId = null;
+  let modalCustomerName = '';
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -110,6 +114,14 @@
 
   function storageCard(s) {
     if (!s || !s.totalGB) return '';
+    // A partial read (total known, free missing) would yield NaN% and fall through
+    // to a reassuring green bar — show a neutral note instead of a false "healthy".
+    if (s.freeGB == null || isNaN(Number(s.freeGB))) {
+      return `<section class="idev-card">
+        <h2>Storage</h2>
+        <p class="muted">Total ${s.totalGB} GB — free space was not available from this device.</p>
+      </section>`;
+    }
     const freePct = Math.round((s.freeGB / s.totalGB) * 100);
     const usedPct = 100 - freePct;
     const cls = freePct <= 5 ? 'bad' : freePct <= 12 ? 'warn' : 'ok';
@@ -121,15 +133,18 @@
   }
 
   function ownershipCard(a) {
-    if (!a) return '';
+    // Never drop this card silently: Activation Lock is the highest-stakes check
+    // on an Apple device, so an unread/absent result must warn, not vanish (which
+    // would read as "nothing to flag" and invite a wrongful wipe/resale).
     let line, cls;
-    if (a.findMyKnown && a.findMyEnabled) { line = 'Find My / Activation Lock is ON — cannot be wiped or resold without the owner signing out.'; cls = 'bad'; }
-    else if (a.findMyKnown && !a.findMyEnabled) { line = 'Find My is OFF — device can be erased/resold.'; cls = 'ok'; }
-    else { line = 'Could not read Find My / Activation Lock over USB — verify in Settings → [name] → Find My.'; cls = 'warn'; }
+    if (a && a.findMyKnown && a.findMyEnabled) { line = 'Find My / Activation Lock is ON — cannot be wiped or resold without the owner signing out.'; cls = 'bad'; }
+    else if (a && a.findMyKnown && !a.findMyEnabled) { line = 'Find My is OFF — device can be erased/resold.'; cls = 'ok'; }
+    else if (a) { line = 'Could not read Find My / Activation Lock over USB — verify in Settings → [name] → Find My before wiping/reselling.'; cls = 'warn'; }
+    else { line = 'Find My / Activation Lock was not read over USB — verify in Settings → [name] → Find My before wiping/reselling.'; cls = 'warn'; }
     return `<section class="idev-card">
       <h2>Ownership &amp; Activation Lock</h2>
       <p class="idev-flag idev-flag--${cls}">${esc(line)}</p>
-      ${field('Activation state', a.activationState)}
+      ${a ? field('Activation state', a.activationState) : ''}
     </section>`;
   }
 
@@ -251,10 +266,10 @@
         + (r.battery.cycleCount != null ? ', ' + r.battery.cycleCount + ' cycles' : ''));
     }
     if (r.storage && r.storage.totalGB) L.push('Storage:          ' + r.storage.freeGB + ' GB free of ' + r.storage.totalGB + ' GB');
-    if (r.activation) {
-      const al = r.activation.findMyKnown ? (r.activation.findMyEnabled ? 'ON' : 'OFF') : 'unknown (verify manually)';
-      L.push('Activation Lock:  ' + al);
-    }
+    // Always report Activation Lock — "unknown" when it couldn't be read — so the
+    // report never silently omits the device's most important ownership check.
+    const al = r.activation && r.activation.findMyKnown ? (r.activation.findMyEnabled ? 'ON' : 'OFF') : 'unknown (verify manually)';
+    L.push('Activation Lock:  ' + al);
     return L.join('\n');
   }
 
@@ -281,6 +296,8 @@
       els.assetType.innerHTML = '';
       for (const t of res.types) { const o = document.createElement('option'); o.value = String(t.id); o.textContent = t.name; els.assetType.appendChild(o); }
       els.assetName.value = (current.model || current.name || 'Apple device').trim();
+      modalCustomerId = tk.customerId;
+      modalCustomerName = tk.customerName;
       els.assetTarget.textContent = 'Customer: ' + tk.customerName;
       els.assetModal.hidden = false;
     } catch (err) {
@@ -295,6 +312,11 @@
   async function doCreateAsset() {
     const tk = window.activeTicket && window.activeTicket.get();
     if (!tk || !tk.customerId) { toast('No customer — set a ticket first.'); return; }
+    if (modalCustomerId != null && String(tk.customerId) !== String(modalCustomerId)) {
+      toast('Ticket changed to ' + (tk.customerName || 'another customer') + ' — reopen “Register in Syncro” to confirm the customer.');
+      closeAssetModal();
+      return;
+    }
     if (!current) { toast('Read a device first.'); return; }
     const r = current;
     const assetTypeId = parseInt(els.assetType.value, 10);
@@ -306,7 +328,7 @@
     const storage = r.storage && r.storage.totalGB ? (r.storage.freeGB + ' GB free of ' + r.storage.totalGB + ' GB') : undefined;
     const activation = r.activation && r.activation.findMyKnown
       ? (r.activation.findMyEnabled ? 'ON' : 'OFF')
-      : (r.activation ? 'unknown (verify manually)' : undefined);
+      : 'unknown (verify manually)';
     // Keys best-effort match an Apple asset type's custom fields; Syncro drops unmatched keys.
     const properties = {
       Serial: r.serial,

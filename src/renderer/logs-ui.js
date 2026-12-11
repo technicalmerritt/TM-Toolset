@@ -34,12 +34,18 @@
   function sev(status) {
     const s = (status || '').toLowerCase();
     if (!s) return '';
-    // "failed 0" / "failed: 0" is a success count, not a failure — don't flag it.
-    const hasRealFail = /\b(err|error|corrupt|mismatch|denied|refused)\b/.test(s)
+    // "failed 0" / "0 errors" / "no errors" are success counts, not failures.
+    const errorsMentioned = (/\berrors?\b/.test(s) || /\berr\b/.test(s)) && !/\b(0|no|zero)\s+errors?\b/.test(s);
+    const hasRealFail = errorsMentioned
+      || /\b(corrupt|mismatch|denied|refused|aborted|crashed?|cancell?ed|timeout)\b/.test(s)
+      || /\btimed\s+out\b/.test(s)
       || /\bfail(ed|ure)?\b(?!\s*[:=]?\s*0\b)/.test(s)
-      || (/\bexit\b/.test(s) && !/\bexit 0\b/.test(s));
+      // non-zero exit — matches "exit 1", "exit code 1", "exited 2", not "exit 0".
+      || /\bexit(?:ed)?(?:\s*(?:code|status))?\s+(?!0\b)\d+/.test(s);
     if (hasRealFail) return 'bad';
     if (/\b(incomplete|pending|warn|partial|skipped)\b/.test(s)) return 'warn';
+    // Negated positives ("not created", "never ran", "not ok") are failures, not successes.
+    if (/\b(not|never|couldn'?t|can'?t|cannot|unable|wasn'?t|isn'?t|won'?t)\b[\s\S]{0,12}\b(ok|applied|verified|created|installed|cleared|saved|copied|success|activated|launched|done|ran)\b/.test(s)) return 'bad';
     if (/\b(ok|applied|launched|launch|ran|activated|verified|done|created|installed|success|cleared|saved|copied)\b/.test(s)) return 'good';
     return '';
   }
@@ -93,6 +99,17 @@
     els.meta.textContent = filtered
       ? (shown.length + ' of ' + total + ' entries shown')
       : (total + ' entries' + (els._truncated ? ' (showing newest 1000)' : ''));
+
+    // The "Send to Syncro" button posts the on-screen (filtered) rows, so mark
+    // the ticket note's subject when a filter is active — otherwise a partial
+    // log reads on the ticket as if it were the complete activity record.
+    if (els.send) {
+      const bits = [];
+      if (cat) bits.push('category=' + cat);
+      if (q) bits.push('search="' + (els.search.value || '').trim() + '"');
+      els.send.setAttribute('data-syncro-subject',
+        bits.length ? ('TM Toolset — Activity Log (filtered: ' + bits.join(', ') + ')') : 'TM Toolset — Activity Log');
+    }
   }
 
   function load() {
@@ -109,6 +126,7 @@
   window.addEventListener('DOMContentLoaded', () => {
     els.view = $('#logsView'); els.meta = $('#logsMeta');
     els.search = $('#logsSearch'); els.cat = $('#logsCat');
+    els.send = document.querySelector('[data-syncro-target="#logsView"]');
     if (!els.view) return;
     $('#logsRefresh').addEventListener('click', load);
     $('#logsOpen').addEventListener('click', () => window.logs.openDir());

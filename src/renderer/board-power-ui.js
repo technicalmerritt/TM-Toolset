@@ -308,9 +308,10 @@
   // Tiny inline prompt (Electron blocks window.prompt).
   function showPrompt(title, placeholder, cb) {
     const host = el('div', 'pw-prompt');
+    host.setAttribute('role', 'dialog'); host.setAttribute('aria-modal', 'true'); host.setAttribute('aria-label', title);
     const box = el('div', 'pw-prompt__box');
     box.appendChild(el('p', null, title));
-    const input = el('input', 'pw-in'); input.type = 'text'; input.placeholder = placeholder || '';
+    const input = el('input', 'pw-in'); input.type = 'text'; input.placeholder = placeholder || ''; input.setAttribute('aria-label', title);
     box.appendChild(input);
     const btns = el('div', 'pw-prompt__btns');
     const cancel = el('button', 'btn btn--ghost btn--sm', 'Cancel'); cancel.type = 'button';
@@ -325,7 +326,7 @@
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(input.value); else if (e.key === 'Escape') done(null); });
   }
 
-  function clearCapture() { samples = []; markers.length = 0; els.recInfo.textContent = ''; els.verdict.hidden = true; draw(); updatePanels(true); }
+  function clearCapture() { samples = []; markers.length = 0; els.recInfo.textContent = ''; els.verdict.hidden = true; if (els.matchOut) { els.matchOut.hidden = true; els.matchOut.innerHTML = ''; } draw(); updatePanels(true); }
 
   // ---------------- analysis ----------------
   function median(a) { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; }
@@ -510,9 +511,9 @@
     let f = $('#pwSaveForm');
     if (f) { f.remove(); return; }
     f = el('div', 'pw-saveform'); f.id = 'pwSaveForm';
-    const dev = el('input'); dev.placeholder = 'Device / model (e.g. iPhone 11 logic board)'; dev.className = 'pw-in';
-    const fault = el('input'); fault.placeholder = 'Verdict / fault (e.g. good board, or U2 short)'; fault.className = 'pw-in';
-    const notes = el('input'); notes.placeholder = 'Notes (optional)'; notes.className = 'pw-in';
+    const dev = el('input'); dev.placeholder = 'Device / model (e.g. iPhone 11 logic board)'; dev.className = 'pw-in'; dev.setAttribute('aria-label', 'Device / model');
+    const fault = el('input'); fault.placeholder = 'Verdict / fault (e.g. good board, or U2 short)'; fault.className = 'pw-in'; fault.setAttribute('aria-label', 'Verdict / fault');
+    const notes = el('input'); notes.placeholder = 'Notes (optional)'; notes.className = 'pw-in'; notes.setAttribute('aria-label', 'Notes');
     const save = el('button', 'btn btn--primary btn--sm', 'Save'); save.type = 'button';
     const cancel = el('button', 'btn btn--ghost btn--sm', 'Cancel'); cancel.type = 'button';
     save.addEventListener('click', () => {
@@ -642,7 +643,15 @@
     els.record.addEventListener('click', toggleRecord);
     els.marker.addEventListener('click', addMarker);
     els.clear.addEventListener('click', clearCapture);
-    els.analyse.addEventListener('click', () => renderVerdict(analyse(samples.length ? samples : (lastV != null ? [{ t: 0, v: lastV, a: lastA }] : []))));
+    els.analyse.addEventListener('click', () => {
+      // Analyse the same data the chart shows: a recording/saved capture if there
+      // is one, otherwise the ~30 s rolling live buffer — so "Analyse" never says
+      // "Not enough data" while a live trace is plainly on screen.
+      const data = samples.length ? samples
+        : (liveBuf.length ? liveBuf.map((s) => ({ t: s.t - liveBuf[0].t, v: s.v, a: s.a }))
+          : (lastV != null ? [{ t: 0, v: lastV, a: lastA }] : []));
+      renderVerdict(analyse(data));
+    });
     $('#pwSave').addEventListener('click', saveCapture);
     $('#pwMatch').addEventListener('click', matchLibrary);
     $('#pwExport').addEventListener('click', exportCsv);
