@@ -1,6 +1,6 @@
 {
-  "version": "0.70.119",
-  "notes": "Fix: the GPU tab could fail with “cannot read properties of null (reading 'name')” and show “unable to read hardware” on some PCs. The collector used $pid — a reserved PowerShell variable — which made the adapter list come back with an empty entry that the tab then tripped over; that is renamed, each adapter is now read independently so one odd card can't break the rest, and the tab is hardened to skip any unreadable entry and still show the upgrade, driver-cleanup and stress-test tools.",
-  "zip": "tmtoolset-app-0.70.119.zip",
-  "sha256": "276f1a91eb37d82bf8bf25e289754a78913274b35fdc6d9cc02909a255fa3915"
+  "version": "0.70.120",
+  "notes": "GPU upgrade advisor now recognises many more cards. The performance table gained the common base and variant GPUs it was missing — GTX 1660 and 1650 Super, RTX 2070 / 2080 / 2080 Super, RTX 3080 Ti / 3090 Ti, RTX 4070 Ti, RX 570 / 590 / 5600 XT / 6500 XT / 6600 XT / 6700 / 6750 XT / 6800 / 6900 XT / 6950 XT / 7600 XT / 7700 / 7900 GRE, and Intel Arc A580 / A750 / A770 / B570 — so a fitted card like the GTX 1660 is matched and advised instead of showing 'couldn't match'. Variant cards (Super / Ti / XT) always resolve to the exact model, never the slower base.",
+  "zip": "tmtoolset-app-0.70.120.zip",
+  "sha256": "80e21a1e1ea76dc63927bbeaedb53b4ca530651fd2d51e182408864c9f29d3cf"
 }
