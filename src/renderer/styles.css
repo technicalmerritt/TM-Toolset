@@ -2907,3 +2907,9 @@ summary:focus-visible,
 
 .gpu-steps { margin: 8px 0 0; padding-left: 20px; }
 .gpu-steps li { margin: 4px 0; font-size: 13px; }
+
+/* GPU live pricing */
+.gpu-live { margin-top: 10px; }
+.gpu-live__act { white-space: nowrap; }
+.gpu-live__act .btn { margin-left: 6px; }
+.gpu-live__act .btn:first-child { margin-left: 0; }

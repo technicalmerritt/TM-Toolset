@@ -83,12 +83,15 @@
     return 'a sidegrade — not worth it';
   }
 
-  // Up to 4 buyable cards meaningfully faster than the current one, spread
-  // across ~+40% / +85% / +150% / big, nearest-to-target and de-duplicated.
+  // Buyable cards meaningfully faster than the current one, spread across a
+  // ladder from a modest step up to a halo upgrade, nearest-to-target and
+  // de-duplicated. The fastest available card is always offered so the tech can
+  // go as far as the customer's budget allows (not capped at a mid-tier pick).
   function suggestUpgrades(oldG) {
     if (!oldG || !oldG.index) return [];
     const cands = (TM().gpuIndex || []).filter((g) => g.index > oldG.index * 1.1 && g.name !== oldG.name);
-    const targets = [1.4, 1.85, 2.5, 3.5].map((m) => oldG.index * m);
+    if (!cands.length) return [];
+    const targets = [1.4, 1.85, 2.5, 3.5, 5, 7].map((m) => oldG.index * m);
     const picks = [];
     for (const t of targets) {
       let best = null;
@@ -100,8 +103,11 @@
       }
       if (best && picks.indexOf(best) < 0) picks.push(best);
     }
+    // Always include the single fastest available card as the top halo option.
+    const top = cands.reduce((a, b) => (b.index > a.index ? b : a), cands[0]);
+    if (picks.indexOf(top) < 0) picks.push(top);
     picks.sort((a, b) => a.index - b.index);
-    return picks.slice(0, 4);
+    return picks.slice(0, 8);
   }
 
   function bandMatch(label, g) {
@@ -383,11 +389,30 @@
     er.appendChild(estBtn);
     c.appendChild(er);
 
+    // Live pricing (Target Components trade + eBay) for the selected card.
+    const canLive = !!(window.parts && window.parts.search);
+    const liveRow = el('div', 'gpu-row');
+    const liveBtn = el('button', 'btn btn--sm', 'Check live price');
+    const liveHint = el('span', 'muted gpu-foot', 'Target Components (trade, ex-VAT) + eBay UK, for the selected card.');
+    const liveBox = el('div', 'gpu-live');
+    liveBox.hidden = true;
+    if (canLive) {
+      liveRow.appendChild(liveBtn);
+      liveRow.appendChild(liveHint);
+      c.appendChild(liveRow);
+      c.appendChild(liveBox);
+    }
+
     c.appendChild(el('p', 'muted gpu-foot',
-      'Prices are indicative (late-2025, volatile) — confirm live before ordering. Live supplier pricing: a later phase.'));
+      'Baked prices are indicative (late-2025, volatile). “Check live price” pulls your suppliers’ current prices — Target is trade ex-VAT, so add your margin and VAT before quoting.'));
 
     function choose(i) {
       selectedOpt = opts[i] || null;
+      // A previous live lookup was for a different card — clear it.
+      liveBox.hidden = true;
+      liveBox.innerHTML = '';
+      liveBtn.disabled = false;
+      liveBtn.textContent = 'Check live price';
       if (!selectedOpt) return;
       const bn = selectedOpt.bottleneck;
       if (bn && bn.known && bn.warn) {
@@ -409,6 +434,8 @@
     sel.addEventListener('change', () => choose(parseInt(sel.value, 10) || 0));
     choose(0);
 
+    if (canLive) liveBtn.addEventListener('click', () => fetchLivePrice(liveBtn, liveBox, price));
+
     sendBtn.addEventListener('click', () => {
       const html = syncroOptionsHtml(primary, opts);
       window.tmSyncroPost(sendBtn, 'TM Toolset — GPU upgrade options', html);
@@ -429,6 +456,92 @@
     });
     h += '</table><p><em>Indicative only — performance ±10%, prices move; confirm live before ordering.</em></p>';
     return h;
+  }
+
+  // ---- live supplier pricing (Target trade + eBay), via the existing parts bridge ----
+  // Network I/O and the tech's saved supplier keys stay in main; we only pass a
+  // model name and read back {supplier,title,priceNum,price,url,inStock,stock}.
+  async function fetchLivePrice(btn, box, priceInput) {
+    if (!selectedOpt) { toast('Choose an upgrade option first.', 'error'); return; }
+    if (!(window.parts && window.parts.search)) { toast('Update the app to use this.', 'error'); return; }
+    const model = selectedOpt.name;
+    const terms = [model];
+    const trimmed = model.replace(/\s+\d+\s*gb$/i, '').trim(); // "RTX 3060 12GB" -> also "RTX 3060"
+    if (trimmed && trimmed !== model) terms.push(trimmed);
+    const suppliers = [
+      { id: 'target', name: 'Target Components', live: 'target', base: '' },
+      { id: 'ebay', name: 'eBay UK', live: 'ebay', base: '' },
+    ];
+    btn.disabled = true;
+    const was = btn.textContent;
+    btn.textContent = 'Checking…';
+    box.hidden = false;
+    box.innerHTML = '';
+    const loading = el('div', 'gpu-row');
+    loading.appendChild(el('span', 'spinner', ''));
+    loading.appendChild(el('span', 'muted', 'Fetching live prices for ' + model + '…'));
+    box.appendChild(loading);
+    let r = null;
+    try { r = await window.parts.search({ queries: terms, suppliers: suppliers }); } catch (e) { /* handled below */ }
+    box.innerHTML = '';
+    btn.disabled = false;
+    btn.textContent = 'Refresh live price';
+    const items = (r && r.items) || [];
+    if (!items.length) { renderLiveEmpty(box, model); return; }
+    renderLiveResults(box, items, priceInput);
+  }
+
+  function renderLiveEmpty(box, model) {
+    box.appendChild(el('p', 'muted', 'No live prices came back. Some suppliers (eBay especially) block apps from reading them, and Target needs your XML keys in Settings. Open them on the supplier site instead:'));
+    const row = el('div', 'gpu-row');
+    const tgt = el('button', 'btn btn--ghost btn--sm', 'Open Target');
+    tgt.addEventListener('click', () => { if (window.sys && window.sys.openUrl) window.sys.openUrl('https://www.targetcomponents.co.uk/'); });
+    const eb = el('button', 'btn btn--ghost btn--sm', 'Open eBay');
+    eb.addEventListener('click', () => { if (window.sys && window.sys.openUrl) window.sys.openUrl('https://www.ebay.co.uk/sch/i.html?_nkw=' + encodeURIComponent(model)); });
+    row.appendChild(tgt);
+    row.appendChild(eb);
+    box.appendChild(row);
+  }
+
+  function renderLiveResults(box, items, priceInput) {
+    // items arrive sorted in-stock-then-cheapest; pre-fill the estimate from the best.
+    const best = items.find((it) => it.inStock && it.priceNum != null) || items.find((it) => it.priceNum != null);
+    if (best && best.priceNum != null) {
+      priceInput.value = String(Math.round(best.priceNum * 100) / 100);
+      const isTrade = /target/i.test(best.supplier || '');
+      box.appendChild(el('p', 'muted gpu-foot',
+        'Estimate pre-filled from ' + (best.supplier || 'supplier') + ' ' + (best.price || '') +
+        (isTrade ? ' — trade, ex-VAT, so add your margin and VAT.' : '.')));
+    }
+    const tbl = el('table', 'info-table gpu-table');
+    const thead = el('thead');
+    const htr = el('tr');
+    ['Supplier', 'Item', 'Price', 'Stock', ''].forEach((h) => htr.appendChild(el('th', null, h)));
+    thead.appendChild(htr);
+    tbl.appendChild(thead);
+    const tb = el('tbody');
+    items.slice(0, 6).forEach((it) => {
+      const tr = el('tr');
+      tr.appendChild(el('td', null, it.supplier || ''));
+      tr.appendChild(el('td', null, (it.title || '').slice(0, 70)));
+      tr.appendChild(el('td', null, it.price || '—'));
+      tr.appendChild(el('td', null, it.stock || (it.inStock ? 'In stock' : '')));
+      const actTd = el('td', 'gpu-live__act');
+      if (it.priceNum != null) {
+        const use = el('button', 'btn btn--ghost btn--sm', 'Use £' + (Math.round(it.priceNum * 100) / 100));
+        use.addEventListener('click', () => { priceInput.value = String(Math.round(it.priceNum * 100) / 100); toast('Estimate price set to ' + (it.price || '£' + it.priceNum) + '.'); });
+        actTd.appendChild(use);
+      }
+      if (it.url) {
+        const open = el('button', 'btn btn--ghost btn--sm', 'Open');
+        open.addEventListener('click', () => { if (window.sys && window.sys.openUrl) window.sys.openUrl(it.url); });
+        actTd.appendChild(open);
+      }
+      tr.appendChild(actTd);
+      tb.appendChild(tr);
+    });
+    tbl.appendChild(tb);
+    box.appendChild(tbl);
   }
 
   async function createEstimate(btn, priceInput, vatInput) {
