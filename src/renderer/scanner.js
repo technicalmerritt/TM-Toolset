@@ -31,6 +31,33 @@
     if (els.statusText) els.statusText.textContent = text;
   }
 
+  // The collector tags each progress line as "N/M message" so we can show a real
+  // progress bar ("step N of M") instead of only a spinner. Plain strings (e.g.
+  // the final "Analysing results…") just update the status text. Returns a short
+  // label for the top-bar activity pill.
+  function setProgress(msg) {
+    const m = /^(\d+)\/(\d+)\s+([\s\S]*)$/.exec(msg || '');
+    if (!m) {
+      setStatus(msg);
+      return msg;
+    }
+    const n = parseInt(m[1], 10);
+    const total = parseInt(m[2], 10) || 1;
+    const text = m[3];
+    const pct = Math.max(0, Math.min(100, Math.round((n / total) * 100)));
+    setStatus(text);
+    if (els.progressFill) els.progressFill.style.width = pct + '%';
+    if (els.progressBar) els.progressBar.setAttribute('aria-valuenow', String(pct));
+    if (els.progressStep) els.progressStep.textContent = `Step ${n} of ${total}`;
+    return `${text} (${n}/${total})`;
+  }
+
+  function resetProgress() {
+    if (els.progressFill) els.progressFill.style.width = '0%';
+    if (els.progressBar) els.progressBar.setAttribute('aria-valuenow', '0');
+    if (els.progressStep) els.progressStep.textContent = '';
+  }
+
   async function runScan() {
     scanning = true;
     window.TMActivity && window.TMActivity.start('scan', 'Issue scan');
@@ -40,6 +67,7 @@
     els.status.hidden = false;
     els.runBtn.disabled = true;
     setStatus('Starting…');
+    resetProgress();
 
     try {
       const res = await window.scanner.run();
@@ -371,6 +399,9 @@
     els.stopBtn = $('#scanStop');
     els.status = $('#scanStatus');
     els.statusText = $('#scanStatusText');
+    els.progressFill = $('#scanProgressFill');
+    els.progressStep = $('#scanProgressStep');
+    els.progressBar = $('#scanStatus .scan-progress');
     els.results = $('#scanResults');
     els.score = $('#scanScore');
     els.scoreRing = $('#scanScoreRing');
@@ -420,7 +451,9 @@
     // Live status text from the collector.
     if (window.scanner && window.scanner.onProgress) {
       window.scanner.onProgress((msg) => {
-        if (scanning) { setStatus(msg); window.TMActivity && window.TMActivity.update('scan', msg); }
+        if (!scanning) return;
+        const pretty = setProgress(msg);
+        window.TMActivity && window.TMActivity.update('scan', pretty);
       });
     }
     if (window.surface && window.surface.onProgress) {

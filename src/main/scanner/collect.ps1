@@ -7,7 +7,12 @@ $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference    = 'SilentlyContinue'
 
 # Progress markers go to stderr (never stdout) so they can't corrupt the JSON.
-function Step { param($m) try { [Console]::Error.WriteLine('@@STEP@@' + $m) } catch { } }
+# Each marker carries a step index and the fixed total so the UI can show a real
+# progress bar ("step N of M"), not just a spinner. Keep $StepTotal in sync with
+# the number of Step calls below.
+$script:StepN     = 0
+$script:StepTotal = 11
+function Step { param($m) $script:StepN++; try { [Console]::Error.WriteLine('@@STEP@@' + [string]$script:StepN + '/' + [string]$script:StepTotal + ' ' + $m) } catch { } }
 function Safe { param([scriptblock]$b) try { & $b } catch { $null } }
 
 # Any terminating error is reported to stderr with a FATAL marker; nothing goes to stdout.

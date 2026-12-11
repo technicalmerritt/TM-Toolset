@@ -1,6 +1,6 @@
 {
-  "version": "0.70.109",
-  "notes": "Issue Scanner: fixed the hosts-file check crying wolf. It used to flag ANY custom line in the hosts file as suspicious — so ad-blocker lists, development entries, and even a harmless byte-order mark on the file tripped a Security warning on nearly every machine. It now only warns when something genuinely dodgy is there: a well-known domain (Windows Update, an antivirus, or a bank) being tampered with, or a site redirected to a specific server — the actual malware / cracked-software signature. Ordinary ad-block/dev entries now show as a calm, non-alarming note instead. Also fixes the 'Hosts entries' count on the System Information tab for files that carry a byte-order mark.",
-  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.109.zip",
-  "sha256": "f5d0c3eb5c09c994bedc77dccf074c6c90e68e217d87d53dc66b4b5e775db351"
+  "version": "0.70.110",
+  "notes": "Issue Scanner now shows real progress instead of just a spinner. As the scan runs you get a progress bar and a \"Step N of 11\" label (Reading system information - Checking storage - Security - Devices - Event logs - Malware - Network - and so on), so there's a clear sense of how far along it is and how much is left - handy when scanning a customer's machine. The same live step also shows in the top-bar background-activity pill.",
+  "zip": "tmtoolset-app-0.70.110.zip",
+  "sha256": "c2bbdb2c91801903377bc28abc9064778dc4df38e88bdc6c3b019c4ee47126e7"
 }

@@ -204,7 +204,13 @@
 
       <div id="scanStatus" class="scan-status" hidden>
         <div class="spinner" aria-hidden="true"></div>
-        <p id="scanStatusText" class="muted" role="status" aria-live="polite"></p>
+        <div class="scan-status__main">
+          <p id="scanStatusText" class="muted" role="status" aria-live="polite"></p>
+          <div class="scan-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Scan progress">
+            <div id="scanProgressFill" class="scan-progress__fill"></div>
+          </div>
+          <p id="scanProgressStep" class="scan-progress__step muted" aria-hidden="true"></p>
+        </div>
         <button id="scanStop" class="btn btn--ghost btn--danger" type="button">Stop</button>
       </div>
 
