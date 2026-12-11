@@ -1154,6 +1154,19 @@
     renderBody();
   }
 
+  // Other tabs (the Battery tab's replacement finder) hand a battery over here
+  // for a full quote: open Parts → Laptops on the battery part type and search.
+  window.tmParts = {
+    async openBattery(q) {
+      const tab = document.querySelector('.tab[data-tab="parts"]');
+      if (tab) tab.click();
+      await load();
+      sub = 'laptops'; setPtype('battery'); lq = String(q || '').trim();
+      syncSubtabs(); renderBody();
+      if (lq) runLiveCompare(lq);
+    },
+  };
+
   window.addEventListener('DOMContentLoaded', () => {
     els.pricing = $('#partsPricing'); els.body = $('#partsBody'); els.sub = $('#partsSub');
     if (!els.body) return;

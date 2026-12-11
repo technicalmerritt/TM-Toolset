@@ -1,6 +1,6 @@
 {
-  "version": "0.71.2",
-  "notes": "Parts → Laptops: Laptops and Spares added to the supplier list (and the Suppliers tick-list). Its button opens a Laptops and Spares search for the part number or model, for batteries, chargers and screens. It can't show live prices in-app because the site blocks automated searches; AJ Parts and Target Components still price live. Includes 0.71.1 (Backup tab shows and locks a running job) and 0.71.0 (GPU live sensors).",
-  "zip": "tmtoolset-app-0.71.2.zip",
-  "sha256": "4b9214e2ad53ba673dec56e5a7d98ac763c3ed9f18d94fe8f07d999d7065a1e6"
+  "version": "0.72.0",
+  "notes": "Battery tab: new replacement battery finder. When a pack is worn it shows the part numbers that fit (read from the fitted pack and the parts database, click to copy), what to match before buying, and a list of reputable UK sources: the laptop maker's own parts store, authorised resellers and established specialists (no marketplaces). \"Check live prices\" pulls real prices and stock from Tekeurope, Genius Parts and AJ Parts, plus Target Components once your keys are in Parts, and tags each listing Genuine, Compatible or Check listing. \"Quote this battery in Parts\" opens Parts with the number ready. The Syncro note now includes the replacement part numbers. Healthy packs keep it folded away. Includes 0.71.2 (Laptops and Spares in Parts), 0.71.1 (Backup job lock) and 0.71.0 (GPU live sensors).",
+  "zip": "tmtoolset-app-0.72.0.zip",
+  "sha256": "1cd8aa79dddffa4c521c1a25136addbbe2838d49022cd898e5089bfa0b1bf6ea"
 }

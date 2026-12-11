@@ -1,0 +1,405 @@
+'use strict';
+
+// Replacement battery finder, shown under the health card on the Battery tab.
+// Works out which part numbers fit this laptop (from what the fitted pack reports
+// to Windows, plus the synced parts database) and lists a short, vetted set of
+// reputable UK sources. Four of them return live prices through the main-process
+// supplier search; the rest open their own search page. Marketplaces (eBay,
+// Amazon, AliExpress) are deliberately never searched from here.
+(function () {
+  // ---------- vetted sources ----------
+  // group: 'maker' = the laptop maker or a reseller it authorises; 'spec' =
+  // established UK specialist. brand: only shown when the laptop matches.
+  // live: passed to window.parts.search (main pins which hosts it will fetch).
+  const enc = encodeURIComponent;
+  const SOURCES = [
+    { id: 'hp', group: 'maker', name: 'HP Parts Store', tag: 'Maker', tagCls: 'genuine', brand: /\bhp\b|hewlett/i, term: 'hpspare',
+      why: 'HP’s own UK parts store. Search by the HP spare number (like 933321-855), not the battery code.',
+      url: (q) => q ? 'https://www.hp.com/gb-en/parts-store/search/products/' + enc(q) : 'https://www.hp.com/gb-en/parts-store/' },
+    { id: 'dell', group: 'maker', name: 'Dell Parts UK', tag: 'Maker', tagCls: 'genuine', brand: /dell|alienware/i,
+      why: 'Dell’s own UK parts store. Matches Dell part numbers (like 1VX1H).',
+      url: (q) => q ? 'https://www.dell.com/en-uk/search/' + enc(q) : 'https://www.dell.com/en-gb/shop/dell-parts/partsforyourdell' },
+    { id: 'lenovo', group: 'maker', name: 'Lenovo Parts Lookup', tag: 'Maker', tagCls: 'genuine', brand: /lenovo|thinkpad|ideapad|thinkbook|legion|yoga/i,
+      why: 'Find the exact battery FRU number by serial before you buy.',
+      url: () => 'https://support.lenovo.com/gb/en/parts-lookup' },
+    { id: 'asus', group: 'maker', name: 'ASUS UK Part Shop', tag: 'Maker', tagCls: 'genuine', brand: /asus/i,
+      why: 'ASUS genuine parts for repair shops. Free trade account (ACUK_Parts@asus.com). Search the code on the pack, like C31N1912.',
+      url: (q) => q ? 'https://partshop.asus.com/uk/catalogsearch/result/?q=' + enc(q) : 'https://partshop.asus.com/uk/' },
+    { id: 'microsoft', group: 'maker', name: 'Microsoft Store', tag: 'Maker', tagCls: 'genuine', brand: /microsoft|surface/i, term: 'model',
+      why: 'Genuine Surface replacement batteries, searched by device name.',
+      url: (q, ctx) => 'https://www.microsoft.com/en-gb/search/shop?q=' + enc(((ctx && ctx.model) || 'Surface') + ' replacement battery') },
+    { id: 'apple', group: 'maker', name: 'Apple Self Service Repair', tag: 'Apple authorised', tagCls: 'genuine', brand: /apple|macbook/i,
+      why: 'Genuine Mac parts from Apple’s authorised store. Needs the serial number.',
+      url: () => 'https://selfservicerepair.eu/en-GB/home' },
+    { id: 'samsung', group: 'maker', name: 'Samsung Parts', tag: 'Samsung authorised', tagCls: 'genuine', brand: /samsung|galaxy book/i,
+      why: 'Samsung’s UK self-repair parts partner, for Galaxy Book models.',
+      url: () => 'https://buysamsungparts.com/' },
+    { id: 'framework', group: 'maker', name: 'Framework', tag: 'Maker', tagCls: 'genuine', brand: /framework/i,
+      why: 'Framework’s own UK store.',
+      url: () => 'https://frame.work/gb/en/products/battery' },
+    { id: 'tekeurope', group: 'maker', name: 'Tekeurope', tag: 'HP authorised', tagCls: 'genuine',
+      why: 'On HP’s UK authorised parts reseller list. Trading since 2004. 6-month warranty. Pick “New” when ordering.',
+      live: { live: 'woo', base: 'https://tekeurope.co.uk' },
+      url: (q) => 'https://tekeurope.co.uk/?s=' + enc(q) + '&post_type=product' },
+    { id: 'geniusparts', group: 'maker', name: 'Genius Parts', tag: 'Acer partner', tagCls: 'genuine',
+      why: 'Official Acer parts partner. Also stocks genuine Dell and HP packs.',
+      live: { live: 'shopify', base: 'https://geniusparts.co.uk' },
+      url: (q) => 'https://geniusparts.co.uk/search?q=' + enc(q) },
+    { id: 'ajparts', group: 'spec', name: 'AJ Parts', tag: 'Trade', tagCls: 'trade',
+      why: 'UK parts specialist and Dell partner. Sells genuine packs and its own-brand replacements.',
+      live: { live: 'shopify', base: 'https://www.ajparts.co.uk' },
+      url: (q) => 'https://www.ajparts.co.uk/search?q=' + enc(q) },
+    { id: 'target', group: 'spec', name: 'Target Components', tag: 'Trade', tagCls: 'trade', exVat: true,
+      why: 'UK trade distributor. Shows your ex-VAT trade price once your account keys are saved in Parts.',
+      live: { live: 'target' },
+      url: () => 'https://www.targetcomponents.co.uk/' },
+    { id: 'lambdatek', group: 'spec', name: 'LambdaTek', tag: 'Specialist', tagCls: 'trade',
+      why: 'Strong part-number search. Lists the maker’s own pack beside BTI and Origin Storage. Prices shown ex VAT.',
+      url: (q) => 'https://www.lambda-tek.com/shop/?region=GB&searchString=' + enc(q) },
+    { id: 'laptopbattery', group: 'spec', name: 'LaptopBattery.co.uk', tag: 'Specialist', tagCls: 'trade',
+      why: 'NRG Parts Ltd, Basingstoke, since 2006. Genuine and compatible packs, labelled.',
+      url: (q) => 'https://laptopbattery.co.uk/search.php?search_query=' + enc(q) },
+    { id: 'laptopsandspares', group: 'spec', name: 'Laptops and Spares', tag: 'Mostly compatible', tagCls: 'compat',
+      why: 'IT Parts (Europe) Ltd, sister company to PSA Parts. 1-year warranty.',
+      url: (q) => 'https://www.laptopsandspares.com/index.php?route=product/search&filter_name=' + enc(q) },
+    { id: 'ifixit', group: 'spec', name: 'iFixit', tag: 'Specialist', tagCls: 'trade',
+      why: 'Genuine and tested packs with repair guides. Ships to the UK from Germany, duties included.',
+      url: (q) => 'https://www.ifixit.com/Search?query=' + enc(q) },
+  ];
+
+  // What the fitted pack's name (powercfg battery report "Id") says, per brand.
+  // Patterns from real battery reports; each returns an orderable part or model
+  // code, or nothing. Generic names ("Primary", "ASUS Battery") give nothing.
+  const ID_RULES = [
+    { re: /^DELL\s+([0-9A-Z]{5})[0-9A-Z]{2,3}$/i, pick: (m) => m[1] },
+    { re: /^(\d{2}[A-Z]{2}\d{3}|4[25][NT]\d{4}|[5S]B1[0-9A-Z]{7}|L\d{2}[A-Z]\d[A-Z0-9]{3,4})$/i, pick: (m) => m[1] }, // Lenovo FRU / pack
+    { re: /^(A[CLPS]\d{2}[A-Z][0-9A-Z]{2})$/i, pick: (m) => m[1] }, // Acer
+    { re: /^([A-Z]{2}\d{2})\d{3}(XL)$/i, pick: (m) => m[1] + m[2] }, // HP family + Wh, e.g. SS03050XL -> SS03XL
+    { re: /^(HB[0-9A-Z]{7,10})(-\d{2}[A-Z]?)?$/i, pick: (m) => m[1] }, // Huawei
+    { re: /^(PA\d{4}U-\d[A-Z0-9]{3})$/i, pick: (m) => m[1] }, // Toshiba / Dynabook
+    { re: /^([ABC]\d{2}N\d{4}(-\d)?)$/i, pick: (m) => m[1] }, // Asus label code, if ever reported
+  ];
+  function fittedPart(b) {
+    const id = String((b && b.id) || '').trim();
+    for (const r of ID_RULES) { const m = id.match(r.re); if (m) return r.pick(m).toUpperCase(); }
+    const serial = String((b && b.serial) || '');
+    const rz = serial.match(/RC30-?(\d{4})/i); // Razer puts the part in the serial
+    if (rz) return 'RC30-' + rz[1];
+    return '';
+  }
+
+  // ---------- state ----------
+  let pc = null;          // this-PC detection (cached for the session)
+  let pcTried = false;
+  let pcDone = false;
+  let db = null;          // synced parts database
+  let dbTried = false;
+  const extra = [];       // part numbers the tech typed from the label
+  let expanded = false;   // healthy pack: the tech asked to see the options
+  let live = null;        // { key, loading, items, perSupplier }
+  let host = null, lastData = null;
+
+  function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  function toast(m) { const t = document.getElementById('toast'); if (!t) return; t.textContent = m; t.classList.add('toast--show'); setTimeout(() => t.classList.remove('toast--show'), 2200); }
+  function openUrl(u) { if (u && window.sys && window.sys.openUrl) window.sys.openUrl(u); }
+  function norm(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  function money(n) { return '£' + Number(n).toFixed(2); }
+
+  function primaryBattery(data) {
+    const bs = (Array.isArray(data.batteries) ? data.batteries : data.batteries ? [data.batteries] : []).filter(Boolean);
+    if (!bs.length) return null;
+    return bs.slice().sort((a, b) => (Number(b.wearPct) || 0) - (Number(a.wearPct) || 0))[0];
+  }
+  function wearOf(b) { return typeof b.wearPct === 'number' && Number.isFinite(b.wearPct) ? Math.max(0, b.wearPct) : null; }
+
+  // Best curated model in the parts database for this PC (same token match the
+  // Parts tab uses), and its researched/pinned battery numbers.
+  function dbModel() {
+    if (!db || !db.models || !pc) return null;
+    const q = ((pc.brand || '') + ' ' + (pc.friendly || pc.model || '')).toLowerCase();
+    const toks = q.split(/[^a-z0-9]+/).filter((t) => t.length > 1);
+    if (!toks.length) return null;
+    // Every word with a digit in it (840, G6, T14) must match a whole word of
+    // the entry, so "HP EliteBook 840 G6" never borrows the 840 G7's numbers.
+    const must = toks.filter((t) => /\d/.test(t));
+    if (!must.length) return null;
+    let best = null, bestScore = 0;
+    for (const id of Object.keys(db.models)) {
+      const m = db.models[id] || {};
+      const hay = new Set(((m.brand || '') + ' ' + (m.model || '') + ' ' + (m.aliases || '')).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+      if (!must.every((t) => hay.has(t))) continue;
+      let sc = 0; toks.forEach((t) => { if (hay.has(t)) sc += 1; });
+      if (sc > bestScore) { bestScore = sc; best = Object.assign({ id }, m); }
+    }
+    return best && bestScore >= 2 ? best : null;
+  }
+  function dbNumbers(m) {
+    if (!m || !db || !db.entries) return [];
+    const e = db.entries[m.id + '|battery'];
+    return e && Array.isArray(e.numbers) ? e.numbers.filter((n) => n && n.pn) : [];
+  }
+
+  function brandText(b) { return [pc && pc.brand, pc && pc.manufacturer, pc && pc.friendly, b && b.id].filter(Boolean).join(' '); }
+  function modelText() { return pc ? ((pc.brand ? pc.brand + ' ' : '') + (pc.friendly || pc.model || '')).trim() : ''; }
+
+  function termsFor(b) {
+    const out = [];
+    const add = (pn) => { const v = String(pn || '').trim(); if (v && !out.some((x) => norm(x) === norm(v))) out.push(v); };
+    extra.forEach(add);
+    add(fittedPart(b));
+    dbNumbers(dbModel()).forEach((n) => add(n.pn));
+    return out.slice(0, 4);
+  }
+  function termForSource(s, terms, ctx) {
+    if (s.term === 'model') return ctx.model || '';
+    if (s.term === 'hpspare') { const sp = terms.find((t) => /^(L\d{5}|\d{6})-\d{3}$/i.test(t)); if (sp) return sp; }
+    return terms[0] || (ctx.model ? ctx.model + ' battery' : '');
+  }
+
+  // A listing title says "genuine" or "compatible"; anything else is unlabelled.
+  function kindOf(title) {
+    const t = String(title || '');
+    if (/compatible|replacement|non[- ]?genuine|\bfor (dell|hp|lenovo|acer|asus|toshiba|msi|samsung)\b/i.test(t)) return 'compat';
+    if (/\b(genuine|original|oem)\b/i.test(t)) return 'genuine';
+    return '';
+  }
+  // The listing that best answers this source: its title must contain one of the
+  // searched numbers (shops also return loose matches), in stock first, cheapest.
+  function bestFor(id, terms) {
+    if (!live || !live.items) return null;
+    const keys = terms.map(norm).filter((k) => k.length >= 4);
+    const mine = live.items.filter((it) => it.supplierId === id && keys.some((k) => norm(it.title).includes(k)));
+    if (!mine.length) return null;
+    mine.sort((a, b) => (a.inStock === b.inStock ? 0 : a.inStock ? -1 : 1) || ((a.priceNum || 1e9) - (b.priceNum || 1e9)));
+    return { item: mine[0], more: mine.length - 1 };
+  }
+
+  async function checkLive(terms) {
+    if (!(window.parts && window.parts.search) || !terms.length) return;
+    const key = terms.join('|');
+    live = { key, loading: true, items: [], perSupplier: [] };
+    draw();
+    const sups = SOURCES.filter((s) => s.live).map((s) => Object.assign({ id: s.id, name: s.name }, s.live));
+    let r = null;
+    try { r = await window.parts.search({ queries: terms, suppliers: sups }); } catch (e) { /* shown below */ }
+    if (!live || live.key !== key) return; // superseded
+    live = { key, loading: false, items: (r && r.items) || [], perSupplier: (r && r.perSupplier) || [], failed: !(r && r.ok) };
+    draw();
+  }
+
+  // ---------- render ----------
+  function render(container, data) {
+    host = container; lastData = data;
+    if (!host) return;
+    const b = data && data.hasBattery ? primaryBattery(data) : null;
+    if (!b) return; // desktop / no battery: nothing to replace
+    const card = el('section', 'drive-card bf');
+    card.id = 'batteryFinder';
+    host.appendChild(card);
+    draw();
+    if (!(window.parts && window.parts.thisPc)) pcDone = true;
+    if (!pcTried && window.parts && window.parts.thisPc) {
+      pcTried = true;
+      window.parts.thisPc().then((r) => { if (r && r.ok) pc = r; }).catch(() => {}).finally(() => { pcDone = true; draw(); });
+    }
+    if (!dbTried && window.partsdb && window.partsdb.get) {
+      dbTried = true;
+      window.partsdb.get().then((d) => { if (d && d.models) db = d; }).catch(() => {}).finally(draw);
+    }
+  }
+
+  function draw() {
+    const card = host && host.querySelector('#batteryFinder');
+    if (!card || !lastData) return;
+    const b = primaryBattery(lastData);
+    if (!b) return;
+    card.innerHTML = '';
+    const wear = wearOf(b);
+    const health = wear == null ? null : Math.max(1, Math.min(100, Math.round(100 - wear)));
+    const pill = wear == null ? ['warn', 'Wear unknown'] : wear >= 40 ? ['bad', 'Replacement recommended'] : wear >= 25 ? ['warn', 'Worth quoting'] : ['good', 'No replacement needed'];
+
+    const head = el('div', 'bf-head');
+    const h = el('h3', 'bf-title');
+    h.appendChild(batteryIcon());
+    h.appendChild(document.createTextNode('Replacement battery'));
+    head.appendChild(h);
+    head.appendChild(el('span', 'bf-pill bf-pill--' + pill[0], pill[1]));
+    card.appendChild(head);
+
+    if (wear != null && wear < 25 && !expanded) {
+      const q = el('div', 'bf-quiet');
+      q.appendChild(el('p', 'muted', 'This battery is healthy, so the finder stays out of the way.'));
+      const btn = el('button', 'btn btn--ghost btn--sm', 'Show replacement options'); btn.type = 'button';
+      btn.addEventListener('click', () => { expanded = true; draw(); });
+      q.appendChild(btn);
+      card.appendChild(q);
+      return;
+    }
+
+    const lead = wear == null
+      ? 'Windows didn’t report this pack’s design capacity, so wear is unknown. These are the part numbers that fit and where to buy one safely.'
+      : wear >= 25
+        ? 'This pack is down to ' + health + '% of its design capacity. These are the part numbers that fit this laptop and where to buy one safely.'
+        : 'For when the customer asks anyway, or the pack is swollen despite reading healthy.';
+    card.appendChild(el('p', 'bf-lead', lead));
+
+    // This laptop
+    card.appendChild(el('div', 'bf-sub', 'This laptop'));
+    const kv = el('div', 'kv bf-kv');
+    const add = (k, v) => { kv.append(el('div', 'kv__k', k), v instanceof Node ? v : el('div', 'kv__v', v)); };
+    add('Model', !pcDone ? 'Identifying…' : (modelText() || 'Couldn’t identify this model'));
+    const fp = el('div', 'kv__v');
+    const bits = [b.manufacturer, b.chemistry, b.designCapacity ? (b.designCapacity / 1000).toFixed(1) + ' Wh design' : ''].filter(Boolean).join(' · ');
+    fp.appendChild(document.createTextNode(bits + (bits ? ' · ' : '')));
+    const fitted = fittedPart(b);
+    if (b.id && b.id !== 'Primary' && fitted) { fp.appendChild(document.createTextNode('reports ')); fp.appendChild(el('code', null, b.id)); }
+    else fp.appendChild(document.createTextNode('no part number reported to Windows'));
+    add('Fitted pack', fp);
+    card.appendChild(kv);
+
+    // Part numbers
+    card.appendChild(el('div', 'bf-sub', 'Part numbers that fit'));
+    const terms = termsFor(b);
+    const rm = dbModel();
+    const nums = dbNumbers(rm);
+    if (terms.length) {
+      const row = el('div', 'bf-pns');
+      terms.forEach((t) => {
+        const isExtra = extra.some((x) => norm(x) === norm(t));
+        const isFitted = norm(t) === norm(fitted);
+        const n = nums.find((x) => norm(x.pn) === norm(t));
+        const chip = el('button', 'bf-pn' + (isExtra || isFitted ? ' bf-pn--fitted' : ''));
+        chip.type = 'button'; chip.title = 'Copy ' + t;
+        chip.appendChild(el('code', null, t));
+        if (n && n.confidence != null && !isFitted) chip.appendChild(el('span', 'bf-conf' + (n.confidence < 80 ? ' bf-conf--mid' : ''), (n.confirmed || n.confidence >= 100) ? 'yours' : n.confidence + '%'));
+        const note = isExtra ? 'typed from the label' : isFitted ? 'reported by the fitted pack' : (n && n.note) || '';
+        if (note) chip.appendChild(el('span', 'bf-pn__note', note));
+        chip.addEventListener('click', () => { if (window.tmCopy) window.tmCopy(t).then((ok) => { if (ok) toast('Copied ' + t); }); });
+        row.appendChild(chip);
+      });
+      card.appendChild(row);
+      card.appendChild(el('p', 'bf-hint', 'Click a number to copy it.' + (nums.length ? ' Percentages are how well each number is corroborated in the parts database.' : '') + ' Always confirm against the label on the old pack before ordering.'));
+    } else {
+      card.appendChild(el('p', 'bf-hint', (modelText() ? 'No verified part number for the ' + modelText() + ' yet' : 'No part number yet') + ', and the pack doesn’t report one to Windows. Type the number printed on the old pack and every source below uses it.'));
+    }
+    const addRow = el('div', 'bf-add');
+    const inp = el('input', 'bf-input'); inp.type = 'text'; inp.id = 'bfPnInput';
+    inp.placeholder = terms.length ? 'Add another number from the pack label' : 'Part number from the pack label, e.g. A41-D15';
+    inp.setAttribute('aria-label', 'Part number from the pack label');
+    const addBtn = el('button', 'btn btn--ghost btn--sm', 'Use this number'); addBtn.type = 'button';
+    const doAdd = () => {
+      const v = inp.value.trim().toUpperCase().slice(0, 40);
+      if (!v || !/[A-Z0-9]/.test(v)) return;
+      if (!extra.some((x) => norm(x) === norm(v))) extra.unshift(v);
+      live = null; draw();
+    };
+    addBtn.addEventListener('click', doAdd);
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') doAdd(); });
+    addRow.append(inp, addBtn);
+    card.appendChild(addRow);
+
+    // Match before you buy
+    card.appendChild(el('div', 'bf-sub', 'Match before you buy'));
+    const match = el('div', 'bf-match');
+    const mi = (t, d) => { const m = el('div', 'bf-match__item'); m.appendChild(el('b', null, t)); m.appendChild(el('span', null, d)); match.appendChild(m); };
+    mi('Part number', 'Exact match, or listed by the laptop maker as interchangeable');
+    mi(b.designCapacity ? 'Capacity near ' + Math.round(b.designCapacity / 1000) + ' Wh' : 'Capacity', 'A pack claiming much more than the original is a counterfeit tell');
+    mi('Voltage and connector', 'Read both off the old pack label. A different voltage means a different cell count: never fit it');
+    card.appendChild(match);
+
+    // Sources
+    const ctx = { model: modelText() };
+    const bt = brandText(b);
+    const shown = SOURCES.filter((s) => !s.brand || s.brand.test(bt));
+    const sh = el('div', 'bf-srchead');
+    sh.appendChild(el('div', 'bf-sub', 'Reputable sources'));
+    sh.appendChild(el('span', 'bf-spacer'));
+    const liveKey = terms.join('|');
+    const isLoading = !!(live && live.loading && live.key === liveKey);
+    const priced = !!(live && !live.loading && live.key === liveKey);
+    const lb = el('button', 'btn btn--primary btn--sm', isLoading ? 'Checking…' : priced ? 'Check again' : 'Check live prices');
+    lb.type = 'button'; lb.id = 'bfLive';
+    lb.disabled = isLoading || !terms.length;
+    if (!terms.length) lb.title = 'Add a part number first';
+    lb.addEventListener('click', () => checkLive(terms));
+    sh.appendChild(lb);
+    card.appendChild(sh);
+    if (priced && live.failed) card.appendChild(el('p', 'bf-hint bf-hint--warn', 'Live prices couldn’t be fetched. Check the connection, or open each source below.'));
+
+    const list = el('div', 'bf-srcs');
+    let lastGroup = '';
+    shown.forEach((s) => {
+      if (s.group !== lastGroup) { lastGroup = s.group; list.appendChild(el('div', 'bf-grp', s.group === 'maker' ? 'Maker and authorised resellers' : 'Established specialists')); }
+      const row = el('div', 'bf-src');
+      const mid = el('div', 'bf-src__mid');
+      const name = el('div', 'bf-src__name', s.name);
+      name.appendChild(el('span', 'bf-tag bf-tag--' + s.tagCls, s.tag));
+      mid.appendChild(name);
+      mid.appendChild(el('div', 'bf-src__why', s.why));
+      row.appendChild(mid);
+
+      const price = el('div', 'bf-src__price');
+      const q = termForSource(s, terms, ctx);
+      let openHref = s.url(q, ctx);
+      if (s.live) {
+        const ps = priced ? (live.perSupplier || []).find((p) => p.id === s.id) : null;
+        const best = priced ? bestFor(s.id, terms) : null;
+        if (isLoading) { const sp = el('span', 'spinner bf-spin'); sp.setAttribute('aria-label', 'Checking'); price.appendChild(sp); }
+        else if (best) {
+          const it = best.item;
+          price.appendChild(el('div', 'bf-cost', it.priceNum != null ? money(it.priceNum) : it.price));
+          if (s.exVat) price.appendChild(el('div', 'bf-stock', 'ex VAT'));
+          price.appendChild(el('div', 'bf-stock' + (it.inStock ? ' bf-stock--in' : ''), it.inStock ? 'In stock' : 'Out of stock'));
+          const k = kindOf(it.title);
+          price.appendChild(el('div', 'bf-kind bf-kind--' + (k || 'none'), k === 'genuine' ? 'Genuine' : k === 'compat' ? 'Compatible' : 'Check listing'));
+          if (best.more > 0) price.appendChild(el('div', 'bf-stock', '+' + best.more + ' more'));
+          row.title = it.title;
+          if (it.url) openHref = it.url;
+        } else if (priced && ps && ps.status === 'open') price.appendChild(el('span', 'bf-dash', s.id === 'target' ? 'add keys in Parts' : 'open to check'));
+        else if (priced && ps && ps.status === 'blocked') price.appendChild(el('span', 'bf-dash', 'couldn’t reach'));
+        else if (priced) price.appendChild(el('span', 'bf-dash', 'no exact match'));
+        else price.appendChild(el('span', 'bf-dash', 'live price'));
+      } else price.appendChild(el('span', 'bf-dash', 'open to check'));
+      row.appendChild(price);
+
+      const open = el('button', 'btn btn--sm btn--ghost', 'Open ↗'); open.type = 'button';
+      open.setAttribute('aria-label', 'Open ' + s.name);
+      open.addEventListener('click', () => openUrl(openHref));
+      row.appendChild(open);
+      list.appendChild(row);
+    });
+    card.appendChild(list);
+
+    const foot = el('div', 'bf-foot');
+    foot.appendChild(alertIcon());
+    const ft = el('div');
+    ft.appendChild(el('strong', null, 'Marketplaces are left out on purpose. '));
+    ft.appendChild(document.createTextNode('eBay, Amazon and AliExpress listings are where most counterfeit and uncertified lithium packs come from, so they are never searched from this tab. Live results are tagged from the listing title; check the listing before ordering. '));
+    if (window.tmParts && window.tmParts.openBattery) {
+      const a = el('button', 'bf-link', 'Quote this battery in Parts'); a.type = 'button';
+      a.addEventListener('click', () => window.tmParts.openBattery(terms[0] || (ctx.model ? ctx.model + ' battery' : '')));
+      ft.appendChild(a);
+    }
+    foot.appendChild(ft);
+    card.appendChild(foot);
+  }
+
+  function svgIcon(cls, paths) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const s = document.createElementNS(NS, 'svg');
+    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', cls);
+    paths.forEach(([tag, attrs]) => { const p = document.createElementNS(NS, tag); Object.keys(attrs).forEach((k) => p.setAttribute(k, attrs[k])); s.appendChild(p); });
+    return s;
+  }
+  function batteryIcon() { return svgIcon('bf-ico bf-ico--accent', [['rect', { x: 1, y: 6, width: 18, height: 12, rx: 2, ry: 2 }], ['line', { x1: 23, y1: 13, x2: 23, y2: 11 }]]); }
+  function alertIcon() { return svgIcon('bf-ico bf-ico--warn', [['path', { d: 'M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z' }], ['line', { x1: 12, y1: 9, x2: 12, y2: 13 }], ['line', { x1: 12, y1: 17, x2: 12.01, y2: 17 }]]); }
+
+  // Part numbers the finder settled on, for the Syncro note.
+  function summary(data) {
+    const b = data && data.hasBattery ? primaryBattery(data) : null;
+    if (!b) return [];
+    return termsFor(b);
+  }
+
+  window.TMBatteryFinder = { render, summary, _test: { fittedPart, kindOf } };
+})();

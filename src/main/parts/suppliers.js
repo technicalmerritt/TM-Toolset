@@ -22,7 +22,7 @@ async function getText(url, { timeoutMs = 12000, accept } = {}) {
 
 function toNum(v) { const n = Number(String(v).replace(/[^0-9.]/g, '')); return isFinite(n) && n > 0 ? n : null; }
 function gbp(n) { return '£' + Number(n).toFixed(2); }
-function decode(s) { return String(s || '').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').trim(); }
+function decode(s) { return String(s || '').replace(/&#x([0-9a-f]+);/gi, (m, h) => { const n = parseInt(h, 16); return n > 31 && n < 0x110000 ? String.fromCodePoint(n) : ' '; }).replace(/&#(\d+);/g, (m, d) => { const n = Number(d); return n > 31 && n < 0x110000 ? String.fromCodePoint(n) : ' '; }).replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').trim(); }
 
 // ---- Shopify stores (/search/suggest.json) ----
 async function shopify(base, name, query, limit = 12) {
@@ -42,6 +42,39 @@ async function shopify(base, name, query, limit = 12) {
     };
   }).filter((x) => x.title);
   return { ok: true, items };
+}
+
+// ---- WooCommerce stores (public Store API: /wp-json/wc/store/v1/products) ----
+// Read-only product search every WooCommerce shop exposes to its own storefront.
+// Prices come back in minor units (pence) with the shop's display tax setting.
+async function woo(base, name, query, limit = 12) {
+  const root = base.replace(/\/+$/, '');
+  const u = root + '/wp-json/wc/store/v1/products?search=' + encodeURIComponent(query) + '&per_page=' + limit;
+  const r = await getText(u, { accept: 'application/json' });
+  if (!r.ok) return { ok: false, status: r.status };
+  let j; try { j = JSON.parse(r.text); } catch { return { ok: false, status: r.status }; }
+  if (!Array.isArray(j)) return { ok: false, status: r.status };
+  const items = j.map((p) => {
+    const pr = p.prices || {};
+    const minor = Number.isFinite(Number(pr.currency_minor_unit)) ? Number(pr.currency_minor_unit) : 2;
+    const raw = Number(pr.price);
+    const price = Number.isFinite(raw) && raw > 0 && (!pr.currency_code || pr.currency_code === 'GBP') ? raw / Math.pow(10, minor) : null;
+    const inStock = p.is_in_stock !== false && p.is_purchasable !== false;
+    return {
+      supplier: name, title: decode(p.name), priceNum: price, price: price != null ? gbp(price) : '—',
+      url: typeof p.permalink === 'string' && /^https:\/\//.test(p.permalink) ? p.permalink : root,
+      inStock, stock: inStock ? 'In stock' : 'Out of stock',
+      image: (p.images && p.images[0] && p.images[0].thumbnail) || '',
+    };
+  }).filter((x) => x.title);
+  return { ok: true, items };
+}
+
+// Main only fetches live prices from these shop hosts. The renderer supplies the
+// supplier list, so pin what a "base" may point at rather than fetching any URL.
+const LIVE_HOSTS = { shopify: ['www.ajparts.co.uk', 'ajparts.co.uk', 'geniusparts.co.uk'], woo: ['tekeurope.co.uk'] };
+function allowedBase(kind, base) {
+  try { const u = new URL(String(base)); return u.protocol === 'https:' && (LIVE_HOSTS[kind] || []).includes(u.hostname); } catch { return false; }
 }
 
 // ---- eBay Browse API (reliable; needs the tech's eBay developer keys) ----
@@ -162,7 +195,14 @@ async function testTarget(creds) {
 // Per-supplier dispatch. `sup` = { id, name, live, base }.
 async function searchOne(sup, query, opts) {
   try {
-    if (sup.live === 'shopify' && sup.base) return await shopify(sup.base, sup.name, query);
+    if (sup.live === 'shopify' && sup.base) {
+      if (!allowedBase('shopify', sup.base)) return { ok: false, status: 0, unsupported: true };
+      return await shopify(sup.base, sup.name, query);
+    }
+    if (sup.live === 'woo' && sup.base) {
+      if (!allowedBase('woo', sup.base)) return { ok: false, status: 0, unsupported: true };
+      return await woo(sup.base, sup.name, query);
+    }
     if (sup.live === 'ebay') {
       const c = opts && opts.ebay;
       if (c && c.appId && c.certId) { try { return await ebayBrowse(sup.name, query, c); } catch (e) { /* fall through to HTML */ } }
@@ -184,7 +224,7 @@ async function searchOne(sup, query, opts) {
 async function searchAll(suppliers, queries, opts) {
   const terms = (Array.isArray(queries) ? queries : [queries]).map((x) => String(x || '').trim()).filter(Boolean).slice(0, 4);
   if (!terms.length) return { ok: false, items: [], perSupplier: [], message: 'No search term.' };
-  const live = (suppliers || []).filter((s) => s.live === 'shopify' || s.live === 'ebay' || s.live === 'target');
+  const live = (suppliers || []).filter((s) => s && (s.live === 'shopify' || s.live === 'woo' || s.live === 'ebay' || s.live === 'target'));
   const jobs = [];
   live.forEach((s) => terms.forEach((term) => jobs.push({ s, term })));
   const settled = await Promise.allSettled(jobs.map((j) => searchOne(j.s, j.term, opts || {})));
