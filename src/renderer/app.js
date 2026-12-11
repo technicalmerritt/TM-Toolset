@@ -27,6 +27,7 @@ window.addEventListener('DOMContentLoaded', () => {
     debloat: document.getElementById('panel-debloat'),
     privacy: document.getElementById('panel-privacy'),
     parts: document.getElementById('panel-parts'),
+    pcbuilder: document.getElementById('panel-pcbuilder'),
     board: document.getElementById('panel-board'),
     logs: document.getElementById('panel-logs'),
     backup: document.getElementById('panel-backup'),

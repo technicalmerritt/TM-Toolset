@@ -1,6 +1,6 @@
 {
-  "version": "0.72.1",
-  "notes": "Colour emoji replaced with the same thin line icons the sidebar uses, across Information insights, Diagnose event headings, Parts & Quotes (buttons, headings, stock hints), Feedback, the Board Repair file list, the Disk usage tree, Backup and Privacy. The Parts part-type list is now plain text. Includes 0.72.0 (battery finder on the Battery tab).",
-  "zip": "tmtoolset-app-0.72.1.zip",
-  "sha256": "ce0f21a0e043348c7398e5ba2d06cf23e6406c7b9c7605972725343f3b1dd35d"
+  "version": "0.73.0",
+  "notes": "New PC Builder tab (Parts & sourcing): build a PC from live Target stock at the counter. Pick Budget, Mid-range or High-end plus the games and uses it's for, and \"Pick a build for this\" chooses a compatible build that hits the frame-rate target (built-in graphics when they're enough, with room to upgrade on mid-range and high-end). Every part is checked for socket, memory type, case size, cooler and power; Windows 11 Home is included by default and can be removed. Product photos, estimated frame rates from published benchmarks, a customer view that hides trade prices, and quotes that go to the Syncro ticket or a basket on your Target account (never ordered automatically). Needs your Target keys (Parts & Quotes). Battery tab: the finder now shows the packs that fit, every number each pack is sold under and other packs that also fit, from a researched cross-reference of 172 laptops. Fixes: model matching could pick the wrong laptop when another model listed it as an alias (HP 255 G8 vs 250 G8); the 255 G8 battery is HW03XL.",
+  "zip": "tmtoolset-app-0.73.0.zip",
+  "sha256": "bb93b57e7fbc5c4ee57ac4cb473391be6f1a44c75ac94c1cb05cd972e74b467a"
 }

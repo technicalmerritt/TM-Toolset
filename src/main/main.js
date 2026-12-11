@@ -2666,6 +2666,57 @@ function registerIpc() {
     return require('./parts/suppliers').testTarget(c);
   });
 
+  // ---- PC Builder (in-shop builds from live Target stock) ----
+  const pcbTarget = require('./parts/target');
+  pcbTarget.init(getDataDir());
+  const PCB_DEFAULTS = { markupPct: 15, buildFee: 83.33, includeVat: true, delivery: { contact: '', company: '', line1: '', line2: '', town: '', postcode: '', phone: '', email: '' } };
+  async function readPcbSettings() {
+    const cfg = await readConfig();
+    const p = (cfg.pcb && typeof cfg.pcb === 'object') ? cfg.pcb : {};
+    return Object.assign({}, PCB_DEFAULTS, p, { delivery: Object.assign({}, PCB_DEFAULTS.delivery, p.delivery || {}) });
+  }
+  const pcbCreds = async () => { try { return await settings.getTargetForApi(); } catch { return {}; } };
+  ipcMain.handle('pcb:catalog', async (_evt, a) => {
+    try { const r = await pcbTarget.catalog(await pcbCreds(), String((a && a.slot) || ''), !!(a && a.force)); return r.ok ? { ok: true, data: r } : { ok: false, error: r.message || 'Could not load parts.', code: r.code || '' }; }
+    catch (e) { return { ok: false, error: (e && e.message) || 'Could not load parts.' }; }
+  });
+  ipcMain.handle('pcb:check', async (_evt, a) => {
+    try { const r = await pcbTarget.stockCheck(await pcbCreds(), Array.isArray(a && a.codes) ? a.codes : []); return r.ok ? { ok: true, data: r.items } : { ok: false, error: r.message }; }
+    catch (e) { return { ok: false, error: (e && e.message) || 'Check failed.' }; }
+  });
+  ipcMain.handle('pcb:image', async (_evt, a) => {
+    try { const r = await pcbTarget.image(String((a && a.url) || '')); return r.ok ? { ok: true, data: r.data } : { ok: false, error: r.message }; }
+    catch { return { ok: false, error: 'Image failed.' }; }
+  });
+  ipcMain.handle('pcb:basket', async (_evt, a) => {
+    try {
+      const s = await readPcbSettings();
+      const r = await pcbTarget.basketCreate(await pcbCreds(), { lines: (a && a.lines) || [], ref: (a && a.ref) || 'TM build', delivery: s.delivery });
+      if (r.ok) tmLog('pcb', 'basket', 'created', 'Target basket ' + (r.ordnum || '?') + ', ' + ((a && a.lines) || []).length + ' lines');
+      return r.ok ? { ok: true, data: r } : { ok: false, error: r.message };
+    } catch (e) { return { ok: false, error: (e && e.message) || 'Basket failed.' }; }
+  });
+  ipcMain.handle('pcb:getSettings', async () => {
+    try { const s = await readPcbSettings(); const t = await settings.getTargetPublic(); return { ok: true, data: Object.assign(s, { hasKeys: !!(t && t.hasKeys) }) }; }
+    catch (e) { return { ok: false, error: (e && e.message) || 'Could not read settings.' }; }
+  });
+  ipcMain.handle('pcb:saveSettings', async (_evt, a) => {
+    try {
+      const cur = await readPcbSettings(); const x = a || {};
+      const n = (v, lo, hi, d) => { const f = parseFloat(v); return isFinite(f) ? Math.min(hi, Math.max(lo, f)) : d; };
+      const str = (v, max) => String(v == null ? '' : v).slice(0, max);
+      const next = {
+        markupPct: n(x.markupPct, 0, 200, cur.markupPct),
+        buildFee: n(x.buildFee, 0, 2000, cur.buildFee),
+        includeVat: x.includeVat === undefined ? cur.includeVat : !!x.includeVat,
+        delivery: Object.assign({}, cur.delivery),
+      };
+      if (x.delivery && typeof x.delivery === 'object') for (const k of Object.keys(PCB_DEFAULTS.delivery)) if (x.delivery[k] !== undefined) next.delivery[k] = str(x.delivery[k], 60);
+      const cfg = await readConfig(); cfg.pcb = next; await writeConfig(cfg);
+      return { ok: true, data: next };
+    } catch (e) { return { ok: false, error: (e && e.message) || 'Could not save settings.' }; }
+  });
+
   // ---- Shared part-number database (harvest + pin, synced via GitHub) ----
   function partsDbPath() { return path.join(getDataDir(), 'parts-db.json'); }
   async function readPartsDb() {
@@ -2800,6 +2851,64 @@ function registerIpc() {
     } catch { /* offline / no token — carry on with local */ }
   }
   ipcMain.handle('partsdb:get', async () => readPartsDb());
+
+  // ---- Battery cross-reference (battery-packs.json): read-only, kept apart from
+  // parts-db.json so older app versions, which rewrite parts-db.json on sync, can
+  // never drop it. Order: this session's copy -> GitHub -> last downloaded copy ->
+  // the copy bundled with the app.
+  let batteryPacks = null; let batteryPacksAt = 0;
+  const BATTERY_TTL_MS = 6 * 60 * 60 * 1000;
+  // Keep only well-formed entries, so one bad commit to battery-packs.json can't break the finder.
+  function cleanBatteryPacks(j) {
+    if (!j || typeof j !== 'object' || !j.packs || typeof j.packs !== 'object' || Array.isArray(j.packs) || !j.models || typeof j.models !== 'object' || Array.isArray(j.models)) return null;
+    const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+    const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
+    const packs = {};
+    for (const [id, p] of Object.entries(j.packs)) {
+      if (!p || typeof p !== 'object' || typeof id !== 'string' || id.length > 40) continue;
+      const codes = Array.isArray(p.codes) ? p.codes.filter((c) => typeof c === 'string' && c.length && c.length <= 40).slice(0, 80) : [];
+      const primary = str(p.primary, 40) || codes[0]; if (!primary) continue;
+      packs[id] = { primary, codes, cells: num(p.cells), volts: num(p.volts), wh: num(p.wh), confidence: num(p.confidence), sources: Array.isArray(p.sources) ? p.sources.filter((x) => typeof x === 'string' && /^https:\/\//.test(x)).slice(0, 10) : [] };
+    }
+    const models = {};
+    for (const [id, m] of Object.entries(j.models)) {
+      if (!m || typeof m !== 'object' || typeof id !== 'string' || id.length > 120) continue;
+      const list = Array.isArray(m.packs) ? m.packs.filter((e) => e && typeof e === 'object' && typeof e.pack === 'string' && packs[e.pack]).map((e) => ({ pack: e.pack, role: e.role === 'alternative' ? 'alternative' : 'standard', confidence: num(e.confidence), differs: str(e.differs, 600) })) : [];
+      models[id] = { packs: list, note: str(m.note, 2000) };
+    }
+    return { version: num(j.version) || 1, updated: str(j.updated, 40), packs, models, unverified: Array.isArray(j.unverified) ? j.unverified.filter((x) => typeof x === 'string').slice(0, 500) : [] };
+  }
+  function batteryPacksPath() { return path.join(getDataDir(), 'battery-packs.json'); }
+  async function fetchBatteryPacks() {
+    const repo = await getUpdateRepo();
+    const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 10000);
+    try {
+      const r = await fetch('https://api.github.com/repos/' + repo + '/contents/battery-packs.json?ref=' + UPDATE_BRANCH, { headers: { 'User-Agent': 'TMToolset', Accept: 'application/vnd.github.raw' }, signal: ac.signal });
+      if (!r.ok) return null;
+      const max = 5 * 1024 * 1024;
+      const len = parseInt(r.headers.get('content-length') || '', 10); if (isFinite(len) && len > max) return null;
+      const reader = r.body && r.body.getReader ? r.body.getReader() : null; let text;
+      if (reader) { const chunks = []; let total = 0; for (;;) { const { done, value } = await reader.read(); if (done) break; total += value.length; if (total > max) { try { await reader.cancel(); } catch { /* ignore */ } return null; } chunks.push(Buffer.from(value)); } text = Buffer.concat(chunks).toString('utf8'); }
+      else { text = await r.text(); if (Buffer.byteLength(text) > max) return null; }
+      return cleanBatteryPacks(JSON.parse(text));
+    } catch { return null; } finally { clearTimeout(t); }
+  }
+  ipcMain.handle('batterypacks:get', async (_evt, a) => {
+    try {
+      const force = !!(a && a.force);
+      if (batteryPacks && !force && Date.now() - batteryPacksAt < BATTERY_TTL_MS) return { ok: true, data: batteryPacks };
+      const remote = await fetchBatteryPacks();
+      if (remote) {
+        batteryPacks = remote; batteryPacksAt = Date.now();
+        try { const p = batteryPacksPath(); const tmp = p + '.tmp-' + process.pid; await fsp.writeFile(tmp, JSON.stringify(remote), 'utf8'); await fsp.rename(tmp, p); } catch { /* cache is best-effort */ }
+        return { ok: true, data: remote };
+      }
+      if (batteryPacks) return { ok: true, data: batteryPacks };
+      try { const j = JSON.parse(await fsp.readFile(batteryPacksPath(), 'utf8')); const c = cleanBatteryPacks(j); if (c) { batteryPacks = c; batteryPacksAt = Date.now() - BATTERY_TTL_MS + 10 * 60 * 1000; return { ok: true, data: c }; } } catch { /* no download yet */ }
+      try { const j = JSON.parse(await fsp.readFile(path.join(__dirname, 'parts', 'battery-packs.json'), 'utf8')); const c = cleanBatteryPacks(j); if (c) { batteryPacks = c; batteryPacksAt = Date.now() - BATTERY_TTL_MS + 10 * 60 * 1000; return { ok: true, data: c }; } } catch { /* not bundled */ }
+      return { ok: false, error: 'Battery cross-reference not available.' };
+    } catch (e) { return { ok: false, error: (e && e.message) || 'Battery cross-reference failed.' }; }
+  });
   ipcMain.handle('partsdb:sync', async () => {
     const local = await readPartsDb();
     const { token } = await settings.getGithubForApi();

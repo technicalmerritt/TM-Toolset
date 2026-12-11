@@ -379,8 +379,12 @@
     const ql = String(query || '').toLowerCase();
     const toks = ql.split(/[^a-z0-9]+/).filter((t) => t.length > 1);
     if (!toks.length) return null;
-    let best = null, bestScore = 0;
-    const consider = (obj) => { const hay = (obj.brand + ' ' + obj.model + ' ' + (obj.aliases || '')).toLowerCase(); let s = 0; toks.forEach((t) => { if (hay.includes(t)) s += 1; }); if (s > bestScore) { bestScore = s; best = obj; } };
+    // Most matched words wins, as before; curated entries are considered first and
+    // keep ties. Between two database entries with the same count, the one whose own
+    // name matches more wins ("HP 255 G8" -> 255 G8, not the 250 G8 that lists
+    // "255 g8" as an alias).
+    let best = null, bestScore = 0, bestOwn = 0;
+    const consider = (obj) => { const own = (obj.brand + ' ' + obj.model).toLowerCase(); const hay = own + ' ' + String(obj.aliases || '').toLowerCase(); let s = 0, ownHits = 0; toks.forEach((t) => { if (hay.includes(t)) { s += 1; if (own.includes(t)) ownHits += 1; } }); if (s > bestScore || (s === bestScore && best && best._db && obj._db && ownHits > bestOwn)) { bestScore = s; bestOwn = ownHits; best = obj; } };
     (D.laptops || []).forEach(consider);
     const models = (partsDb && partsDb.models) || {};
     Object.keys(models).forEach((id) => { const e = models[id]; consider({ id, brand: e.brand, model: e.model, aliases: e.aliases, _db: true }); });
@@ -394,8 +398,8 @@
     if (Object.keys(ent).some((k) => k.indexOf(rm.id + '|') === 0)) return rm.id;
     const toks = (rm.brand + ' ' + rm.model + ' ' + (rm.aliases || '')).toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 1);
     const models = partsDb.models || {};
-    let best = null, bestScore = 0;
-    Object.keys(models).forEach((id) => { const e = models[id]; const hay = (e.brand + ' ' + e.model + ' ' + (e.aliases || '')).toLowerCase(); let s = 0; toks.forEach((t) => { if (hay.indexOf(t) >= 0) s += 1; }); if (s > bestScore) { bestScore = s; best = id; } });
+    let best = null, bestScore = 0, bestOwn = 0;
+    Object.keys(models).forEach((id) => { const e = models[id]; const own = (e.brand + ' ' + e.model).toLowerCase(); const hay = own + ' ' + String(e.aliases || '').toLowerCase(); let s = 0, ownHits = 0; toks.forEach((t) => { if (hay.indexOf(t) >= 0) { s += 1; if (own.indexOf(t) >= 0) ownHits += 1; } }); if (s > bestScore || (s === bestScore && ownHits > bestOwn)) { bestScore = s; bestOwn = ownHits; best = id; } });
     return (best && bestScore >= 2) ? best : rm.id;
   }
   // Researched/pinned part numbers for a resolved model + the current part type.

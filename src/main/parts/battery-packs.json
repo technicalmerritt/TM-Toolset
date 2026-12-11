@@ -1,0 +1,4957 @@
+{
+ "version": 1,
+ "updated": "2026-12-11T22:37:18Z",
+ "about": "Laptop battery cross-reference for TM Toolset. Each pack lists every number it is sold under; each laptop lists the packs that fit it. Researched against maker sources and UK listings; confidence is 0-100.",
+ "packs": {
+  "AP19B8K": {
+   "primary": "AP19B8K",
+   "codes": [
+    "AP19B8K",
+    "KT.0030G.022",
+    "GC02002YE10"
+   ],
+   "cells": 3,
+   "volts": 11.25,
+   "wh": 43.08,
+   "confidence": 85,
+   "sources": [
+    "https://geniusparts.co.uk/products/acer-aspire-a114-21-a114-33-a115-32-a314-22-a314-23p-battery-kt-0030g-022",
+    "https://www.ipc-computer.eu/acer/notebook/extensa-serie/extensa-15-ex215-22/battery-69805308",
+    "https://www.ipc-computer.eu/laptop-spare-parts/batteries/battery-ap19b8k-69808010",
+    "https://www.ipc-computer.eu/laptop-spare-parts/batteries/battery-kt.0030g.022-69808034",
+    "https://www.laptopbatteryexpress.com/Acer-AP19B8K-Battery-for-Swift-3-SF314-p/ace-ap19b8k.htm"
+   ]
+  },
+  "AP19B5K": {
+   "primary": "AP19B5K",
+   "codes": [
+    "AP19B5K",
+    "KT.00305.011"
+   ],
+   "cells": 3,
+   "volts": 11.55,
+   "wh": 41,
+   "confidence": 70,
+   "sources": [
+    "https://www.ipc-computer.eu/laptop-spare-parts/batteries/battery-kt.00305.011-88478556"
+   ]
+  },
+  "AP16M4J": {
+   "primary": "AP16M4J",
+   "codes": [
+    "AP16M4J",
+    "KT.00204.009",
+    "AP16M5J",
+    "KT.00205.004",
+    "KT.00205.005",
+    "KT.00205.006",
+    "KT.00205.007"
+   ],
+   "cells": 2,
+   "volts": 7.6,
+   "wh": 37,
+   "confidence": 82,
+   "sources": [
+    "https://geniusparts.co.uk/products/acer-aspire-a111-31-a114-21-a114-32-a114-33-a115-31-battery-kt-00205-006",
+    "https://geniusparts.co.uk/products/acer-aspire-a114-21-a114-33-a115-31-a115-32-a314-21-battery-4870mah-kt-00204-009",
+    "https://www.ipc-computer.eu/acer/notebook/extensa-serie/extensa-15-ex215-22/battery-78226016",
+    "https://www.ipc-computer.eu/laptop-spare-parts/batteries/battery-ap16m5j-31492770",
+    "https://www.ipc-computer.eu/laptop-spare-parts/batteries/battery-kt.00205.004-31492860",
+    "https://www.ipc-computer.eu/laptop-spare-parts/batteries/battery-kt.00205.006-31584943"
+   ]
+  },
+  "AP18C8K": {
+   "primary": "AP18C8K",
+   "codes": [
+    "AP18C8K",
+    "AP18C4K",
+    "KT.0030G.020",
+    "KT.00304.012"
+   ],
+   "cells": 3,
+   "volts": 11.25,
+   "wh": 50.29,
+   "confidence": 76,
+   "sources": [
+    "https://ajparts.co.uk/products/ajp-ap18c8k-11-55v-50wh-4350mah-3-cell-li-ion-replacement-battery-for-acer-laptops",
+    "https://geniusparts.co.uk/products/acer-aspire-a114-61-a114-61l-a314-22-a315-23-a315-23g-battery-kt-0030g-020",
+    "https://geniusparts.co.uk/products/acer-aspire-a114-61-a114-61l-a314-22-a315-23-a315-42-battery-kt-00304-012",
+    "https://nzbattery.co.nz/acer-nz/battery-acer-chromebook-712-c871.htm",
+    "https://www.ipc-computer.de/acer/notebook/travelmate-serie/p/travelmate-p2-tmp215-53/",
+    "https://www.ipc-computer.de/acer/notebook/travelmate-serie/p/travelmate-p2-tmp215-53/akku-78231785"
+   ]
+  },
+  "KT00304008": {
+   "primary": "KT.00304.008",
+   "codes": [
+    "KT.00304.008",
+    "KT.00307.006"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 45,
+   "confidence": 68,
+   "sources": [
+    "https://www.ifixit.com/products/acer-chromebook-ap13j7k-battery",
+    "https://www.ipc-computer.eu/laptop-spare-parts/batteries/battery-kt.00304.008-91736459",
+    "https://www.nzbattery.co.nz/acer-nz/battery-acer-chromebook-512-c851.htm",
+    "https://www.nzbattery.co.nz/acer-nz/battery-acer-chromebook-512-c852.htm"
+   ]
+  },
+  "AP18K4K": {
+   "primary": "AP18K4K",
+   "codes": [
+    "AP18K4K",
+    "KT.00304.013"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 48,
+   "confidence": 80,
+   "sources": [
+    "https://www.ipc-computer.eu/laptop-spare-parts/batteries/battery-kt.00304.013-92790729",
+    "https://www.nzbattery.co.nz/acer-nz/battery-acer-chromebook-spin-311-r721t.htm"
+   ]
+  },
+  "AP19A8K": {
+   "primary": "AP19A8K",
+   "codes": [
+    "AP19A8K",
+    "KT.00305.012"
+   ],
+   "cells": 3,
+   "volts": 11.55,
+   "wh": 41,
+   "confidence": 72,
+   "sources": [
+    "https://www.ipc-computer.eu/laptop-spare-parts/batteries/battery-kt.00305.012-77796040",
+    "https://www.laptopbatteryexpress.com/Acer-AP19A8K-Battery-for-Chromebook-Spin-311-p/ace-cp311.htm"
+   ]
+  },
+  "AP16L5J": {
+   "primary": "AP16L5J",
+   "codes": [
+    "AP16L5J",
+    "KT.00205.008",
+    "KT.00205.009",
+    "KT.00205.002"
+   ],
+   "cells": 2,
+   "volts": 7.7,
+   "wh": 36,
+   "confidence": 75,
+   "sources": [
+    "https://www.ipc-computer.eu/laptop-spare-parts/batteries/battery-kt.00205.002-31384748",
+    "https://www.ipc-computer.eu/laptop-spare-parts/batteries/battery-kt.00205.008-70722976",
+    "https://www.nzbattery.co.nz/acer-nz/battery-acer-chromebook-spin-513-cp513-1h.htm"
+   ]
+  },
+  "AP16L8J": {
+   "primary": "AP16L8J",
+   "codes": [
+    "AP16L8J",
+    "KT.0020G.010"
+   ],
+   "cells": 2,
+   "volts": null,
+   "wh": null,
+   "confidence": 52,
+   "sources": [
+    "https://www.nzbattery.co.nz/acer-nz/battery-acer-chromebook-spin-513-cp513-1h.htm"
+   ]
+  },
+  "AP18E8M": {
+   "primary": "AP18E8M",
+   "codes": [
+    "AP18E8M",
+    "AP18E7M",
+    "KT.00407.009",
+    "KT.00407.007"
+   ],
+   "cells": 4,
+   "volts": 15.4,
+   "wh": 57.48,
+   "confidence": 85,
+   "sources": [
+    "https://geniusparts.co.uk/products/acer-aspire-nitro-a715-74g-an515-43-an515-44-an515-45-battery-kt-00407-009",
+    "https://www.ipc-computer.eu/acer/notebook/nitro-serie/nitro-5-an515-54/battery-114008465",
+    "https://www.ipc-computer.eu/acer/notebook/nitro-serie/nitro-5-an515-54/battery-73533051",
+    "https://www.ipc-computer.eu/acer/notebook/nitro-serie/nitro-5-an515-55/",
+    "https://www.ipc-computer.eu/acer/notebook/nitro-serie/nitro-5-an515-57/",
+    "https://www.ipc-computer.eu/acer/notebook/predator-serie/predator-helios-300-ph315-52/"
+   ]
+  },
+  "KT0040G013": {
+   "primary": "KT.0040G.013",
+   "codes": [
+    "KT.0040G.013"
+   ],
+   "cells": 4,
+   "volts": null,
+   "wh": 57,
+   "confidence": 55,
+   "sources": [
+    "https://geniusparts.co.uk/products/acer-aspire-nitro-a715-74g-an515-43-an515-44-an515-45-battery-black-kt-0040g-013"
+   ]
+  },
+  "AP21D8M": {
+   "primary": "AP21D8M",
+   "codes": [
+    "AP21D8M",
+    "KT.0040G.015"
+   ],
+   "cells": 4,
+   "volts": 15.4,
+   "wh": 57.48,
+   "confidence": 92,
+   "sources": [
+    "https://geniusparts.co.uk/products/acer-nitro-an515-58-anv15-51-an16-51-an515-46-an515-47-battery-kt-0040g-015",
+    "https://www.ipc-computer.eu/acer/notebook/nitro-serie/nitro-5-an515-58/battery-133136343",
+    "https://www.laptopbatteryexpress.com/Acer-Nitro-5-AN515-58-Battery-p/ace-ap21d8m-an51558.htm"
+   ]
+  },
+  "AP18C7M": {
+   "primary": "AP18C7M",
+   "codes": [
+    "AP18C7M",
+    "KT.00407.008"
+   ],
+   "cells": 4,
+   "volts": 15.4,
+   "wh": 55.9,
+   "confidence": 92,
+   "sources": [
+    "https://geniusparts.co.uk/products/acer-conceptd-ap714-51gt-ap714-51t-cc315-72-cc315-72g-battery-black-kt-00407-008",
+    "https://www.ipc-computer.eu/acer/notebook/swift-serie/swift-5-sf514-54/battery-78232027",
+    "https://www.laptopbatteryexpress.com/Acer-AP18C7M-Battery-p/ace-ap18c7m.htm"
+   ]
+  },
+  "AP20CBL": {
+   "primary": "AP20CBL",
+   "codes": [
+    "AP20CBL"
+   ],
+   "cells": 3,
+   "volts": 11.55,
+   "wh": 53,
+   "confidence": 55,
+   "sources": [
+    "https://www.ipc-computer.de/acer/notebook/travelmate-serie/p/travelmate-p2-tmp215-53/akku-92908957"
+   ]
+  },
+  "A1965": {
+   "primary": "A1965",
+   "codes": [
+    "A1965",
+    "661-11676"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 49.9,
+   "confidence": 86,
+   "sources": [
+    "https://www.bestbuy.ca/en-ca/product/replacement-a1965-battery-for-apple-macbook-air-13-inch-a1932-a2179-2018-2019/19856604",
+    "https://www.ebay.co.uk/itm/134487470708",
+    "https://www.ebay.co.uk/itm/134488861348",
+    "https://www.ebay.co.uk/itm/275978118403",
+    "https://www.microcenter.com/quickView/667790/apple-macbook-air-13-(late-2018-mid-2019)-battery-model-a1965,-battery-and-replacement-service"
+   ]
+  },
+  "A2389": {
+   "primary": "A2389",
+   "codes": [
+    "A2389",
+    "661-16086"
+   ],
+   "cells": 3,
+   "volts": 11.39,
+   "wh": 49.9,
+   "confidence": 95,
+   "sources": [
+    "https://support.apple.com/en-gb/100587",
+    "https://www.ebay.co.uk/itm/194328358802",
+    "https://www.ebay.co.uk/itm/286007313094",
+    "https://www.ifixit.com/en-gb/products/macbook-air-13-a2337-late-2020-battery"
+   ]
+  },
+  "A2669": {
+   "primary": "A2669",
+   "codes": [
+    "A2669",
+    "661-26150"
+   ],
+   "cells": null,
+   "volts": 11.54,
+   "wh": 52.6,
+   "confidence": 95,
+   "sources": [
+    "https://support.apple.com/en-gb/100604",
+    "https://www.ebay.co.uk/itm/205691747161",
+    "https://www.ebay.co.uk/itm/266969404533",
+    "https://www.ifixit.com/Parts/Macbook_Air_M2_2022/Batteries"
+   ]
+  },
+  "A2797": {
+   "primary": "A2797",
+   "codes": [
+    "A2797",
+    "661-34706",
+    "923-08899"
+   ],
+   "cells": null,
+   "volts": 11.54,
+   "wh": 66.5,
+   "confidence": 95,
+   "sources": [
+    "https://support.apple.com/en-ca/104030",
+    "https://www.ebay.co.uk/itm/256636105835",
+    "https://www.ebay.co.uk/itm/405085832066",
+    "https://www.ifixit.com/products/macbook-air-15-2023-battery"
+   ]
+  },
+  "A2171": {
+   "primary": "A2171",
+   "codes": [
+    "A2171"
+   ],
+   "cells": 6,
+   "volts": 11.41,
+   "wh": 58.2,
+   "confidence": 92,
+   "sources": [
+    "https://support.apple.com/en-ke/100512",
+    "https://uk-store.ifixit.com/products/macbook-pro-13-retina-mid-2019-battery",
+    "https://www.ebay.co.uk/itm/233791137841",
+    "https://www.ebay.co.uk/itm/253779756481",
+    "https://www.ebay.co.uk/itm/257787723835"
+   ]
+  },
+  "A1964": {
+   "primary": "A1964",
+   "codes": [
+    "A1964"
+   ],
+   "cells": null,
+   "volts": 11.41,
+   "wh": 58,
+   "confidence": 90,
+   "sources": [
+    "https://eu-store.ifixit.com/products/macbook-pro-13-retina-mid-a1989-a2251-battery",
+    "https://www.bestbuy.ca/en-ca/product/replacement-a1964-laptop-battery-for-apple-macbook-pro-a1989-13-2018-2019-a2251-2020-emc3214-emc3358-020-02497-mr9q2ll-a/19858654",
+    "https://www.ebay.co.uk/itm/355768316050",
+    "https://www.ebay.co.uk/itm/406020275511"
+   ]
+  },
+  "A2519": {
+   "primary": "A2519",
+   "codes": [
+    "A2519"
+   ],
+   "cells": null,
+   "volts": 11.46,
+   "wh": 69.9,
+   "confidence": 92,
+   "sources": [
+    "https://www.ebay.co.uk/itm/175546280243",
+    "https://www.ebay.co.uk/itm/196983640807",
+    "https://www.ebay.co.uk/itm/257354218841",
+    "https://www.ebay.co.uk/itm/306190547623",
+    "https://www.ifixit.com/products/macbook-pro-14-a2442-a2779-a2918-battery"
+   ]
+  },
+  "A2527": {
+   "primary": "A2527",
+   "codes": [
+    "A2527"
+   ],
+   "cells": null,
+   "volts": 11.45,
+   "wh": 99.6,
+   "confidence": 92,
+   "sources": [
+    "https://support.apple.com/en-euro/103871",
+    "https://www.ebay.co.uk/itm/267296896106",
+    "https://www.ebay.co.uk/itm/276601445984",
+    "https://www.ebay.co.uk/itm/306397673750",
+    "https://www.ebay.co.uk/itm/365266287888",
+    "https://www.ifixit.com/en-gb/Parts/MacBook_Pro_16%22/Batteries"
+   ]
+  },
+  "C41N17312": {
+   "primary": "C41N1731-2",
+   "codes": [
+    "C41N1731-2",
+    "C41N17312",
+    "0B200-03400200",
+    "C41N1731-C"
+   ],
+   "cells": 4,
+   "volts": 15.4,
+   "wh": 66,
+   "confidence": 82,
+   "sources": [
+    "https://www.amazon.co.uk/KYUER-C41N1731-2-Battery-G512LWS-G532LWS/dp/B0BC42B6R9",
+    "https://www.batterybuy.co.uk/battery-asus/rog-strix-g15-g512lv-asus-battery.htm",
+    "https://www.sparepartworld.com/laptop-spare-parts/batteries/battery-c41n1731-2-46758690"
+   ]
+  },
+  "B31N1726": {
+   "primary": "B31N1726",
+   "codes": [
+    "B31N1726",
+    "B31BN91",
+    "0B200-02910000",
+    "0B200-02910200"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 48,
+   "confidence": 68,
+   "sources": [
+    "https://www.asuslaptopbattery.co.uk/asus-b31n1726-long-battery.htm",
+    "https://www.ebay.co.uk/itm/166883990447",
+    "https://www.ebay.co.uk/itm/175340826283",
+    "https://www.ebay.co.uk/itm/405481780600",
+    "https://www.ifixit.com/en-gb/products/asus-b31n1726-battery",
+    "https://www.sparepartworld.com/laptop-spare-parts/batteries/battery-b31n1726-46758681"
+   ]
+  },
+  "C41N2013": {
+   "primary": "C41N2013",
+   "codes": [
+    "C41N2013",
+    "C41N2013-1",
+    "0B200-03880000",
+    "0B200-03880100",
+    "0B200-03880200"
+   ],
+   "cells": 4,
+   "volts": 15.4,
+   "wh": 90,
+   "confidence": 86,
+   "sources": [
+    "https://www.amazon.co.uk/LAQUEENA-C41N2013-0B200-03880000-0B200-03880100-0B200-03880200/dp/B0DBF6LWZR",
+    "https://www.batterybuy.co.uk/battery-asus/rog-zephyrus-g15-ga503qr-hq007t-asus-battery.htm",
+    "https://www.bestbuy.ca/en-ca/product/new-genuine-asus-rog-zephyrus-g15-ga503-ga503q-ga503qm-ga503qr-ga503qs-battery-90wh/17383286",
+    "https://www.ifixit.com/Parts/Asus_ROG_Zephyrus_G15_GA503",
+    "https://www.power-supplier.co.uk/replacement-laptop-batteries/3870/ASUS/ROG+Zephyrus+G15+GA503QS-HN061T.htm"
+   ]
+  },
+  "C41N2010": {
+   "primary": "C41N2010",
+   "codes": [
+    "C41N2010",
+    "0B200-03890000"
+   ],
+   "cells": 4,
+   "volts": 15.48,
+   "wh": 56,
+   "confidence": 80,
+   "sources": [
+    "https://www.battery.org.uk/product/Asus/C41N2010/186105.html",
+    "https://www.ebay.co.uk/itm/404036497256",
+    "https://www.ifixit.com/products/asus-c41n2010-battery"
+   ]
+  },
+  "C41N1906": {
+   "primary": "C41N1906",
+   "codes": [
+    "C41N1906"
+   ],
+   "cells": 4,
+   "volts": 15.4,
+   "wh": 90,
+   "confidence": 65,
+   "sources": [
+    "https://www.battery.org.uk/product/Asus/C41N1906-1/184821.html",
+    "https://www.ebay.co.uk/itm/324707323657",
+    "https://www.ifixit.com/products/asus-c41n1906-battery"
+   ]
+  },
+  "C41N19061": {
+   "primary": "C41N1906-1",
+   "codes": [
+    "C41N1906-1"
+   ],
+   "cells": 4,
+   "volts": 15.4,
+   "wh": 90,
+   "confidence": 65,
+   "sources": [
+    "https://www.battery.org.uk/product/Asus/C41N1906-1/184821.html",
+    "https://www.ifixit.com/products/asus-c41n1906-battery"
+   ]
+  },
+  "B31N1911": {
+   "primary": "B31N1911",
+   "codes": [
+    "B31N1911",
+    "C31N1911",
+    "0B200-03580000",
+    "B0B200-03580300"
+   ],
+   "cells": 3,
+   "volts": 11.55,
+   "wh": 42,
+   "confidence": 82,
+   "sources": [
+    "https://www.amazon.co.uk/ASUNCELL-B31N1911-VivoBook-Notebook-0B200-03580000/dp/B0DDP24VHN",
+    "https://www.batterybuy.co.uk/battery-asus/vivobook-14-x413ea-ek1355-asus-battery.htm",
+    "https://www.ebay.co.uk/itm/317290586706"
+   ]
+  },
+  "B21N18182": {
+   "primary": "B21N1818-2",
+   "codes": [
+    "B21N1818-1",
+    "B21N1818-2",
+    "B21N1818-3"
+   ],
+   "cells": 2,
+   "volts": 7.6,
+   "wh": 32,
+   "confidence": 72,
+   "sources": [
+    "https://ipc-computer.eu/laptop-spare-parts/batteries/battery-b21n1818-3-69732579",
+    "https://www.ifixit.com/products/asus-b21n1818-2-laptop-battery",
+    "https://www.ipc-computer.eu/asus/notebook/vivobook-serie/vivobook-15-x509fa/",
+    "https://www.sparepartworld.com/laptop-spare-parts/batteries/battery-b21n1818-1-62039840",
+    "https://www.sparepartworld.com/laptop-spare-parts/batteries/battery-b21n1818-2-58710020"
+   ]
+  },
+  "C21N18181": {
+   "primary": "C21N1818-1",
+   "codes": [
+    "C21N1818-1"
+   ],
+   "cells": 2,
+   "volts": 7.7,
+   "wh": 37,
+   "confidence": 75,
+   "sources": [
+    "https://www.ifixit.com/Parts/Asus_VivoBook_15_X512DA/Batteries",
+    "https://www.ipc-computer.eu/asus/notebook/vivobook-serie/vivobook-15-x512fa/",
+    "https://www.sparepartworld.com/laptop-spare-parts/batteries/battery-c21n1818-1-45878257"
+   ]
+  },
+  "B21N1818": {
+   "primary": "B21N1818",
+   "codes": [
+    "B21N1818",
+    "0B200-03190400"
+   ],
+   "cells": 2,
+   "volts": 7.6,
+   "wh": 32,
+   "confidence": 68,
+   "sources": [
+    "https://www.ipc-computer.eu/asus/notebook/vivobook-serie/vivobook-15-x512fa/",
+    "https://www.ipc-computer.eu/laptop-spare-parts/batteries/battery-b21n1818-138950029"
+   ]
+  },
+  "B31N1842": {
+   "primary": "B31N1842",
+   "codes": [
+    "B31N1842",
+    "0B200-03440000",
+    "B31BME1"
+   ],
+   "cells": 3,
+   "volts": 11.52,
+   "wh": 42,
+   "confidence": 82,
+   "sources": [
+    "https://www.ebay.co.uk/itm/176726975308",
+    "https://www.pcupgrade.co.uk/laptop-parts/batteries/asus-vivobook-15-x513-series-replacement-laptop-notebook-battery/",
+    "https://www.subtel.co.uk/battery-for-asus-vivobook-15-m513-x513-s513ea-go-s15-s531-s15-x531-pro-14-oled-s15-s533-s15-942500.html"
+   ]
+  },
+  "C21N1818": {
+   "primary": "C21N1818",
+   "codes": [
+    "C21N1818",
+    "C21N1818-2",
+    "0B200-03280600",
+    "0B200-03280700",
+    "0B200-03910000",
+    "C21PPJH",
+    "C21PPC5"
+   ],
+   "cells": 2,
+   "volts": 7.7,
+   "wh": 37,
+   "confidence": 72,
+   "sources": [
+    "https://www.sparepartworld.com/asus/notebook/notebook-serie/x/x515ma/battery-98725330",
+    "https://www.sparepartworld.com/laptop-spare-parts/batteries/battery-0b200-03280700-100047701",
+    "https://www.sparepartworld.com/laptop-spare-parts/batteries/battery-615383-102174917",
+    "https://www.sparepartworld.com/laptop-spare-parts/batteries/battery-c21n1818-100047724"
+   ]
+  },
+  "C21N18183": {
+   "primary": "C21N1818-3",
+   "codes": [
+    "C21N1818-3"
+   ],
+   "cells": 2,
+   "volts": 7.7,
+   "wh": 37,
+   "confidence": 52,
+   "sources": [
+    "https://battpit.ca/products/asus-c21n1818-3-compatible-laptop-battery-7-7v-3800mah-29wh-conventional-li-polymer-_-las350-bp-k004",
+    "https://www.newegg.com/p/3C6-05VP-00HT1"
+   ]
+  },
+  "C31N1905": {
+   "primary": "C31N1905",
+   "codes": [
+    "C31N1905"
+   ],
+   "cells": 3,
+   "volts": 11.55,
+   "wh": 50,
+   "confidence": 78,
+   "sources": [
+    "https://cambridgeaccessories.co.uk/products/genuine-asus-vivobook-s15-s533fa-s533fl-d533ia-d533ua-4335mah-laptop-battery",
+    "https://www.battery.org.uk/product/Asus/C31N1905/183857.html",
+    "https://www.ebay.co.uk/itm/226427992572"
+   ]
+  },
+  "C31N1815": {
+   "primary": "C31N1815",
+   "codes": [
+    "C31N1815",
+    "0B200-03150000",
+    "C31POJ5"
+   ],
+   "cells": 3,
+   "volts": 11.55,
+   "wh": 50,
+   "confidence": 85,
+   "sources": [
+    "https://www.batteriesglobal.co.uk/laptop-battery/asus/C31N1815/1739463",
+    "https://www.ebay.co.uk/itm/221966531472",
+    "https://www.sparepartworld.com/laptop-spare-parts/batteries/battery-c31n1815-46758688"
+   ]
+  },
+  "C41N1904": {
+   "primary": "C41N1904",
+   "codes": [
+    "C41N1904",
+    "C41N1904-1",
+    "0B200-03660000",
+    "0B200-03660400",
+    "0B200-03660200",
+    "0B200-03660300",
+    "0B200-03660500"
+   ],
+   "cells": 4,
+   "volts": 15.48,
+   "wh": 67,
+   "confidence": 82,
+   "sources": [
+    "https://www.amazon.co.uk/Ukkipower-C41N1904-Replacement-ZenBook-VivoBook/dp/B0CQ7LFF4H",
+    "https://www.ebay.co.uk/itm/116352581374",
+    "https://www.replacement-laptop-battery.co.uk/asus-zenbook-14-ux425-battery-49668.html"
+   ]
+  },
+  "C31N1914": {
+   "primary": "C31N1914",
+   "codes": [
+    "C31N1914",
+    "0B200-03730100"
+   ],
+   "cells": 3,
+   "volts": 11.61,
+   "wh": 63,
+   "confidence": 75,
+   "sources": [
+    "https://www.ifixit.com/Parts/Asus_ZenBook_14_UM425",
+    "https://www.ipc-computer.eu/laptop-spare-parts/batteries/battery-c31n1914-97890881"
+   ]
+  },
+  "C41N1908": {
+   "primary": "C41N1908",
+   "codes": [
+    "C41N1908",
+    "C41PQ05",
+    "0B200-03610000",
+    "0B200-03610100",
+    "0B200-03610200"
+   ],
+   "cells": 4,
+   "volts": 15.4,
+   "wh": 76,
+   "confidence": 86,
+   "sources": [
+    "https://www.amazon.co.uk/BLESYS-C41N1908-Zephyrus-0B200-03610000-0B200-03610100/dp/B0CLJ6P1V1",
+    "https://www.battery.org.uk/product/Asus/C41N1908/184954.html",
+    "https://www.ebay.co.uk/itm/384894790532"
+   ]
+  },
+  "DXGH8": {
+   "primary": "DXGH8",
+   "codes": [
+    "DXGH8",
+    "G8VCF",
+    "H754V",
+    "0H754V"
+   ],
+   "cells": 4,
+   "volts": 7.6,
+   "wh": 52,
+   "confidence": 68,
+   "sources": [
+    "https://www.ifixit.com/Parts/Dell_XPS_13_9380",
+    "https://www.ifixit.com/products/dell-xps-13-battery-dxgh8"
+   ]
+  },
+  "69KF2": {
+   "primary": "69KF2",
+   "codes": [
+    "69KF2"
+   ],
+   "cells": 6,
+   "volts": 11.4,
+   "wh": 86,
+   "confidence": 68,
+   "sources": [
+    "https://www.ifixit.com/Parts/Dell_XPS_15_9500",
+    "https://www.ifixit.com/Parts/Dell_XPS_15_9510",
+    "https://www.ifixit.com/products/dell-69kf2-battery",
+    "https://www.ifixit.com/products/dell-xps-15-9500-battery"
+   ]
+  },
+  "6GTPY": {
+   "primary": "6GTPY",
+   "codes": [
+    "6GTPY"
+   ],
+   "cells": 6,
+   "volts": 11.4,
+   "wh": 97,
+   "confidence": 66,
+   "sources": [
+    "https://www.ifixit.com/Parts/Dell_XPS_15_9570",
+    "https://www.ifixit.com/products/dell-g6tpy-replacement-battery"
+   ]
+  },
+  "H5H20": {
+   "primary": "H5H20",
+   "codes": [
+    "H5H20"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 56,
+   "confidence": 60,
+   "sources": [
+    "https://www.ifixit.com/Parts/Dell_XPS_15_9570",
+    "https://www.ifixit.com/products/dell-h5h20-56-wh-replacement-battery"
+   ]
+  },
+  "PA5331U1BRS": {
+   "primary": "PA5331U-1BRS",
+   "codes": [
+    "PA5331U-1BRS",
+    "PA5331U",
+    "P000818700",
+    "P000793710"
+   ],
+   "cells": 4,
+   "volts": 15.4,
+   "wh": 42,
+   "confidence": 80,
+   "sources": [
+    "https://laptopbattery.co.uk/laptop-batteries/laptop-battery-for-toshiba-dynabook-portege-a30-e-tecra-a40-e-15-4v-2730mah/",
+    "https://www.amazon.co.uk/KYUER-PA5331U-1BRS-X30L-G-10H-X30L-G-10J-X30L-G-10K/dp/B0BGKYYZ2D",
+    "https://www.ebay.co.uk/itm/194832544557",
+    "https://www.ebay.co.uk/p/25042015790",
+    "https://www.ifixit.com/Parts/Toshiba_Dynabook_Tecra_A40-E/Batteries"
+   ]
+  },
+  "PA5278U1BRS": {
+   "primary": "PA5278U-1BRS",
+   "codes": [
+    "PA5278U-1BRS",
+    "PA5278U"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 48,
+   "confidence": 82,
+   "sources": [
+    "https://laptopbattery.co.uk/laptop-batteries/laptop-battery-for-toshiba-dynabook-portege-x30-tecra-x40-11-4v-4080mah/",
+    "https://www.amazon.co.uk/KYUER-PA5278U-1BRS-X30-D-11U-X30-D-161-X30-D-162/dp/B0B8S2J5NY",
+    "https://www.amazon.co.uk/PA5278U-1BRS-X40-D-10G-X40-D-10H-X30-D-10V-X30-D-10J/dp/B0CQP1XPY4",
+    "https://www.bestbuy.ca/en-ca/product/new-genuine-pa5278u-1brs-laptop-battery-compatible-with-toshiba-tecra-x40-x40-d-x40-e-x40-f-portege-x30-x30-d-x30-e-x30-f-series-pt28u-0ln03x-pt274u-01n001-11-4v-48wh-4080mah/19293548",
+    "https://www.ebay.co.uk/itm/126155457606",
+    "https://www.ebay.co.uk/itm/355984509421"
+   ]
+  },
+  "45881052S": {
+   "primary": "4588105-2S",
+   "codes": [
+    "4588105-2S",
+    "4588106-2S",
+    "4588106",
+    "40071698",
+    "40072215"
+   ],
+   "cells": 2,
+   "volts": 7.6,
+   "wh": 45.6,
+   "confidence": 80,
+   "sources": [
+    "https://emea.dynabook.com/declarationsofconformity",
+    "https://laptopbattery.co.uk/laptop-batteries/laptop-battery-for-toshiba-dynabook-satellite-pro-c40-g-c50-g-c50-e-10r-c50-h-c50-e-10q-7-6v-45-6wh-6000mah/",
+    "https://www.amazon.co.uk/ANTIEE-4588105-2S-40071698-Satellite-30027586/dp/B0D86NVWS8",
+    "https://www.amazon.co.uk/nengbattery-Replacement-4588105-2S-Satellite-C50-H-108/dp/B0D7GTNM1H",
+    "https://www.ebay.co.uk/itm/126109200580"
+   ]
+  },
+  "PA5366U1BRS": {
+   "primary": "PA5366U-1BRS",
+   "codes": [
+    "PA5366U-1BRS",
+    "PA5366U"
+   ],
+   "cells": 4,
+   "volts": 15.4,
+   "wh": 38.1,
+   "confidence": 65,
+   "sources": [
+    "https://www.123accu.nl/Toshiba-PA5366U-1BRS-accu-15-4-V-2450-mAh-123accu-huismerk-i53620.html",
+    "https://www.batterymart.com/p-cs-tol500nb-toshiba-laptop-battery.html",
+    "https://www.ebay.de/itm/204899529953",
+    "https://www.ebay.de/itm/396099550336"
+   ]
+  },
+  "PA5368U1BRS": {
+   "primary": "PA5368U-1BRS",
+   "codes": [
+    "PA5368U-1BRS",
+    "PA5368U"
+   ],
+   "cells": 4,
+   "volts": 15.4,
+   "wh": 38.1,
+   "confidence": 65,
+   "sources": [
+    "https://icd3s.com/product/pa5368u-1brs-toshiba-dynabook-satellite-pro-l50-g-battery-154v-381wh-2480mah-4-cell-li-ion/",
+    "https://laptopbattery.co.uk/laptop-batteries/laptop-battery-for-toshiba-dynabook-portege-a30-e-tecra-a40-e-15-4v-2730mah/",
+    "https://www.ebay.de/itm/225544125854"
+   ]
+  },
+  "PS0104UA1BRS": {
+   "primary": "PS0104UA1BRS",
+   "codes": [
+    "PS0104UA1BRS",
+    "PS0104UA-1BRS",
+    "G71C000ML110",
+    "P000834200"
+   ],
+   "cells": 4,
+   "volts": 15.4,
+   "wh": 53,
+   "confidence": 82,
+   "sources": [
+    "https://emea.dynabook.com/declarationsofconformity",
+    "https://store.emprgroup.com.au/dynabook-laptop-battery-for-a-series-a50-k.aspx",
+    "https://ubbthreads.com/store/item/Genuine-PS0104UA1BRS-Battery-For-Toshiba-Dynabook-Tecra-A40-J-12E-P000834200_256307123213.html",
+    "https://www.ebay.co.uk/itm/306327399058",
+    "https://www.ebay.co.uk/itm/306327402101",
+    "https://www.ebay.co.uk/itm/335618443575"
+   ]
+  },
+  "FRANGWAT01": {
+   "primary": "FRANGWAT01",
+   "codes": [
+    "FRANGWAT01"
+   ],
+   "cells": null,
+   "volts": null,
+   "wh": null,
+   "confidence": 60,
+   "sources": [
+    "https://frame.work/gb/en/products/battery?v=FRANGWAT01"
+   ]
+  },
+  "HT03XL": {
+   "primary": "HT03XL",
+   "codes": [
+    "HT03XL",
+    "HT03041XL",
+    "L11119-855",
+    "L11421-421",
+    "L11421-422",
+    "L11421-423",
+    "L11421-1C1",
+    "L11421-1C2",
+    "L11421-2C1",
+    "L11421-2C2",
+    "L11421-2C3",
+    "L11421-2D1",
+    "L11421-2D2",
+    "L11421-271",
+    "L11421-542",
+    "L11421-544",
+    "L11421-545",
+    "HSTNN-LB8L",
+    "HSTNN-LB8M",
+    "HSTNN-DB8R",
+    "HSTNN-DB8S",
+    "HSTNN-IB8O",
+    "HSTNN-UB7J",
+    "HSTNN-IB80"
+   ],
+   "cells": 3,
+   "volts": 11.34,
+   "wh": 41.04,
+   "confidence": 90,
+   "sources": [
+    "https://ajparts.co.uk/products/hp-250-g7-11-4v-3400mah-39wh-3-cell-replacement-ajp-laptop-battery",
+    "https://ebay.co.uk/itm/274850499154",
+    "https://gotlaptopparts.com/products/hp-15-6-250-g8-genuine-battery-11-34v-41-04wh-3440mah-ht03xl-l11119-855-406859243686",
+    "https://h30434.www3.hp.com/t5/Notebook-Hardware-and-Upgrade-Questions/Compatible-battery-for-HP-15s-fq2043na/td-p/9559159",
+    "https://h30434.www3.hp.com/t5/Notebook-Hardware-and-Upgrade-Questions/my-battery-is-dead/m-p/9464038",
+    "https://www.ebay.de/itm/276656062959"
+   ]
+  },
+  "HW03XL": {
+   "primary": "HW03XL",
+   "codes": [
+    "HW03XL",
+    "HW03041XL",
+    "L97300-005",
+    "L96887-421",
+    "L96887-1D1",
+    "L96887-AC1",
+    "L96887-2B1",
+    "HSTNN-IB90",
+    "HSTNN-LB8U",
+    "HSTNN-DB9Y",
+    "HSTNN-OB2A",
+    "HSTNN-IB9O"
+   ],
+   "cells": 3,
+   "volts": 11.34,
+   "wh": 41.04,
+   "confidence": 88,
+   "sources": [
+    "https://laptopbattery.co.uk/laptop-batteries/laptop-battery-for-hp-pavilion-15-eg-15-eh-17-cp-240-g9-245-g9-250-g9-255-g8-255-g9-470-g8-11-34v-3619mah/",
+    "https://www.ebay.co.uk/itm/227249687614",
+    "https://www.ebay.co.uk/itm/257074794979",
+    "https://www.ifixit.com/Answers/View/851858/Why+is+my+battery+finishing+in+seconds",
+    "https://www.ifixit.com/Parts/HP_255_G8/Batteries",
+    "https://www.ifixit.com/en-gb/products/hp-hw03xl-battery-genuine"
+   ]
+  },
+  "GM02XL": {
+   "primary": "GM02XL",
+   "codes": [
+    "GM02XL",
+    "GM02047XL",
+    "917725-855",
+    "917679-271",
+    "917679-2C1",
+    "917679-241",
+    "917679-541",
+    "HSTNN-DB7X",
+    "HSTNN-UB7M",
+    "GM02047XL-PL"
+   ],
+   "cells": 2,
+   "volts": 7.7,
+   "wh": 47.3,
+   "confidence": 90,
+   "sources": [
+    "https://manualowl.com/m/Hewlett-Packard/Chromebook-11-G6-EE/Manual/580123?page=31",
+    "https://support.hp.com/us-en/document/c06519663",
+    "https://www.amazon.co.uk/AKKEE-GM02XL-Chromebook-917725-855-HSTNN-DB7X/dp/B0CF22XF96",
+    "https://www.amazon.co.uk/DR-BATTERY-Chromebook-917679-271-917725-855/dp/B08QMQFTM9",
+    "https://www.cpumedics.com/hp-gb02xl-2-cell-gb02xl-gbo2xl-battery-for-hp-chromebook-x360-11-ae-11-g1-g6-14-ca-14-g5/",
+    "https://www.ebay.co.uk/itm/114247734619"
+   ]
+  },
+  "GB02XL": {
+   "primary": "GB02XL",
+   "codes": [
+    "GB02XL",
+    "GB02047XL",
+    "L42583-002",
+    "L42583-005",
+    "L42550-1C1",
+    "L42550-2C1",
+    "L42550-271",
+    "L42550-541",
+    "HSTNN-IB8W"
+   ],
+   "cells": 2,
+   "volts": 7.7,
+   "wh": 47.3,
+   "confidence": 90,
+   "sources": [
+    "https://manualowl.com/m/Hewlett-Packard/Chromebook-11-G7-EE/Manual/580131?page=36",
+    "https://www.amazon.co.uk/Battery-Chromebook-Education-14-db0000-14-db0001nf/dp/B0C6MC8H1M",
+    "https://www.amazon.co.uk/CSrose-Chromebook-14-DB0051CL-L42550-271-L42583-005/dp/B0F87V9P13",
+    "https://www.amazon.co.uk/FESTAS%C2%AE-Replacement-Chromebook-Education-14-DB0000/dp/B0D25XSBCJ",
+    "https://www.cpumedics.com/hp-gb02xl-2-cell-gb02xl-gbo2xl-battery-for-hp-chromebook-x360-11-ae-11-g1-g6-14-ca-14-g5/",
+    "https://www.ebay.com/itm/404237864553"
+   ]
+  },
+  "GH02XL": {
+   "primary": "GH02XL",
+   "codes": [
+    "GH02XL",
+    "GH02047XL",
+    "GH02047XL-PL",
+    "L75783-005",
+    "L75783-006",
+    "L75253-271",
+    "L75253-1C1",
+    "L75253-1D1",
+    "L75253-2C1",
+    "L75253-541",
+    "HSTNN-DB9M",
+    "HSTNN-IB9C"
+   ],
+   "cells": 2,
+   "volts": 7.7,
+   "wh": 47.36,
+   "confidence": 92,
+   "sources": [
+    "https://cdw.com/product/total-micro-battery-hp-chromebook-11-g8-11-g9-2-cell-47whr/7893477",
+    "https://manualowl.com/m/Hewlett-Packard/Chromebook-x360-11-G3-EE/Manual/580166?page=41",
+    "https://media.bechtle.com/asrc/180712/1c4b3d4ee288fc9434f5175bf56070570/c3/-/dcf30e088c3d4f36872253843fc2c3ae/bti-2-cell-hp-6000mah-battery-data-sheet-1",
+    "https://store.emprgroup.com.au/hpi-31588563-5-hp-chromebook-14-g6.aspx",
+    "https://www.amazon.co.uk/HSTNN-DB9M-L75253-271-L75783-005-Replacement-Chromebook/dp/B09ZPDQV2Z",
+    "https://www.ebay.co.uk/itm/206225546365"
+   ]
+  },
+  "GG02XL": {
+   "primary": "GG02XL",
+   "codes": [
+    "GG02XL",
+    "GG02047XL",
+    "M25914-005",
+    "M25863-AC1",
+    "M25863-2D1",
+    "M25863-2E1",
+    "HSTNN-OB1X"
+   ],
+   "cells": 2,
+   "volts": 7.7,
+   "wh": 47,
+   "confidence": 88,
+   "sources": [
+    "https://manualsnet.com/hp/chromebook-x360-11-g4-ee",
+    "https://www.ebay.co.uk/itm/256043480706",
+    "https://www.ebay.co.uk/itm/404245186792"
+   ]
+  },
+  "CC03XL": {
+   "primary": "CC03XL",
+   "codes": [
+    "CC03XL",
+    "CC03053XL",
+    "L78555-005",
+    "L77608-421",
+    "L77608-1C1",
+    "L77608-2C1",
+    "L77608-271",
+    "HSTNN-LB8Q",
+    "HSTNN-DB9Q",
+    "HSTNN-IB9F",
+    "L77608-2C2",
+    "L77608-422"
+   ],
+   "cells": 3,
+   "volts": 11.55,
+   "wh": 53,
+   "confidence": 93,
+   "sources": [
+    "https://laptopbattery.co.uk/laptop-batteries/genuine-original-hp-cc03xl-laptop-battery-for-hp-elitebook-840-g7-g8/",
+    "https://manualslib.com/manual/2272122/Hp-Elitebook-840-G8.html?page=53",
+    "https://www.ebay.co.uk/itm/134697261729",
+    "https://www.ebay.co.uk/itm/205884024993",
+    "https://www.ebay.co.uk/itm/276000538129",
+    "https://www.ebay.co.uk/itm/386153404820"
+   ]
+  },
+  "SS03XL": {
+   "primary": "SS03XL",
+   "codes": [
+    "SS03XL",
+    "SS03050XL",
+    "933321-855",
+    "933321-852",
+    "932823-421",
+    "932823-1C1",
+    "932823-2C1",
+    "932823-271",
+    "HSTNN-LB8G",
+    "HSTNN-IB8C"
+   ],
+   "cells": 3,
+   "volts": 11.55,
+   "wh": 50,
+   "confidence": 88,
+   "sources": [
+    "https://laptopbattery.co.uk/laptop-batteries/genuine-original-hp-cc03xl-laptop-battery-for-hp-elitebook-840-g7-g8/",
+    "https://manualsnet.com/hp/elitebook-840-g5",
+    "https://manualsnet.com/hp/elitebook-840-g6",
+    "https://www.ebay.co.uk/itm/266181885698",
+    "https://www.ebay.co.uk/itm/276462779086",
+    "https://www.ebay.co.uk/itm/286234532606"
+   ]
+  },
+  "TT03XL": {
+   "primary": "TT03XL",
+   "codes": [
+    "TT03XL",
+    "TT03056XL",
+    "933322-855",
+    "933322-852",
+    "932824-421",
+    "932824-1C1",
+    "932824-2C1",
+    "HSTNN-LB8H",
+    "HSTNN-DB8K"
+   ],
+   "cells": 3,
+   "volts": 11.55,
+   "wh": 56,
+   "confidence": 88,
+   "sources": [
+    "https://manualsnet.com/hp/elitebook-850-g6",
+    "https://www.ebay.co.uk/itm/125380496017",
+    "https://www.ebay.co.uk/itm/325515081139",
+    "https://www.ifixit.com/products/hp-tt03xl-replacement-battery"
+   ]
+  },
+  "SA04XL": {
+   "primary": "SA04XL",
+   "codes": [
+    "SA04XL",
+    "SA04055XL",
+    "L43267-005",
+    "L43248-541",
+    "L43248-AC1",
+    "L43248-AC2",
+    "L43248-AC4",
+    "HSTNN-OB1F",
+    "HSTNN-OB1G",
+    "HSTNN-UB7U"
+   ],
+   "cells": 4,
+   "volts": 15.4,
+   "wh": 55.67,
+   "confidence": 88,
+   "sources": [
+    "https://laptopbattery.co.uk/laptop-batteries/laptop-battery-for-envy-x360-convertible-15-dr-15-ds-series-15-4v-3600mah/",
+    "https://www.ebay.co.uk/itm/195252641525",
+    "https://www.ebay.co.uk/itm/305693105217",
+    "https://www.ifixit.com/products/hp-sa04xl-envy-x360-15-dr-laptop-battery"
+   ]
+  },
+  "SR04XL": {
+   "primary": "SR04XL",
+   "codes": [
+    "SR04XL",
+    "SR04070XL",
+    "917724-855",
+    "917678-1B1",
+    "917678-2B1",
+    "HSTNN-IB7Z",
+    "HSTNN-DB7W"
+   ],
+   "cells": 4,
+   "volts": 15.4,
+   "wh": 70,
+   "confidence": 85,
+   "sources": [
+    "https://www.amazon.co.uk/Wikinu-917724-855-15-CE018DX-917678-1B1-917678-2B1/dp/B09YHBY25Z",
+    "https://www.ebay.co.uk/itm/385233600488",
+    "https://www.ifixit.com/products/hp-sr04xl-battery"
+   ]
+  },
+  "SR03XL": {
+   "primary": "SR03XL",
+   "codes": [
+    "SR03XL",
+    "SR03052XL",
+    "L08855-855",
+    "HSTNN-IB8L",
+    "HSTNN-DB8Q"
+   ],
+   "cells": 3,
+   "volts": 11.55,
+   "wh": 52.5,
+   "confidence": 72,
+   "sources": [
+    "https://www.amazon.co.uk/SR04XL-15-CE009LA-15-CE015DX-15-DC0051NR-15-CX0056WM-Black/dp/B0C69XYWKX",
+    "https://www.ifixit.com/en-gb/products/hp-sr03xl-battery"
+   ]
+  },
+  "RE03XL": {
+   "primary": "RE03XL",
+   "codes": [
+    "RE03XL",
+    "RE03045XL",
+    "L32656-005",
+    "L32656-002",
+    "L32407-AC1",
+    "L32407-2B1",
+    "L32407-2C2",
+    "L32407-541",
+    "HSTNN-OB1C",
+    "HSTNN-UB7R",
+    "HSTNN-DB9A"
+   ],
+   "cells": 3,
+   "volts": 11.55,
+   "wh": 45,
+   "confidence": 92,
+   "sources": [
+    "https://manualslib.com/manual/2265287/Hp-Probook-450-G7.html?page=44",
+    "https://www.amazon.co.uk/ASUNCELL-HSTNN-0B1C-HSTNN-DB9A-HSTNN-UB7R-L32407-2B1/dp/B0B425V331",
+    "https://www.amazon.co.uk/RE03XL-Compatible-HSTNN-OB1C-HSTNN-UB7R-HSTNN-DB9A-Black/dp/B0C7VC1XCD",
+    "https://www.ebay.co.uk/itm/325487857992",
+    "https://www.ebay.co.uk/p/8051151576?iid=283933614381",
+    "https://www.manualslib.com/manual/1681666/Hp-Probook-440-G7.html?page=44"
+   ]
+  },
+  "RH03XL": {
+   "primary": "RH03XL",
+   "codes": [
+    "RH03XL",
+    "RH03045XL",
+    "M02027-005",
+    "M02027-002",
+    "M01524-AC1",
+    "M01524-2B1",
+    "M01524-2C2",
+    "M01524-541",
+    "M01524-1D1",
+    "M01524-171",
+    "HSTNN-OB1T",
+    "HSTNN-DB0B",
+    "HSTNN-UB7X",
+    "HSTNN-IB9Q",
+    "TPN-DB0B"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 45,
+   "confidence": 82,
+   "sources": [
+    "https://manualslib.com/manual/2280840/Hp-Hp-Probook-445-G8.html?page=41",
+    "https://www.amazon.co.uk/ASKC-RH03XL-M02027-005-M01524-2B1-M01524-541/dp/B0CC5BLCK9",
+    "https://www.cdw.com/product/bti-m02027-005-bti-11.4v-45whr-li-ion-battery-m01524-2c2-m02027-005-rh03x/7346014?pfm=srh",
+    "https://www.ebay.co.uk/itm/388509670795",
+    "https://www.ebay.co.uk/p/17066859990"
+   ]
+  },
+  "WS04XL": {
+   "primary": "WS04XL",
+   "codes": [
+    "WS04XL",
+    "WS04066XL",
+    "L97357-005",
+    "L97352-2D1",
+    "HSTNN-DB9Z"
+   ],
+   "cells": 4,
+   "volts": 15.4,
+   "wh": 66,
+   "confidence": 88,
+   "sources": [
+    "https://www.ebay.co.uk/itm/364393828865",
+    "https://www.ebay.co.uk/itm/404669510331",
+    "https://www.ebay.co.uk/itm/404949121245"
+   ]
+  },
+  "WK04XL": {
+   "primary": "WK04XL",
+   "codes": [
+    "WK04XL",
+    "WK04070XL",
+    "M39179-005",
+    "M38822-1D1",
+    "M38822-AC1",
+    "M38822-171",
+    "M38822-CE1",
+    "HSTNN-IB9V",
+    "HSTNN-OB2C"
+   ],
+   "cells": 4,
+   "volts": 15.4,
+   "wh": 70,
+   "confidence": 75,
+   "sources": [
+    "https://www.ebay.co.uk/itm/115717985557",
+    "https://www.ebay.co.uk/itm/358372741074",
+    "https://www.ifixit.com/products/hp-wk04xl-battery",
+    "https://www.manualslib.com/manual/3251402/Hp-Victus.html?page=45"
+   ]
+  },
+  "HB4593J6ECW": {
+   "primary": "HB4593J6ECW",
+   "codes": [
+    "HB4593J6ECW",
+    "HB4593J6ECW-31",
+    "24022755",
+    "24023134"
+   ],
+   "cells": 3,
+   "volts": 11.46,
+   "wh": 42,
+   "confidence": 88,
+   "sources": [
+    "https://2repair.parts/category/huawei-matebook-series-833",
+    "https://www.ebay.de/itm/335928073448",
+    "https://www.ipc-computer.eu/laptop-spare-parts/batteries/battery-24023134-101539898",
+    "https://www.newegg.com/kingsene-hb4593j6ecw-lithium-ion-battery/p/16J-02CH-001U2"
+   ]
+  },
+  "HB4593R1ECW22A": {
+   "primary": "HB4593R1ECW-22A",
+   "codes": [
+    "HB4593R1ECW-22A",
+    "24023081"
+   ],
+   "cells": 4,
+   "volts": 7.64,
+   "wh": 56,
+   "confidence": 80,
+   "sources": [
+    "https://2repair.parts/category/huawei-matebook-series-833",
+    "https://batteryweb.com/products/huawei-matebook-x-pro-2021-replacement-battery-764v-7300mah-li-polymer",
+    "https://www.ebay.de/itm/115653609646"
+   ]
+  },
+  "HB4692Z9ECW41": {
+   "primary": "HB4692Z9ECW-41",
+   "codes": [
+    "HB4692Z9ECW-41",
+    "24022980"
+   ],
+   "cells": 4,
+   "volts": 15.28,
+   "wh": 56,
+   "confidence": 80,
+   "sources": [
+    "https://2repair.parts/category/huawei-matebook-series-833",
+    "https://2repair.parts/product/huawei-matebook-d14-hb4692z9ecw-41-battery-22612",
+    "https://mediamarkt.pl/pl/product/_bateria-do-laptopa-polion-huawei-hb4692z9ecw-41-matebook-d14-3000mah-169550808.html",
+    "https://www.ipc-computer.eu/huawei/matebook-d-14-2022",
+    "https://www.newegg.com/p/16J-022E-01466"
+   ]
+  },
+  "HB4692Z9ECW22A": {
+   "primary": "HB4692Z9ECW-22A",
+   "codes": [
+    "HB4692Z9ECW-22A"
+   ],
+   "cells": 4,
+   "volts": 7.64,
+   "wh": 56,
+   "confidence": 68,
+   "sources": []
+  },
+  "HB4692J5ECW31": {
+   "primary": "HB4692J5ECW-31",
+   "codes": [
+    "HB4692J5ECW-31",
+    "HB4692J5ECW-31B",
+    "HB4692J5ECW-31C"
+   ],
+   "cells": 3,
+   "volts": 11.46,
+   "wh": 42,
+   "confidence": 78,
+   "sources": [
+    "https://consumer.huawei.com/uk/laptops/matebook-d-15-2020/specs",
+    "https://katalog.atcomp.cz/katalog/95HW83/906157-HUAWEI-MateBook-D-15-Description-02-en_us-Boh-AMD-.pdf",
+    "https://www.digitec.ch/en/s1/product/accucell-battery-huawei-matebook-d-15-2020-magicbook-15-4500u-type-hb4692j5ecw-31-3600-mah-notebook--46099409",
+    "https://www.ebay.de/itm/304799833512",
+    "https://www.ebay.de/itm/326544996929"
+   ]
+  },
+  "HB4593R1ECW": {
+   "primary": "HB4593R1ECW",
+   "codes": [
+    "HB4593R1ECW",
+    "24022561"
+   ],
+   "cells": 4,
+   "volts": 7.6,
+   "wh": 56,
+   "confidence": 78,
+   "sources": [
+    "https://2repair.parts/category/huawei-matebook-series-833",
+    "https://www.ebay.de/itm/403829090841",
+    "https://www.newegg.com/hb4593r1ecw-lithium-ion-battery/p/16J-02C0-00427"
+   ]
+  },
+  "L17M3PB0": {
+   "primary": "L17M3PB0",
+   "codes": [
+    "L17M3PB0",
+    "5B10W67369",
+    "SB10W67186",
+    "L17L3PB0",
+    "5B10W67251",
+    "SB10W67164",
+    "L18D3PG1",
+    "5B10W67306",
+    "SB10W67359"
+   ],
+   "cells": 3,
+   "volts": 11.25,
+   "wh": 42,
+   "confidence": 70,
+   "sources": [
+    "https://comsys.co.nz/product/lenovo-3-cell-battery-42wh-1125v-li-ion-l17m3pb0-10w67369",
+    "https://psref.lenovo.com/syspool/Sys/PDF/Lenovo/Lenovo_100e_Chromebook_2nd_Gen/Lenovo_100e_Chromebook_2nd_Gen_Spec.html",
+    "https://psref.lenovo.com/syspool/Sys/PDF/Lenovo/Lenovo_300e_Chromebook_2nd_Gen/Lenovo_300e_Chromebook_2nd_Gen_Spec.html",
+    "https://psref.lenovo.com/syspool/Sys/PDF/Lenovo/Lenovo_500e_Chromebook_2nd_Gen/Lenovo_500e_Chromebook_2nd_Gen_Spec.html",
+    "https://store.emprgroup.com.au/genixit-lenovo-laptop-battery-for-500e-chromebook-2nd-gen-lenovo1.aspx",
+    "https://www.ifixit.com/products/lenovo-l17l3pb0-chromebook-battery"
+   ]
+  },
+  "L20M3PG0": {
+   "primary": "L20M3PG0",
+   "codes": [
+    "L20M3PG0",
+    "5B11B36312",
+    "L20L3PG0",
+    "5B11B36310",
+    "SB11B36304",
+    "L20C3PG0",
+    "5B11B36308",
+    "SB11B36305",
+    "L20M3PG3",
+    "5B11B90370",
+    "SB11B90371"
+   ],
+   "cells": 3,
+   "volts": 11.52,
+   "wh": 47,
+   "confidence": 75,
+   "sources": [
+    "https://ifixit.com/Parts/Lenovo_100e_Chromebook_Gen_3/Batteries",
+    "https://laptopbatteryexpress.com/L20M3PG0-Battery-for-Lenovo-100e-300e-Chromebook-G-p/len-l20m3pg0.htm",
+    "https://psref.lenovo.com/Product/Lenovo/Lenovo_100e_Chromebook_Gen_3_AMD?MT=82J7",
+    "https://psref.lenovo.com/syspool/Sys/PDF/Lenovo/Lenovo_100e_Chromebook_Gen_3_AMD/Lenovo_100e_Chromebook_Gen_3_AMD_Spec.html",
+    "https://psref.lenovo.com/syspool/Sys/PDF/Lenovo/Lenovo_300e_Chromebook_Gen_3_AMD/Lenovo_300e_Chromebook_Gen_3_AMD_Spec.html",
+    "https://store.emprgroup.com.au/p-578079-5b11b36308-lenovo-cpb-l20c3pg0-1152v47wh3cell-l20c3pg0-sb11b36305.aspx"
+   ]
+  },
+  "L22M3PG0": {
+   "primary": "L22M3PG0",
+   "codes": [
+    "L22M3PG0",
+    "5B11K08432",
+    "L22B3PG0",
+    "5B11K08427",
+    "L22D3PG0",
+    "5B11K08430",
+    "L22C3PG0",
+    "5B11K08428",
+    "L22X3PG0",
+    "5B11K08435"
+   ],
+   "cells": 3,
+   "volts": 11.31,
+   "wh": 47,
+   "confidence": 75,
+   "sources": [
+    "https://ipc-computer.eu/laptop-spare-parts/batteries/battery-5b11k08427-101790095",
+    "https://psref.lenovo.com/syspool/Sys/PDF/Lenovo/Lenovo_100e_Chromebook_Gen_4/Lenovo_100e_Chromebook_Gen_4_Spec.html",
+    "https://store.emprgroup.com.au/p-596788-5b11k08435-lenovo-battery-3cell-47wh-1131v-l22x3pg0-cosmx.aspx",
+    "https://store.emprgroup.com.au/p-604910-5b11k08428-lenovo-battery-3cell-47wh-1131v-l22c3pg0-cpb.aspx",
+    "https://www.newegg.com/p/3B8-00BV-00VB2"
+   ]
+  },
+  "L18M3PG2": {
+   "primary": "L18M3PG2",
+   "codes": [
+    "L18M3PG2",
+    "5B10W13941",
+    "L18L3PG2",
+    "5B10W13939",
+    "SB10T83182",
+    "L18D3PG2",
+    "5B10W13940",
+    "SB10T83183"
+   ],
+   "cells": 3,
+   "volts": 11.52,
+   "wh": 57,
+   "confidence": 78,
+   "sources": [
+    "https://psref.lenovo.com/syspool/Sys/PDF/Lenovo/Lenovo_14e_Chromebook/Lenovo_14e_Chromebook_Spec.html",
+    "https://store.emprgroup.com.au/p-551597-5b10w13939-lenovo-internal-3c-57wh-liion-lgc-l18l3pg2-sb10t83182.aspx",
+    "https://store.emprgroup.com.au/p-551598-5b10w13940-lenovo-internal-3c-57wh-liion-swd-l18d3pg2-sb10t83183.aspx",
+    "https://www.ifixit.com/products/5b10w13941-lenovo-laptop-battery-genuine",
+    "https://www.ipc-computer.eu/laptop-spare-parts/batteries/battery-5b10w13941-117045158"
+   ]
+  },
+  "5B10T04979": {
+   "primary": "5B10T04979",
+   "codes": [
+    "5B10T04978",
+    "5B10T04979",
+    "5B10T04980"
+   ],
+   "cells": 3,
+   "volts": 11.52,
+   "wh": 57,
+   "confidence": 50,
+   "sources": [
+    "https://store.emprgroup.com.au/p-537854-5b10t04978-lenovo-capela-lg-l18l3pg2-1158v57wh3cell-bty-l18l3pg2-5b10t04978.aspx",
+    "https://store.emprgroup.com.au/p-537855-5b10t04979-lenovo-capelaspa-l18m3pg2-1152v57wh3cell-bty-l18m3pg2-5b10t04979.aspx",
+    "https://www.batterymart.com/p-cs-lvc345nb-lenovo-laptop-battery.html"
+   ]
+  },
+  "L19M3PG1": {
+   "primary": "L19M3PG1",
+   "codes": [
+    "L19M3PG1",
+    "5B10X65680",
+    "SB10X65685",
+    "L19L3PG1",
+    "5B10X65684",
+    "SB10X65683",
+    "L19C3PG1"
+   ],
+   "cells": 3,
+   "volts": 11.52,
+   "wh": 47,
+   "confidence": 80,
+   "sources": [
+    "https://ifixit.com/products/5b10x65680-lenovo-laptop-chromebook-battery-genuine",
+    "https://psref.lenovo.com/syspool/Sys/PDF/Lenovo/Lenovo_300e_Chromebook_2nd_Gen_AST/Lenovo_300e_Chromebook_2nd_Gen_AST_Spec.html",
+    "https://store.emprgroup.com.au/p-551782-5b10x65684-lenovo-lg-l19l3pg1-1155v47wh3cell-l19l3pg1-sb10x65683.aspx",
+    "https://www.cdw.com/product/total-micro-battery-lenovo-chromebook-100e-2nd-gen-ast-300e-2nd-gen-ast/9089847"
+   ]
+  },
+  "5B11B36317": {
+   "primary": "5B11B36317",
+   "codes": [
+    "L20M3PG2",
+    "5B11B36317",
+    "L20D3PG2",
+    "5B11B36314",
+    "L20L3PG2",
+    "5B11B36309",
+    "SB11B36322"
+   ],
+   "cells": 3,
+   "volts": 11.25,
+   "wh": 42,
+   "confidence": 80,
+   "sources": [
+    "https://psref.lenovo.com/syspool/Sys/PDF/Lenovo/Lenovo_500e_Chromebook_Gen_3_Intel/Lenovo_500e_Chromebook_Gen_3_Intel_Spec.html",
+    "https://store.emprgroup.com.au/p-573586-5b11b36314-fru-500e-gen3-jsl-sdc-l20d3pg2-1125v42wh3cellbty.aspx",
+    "https://www.ifixit.com/Parts/Lenovo_500e_Chromebook_Gen_3/Batteries",
+    "https://www.ifixit.com/products/5b11b36317-lenovo-laptop-battery-genuine"
+   ]
+  },
+  "5B10W67215": {
+   "primary": "5B10W67215",
+   "codes": [
+    "5B10W67215",
+    "L16M2PB2",
+    "L16L2PB3",
+    "SB10W67291"
+   ],
+   "cells": 2,
+   "volts": 7.5,
+   "wh": 35,
+   "confidence": 65,
+   "sources": [
+    "https://psref.lenovo.com/syspool/Sys/PDF/IdeaPad/IdeaPad_3_15IIL05/IdeaPad_3_15IIL05_Spec.html",
+    "https://store.emprgroup.com.au/p-551633-5b10w67215-lenovo-2-cell-battery-35wh-75v-li-ion-l16m2pb2-l16l2pb3-sb10w67291.aspx",
+    "https://www.ifixit.com/products/5b10w67215-lenovo-laptop-battery-genuine"
+   ]
+  },
+  "L19C3PF7": {
+   "primary": "L19C3PF7",
+   "codes": [
+    "L19C3PF7",
+    "5B10X02602",
+    "SB10X02601",
+    "L19L3PF5",
+    "5B10X02599",
+    "SB10X02596",
+    "L19D3PF5",
+    "5B10X02607",
+    "SB10X02598"
+   ],
+   "cells": 3,
+   "volts": 11.34,
+   "wh": 45,
+   "confidence": 78,
+   "sources": [
+    "https://comsys.co.nz/product/lenovo-cpb-l19c3pf7-111v45wh3cell-10x02602",
+    "https://psref.lenovo.com/syspool/Sys/PDF/IdeaPad/IdeaPad_3_15IIL05/IdeaPad_3_15IIL05_Spec.html",
+    "https://www.bestbuy.ca/en-ca/product/genuine-lenovo-ideapad-battery-l19c3pf7-l19d3pf5-l19l3pf5-45wh-lithium-ion-power/19655501",
+    "https://www.ebay.com/itm/156717816282",
+    "https://www.ifixit.com/products/5b10x02607-lenovo-laptop-battery-genuine"
+   ]
+  },
+  "L19M3PD6": {
+   "primary": "L19M3PD6",
+   "codes": [
+    "L19M3PD6",
+    "5B10X49072",
+    "L19C3PD6",
+    "5B10X49073",
+    "L19D3PD6",
+    "5B10X49075",
+    "L19L3PD6",
+    "5B10X49077"
+   ],
+   "cells": 3,
+   "volts": 11.52,
+   "wh": 52.5,
+   "confidence": 75,
+   "sources": [
+    "https://psref.lenovo.com/syspool/Sys/PDF/IdeaPad/IdeaPad_Flex_5_15IIL05/IdeaPad_Flex_5_15IIL05_Spec.html",
+    "https://www.digitec.ch/en/s1/product/lenovo-laptop-battery-3c-525wh-1152v-l19c3pd6-3-cubicles-notebook-batteries-61788867",
+    "https://www.ebay.co.uk/itm/252643448384",
+    "https://www.ebay.co.uk/itm/373585302778"
+   ]
+  },
+  "L19M3PF7": {
+   "primary": "L19M3PF7",
+   "codes": [
+    "L19M3PF7",
+    "5B10W89843",
+    "L19D3PF4",
+    "L19L3PF3",
+    "5B10W89836",
+    "5B10W89841",
+    "5B10X88614",
+    "SB10W89840",
+    "SB10W89842",
+    "SB10W89844"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 45,
+   "confidence": 72,
+   "sources": [
+    "https://aio.lv/en/product--lenovo-5b10w89843--4131364.md",
+    "https://ifixit.com/products/lenovo-l19m3pf7-battery",
+    "https://psref.lenovo.com/syspool/Sys/PDF/IdeaPad/IdeaPad_Gaming_3_15ARH05/IdeaPad_Gaming_3_15ARH05_Spec.html",
+    "https://psref.lenovo.com/syspool/Sys/PDF/IdeaPad/IdeaPad_Gaming_3_15IMH05/IdeaPad_Gaming_3_15IMH05_Spec.html",
+    "https://www.ebay.co.uk/itm/114987065176",
+    "https://www.ebay.co.uk/itm/356093419936"
+   ]
+  },
+  "L19M4PC0": {
+   "primary": "L19M4PC0",
+   "codes": [
+    "L19M4PC0",
+    "5B10W86195",
+    "L19C4PC0",
+    "5B10W86196"
+   ],
+   "cells": 4,
+   "volts": 15.44,
+   "wh": 60,
+   "confidence": 85,
+   "sources": [
+    "https://ifixit.com/products/5b10w86195-lenovo-laptop-notebook-battery-genuine",
+    "https://ifixit.com/products/5b10w86196-lenovo-laptop-battery-genuine",
+    "https://www.ebay.co.uk/itm/126155330692",
+    "https://www.ebay.co.uk/itm/403729854835"
+   ]
+  },
+  "L19C4PC1": {
+   "primary": "L19C4PC1",
+   "codes": [
+    "L19C4PC1",
+    "5B10W86194",
+    "SB10W86193",
+    "L19M4PC1",
+    "5B10W86192"
+   ],
+   "cells": 4,
+   "volts": 15.36,
+   "wh": 80,
+   "confidence": 75,
+   "sources": [
+    "https://www.bestbuy.ca/en-ca/product/new-genuine-lenovo-5b10w86194-l19c4pc1-l19m4pc1-battery-80wh/17383228",
+    "https://www.ebay.co.uk/itm/124628648005",
+    "https://www.ebay.co.uk/itm/334998695218",
+    "https://www.ebay.co.uk/itm/364435354037"
+   ]
+  },
+  "L19M3PDA": {
+   "primary": "L19M3PDA",
+   "codes": [
+    "L19M3PDA",
+    "5B10Z21210",
+    "SB10Z21199",
+    "L19C3PDA",
+    "5B10Z21202",
+    "SB10Z21208",
+    "L19L3PDA",
+    "5B10Z21198",
+    "SB10Z21203",
+    "L19D3PDA",
+    "5B10Z21197"
+   ],
+   "cells": 3,
+   "volts": 11.52,
+   "wh": 45,
+   "confidence": 85,
+   "sources": [
+    "https://psref.lenovo.com/syspool/Sys/PDF/ThinkBook/ThinkBook_14_G2_ITL/ThinkBook_14_G2_ITL_Spec.html",
+    "https://psref.lenovo.com/syspool/Sys/PDF/ThinkBook/ThinkBook_15_G2_ITL/ThinkBook_15_G2_ITL_Spec.html",
+    "https://store.emprgroup.com.au/p-559934-5b10z21210.aspx",
+    "https://store.emprgroup.com.au/p-573569-5b10z21202-fru-tp1415-cpb-l19c3pda-1152v45wh3cell-bty.aspx",
+    "https://www.ebay.co.uk/itm/175862364947",
+    "https://www.ebay.co.uk/itm/185761548440"
+   ]
+  },
+  "L19M4PDB": {
+   "primary": "L19M4PDB",
+   "codes": [
+    "L19M4PDB",
+    "5B10Z21201",
+    "SB10Z21200",
+    "L19C4PDB",
+    "5B10Z21209",
+    "SB10Z21205",
+    "L20M4PDB",
+    "5B11C22842",
+    "SB11C22841"
+   ],
+   "cells": 4,
+   "volts": 15.36,
+   "wh": 60,
+   "confidence": 75,
+   "sources": [
+    "https://psref.lenovo.com/syspool/Sys/PDF/ThinkBook/ThinkBook_14_G2_ITL/ThinkBook_14_G2_ITL_Spec.html",
+    "https://psref.lenovo.com/syspool/Sys/PDF/ThinkBook/ThinkBook_15_G2_ITL/ThinkBook_15_G2_ITL_Spec.html",
+    "https://www.cdw.com/product/bti-l19c4pdb-bti-15.44v-58whr-li-ion-battery-5b10z21201-5b10z21209-5b11c2/8019161",
+    "https://www.ifixit.com/products/lenovo-l19c4pdb-battery",
+    "https://www.walmart.com/ip/New-Genuine-Lenovo-ThinkBook-15-G2-15-44V-60WH-4Cell-Battery-5B10Z21209/5277431729"
+   ]
+  },
+  "L19M3PD5": {
+   "primary": "L19M3PD5",
+   "codes": [
+    "L19M3PD5",
+    "5B10X02606",
+    "SB10X02591",
+    "L19L3PD5",
+    "5B10X02603",
+    "SB10X02608",
+    "L19C3PD5",
+    "5B10X02600",
+    "SB10X02597",
+    "L19D3PD5",
+    "5B10X02594",
+    "SB10X02605"
+   ],
+   "cells": 3,
+   "volts": 11.1,
+   "wh": 45,
+   "confidence": 88,
+   "sources": [
+    "https://ebay.co.uk/itm/126649666786",
+    "https://psref.lenovo.com/syspool/Sys/PDF/ThinkPad/ThinkPad_E15_Gen_2_Intel/ThinkPad_E15_Gen_2_Intel_Spec.html",
+    "https://store.emprgroup.com.au/p-551764-5b10x02594.aspx",
+    "https://store.emprgroup.com.au/p-551767-5b10x02603.aspx",
+    "https://store.emprgroup.com.au/p-559920-5b10x02600.aspx",
+    "https://store.emprgroup.com.au/p-559921-5b10x02606-lenovo-spc-l19m3pd5-111v45wh3cell-l19m3pd5-sb10x02591.aspx"
+   ]
+  },
+  "L17L3P51": {
+   "primary": "L17L3P51",
+   "codes": [
+    "L17L3P51",
+    "L17C3P51",
+    "L17M3P51",
+    "L17M3P52",
+    "01AV445",
+    "01AV446",
+    "01AV447",
+    "01AV448",
+    "SB10K97606",
+    "SB10K97607",
+    "SB10K97608",
+    "SB10K97609",
+    "5B10W13887",
+    "5B10W13888",
+    "5B10W13889",
+    "5B10W13890"
+   ],
+   "cells": 3,
+   "volts": 11.1,
+   "wh": 45,
+   "confidence": 85,
+   "sources": [
+    "https://psref.lenovo.com/syspool/Sys/PDF/ThinkPad/ThinkPad_E490/ThinkPad_E490_Spec.html",
+    "https://www.ebay.co.uk/itm/114420347950",
+    "https://www.ebay.co.uk/itm/276065963775",
+    "https://www.ebay.co.uk/itm/376445904066",
+    "https://www.ifixit.com/products/5b10w13887-lenovo-laptop-battery-genuine"
+   ]
+  },
+  "L17L3P52": {
+   "primary": "L17L3P52",
+   "codes": [
+    "L17L3P52",
+    "L17M3P53",
+    "L17C3P52",
+    "L17M3P54",
+    "01AV463",
+    "01AV464",
+    "01AV465",
+    "01AV466",
+    "SB10K97610",
+    "SB10K97611",
+    "SB10K97612",
+    "SB10K97613",
+    "5B10W13894",
+    "5B10W13896",
+    "5B10W13897"
+   ],
+   "cells": 3,
+   "volts": 11.1,
+   "wh": 45,
+   "confidence": 85,
+   "sources": [
+    "https://ifixit.com/products/5b10w13894-lenovo-laptop-battery-genuine",
+    "https://psref.lenovo.com/syspool/Sys/PDF/ThinkPad/ThinkPad_L490/ThinkPad_L490_Spec.html",
+    "https://www.ebay.co.uk/itm/126267128433",
+    "https://www.ebay.co.uk/itm/197451327691",
+    "https://www.ebay.co.uk/p/25034928720",
+    "https://www.ifixit.com/products/lenovo-thinkpad-l14-l480-l490-l580-l590-battery"
+   ]
+  },
+  "L18M3P74": {
+   "primary": "L18M3P74",
+   "codes": [
+    "L18C3P71",
+    "L18C3P72",
+    "L18L3P73",
+    "L18M3P73",
+    "L18M3P74",
+    "02DL007",
+    "02DL008",
+    "02DL009",
+    "02DL010",
+    "SB10K97645",
+    "SB10K97646",
+    "SB10K97647",
+    "SB10K97648",
+    "SB10T83148",
+    "5B10W13905",
+    "5B10W13906",
+    "5B10W13907",
+    "5B10W13908",
+    "5B10W51826",
+    "5B10W51827",
+    "5B10W51829",
+    "SB10W51928"
+   ],
+   "cells": 3,
+   "volts": 11.52,
+   "wh": 50,
+   "confidence": 86,
+   "sources": [
+    "https://psref.lenovo.com/syspool/Sys/PDF/ThinkPad/ThinkPad_T14_Gen_2_Intel/ThinkPad_T14_Gen_2_Intel_Spec.html",
+    "https://psref.lenovo.com/syspool/Sys/PDF/ThinkPad/ThinkPad_T490/ThinkPad_T490_Spec.html",
+    "https://store.emprgroup.com.au/p-551580-5b10w13905-lenovo-3-cell-battery-50wh-li-ion-l18l3p73-sb10t83148-l18l3p73-sb10t83148.aspx",
+    "https://www.ebay.co.uk/itm/128007153942",
+    "https://www.ebay.co.uk/itm/186043835288",
+    "https://www.ebay.co.uk/itm/196453192027"
+   ]
+  },
+  "01AV421": {
+   "primary": "01AV421",
+   "codes": [
+    "01AV419",
+    "01AV420",
+    "01AV421",
+    "01AV489",
+    "SB10K97576",
+    "SB10K97577",
+    "SB10K97578"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 24,
+   "confidence": 82,
+   "sources": [
+    "https://www.ebay.co.uk/itm/197451404274",
+    "https://www.ebay.co.uk/itm/304552559530",
+    "https://www.ebay.co.uk/itm/324766561095",
+    "https://www.ifixit.com/en-eu/products/lenovo-01av421-laptop-battery"
+   ]
+  },
+  "01AV423": {
+   "primary": "01AV423",
+   "codes": [
+    "01AV422",
+    "01AV423",
+    "01AV424",
+    "01AV452",
+    "01AV490",
+    "SB10K97579",
+    "SB10K97580",
+    "SB10K97581",
+    "SB10K97597",
+    "4X50M08810"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 24,
+   "confidence": 80,
+   "sources": [
+    "https://www.ebay.co.uk/itm/134169654110",
+    "https://www.ebay.co.uk/itm/286073380318",
+    "https://www.walmart.com/ip/1441591889"
+   ]
+  },
+  "01AV427": {
+   "primary": "01AV427",
+   "codes": [
+    "01AV427",
+    "01AV428",
+    "01AV492",
+    "SB10K97584",
+    "SB10K97585",
+    "4X50M08812"
+   ],
+   "cells": 6,
+   "volts": 10.8,
+   "wh": 72,
+   "confidence": 78,
+   "sources": [
+    "https://www.ebay.co.uk/itm/274850406453",
+    "https://www.ebay.co.uk/itm/285967982399",
+    "https://www.ebay.co.uk/itm/384768828530"
+   ]
+  },
+  "01AV425": {
+   "primary": "01AV425",
+   "codes": [
+    "01AV425",
+    "01AV426",
+    "01AV491",
+    "SB10K97582",
+    "SB10K97583",
+    "4X50M08811"
+   ],
+   "cells": 6,
+   "volts": 10.8,
+   "wh": 48,
+   "confidence": 65,
+   "sources": [
+    "https://www.ebay.co.uk/itm/326815833933",
+    "https://www.ubbcentral.com/store/item/lenovo-thinkpad-t470-genuine-battery-T580-P51s-P52s-01AV425-01AV42-OEM-61-48WH_354441875529.html"
+   ]
+  },
+  "01AV470": {
+   "primary": "01AV470",
+   "codes": [
+    "L17L6P71",
+    "L17M6P71",
+    "L17C6P71",
+    "L17M6P72",
+    "L17C6P72",
+    "01AV470",
+    "01AV471",
+    "01AV472",
+    "01AV484",
+    "01AV485",
+    "SB10K97617",
+    "SB10K97618",
+    "SB10K97619",
+    "SB10K97628",
+    "SB10K97629",
+    "5B10W13920",
+    "5B10W13921",
+    "5B10W13922"
+   ],
+   "cells": 6,
+   "volts": 11.46,
+   "wh": 48,
+   "confidence": 82,
+   "sources": [
+    "https://store.emprgroup.com.au/p-551104-01av484-lenovo-smp-finn-integ-6cell3s2p-48wh-nec-atl-li-polymer-battery-l17m6p72-sb10k97628.aspx",
+    "https://www.ebay.co.uk/i/113692726231",
+    "https://www.ebay.co.uk/itm/334586558520",
+    "https://www.ebay.co.uk/p/25034184916",
+    "https://www.ifixit.com/products/lenovo-thinkpad-x280-replacement-battery"
+   ]
+  },
+  "L18C4P71": {
+   "primary": "L18C4P71",
+   "codes": [
+    "L18C4P71",
+    "L18L4P71",
+    "L18M4P72",
+    "L18C4P72",
+    "L18L4P72",
+    "02DL004",
+    "02DL005",
+    "02DL006",
+    "SB10K97642",
+    "SB10K97643",
+    "SB10K97644",
+    "SB10T83173",
+    "5B10W13930",
+    "5B10W13931",
+    "5B10W13932",
+    "5B10W51833",
+    "5B10W51834",
+    "5B10W51835"
+   ],
+   "cells": 4,
+   "volts": 15.36,
+   "wh": 51,
+   "confidence": 85,
+   "sources": [
+    "https://ebay.co.uk/itm/384311759239",
+    "https://ifixit.com/en-gb/products/lenovo-l18c4p71-battery",
+    "https://store.emprgroup.com.au/p-551595-5b10w13930-lenovo-4-cell-battery-51wh-li-ion-l18l4p71-sb10t83173-l18l4p71-sb10t83173.aspx",
+    "https://www.ebay.co.uk/itm/145762101330",
+    "https://www.ebay.co.uk/itm/256826481200",
+    "https://www.ebay.co.uk/itm/335378383187"
+   ]
+  },
+  "L20M4P71": {
+   "primary": "L20M4P71",
+   "codes": [
+    "L20M4P71",
+    "L20C4P71",
+    "L20D4P71",
+    "L20L4P71",
+    "SB10T83215",
+    "SB10T83216",
+    "SB10T83217",
+    "SB10T83218",
+    "5B10W13972",
+    "5B10W13973",
+    "5B10W13974",
+    "5B10W13975"
+   ],
+   "cells": 4,
+   "volts": 15.44,
+   "wh": 57,
+   "confidence": 85,
+   "sources": [
+    "https://store.emprgroup.com.au/p-569513-5b10w13975-lenovo-internal4c57whliionswd-l20d4p71-sb10t83218-l20d4p71-sb10t83218.aspx",
+    "https://store.emprgroup.com.au/p-573546-5b10w13974-lenovo-internal4c57whliioncxp-l20c4p71-sb10t83217.aspx",
+    "https://www.ebay.co.uk/itm/187132249861",
+    "https://www.ebay.co.uk/itm/322471315468",
+    "https://www.ifixit.com/products/5b10w13973-lenovo-laptop-battery-genuine"
+   ]
+  },
+  "L19M4PF4": {
+   "primary": "L19M4PF4",
+   "codes": [
+    "L19M4PF4",
+    "L19C4PF4",
+    "L19D4PF4",
+    "5B10W65297",
+    "5B10W65276",
+    "5B10W65273",
+    "SB10W65282",
+    "SB10W65291"
+   ],
+   "cells": 4,
+   "volts": 15.36,
+   "wh": 60.7,
+   "confidence": 80,
+   "sources": [
+    "https://store.emprgroup.com.au/p-551617-5b10w65297.aspx",
+    "https://www.digitec.ch/en/s1/product/lenovo-5b10w65276-4-cells-3950-mah-notebook-batteries-24608763",
+    "https://www.ebay.co.uk/itm/364934214727",
+    "https://www.ebay.co.uk/itm/384906672035",
+    "https://www.ebay.co.uk/itm/406072031228"
+   ]
+  },
+  "LBS1224E": {
+   "primary": "LBS1224E",
+   "codes": [
+    "LBS1224E"
+   ],
+   "cells": 4,
+   "volts": 7.7,
+   "wh": 72,
+   "confidence": 68,
+   "sources": [
+    "https://www.battery.uk.com/replacement_battery_for_lg_lbs1224e_13z980_13z990_13z990vaa33c_13z990vaa53c_14z980_14z990_cslvs122nb.html",
+    "https://www.ebay.com/p/25035642850",
+    "https://www.ipc-computer.eu/lg/gram-14-14z90p/",
+    "https://www.lg.com/us/laptops/lg-14z90q-k.aab7u1"
+   ]
+  },
+  "LBV7227E": {
+   "primary": "LBV7227E",
+   "codes": [
+    "LBV7227E"
+   ],
+   "cells": null,
+   "volts": 7.74,
+   "wh": 80,
+   "confidence": 50,
+   "sources": []
+  },
+  "G3HTA052H": {
+   "primary": "G3HTA052H",
+   "codes": [
+    "G3HTA052H"
+   ],
+   "cells": 2,
+   "volts": 7.58,
+   "wh": 45.8,
+   "confidence": 78,
+   "sources": [
+    "https://laptopbattery.co.uk/microsoft/g3hta052h-compatible-battery-for-microsoft-surface-laptop-3-surface-laptop-4-13-5-15-45-8wh-7-58v-6041mah/",
+    "https://ts.ifixit.com/Answers/View/831766/Are+Laptop+3+and+4+13.5%22+batteries+the+same",
+    "https://www.bestbuy.ca/en-ca/product/replacement-replacement-battery-compatible-for-microsoft-surface-laptop-3-13-5-1867-1868-laptop-4-13-5-1950-1951-1958-1959-dynt02-g3hta052h/16668030",
+    "https://www.ifixit.com/Parts/Microsoft_Surface_Laptop/Batteries"
+   ]
+  },
+  "G3HTA057H": {
+   "primary": "G3HTA057H",
+   "codes": [
+    "G3HTA057H"
+   ],
+   "cells": 2,
+   "volts": 7.58,
+   "wh": 45.8,
+   "confidence": 70,
+   "sources": [
+    "https://laptopbattery.co.uk/laptop-batteries/g3hta057h-compatible-battery-for-microsoft-surface-laptop-15-1873-surface-laptop-15-1872-surface-laptop-4-15-metal-45-8wh-7-58v-6041mah/",
+    "https://www.ifixit.com/Parts/Microsoft_Surface_Laptop/Batteries",
+    "https://www.ifixit.com/Parts/Microsoft_Surface_Laptop_3_15%22/Batteries",
+    "https://www.ifixit.com/products/surface-laptop-3-15-inch-battery"
+   ]
+  },
+  "U6B00002": {
+   "primary": "U6B-00002",
+   "codes": [
+    "U6B-00002"
+   ],
+   "cells": 2,
+   "volts": 7.58,
+   "wh": 45.8,
+   "confidence": 65,
+   "sources": [
+    "https://www.ifixit.com/en-gb/products/surface-laptop-5-15-lower-case-and-battery-assembly-genuine"
+   ]
+  },
+  "U1V00003": {
+   "primary": "U1V-00003",
+   "codes": [
+    "U1V-00003"
+   ],
+   "cells": 2,
+   "volts": 7.58,
+   "wh": 45.8,
+   "confidence": 60,
+   "sources": [
+    "https://www.ifixit.com/products/surface-laptop-5-13-lower-case-and-battery-assembly-genuine"
+   ]
+  },
+  "DYNZ02": {
+   "primary": "DYNZ02",
+   "codes": [
+    "DYNZ02",
+    "916TA135H",
+    "AHA42227027",
+    "AHA42227028"
+   ],
+   "cells": 2,
+   "volts": 7.58,
+   "wh": 39.7,
+   "confidence": 80,
+   "sources": [
+    "https://laptopbattery.co.uk/laptop-batteries/dynz02-compatible-battery-for-microsoft-surface-laptop-go-2-2013-39-7wh-7-48v-5235mAh/",
+    "https://laptopbattery.co.uk/laptop-batteries/dynz02-compatible-battery-for-microsoft-surface-laptop-go-2-2013-39-7wh-7-48v-5235mah/",
+    "https://www.ifixit.com/Parts/Microsoft_Surface_Laptop_Go/Batteries",
+    "https://www.ifixit.com/products/surface-laptop-go-2-battery-genuine"
+   ]
+  },
+  "G3HTA061H": {
+   "primary": "G3HTA061H",
+   "codes": [
+    "G3HTA061H",
+    "DYNM03"
+   ],
+   "cells": 2,
+   "volts": 7.57,
+   "wh": 43.2,
+   "confidence": 85,
+   "sources": [
+    "https://laptopbattery.co.uk/laptop-batteries/laptop-battery-for-surface-pro-7-1866-7-57v-5702mah/",
+    "https://www.amazon.co.uk/G3HTA061H-Battery-Compatible-Microsoft-Surface/dp/B0DK4TJVC8",
+    "https://www.ifixit.com/products/surface-pro-7-battery"
+   ]
+  },
+  "96BTA016H": {
+   "primary": "96BTA016H",
+   "codes": [
+    "96BTA016H",
+    "96BTA015H",
+    "DYNC01"
+   ],
+   "cells": 3,
+   "volts": 11.38,
+   "wh": 50.2,
+   "confidence": 85,
+   "sources": [
+    "https://www.ebay.co.uk/itm/116855430607",
+    "https://www.ebay.co.uk/itm/117462068162",
+    "https://www.ifixit.com/products/microsoft-surface-pro-8-battery"
+   ]
+  },
+  "DYNM04": {
+   "primary": "DYNM04",
+   "codes": [
+    "DYNM04"
+   ],
+   "cells": 2,
+   "volts": 7.58,
+   "wh": 46.52,
+   "confidence": 55,
+   "sources": [
+    "https://www.ebay.de/itm/256575178198",
+    "https://www.ifixit.com/en-ca/products/surface-pro-9-battery-genuine",
+    "https://www.ifixit.com/en-gb/products/surface-pro-9-battery-genuine"
+   ]
+  },
+  "WIA00001": {
+   "primary": "WIA-00001",
+   "codes": [
+    "WIA-00001"
+   ],
+   "cells": null,
+   "volts": null,
+   "wh": null,
+   "confidence": 55,
+   "sources": [
+    "https://www.ifixit.com/en-ca/products/surface-pro-9-5g-battery-genuine",
+    "https://www.ifixit.com/en-gb/products/surface-pro-9-5g-battery-genuine"
+   ]
+  },
+  "BTYM492": {
+   "primary": "BTY-M492",
+   "codes": [
+    "BTY-M492",
+    "S9N-0B3A2E0-AQ2",
+    "S9N-0B3A2G0-SB3",
+    "S9N-0B3A270-M47"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 53.5,
+   "confidence": 93,
+   "sources": [
+    "https://eu-spareparts.msi.com/products/gcs-selling-materials-s9n-0b3a2g0-sb3",
+    "https://eu-spareparts.msi.com/products/msi-battery-s9n-0b3a270-m47",
+    "https://eu-spareparts.msi.com/products/s9n-0b3a2e0-aq2-1",
+    "https://www.amazon.co.uk/BTY-M492-Battery-Katana-Crosshair-A11UCK/dp/B0D2VYWGNP",
+    "https://www.amazon.co.uk/PUGASR-BTY-M492-Battery-Compatible-Crosshair/dp/B0CXPWF5BK",
+    "https://www.ebay.co.uk/itm/225643454451"
+   ]
+  },
+  "BTYM6K": {
+   "primary": "BTY-M6K",
+   "codes": [
+    "BTY-M6K",
+    "S9N-903A240-M47",
+    "S9N-903A231-SB3"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 51.3,
+   "confidence": 92,
+   "sources": [
+    "https://eu-spareparts.msi.com/products/msi-battery-s9n-903a231-sb3",
+    "https://eu-spareparts.msi.com/products/s9n-903a240-m47-1",
+    "https://ts.ifixit.com/Guide/MSI+GF65+10UE+Battery+Replacement/157704",
+    "https://www.ebay.co.uk/itm/325467328642",
+    "https://www.ebay.co.uk/itm/325637879240",
+    "https://www.ebay.co.uk/itm/388630361624"
+   ]
+  },
+  "BTYM6H": {
+   "primary": "BTY-M6H",
+   "codes": [
+    "BTY-M6H",
+    "S9N-746H270-M47"
+   ],
+   "cells": 6,
+   "volts": 10.86,
+   "wh": 51,
+   "confidence": 82,
+   "sources": [
+    "https://batteryempire.co.uk/batteries-for-laptop-msi/3089-2581001-green-cell-battery-bty-m6h-for-msi-ge62-ge63-ge72-ge73-ge75-gl62-gl63-gl73-gl65-gl72.html",
+    "https://eu-spareparts.msi.com/products/s9n-746h270-m47-1",
+    "https://www.ebay.co.uk/itm/325805100918",
+    "https://www.ebay.com/p/2273677569?iid=285379892471"
+   ]
+  },
+  "S9N746G223M47": {
+   "primary": "S9N-746G223-M47",
+   "codes": [
+    "S9N-746G223-M47"
+   ],
+   "cells": 6,
+   "volts": 10.8,
+   "wh": 41.4,
+   "confidence": 68,
+   "sources": [
+    "https://eu-spareparts.msi.com/products/s9n-746g223-m47-1",
+    "https://gotlaptopparts.com/a/s/products/msi-15-6-gl63-8rc-genuine-laptop-battery-10-8v-41-40wh-3834mah-bty-m6h",
+    "https://www.sparepartworld.com/laptop-spare-parts/batteries/battery-bty-m6h-149238018"
+   ]
+  },
+  "BTYM49": {
+   "primary": "BTY-M49",
+   "codes": [
+    "BTY-M49",
+    "S9N-0B3A240-M47",
+    "925QA045H"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 52.4,
+   "confidence": 87,
+   "sources": [
+    "https://ebay.com/itm/115697726418",
+    "https://eu-spareparts.msi.com/products/s9n-0b3a240-m47-1",
+    "https://www.amazon.co.uk/KYUER-BTY-M49-Battery-B10RASW-Prestige/dp/B0CQM2P7B9",
+    "https://www.ebay.co.uk/itm/255965842087"
+   ]
+  },
+  "BTYM493": {
+   "primary": "BTY-M493",
+   "codes": [
+    "BTY-M493",
+    "S9N-0B3F200-M47"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 39.3,
+   "confidence": 58,
+   "sources": [
+    "https://eu-spareparts.msi.com/products/gcs-selling-materials-s9n-0b3f200-m47",
+    "https://www.ebay.co.uk/itm/116244715518",
+    "https://www.newegg.com/kingsener-bty-m493/p/16J-02CH-00278"
+   ]
+  },
+  "BTYM491": {
+   "primary": "BTY-M491",
+   "codes": [
+    "BTY-M491",
+    "S9N-0B3A261-AQ2",
+    "S9N-0B3A260-M47",
+    "925QA048H"
+   ],
+   "cells": 3,
+   "volts": 11.4,
+   "wh": 52.4,
+   "confidence": 80,
+   "sources": [
+    "https://eu-spareparts.msi.com/products/msi-battery-s9n-0b3a260-m47",
+    "https://eu-spareparts.msi.com/products/s9n-0b3a261-aq2-1",
+    "https://www.amazon.co.uk/Battery-BTY-M491-MS-1552-A11UEKV-4600mAh/dp/B0C9ZZ2HYQ",
+    "https://www.ebay.co.uk/itm/165825803922"
+   ]
+  },
+  "BTYM6L": {
+   "primary": "BTY-M6L",
+   "codes": [
+    "BTY-M6L",
+    "S9N-954J222-M47",
+    "S9N-954J261-SB3"
+   ],
+   "cells": 4,
+   "volts": 15.2,
+   "wh": 80.25,
+   "confidence": 85,
+   "sources": [
+    "https://eu-spareparts.msi.com/products/msi-battery-s9n-954j261-sb3",
+    "https://eu-spareparts.msi.com/products/s9n-954j222-m47-1",
+    "https://www.ebay.co.uk/i/174184127898?chn=ps",
+    "https://www.ebay.com/itm/144782916483"
+   ]
+  },
+  "AAPBRN4ZU": {
+   "primary": "AA-PBRN4ZU",
+   "codes": [
+    "AA-PBRN4ZU",
+    "BA43-00393A"
+   ],
+   "cells": 4,
+   "volts": 15.4,
+   "wh": 69.7,
+   "confidence": 92,
+   "sources": [
+    "https://2repair.parts/category/samsung-np950xcj-galaxy-book-ion-15-614",
+    "https://2repair.parts/product/samsung-np950xcj-np930xcj-np930qcagalaxy-book-ion-13-3-15-flex2-aa-pbrn4zu-internal-battery-20817",
+    "https://www.ebay.de/itm/126558529293",
+    "https://www.ipc-computer.eu/samsung/notebook/galaxy-book-serie/galaxy-book-ion-15.6/",
+    "https://www.newegg.com/p/16J-022E-016F3"
+   ]
+  },
+  "AAPBAN2HE": {
+   "primary": "AA-PBAN2HE",
+   "codes": [
+    "AA-PBAN2HE",
+    "BA43-00399A"
+   ],
+   "cells": 2,
+   "volts": 7.7,
+   "wh": 42.3,
+   "confidence": 82,
+   "sources": [
+    "https://2repair.parts/category/samsung-np340xla-galaxy-book-go-1999",
+    "https://www.newegg.com/p/3B8-00BV-00F57"
+   ]
+  },
+  "AAPBSN4AT": {
+   "primary": "AA-PBSN4AT",
+   "codes": [
+    "AA-PBSN4AT",
+    "BA43-00391B",
+    "BA43-00391A"
+   ],
+   "cells": 4,
+   "volts": 15.4,
+   "wh": 54,
+   "confidence": 80,
+   "sources": [
+    "https://2repair.parts/category/samsung-np750xda-galaxy-book-15-949",
+    "https://www.newegg.com/p/16J-02HC-006Z2"
+   ]
+  },
+  "AAPBMN4VN": {
+   "primary": "AA-PBMN4VN",
+   "codes": [
+    "AA-PBMN4VN",
+    "BA96-07916A"
+   ],
+   "cells": 4,
+   "volts": 15.44,
+   "wh": 68,
+   "confidence": 88,
+   "sources": [
+    "https://2repair.parts/product/samsung-np950xdb-np950qed-galaxy-book2-pro-360-aa-pbmn4vn-4405mah-battery-29886",
+    "https://community.samsung.com/us/conversations/Computers/Battery-P-N-AA-PBMN4VN-for-NP950XDB-KA1US/us_3231171",
+    "https://samsungpartsusa.com/collections/test/products/ba96-07916a",
+    "https://www.ifixit.com/products/samsung-galaxy-book-pro-15-and-360-15-battery-genuine",
+    "https://www.ipc-computer.eu/samsung/galaxy-book-2-pro-15-np955xed/"
+   ]
+  },
+  "AAPBMN4MR": {
+   "primary": "AA-PBMN4MR",
+   "codes": [
+    "AA-PBMN4MR",
+    "BA96-07917A",
+    "BA96-08162A",
+    "BA43-00397A",
+    "BA43-00397"
+   ],
+   "cells": 4,
+   "volts": 15.44,
+   "wh": 63,
+   "confidence": 85,
+   "sources": [
+    "https://2repair.parts/product/samsung-np930xdb-np935xdb-np930qdb-np935qdb-np930qed-np940xha-np940xfg-galaxy-book-pro-book-pro-360-5g-book5-pro-14-book2-pro-360-book3-pro-14-aa-pbmn4mr-63wh-internal-battery-25468",
+    "https://community.samsung.com/us/conversations/Computers/Battery-P-N-AA-PBMN4VN-for-NP950XDB-KA1US/us_3231171",
+    "https://www.newegg.com/p/16J-022E-01352",
+    "https://www.newegg.com/p/16J-022E-014J0"
+   ]
+  },
+  "AAPBTN6QB": {
+   "primary": "AA-PBTN6QB",
+   "codes": [
+    "AA-PBTN6QB"
+   ],
+   "cells": 6,
+   "volts": 11.5,
+   "wh": 66,
+   "confidence": 60,
+   "sources": [
+    "https://2repair.parts/category/samsung-np900x5l-notebook-9-15-1495",
+    "https://www.newegg.com/aa-pbtn6qb-lithium-ion-battery/p/16J-02P2-00092",
+    "https://www.samsung.com/us/computing/windows-laptops/notebook-series-9/np900x5n-x01us-np900x5n-x01us"
+   ]
+  },
+  "PA5212U1BRS": {
+   "primary": "PA5212U-1BRS",
+   "codes": [
+    "PA5212U-1BRS",
+    "PA5212U",
+    "PABAS283",
+    "P000731930"
+   ],
+   "cells": 4,
+   "volts": 14.8,
+   "wh": 45,
+   "confidence": 80,
+   "sources": [
+    "https://store.emprgroup.com.au/p-480706-p000731930.aspx",
+    "https://usm.channelonline.com/acme/classic/Products/overview/M012883915",
+    "https://www.amazon.co.uk/Battery-PA5212U-1BRS-PA5212U-2600mAh-Satellite/dp/B0CJWWB1QX",
+    "https://www.amazon.co.uk/KYUER-PA5212U-1BRS-Battery-Toshiba-Satellite/dp/B0CN113F58"
+   ]
+  }
+ },
+ "models": {
+  "acer-aspire-3-a315-23": {
+   "packs": [
+    {
+     "pack": "AP19B8K",
+     "role": "standard",
+     "confidence": 78,
+     "differs": ""
+    },
+    {
+     "pack": "AP19B5K",
+     "role": "alternative",
+     "confidence": 65,
+     "differs": "Same 3-cell design from another cell maker, rated 11.55V/41Wh instead of 11.25V/43Wh. IPC lists it for the A315-23. Treat it as interchangeable but check the label on the old pack."
+    }
+   ],
+   "note": "I could not check this against UK sellers: the shared web-search limit ran out partway through. IPC-Computer's original-Acer pages list the A315-23 and A315-23G under both AP19B8K (KT.0030G.022) and AP19B5K (KT.00305.011). Many sellers link KT.00304.013 with AP19B8K, but IPC shows KT.00304.013 is a different pack (11.4V, 48Wh, for the Chromebook R721T/C721), so it is left out. The sister model A315-56 also has a 2-cell AP16M5J option, but no source lists that for the A315-23.",
+   "wrongInDb": []
+  },
+  "acer-aspire-3-a315-42": {
+   "packs": [
+    {
+     "pack": "AP16M4J",
+     "role": "standard",
+     "confidence": 55,
+     "differs": "KT.00204.009 comes from one seller listing only. The AP16M4J original is end-of-life."
+    }
+   ],
+   "note": "Only partly confirmed, and there was no direct OEM listing for the A315-42. Seller listings put AP16M4J (2-cell, 7.6V, 37Wh) on the A315-42. IPC says the original AP16M4J is end-of-life and points to AP16M5J (7.7V) as its successor, but warns the two codes are not guaranteed interchangeable. AP16M5J is listed by IPC for the A315-54K, which shares the A315-42's chassis, but no OEM source names the A315-42 itself. The database's 3-cell AP18C4K could not be confirmed for the A315-42. It is left out but not marked wrong.",
+   "wrongInDb": []
+  },
+  "acer-aspire-3-a315-54": {
+   "packs": [
+    {
+     "pack": "AP16M4J",
+     "role": "standard",
+     "confidence": 72,
+     "differs": ""
+    }
+   ],
+   "note": "IPC lists the A315-54K under the original AP16M5J (KT.00205.006 and KT.00205.007), so AP16M5J is the confirmed pack. Sellers also list AP16M4J for the A315-54. The database's 3-cell AP18C4K could not be confirmed for the A315-54: no OEM source names it. It is left out but not marked wrong. I could not check UK sellers because the search limit ran out.",
+   "wrongInDb": []
+  },
+  "acer-aspire-3-a315-56": {
+   "packs": [
+    {
+     "pack": "AP19B8K",
+     "role": "standard",
+     "confidence": 70,
+     "differs": ""
+    },
+    {
+     "pack": "AP19B5K",
+     "role": "standard",
+     "confidence": 70,
+     "differs": "Same 3-cell class from another cell maker, rated 11.55V/41Wh. IPC lists it for the A315-56."
+    },
+    {
+     "pack": "AP16M4J",
+     "role": "alternative",
+     "confidence": 60,
+     "differs": "2-cell 7.7V pack with a different size and shape from the 3-cell AP19B8K/AP19B5K. It only fits units built for the 2-cell battery, so match the old pack."
+    }
+   ],
+   "note": "IPC lists the A315-56 under three original packs: AP19B5K (KT.00305.011), AP16M5J (KT.00205.004), and the AP19B8K family (shown for the A315-23 sister model). Seller listings for genuine AP19B8K packs name the A315-56. The database ties AP19B8K to KT.00304.013, which is wrong. IPC shows KT.00304.013 is a 48Wh, 11.4V pack for the Chromebook R721T/C721, and AP19B8K is KT.0030G.022. The A315-56 takes either a 2-cell or a 3-cell pack depending on build, so check the old pack.",
+   "wrongInDb": [
+    "KT.00304.013"
+   ]
+  },
+  "acer-aspire-5-a514-54": {
+   "packs": [
+    {
+     "pack": "AP18C8K",
+     "role": "standard",
+     "confidence": 55,
+     "differs": "IPC lists AP18C8K and AP18C4K under the same Acer item numbers with the same specs (11.25V, 4471mAh, 50.29Wh). Some sellers advertise AP18C4K as 11.4V 48Wh."
+    }
+   ],
+   "note": "Weakly confirmed. nzbattery lists the A514-54 under the AP18C4K/KT00304012 pack (shown as 48Wh). IPC's original AP18C8K/AP18C4K pages (KT.0030G.020 and KT.00304.012) list the A514-52, A514-52KG and A514-53, but not the A514-54 directly. The database's AP19B8K could not be confirmed for this model. It is left out but not marked wrong. nzbattery also shows a 4-cell AP19B5L 54.6Wh option, but that was not confirmed and is left out.",
+   "wrongInDb": []
+  },
+  "acer-aspire-5-a515-54": {
+   "packs": [
+    {
+     "pack": "AP18C8K",
+     "role": "standard",
+     "confidence": 70,
+     "differs": ""
+    }
+   ],
+   "note": "IPC's original AP18C4K page (11.25V 50.29Wh, also sold as AP18C8K) lists the A515-54G. The database's '48Wh AP18C4K' is the same pack as AP18C8K under IPC's single item numbers, not a separate capacity. I could not check UK sellers because the search limit ran out.",
+   "wrongInDb": []
+  },
+  "acer-aspire-5-a515-56": {
+   "packs": [
+    {
+     "pack": "AP18C8K",
+     "role": "standard",
+     "confidence": 55,
+     "differs": "Sellers advertise it as 11.4V 48Wh. IPC lists the original as 11.25V 50.29Wh."
+    }
+   ],
+   "note": "Weakly confirmed. nzbattery lists many A515-56 builds under the AP18C4K/KT00304012 3-cell pack. The IPC excerpts I read do not name the A515-56. The database's AP19B8K and the 4-cell AP19B5L (54.6Wh) could not be confirmed from any OEM source for the A515-56. They are left out but not marked wrong, so check the label on the old pack.",
+   "wrongInDb": []
+  },
+  "acer-chromebook-311-c733-c733t": {
+   "packs": [
+    {
+     "pack": "KT00304008",
+     "role": "standard",
+     "confidence": 68,
+     "differs": "The link between AP13J7K and KT.00304.008 rests on seller cross-references (nzbattery) and the database, not on an OEM document."
+    }
+   ],
+   "note": "IPC's original Acer KT.00304.008 pack (11.4V 3920mAh 45Wh 3-cell) lists the Chromebook 311 C733U plus the C732, C851 and CB514-1H. A seller listing title pairs KT.00304.008 with KT.00307.006 for the C733/C733T. nzbattery lists AP13J7K, KT.00304.008 and KT.00307.006 together for the C733. iFixit lists AP13J7K (aftermarket, 42Wh) for the C720, so the AP13J7K label is shared with older models. As the database warns, the older AP13J3K and AP13J4K packs (C720/C740) were not confirmed for the C733 and are left out. Some sellers also list AP18K4K for the C733, but that pack is KT.00304.013, the R721T/C721 battery, and is not included.",
+   "wrongInDb": []
+  },
+  "acer-chromebook-314-c933-cb314-1h": {
+   "packs": [
+    {
+     "pack": "AP18C8K",
+     "role": "standard",
+     "confidence": 70,
+     "differs": ""
+    }
+   ],
+   "note": "IPC's original AP18C4K/AP18C8K page (11.25V 50.29Wh) lists the Chromebook 314 CB314-1H and C933LT. nzbattery lists the C933, C933T, C933L and CB314-1H under the AP18C4K/KT00304012 pack. The database's AP19B5K and AP19B8K could not be confirmed for the C933. IPC lists AP19B5K for the MediaTek CB314-2H/C922 instead. They are left out but not marked wrong. The database's description of AP19B8K as '4-cell ~48Wh' is wrong: it is 3-cell 43.08Wh.",
+   "wrongInDb": []
+  },
+  "acer-chromebook-315": {
+   "packs": [
+    {
+     "pack": "AP18C8K",
+     "role": "standard",
+     "confidence": 72,
+     "differs": ""
+    },
+    {
+     "pack": "AP19B8K",
+     "role": "alternative",
+     "confidence": 50,
+     "differs": "Lower capacity (43.08Wh). Same 3INP5/82/70 cell type as AP18C4K. Fit on the CB315-3H rests only on the database and a listing seen in search results that I could not read."
+    }
+   ],
+   "note": "IPC's original KT.00304.012 page (AP18C8K/AP18C4K, 11.25V 50.29Wh) lists the CB315-3HT, and nzbattery lists the CB315-3H and CB315-3HT under the same pack. AP19B8K is in the database and a genuine-AP19B8K listing for the CB315-3H turned up in search, but I could not read that page. The database's link of AP19B8K to KT.00304.013 is wrong: KT.00304.013 is the 48Wh R721T/C721 pack, and AP19B8K is KT.0030G.022.",
+   "wrongInDb": [
+    "KT.00304.013"
+   ]
+  },
+  "acer-chromebook-512-c851-c852": {
+   "packs": [
+    {
+     "pack": "KT00304008",
+     "role": "standard",
+     "confidence": 68,
+     "differs": "C851/C851T only. The C852 uses a different, unconfirmed pack. The AP13J7K label comes from seller cross-references only."
+    }
+   ],
+   "note": "IPC's original Acer KT.00304.008 page (11.4V 3920mAh 45Wh 3-cell) lists the Chromebook 512 C851 and C851T. A seller listing title pairs KT.00304.008 with KT.00307.006 for the C851. nzbattery lists AP13J7K, KT.00304.008 and KT.00307.006 for the C851. The C852 (2021) looks like a different 53Wh 11.55V pack in seller listings, but no part number was confirmed, so it is not included. This entry covers the C851 only.",
+   "wrongInDb": []
+  },
+  "acer-chromebook-712-c871-c871t": {
+   "packs": [
+    {
+     "pack": "AP18C8K",
+     "role": "standard",
+     "confidence": 50,
+     "differs": "Sellers advertise it as 11.4V 48Wh. IPC lists the original as 11.25V 50.29Wh."
+    }
+   ],
+   "note": "Weakly confirmed. Two nzbattery pages list the Chromebook 712 C871 under the AP18C4K/KT00304012 3-cell pack (sold as 11.4V 48Wh). No OEM page I could read names the C871. An AP19A8K listing was checked and does not cover the 712. A 4-cell 15.4V 54.6Wh pack is also sold for the C871, so check the label on the old pack before ordering.",
+   "wrongInDb": []
+  },
+  "acer-chromebook-spin-311-r721t": {
+   "packs": [
+    {
+     "pack": "AP18K4K",
+     "role": "standard",
+     "confidence": 80,
+     "differs": ""
+    }
+   ],
+   "note": "IPC's original Acer KT.00304.013 pack (11.4V 4200mAh 48Wh 3-cell) lists the Chromebook Spin 311 R721T and Chromebook 311 C721. nzbattery lists AP18K4K and KT.0030.4013 for the R721T, C721 and CB311-9H. The database entry is right. Note that the database uses KT.00304.013 wrongly on other models as an AP19B8K number.",
+   "wrongInDb": []
+  },
+  "acer-chromebook-spin-311-r722t": {
+   "packs": [
+    {
+     "pack": "AP19B5K",
+     "role": "standard",
+     "confidence": 68,
+     "differs": ""
+    },
+    {
+     "pack": "AP19B8K",
+     "role": "alternative",
+     "confidence": 52,
+     "differs": "Same 3-cell class from another cell maker (11.25V/43Wh). Fit is inferred from IPC listing it for the C722 clamshell sister model, not the R722T itself."
+    },
+    {
+     "pack": "AP18C8K",
+     "role": "alternative",
+     "confidence": 52,
+     "differs": "Higher-capacity 3-cell pack. Fit is inferred from it being listed for the C722 clamshell, not the R722T itself. Check the old pack."
+    }
+   ],
+   "note": "A US Chromebook parts seller (search snippet; the page itself blocked access) lists KT.00305.011 for the R722T. IPC confirms KT.00305.011 is AP19B5K (11.55V 41Wh 3-cell) and lists the MediaTek sister models CB314-2H and C922. IPC lists AP19B8K for the Chromebook 311 C722, the clamshell version of the R722T, so it is a possible alternative.",
+   "wrongInDb": []
+  },
+  "acer-chromebook-spin-511-r752t-r752tn": {
+   "packs": [
+    {
+     "pack": "AP19A8K",
+     "role": "standard",
+     "confidence": 72,
+     "differs": ""
+    }
+   ],
+   "note": "IPC's original Acer KT.00305.012 page names the type as AP19A8K (11.55V 3550mAh 41Wh 3-cell) and lists the Chromebook Spin 511 R752T and R752TN. A separate AP19A8K seller listing also names the R752TN. The database's AP19A5K could not be confirmed anywhere and may be a typo for AP19A8K or an unlisted cell-maker version. Use AP19A8K. nzbattery's page cross-lists the older AC15A3J pack for the R752T, which contradicts IPC and is not used.",
+   "wrongInDb": []
+  },
+  "acer-chromebook-spin-511-r753t-r753tn": {
+   "packs": [
+    {
+     "pack": "AP18C8K",
+     "role": "standard",
+     "confidence": 66,
+     "differs": ""
+    }
+   ],
+   "note": "IPC lists the Chromebook Spin 511 R753TN under the original AP18C8K/AP18C4K pack (KT.0030G.020) and under its own 11.55V aftermarket copy for KT00304012. nzbattery lists the R753T and R753TN under the AP18C4K/KT00304012 pack. I could not check UK sellers because the search limit ran out.",
+   "wrongInDb": []
+  },
+  "acer-chromebook-spin-513-cp513-1h-r841t": {
+   "packs": [
+    {
+     "pack": "AP16L5J",
+     "role": "standard",
+     "confidence": 75,
+     "differs": ""
+    },
+    {
+     "pack": "AP16L8J",
+     "role": "alternative",
+     "confidence": 52,
+     "differs": "The only source is an aftermarket 7.4V 32Wh listing; the original AP16L8J rating is unconfirmed. Check the old pack."
+    }
+   ],
+   "note": "IPC's original KT.00205.008 page (type AP16L5J, 7.7V 4670mAh 36Wh 2-cell, substitute KT.00205.009) lists the Chromebook Spin 513 R841T (the same machine as the CP513-1H). IPC also has KT.00205.002 as an AP16L5J number. nzbattery lists AP16L8J with the same 2ICP4/91/91 2-cell layout and KT0020G010 alongside AP16L5J for the CP513-1H. The database's warning that AP16L8J is a 3-cell CP311-3H pack conflicts with this: sources describe AP16L8J as a 2-cell 7.5V pack with about 36.5Wh.",
+   "wrongInDb": []
+  },
+  "acer-extensa-15-ex215-22": {
+   "packs": [
+    {
+     "pack": "AP16M4J",
+     "role": "standard",
+     "confidence": 82,
+     "differs": "AP16M4J (KT.00204.009, Sony cells, 7.6V 4870mAh) and AP16M5J (KT.00205.006, 7.7V 4810mAh) are cell-supplier variants of the same 2-cell 37Wh pack. Genius Parts lists both KT numbers for EX215-22/EX215-22G. KT.00205.004/.005 are older AP16M5J spares (seller cross-reference only), so they are not checked against this model."
+    },
+    {
+     "pack": "AP19B8K",
+     "role": "alternative",
+     "confidence": 85,
+     "differs": "3-cell 11.25V 3830mAh, 43Wh. Higher voltage and capacity than the 2-cell pack. Genius Parts (KT.0030G.022) and IPC (original) both list EX215-22. One seller also gives KT.00304.013 for this pack, but Genius Parts uses that number for a Chromebook Spin C721 battery, so it is left out."
+    },
+    {
+     "pack": "AP18C8K",
+     "role": "alternative",
+     "confidence": 62,
+     "differs": "3-cell 11.25V 4471mAh, 50.29Wh. IPC sells the genuine Acer pack for EX215-22, but I found no Acer KT number for it."
+    }
+   ],
+   "note": "EX215-22 is the AMD model. It takes the 2-cell 7.6/7.7V pack (AP16M5J/AP16M4J) or several 3-cell 11.25-11.55V packs. Genius Parts lists them by KT number and IPC lists the originals by model. The connector is shared but the batteries differ in size, so match the label on the old battery. Web search ran out partway through, so checking was done by opening retailer pages. eBay UK pages were blocked (403).",
+   "wrongInDb": []
+  },
+  "acer-extensa-15-ex215-54": {
+   "packs": [
+    {
+     "pack": "AP16M4J",
+     "role": "standard",
+     "confidence": 80,
+     "differs": "2-cell 37Wh pack. AP16M4J (KT.00204.009) and AP16M5J (KT.00205.006) are cell-supplier variants, and Genius Parts lists both for EX215-54/54G. KT.00205.004/.005 come from seller cross-references only."
+    },
+    {
+     "pack": "AP19B8K",
+     "role": "standard",
+     "confidence": 85,
+     "differs": "3-cell 11.25V 3830mAh, 43Wh, fitted to some configurations. Genius Parts lists EX215-54/54G, and a US seller lists EX215-54-38RE/-5103."
+    },
+    {
+     "pack": "AP18C8K",
+     "role": "alternative",
+     "confidence": 58,
+     "differs": "Genuine Acer 3-cell 4343mAh pack (about 50Wh). Genius Parts lists it for EX215-54/54G, but the page gives no AP code. Check the label."
+    }
+   ],
+   "note": "Genius Parts (UK Acer parts distributor) lists the 2-cell AP16M4J/AP16M5J, the 3-cell AP19B8K (KT.0030G.022) and KT.0030G.020 for EX215-54/EX215-54G. IPC has no page for this model. AP19B5L is a 15.4V 4-cell pack for the Aspire 5 A515-43 and Aspire Vero AV15-51. No source lists it for EX215-54, so it looks like a mix-up with AP19B8K.",
+   "wrongInDb": [
+    "AP19B5L"
+   ]
+  },
+  "acer-nitro-5-an515-54": {
+   "packs": [
+    {
+     "pack": "AP18E8M",
+     "role": "standard",
+     "confidence": 80,
+     "differs": "AP18E7M is 3815mAh/58.75Wh and AP18E8M is 3733mAh/57.48Wh. Same 4-cell 15.4V pack. Genius Parts lists KT.00407.009/KT.00407.007 (4C 3720mAh) for AN515-54 and PH315-52."
+    },
+    {
+     "pack": "KT0040G013",
+     "role": "alternative",
+     "confidence": 55,
+     "differs": "Genuine Acer LG-cell 4S1P pack, 3574mAh, 57Wh. Genius Parts lists AN515-54 among 32 models, but the page gives no AP code. It is probably an LG-cell version of the AP18E8M/AP21D8M class. Check the label."
+    }
+   ],
+   "note": "AP18E7M and AP18E8M are the same 15.4V 4-cell pack from two cell suppliers. Sellers list them as replacing each other. IPC labels the AP18E8M listing 'AP18D8M' in the title, which looks like a typo. KT.00407.010 belongs to a Predator Triton PT314-51S battery, not this one.",
+   "wrongInDb": []
+  },
+  "acer-nitro-5-an515-55": {
+   "packs": [
+    {
+     "pack": "AP18E8M",
+     "role": "standard",
+     "confidence": 78,
+     "differs": "AP18E7M is 58.75Wh and AP18E8M is 57.48Wh. Same 4-cell 15.4V pack."
+    },
+    {
+     "pack": "KT0040G013",
+     "role": "alternative",
+     "confidence": 55,
+     "differs": "Genuine Acer LG-cell 4S1P pack, 57Wh. Genius Parts lists AN515-55, but the page gives no AP code. Check the label."
+    }
+   ],
+   "note": "Same pack as the AN515-54. IPC lists the original AP18E7M and AP18E8M for AN515-55, and a US seller lists AN515-55-729Y/-72MF. The Genius Parts KT.00407.009 listing does not name AN515-55.",
+   "wrongInDb": []
+  },
+  "acer-nitro-5-an515-57": {
+   "packs": [
+    {
+     "pack": "AP18E8M",
+     "role": "standard",
+     "confidence": 66,
+     "differs": "AP18E7M is 58.75Wh and AP18E8M is 57.48Wh. Same 4-cell 15.4V pack. Only IPC confirms it for this exact model."
+    },
+    {
+     "pack": "KT0040G013",
+     "role": "alternative",
+     "confidence": 55,
+     "differs": "Genuine Acer LG-cell 4S1P pack, 57Wh. Genius Parts lists AN515-57, but the page gives no AP code."
+    }
+   ],
+   "note": "IPC lists the original AP18E7M and AP18E8M for AN515-57. I found no second independent listing for this exact model. The 'AP21A-series' in the database is not a part number. AP21D8M is not listed for AN515-57 by Genius Parts, so it is left out.",
+   "wrongInDb": []
+  },
+  "acer-nitro-5-an515-58": {
+   "packs": [
+    {
+     "pack": "AP21D8M",
+     "role": "standard",
+     "confidence": 92,
+     "differs": ""
+    },
+    {
+     "pack": "KT0040G013",
+     "role": "alternative",
+     "confidence": 55,
+     "differs": "Genuine Acer LG-cell 4S1P pack, 3574mAh, 57Wh. Genius Parts lists AN515-58, but the page gives no AP code."
+    }
+   ],
+   "note": "The standard pack is AP21D8M (KT.0040G.015), confirmed by Genius Parts, IPC and a US seller. IPC also lists the original AP18E7M for AN515-58, but no second source does, so it is not included as an alternative.",
+   "wrongInDb": []
+  },
+  "acer-predator-helios-300-ph315": {
+   "packs": [
+    {
+     "pack": "AP18E8M",
+     "role": "standard",
+     "confidence": 85,
+     "differs": "AP18E8M is the 57.48Wh cell-supplier variant of the same pack. Confirmation is strong for PH315-52 but comes from IPC alone for PH315-53."
+    }
+   ],
+   "note": "The capacity is 58.75Wh (AP18E7M) or 57.48Wh (AP18E8M), not one fixed figure. For PH315-52, IPC lists both, Genius Parts lists KT.00407.009, and a US seller lists many PH315-52 variants. For PH315-53, only IPC confirms AP18E7M. The KT spare numbers are confirmed for the PH315-52 only; for the PH315-53 order AP18E7M.",
+   "wrongInDb": []
+  },
+  "acer-spin-3-sp314-54n": {
+   "packs": [
+    {
+     "pack": "AP18C8K",
+     "role": "standard",
+     "confidence": 72,
+     "differs": "I found no Acer KT number for AP18C8K. The IPC page also mentions AP18C4K as a designation."
+    }
+   ],
+   "note": "IPC sells the original AP18C8K for SP314-54N. Genius Parts lists the KT.0030G.020 and KT.00304.012 3-cell packs for SP314-54N. Genius Parts does not list AP19B8K (KT.0030G.022) for SP314-54N, so the database's 'some AP19B8K' is not confirmed. The factory pack may be the 48Wh version of the same 3-cell pack.",
+   "wrongInDb": []
+  },
+  "acer-swift-3-sf314-42": {
+   "packs": [
+    {
+     "pack": "AP18C8K",
+     "role": "standard",
+     "confidence": 65,
+     "differs": ""
+    }
+   ],
+   "note": "IPC sells the original AP18C8K for SF314-42. Genius Parts lists the KT.0030G.020 and KT.00304.012 3-cell packs for SF314-42. One US seller also lists AP19B8K for SF314-42, but the Genius Parts AP19B8K listing does not name it, so AP19B8K is left out. The factory pack may be the 48Wh version of the same 3-cell pack.",
+   "wrongInDb": []
+  },
+  "acer-swift-3-sf314-57": {
+   "packs": [
+    {
+     "pack": "AP18C8K",
+     "role": "standard",
+     "confidence": 76,
+     "differs": ""
+    }
+   ],
+   "note": "IPC sells the original AP18C8K for both SF314-57 and SF314-57G. Genius Parts lists KT.0030G.020 and KT.00304.012 for SF314-57/57G. The factory pack may be the 48Wh version of the same 3-cell pack.",
+   "wrongInDb": []
+  },
+  "acer-swift-5-sf514-54": {
+   "packs": [
+    {
+     "pack": "AP18C7M",
+     "role": "standard",
+     "confidence": 92,
+     "differs": ""
+    }
+   ],
+   "note": "AP18C7M (KT.00407.008): 15.4V, 4S1P, 3634mAh (IPC gives 3545mAh), 55.9Wh. Genius Parts lists SF514-54, -54T and -54GT. A US seller also lists AP18C7K as replaced, but that is unconfirmed and left out.",
+   "wrongInDb": []
+  },
+  "acer-travelmate-p2-p215-53": {
+   "packs": [
+    {
+     "pack": "AP18C8K",
+     "role": "standard",
+     "confidence": 70,
+     "differs": ""
+    },
+    {
+     "pack": "AP20CBL",
+     "role": "alternative",
+     "confidence": 55,
+     "differs": "Higher-capacity 53Wh, 4590mAh, 3-cell, 11.55V. Only IPC lists it as an original for TMP215-53. No KT number found."
+    }
+   ],
+   "note": "IPC sells two originals for TMP215-53: the 50.29Wh pack (AP18C8K) and AP20CBL (53Wh, 11.55V, 4590mAh, 3-cell). Genius Parts lists KT.0030G.020 and KT.00304.012 for P215-53/53G. Genius Parts does not list AP19B8K (KT.0030G.022) for P215-53, so the database's 'some AP19B8K' is not confirmed.",
+   "wrongInDb": []
+  },
+  "apple-mba-a1932": {
+   "packs": [
+    {
+     "pack": "A1965",
+     "role": "standard",
+     "confidence": 86,
+     "differs": "Some aftermarket listings say 55Wh/4800mAh. That is the same design with higher-capacity cells. The OEM figure is 49.9Wh/4379mAh."
+    }
+   ],
+   "note": "A1932 (2018 and 2019 Retina MacBook Air, EMC 3184/3302) uses battery model A1965, the same pack as the 2020 Intel A2179. It is not the same as the M1 A2337 pack (A2389). Apple's self-repair pages don't list a separate battery for this model, so 661-11676 is corroborated only by retailers (Micro Center MPN plus eBay UK cross-reference lists). 020-02455/020-02459 also turn up on seller listings as internal Apple assembly numbers, but I left them out because I could not confirm them.",
+   "wrongInDb": []
+  },
+  "apple-mba-a2179": {
+   "packs": [
+    {
+     "pack": "A1965",
+     "role": "standard",
+     "confidence": 86,
+     "differs": ""
+    }
+   ],
+   "note": "The 2020 Intel MacBook Air A2179 (EMC 3302) uses A1965, the same pack as A1932. A few eBay listings say A2389 (the M1 pack) also fits A2179, but no authoritative source backs that, and sellers generally tell A2179 owners to buy A1965. A2389 is not listed as an alternative.",
+   "wrongInDb": []
+  },
+  "apple-mba-m1-a2337": {
+   "packs": [
+    {
+     "pack": "A2389",
+     "role": "standard",
+     "confidence": 95,
+     "differs": ""
+    }
+   ],
+   "note": "Apple's exploded-view page for MacBook Air (M1, 2020) lists the battery separately as 661-16086. The battery model is A2389 (3ICP5/63/120). EMC 3598 in the database is the laptop's EMC number, not a battery code.",
+   "wrongInDb": [
+    "EMC 3598"
+   ]
+  },
+  "apple-mba-m2-a2681": {
+   "packs": [
+    {
+     "pack": "A2669",
+     "role": "standard",
+     "confidence": 95,
+     "differs": ""
+    }
+   ],
+   "note": "Apple's exploded view for MacBook Air (M2, 2022) lists the battery as 661-26150. The battery model is A2669, rated 52.6Wh at 11.54V (4561mAh). eBay UK sellers also list it for the M3 A3113. The 7.7V figure some sources give is wrong.",
+   "wrongInDb": []
+  },
+  "apple-mba15-m2-a2941": {
+   "packs": [
+    {
+     "pack": "A2797",
+     "role": "standard",
+     "confidence": 95,
+     "differs": ""
+    }
+   ],
+   "note": "Apple's exploded view for MacBook Air (15-inch, M2, 2023) lists the battery as 661-34706. The same page also gives 923-08899, which I left out because its role isn't clear. The battery model is A2797 (66.5Wh, 11.54V, 5762mAh). eBay UK sellers say it also fits the M3 A3114 (and the M4 A3241), but iFixit only confirms A2941. In the database, A3114 is a laptop model number, not a battery code. Apple lists both 661-34706 and 923-08899 as the battery for the A2941; they are the same pack.",
+   "wrongInDb": [
+    "A3114"
+   ]
+  },
+  "apple-mbp13-a2159": {
+   "packs": [
+    {
+     "pack": "A2171",
+     "role": "standard",
+     "confidence": 90,
+     "differs": ""
+    }
+   ],
+   "note": "The 2019 two-port MacBook Pro 13 uses battery A2171, the same pack as A2289 and A2338. Apple doesn't sell this battery on its own, so there is no 661 battery number.",
+   "wrongInDb": []
+  },
+  "apple-mbp13-a2251": {
+   "packs": [
+    {
+     "pack": "A1964",
+     "role": "standard",
+     "confidence": 90,
+     "differs": "Not interchangeable with A2171 (the two-port A2159/A2289/A2338 pack)."
+    }
+   ],
+   "note": "The 2020 four-port model A2251 (EMC 3348) uses A1964, the same pack as A1989, not A2171. iFixit's A1964 product lists A1989 and A2251, and its A2171 compatibility list has no four-port model. Seller cross-references also mention 020-02497 and 616-00419, which I left out because I couldn't verify them against an OEM source.",
+   "wrongInDb": []
+  },
+  "apple-mbp13-a2289": {
+   "packs": [
+    {
+     "pack": "A2171",
+     "role": "standard",
+     "confidence": 90,
+     "differs": ""
+    }
+   ],
+   "note": "The 2020 two-port Intel model A2289 uses A2171, the same pack as A2159 and A2338. Apple doesn't sell it separately.",
+   "wrongInDb": []
+  },
+  "apple-mbp13-m1m2-a2338": {
+   "packs": [
+    {
+     "pack": "A2171",
+     "role": "standard",
+     "confidence": 92,
+     "differs": ""
+    }
+   ],
+   "note": "A2338 (M1 2020 and M2 2022) uses A2171. iFixit lists both the M1 and M2 two-port models. Apple's exploded view for the 13-inch M2 only offers the battery inside the top case (661-27530 space grey, 661-27531 silver). Those are top-case numbers, not battery codes, so they aren't listed here.",
+   "wrongInDb": []
+  },
+  "apple-mbp14-a2442": {
+   "packs": [
+    {
+     "pack": "A2519",
+     "role": "standard",
+     "confidence": 92,
+     "differs": ""
+    }
+   ],
+   "note": "The battery model is A2519. Specs vary slightly by source: iFixit gives 69.6-69.9Wh at 11.46V (6068mAh), and Apple rates it 70Wh. Apple only sells it inside the top case (661-21972/661-21973), so there is no separate Apple battery number. It is shared with A2779 and A2918.",
+   "wrongInDb": []
+  },
+  "apple-mbp14-a2779": {
+   "packs": [
+    {
+     "pack": "A2519",
+     "role": "standard",
+     "confidence": 90,
+     "differs": ""
+    }
+   ],
+   "note": "The 2023 M2 Pro/Max 14-inch (A2779) uses A2519, the same pack as A2442. iFixit's A2519 product lists A2779 explicitly.",
+   "wrongInDb": []
+  },
+  "apple-mbp16-a2485": {
+   "packs": [
+    {
+     "pack": "A2527",
+     "role": "standard",
+     "confidence": 92,
+     "differs": ""
+    }
+   ],
+   "note": "The battery model is A2527 (99.6Wh, 11.45V, 8693mAh). Apple only sells it inside the top case. It is not the same as A2976, which is the M3 A2991 pack.",
+   "wrongInDb": []
+  },
+  "apple-mbp16-a2780": {
+   "packs": [
+    {
+     "pack": "A2527",
+     "role": "standard",
+     "confidence": 86,
+     "differs": ""
+    }
+   ],
+   "note": "The 2023 M2 Pro/Max 16-inch (A2780) uses A2527, the same pack as A2485. iFixit's A2527 product only lists A2485, but Micro Center (an Apple battery service listing) covers both the 2021 and 2023 16-inch models, and eBay UK listings name A2780/Mac14,10. Apple's exploded view only offers the battery inside the top case (661-32189/661-32190).",
+   "wrongInDb": []
+  },
+  "asus-rog-strix-g15-g512": {
+   "packs": [
+    {
+     "pack": "C41N17312",
+     "role": "standard",
+     "confidence": 82,
+     "differs": "Fits G512LV/LU/LW/LWS. Sellers say there are 3 snap shapes, so compare with the original."
+    },
+    {
+     "pack": "B31N1726",
+     "role": "standard",
+     "confidence": 68,
+     "differs": "48Wh pack for G512LI only, and it must be the LONG-cable version. Sellers say it does not fit G512LV/LW. The same code is also sold in a short-cable version for TUF FX505/FA506."
+    }
+   ],
+   "note": "G512LV/LU/LW/LWS (RTX trims) take the 66Wh 4-cell C41N1731-2. G512LI (GTX 1650 Ti trim) takes the 48Wh 3-cell B31N1726 in its long-cable version. Sellers say plain C41N1731 (the GL504 Scar II pack) does NOT fit where C41N1731-2 is needed. They also say C41N1731-2 comes in three latch/snap shapes, so check the original pack. Genuine Asus C41N1731-2 is end-of-life at IPC.",
+   "wrongInDb": [
+    "C41N1731"
+   ]
+  },
+  "asus-rog-strix-g15-g513": {
+   "packs": [
+    {
+     "pack": "C41N2013",
+     "role": "standard",
+     "confidence": 85,
+     "differs": "Higher trims (G513QM/QR/QY/IM/IR/RM). Same pack as Zephyrus G15 GA503, Strix G17 G713, Scar 15 G533."
+    },
+    {
+     "pack": "C41N2010",
+     "role": "standard",
+     "confidence": 80,
+     "differs": "56Wh pack for entry trims (G513IC/IE/IH/QC/QE, also G713QE). It is smaller than the 90Wh C41N2013, so check the label before ordering."
+    }
+   ],
+   "note": "RTX 3060/3070/3080 trims (G513QM/QR/QY/IM/IR/RM/RW) use the 90Wh C41N2013. Entry trims (G513IC/IE/IH/QC/QE) use the 56Wh C41N2010. Fitting a 90Wh pack in a 56Wh unit is not confirmed.",
+   "wrongInDb": []
+  },
+  "asus-tuf-a15-fa506": {
+   "packs": [
+    {
+     "pack": "C41N1906",
+     "role": "standard",
+     "confidence": 65,
+     "differs": "The cable length (short or long) must match the original. Measure or compare the cable: sellers sell the same C41N1906 / C41N1906-1 code in both lengths."
+    },
+    {
+     "pack": "C41N19061",
+     "role": "standard",
+     "confidence": 65,
+     "differs": "The cable length (short or long) must match the original. Measure or compare the cable: sellers sell the same C41N1906 / C41N1906-1 code in both lengths."
+    },
+    {
+     "pack": "B31N1726",
+     "role": "standard",
+     "confidence": 65,
+     "differs": "48Wh 3-cell pack for lower trims (e.g. FA506IH/II), short-cable version. IPC says it only fits units that originally shipped with a 48Wh battery."
+    }
+   ],
+   "note": "90Wh trims use C41N1906, which comes in two cable lengths: plain C41N1906 is short and C41N1906-1 is long. Sellers say the two are not interchangeable, so check the label or cable. One seller also says C41N1906-1 sits in the 2.5in drive space. Asus spares 0B200-03590000/03590100/03620000/03900000 are listed against both codes, so they are not assigned to either pack here. 48Wh trims use the short-cable B31N1726 and will only take a 48Wh pack.",
+   "wrongInDb": []
+  },
+  "asus-tuf-f15-fx506": {
+   "packs": [
+    {
+     "pack": "C41N1906",
+     "role": "standard",
+     "confidence": 65,
+     "differs": "The cable length (short or long) must match the original. Measure or compare the cable: sellers sell the same C41N1906 / C41N1906-1 code in both lengths."
+    },
+    {
+     "pack": "C41N19061",
+     "role": "standard",
+     "confidence": 65,
+     "differs": "The cable length (short or long) must match the original. Measure or compare the cable: sellers sell the same C41N1906 / C41N1906-1 code in both lengths."
+    },
+    {
+     "pack": "B31N1726",
+     "role": "standard",
+     "confidence": 65,
+     "differs": "48Wh lower-trim pack (eBay UK genuine listing names FX506HE/HEB/LH). Only fits units that shipped with a 48Wh battery. Check short vs long cable."
+    }
+   ],
+   "note": "Same battery set as the TUF A15 FA506. 90Wh C41N1906 comes in short (plain) and long (-1) cable versions that are not interchangeable. 48Wh trims (e.g. FX506LH/HE) use the short-cable B31N1726. Asus 0B200 spares are listed against both C41N1906 codes, so they are not assigned to either pack.",
+   "wrongInDb": []
+  },
+  "asus-tuf-f17-fx706": {
+   "packs": [
+    {
+     "pack": "C41N1906",
+     "role": "standard",
+     "confidence": 62,
+     "differs": "The cable length (short or long) must match the original. Measure or compare the cable: sellers sell the same C41N1906 / C41N1906-1 code in both lengths."
+    },
+    {
+     "pack": "C41N19061",
+     "role": "standard",
+     "confidence": 62,
+     "differs": "The cable length (short or long) must match the original. Measure or compare the cable: sellers sell the same C41N1906 / C41N1906-1 code in both lengths."
+    },
+    {
+     "pack": "B31N1726",
+     "role": "standard",
+     "confidence": 65,
+     "differs": "48Wh lower-trim pack (IPC lists FX706HCB). Only fits units that shipped with a 48Wh battery."
+    }
+   ],
+   "note": "Same battery set as FA506/FX506. iFixit lists FX706HC under C41N1906, and IPC lists FX706HCB under the 48Wh B31N1726. Short and long cable versions of C41N1906 are not interchangeable.",
+   "wrongInDb": []
+  },
+  "asus-vivobook-14-x413": {
+   "packs": [
+    {
+     "pack": "B31N1911",
+     "role": "standard",
+     "confidence": 82,
+     "differs": ""
+    }
+   ],
+   "note": "B31N1911 and C31N1911 are the same 42Wh 3-cell pack. 0B200-03750000 is sometimes listed too, but it also turns up against C31N1905, so it is left out.",
+   "wrongInDb": []
+  },
+  "asus-vivobook-15-x509": {
+   "packs": [
+    {
+     "pack": "B21N18182",
+     "role": "standard",
+     "confidence": 72,
+     "differs": "B21N1818 comes in four shapes. The -1/-2/-3 suffixes are all listed for X509 models by IPC, but compare the shape with the original."
+    }
+   ],
+   "note": "IPC sells a genuine Asus 32Wh pack for the X509FA and lists X509FB/MA/UA/UJ/DA under B21N1818-1, -2 and -3 (all 7.6V 32Wh 2-cell). IPC warns that B21N1818 comes in four shapes, so match the original. The DB's C21N1818-1 (37Wh) is backed only by one eBay title naming X509FA, so it was not confirmed and is left out.",
+   "wrongInDb": []
+  },
+  "asus-vivobook-15-x512": {
+   "packs": [
+    {
+     "pack": "C21N18181",
+     "role": "standard",
+     "confidence": 75,
+     "differs": "The original C21N1818-1 is 37Wh 7.7V, but aftermarket packs sold under this code are often 32Wh 7.6V. Check the Wh on the label or listing."
+    },
+    {
+     "pack": "B21N1818",
+     "role": "standard",
+     "confidence": 68,
+     "differs": "31.92Wh 7.6V pack (IPC original lists X512UA/FA/UB/UF/FL, F512). B21N1818 comes in four shapes, so match the original."
+    }
+   ],
+   "note": "IPC sells two genuine Asus packs for the X512FA: a 37Wh C21N1818-1 (7.7V) and a 31.92Wh B21N1818 (7.6V), both 2-cell. Label voltage and Wh differ, so treat them as different packs. 0B200 numbers for C21N1818-1 conflict between sellers (03190800 vs 03280800) and are left out. Plain C21N1818 is the later X412/X415/X515 revision and is not listed by IPC for X512, so its fit is unconfirmed.",
+   "wrongInDb": []
+  },
+  "asus-vivobook-15-x513": {
+   "packs": [
+    {
+     "pack": "B31N1842",
+     "role": "standard",
+     "confidence": 82,
+     "differs": ""
+    }
+   ],
+   "note": "B31N1842 42Wh 3-cell pack, shared with S531/X531/K513/S513/M513/F513.",
+   "wrongInDb": []
+  },
+  "asus-vivobook-15-x515": {
+   "packs": [
+    {
+     "pack": "C21N1818",
+     "role": "standard",
+     "confidence": 72,
+     "differs": "Revised pack with an extra holder underneath, needed for X415/X515."
+    },
+    {
+     "pack": "C21N18183",
+     "role": "alternative",
+     "confidence": 52,
+     "differs": "Aftermarket sellers list it for X515 at 7.6-7.7V, 29-37Wh. One seller says it is not interchangeable with C21N1818-1/-2. Not confirmed by an OEM source, so check the shape."
+    }
+   ],
+   "note": "Genuine Asus pack is the later C21N1818 revision: 37Wh, 7.7V, 2-cell, with an extra holder underneath for X415/X515 (IPC). The DB's '42Wh' for C21N1818-3 is wrong: every source rates the C21N1818 family at 29-37Wh. C21N1818-3 is listed for X515 by aftermarket sellers only, and one says it is not interchangeable with -1/-2, so it is shown separately at low confidence.",
+   "wrongInDb": []
+  },
+  "asus-vivobook-s15-s533": {
+   "packs": [
+    {
+     "pack": "C31N1905",
+     "role": "standard",
+     "confidence": 78,
+     "differs": "Short-cable version. Do not fit C31N1905-1 (long cable)."
+    }
+   ],
+   "note": "The S533 takes the SHORT-cable C31N1905. Sellers say C31N1905-1 (long cable) is not compatible. 0B200-03580200 comes from seller cross-references only.",
+   "wrongInDb": []
+  },
+  "asus-zenbook-13-ux333": {
+   "packs": [
+    {
+     "pack": "C31N1815",
+     "role": "standard",
+     "confidence": 85,
+     "differs": ""
+    }
+   ],
+   "note": "Genuine Asus C31N1815 is end-of-life at IPC. Do not confuse it with C31N1841 (UX334/UX433).",
+   "wrongInDb": []
+  },
+  "asus-zenbook-14-ux425": {
+   "packs": [
+    {
+     "pack": "C41N1904",
+     "role": "standard",
+     "confidence": 82,
+     "differs": "UX425EA/JA, UM425IA/UA. Also UX325/UX363/S435."
+    },
+    {
+     "pack": "C31N1914",
+     "role": "standard",
+     "confidence": 75,
+     "differs": "63Wh 3-cell 11.61V pack, only for UM425QA (2021 Ryzen 5000) and UX435. Not interchangeable with C41N1904 (different voltage)."
+    }
+   ],
+   "note": "The DB entry is wrong. UX425EA/JA and UM425IA/UA use the 67Wh 4-cell C41N1904 (15.48V). C31N1914 is a different pack (11.61V 63Wh 3-cell) for the 2021 UM425QA (and UX435). It is kept here as a standard pack for QA units with the correct specs.",
+   "wrongInDb": []
+  },
+  "asus-zephyrus-g14-ga401": {
+   "packs": [
+    {
+     "pack": "C41N1908",
+     "role": "standard",
+     "confidence": 86,
+     "differs": ""
+    }
+   ],
+   "note": "C41PQ05 is the Asus cell-supplier code for the same pack. Covers GA401I*/Q* (2020-2021).",
+   "wrongInDb": []
+  },
+  "asus-zephyrus-g15-ga503": {
+   "packs": [
+    {
+     "pack": "C41N2013",
+     "role": "standard",
+     "confidence": 86,
+     "differs": ""
+    }
+   ],
+   "note": "The 90Wh C41N2013 is shared with Strix G513/G713, Scar G533 and Zephyrus M16. No smaller-capacity GA503 pack was found.",
+   "wrongInDb": []
+  },
+  "dell-xps-13-9380": {
+   "packs": [
+    {
+     "pack": "DXGH8",
+     "role": "standard",
+     "confidence": 68,
+     "differs": ""
+    }
+   ],
+   "note": "Limited check: the shared web-search budget ran out, so I could only read pages directly. Only one cross-reference was confirmed (iFixit aftermarket listing). I could not reach Dell's PDF manuals (403) or UK seller pages. iFixit says DXGH8 also fits the XPS 13 7390 clamshell and the 9305, and that 360-degree 2-in-1 models are not compatible. That matches the database note that the 7390 2-in-1 is excluded. iFixit's cross-reference list also shows RRCGW, 1P6KD and P82G. I left these out on purpose: RRCGW and 1P6KD turn up on iFixit's unrelated XPS 15 battery pages too, so they look like junk entries, and P82G is the 9370 laptop's regulatory model number, not a battery.",
+   "wrongInDb": []
+  },
+  "dell-xps-15-9500": {
+   "packs": [
+    {
+     "pack": "69KF2",
+     "role": "standard",
+     "confidence": 68,
+     "differs": "Aftermarket 69KF2 packs are usually supplied without the battery cable. Reuse the original cable or order one separately."
+    }
+   ],
+   "note": "Limited check: the shared web-search budget ran out. iFixit confirms the 86Wh 11.4V 69KF2 pack fits the 9500, 9510 and 9520. iFixit also lists DVG8M, 8FCTC and P8P1P as 'compatible', along with Alienware m15 R3/R6/R7 and G7 15-7500 models. I did NOT merge those numbers: DVG8M is the Alienware/G-series 86Wh pack, and I could not confirm it is the same physical pack as the XPS one. iFixit also notes the battery cable is not included. The 9500 also shipped with a 56Wh 3-cell pack in some configurations. I could not confirm a code for it, so I left it out. The database's M59JH could be that pack, but nothing I read confirmed it. Check it before relying on it; it is not flagged as wrong.",
+   "wrongInDb": []
+  },
+  "dell-xps-15-9570": {
+   "packs": [
+    {
+     "pack": "6GTPY",
+     "role": "standard",
+     "confidence": 66,
+     "differs": "97Wh 6-cell. Shipped in M.2-only configurations. The bigger pack takes up the space used by the 2.5in drive bay, so it only fits units without a 2.5in drive (the drive and its bracket/cable have to come out)."
+    },
+    {
+     "pack": "H5H20",
+     "role": "standard",
+     "confidence": 60,
+     "differs": "56Wh 3-cell. Shipped in configurations that have a 2.5in SATA drive bay. It also fits M.2-only units, with less runtime."
+    }
+   ],
+   "note": "Limited check: the shared web-search budget ran out, and Dell's service-manual PDFs returned 403. iFixit sells a 97Wh 6GTPY pack and a 56Wh H5H20 pack for the XPS 15 9560/9570 and Precision 5520/5530/5540. However, iFixit puts the same mixed list of codes on both pages (1P6KD, 4GVGH, 5041C, 5D91C, 5XJ28, RRCGW), so it does not say which code belongs to which pack. I only assigned 5XJ28 to the 97Wh pack and 5D91C to the 56Wh pack, and with moderate confidence. 4GVGH, 5041C and 1P6KD are left out until a source separates them by capacity. The database note says 5D91C is a 9500 battery. That is doubtful: iFixit lists 5D91C only against the 9560/9570/Precision 5520-5540 packs, and not against the 9500's 69KF2. The 2.5in drive-bay caveat comes from general knowledge of this chassis, not from a page I read this session.",
+   "wrongInDb": []
+  },
+  "dynabook-portege-a30-e": {
+   "packs": [
+    {
+     "pack": "PA5331U1BRS",
+     "role": "standard",
+     "confidence": 80,
+     "differs": ""
+    }
+   ],
+   "note": "Only one pack found for the Portege A30-E. It is the same pack as the Tecra A40-E, A30-G and A40-G, and sellers also list it for the Portege X30L-G. The P000 numbers come from a UK eBay product page and a PB Tech listing (seen in search results; both pages blocked fetching). No Dynabook catalogue page confirmed them.",
+   "wrongInDb": []
+  },
+  "dynabook-portege-x30-e": {
+   "packs": [
+    {
+     "pack": "PA5278U1BRS",
+     "role": "standard",
+     "confidence": 82,
+     "differs": ""
+    }
+   ],
+   "note": "One pack, the same across the Portege X30-D/E/F and Tecra X40-D/E/F. Sellers often list PT28U-0LN03X and PT274U-01N001 as 'compatible part numbers'. These match the format of laptop model/config numbers (X30-E configs are PT282U-xxxxxx; PT274U is an X30-D config), not battery codes, so they are left out. One seller (ubbcentral) also lists P000728750/P000742060/P000757320/P000780510/P000788300. That is a single unconfirmed source, so they are left out too.",
+   "wrongInDb": [
+    "PT28U-0LN03X"
+   ]
+  },
+  "dynabook-portege-x30-f": {
+   "packs": [
+    {
+     "pack": "PA5278U1BRS",
+     "role": "standard",
+     "confidence": 80,
+     "differs": ""
+    }
+   ],
+   "note": "Same pack as the X30-E. Several UK listings name X30-F sub-models such as X30-F-10N, X30-F-12T and X30-F-15V. PT28U-0LN03X looks like a laptop config/model number, not a battery code.",
+   "wrongInDb": [
+    "PT28U-0LN03X"
+   ]
+  },
+  "dynabook-satellite-pro-c40-h": {
+   "packs": [
+    {
+     "pack": "45881052S",
+     "role": "standard",
+     "confidence": 78,
+     "differs": ""
+    }
+   ],
+   "note": "Dynabook's own EU/UKCA Declarations of Conformity page lists 'Rechargeable Li-Ion Battery Pack, 4588105-2S'. That confirms 4588105-2S is a genuine Dynabook pack code, not just an aftermarket code. UK sellers (laptopbattery.co.uk, eBay UK, Amazon UK) list 4588105-2S, 4588106-2S, 4588106, 40071698 and 40072215 as one 7.6V 45.6Wh 2-cell pack. The same pack fits the C40-G/C40-J/C50-G/C50-H/C50-J and Medion Akoya E15403. 4588106-2S is probably a second cell-supplier version of the same pack, but no OEM source confirmed that.",
+   "wrongInDb": []
+  },
+  "dynabook-satellite-pro-c50-h": {
+   "packs": [
+    {
+     "pack": "45881052S",
+     "role": "standard",
+     "confidence": 80,
+     "differs": ""
+    }
+   ],
+   "note": "Same pack as the C40-H. Dynabook's DoC page confirms 4588105-2S as a Dynabook battery pack. UK sellers name C50-H-103/106/108/112/11F. No Dynabook P000 service number was found.",
+   "wrongInDb": []
+  },
+  "dynabook-satellite-pro-l50-g": {
+   "packs": [
+    {
+     "pack": "PA5366U1BRS",
+     "role": "standard",
+     "confidence": 65,
+     "differs": "Same spec as PA5368U-1BRS. Not confirmed that the two are physically the same pack, so match the label on the original battery."
+    },
+    {
+     "pack": "PA5368U1BRS",
+     "role": "standard",
+     "confidence": 65,
+     "differs": "Same spec as PA5366U-1BRS (4ICP6/47/61). laptopbattery.co.uk lists it for the Satellite Pro L40-G/L50-G. Interchangeability with PA5366U is not confirmed, so check the original label."
+    }
+   ],
+   "note": "Two Dynabook codes are sold for the L50-G (and L40-G). Both are 15.4V 38.1Wh (2480mAh) packs with the same 4ICP6/47/61 4-cell layout. Some sellers list PA5366U-1BRS and others PA5368U-1BRS, and no source confirms they are physically interchangeable (connector, outline). They are listed as two separate standard packs because units seem to ship with either. Check the label on the original battery. No OEM catalogue entry or P000 number was found, so confidence is held down.",
+   "wrongInDb": []
+  },
+  "dynabook-tecra-a40-j-satellite-pro-a40-j": {
+   "packs": [
+    {
+     "pack": "PS0104UA1BRS",
+     "role": "standard",
+     "confidence": 80,
+     "differs": "Two connector versions (with harness cable or direct connector) are sold under the same code. Check the original pack's connector before fitting."
+    }
+   ],
+   "note": "PS0104UA1BRS appears on Dynabook's own EU DoC list. G71C000ML110 (pack code) and P000834200 (Dynabook service part) are cross-referenced to it by several sellers, and EMPR (Dynabook AU parts) lists P000834200 as the battery. Sellers warn that the 53Wh PS0104UA1BRS comes in two connector versions, 'wired' (separate harness cable to the board) and 'wireless' (direct connector), so check the original before ordering. The pack is shared with the Tecra A50-J and Portege X40-K. My search limit ran out before I could confirm whether a smaller-capacity 3-cell option exists.",
+   "wrongInDb": []
+  },
+  "dynabook-tecra-a50-j-satellite-pro-a50-j": {
+   "packs": [
+    {
+     "pack": "PS0104UA1BRS",
+     "role": "standard",
+     "confidence": 82,
+     "differs": "Two connector versions (with harness cable or direct connector) are sold under the same code. Check the original pack's connector before fitting."
+    }
+   ],
+   "note": "Same pack as the A40-J. A UK eBay listing names the Tecra A50-J and A50-J PML10A. The Dynabook DoC list confirms PS0104UA1BRS as a Dynabook part, and EMPR lists P000834200. There are two connector versions, so check before fitting.",
+   "wrongInDb": []
+  },
+  "dynabook-tecra-a50-k-satellite-pro-a50-k": {
+   "packs": [
+    {
+     "pack": "PS0104UA1BRS",
+     "role": "standard",
+     "confidence": 68,
+     "differs": "Two connector versions (with harness cable or direct connector) are sold under the same code. Check the original pack's connector before fitting."
+    }
+   ],
+   "note": "EMPR (Dynabook AU parts distributor) names P000834200 as the Tecra A50-K battery (search result only; the page blocked fetching). P000834200 is cross-referenced to PS0104UA1BRS / G71C000ML110. No UK seller listing names the A50-K itself; they cover the A40-J/A50-J and Portege X40-K. Dynabook's EMEA support site groups the A40-J/A50-J/A40-K/A50-K together for service. Confidence is reduced because of this and the two connector versions.",
+   "wrongInDb": []
+  },
+  "framework-framework-laptop-13": {
+   "packs": [
+    {
+     "pack": "FRANGWAT01",
+     "role": "standard",
+     "confidence": 60,
+     "differs": "Framework shop SKU covering the 55Wh and the higher-capacity 61Wh battery. Update to the latest BIOS before fitting the 61Wh battery."
+    }
+   ],
+   "note": "Checked on Framework's own UK product page: SKU FRANGWAT01 covers the Laptop 13 battery, sold as 55Wh or a higher-capacity 61Wh option. The page says to update to the latest BIOS before fitting the 61Wh pack. It gives no voltage, cell count or printed part number. It is not clear whether FRANGWAT01 means one capacity or both. FRANGWAT01 is a Framework shop SKU, not a code printed on the battery.",
+   "wrongInDb": []
+  },
+  "framework-framework-laptop-16": {
+   "packs": [],
+   "note": "No part number confirmed. Framework's Laptop 16 battery product page could not be found (the URLs tried returned 404 or 403) and the web-search limit was used up. Unchecked memory: about 85Wh. No code is listed rather than a guessed one. 85Wh battery; no printed part number or shop SKU confirmed.",
+   "wrongInDb": []
+  },
+  "hp-15s-fq-15-dw": {
+   "packs": [
+    {
+     "pack": "HT03XL",
+     "role": "standard",
+     "confidence": 88,
+     "differs": ""
+    }
+   ],
+   "note": "One standard pack, the HT03XL family (3-cell, 41Wh). An HP Community answer quoting HP parts data gives L11119-855 'ASSY-BATT 3C 41W 3.6A LI HT03XL' for a 15s-fq2043na. iFixit lists 15-dw0000 and 15s-fq0000/fq1xxx. A UK eBay business listing names 15S-FQ. The HP forum page itself was blocked, so this rests on the search snippet. Do not confuse it with HW03XL (L97300-005), which looks similar but is a different pack for 15-eg/15-eh/255 G8/250 G9. I found no OEM larger-capacity version.",
+   "wrongInDb": []
+  },
+  "hp-250-g7": {
+   "packs": [
+    {
+     "pack": "HT03XL",
+     "role": "standard",
+     "confidence": 75,
+     "differs": ""
+    }
+   ],
+   "note": "HT03XL family (3-cell 41Wh), shared across 240/245/250/255 G7. UK seller AJ Parts sells a 3-cell 11.4V pack for the 250 G7. eBay listings name HT03XL/L11119-855 for the 250 G7. I did not open the HP service guide for this model, which keeps confidence below 90.",
+   "wrongInDb": []
+  },
+  "hp-250-g8": {
+   "packs": [
+    {
+     "pack": "HT03XL",
+     "role": "standard",
+     "confidence": 90,
+     "differs": ""
+    }
+   ],
+   "note": "HT03XL family. An HP-staff answer on HP Community quotes the 250 G8 service guide (chapter 3): '3 cell, 41 Whr L11119-855'. Sparepartworld sells an original HT03XL 41.04Wh for the 250 G8 and warns it is not interchangeable with LG04XL. The 250 G8 does NOT take HW03XL, even though the 255 G8 does.",
+   "wrongInDb": []
+  },
+  "hp-255-g7": {
+   "packs": [
+    {
+     "pack": "HT03XL",
+     "role": "standard",
+     "confidence": 72,
+     "differs": ""
+    }
+   ],
+   "note": "HT03XL family. AMD sibling of the 250 G7. Listings for 240/245/250/255 G7 consistently give HT03XL/L11119-855. I did not open the 255 G7 service guide.",
+   "wrongInDb": []
+  },
+  "hp-255-g8": {
+   "packs": [
+    {
+     "pack": "HW03XL",
+     "role": "standard",
+     "confidence": 88,
+     "differs": ""
+    }
+   ],
+   "note": "The database is WRONG for this model. The 255 G8 uses the HW03XL pack (HP spare L97300-005), not HT03XL. An iFixit answer citing the 255 G8 service guide gives L97300-005 for a 255 G8 (7N4W2AA). iFixit's 255 G8 battery page lists only HW03XL and L97300-005. Sparepartworld lists only an original HW03XL for the 255 G8. LaptopBattery.co.uk names the 255 G8 for HW03XL. An eBay.de HT03XL listing names 250 G8/256 G8 but leaves out the 255 G8. HT03XL and HW03XL have similar specs (3-cell, ~41Wh) but are different packs. I found no source saying any 255 G8 shipped with HT03XL, but I can't completely rule out an early SKU, so check the label if in doubt.",
+   "wrongInDb": [
+    "HT03XL",
+    "L11119-855"
+   ]
+  },
+  "hp-chromebook-11-g6-ee": {
+   "packs": [
+    {
+     "pack": "GM02XL",
+     "role": "standard",
+     "confidence": 90,
+     "differs": ""
+    },
+    {
+     "pack": "GB02XL",
+     "role": "alternative",
+     "confidence": 55,
+     "differs": "Successor pack, same 7.7V 47Wh 2-cell class and 10-pin connector. Sellers say it is interchangeable with GM02XL, but HP does not list it for the 11 G6 EE. Check the shape and connector against the original."
+    }
+   ],
+   "note": "The service guide (manualowl copy, via search snippet) lists 'Battery 2-cell, 47-WHr, 6.15-AHr, Li-ion (includes cable) 917725-855', which is the GM02XL pack. GB02XL (L42583-00x) is the next-generation pack with the same 7.7V/47Wh/2-cell spec and a 10-pin connector. Sellers (cpumedics, UK Amazon listings) say the two are used interchangeably, but I have no OEM confirmation of cross-fit, so GB02XL is listed as a lower-confidence alternative. HSTNN-UB7M appears under both GM02XL and GB02XL in seller lists; I put it with GM02XL because it is a 2017-era code, but treat it as unconfirmed.",
+   "wrongInDb": []
+  },
+  "hp-chromebook-11-g7-ee": {
+   "packs": [
+    {
+     "pack": "GB02XL",
+     "role": "standard",
+     "confidence": 88,
+     "differs": ""
+    },
+    {
+     "pack": "GM02XL",
+     "role": "alternative",
+     "confidence": 55,
+     "differs": "Earlier pack from the 11 G6 EE / 14 G5, same 7.7V 47Wh 2-cell class. Sellers say it is interchangeable but there is no HP confirmation for the G7. Check the connector."
+    }
+   ],
+   "note": "The 11 G7 EE service guide lists 'Battery 2-cell, 47 Whr, 6.18 Ahr Li-ion L42583-002' (GB02XL). Later stock and sellers use L42583-005 for the same pack, and iFixit lists both. GM02XL (917725-855) is sold as interchangeable but has no OEM confirmation for the G7.",
+   "wrongInDb": []
+  },
+  "hp-chromebook-11-g8-ee": {
+   "packs": [
+    {
+     "pack": "GH02XL",
+     "role": "standard",
+     "confidence": 92,
+     "differs": ""
+    }
+   ],
+   "note": "The 11 G8 EE service guide (manualowl p.37) lists 'Battery 2-cell, 47.36-WHr, 6.15-AHr, Li-ion, with cable L75783-005' (GH02XL), plus battery bracket L98587-001 and tape L14905-001. Some sellers claim a few G8 units took GB02XL. I found no OEM evidence for that, so GB02XL is not listed; if a unit has a GB02XL label, order to the label.",
+   "wrongInDb": []
+  },
+  "hp-chromebook-11-g9-ee": {
+   "packs": [
+    {
+     "pack": "GH02XL",
+     "role": "standard",
+     "confidence": 88,
+     "differs": ""
+    }
+   ],
+   "note": "The 11 G9 EE service guide (manualowl p.42) gives L75783-005 for the 2-cell 47Whr battery (tape L14905-001, shield L98587-001), so it is the same GH02XL pack as the 11 G8 EE. I found no evidence of a different pack in G9 SKUs. I only saw the mirror copy, not HP's own PDF.",
+   "wrongInDb": []
+  },
+  "hp-chromebook-11a-g6-ee": {
+   "packs": [
+    {
+     "pack": "GB02XL",
+     "role": "standard",
+     "confidence": 55,
+     "differs": "No OEM confirmation of which pack the 11A G6 EE shipped with. Sellers treat GB02XL and GM02XL as interchangeable."
+    },
+    {
+     "pack": "GM02XL",
+     "role": "standard",
+     "confidence": 55,
+     "differs": "No OEM confirmation for the 11A G6 EE. A UK eBay genuine-pack listing names it. Interchangeable with GB02XL per sellers."
+    }
+   ],
+   "note": "The database's GH02XL/L75783-005 entry looks wrong for this 2019 AMD model. GH02XL is the 2020 pack (L75xxx), and I found no source naming the 11A G6 EE for GH02XL. UK and other sellers list the 11A G6 EE under GM02XL (a UK eBay 'genuine GM02XL ... 11 G6 EE 11A G6 14 G5') and under GB02XL (L42583-005; several UK Amazon listings). I could not get the 11A G6 EE service guide (blocked), so I can't confirm which pack HP shipped. Both are listed as standard at moderate confidence and are sold as interchangeable (same 7.7V 47Wh 2-cell, 10-pin). Order to the label on the fitted battery.",
+   "wrongInDb": [
+    "GH02XL",
+    "L75783-005"
+   ]
+  },
+  "hp-chromebook-11a-g8-ee": {
+   "packs": [
+    {
+     "pack": "GH02XL",
+     "role": "standard",
+     "confidence": 86,
+     "differs": ""
+    }
+   ],
+   "note": "The 11A G8 EE service guide (manualowl p.41, via search snippet) lists spare L75783-005, the same GH02XL pack as the 11 G8 EE. Sellers name the 11A G8 under GH02XL (UK Amazon, eBay UK genuine-pack listing). Some GB02XL listings also name the 11A G8, but there is no OEM support for that, so it is omitted.",
+   "wrongInDb": []
+  },
+  "hp-chromebook-14-g5": {
+   "packs": [
+    {
+     "pack": "GM02XL",
+     "role": "standard",
+     "confidence": 86,
+     "differs": ""
+    },
+    {
+     "pack": "GB02XL",
+     "role": "alternative",
+     "confidence": 55,
+     "differs": "Successor pack, same 7.7V 47Wh 2-cell and 10-pin connector. Sellers say it fits the 14 G5 interchangeably. There is no HP listing for the 14 G5."
+    }
+   ],
+   "note": "GM02XL is the standard pack. iFixit lists the 14 G5 for GM02XL (917725-855, HSTNN-DB7X). An HP support document listing 917725-855 '2-cell, 47-WHr, 6.15-AHr, includes cable' next to a 14.0in display assembly is probably the 14 G5 guide, but I couldn't open it (HTTP 503). UK eBay and Amazon listings agree. GB02XL is sold as interchangeable (the database note says both appear across production) but has no OEM confirmation, so it is a lower-confidence alternative.",
+   "wrongInDb": []
+  },
+  "hp-chromebook-14-g6": {
+   "packs": [
+    {
+     "pack": "GH02XL",
+     "role": "standard",
+     "confidence": 82,
+     "differs": ""
+    }
+   ],
+   "note": "GH02XL. EMPR (an HP reseller) states the 14 G6 uses L75783-005 (GH02XL). UK eBay sells genuine GH02XL (L75253-1C1) for the 14 G6, and UK Amazon lists the 14 G6. I could not read the 14 G6 service guide's battery table (only its RTC battery, L90433-001, which is NOT the main battery).",
+   "wrongInDb": []
+  },
+  "hp-chromebook-14-g7": {
+   "packs": [
+    {
+     "pack": "GH02XL",
+     "role": "standard",
+     "confidence": 70,
+     "differs": ""
+    }
+   ],
+   "note": "GH02XL according to the BTI datasheet (11 G8 EE / 14 G7 / 14a-n / x360 11 G3 EE), the Zoro BTI listing and a Newegg listing for the Enterprise 14 G7. I found no HP service guide or UK listing that names the 14 G7 specifically, and iFixit's 14 G7 battery page is empty. Moderate confidence.",
+   "wrongInDb": []
+  },
+  "hp-chromebook-14a-14a-na": {
+   "packs": [
+    {
+     "pack": "GH02XL",
+     "role": "standard",
+     "confidence": 88,
+     "differs": ""
+    }
+   ],
+   "note": "GH02XL. iFixit's GH02XL page lists 12 14a-na0000 SKUs. An iFixit answer pointing to HP's 14a-na0000 service guide names L75783-005. UK eBay has genuine GH02XL for the 14A-NA (including HSTNN-DB9M).",
+   "wrongInDb": []
+  },
+  "hp-chromebook-x360-11-g2-ee": {
+   "packs": [
+    {
+     "pack": "GB02XL",
+     "role": "standard",
+     "confidence": 90,
+     "differs": ""
+    },
+    {
+     "pack": "GM02XL",
+     "role": "alternative",
+     "confidence": 55,
+     "differs": "x360 11 G1 EE pack, same 7.7V 47Wh 2-cell class. Sellers say it is interchangeable; there is no HP confirmation for the G2. Check the connector."
+    }
+   ],
+   "note": "The x360 11 G2 EE service guide (manualowl, via search snippet) lists 'Battery (2-cell, 47-WHr, 6.15-AHr, Li-ion) L42583-002' (GB02XL). L42583-005 is the later number for the same pack. iFixit lists the G2 EE under GB02XL. GM02XL is sold as interchangeable (and was used in the x360 11 G1 EE) but has no OEM confirmation for the G2. The database's 'L42550' prefix is a cell-supplier code family (L42550-1C1/2C1/271/541), not a separate pack.",
+   "wrongInDb": []
+  },
+  "hp-chromebook-x360-11-g3-ee": {
+   "packs": [
+    {
+     "pack": "GH02XL",
+     "role": "standard",
+     "confidence": 92,
+     "differs": ""
+    }
+   ],
+   "note": "The x360 11 G3 EE service guide (manualowl p.41) lists the battery (2-cell, 47Wh, includes cable) as L75783-005, with battery Mylar L89766-001 (not a battery). EMPR and iFixit agree (GH02XL).",
+   "wrongInDb": []
+  },
+  "hp-chromebook-x360-11-g4-ee": {
+   "packs": [
+    {
+     "pack": "GG02XL",
+     "role": "standard",
+     "confidence": 88,
+     "differs": ""
+    }
+   ],
+   "note": "The HP service guide lists only one battery: 2-cell 47Whr, spare M25914-005. GG02XL is a newer pack and is NOT the GH02XL (L75783-005) used in the x360 11 G3 EE, or the GB02XL used in the G1/G2 EE. The battery bracket is a separate spare, M47225-001, sold in the bracket kit. That is not a battery, so it is left out of the codes.",
+   "wrongInDb": []
+  },
+  "hp-elitebook-830-g7": {
+   "packs": [
+    {
+     "pack": "CC03XL",
+     "role": "standard",
+     "confidence": 88,
+     "differs": "Two CC03XL variants exist: 4 top tabs (4400mAh) and 3 top tabs (4610mAh / 53Wh). Match the tab count of the old pack."
+    }
+   ],
+   "note": "Shared with 840/845/835 G7 and G8, ZBook Firefly 14 G7/G8 and ProBook 635 Aero G7/G8. The HP G7 service guide lists one battery: 3-cell 53Whr, L78555-005. Some sellers warn that a 56Wh CC03XL exists in a different shape and does not swap with the 53Wh pack, and that CC03XL does NOT fit the EliteBook x360 830 G8. No OEM source confirms the 56Wh version, so it is not listed as a separate pack. Check the shape of the old battery.",
+   "wrongInDb": []
+  },
+  "hp-elitebook-840-g5": {
+   "packs": [
+    {
+     "pack": "SS03XL",
+     "role": "standard",
+     "confidence": 88,
+     "differs": ""
+    }
+   ],
+   "note": "The HP service guide lists only a 3-cell 50Whr Long Life pack. Shared with 830/840/846 G5 and G6, 735/745 G5/G6 and ZBook 14u G5/G6. TT03XL (56Wh, from the 850 G5/G6) is a different, larger pack and should not be used here. HP also lists a -852 renewed spare (933321-852) for the same pack.",
+   "wrongInDb": []
+  },
+  "hp-elitebook-840-g6": {
+   "packs": [
+    {
+     "pack": "SS03XL",
+     "role": "standard",
+     "confidence": 88,
+     "differs": ""
+    }
+   ],
+   "note": "The HP 840 G6 service guide lists only a 3-cell 50Whr pack. An HP Community reply quotes 933321-855 from the manual. This is the same pack as the 840 G5.",
+   "wrongInDb": []
+  },
+  "hp-elitebook-840-g7": {
+   "packs": [
+    {
+     "pack": "CC03XL",
+     "role": "standard",
+     "confidence": 92,
+     "differs": "Two CC03XL variants exist: 4 top tabs (4400mAh) and 3 top tabs (4610mAh / 53Wh). Match the tab count of the old pack."
+    }
+   ],
+   "note": "The HP G7 service guide lists one battery: 3-cell 53Whr, L78555-005. Some sellers mention a 56Wh CC03XL in a different shape. It is not confirmed by HP, so check the old pack's shape.",
+   "wrongInDb": []
+  },
+  "hp-elitebook-840-g8": {
+   "packs": [
+    {
+     "pack": "CC03XL",
+     "role": "standard",
+     "confidence": 93,
+     "differs": "Two CC03XL variants exist: 4 top tabs (4400mAh) and 3 top tabs (4610mAh / 53Wh). Match the tab count of the old pack."
+    }
+   ],
+   "note": "The HP 840 G8 service guide, Table 6-1, lists one battery: 3-cell 53Whr, spare L78555-005.",
+   "wrongInDb": []
+  },
+  "hp-elitebook-850-g6": {
+   "packs": [
+    {
+     "pack": "TT03XL",
+     "role": "standard",
+     "confidence": 88,
+     "differs": ""
+    }
+   ],
+   "note": "The HP 850 G6 service guide lists only a 3-cell 56Whr Long Life pack. Shared with 850 G5, 755 G5 and ZBook 15u G5/G6. 933322-852 is HP's renewed spare of the same pack. In the database note, change 932824-421 into a pack code rather than treating it as a separate battery. It is the same TT03XL pack.",
+   "wrongInDb": []
+  },
+  "hp-envy-x360-15": {
+   "packs": [
+    {
+     "pack": "SA04XL",
+     "role": "standard",
+     "confidence": 88,
+     "differs": ""
+    }
+   ],
+   "note": "HP Community replies quote L43267-005 (4-cell 55Wh 3.6Ah) from the ENVY x360 15 service guide. HP no longer sells it, so aftermarket or used genuine packs are the only supply. The same pack fits the Envy x360 17-cg. One US seller also lists N55629-005 as a newer spare, but this is unconfirmed and left out. SA04XL fits the 15-dr/15-ds/15t-dr/15z-ds/15m-dr/15m-ds only. Other Envy x360 15 generations (15-bp, 15-cn, 15-ed, 15-ee, 15-es, 15-ew) use different packs. Check the model suffix.",
+   "wrongInDb": []
+  },
+  "hp-omen-15": {
+   "packs": [
+    {
+     "pack": "SR04XL",
+     "role": "standard",
+     "confidence": 85,
+     "differs": ""
+    },
+    {
+     "pack": "SR03XL",
+     "role": "standard",
+     "confidence": 72,
+     "differs": "3-cell 11.55V 52.5Wh pack fitted to lower-spec Omen 15-dc builds (GTX 1050 Ti per HP Community), and some 15t-ce100 per iFixit. It has a different voltage from SR04XL, so match the pack that came out of the machine rather than upgrading or downgrading."
+    }
+   ],
+   "note": "HP fitted two different packs depending on configuration. HP Community and HP staff replies give 917724-855 = 4-cell 70Whr (SR04070XL), and L08855-855 = 3-cell 52.5Whr (SR03052XL), used on GTX 1050 Ti builds. Sellers mix up the L08934-1B1/-2B1 and L08855-856 numbers between SR03XL and SR04XL (iFixit puts them under SR04XL; Greentech puts them under SR03XL), so they are left out. TPN-Q193/Q194 are laptop chassis codes, not battery codes. SR04XL/SR03XL fit the Omen 15-ce/15-dc (2017-2019) only. Omen 15-en/15-ek (2020 on) use a different pack.",
+   "wrongInDb": []
+  },
+  "hp-pavilion-15-eg": {
+   "packs": [
+    {
+     "pack": "HW03XL",
+     "role": "standard",
+     "confidence": 88,
+     "differs": ""
+    }
+   ],
+   "note": "The HP 15-eg service guide lists Battery (3 cell, 41 Whr), and HP Community replies for 15-eg units give L97300-005. The same pack is used across 15-eh, 17-cn/17-cp, 250/255 G8/G9 and 470 G8. Sellers write the HSTNN code as both IB9O (letter O) and IB90 (zero); the label uses the letter O. HW03XL is also used by the 250 G9 and 255 G8/G9 (not confirmed for the 250 G8).",
+   "wrongInDb": []
+  },
+  "hp-probook-440-g7": {
+   "packs": [
+    {
+     "pack": "RE03XL",
+     "role": "standard",
+     "confidence": 92,
+     "differs": ""
+    }
+   ],
+   "note": "The HP 440 G7 service guide, Table 5-2, lists Battery 3 cell 45 Wh, spare L32656-005. The 450 G7 guide gives L32656-002 for the same 3-cell 45Whr pack. Shared with 430/440/445/450/455R G6 and G7.",
+   "wrongInDb": []
+  },
+  "hp-probook-450-g6": {
+   "packs": [
+    {
+     "pack": "RE03XL",
+     "role": "standard",
+     "confidence": 86,
+     "differs": ""
+    }
+   ],
+   "note": "No 450 G6 service guide page was read. This relies on the matching 440 G7/450 G7 guides (same RE03XL family) plus many UK listings that name the 450 G6 specifically.",
+   "wrongInDb": []
+  },
+  "hp-probook-450-g7": {
+   "packs": [
+    {
+     "pack": "RE03XL",
+     "role": "standard",
+     "confidence": 92,
+     "differs": ""
+    }
+   ],
+   "note": "The HP 450 G7 service guide, Table 5-2, lists Battery 3 cell 45 Whr, spare L32656-002. The 440 G7 guide lists L32656-005, which is the same pack. Both are valid spare numbers.",
+   "wrongInDb": []
+  },
+  "hp-probook-450-g8": {
+   "packs": [
+    {
+     "pack": "RH03XL",
+     "role": "standard",
+     "confidence": 82,
+     "differs": ""
+    }
+   ],
+   "note": "The 450 G8 service guide was not readable (bot-protected copy). The sister ProBook 445 G8 guide lists Battery 3 cell 45 Whr, spare M02027-002. UK and US listings pair M02027-005 and M02027-002 as the same RH03XL pack. Shared with 430/440/445/450 G8 and 630/640/650 G8. One seller warns of a 51.3Wh RH03XL in a different design that does NOT swap with the 45Wh pack (different connector and clasp). It is not included as an alternative. M73472-005 appears in one eBay title, is unconfirmed and left out.",
+   "wrongInDb": []
+  },
+  "hp-spectre-x360-14": {
+   "packs": [
+    {
+     "pack": "WS04XL",
+     "role": "standard",
+     "confidence": 88,
+     "differs": ""
+    }
+   ],
+   "note": "HP Community replies for 14-ea0023dx and 14-ef2047nr both give L97357-005, 'SKO-BATT 4C 66Wh 4.32Ah LI WS04066XL-PL'. That is the only pack. The database's 'single-source, verify' flag can be dropped. Aftermarket packs quote 66.52Wh.",
+   "wrongInDb": []
+  },
+  "hp-victus-16": {
+   "packs": [
+    {
+     "pack": "WK04XL",
+     "role": "standard",
+     "confidence": 75,
+     "differs": ""
+    }
+   ],
+   "note": "An HP Community reply for a Victus 16-d1094TX gives M39179-005 'SKO-BATT 4C70Wh 4.55Ah LI WK04XL-PL'. HP no longer sells it. UK listings name the 16-d and 16-e. A 6-cell 83Wh pack (M41711-005, WK06XL) appears in the Victus 16-s guide, but there is no evidence it fits the 16-d/16-e, so it is left out. HP warns that battery connector pin assignments differ between its Victus packs, so do not mix them. In the database note, '16-b' is wrong: that is the Omen 16, which also uses WK04XL. Victus models with GTX 1650 graphics may ship with a 3-cell 52.5Wh pack with a different connector pin-out. Confirm the graphics or the old pack before fitting WK04XL.",
+   "wrongInDb": []
+  },
+  "huawei-matebook-13-2019-2020": {
+   "packs": [
+    {
+     "pack": "HB4593J6ECW",
+     "role": "standard",
+     "confidence": 88,
+     "differs": ""
+    }
+   ],
+   "note": "The pack is 3-cell, 11.46V, 3665mAh, about 41.7-42Wh. The database's 11.4V figure is correct. The 7.6V figure seen elsewhere comes from the HB4593R1ECW family and does not apply here. 24023134 is Huawei's original spare number, confirmed by IPC-Computer as HB4593J6ECW 42Wh for the MateBook 13 2019 and 2020; IPC shows it as end of life. 24022755 is the Huawei part number used by the UK repair-parts seller 2repair.parts for the same battery. My guess is that the two numbers are cell-supplier or revision variants of one pack, but no source says so. eBay listings name WRT-W19, WRT-W29, HN-W19L and WRTB-WFE9L (the AMD version) as fitting. I found no eBay UK listing; the listings I found were on eBay.de.",
+   "wrongInDb": []
+  },
+  "huawei-matebook-14-2020-2021": {
+   "packs": [
+    {
+     "pack": "HB4593R1ECW22A",
+     "role": "standard",
+     "confidence": 80,
+     "differs": ""
+    }
+   ],
+   "note": "The pack is 4-cell, 7.64V, 7330mAh, 56Wh. 2repair.parts lists it as the 'MateBook 14' battery, Huawei part no. 24023081. eBay and retailer listings name KLVL-WFH9, KLVL-WFE9 and KLVL-WDH9 (2020 AMD) and KLVD-WFH9 (2021 Intel); BatteryWeb also names the MateBook 14 2020 Intel. Aftermarket sellers say -22B and -22C replace it too. I left those off the codes because only sellers say so. One seller warns that two connector versions exist, and some listings tie the plain HB4593R1ECW (MateBook X Pro, 7.6V 56.3Wh) to the older MateBook 14 KLV-W19/W29. Do not treat the plain HB4593R1ECW as interchangeable without checking the connector on the existing battery.",
+   "wrongInDb": []
+  },
+  "huawei-matebook-d14-2020-2021-2022": {
+   "packs": [
+    {
+     "pack": "HB4692Z9ECW41",
+     "role": "standard",
+     "confidence": 80,
+     "differs": ""
+    },
+    {
+     "pack": "HB4692Z9ECW22A",
+     "role": "alternative",
+     "confidence": 55,
+     "differs": "An original 7.64V pack is listed for some D14 2020 units. It is not interchangeable with the 15.28V -41 pack: fit it only if the existing battery label reads HB4692Z9ECW-22A / 7.64V."
+    }
+   ],
+   "note": "Voltage is 15.28V (4 cells in series, 3665mAh, 56Wh), so the -41 suffix means 4S. The 7.64V figure belongs to the different HB4692Z9ECW-22A (MagicBook 14 and some D15 units). Do not mix the two. 2repair.parts lists Huawei part no. 24022980. Some aftermarket packs are 3550mAh / 54.24Wh. IPC-Computer lists a 15.28V pack for the D14 2022 (NbDE-WDH9). A Polish retailer lists Nbl-WAQ9R/WAP9R, NbB-WAE9/WAH9 and NBLK-WAX9X. No source named the 2021 Intel NbD-WDH9 directly, so fit there is assumed from the shared chassis.",
+   "wrongInDb": []
+  },
+  "huawei-matebook-d15-2020-2021": {
+   "packs": [
+    {
+     "pack": "HB4692J5ECW31",
+     "role": "standard",
+     "confidence": 78,
+     "differs": ""
+    },
+    {
+     "pack": "HB4692Z9ECW22A",
+     "role": "alternative",
+     "confidence": 68,
+     "differs": "Only for D15 versions that shipped with the 56Wh battery, e.g. the D15 AMD 2021 (Ryzen 5 5500U). It is a 4-cell 7.64V pack: it does not swap with the 3-cell 11.46V 42Wh HB4692J5ECW-31, and it is a different voltage from the 15.28V HB4692Z9ECW-41. Check the label on the existing battery."
+    }
+   ],
+   "note": "Huawei's own spec pages give the D15 2020 and 2021 a 42Wh battery. Huawei's product description sheet gives 3665mAh at 11.46V, 3 cells. Sellers list this pack for BOH-WAQ9R, BOHL-WAQ9R, HNL-WFP9/WFQ9 and the MagicBook VLT-W50. The -31B and -31C suffixes appear on genuine-labelled packs with the same spec; they look like supplier revisions, but only sellers confirm that. I found no Huawei spare number. The database's HB4692Z9ECW-22A (7.64V, 56Wh, 4-cell) is not the standard D15 pack. Aftermarket sellers (AccuCell, BatteryWeb, BatteryMart) list it only for the 'MateBook D 15 Ryzen 5 5500U' and the MagicBook 14 2020, which I could not confirm. I left it out because it is too doubtful to list as a fitting pack for D15 in general. Ask the shop to check the label on the existing battery.",
+   "wrongInDb": []
+  },
+  "huawei-matebook-x-pro-2020-2021": {
+   "packs": [
+    {
+     "pack": "HB4593R1ECW",
+     "role": "standard",
+     "confidence": 78,
+     "differs": ""
+    },
+    {
+     "pack": "HB4593R1ECW22A",
+     "role": "alternative",
+     "confidence": 55,
+     "differs": "7.64V 7330mAh revision (the MateBook 14 pack). Aftermarket sellers say it fits the 2021 MateBook X Pro (MACHD-WFE9). No OEM source confirms this, and a seller warns the connector differs from the plain HB4593R1ECW. Check the existing pack and connector before fitting."
+    }
+   ],
+   "note": "2repair.parts lists HB4593R1ECW as the MateBook X Pro battery, Huawei part no. 24022561. Listings give 7.6V and 7410mAh / 56.3Wh (some say 7350mAh / 55.86Wh), and name MACH-W19/W29/W29C. No source named MACHD-WFE9 (2021) for the plain HB4593R1ECW. For the 2021 model, sellers point to the -22A instead, so treat that year as uncertain.",
+   "wrongInDb": []
+  },
+  "lenovo-100e-chromebook-2nd-gen-81ma-intel": {
+   "packs": [
+    {
+     "pack": "L17M3PB0",
+     "role": "standard",
+     "confidence": 70,
+     "differs": "L17L3PB0 is listed at 11.4V. Check the connector and button layout against the original because of the design variants."
+    }
+   ],
+   "note": "PSREF lists a 42Wh battery. The 47Wh L19M3PG1 mentioned in the database note belongs to the AMD AST models (82CD/82CE), not the Intel 81MA, so do not fit it. Sellers warn that L17M3PB0 comes in 2-3 physically different designs. Older FRUs 5B10S73396, 5B10S73397 and 5B10S75394 appear in cross-references but were not merged, because they may be a different design. Do not substitute 5B10W13945/5B10W13946 or L18x3PG5 packs: they are listed for other machine types.",
+   "wrongInDb": []
+  },
+  "lenovo-100e-chromebook-gen-3-82j7-82j8": {
+   "packs": [
+    {
+     "pack": "L20M3PG0",
+     "role": "standard",
+     "confidence": 75,
+     "differs": "L20L3PG0 is listed at 11.55V."
+    }
+   ],
+   "note": "PSREF lists 82J7 and 82J8 under the AMD model, which has a 47Wh battery. The Intel 100e Gen 3 is a different machine type, 82V0, with a 42Wh battery (L20M3PG2 / 5B11B36317). Do not fit that one here. The ASM in the database note, SB11B36304, belongs to L20L3PG0, not L20M3PG0. The distributor lists 5B11B90370 and 5B11B36308 as superseded by 5B11B36312. Check the model number on the base label: if it starts 82UY or 82V0 (Intel), it takes the 42Wh 11.25V L20M3PG2 / 5B11B36317 pack, not the 47Wh pack.",
+   "wrongInDb": []
+  },
+  "lenovo-100e-chromebook-gen-4-82w0": {
+   "packs": [
+    {
+     "pack": "L22M3PG0",
+     "role": "standard",
+     "confidence": 75,
+     "differs": ""
+    }
+   ],
+   "note": "PSREF for the 100e Chromebook Gen 4 (MediaTek) lists a 47Wh battery. A Lenovo-authorised distributor lists original FRUs for each cell supplier at 11.31V 47Wh. The link between these FRUs and machine type 82W0 comes only from seller listings.",
+   "wrongInDb": []
+  },
+  "lenovo-14e-chromebook-81mh-amd": {
+   "packs": [
+    {
+     "pack": "L18M3PG2",
+     "role": "standard",
+     "confidence": 78,
+     "differs": "L18L3PG2 is listed at 11.58V."
+    },
+    {
+     "pack": "5B10T04979",
+     "role": "alternative",
+     "confidence": 50,
+     "differs": "An earlier 'Capela' FRU set that uses the same L18L3PG2/L18M3PG2 cell codes. Sellers say L18x3PG2 packs come with a long or a short cable, and this set may be the other cable length. Match the cable and connector to the original before fitting. 5B10T04980 shows up only in seller cross-references."
+    }
+   ],
+   "note": "PSREF lists a 57Wh battery. The distributor gives these mappings: 5B10W13939 = L18L3PG2 (LGC, SB10T83182), 5B10W13940 = L18D3PG2 (SWD, SB10T83183), 5B10W13941 = L18M3PG2 (SMP). The database note pairs L18D3PG2 with 5B10T04980, which is not supported. That FRU belongs to a separate 5B10T0497x set. The same 57Wh pack is also listed for the Chromebook S345-14 (81WX).",
+   "wrongInDb": []
+  },
+  "lenovo-300e-chromebook-2nd-gen-81mb-intel": {
+   "packs": [
+    {
+     "pack": "L17M3PB0",
+     "role": "standard",
+     "confidence": 70,
+     "differs": "L17L3PB0 is listed at 11.4V. Check the design against the original."
+    }
+   ],
+   "note": "PSREF lists a 42Wh battery. The database note says 'later builds use 47Wh L19M3PG1 (5B10S75394)', which is wrong on two counts. L19M3PG1 is the AMD AST (82CE) pack, and 5B10S75394 is cross-referenced to the 42Wh L18D3PG1. Sellers warn of 2-3 physical designs of L17M3PB0.",
+   "wrongInDb": []
+  },
+  "lenovo-300e-chromebook-2nd-gen-ast-82ce-amd": {
+   "packs": [
+    {
+     "pack": "L19M3PG1",
+     "role": "standard",
+     "confidence": 80,
+     "differs": "L19L3PG1 is listed at 11.55V."
+    }
+   ],
+   "note": "PSREF lists a 47Wh battery. iFixit's genuine listing for 5B10X65680 (SP/A L19M3PG1) names the 82CE. A Lenovo distributor lists 5B10X65684 as L19L3PG1. I found no OEM FRU for L19C3PG1. This is a different pack from the Intel 81MB's L17M3PB0.",
+   "wrongInDb": []
+  },
+  "lenovo-300e-chromebook-gen-3-82j9-82ja": {
+   "packs": [
+    {
+     "pack": "L20M3PG0",
+     "role": "standard",
+     "confidence": 72,
+     "differs": ""
+    }
+   ],
+   "note": "PSREF for the 300e Chromebook Gen 3 (AMD) lists a 47Wh battery. Sellers fit the L20M3PG0/L20M3PG3 47Wh pack to 82J9/82JA. The distributor lists 5B11B90370 (L20M3PG3) as a 300e Gen 3 FRU, now superseded by 5B11B36312. I could not get PSREF to confirm that 82J9 is AMD, so confidence is slightly lower.",
+   "wrongInDb": []
+  },
+  "lenovo-500e-chromebook-2nd-gen-81mc-intel": {
+   "packs": [
+    {
+     "pack": "L17M3PB0",
+     "role": "standard",
+     "confidence": 70,
+     "differs": ""
+    }
+   ],
+   "note": "PSREF lists a 42Wh battery. A Lenovo-authorised distributor lists 5B10W67306 as the genuine battery for the 500e Chromebook 2nd Gen. Sellers cross-reference it to L18D3PG1 / SB10W67359, in the same 42Wh family as L17M3PB0. Check the physical design against the original.",
+   "wrongInDb": []
+  },
+  "lenovo-500e-chromebook-gen-3-82jb-82jc": {
+   "packs": [
+    {
+     "pack": "5B11B36317",
+     "role": "standard",
+     "confidence": 80,
+     "differs": "Some sellers list L20L3PG2 at 11.4V."
+    }
+   ],
+   "note": "PSREF for the 500e Chromebook Gen 3 (Intel) lists 42Wh. The pack is the 11.25V 42Wh Jasper Lake L20x3PG2 family, not L20M3PG0 as the database note says. The numbers in the database (5B11B36309, 5B11B36317) are correct. 5B11B36314 is listed by the distributor as '500e Gen3 JSL SD/C L20D3PG2', and iFixit's genuine 5B11B36317 (SP/A L20M3PG2) names 82JB and 82JC.",
+   "wrongInDb": []
+  },
+  "lenovo-ideapad-3-15-2020": {
+   "packs": [
+    {
+     "pack": "5B10W67215",
+     "role": "standard",
+     "confidence": 65,
+     "differs": "Only for 35Wh builds, which have a 2.5in HDD bay plus M.2. Do not swap capacities."
+    },
+    {
+     "pack": "L19C3PF7",
+     "role": "standard",
+     "confidence": 78,
+     "differs": "Only for 45Wh builds (no 2.5in HDD bay). Does not fit a 35Wh/HDD-bay unit."
+    }
+   ],
+   "note": "PSREF for the IdeaPad 3 15IIL05 lists two batteries, 35Wh and 45Wh. The 15IML05, 15ADA05 and 15ARE05 share the same packs. 5B10W67215 in the database is correct for the 35Wh 2-cell pack. iFixit's genuine listing for 5B10X02607 (SD/C L19D3PF5) names the 3-15IIL05 (81WE). Note that SB10X02598 is an ASM number. It is not the FRU 5B10X02598.",
+   "wrongInDb": []
+  },
+  "lenovo-ideapad-flex-5-15-2020": {
+   "packs": [
+    {
+     "pack": "L19M3PD6",
+     "role": "standard",
+     "confidence": 75,
+     "differs": "Sellers quote 11.52-11.55V depending on the cell supplier."
+    }
+   ],
+   "note": "PSREF lists a 52.5Wh battery for the Flex 5-15IIL05. The same pack fits the Flex 5-14IIL05 and 14ARE05. The FRU numbers come from a UK seller listing, and digitec separately confirms L19C3PD6 = 5B10X49073. Sellers warn this pack is for the Flex 5 only, not the non-Flex IdeaPad 5-15IIL05.",
+   "wrongInDb": []
+  },
+  "lenovo-ideapad-gaming-3-15-2020": {
+   "packs": [
+    {
+     "pack": "L19M3PF7",
+     "role": "standard",
+     "confidence": 72,
+     "differs": ""
+    }
+   ],
+   "note": "PSREF lists only a 45Wh battery for both the 15ARH05 and the 15IMH05. I found no evidence of the 60Wh 4-cell build mentioned in the database note. A Lenovo distributor links FRU 5B10W89843 to L19M3PF7 (SP/B 11.4V 45Wh). The other FRU and ASM numbers come from consistent seller cross-references. L19C3PF4 is an IdeaPad 5 pack, not this model.",
+   "wrongInDb": []
+  },
+  "lenovo-legion-5-15-2020": {
+   "packs": [
+    {
+     "pack": "L19M4PC0",
+     "role": "standard",
+     "confidence": 85,
+     "differs": "60Wh version. Sellers say this pack is physically shorter than the 80Wh one."
+    },
+    {
+     "pack": "L19C4PC1",
+     "role": "standard",
+     "confidence": 75,
+     "differs": "80Wh version, longer than the 60Wh pack. Sellers report two cable lengths (short and long) on L19C4PC1, so match the connector to the original. I could not confirm whether a unit that shipped with the 60Wh pack can take the 80Wh one."
+    }
+   ],
+   "note": "Legion 5/5P 15ARH05/15IMH05 units shipped with either a 60Wh or an 80Wh 4-cell battery. In the database note, 5B10W86195 is labelled as L19C4PC0. It is actually L19M4PC0 (iFixit genuine listing). It is still the same 60Wh pack, so it does fit. The 60Wh pack is also listed for the Legion 5-15IMH6 (82NL).",
+   "wrongInDb": []
+  },
+  "lenovo-thinkbook-14-g2": {
+   "packs": [
+    {
+     "pack": "L19M3PDA",
+     "role": "standard",
+     "confidence": 85,
+     "differs": "Sellers quote 11.52-11.58V depending on the cell supplier. Lenovo FRU descriptions give 11.52V for both L19C3PDA and L19M3PDA."
+    },
+    {
+     "pack": "L19M4PDB",
+     "role": "standard",
+     "confidence": 75,
+     "differs": "Rated 58Wh / typical 60Wh. Not for units with a 2.5in drive bay."
+    }
+   ],
+   "note": "PSREF for ThinkBook 14 G2 ITL lists two batteries, 45Wh and 60Wh, and says the 60Wh one is not available on models with an HDD bay. The 45Wh numbers are well documented: Lenovo-distributor listings plus eBay UK. The 60Wh numbers come only from seller cross-references and a 'genuine' Walmart listing. One UK listing also gives a later 45Wh FRU, 5B11N52054 / SB11N52075, which I could not confirm, so it is left out.",
+   "wrongInDb": []
+  },
+  "lenovo-thinkbook-15-g2": {
+   "packs": [
+    {
+     "pack": "L19M3PDA",
+     "role": "standard",
+     "confidence": 85,
+     "differs": "Sellers quote 11.52-11.58V depending on the cell supplier."
+    },
+    {
+     "pack": "L19M4PDB",
+     "role": "standard",
+     "confidence": 75,
+     "differs": "Rated 58Wh / typical 60Wh. Not for units with a 2.5in drive bay."
+    }
+   ],
+   "note": "This shares its batteries with the ThinkBook 14 G2. PSREF for ThinkBook 15 G2 ITL lists 45Wh and 60Wh, and says the 60Wh one is not available on models with an HDD bay.",
+   "wrongInDb": []
+  },
+  "lenovo-thinkpad-e14-g2": {
+   "packs": [
+    {
+     "pack": "L19M3PD5",
+     "role": "standard",
+     "confidence": 88,
+     "differs": "The L19C3PD5 (Celxpert) version is rated 11.34V. The others are 11.1V. Lenovo treats all of them as the same FRU pack."
+    }
+   ],
+   "note": "PSREF lists a 45Wh battery only for E14 Gen 2. Lenovo uses four cell suppliers for this one pack, and each has its own FRU and ASM number: SP=L19M3PD5, LG=L19L3PD5, Celxpert=L19C3PD5, Sunwoda=L19D3PD5. The pack does not fit E14 Gen 1. A used-seller listing quoted '5B10X02597', which looks like a mistyped ASM SB10X02597, so it was not added. Aftermarket listings also mention a later FRU, 5B11N52078 / SB11N52074, but I could not confirm it, so it is left out. The same 45Wh pack is also listed for the E14 Gen 3 and Gen 4.",
+   "wrongInDb": []
+  },
+  "lenovo-thinkpad-e15-g2": {
+   "packs": [
+    {
+     "pack": "L19M3PD5",
+     "role": "standard",
+     "confidence": 88,
+     "differs": "The L19C3PD5 version is rated 11.34V. The others are 11.1V. They are the same physical pack."
+    }
+   ],
+   "note": "This is the same pack as the E14 Gen 2, and PSREF for E15 Gen 2 lists 45Wh only. Lenovo uses four cell suppliers, each with its own FRU and ASM number. The pack does not fit E15 Gen 1. The same 45Wh pack is also listed for the E15 Gen 3 and Gen 4.",
+   "wrongInDb": []
+  },
+  "lenovo-thinkpad-e490": {
+   "packs": [
+    {
+     "pack": "L17L3P51",
+     "role": "standard",
+     "confidence": 85,
+     "differs": ""
+    }
+   ],
+   "note": "One internal 3-cell 45Wh pack, shared with E480, E485, E495, E580, E585, E590, E595 and E14/E15 Gen 1. E14/E15 Gen 2 and later use a different pack. PSREF gives 45Wh Li-Polymer but does not list FRUs. Lenovo's own parts lookup was blocked (403), so the FRU set comes from iFixit's genuine 5B10W13887 page (which lists E490 20N8/20N9) plus several seller cross-reference lists that agree. Both numbers in the database are correct and belong to this same pack.",
+   "wrongInDb": []
+  },
+  "lenovo-thinkpad-e590": {
+   "packs": [
+    {
+     "pack": "L17L3P51",
+     "role": "standard",
+     "confidence": 85,
+     "differs": ""
+    }
+   ],
+   "note": "Same pack as the E490. iFixit's genuine 5B10W13887 page lists E590 20NB/20NC and E595 20NF. Both numbers in the database (L17M3P52, L17C3P51) are correct and are the same pack. Some sellers also list the L-series L17L3P52 as fitting the E590. Not confirmed, so not merged.",
+   "wrongInDb": []
+  },
+  "lenovo-thinkpad-l490": {
+   "packs": [
+    {
+     "pack": "L17L3P52",
+     "role": "standard",
+     "confidence": 85,
+     "differs": ""
+    }
+   ],
+   "note": "PSREF gives an integrated 45Wh Li-Polymer pack. It is shared with L480, L580, L590, L14/L15 Gen 1 and L14/L15 Gen 2. iFixit sells 5B10W13894 as genuine (aka 'EL580 BATT INTERNAL') and lists L490 20Q5/20Q6. eBay UK also has genuine 5B10W13894 and 5B10W13897 ('Battery Internal 3c 45wh LiIon CXP'). Some sellers pair the codes with FRUs differently (e.g. L17M3P53 with 01AV463 or 01AV464), but every code is the same physical pack. The database's 'L18L3P52' did not appear in any source and looks like a typo for L17L3P52. 5B10W13894 itself is correct.",
+   "wrongInDb": [
+    "L18L3P52"
+   ]
+  },
+  "lenovo-thinkpad-t14-g1": {
+   "packs": [
+    {
+     "pack": "L18M3P74",
+     "role": "standard",
+     "confidence": 85,
+     "differs": ""
+    }
+   ],
+   "note": "Same 3-cell pack as T490, T495, P43s, P14s Gen 1/2 and T14 Gen 2. It is sold as 50Wh, but some genuine labels say 51Wh. A genuine listing from EMPR (an authorised Lenovo parts distributor in Australia) confirms 5B10W13905 = L18L3P73 / SB10T83148. IPC lists 5B10W51827 (substitute SB10W51928) for T14 Gen 1 20S0-20S3/20UD/20UE, and 02DL007 (substitute 02DL010). Sellers and iFixit also list L18M4P73/L18M4P74 as interchangeable, and genuine eBay listings show them at 11.52V 51Wh. Not merged here because one seller says the voltage differs. Database numbers are correct.",
+   "wrongInDb": []
+  },
+  "lenovo-thinkpad-t14-g2": {
+   "packs": [
+    {
+     "pack": "L18M3P74",
+     "role": "standard",
+     "confidence": 82,
+     "differs": ""
+    }
+   ],
+   "note": "PSREF (T14 Gen 2 Intel) gives an integrated 50Wh Li-Polymer pack. IPC's 02DL007 page lists T14 Gen 2 20W0/20W1/20XK/20XL, and iFixit UK lists the same machine types for the L18 pack. So it is the same pack as T14 Gen 1 and T490. T14 Gen 3 and later use different packs. The database had no numbers for this model.",
+   "wrongInDb": []
+  },
+  "lenovo-thinkpad-t480": {
+   "packs": [
+    {
+     "pack": "01AV421",
+     "role": "standard",
+     "confidence": 82,
+     "differs": "Internal battery under the base cover. It is a different shape from the external 24Wh '61', and the two are not interchangeable."
+    },
+    {
+     "pack": "01AV423",
+     "role": "standard",
+     "confidence": 80,
+     "differs": "External rear swappable 'Battery 61' (flush fit). This is the standard external pack."
+    },
+    {
+     "pack": "01AV427",
+     "role": "alternative",
+     "confidence": 78,
+     "differs": "External 'Battery 61++' 6-cell 72Wh. It sticks out below the rear and tilts the laptop up. Replaces the external 61 only, not the internal pack."
+    },
+    {
+     "pack": "01AV425",
+     "role": "alternative",
+     "confidence": 65,
+     "differs": "External 'Battery 61+' 6-cell 48Wh, protruding. PSREF lists a 48Wh external option, but this FRU set comes only from seller listings. One seller also lumped in L18M6P71/SB10K97661/02DL023, which were not included."
+    }
+   ],
+   "note": "Power Bridge design: every T480 has an internal 3-cell 24Wh pack plus a rear swappable external pack. PSREF lists the external as 24Wh, 48Wh or 72Wh. Both packs are shared with T470, T570, T580, A475, A485, P51s and P52s, but not with T480s, T470s, T470p or T570p. The database notes are wrong on two points. 01AV452 is the external '61' 24Wh pack, not the internal one. 01AV489 is an internal 24Wh FRU, not the 72Wh. Both numbers in the database (01AV452, 01AV423) are real T480 external 24Wh packs, so nothing is flagged. Lenovo's parts lookup was blocked, so the FRU groupings come from consistent multi-seller cross-references. The T480 has two batteries fitted at once: an internal pack and a removable rear pack. The rear pack also comes in 48Wh and 72Wh sizes.",
+   "wrongInDb": []
+  },
+  "lenovo-thinkpad-t490": {
+   "packs": [
+    {
+     "pack": "L18M3P74",
+     "role": "standard",
+     "confidence": 86,
+     "differs": ""
+    }
+   ],
+   "note": "PSREF gives an integrated 50Wh Li-Polymer pack. IPC lists 5B10W51827 for T490 20N2/20N3 at 11.52V 51Wh 3 cells, and 02DL007 for T490 20RY/20RX. Shared with T495, P43s, T14/P14s Gen 1 and T14/P14s Gen 2. IPC also has a '57Wh 3-cell' original listed for the T490 with no part number, marked end-of-life. Not included because it is unverified. L18M4P73/L18M4P74 are listed as interchangeable by sellers but were not merged (possible voltage difference). Database numbers are correct.",
+   "wrongInDb": []
+  },
+  "lenovo-thinkpad-x280": {
+   "packs": [
+    {
+     "pack": "01AV470",
+     "role": "standard",
+     "confidence": 82,
+     "differs": ""
+    }
+   ],
+   "note": "Single internal 48Wh pack, 6 cells (3S2P, per the 3ICP6/38/64-2 marking), shared with the A285. Seller lists pair the codes like this: L17L6P71 = SB10K97617 / 01AV470, L17M6P71 = SB10K97618 / 01AV471, L17C6P71 = SB10K97619 / 01AV472. EMPR lists 01AV484 as '6cell 3S2P 48Wh NEC ATL L17M6P72 SB10K97628', so the P72 codes are the same pack class. The database note pairs 01AV470 with SB10K97618 (sellers map that to 01AV471), but it is the same pack. 5B10W13920-13922 come from one distributor listing (SHI 'equivalent to').",
+   "wrongInDb": []
+  },
+  "lenovo-x1-carbon-g7": {
+   "packs": [
+    {
+     "pack": "L18C4P71",
+     "role": "standard",
+     "confidence": 85,
+     "differs": ""
+    }
+   ],
+   "note": "4-cell 51Wh pack, shared with X1 Carbon Gen 8 and X1 Yoga Gen 4/5. EMPR (authorised Lenovo distributor) confirms 5B10W13930 = L18L4P71 / SB10T83173, 4-cell 51Wh. The database's 'L18M4P71' is wrong: EMPR shows it is the 80Wh 4-cell X1 Extreme / P1 Gen 1-2 pack (5B10W13900 / SB10T83143 / 01YU911), which does not fit. The second database number, L18L4P71, is correct.",
+   "wrongInDb": [
+    "L18M4P71"
+   ]
+  },
+  "lenovo-x1-carbon-g8": {
+   "packs": [
+    {
+     "pack": "L18C4P71",
+     "role": "standard",
+     "confidence": 83,
+     "differs": ""
+    }
+   ],
+   "note": "Same 51Wh 4-cell pack as X1 Carbon Gen 7. iFixit UK lists X1 Carbon 8th Gen 20U9/20UA for the L18C4P71 family. Sellers also list L18C4P72, L18L4P72 and L18M4P72 for Gen 8, and both database numbers (L18M4P72, L18C4P72) are correct. One seller also lists L18S4P72. Not included because it is single-source.",
+   "wrongInDb": []
+  },
+  "lenovo-x1-carbon-g9": {
+   "packs": [
+    {
+     "pack": "L20M4P71",
+     "role": "standard",
+     "confidence": 85,
+     "differs": ""
+    }
+   ],
+   "note": "4-cell 57Wh pack, also used in X1 Carbon Gen 10 and X1 Yoga Gen 6/7. EMPR listings confirm 5B10W13975 = L20D4P71 / SB10T83218 (SWD), 5B10W13974 = L20C4P71 / SB10T83217 (CXP) and 5B10W13972 (LGC). iFixit sells 5B10W13973 as genuine (smp); sellers pair it with L20M4P71 / SB10T83216. Sellers disagree on which FRU goes with which code, but all are the same pack. EMPR also lists 5B10W13976 = L20L4P72 / SB10W51914 (LGC, 57Wh 4-cell), probably a later FRU of the same pack. Left out because its fit for Gen 9 was not confirmed. Database numbers are correct.",
+   "wrongInDb": []
+  },
+  "lenovo-yoga-slim-7-14-2020": {
+   "packs": [
+    {
+     "pack": "L19M4PF4",
+     "role": "standard",
+     "confidence": 80,
+     "differs": ""
+    }
+   ],
+   "note": "4-cell 60.7Wh pack for the Yoga Slim 7 14IIL05, 14ARE05 and 14ITL05 (82A1-82A6, 82AC/82A3 family). It is not the Slim 7 Pro pack, and not the 15-inch Slim 7 pack (L19M4PF5 / 5B10W65278, 71Wh). EMPR lists genuine 5B10W65297 = 'SP/A L19M4PF4 15.36V 60.7Wh 4cell', superseded by 5B10W65276, which digitec lists as an original Lenovo 4-cell 60.7Wh pack. 5B10W65273, SB10W65282 and SB10W65291 come only from seller cross-reference lists. Database numbers are correct.",
+   "wrongInDb": []
+  },
+  "lg-gram-14-14z90n-14z90p-14z90q": {
+   "packs": [
+    {
+     "pack": "LBS1224E",
+     "role": "standard",
+     "confidence": 68,
+     "differs": ""
+    }
+   ],
+   "note": "The pack is 7.7V, about 9350-9450mAh, 72Wh. LG and IPC-Computer give 72Wh for the 14Z90N, 14Z90P and 14Z90Q. The search results show a used parts listing titled 'LG Gram 14 14Z90N-U.AAS6U1 genuine battery LBS1224E', but the page returned 410 when I tried to open it, so I could not check it. The UK seller battery.uk.com and an eBay listing name the 14Z90N and 14Z90P. No source named the 14Z90Q (2022) directly; fit there rests only on the shared 72Wh 14in spec, so check the existing label. I found no OEM LG document. The cell count of 4 is my own assumption: no source I read gives it, and the 2ICP6/45/114-2 cell code sellers quote suggests a 2S2P layout. LBR1223E is quoted by some sellers as an alternate, but it is the older 2017 Gram pack with a lower capacity, so I left it out. LBV7227E is the 80Wh 15/16/17in pack and does not belong here. LBS1224E is listed as a 4-cell 9450mAh original LG pack, and an original 72Wh pack is sold for the 14Z90P. Never fit the 80Wh LBV7227E (15/16/17in Grams). Fit in the 14Z90Q is not directly confirmed: check the label.",
+   "wrongInDb": []
+  },
+  "lg-gram-15-15z90n-15z95p": {
+   "packs": [
+    {
+     "pack": "LBV7227E",
+     "role": "standard",
+     "confidence": 50,
+     "differs": ""
+    }
+   ],
+   "note": "Could NOT verify: web-search limit used up. LBV7227E (80Wh) is kept from the database. It matches my unchecked memory of the 2020-21 15-inch Gram.",
+   "wrongInDb": []
+  },
+  "lg-gram-16-16z90p-16z90q": {
+   "packs": [
+    {
+     "pack": "LBV7227E",
+     "role": "standard",
+     "confidence": 50,
+     "differs": "16Z90Q fitment not confirmed."
+    }
+   ],
+   "note": "Could NOT verify: web-search limit used up. LBV7227E (80Wh) is kept from the database for the 16Z90P. The 16Z90Q is unconfirmed.",
+   "wrongInDb": []
+  },
+  "lg-gram-17-17z90n-17z90p": {
+   "packs": [
+    {
+     "pack": "LBV7227E",
+     "role": "standard",
+     "confidence": 50,
+     "differs": ""
+    }
+   ],
+   "note": "Could NOT verify: web-search limit used up. LBV7227E (80Wh) is kept from the database. It matches my unchecked memory of the 2020-21 17-inch Gram.",
+   "wrongInDb": []
+  },
+  "ms-surface-laptop-3": {
+   "packs": [
+    {
+     "pack": "G3HTA052H",
+     "role": "standard",
+     "confidence": 78,
+     "differs": "13.5in models (1867/1868) only. Short flex cable, so it will not reach the connector in a 15in."
+    },
+    {
+     "pack": "G3HTA057H",
+     "role": "standard",
+     "confidence": 70,
+     "differs": "15in pack. Fit in model 1873 (AMD) is confirmed by an aftermarket seller only; iFixit lists 1872."
+    }
+   ],
+   "note": "Both sizes use a 7.58V / 45.8Wh (min) / 6041mAh pack, but the flex cable length differs. iFixit says the 15in pack has a 50mm flex and the 13.5in pack a shorter one, so the two are not interchangeable. DYNT02 is the Microsoft model code printed on the pack. iFixit uses DYNT02 for both sizes, so do not order by DYNT02 alone. Go by G3HTA052H for 13.5in (1867/1868) and G3HTA057H for 15in (1872 Intel / 1873 AMD). LaptopBattery.co.uk markets one G3HTA052H item for both sizes, which conflicts with iFixit; trust the cable-length caveat. A few sellers also mention G3HTA058H, but no reliable source confirmed it, so it is left out. eBay UK pages were blocked (403) and could not be read directly. DYNT02 is printed on both the 13.5in and 15in packs, so it cannot tell the sizes apart.",
+   "wrongInDb": []
+  },
+  "ms-surface-laptop-4": {
+   "packs": [
+    {
+     "pack": "G3HTA052H",
+     "role": "standard",
+     "confidence": 75,
+     "differs": "Do not use the model number to pick the size. Confirm a 13.5in screen and the printed G3HTA052H code on the old pack."
+    },
+    {
+     "pack": "G3HTA057H",
+     "role": "standard",
+     "confidence": 62,
+     "differs": "15in Laptop 4 only (longer flex cable). Only one UK seller lists it for the Laptop 4 15in. Check the printed code and connector before fitting."
+    }
+   ],
+   "note": "13.5in Laptop 4 (1950/1951/1958/1959) uses the same pack as the 13.5in Laptop 3, G3HTA052H. iFixit Answers confirms this by comparing the battery labels in iFixit's Laptop 3 and Laptop 4 repair guides, and LaptopBattery.co.uk and BestBuy.ca agree. For the 15in Laptop 4, only LaptopBattery.co.uk lists G3HTA057H ('Surface Laptop 4 15in Metal'). The database's claim of two incompatible connector variants could not be checked either way, so confirm the printed code on the old battery before ordering a 15in pack. The pack is 47.4Wh nominal (45.8Wh min) at 7.58V. DYNT02 is printed on both the 13.5in and 15in packs, so it cannot tell the sizes apart.",
+   "wrongInDb": []
+  },
+  "ms-surface-laptop-5": {
+   "packs": [
+    {
+     "pack": "U6B00002",
+     "role": "standard",
+     "confidence": 65,
+     "differs": "Supplied as the lower case with battery, in Black or Platinum. The case colour must match."
+    },
+    {
+     "pack": "U1V00003",
+     "role": "standard",
+     "confidence": 60,
+     "differs": "Genuine Microsoft 13.5in lower case and battery assembly (bottom case included). 13.5in only (1950/1951). The case colour has to match, and other colours may use different U1V numbers."
+    }
+   ],
+   "note": "Microsoft does not sell a bare battery for the Laptop 5. The genuine spare is the lower case and battery assembly: U1V-00003 for 13.5in (1950/1951) and U6B-00002 for 15in. Both are 7.58V / 45.8Wh / 6041mAh, the same electrical spec as the Laptop 3/4 packs. The 13.5in assembly comes in several colours (Black, Sage, Platinum, Sandstone), but iFixit lists only the single number U1V-00003, so other colours may use different U1V numbers. Aftermarket sellers may list G3HTA052H/G3HTA057H for the Laptop 5, but this could not be confirmed, so those codes are not included. IF413-xxx numbers are iFixit's own SKUs, not battery part numbers.",
+   "wrongInDb": [
+    "IF413-011-5",
+    "IF413-017-1"
+   ]
+  },
+  "ms-surface-laptop-go": {
+   "packs": [
+    {
+     "pack": "DYNZ02",
+     "role": "standard",
+     "confidence": 80,
+     "differs": ""
+    }
+   ],
+   "note": "Model 1943. 7.58V (some sellers say 7.48V) / 39.7Wh / 5235mAh. A UK seller lists AHA42227027 and AHA42227028 as other codes for the same pack (seller cross-reference only). iFixit sells a DYNZ02 pack under the label 'Surface Go 1943'. eBay UK pages were blocked and could not be read. Microsoft's genuine Go 2 spare (N3I-00001) has the same spec but is listed by iFixit for the Go 2 only, so it is not added here.",
+   "wrongInDb": []
+  },
+  "ms-surface-laptop-go-2": {
+   "packs": [
+    {
+     "pack": "DYNZ02",
+     "role": "standard",
+     "confidence": 70,
+     "differs": ""
+    }
+   ],
+   "note": "Model 2013. Microsoft's genuine replacement is N3I-00001 (iFixit IF443-005-x): 7.58V / 39.7Wh / 5235mAh, the same spec as the Laptop Go 1 DYNZ02/916TA135H pack. LaptopBattery.co.uk lists the DYNZ02 pack as fitting both the 1943 and the 2013. The codes are merged on matching spec and seller fitment, not on a Microsoft statement that the packs are identical, so check the printed code first. Do not confuse this with the Laptop Go 3 genuine battery (ZNI-00001, a different number).",
+   "wrongInDb": []
+  },
+  "ms-surface-pro-7": {
+   "packs": [
+    {
+     "pack": "G3HTA061H",
+     "role": "standard",
+     "confidence": 85,
+     "differs": ""
+    }
+   ],
+   "note": "Model 1866. 7.57V / 43.2Wh / 5702mAh. iFixit gives 8.7V, which is most likely the charge voltage, not nominal. Several eBay UK listings (items 403372395304, 255435411402, 256078649929) and Amazon UK carry G3HTA061H/DYNM03, but those were seen in search results only because eBay pages were blocked. PVR-00016, which appears in an Amazon title, is a device SKU, not a battery number. The Surface Pro 7+ (model 1960) uses a different battery; do not cross-fit.",
+   "wrongInDb": []
+  },
+  "ms-surface-pro-8": {
+   "packs": [
+    {
+     "pack": "96BTA016H",
+     "role": "standard",
+     "confidence": 85,
+     "differs": ""
+    }
+   ],
+   "note": "Models 1982/1983. 11.38V / 50.2Wh / 4414mAh, 3 cells. 96BTA016H and 96BTA015H are cell-supplier variants of the same DYNC01 pack. iFixit sells 96BTA016H, and many eBay UK listings cross-reference all three codes (seen in search results only because eBay pages were blocked).",
+   "wrongInDb": []
+  },
+  "ms-surface-pro-9": {
+   "packs": [
+    {
+     "pack": "DYNM04",
+     "role": "standard",
+     "confidence": 55,
+     "differs": "Intel / Wi-Fi Pro 9 (model 2038)."
+    },
+    {
+     "pack": "WIA00001",
+     "role": "standard",
+     "confidence": 55,
+     "differs": "Surface Pro 9 with 5G (SQ3), models 1996/1997 only. Genuine Microsoft battery, separate from the Intel pack. Single source (iFixit Canada); voltage and capacity not listed (Microsoft's spec sheet gives 47.7Wh nominal / 46.5Wh minimum)."
+    }
+   ],
+   "note": "Intel/Wi-Fi Pro 9 (model 2038) genuine battery: 7.58V / 46.52Wh / 6138mAh (iFixit IF164-027-2; iFixit lists no Microsoft part number). Aftermarket packs are sold as DYNM04 / MQ20 with the same 6138mAh spec. The 5G (SQ3) Pro 9 (1996 Sub6 / 1997 mmWave) has its own genuine battery, which iFixit sells separately under part number WIA-00001. Some aftermarket sellers claim DYNM04 fits 1996/1997 too, but treat the 5G battery as different and do not cross-fit. MQ20 also appears on iFixit's Pro 10 battery spec, so it may be shared across generations; this is unverified. No UK listing for these codes was confirmed because the search budget ran out.",
+   "wrongInDb": []
+  },
+  "msi-bravo-15-b5dd-ms-158l": {
+   "packs": [
+    {
+     "pack": "BTYM492",
+     "role": "standard",
+     "confidence": 90,
+     "differs": ""
+    }
+   ],
+   "note": "Chassis code is wrong in the DB. MSI's own spare-parts catalogue lists Bravo 15 B5DD as MS-158K. MS-158L is the Alpha 15 B5EEK, which takes the same battery. MSI lists three cell-supplier SKUs for this one 3-cell pack: S9N-0B3A2E0-AQ2, S9N-0B3A2G0-SB3 and S9N-0B3A270-M47. All are 11.4V, rated 4562mAh (sold as 53.5Wh / 4700mAh typical). The DB note is right that the earlier Bravo 15 A4DCR/A4DDR (MS-16WK) uses BTY-M6K. Some sellers warn of two BTY-M492 connector types, so compare the plug.",
+   "wrongInDb": []
+  },
+  "msi-cyborg-15-a12v-ms-15k1": {
+   "packs": [
+    {
+     "pack": "BTYM492",
+     "role": "standard",
+     "confidence": 85,
+     "differs": ""
+    }
+   ],
+   "note": "MSI's spare-parts catalogue lists Cyborg 15 A12VE/A12VF/A12UC/A12UCX/A12UDX (MS-15K1) under the BTY-M492-class pack SKUs S9N-0B3A2E0-AQ2 and S9N-0B3A2G0-SB3 (11.4V, 4562mAh rated, 3S1P). The third SKU of the same pack, S9N-0B3A270-M47, does not name MS-15K1 in its compatibility excerpt, but its specs are identical. Independent listings also name the Cyborg 15 A12VE/A12VF for BTY-M492. Sellers warn of two connector types, so check the plug.",
+   "wrongInDb": []
+  },
+  "msi-gf63-thin-9sc-ms-16r3": {
+   "packs": [
+    {
+     "pack": "BTYM6K",
+     "role": "standard",
+     "confidence": 92,
+     "differs": ""
+    }
+   ],
+   "note": "MSI's spare-parts catalogue lists GF63 Thin 8SC/9SC/9RC/9RCX (MS-16R3) under S9N-903A240-M47 and S9N-903A231-SB3. Both are 11.4V, 4500mAh rated, 3-cell (about 51.3Wh; sellers often quote 52.4Wh / 4600mAh typical). The same pack also fits GF63 MS-16R1/R4/R5/R6/R8, GF65 Thin (MS-16W1/16W2), GF75 Thin and Bravo 15/17 A4D. An eBay UK listing sells a 'S9N903A240M47 BTY-M6K OEM MSI' battery, which corroborates the link between the BTY code and the MSI SKU.",
+   "wrongInDb": []
+  },
+  "msi-gf65-thin-10se-10ue-ms-16w1": {
+   "packs": [
+    {
+     "pack": "BTYM6K",
+     "role": "standard",
+     "confidence": 90,
+     "differs": ""
+    }
+   ],
+   "note": "MSI lists GF65 Thin 10SE/10SER/10SDR/9SD/9SE as MS-16W1 and GF65 Thin 10UE as MS-16W2. Both chassis are on the same BTY-M6K-class SKUs, S9N-903A240-M47 and S9N-903A231-SB3 (11.4V, 4500mAh rated, 3-cell). The DB caution that some 10UE units use BTY-M6J looks wrong. It appears to come from an iFixit guide step that says 'BTY-M6J', but the same guide's parts list shows BTY-M6K. BTY-M6J is a 15.2V high-capacity GS65 Stealth pack and is not listed by MSI for any GF65.",
+   "wrongInDb": [
+    "BTY-M6J"
+   ]
+  },
+  "msi-gl65-leopard-10s-gl63-ms-16u7-ms-16p": {
+   "packs": [
+    {
+     "pack": "BTYM6H",
+     "role": "standard",
+     "confidence": 82,
+     "differs": "Standard pack for GL65 Leopard 10SD/10SE/10SF (MS-16U7) and GL63 8RE/8SE (MS-16P5). The GL63 fit is seller-sourced only."
+    },
+    {
+     "pack": "S9N746G223M47",
+     "role": "alternative",
+     "confidence": 68,
+     "differs": "Factory pack for the entry GL65 (MS-16U8/MS-16U4, 10SC/9SC) only, not listed by MSI for the MS-16U7. Same 6-cell format but lower capacity (41.4Wh vs 51Wh). Match the plug before fitting."
+    }
+   ],
+   "note": "This entry covers two capacity variants of the 6-cell 18650 (3S2P) BTY-M6H pack. (1) 51Wh, 4730mAh: MSI S9N-746H270-M47 is listed for GL65 Leopard 10SDK/10SDR/10SEK/10SER/10SFK/10SFR/10SFSK (MS-16U7), GL65 9SFK/9SEX (MS-16U1), and GL75/GP75 Leopard (MS-17E7). (2) 41.4Wh, 3834mAh: MSI S9N-746G223-M47 is listed for GL65 Leopard 10SCXK/10SCSK/10SBR and 9SCXK (MS-16U8), and GL65 9RC/9SC (MS-16U4). For GL63 (MS-16P5/16P6), MSI's EU shop shows no battery, so GL63 fitment rests on seller listings only. An eBay UK 'genuine BTY-M6H 51Wh GP63 Leopard MS-16P5' listing points to the 51Wh pack for GL63 8RE/8SE. A seller lists a 41.4Wh BTY-M6H for the GL63 8RC. Some sellers list a higher-capacity 'BTY-M6H1' for GL65/GL75. MSI's 6080mAh pack S9N-746F200-M47 is listed only for GE63/GE75/Alpha, not MS-16U7, so it is excluded. Match the capacity printed on the existing label.",
+   "wrongInDb": []
+  },
+  "msi-katana-gf66-11uc-11ud-ms-1582": {
+   "packs": [
+    {
+     "pack": "BTYM492",
+     "role": "standard",
+     "confidence": 93,
+     "differs": ""
+    }
+   ],
+   "note": "MSI's spare-parts catalogue lists Katana GF66 11UC/11UD/11SC (MS-1582), and GF66 11UE/11UG (MS-1581), under all three BTY-M492-class SKUs: S9N-0B3A2E0-AQ2, S9N-0B3A270-M47 and S9N-0B3A2G0-SB3 (11.4V, 4562mAh rated, 3-cell). Several UK listings corroborate it. Sellers warn of two connector types.",
+   "wrongInDb": []
+  },
+  "msi-katana-gf76-11uc-12ue-ms-17l1": {
+   "packs": [
+    {
+     "pack": "BTYM492",
+     "role": "standard",
+     "confidence": 92,
+     "differs": ""
+    }
+   ],
+   "note": "MSI's chassis codes are MS-17L2 for Katana GF76 11UC/11UD, MS-17L1 for 11UE, and MS-17L3 for 12UE. MSI lists all of them on the same BTY-M492-class SKUs: S9N-0B3A2E0-AQ2, S9N-0B3A270-M47 and S9N-0B3A2G0-SB3 (11.4V, 4562mAh rated, 3-cell). UK listings also name the GF76.",
+   "wrongInDb": []
+  },
+  "msi-modern-14-b11m-ms-14d2": {
+   "packs": [
+    {
+     "pack": "BTYM49",
+     "role": "standard",
+     "confidence": 85,
+     "differs": ""
+    },
+    {
+     "pack": "BTYM493",
+     "role": "alternative",
+     "confidence": 58,
+     "differs": "Lower-capacity 39.3Wh pack (3448mAh typical, 3316mAh rated) with a smaller cell format (3ICP5/71/74). MSI lists it for MS-14D2 as well as B11MO/B11MOU (MS-14D3) and B10MW, so it fits but gives less runtime. The BTY-M493 code is inferred from specs and seller listings, not shown on MSI's page."
+    }
+   ],
+   "note": "MSI's catalogue lists two different batteries for the Modern 14 B11M (MS-14D2). (1) S9N-0B3A240-M47: 11.4V, 4600mAh, 3-cell, 52.4Wh, which is BTY-M49, shared with Prestige 14 A11 and Summit B14/E14. (2) S9N-0B3F200-M47: 11.4V, 3316mAh rated, 3-cell, about 39Wh, which appears to be the BTY-M493 sold for the B11MOU/B11MO. MSI's spec page shows both capacity classes across the Modern 14 B11 family. The BTY-M49 marking is corroborated by UK listings, and the 925QA045H label code is seller-reported. The link between BTY-M493 and S9N-0B3F200-M47 is inferred from capacity and model overlap only. The DB's BTY-M48 caution concerns a different chassis and was not checked.",
+   "wrongInDb": []
+  },
+  "msi-modern-15-a11m-a11sb-ms-1552": {
+   "packs": [
+    {
+     "pack": "BTYM491",
+     "role": "standard",
+     "confidence": 80,
+     "differs": "Connector variants exist (8-pin vs 10-pin, white vs black plug). Confirm the plug before fitting."
+    }
+   ],
+   "note": "MSI's catalogue lists Modern 15 A11M/A11ML/A11MU/A11SB/A11SBL/A11SBU and Summit B15 A11M/A11MT (all MS-1552) under S9N-0B3A261-AQ2 and S9N-0B3A260-M47. Both are 11.4V, 4600mAh, 3-cell, 52.4Wh, which is BTY-M491. S9N-0B3A260-M47 also covers the Stealth 15M A11 (MS-1562/1563). The 925QA048H label code is seller-reported. Sellers sell BTY-M491 with different plugs (8-pin white, 10-pin white, black), so match the connector. MSI does not say which SKU carries which plug. Some sellers also cite S9N-0B3A210-SB3 and S9N-0B3A2B0-AQ2, but these were not confirmed against MS-1552 and are excluded.",
+   "wrongInDb": []
+  },
+  "msi-prestige-14-a11sc-ms-14c4": {
+   "packs": [
+    {
+     "pack": "BTYM49",
+     "role": "standard",
+     "confidence": 87,
+     "differs": ""
+    }
+   ],
+   "note": "MSI's catalogue codes the Prestige 14 A11SC as MS-14C5. MS-14C4 is the A11SCX/A11SCS/A11SB and Summit E14. Both chassis are listed under S9N-0B3A240-M47 (11.4V, 4600mAh, 3-cell, 52.4Wh, BTY-M49). UK and eBay listings name BTY-M49 for the Prestige 14 A10M/A10SC/A10RAS/A11SC/A11SCX. The 925QA045H label code is seller-reported.",
+   "wrongInDb": []
+  },
+  "msi-prestige-15-a11sc-a11uc-ms-16s8": {
+   "packs": [
+    {
+     "pack": "BTYM6L",
+     "role": "standard",
+     "confidence": 85,
+     "differs": ""
+    }
+   ],
+   "note": "Chassis code is wrong in the DB. MSI codes the Prestige 15 A11SC/A11UC/A11UD as MS-16S7. MS-16S8 is the Prestige 15 A12, which takes the same pack. MSI lists two SKUs for it: S9N-954J222-M47 and S9N-954J261-SB3, both 15.2V, 5280mAh, 4-cell (80.25Wh), i.e. BTY-M6L. They are shared with the Prestige 15 A10SC, Summit E15, Summit E16 Flip, Prestige 16 and Delta 15. Caution about the DB note: MSI's Prestige 15 SKUs do not list the GS65/GS75. The GS65 BTY-M6L is sold under a different SKU (S9N-954J270-SB3, 5380mAh), so it is not merged here and its physical interchangeability is unconfirmed. UK and eBay listings name BTY-M6L for the Prestige 15 (A10SC).",
+   "wrongInDb": []
+  },
+  "msi-sword-15-a11ud-a11ue-ms-1581": {
+   "packs": [
+    {
+     "pack": "BTYM492",
+     "role": "standard",
+     "confidence": 93,
+     "differs": ""
+    }
+   ],
+   "note": "MSI codes the Sword 15 A11UD/A11UC/A11SC as MS-1582 and the A11UE/A11UG as MS-1581. All are listed under the BTY-M492-class SKUs S9N-0B3A2E0-AQ2, S9N-0B3A270-M47 and S9N-0B3A2G0-SB3 (11.4V, 4562mAh rated, 3-cell). UK listings corroborate. Sellers warn of two connector types.",
+   "wrongInDb": []
+  },
+  "samsung-galaxy-book-flex-np930qcg-np950qcg": {
+   "packs": [
+    {
+     "pack": "AAPBRN4ZU",
+     "role": "standard",
+     "confidence": 80,
+     "differs": ""
+    }
+   ],
+   "note": "The 13.3in and 15.6in Galaxy Book Flex both use the AA-PBRN4ZU pack (Samsung service part BA43-00393A), the same pack as the Galaxy Book Ion. Samsung quotes 69.7Wh (typical). Sellers often list 66.9Wh/4350mAh (rated). It is the same pack either way. Cell format is 4ICP5/52/109. 2repair.parts (a UK Samsung service-pack dealer) lists BA43-00393A for the Ion and Flex2, and the Flex NP930QCG/NP950QCG fitment comes from several seller listings, so the Flex fitment is not shown on an OEM page.",
+   "wrongInDb": []
+  },
+  "samsung-galaxy-book-go-np340xla": {
+   "packs": [
+    {
+     "pack": "AAPBAN2HE",
+     "role": "standard",
+     "confidence": 82,
+     "differs": ""
+    }
+   ],
+   "note": "The battery is AA-PBAN2HE, which sellers cross-reference to BA43-00399A. It is a 2-cell 7.7V pack. Samsung launch material and reviews give 42.3Wh (7.72V 5480mAh), and Notebookcheck records 41.1Wh. Some aftermarket listings say 37Wh/4800mAh under the same code. That looks like a lower-capacity aftermarket rating, not a separate OEM pack, so it is not listed as an alternative. The database note is misleading: the 7c Gen2 model is the standard NP340XLA, not a 'higher variant'. I could not find an OEM or UK service-pack page confirming BA43-00399A (2repair.parts' NP340XLA page shows no battery), so the part numbers rest on seller listings only.",
+   "wrongInDb": []
+  },
+  "samsung-galaxy-book-ion-np950xcj-np930xcj": {
+   "packs": [
+    {
+     "pack": "AAPBRN4ZU",
+     "role": "standard",
+     "confidence": 92,
+     "differs": ""
+    }
+   ],
+   "note": "2repair.parts (UK Samsung service-pack dealer) lists the Samsung service part BA43-00393A, described as 'INCELL BATTERY PACK-AA-PBRN4ZU, 66.9Wh', for both the NP950XCJ and NP930XCJ. IPC-Computer gives 69.7Wh as the Ion 15 standard battery (typical vs rated: same pack).",
+   "wrongInDb": []
+  },
+  "samsung-galaxy-book-np750xda": {
+   "packs": [
+    {
+     "pack": "AAPBSN4AT",
+     "role": "standard",
+     "confidence": 80,
+     "differs": "The BA43-00391A / AA-PBSN4AF revision is listed by 2repair.parts for the NP750XDA/NP755XDA and has the same spec (15.4V 54Wh, 4ICP5/43/97). If unsure, prefer AA-PBSN4AT/BA43-00391B."
+    }
+   ],
+   "note": "2repair.parts' NP750XDA page lists two Samsung service packs: BA43-00391B (AA-PBSN4AT, 3530mAh 54.4Wh) and BA43-00391A (AA-PBSN4AF, 54Wh, cross-referenced elsewhere to the Notebook 9 Pen/Flex Alpha). Both are 15.4V, 4-cell and use the same 4ICP5/43/97 cell format, so they are merged as one pack with A/B supplier revisions. AA-PBSN4AT/BA43-00391B is the code most sellers use for the NP750XDA.",
+   "wrongInDb": []
+  },
+  "samsung-galaxy-book-pro-360-np950qdb-np930qdb": {
+   "packs": [
+    {
+     "pack": "AAPBMN4VN",
+     "role": "standard",
+     "confidence": 85,
+     "differs": "15.6in NP950QDB only. It does not fit the 13.3in NP930QDB."
+    },
+    {
+     "pack": "AAPBMN4MR",
+     "role": "standard",
+     "confidence": 85,
+     "differs": "13.3in NP930QDB only. It does not fit the 15.6in NP950QDB."
+    }
+   ],
+   "note": "This model ID covers two sizes with different, non-interchangeable packs. The 15.6in NP950QDB uses AA-PBMN4VN: iFixit sells it as the genuine Samsung part BA96-07916A (15.44V, 67-68Wh), and samsungpartsusa names that assembly 'Mars-15'. The 13.3in NP930QDB uses AA-PBMN4MR: 2repair.parts lists Samsung service packs BA96-07917A / BA96-08162A, 63Wh. BA43-0039x numbers are cell-pack numbers that sellers cross-reference, and the Samsung Community thread confirms BA43-00397A/BA96-07917A do NOT fit the 15in model.",
+   "wrongInDb": []
+  },
+  "samsung-galaxy-book-pro-np950xdb-np930xdb": {
+   "packs": [
+    {
+     "pack": "AAPBMN4VN",
+     "role": "standard",
+     "confidence": 88,
+     "differs": "15.6in NP950XDB only."
+    },
+    {
+     "pack": "AAPBMN4MR",
+     "role": "standard",
+     "confidence": 85,
+     "differs": "13.3in NP930XDB only."
+    }
+   ],
+   "note": "This model ID covers two sizes with different, non-interchangeable packs. The 15.6in NP950XDB uses AA-PBMN4VN (genuine Samsung part BA96-07916A, per iFixit and 2repair.parts). The 13.3in NP930XDB uses AA-PBMN4MR (Samsung service packs BA96-07917A / BA96-08162A, 63Wh, per 2repair.parts). In a Samsung Community thread, an NP950XDB owner was told BA43-00397A/BA96-07917A and found they did not fit, which confirms the 13in pack is not for the 15in model.",
+   "wrongInDb": []
+  },
+  "samsung-galaxy-book2-pro-np950xed-np930xed": {
+   "packs": [
+    {
+     "pack": "AAPBMN4MR",
+     "role": "standard",
+     "confidence": 78,
+     "differs": "13.3in NP930XED only."
+    },
+    {
+     "pack": "AAPBMN4VN",
+     "role": "standard",
+     "confidence": 75,
+     "differs": "15.6in NP950XED only."
+    }
+   ],
+   "note": "This model ID covers two sizes. 13.3in NP930XED: AA-PBMN4MR, 63Wh. 2repair.parts lists this pack for the Book2 Pro 360 13 (NP930QED), and eBay UK and Newegg seller listings name the NP930XED. 15.6in NP950XED: AA-PBMN4VN, 68Wh. 2repair.parts lists BA96-07916A for the NP950QED/NP950XDB, Newegg sellers include NP950XED-KA2US, and IPC-Computer sells an original 68Wh pack for the same-chassis NP955XED. Neither clamshell code is named on a Samsung service-pack page, hence the slightly lower confidence.",
+   "wrongInDb": []
+  },
+  "samsung-galaxy-book3-pro-np940xfg": {
+   "packs": [
+    {
+     "pack": "AAPBMN4MR",
+     "role": "standard",
+     "confidence": 85,
+     "differs": ""
+    }
+   ],
+   "note": "2repair.parts lists the Samsung service packs BA96-07917A and BA96-08162A (AA-PBMN4MR, 63Wh) for the NP940XFG Galaxy Book3 Pro 14in. So the BA96-07917A number that sellers list is a valid code for the same pack, not a mistake. Digitec lists BA96-08162A as a 4-cell 4081mAh pack. Do not confuse it with AA-PBKN4MR / BA43-00404A, which appears to be the larger pack for the Book3 Pro 16in.",
+   "wrongInDb": []
+  },
+  "samsung-notebook-9-np900x5n": {
+   "packs": [
+    {
+     "pack": "AAPBTN6QB",
+     "role": "standard",
+     "confidence": 60,
+     "differs": ""
+    }
+   ],
+   "note": "Samsung's own NP900X5N spec page gives 66Wh, which matches the AA-PBTN6QB pack sellers list (11.5V, 66Wh, about 5800mAh). The cell format is 3ICP5/40/88-2 (3S2P, 6 cells). I found no Samsung BA43/BA96 service number or UK service-pack listing for this pack, so the code rests on several consistent seller listings plus the matching OEM capacity. AA-PBUN4AR (BA43-00375A, 7.7V 39Wh) is for the 900X5L/940X3L and does not fit.",
+   "wrongInDb": []
+  },
+  "toshiba-satellite-pro-a50-e-a50-ec": {
+   "packs": [
+    {
+     "pack": "PA5212U1BRS",
+     "role": "standard",
+     "confidence": 80,
+     "differs": "Aftermarket packs sold under this code are often lower capacity (2200-2600mAh, 32-38Wh). They are physically the same pack."
+    }
+   ],
+   "note": "A distributor catalogue entry (channelonline, likely syndicated distributor data) lists PA5212U-1BRS as a 4-cell Li-ion pack. Its compatible models include many Satellite Pro A50-E configs (A50-E-117, -12D, -14E, -155 and others) as well as the Tecra A50-E/C50-E/Z50-E. PABAS283 is the Toshiba accessory/retail number for the same pack. EMPR lists P000731930 as an original Dynabook 4-cell 14.8V pack, and sellers cross-reference it to PA5212U for the A50/R50 range. Genuine capacity is about 45Wh (2800-3000mAh). Aftermarket versions sold under the same code range from 32Wh to 38Wh.",
+   "wrongInDb": []
+  }
+ },
+ "unverified": [
+  "dell-g15-5520",
+  "dell-g3-15-3500",
+  "dell-insp-15-3511",
+  "dell-insp-15-3520",
+  "dell-insp-15-3521",
+  "dell-insp-15-5593",
+  "dell-lat-3400",
+  "dell-lat-3500",
+  "dell-lat-5400",
+  "dell-lat-5410",
+  "dell-lat-5420",
+  "dell-lat-5520",
+  "dell-lat-7400",
+  "dell-lat-7420",
+  "dell-vostro-15-3500",
+  "dell-vostro-15-3510",
+  "dell-xps-13-9370"
+ ]
+}

@@ -87,3 +87,27 @@ Paper and Oaklands presets. The battery finder now blends its small status
 text toward `--text` (`color-mix(in srgb, #f3b23c 62%, var(--text))`) and
 reads well on both. Applying the same blend app-wide is a look/feel change,
 so it needs a before/after sample first.
+
+## 11. PC Builder: first run with real Target keys (0.73.0)
+
+Built and tested against mocked Target responses and the public in-store builder's
+product list. On the shop PC (with Target keys saved in Parts & Quotes), open PC Builder
+and check: every part type loads (Target's area names are matched by description, with a
+fallback to the stock-code prefix: PR, MB, SD, HD, GR, PS, CA, FA, SW); product photos
+appear with the white background removed; "Pick a build" gives sensible builds; Save quote
+posts to the ticket; "Put parts in my Target basket" creates a basket (it only ever uses
+CREATE, never SUBMIT); the delivery address in PC Builder settings is filled in first.
+Questions for Target (build service via XML, rate limits, photo use, spec fields in the
+product feed) are drafted in the session scratchpad as target-questions-email.txt.
+
+## 12. Battery cross-reference: remaining research
+
+battery-packs.json covers 172 laptops with 126 packs (HP, Lenovo, Acer, Dell, Asus, Apple,
+MSI, Samsung, Dynabook, Microsoft, Huawei, LG, Framework), with every verifier correction
+applied and anything under 50% confidence left out. Still unverified: 17 Dell models
+(listed under "unverified" in the file). Two research attempts ran out of the shared
+web-search allowance because other research was running at the same time, so re-run them
+on their own. Verifier notes worth keeping for that run: 69KF2 / 8FCTC are XPS 15 9500 /
+Precision 5550 packs, not G15 5520; G91J0 is a 41Wh 11.25V pack (not the 54Wh V6W33);
+266J9 (51Wh 11.4V) and MV07R (68Wh 15.2V) are separate G3 3500 packs.
+The build script is in the session scratchpad (battery/build_packs.py).

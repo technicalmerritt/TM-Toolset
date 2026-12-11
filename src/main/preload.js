@@ -203,6 +203,16 @@ contextBridge.exposeInMainWorld('parts', {
   historyClear: () => ipcRenderer.invoke('parts:historyClear'),
 });
 
+// PC Builder: live Target stock for in-shop builds. Each call returns {ok, data|error}.
+contextBridge.exposeInMainWorld('pcb', {
+  catalog: (args) => ipcRenderer.invoke('pcb:catalog', args),       // { slot, force } -> { items, ts, stale }
+  check: (args) => ipcRenderer.invoke('pcb:check', args),           // { codes: [] } -> [{ code, price, stock }]
+  image: (args) => ipcRenderer.invoke('pcb:image', args),           // { url } -> data: URI
+  basket: (args) => ipcRenderer.invoke('pcb:basket', args),         // { lines: [{code, qty}], ref } -> { ordnum, total }
+  getSettings: () => ipcRenderer.invoke('pcb:getSettings'),
+  saveSettings: (args) => ipcRenderer.invoke('pcb:saveSettings', args),
+});
+
 contextBridge.exposeInMainWorld('ebay', {
   get: () => ipcRenderer.invoke('ebay:get'),
   save: (args) => ipcRenderer.invoke('ebay:save', args),
@@ -213,6 +223,11 @@ contextBridge.exposeInMainWorld('target', {
   get: () => ipcRenderer.invoke('target:get'),
   save: (args) => ipcRenderer.invoke('target:save', args),
   test: () => ipcRenderer.invoke('target:test'),
+});
+
+// Battery cross-reference (read-only): packs, every number each is sold under, and the laptops each fits.
+contextBridge.exposeInMainWorld('batterypacks', {
+  get: (args) => ipcRenderer.invoke('batterypacks:get', args),
 });
 
 contextBridge.exposeInMainWorld('partsdb', {

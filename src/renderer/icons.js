@@ -37,6 +37,13 @@
     file: [Pth('M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'), Pth('M14 2v4a2 2 0 0 0 2 2h4'), Pth('M10 9H8'), Pth('M16 13H8'), Pth('M16 17H8')],
     folder: [Pth('M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z')],
     board: [['rect', { x: 3, y: 3, width: 18, height: 18, rx: 2 }], Pth('M11 9h4a2 2 0 0 0 2-2V3'), ['circle', { cx: 9, cy: 9, r: 2 }], Pth('M7 21v-4a2 2 0 0 1 2-2h4'), ['circle', { cx: 15, cy: 15, r: 2 }]],
+    gpu: [['rect', { x: 2, y: 6, width: 20, height: 12, rx: 2 }], ['circle', { cx: 9, cy: 12, r: 3 }], Pth('M16 10h2M16 14h2')],
+    tower: [['rect', { x: 6, y: 2, width: 12, height: 20, rx: 2 }], ['circle', { cx: 12, cy: 16, r: 2 }], Pth('M9 6h6M9 9h6')],
+    fan: [['circle', { cx: 12, cy: 12, r: 2 }], Pth('M12 10c0-4 1-7 4-7 2 0 3 2 2 4l-4 3M14 12c4 0 7 1 7 4 0 2-2 3-4 2l-3-4M12 14c0 4-1 7-4 7-2 0-3-2-2-4l4-3M10 12c-4 0-7-1-7-4 0-2 2-3 4-2l3 4')],
+    monitor: [['rect', { x: 3, y: 4, width: 18, height: 13, rx: 2 }], Pth('M8 21h8M12 17v4')],
+    refresh: [Pth('M21 12a9 9 0 1 1-2.64-6.36'), ['polyline', { points: '21 3 21 9 15 9' }]],
+    xCircle: [['circle', { cx: 12, cy: 12, r: 10 }], L(15, 9, 9, 15), L(9, 9, 15, 15)],
+    alert: [Pth('M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z'), L(12, 9, 12, 13), L(12, 17, 12.01, 17)],
     checkCircle: [Pth('M22 11.08V12a10 10 0 1 1-5.93-9.14'), ['polyline', { points: '22 4 12 14.01 9 11.01' }]],
   };
   const NS = 'http://www.w3.org/2000/svg';

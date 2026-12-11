@@ -123,7 +123,7 @@ window.TM_PARTS = {
       battery: { spec: '41Wh / 43Wh', parts: ['HP RF03XL', 'HP PC03XL'], note: 'RF03XL (Intel) vs different cells on AMD builds — check the sticker.', cost: 40 } },
     { id: 'hp-250-g8', brand: 'HP', model: 'HP 250 G8 / 255 G8 / 240', aliases: '250 g8 255 g8 240 g8 notebook',
       screen: { size: '15.6"', res: 'FHD 1920×1080 / HD 1366×768', hz: 60, conn: '30-pin eDP', touch: false, panels: ['NT156FHM-N61', 'HD = N156BGA-EA3'], note: 'Budget line ships HD or FHD — confirm before quoting.', cost: 36 },
-      battery: { spec: '41Wh', parts: ['HP HT03XL'], note: 'HT03XL is the common one. Internal.', cost: 38 } },
+      battery: { spec: '41Wh', parts: ['HP HT03XL', 'HP HW03XL'], note: '250 G8 / 240 G8: HT03XL (L11119-855). 255 G8: HW03XL (L97300-005), a different pack that looks similar. Check the label. Internal.', cost: 38 } },
     { id: 'lenovo-thinkpad-t14', brand: 'Lenovo', model: 'ThinkPad T14 / T14s Gen 1–3', aliases: 'thinkpad t14 t14s gen 1 2 3',
       screen: { size: '14"', res: 'FHD 1920×1080 IPS', hz: 60, conn: '30-pin eDP', touch: false, panels: ['NV140FHM-N4T', 'B140HAN04.0', 'LP140WFH-SPD1'], note: 'Low-power eDP; touch models are a bonded assembly. Bracket tabs differ between Gen 1–2 and Gen 3.', cost: 48 },
       battery: { spec: '50Wh', parts: ['Lenovo L19M3PD5', 'Lenovo L19L3PD6'], note: 'Internal; several part numbers across gens — match the connector keying.', cost: 46 } },
