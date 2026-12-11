@@ -1,5 +1,9 @@
 # TM Toolset - Information (Inform) inventory collector
 # READ-ONLY. Emits a single JSON object describing the computer. Makes no changes.
+# -Fast collects only the quick hardware/OS fields and skips the slow sections
+# (installed programs, security, network, history) so the tab can paint hardware
+# immediately while the full pass runs behind it.
+param([switch]$Fast)
 
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference    = 'SilentlyContinue'
@@ -147,6 +151,8 @@ $out.volumes = Safe {
   })
 }
 
+# ---- Slow sections: skipped in -Fast mode (the full pass fills them in) ----
+if (-not $Fast) {
 Step 'Applications'
 $out.defaultBrowser = Safe {
   $progId = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\http\UserChoice' -ErrorAction SilentlyContinue).ProgId
@@ -227,6 +233,8 @@ $out.history = [ordered]@{
       Select-Object -ExpandProperty FriendlyName -Unique)
   }
 }
+} # end if (-not $Fast)
 
 Step 'Finishing up'
+$out.fast = [bool]$Fast
 $out | ConvertTo-Json -Depth 6 -Compress

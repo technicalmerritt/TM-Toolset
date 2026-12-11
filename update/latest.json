@@ -1,6 +1,6 @@
 {
-  "version": "0.70.121",
-  "notes": "GPU upgrade advisor: the suggestions now ladder all the way up to the top-tier cards (not just a mid-range pick), so you can quote as far as the customer's budget goes. New 'Check live price' button fetches current prices for the selected card from your suppliers — Target Components (live trade, ex-VAT) and eBay UK — shows the cheapest in-stock results with direct links, and pre-fills the estimate from the best match (Target is trade ex-VAT, so add your margin and VAT). Falls back to 'open on site' links when a supplier blocks reading or needs API keys.",
-  "zip": "tmtoolset-app-0.70.121.zip",
-  "sha256": "099d9ae6c4ee6c95393317da2f2125a0783a8de91c3517df3959c1b93027011f"
+  "version": "0.70.122",
+  "notes": "Information tab now paints the hardware specs the instant you open it. A fast pass reads the OS, CPU, motherboard, memory, graphics and drives first and shows them straight away, while installed software, security, network and history fill in a moment later — no more staring at a blank spinner waiting for the whole inventory. If the slower pass fails, the hardware you can already see stays put.",
+  "zip": "tmtoolset-app-0.70.122.zip",
+  "sha256": "9094e0ac2e213afeba3e7a37965804403459a8b78f82c0cbd0a881d785c03b3e"
 }

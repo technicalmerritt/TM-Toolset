@@ -50,8 +50,13 @@
   // so a missing preload API or a single failure never stalls the rest.
   function jobs() {
     const list = [];
+    if (window.inform && window.inform.runFast) {
+      // Fast hardware/OS pass first, so opening Information paints the specs
+      // the instant the tab is clicked, before the full run has finished.
+      list.push({ key: 'informFast', tab: 'information', label: 'Reading hardware', fn: () => window.inform.runFast() });
+    }
     if (window.inform && window.inform.run) {
-      // Information tab — the slowest spinner and the top priority.
+      // Full pass — the slowest spinner; warmed right after the fast one.
       list.push({ key: 'inform', tab: 'information', label: 'Gathering system information', fn: () => window.inform.run() });
     }
     if (window.privacy && window.privacy.scan) {

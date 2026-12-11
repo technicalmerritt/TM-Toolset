@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('scanner', {
 
 contextBridge.exposeInMainWorld('inform', {
   run: () => ipcRenderer.invoke('inform:run'),
+  runFast: () => ipcRenderer.invoke('inform:runFast'),
   exportText: (data) => ipcRenderer.invoke('inform:export', data),
   onProgress: (cb) => {
     const handler = (_e, msg) => cb(msg);

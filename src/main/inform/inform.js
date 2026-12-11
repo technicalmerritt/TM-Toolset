@@ -11,6 +11,18 @@ function runInform(onProgress) {
   });
 }
 
+// Fast pass: hardware/OS only (skips programs, security, network, history).
+// Lets the Information tab paint the machine's specs near-instantly while the
+// full pass fills in the slower sections.
+function runInformFast(onProgress) {
+  return runPowerShellScript({
+    scriptPath: path.join(__dirname, 'collect-inform.ps1'),
+    onProgress,
+    timeoutMs: 60000,
+    scriptArgs: ['-Fast'],
+  });
+}
+
 // ---- Plain-text export (like the original Inform "Export to Text File") ----
 
 function arr(v) {
@@ -128,4 +140,4 @@ function buildTextReport(d) {
   return L.join('\r\n');
 }
 
-module.exports = { runInform, buildTextReport };
+module.exports = { runInform, runInformFast, buildTextReport };

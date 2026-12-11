@@ -1002,6 +1002,43 @@ body {
   font-size: 13px;
 }
 
+/* Progressive-load banner: shown while the fast hardware pass is on screen and
+   the full pass (software/security/network/history) is still running. */
+.info-gather {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-elev));
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+}
+.info-gather__txt {
+  color: var(--text-dim);
+  font-size: 13px;
+}
+.info-gather__spin {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  border: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: info-gather-spin 0.7s linear infinite;
+}
+.info-gather--warn {
+  background: color-mix(in srgb, var(--danger) 12%, var(--bg-elev));
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+}
+.info-gather--warn .info-gather__txt {
+  color: var(--text);
+}
+@keyframes info-gather-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .info-gather__spin { animation: none; }
+}
+
 /* Key/value grid */
 .kv {
   display: grid;

@@ -29,21 +29,59 @@
     els.status.hidden = false;
     els.error.hidden = true;
     els.content.hidden = true;
-    els.statusText.textContent = 'Gathering system information…';
+    els.statusText.textContent = 'Reading hardware…';
+
+    // Progressive load. Two passes run in parallel:
+    //   • the fast pass returns hardware/OS only, and paints the specs the
+    //     instant it lands, so the tab never shows a long blank spinner;
+    //   • the full pass fills in installed programs, security, network and
+    //     history, and replaces the partial view when it completes.
+    // If the full pass fails after hardware is already on screen, we keep the
+    // specs and flag the missing sections rather than blanking the whole tab.
+    let painted = false;
+
+    const warmFast = window.TMPrefetch && window.TMPrefetch.take('informFast');
+    const fastP = warmFast || (window.inform && window.inform.runFast ? window.inform.runFast() : Promise.resolve(null));
+    const warmFull = window.TMPrefetch && window.TMPrefetch.take('inform');
+    const fullP = warmFull || (window.inform && window.inform.run ? window.inform.run() : Promise.reject(new Error('System information is unavailable in this build.')));
+    fastP.catch(() => {});
+    fullP.catch(() => {});
+
+    // Paint hardware as soon as the fast pass lands — unless the full pass has
+    // already beaten it (fast machine, or an adopted warm cache).
+    fastP
+      .then((res) => {
+        if (painted) return;
+        if (res && res.ok === true && res.data) {
+          data = res.data;
+          painted = true;
+          render(data, { partial: true });
+        }
+        // A fast-pass failure is non-fatal: the full pass is authoritative.
+      })
+      .catch(() => {});
+
     try {
-      // Adopt a background-prefetched result if one is ready (or in flight),
-      // so the tab shows data instantly instead of spinning. Falls back to a
-      // fresh run on Refresh/Retry or if nothing was pre-warmed.
-      const warm = window.TMPrefetch && window.TMPrefetch.take('inform');
-      const res = await (warm || window.inform.run());
+      const res = await fullP;
       if (!res || res.ok !== true) {
-        showError(res ? res.error : 'Unknown error');
+        if (painted && data) {
+          // Keep the hardware already shown; flag the rest as unavailable.
+          render(data, { partial: true, error: (res && res.error) || 'Unknown error' });
+        } else {
+          showError(res ? res.error : 'Unknown error');
+        }
         return;
       }
       data = res.data;
-      render(data);
+      painted = true;
+      render(data, { partial: false });
     } catch (err) {
-      showError((err && err.message) || String(err));
+      const msg = (err && err.message) || String(err);
+      if (painted && data) {
+        render(data, { partial: true, error: msg });
+      } else {
+        showError(msg);
+      }
     } finally {
       loading = false;
     }
@@ -335,11 +373,29 @@
     return panel;
   }
 
-  function render(d) {
+  function render(d, opts) {
+    opts = opts || {};
+    const partial = !!opts.partial;
     els.status.hidden = true;
     els.error.hidden = true;
     els.content.hidden = false;
     els.content.innerHTML = '';
+
+    // Progressive banner: while the fast pass is on screen, say what's still
+    // coming; if the full pass failed, keep the specs and flag the gap.
+    if (opts.error) {
+      const note = el('section', 'info-card info-card--span info-gather info-gather--warn');
+      note.appendChild(el('span', 'info-gather__txt',
+        'Hardware above is complete. Couldn’t gather installed software, security, network and history: ' + opts.error));
+      els.content.appendChild(note);
+    } else if (partial) {
+      const note = el('section', 'info-card info-card--span info-gather');
+      const spin = el('span', 'info-gather__spin');
+      const txt = el('span', 'info-gather__txt', 'Hardware ready. Still gathering installed software, security, network and history…');
+      note.appendChild(spin);
+      note.appendChild(txt);
+      els.content.appendChild(note);
+    }
 
     const os = d.os || {};
     const c = d.computer || {};
@@ -441,8 +497,16 @@
       }
     }
 
+    // Security / Network / History / Installed programs come from the full
+    // pass only. In the partial view they're absent from the data, so skip
+    // them entirely rather than render empty "none" cards.
+    let sc = null;
+    let nc = null;
+    let hc = null;
+    let pc = null;
+    if (!partial) {
     // Security
-    const sc = card('Security');
+    sc = card('Security');
     sc.appendChild(
       kvGrid([
         ['Default browser', d.defaultBrowser],
@@ -457,7 +521,7 @@
     const avs = arr(sec.avProducts);
     if (avs.length) sc.appendChild(el('p', 'info-line', 'Antivirus — ' + avs.map((a) => `${a.name}${a.active ? ' (active)' : ' (inactive)'}`).join(', ')));
     // Network
-    const nc = card('Network');
+    nc = card('Network');
     nc.appendChild(
       kvGrid([
         ['Internet status', net.status],
@@ -475,7 +539,7 @@
       );
     }
     // History
-    const hc = card('History');
+    hc = card('History');
     hc.appendChild(
       kvGrid([
         ['System Restore', hist.restoreEnabled],
@@ -488,7 +552,7 @@
     if (usb.length) hc.appendChild(el('p', 'info-line', 'USB devices seen — ' + usb.slice(0, 12).join(', ')));
     // Installed programs — with a live filter (this is the longest list here)
     const progs = arr(d.programs);
-    const pc = card(`Installed programs (${progs.length})`);
+    pc = card(`Installed programs (${progs.length})`);
     if (progs.length) {
       const search = el('input', 'logs-search info-progsearch');
       search.type = 'search';
@@ -517,21 +581,26 @@
     } else {
       pc.appendChild(el('p', 'muted', 'No installed programs were enumerated.'));
     }
+    } // end if (!partial)
+
     // Lay out the cards: Hardware full-width first (it's what a tech checks
     // first, and its wide tables earn the room), then the four short cards pair
     // two-per-row, then the remaining wide cards. Spanning the data-heavy cards
     // keeps every row full, so no short card is stranded beside a tall one.
     hw.classList.add('info-card--span');
     if (dkCard) dkCard.classList.add('info-card--span');
-    pc.classList.add('info-card--span');
+    if (pc) pc.classList.add('info-card--span');
     // Insights panel spans the full width and leads the page — the "so what?"
-    // above the spec cards.
-    try {
-      const insights = computeInsights(d);
-      const panel = renderInsights(insights);
-      panel.classList.add('info-card--span');
-      els.content.appendChild(panel);
-    } catch (e) { /* never let an insight error hide the specs */ }
+    // above the spec cards. It draws on security/network/history, so compute it
+    // only once the full pass is in (never on the partial hardware-only view).
+    if (!partial) {
+      try {
+        const insights = computeInsights(d);
+        const panel = renderInsights(insights);
+        panel.classList.add('info-card--span');
+        els.content.appendChild(panel);
+      } catch (e) { /* never let an insight error hide the specs */ }
+    }
     [hw, osCard, sc, nc, hc, dkCard, pc].forEach((cardEl) => cardEl && els.content.appendChild(cardEl));
   }
 

@@ -1121,6 +1121,20 @@ function registerIpc() {
     }
   });
 
+  // Fast pass: hardware/OS only, so the tab can paint specs immediately while
+  // the full run fills in programs/security/network/history.
+  ipcMain.handle('inform:runFast', async () => {
+    const onProgress = (msg) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('inform:progress', msg);
+    };
+    try {
+      const data = await inform.runInformFast(onProgress);
+      return { ok: true, data };
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || String(err) };
+    }
+  });
+
   // ---- GPU toolkit ----
   ipcMain.handle('gpu:read', async () => {
     const onProgress = (msg) => {
