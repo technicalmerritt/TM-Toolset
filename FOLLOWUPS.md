@@ -47,16 +47,11 @@ The deep-audit sweep (six reviewers over the ~28 renderer + ~25 PowerShell modul
 - **Parts make/model + Information inventory:** vendor strings with ®/™/accents display correctly (UTF-8), and the make/model detector returns a clean result on a VM/headless SKU (no `WmiMonitorID`).
 - **Backup unmount:** only ever removes its own `TM-WIM-*` temp folder.
 
-## 6. Broader emoji → line-icon sweep (preview first, then ship)
-**Status:** sidebar nav done in 0.70.79, top-bar chrome + dashboard done in 0.70.90; in-content emoji remain (Overview cards, Parts categories/badges, Diagnose categories, Information headings, Feedback type buttons, a few status glyphs) · **Approach:** build a visual sample for Jonny before changing (standing preference — always show samples for look/feel changes)
-
-0.70.79 converted the **sidebar** nav to the orange Feather-style line-icon set (direction A1). Emoji still live in these in-content spots and look half-done next to the new sidebar:
-- **Storage panel sub-tabs** (`index.html` ~543–545): 🩺 Drive Health, 🧹 Disk Tools, 💾 Backup & Clone (`.subtab .nav-ico`).
-- **Top-bar Search button** (`#quickFindBtn`): inline 🔍.
-- **Overview summary cards** + "Where to start" map: card icons (💽 🔋 💥 🔌 🌐 …) and the Build Health Passport button.
-- Scan through other panels for stray emoji in headings/badges/buttons.
-
-Plan: extend the same inline-SVG set (reuse the `ICONS` map from `apply_nav_icons.py`), add a shared `.ico` helper class so in-content icons can be mono/orange as appropriate, preview a before/after, then ship. Keep it CSP-safe (inline SVG, no runtime JS dependency).
+## 6. Broader emoji → line-icon sweep — DONE (0.72.1)
+Sidebar (0.70.79), top bar and dashboard (0.70.90), then every in-content
+colour emoji (0.72.1, shared `icons.js` / `TMIcon`). What remains are plain
+text symbols (⚠ ✓ ✕) inside status lines; they render in the text colour,
+not as colour emoji, so they were left on purpose.
 
 ## 7. Windows bench check of GPU live sensors (0.71.0)
 **File:** `src/main/gpu/collect-gpu-live.ps1` · **Status:** never run on Windows (Linux build container). The streaming path (main) and the panel (renderer) are covered by scripted tests against a fake collector; the PowerShell itself is only structurally checked (ASCII-only, balanced braces).
