@@ -1,6 +1,6 @@
 {
-  "version": "0.70.117",
-  "notes": "System Information now advises, not just reports. A new 'Insights & recommendations' panel sits at the top of the tab and surfaces what actually matters — a failing or worn drive (back up first), RAM holding back a capable CPU + discrete GPU (upgrade to 16 GB), memory running single-channel with free slots (easy dual-channel win), a memory profile (XMP/EXPO) that looks disabled because RAM is running below its rated speed, and Secure Boot being off. Each finding is worded to its confidence and comes with a plain 'what to do', and the whole set can be sent to a Syncro ticket in one click. A healthy PC shows a simple all-clear.",
-  "zip": "tmtoolset-app-0.70.117.zip",
-  "sha256": "cf51a79ebd7c12bd7a93f882229909d6dc3baf1fdc525c30a87a098a19fbb056"
+  "version": "0.70.118",
+  "notes": "New GPU tab (Hardware section). Current graphics shows the adapter, driver, VRAM, resolution, device status and Code 43, plus live NVIDIA temps/clocks when an NVIDIA driver is present. The Upgrade advisor matches the fitted card to a performance index, suggests up to four sensible upgrades with an 'up to +X%' uplift and a plain-English verdict, a UK price band, and a CPU-bottleneck heads-up at 1080p — then sends the options to a Syncro ticket or builds an estimate in one click. A Driver cleanup (DDU) card links the official download with a safe-mode checklist, and a Stress test & health check card carries a safety warning, links to OCCT/Superposition, and an auto-filled post-upgrade verification checklist. All read-only; it makes no changes.",
+  "zip": "tmtoolset-app-0.70.118.zip",
+  "sha256": "1a7829d968cc817828b6a645ab3a7c7fcd697d022b1fabc1ab623790989f29d7"
 }

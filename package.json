@@ -1,6 +1,6 @@
 {
   "name": "tm-toolset",
-  "version": "0.70.117",
+  "version": "0.70.118",
   "description": "TM Toolset — technician diagnostic suite by Technical Merritt Computer Services.",
   "license": "UNLICENSED",
   "private": true,
@@ -32,6 +32,7 @@
       "**/devices/**",
       "**/startup/**",
       "**/inform/**",
+      "**/gpu/**",
       "**/repairs/**",
       "**/disktools/**",
       "**/backup/**",

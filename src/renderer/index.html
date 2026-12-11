@@ -58,6 +58,7 @@
           <div class="nav-label" data-group="hardware">Hardware</div>
           <button class="tab" data-tab="information"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></span>Information</button>
           <button class="tab" data-tab="storage"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/></svg></span>Storage</button>
+          <button class="tab" data-tab="gpu"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><rect x="6" y="10" width="7" height="4" rx="1"/><circle cx="17" cy="12" r="1.6"/><line x1="4" y1="18" x2="4" y2="21"/><line x1="9" y1="18" x2="9" y2="21"/></svg></span>GPU</button>
           <button class="tab" data-tab="battery"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="16" height="10" rx="2"/><line x1="22" y1="10.5" x2="22" y2="13.5"/></svg></span>Battery</button>
           <button class="tab" data-tab="thermal"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg></span>Thermals</button>
           <button class="tab" data-tab="network"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span>Networking</button>
@@ -175,6 +176,33 @@
       </div>
 
       <div id="infoContent" class="info-content" hidden></div>
+    </section>
+
+    <!-- ================= GPU ================= -->
+    <section id="panel-gpu" class="panel" hidden>
+      <div class="info-top">
+        <div class="info-top__text">
+          <h1>GPU</h1>
+          <p class="muted">Graphics card health, upgrade advice, driver cleanup and post-upgrade checks. Read-only — it inspects the system and makes no changes.</p>
+        </div>
+        <div class="info-top__actions">
+          <button id="gpuRefresh" class="btn btn--ghost" type="button">Refresh</button>
+          <button class="btn btn--primary" type="button" data-syncro-subject="TM Toolset — GPU" data-syncro-target="#gpuContent">Send to Syncro</button>
+        </div>
+      </div>
+
+      <div id="gpuStatus" class="scan-status">
+        <div class="spinner" aria-hidden="true"></div>
+        <p id="gpuStatusText" class="muted">Reading graphics hardware…</p>
+      </div>
+
+      <div id="gpuError" class="scan-error" hidden>
+        <h3 id="gpuErrorMsg">Could not read the graphics hardware</h3>
+        <pre id="gpuErrorDetail" class="finding__detail"></pre>
+        <button id="gpuRetry" class="btn btn--primary" type="button">Try again</button>
+      </div>
+
+      <div id="gpuContent" class="gpu-content" hidden></div>
     </section>
 
     <!-- ================= ISSUE SCANNER ================= -->
@@ -2305,6 +2333,8 @@
     <script defer src="eta.js"></script>
     <script defer src="scanner.js"></script>
     <script defer src="inform.js"></script>
+    <script defer src="gpu-data.js"></script>
+    <script defer src="gpu-ui.js"></script>
     <script defer src="settings-ui.js"></script>
     <script defer src="emsisoft-ui.js"></script>
     <script defer src="startup-ui.js"></script>

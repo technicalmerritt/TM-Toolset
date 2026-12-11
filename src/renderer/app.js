@@ -9,6 +9,7 @@ window.addEventListener('DOMContentLoaded', () => {
     m365: document.getElementById('panel-m365'),
     feedback: document.getElementById('panel-feedback'),
     storage: document.getElementById('panel-storage'),
+    gpu: document.getElementById('panel-gpu'),
     information: document.getElementById('panel-information'),
     scanner: document.getElementById('panel-scanner'),
     startup: document.getElementById('panel-startup'),

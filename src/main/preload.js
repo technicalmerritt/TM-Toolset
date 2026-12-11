@@ -50,6 +50,15 @@ contextBridge.exposeInMainWorld('inform', {
   },
 });
 
+contextBridge.exposeInMainWorld('gpu', {
+  read: () => ipcRenderer.invoke('gpu:read'),
+  onProgress: (cb) => {
+    const handler = (_e, msg) => cb(msg);
+    ipcRenderer.on('gpu:progress', handler);
+    return () => ipcRenderer.removeListener('gpu:progress', handler);
+  },
+});
+
 contextBridge.exposeInMainWorld('sys', {
   open: (token) => ipcRenderer.invoke('action:open', token),
   openUrl: (url) => ipcRenderer.invoke('action:openUrl', url),

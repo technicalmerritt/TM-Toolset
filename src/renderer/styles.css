@@ -2845,3 +2845,65 @@ summary:focus-visible,
 .th-sec__h { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-dim); margin: 8px 0 6px; }
 .th-sec__hint { margin: 0 0 8px; font-size: 12.5px; }
 .th-note { margin-top: 14px; font-size: 12.5px; max-width: 80ch; border-top: 1px solid var(--border); padding-top: 12px; }
+
+/* ===================== GPU toolkit ===================== */
+.gpu-content { display: flex; flex-direction: column; gap: 14px; }
+.gpu-sep { border: none; border-top: 1px solid var(--bg-elev-2); margin: 12px 0; }
+.gpu-foot { font-size: 12px; margin: 8px 0 0; }
+
+.gpu-tiles { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0 2px; }
+.gpu-stat {
+  background: var(--bg-elev-2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 10px 16px; min-width: 104px;
+}
+.gpu-stat__val { font-size: 22px; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; }
+.gpu-stat__lbl { font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .03em; margin-top: 2px; }
+.gpu-stat--good .gpu-stat__val { color: #3ec07a; }
+.gpu-stat--warn .gpu-stat__val { color: #f3b23c; }
+.gpu-stat--bad .gpu-stat__val { color: var(--danger); }
+
+.gpu-banner {
+  border-radius: var(--radius); padding: 10px 14px; margin: 12px 0;
+  border: 1px solid var(--sev); background: color-mix(in srgb, var(--sev) 14%, transparent);
+  font-size: 13px; line-height: 1.5;
+}
+.gpu-banner--warn { --sev: #f3b23c; }
+.gpu-banner--info { --sev: #4c8dff; }
+.gpu-banner--crit { --sev: var(--danger); }
+
+.gpu-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+.gpu-row--estimate { margin-top: 14px; }
+.gpu-vat { display: inline-flex; align-items: center; gap: 6px; }
+
+.gpu-select, .gpu-input {
+  background: var(--bg-elev-2); border: 1px solid var(--border); color: var(--text);
+  border-radius: 8px; padding: 7px 10px; font: inherit;
+}
+.gpu-input { width: 110px; }
+.gpu-select:focus, .gpu-input:focus { outline: none; border-color: var(--accent); }
+
+.gpu-table { margin-top: 10px; }
+
+.gpu-subhead {
+  margin: 18px 0 6px; font-size: 13px; text-transform: uppercase;
+  letter-spacing: .04em; color: var(--text-dim);
+}
+
+.gpu-chk {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center;
+  padding: 8px 0; border-bottom: 1px solid var(--bg-elev-2); font-size: 13px;
+}
+.gpu-chk:last-child { border-bottom: none; }
+.gpu-chk__lbl { color: var(--text); }
+
+.gpu-pill {
+  display: inline-block; font-size: 11px; padding: 2px 9px; border-radius: 999px;
+  border: 1px solid var(--sev); color: var(--sev); white-space: nowrap;
+}
+.gpu-pill--ok { --sev: #3ec07a; }
+.gpu-pill--info { --sev: #4c8dff; }
+.gpu-pill--warn { --sev: #f3b23c; }
+.gpu-pill--crit { --sev: var(--danger); }
+
+.gpu-steps { margin: 8px 0 0; padding-left: 20px; }
+.gpu-steps li { margin: 4px 0; font-size: 13px; }

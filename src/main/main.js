@@ -10,6 +10,7 @@ const crypto = require('node:crypto');
 const { runPowerShellScript } = require('./ps-runner');
 const scanner = require('./scanner/scan');
 const inform = require('./inform/inform');
+const gpu = require('./gpu/gpu');
 const actions = require('./actions');
 const settings = require('./settings');
 const syncro = require('./syncro');
@@ -1114,6 +1115,19 @@ function registerIpc() {
     };
     try {
       const data = await inform.runInform(onProgress);
+      return { ok: true, data };
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || String(err) };
+    }
+  });
+
+  // ---- GPU toolkit ----
+  ipcMain.handle('gpu:read', async () => {
+    const onProgress = (msg) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('gpu:progress', msg);
+    };
+    try {
+      const data = await gpu.readGpu(onProgress);
       return { ok: true, data };
     } catch (err) {
       return { ok: false, error: (err && err.message) || String(err) };
