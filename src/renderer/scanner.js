@@ -264,7 +264,7 @@
     }
     const tk = window.activeTicket && window.activeTicket.get();
     if (!tk) {
-      toast('Set a ticket number in the top bar first.', 'error');
+      toast('Load a ticket in the top bar first.', 'error');
       const input = document.getElementById('ticketInput');
       if (input) input.focus();
       return;
@@ -281,7 +281,7 @@
   async function postSyncro() {
     const tk = window.activeTicket && window.activeTicket.get();
     if (!tk) {
-      toast('No active ticket — set one in the top bar.', 'error');
+      toast('Load a ticket in the top bar first.', 'error');
       return;
     }
     els.syncPost.disabled = true;

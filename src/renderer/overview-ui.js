@@ -50,7 +50,7 @@
     ["Won't boot / crashes", [['Diagnose', 'diagnose'], ['Crash Analysis', 'crash']]],
     ['Drivers & devices', [['Drivers', 'drivers'], ['Devices', 'devices']]],
     ['Network issues', [['Networking', 'network']]],
-    ['Back up before risky work', [['Backup & Imaging', 'backup']]],
+    ['Back up before risky work', [['Backup & Clone', 'backup']]],
     ['BIOS chip / firmware', [['BIOS / UEFI', 'bios']]],
     ['Board-level / soldering', [['Board Repair', 'board']]],
     ['Hand it to the customer', [['Customer Report', 'report']]],
@@ -99,10 +99,10 @@
 
   function skeleton() {
     els.headline.className = 'ov-headline';
-    els.headline.textContent = 'Running quick checks...';
+    els.headline.textContent = 'Running quick checks…';
     els.grid.innerHTML = '';
     const items = [['drives', '💽', 'Drive Health'], ['battery', '🔋', 'Battery'], ['crash', '💥', 'Crashes'], ['devices', '🔌', 'Devices'], ['network', '🌐', 'Network']];
-    for (const [tab, icon, title] of items) els.grid.appendChild(tile(tab, icon, title, '…', 'checking...', 'busy'));
+    for (const [tab, icon, title] of items) els.grid.appendChild(tile(tab, icon, title, '…', 'checking…', 'busy'));
   }
 
   async function load() {

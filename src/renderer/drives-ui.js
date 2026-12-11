@@ -473,7 +473,7 @@
     box.hidden = false;
     const vols = arr(dr.volumes).filter((v) => v && v.drive && /^[A-Za-z]:/.test(v.drive));
     if (!vols.length) {
-      box.appendChild(el('p', 'test-err', 'This drive has no formatted volume with a drive letter. Format it first (Backup & Imaging → Disk Map → Format), then test.'));
+      box.appendChild(el('p', 'test-err', 'This drive has no formatted volume with a drive letter. Format it first (Storage → Backup & Clone → Disk Map → Format), then test.'));
       return;
     }
     const warn = el('div', 'cap-warn');

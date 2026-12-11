@@ -281,7 +281,7 @@
     if (c.assetTag) card.appendChild(kvRow('Asset tag', c.assetTag));
     for (const m of (c.macs || [])) card.appendChild(kvRow('MAC — ' + (m.name || m.desc || 'NIC'), m.mac));
     const acts = el('div', 'bk-actions');
-    const post = el('button', 'btn btn--ghost btn--sm', 'Post to Syncro ticket');
+    const post = el('button', 'btn btn--ghost btn--sm', 'Send to Syncro');
     post.type = 'button';
     post.addEventListener('click', () => {
       if (window.tmSyncroPost) window.tmSyncroPost(post, 'TM Toolset — Board Identity', cardSyncroHtml(c));

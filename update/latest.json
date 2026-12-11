@@ -1,6 +1,6 @@
 {
-  "version": "0.70.106",
-  "notes": "Battery accuracy + checklist convenience. (1) When a laptop's battery wear can't be read (the firmware reports no design capacity), the Overview dashboard and the printed customer Health Passport no longer show a misleading '100% health / 0% worn' — they now say 'wear could not be read', matching the Battery tab. (2) The Checklists panel now follows the ticket you have loaded in the top bar: switch tickets and it reloads to that ticket automatically, so you always see — and post — the right customer's checklist.",
-  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.106.zip",
-  "sha256": "a0d14ff2197eba95831742d20c41f7f4d628cf30aaa588a84eca1f8ec00486b4"
+  "version": "0.70.107",
+  "notes": "Wording & consistency polish across the whole app (no behaviour changes). Every 'post this tab to the ticket' button now reads 'Send to Syncro' (was 'Post to Syncro' / 'Post to Syncro ticket' on BIOS, Thermals, Checklist, Report and BitLocker). The 'load a ticket first' prompt is now worded the same everywhere. Fixed a drive-test tip that pointed at an old menu name (now 'Storage → Backup & Clone → Disk Map → Format'). The Tools tab now shows a clear message instead of a blank area when its feed is empty or offline. Tidied progress text ('Measuring…', 'Downloading…') and a couple of mislabelled names so the same feature isn't called three things.",
+  "zip": "https://github.com/technicalmerritt/tm-toolset/raw/main/update/tmtoolset-app-0.70.107.zip",
+  "sha256": "39a96bf76bf0dc38ae0cc7d676d8cf18cc38c3c155a86c0f206197567387e94c"
 }

@@ -73,7 +73,7 @@
     const bSite = el('button', 'btn btn--ghost', 'Open official website');
     bSite.type = 'button';
     bSite.addEventListener('click', () => { openUrl(t.url); });
-    const bImport = el('button', 'btn btn--ghost', 'Add a downloaded file...');
+    const bImport = el('button', 'btn btn--ghost', 'Add a downloaded file…');
     bImport.type = 'button';
     bImport.addEventListener('click', () => doImport(t));
     btns.append(bSite, bImport);
@@ -127,7 +127,7 @@
 
   async function doDownload(t, dest) {
     activeDl = { id: t.id };
-    setProgress(0, 'Starting download...');
+    setProgress(0, 'Starting download…');
     try {
       const res = await window.launcher.download({ id: t.id, name: t.name, dest });
       if (!res || res.ok !== true) { setProgress(0, ''); els.prog.hidden = true; toast('Download failed: ' + ((res && res.error) || ''), 'error'); return; }
@@ -169,6 +169,7 @@
 
   function renderGrid() {
     els.grid.innerHTML = '';
+    let shown = 0;
     for (const t of TOOLS) {
       if (filter !== 'All' && t.cat !== filter) continue;
       const card = el('div', 'rec-card' + (NEW.has(t.id) ? ' rec-card--new' : ''));
@@ -185,6 +186,12 @@
       btn.addEventListener('click', () => openModal(t));
       card.appendChild(btn);
       els.grid.appendChild(card);
+      shown++;
+    }
+    if (!shown) {
+      els.grid.appendChild(el('p', 'muted', TOOLS.length
+        ? 'Nothing in this category.'
+        : 'No tools to show yet — check your connection, or set a tools feed in Settings.'));
     }
   }
 
@@ -196,7 +203,7 @@
       window.launcher.onDownloadProgress((p) => {
         if (!activeDl || !p || p.id !== activeDl.id) return;
         const mb = (b) => (b / 1048576).toFixed(1) + ' MB';
-        setProgress(p.pct, p.pct >= 0 ? ('Downloading... ' + p.pct + '%  (' + mb(p.received) + ')') : ('Downloading... ' + mb(p.received)));
+        setProgress(p.pct, p.pct >= 0 ? ('Downloading… ' + p.pct + '%  (' + mb(p.received) + ')') : ('Downloading… ' + mb(p.received)));
       });
     }
     loadFeed();

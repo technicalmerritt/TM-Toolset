@@ -106,7 +106,7 @@
   // ---- Syncro: add a part to the active ticket (billable line item + product sync) ----
   async function addPartToTicket(dev, partLabel, sup, trade) {
     const t = window.activeTicket && window.activeTicket.get();
-    if (!t || !t.id) { toast('Set a ticket in the top bar first.'); return; }
+    if (!t || !t.id) { toast('Load a ticket in the top bar first.'); return; }
     if (!(window.syncro && window.syncro.addTicketPart)) { toast('Update the app to use this.'); return; }
     if (syncroBusy) { toast('A Syncro update is already running.'); return; }
     const name = (dev.name || 'Device') + ' — ' + partLabel;
@@ -139,7 +139,7 @@
   }
   async function sendMobileQuoteToEstimate(id) {
     const t = window.activeTicket && window.activeTicket.get();
-    if (!t || !t.id) { toast('Set a ticket in the top bar first.'); return; }
+    if (!t || !t.id) { toast('Load a ticket in the top bar first.'); return; }
     if (!t.customerId) { toast('That ticket has no customer on file.'); return; }
     if (!(window.syncro && window.syncro.createEstimate)) { toast('Update the app to use this.'); return; }
     const lines = estimateLinesForMobile(id);
@@ -302,7 +302,7 @@
     const tkBtn = el('button', 'btn btn--primary', 'Quote → ticket note');
     tkBtn.addEventListener('click', async () => {
       const t = window.activeTicket && window.activeTicket.get();
-      if (!t || !t.id) { toast('Set a ticket in the top bar first.'); return; }
+      if (!t || !t.id) { toast('Load a ticket in the top bar first.'); return; }
       if (syncroBusy) { toast('A Syncro update is already running.'); return; }
       syncroBusy = true; tkBtn.disabled = true;
       try {

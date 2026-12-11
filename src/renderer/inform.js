@@ -301,7 +301,7 @@
     }
     const tk = window.activeTicket && window.activeTicket.get();
     if (!tk || !tk.customerId) {
-      toast('Set a ticket number in the top bar first (so we know the customer).', 'error');
+      toast('Load a ticket in the top bar first (so we know the customer).', 'error');
       const input = document.getElementById('ticketInput');
       if (input) input.focus();
       return;

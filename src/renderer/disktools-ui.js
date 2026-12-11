@@ -51,7 +51,7 @@
     els.cleanStatus.hidden = false; els.cleanList.hidden = true;
     els.cleanTotal.textContent = ''; els.cleanClean.hidden = true;
     if (els.cleanSyncro) els.cleanSyncro.hidden = true;
-    els.cleanStatusText.textContent = 'Measuring...';
+    els.cleanStatusText.textContent = 'Measuring…';
     try {
       const res = await window.disktools.cleanupScan();
       if (!res || res.ok !== true) { toast('Scan failed: ' + ((res && res.error) || ''), 'error'); return; }
@@ -103,7 +103,7 @@
     if (!ids.length) return;
     if (!await window.tmConfirm('Delete the selected junk categories?\n\nThis permanently removes those cached/temporary files (safe, but not undoable). Continue?')) return;
     cleanBusy = true; els.cleanClean.disabled = true; els.cleanScan.disabled = true;
-    els.cleanStatus.hidden = false; els.cleanStatusText.textContent = 'Cleaning...';
+    els.cleanStatus.hidden = false; els.cleanStatusText.textContent = 'Cleaning…';
     try {
       const res = await window.disktools.cleanupClean(ids.join(','));
       if (!res || res.ok !== true) { toast('Clean failed: ' + ((res && res.error) || ''), 'error'); return; }
@@ -142,7 +142,7 @@
     els.usageResults.hidden = false; els.usageFilesWrap.hidden = true;
     els.usageFolders.innerHTML = ''; els.usageFiles.innerHTML = '';
     if (els.usageSyncro) els.usageSyncro.hidden = true;
-    els.usagePac.hidden = false; els.usagePacText.textContent = 'Scanning ' + path + ' ...';
+    els.usagePac.hidden = false; els.usagePacText.textContent = 'Scanning ' + path + ' …';
     els.usageCrumb.textContent = path;
     currentPath = path;
     try {
@@ -335,7 +335,7 @@
     const sizeMB = parseInt(els.speedSize.value, 10) || 256;
     speedPath = path; speedSizeMB = sizeMB;
     speedBusy = true; els.speedGo.disabled = true; els.speedCancel.hidden = false;
-    els.speedResult.hidden = true; els.speedStatus.hidden = false; els.speedStatusText.textContent = 'Starting...';
+    els.speedResult.hidden = true; els.speedStatus.hidden = false; els.speedStatusText.textContent = 'Starting…';
     if (els.speedSyncro) els.speedSyncro.hidden = true;
     window.TMActivity && window.TMActivity.start('usbspeed', 'Disk/USB speed test (' + path + ')');
     try {
@@ -361,7 +361,7 @@
     if (els.speedSyncro) els.speedSyncro.hidden = false;
   }
   function cancelSpeed() {
-    els.speedCancel.disabled = true; els.speedCancel.textContent = 'Cancelling...';
+    els.speedCancel.disabled = true; els.speedCancel.textContent = 'Cancelling…';
     window.disktools.usbSpeedCancel().finally(() => { els.speedCancel.disabled = false; els.speedCancel.textContent = 'Cancel'; });
   }
 

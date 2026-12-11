@@ -20,7 +20,7 @@
   // subject: ticket comment subject; html: comment body (HTML)
   window.tmSyncroPost = async function (btn, subject, html) {
     const t = window.activeTicket && window.activeTicket.get();
-    if (!t) { toast('Load a ticket number in the bar up top first.', 'error'); return; }
+    if (!t) { toast('Load a ticket in the top bar first.', 'error'); return; }
     if (!html) { toast('Nothing to send yet — run this tab first.', 'error'); return; }
     const label = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
