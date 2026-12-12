@@ -590,7 +590,8 @@ body {
   min-width: 0;
 }
 
-.drive-title h3 {
+.drive-title h3,
+.drive-title h2 {
   margin: 0 0 3px;
   font-size: 16px;
 }
@@ -3254,3 +3255,6 @@ summary:focus-visible,
 .pw-reveal__btn .tm-ico { width: 17px; height: 17px; }
 .tmprompt-input + .pw-reveal__btn, .pw-reveal > .tmprompt-input { margin: 0; }
 .pw-reveal:has(> .tmprompt-input) { margin: 2px 0 4px; }
+
+/* Screen-reader-only text (live announcements) */
+.tm-sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

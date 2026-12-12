@@ -86,13 +86,16 @@
 
     // Battery
     let batterySec = '';
-    if (batD.hasBattery) {
-      const b = arr(batD.batteries)[0] || {};
-      const wear = num(b.wearPct);
-      if (wear >= 40) issues.push('battery');
+    const TB = window.TMBattery;
+    if (TB && TB.outcome(batD) === 'ok') {
+      // Same grading as the Battery tab; unknown wear is never shown as "Good".
+      const b = TB.primary(batD) || {};
+      const wear = TB.wearOf(b);
+      const g = TB.band(wear);
+      if (g.key === 'replace') issues.push('battery');
       batterySec = '<div class="rep-sec"><h2>Battery</h2><div class="rep-kv">' +
-        '<div class="k">Battery health</div><div class="v">' + Math.max(0, 100 - Math.round(wear)) + '% of original capacity <span class="rep-pill rep-pill--' + (wear >= 40 ? 'bad' : wear >= 25 ? 'warn' : 'good') + '">' + (wear >= 40 ? 'Replace soon' : wear >= 25 ? 'Worn' : 'Good') + '</span></div>' +
-        (b.cycleCount != null ? '<div class="k">Charge cycles</div><div class="v">' + num(b.cycleCount) + '</div>' : '') +
+        '<div class="k">Battery health</div><div class="v">' + (g.health != null ? g.health + '% of original capacity ' : 'Could not be measured on this laptop ') + '<span class="rep-pill rep-pill--' + g.cls + '">' + esc(g.customer) + '</span></div>' +
+        (b.cycleCount ? '<div class="k">Charge cycles</div><div class="v">' + num(b.cycleCount) + '</div>' : '') +
         '</div></div>';
     }
 

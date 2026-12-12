@@ -100,3 +100,12 @@ caveats on the long 4-cell packs, the G15 5520 69KF2/8FCTC pair fitting any
 unit, WJPC4 belonging to the YRDD6 pack, 1PP63 removed from the 63Wh 7FMXV).
 battery-packs.json now covers 189 laptops / 144 packs with nothing unverified.
 The bundled copy in src/main/parts ships with the next app release.
+
+## 13. Windows check of the Battery tab rework (0.73.5)
+battery.ps1 was changed (unknown-value handling, per-battery try, -LiteralPath,
+stale temp cleanup, live BatteryStatus fields, raw report handed to main) and
+tested only under PowerShell 7 on Linux with stand-ins fed eight real battery
+reports. On a Windows laptop (PowerShell 5.1): open Battery, confirm the card,
+Refresh, Send to Syncro, and that %TEMP% has no tm_batt_*.xml afterwards. Also
+try a two-battery ThinkPad if one comes in, and a desktop.
+

@@ -37,7 +37,7 @@
     { id: 'framework', group: 'maker', name: 'Framework', tag: 'Maker', tagCls: 'genuine', brand: /framework/i,
       why: 'Framework’s own UK store.',
       url: () => 'https://frame.work/gb/en/products/battery' },
-    { id: 'tekeurope', group: 'maker', name: 'Tekeurope', tag: 'HP authorised', tagCls: 'genuine',
+    { id: 'tekeurope', group: 'maker', name: 'Tekeurope', tag: 'HP authorised', tagCls: 'genuine', notBrand: { group: 'spec', tag: 'Specialist', tagCls: 'trade', why: 'UK parts specialist trading since 2004, also on HP’s authorised reseller list. 6-month warranty. Pick “New” when ordering.' }, brandIs: /\bhp\b|hewlett/i,
       why: 'On HP’s UK authorised parts reseller list. Trading since 2004. 6-month warranty. Pick “New” when ordering.',
       live: { live: 'woo', base: 'https://tekeurope.co.uk' },
       url: (q) => 'https://tekeurope.co.uk/?s=' + enc(q) + '&post_type=product' },
@@ -50,7 +50,7 @@
       live: { live: 'shopify', base: 'https://www.ajparts.co.uk' },
       url: (q) => 'https://www.ajparts.co.uk/search?q=' + enc(q) },
     { id: 'target', group: 'spec', name: 'Target Components', tag: 'Trade', tagCls: 'trade', exVat: true,
-      why: 'UK trade distributor. Shows your ex-VAT trade price once your account keys are saved in Parts.',
+      why: 'UK trade distributor. Shows your ex-VAT trade price once your account keys are saved in Settings → Supplier accounts.',
       live: { live: 'target' },
       url: () => 'https://www.targetcomponents.co.uk/' },
     { id: 'lambdatek', group: 'spec', name: 'LambdaTek', tag: 'Specialist', tagCls: 'trade',
@@ -101,6 +101,7 @@
   let packsTried = false;
   const openCodes = new Set(); // pack ids whose full "sold as" list is expanded
   let host = null, lastData = null;
+  let sayNode = null; // live-price announcements (persistent)
 
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function toast(m) { const t = document.getElementById('toast'); if (!t) return; t.textContent = m; t.classList.add('toast--show'); setTimeout(() => t.classList.remove('toast--show'), 2200); }
@@ -108,12 +109,10 @@
   function norm(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
   function money(n) { return '£' + Number(n).toFixed(2); }
 
-  function primaryBattery(data) {
-    const bs = (Array.isArray(data.batteries) ? data.batteries : data.batteries ? [data.batteries] : []).filter(Boolean);
-    if (!bs.length) return null;
-    return bs.slice().sort((a, b) => (Number(b.wearPct) || 0) - (Number(a.wearPct) || 0))[0];
-  }
-  function wearOf(b) { return typeof b.wearPct === 'number' && Number.isFinite(b.wearPct) ? Math.max(0, b.wearPct) : null; }
+  // Grading comes from battery-grade.js so every tab agrees.
+  function primaryBattery(data) { return window.TMBattery ? window.TMBattery.primary(data) : null; }
+  function wearOf(b) { return window.TMBattery ? window.TMBattery.wearOf(b) : null; }
+  function lapPacks(data) { return window.TMBattery ? window.TMBattery.packs(data) : []; }
 
   // Best curated model in the parts database for this PC (same token match the
   // Parts tab uses), and its researched/pinned battery numbers.
@@ -171,10 +170,23 @@
     };
     extra.forEach((c) => mark(c, true));
     if (b) { mark(fittedPart(b), false); if (b.id) mark(b.id, false); }
+    // Two-battery laptops: the other pack that is actually in the machine.
+    lapPacks(lastData).filter((o) => o !== b).forEach((o) => {
+      [fittedPart(o), o.id].forEach((code) => { const id = packForCode(code); if (!id) return; const row = list.find((x) => x.id === id) || push(id, { role: 'standard', conf: packsDb.packs[id].confidence }); if (row && !row.fitted) row.alsoFitted = true; });
+    });
     if (!list.length) return null;
-    const rank = (x) => (x.fitted ? 0 : x.role === 'standard' ? 1 : 2);
+    // Nothing reports which pack is fitted: the design capacity Windows reads
+    // often tells the candidates apart (e.g. 97 Wh vs 56 Wh).
+    const fittedKnown = list.some((x) => x.fitted);
+    if (!fittedKnown && b && window.TMBattery && window.TMBattery.capacityUsable(b)) {
+      const dwh = Number(b.designCapacity) / 1000;
+      const near = list.filter((x) => x.role === 'standard' && !x.alsoFitted && x.pack.wh && Math.abs(x.pack.wh - dwh) <= 3);
+      const cands = list.filter((x) => x.role === 'standard' && !x.alsoFitted);
+      if (near.length === 1 && cands.length > 1) { near[0].likely = true; near[0].likelyWh = Math.round(dwh); }
+    }
+    const rank = (x) => (x.fitted ? 0 : x.likely ? 1 : x.role === 'standard' && !x.alsoFitted ? 2 : x.alsoFitted ? 3 : 4);
     list.sort((a, c) => rank(a) - rank(c));
-    return { packs: list, fittedKnown: list.some((x) => x.fitted), note: entry ? entry.note || '' : '', modelId: rm ? rm.id : null };
+    return { packs: list, fittedKnown, likely: list.find((x) => x.likely) || null, note: entry ? entry.note || '' : '', modelId: rm ? rm.id : null };
   }
   // A few representative codes per pack to search with: the battery code plus a
   // maker spare/FRU number. Listings are then matched against EVERY code of the pack.
@@ -185,13 +197,14 @@
     if (spare) out.push(spare);
     return out.filter(Boolean);
   }
-  function termsFor(b) {
+  function termsFor(b, noView) {
     const out = [];
     const add = (pn) => { const v = String(pn || '').trim(); if (v && !out.some((x) => norm(x) === norm(v))) out.push(v); };
     extra.forEach(add);
-    const view = packView(b);
-    if (view) {
-      view.packs.forEach((x) => searchCodes(x.pack).forEach(add));
+    const view = noView ? null : packView(b);
+    const own = view ? view.packs.filter((x) => !x.alsoFitted) : [];
+    if (own.length) {
+      own.forEach((x) => searchCodes(x.pack).forEach(add));
       return out.slice(0, 6);
     }
     add(fittedPart(b));
@@ -236,6 +249,11 @@
   }
 
   // ---------- render ----------
+  // Settles once the model / pack data / parts database lookups have finished,
+  // so the Syncro note can include the part numbers the finder settles on.
+  let readyP = Promise.resolve(); let pending = 0; let readyRes = null;
+  function track(p) { pending += 1; if (pending === 1) readyP = new Promise((r) => { readyRes = r; }); return Promise.resolve(p).finally(() => { pending -= 1; if (!pending && readyRes) { readyRes(); readyRes = null; } }); }
+  function ready(ms) { return Promise.race([readyP, new Promise((r) => setTimeout(r, ms || 4000))]); }
   function render(container, data) {
     host = container; lastData = data;
     if (!host) return;
@@ -248,15 +266,15 @@
     if (!(window.parts && window.parts.thisPc)) pcDone = true;
     if (!pcTried && window.parts && window.parts.thisPc) {
       pcTried = true;
-      window.parts.thisPc().then((r) => { if (r && r.ok) pc = r; }).catch(() => {}).finally(() => { pcDone = true; draw(); });
+      track(window.parts.thisPc().then((r) => { if (r && r.ok) pc = r; }).catch(() => {}).finally(() => { pcDone = true; draw(); }));
     }
     if (!packsTried && window.batterypacks && window.batterypacks.get) {
       packsTried = true;
-      window.batterypacks.get().then((r) => { if (r && r.ok && r.data && r.data.packs) { packsDb = r.data; codeIndex = null; } }).catch(() => {}).finally(draw);
+      track(window.batterypacks.get().then((r) => { if (r && r.ok && r.data && r.data.packs) { packsDb = r.data; codeIndex = null; } }).catch(() => {}).finally(draw));
     }
     if (!dbTried && window.partsdb && window.partsdb.get) {
       dbTried = true;
-      window.partsdb.get().then((d) => { if (d && d.models) db = d; }).catch(() => {}).finally(draw);
+      track(window.partsdb.get().then((d) => { if (d && d.models) db = d; }).catch(() => {}).finally(draw));
     }
   }
 
@@ -265,13 +283,28 @@
     if (!card || !lastData) return;
     const b = primaryBattery(lastData);
     if (!b) return;
+    // Keep keyboard focus on the same control across the redraw (read it
+    // before the card is emptied).
+    const ae = document.activeElement;
+    const focusKey = ae && card.contains(ae) ? (ae.id ? '#' + ae.id : ae.getAttribute('data-fk') ? '[data-fk="' + ae.getAttribute('data-fk') + '"]' : null) : null;
+    const focusText = ae && card.contains(ae) && !focusKey ? (ae.tagName + '|' + ae.textContent) : null;
     card.innerHTML = '';
     const wear = wearOf(b);
-    const health = wear == null ? null : Math.max(1, Math.min(100, Math.round(100 - wear)));
-    const pill = wear == null ? ['warn', 'Wear unknown'] : wear >= 40 ? ['bad', 'Replacement recommended'] : wear >= 25 ? ['warn', 'Worth quoting'] : ['good', 'No replacement needed'];
+    const g = window.TMBattery ? window.TMBattery.band(wear) : { cls: 'warn', short: 'Health unknown', key: 'unknown', health: null };
+    const health = g.health;
+    const pill = [g.cls, g.key === 'good' || g.key === 'fair' ? 'No replacement needed' : g.key === 'unknown' ? 'Wear unknown' : g.key === 'worn' ? 'Worth quoting' : 'Replacement recommended'];
+    try { drawBody(card, b, wear, health, pill); } finally { restoreFocus(card, focusKey, focusText); }
+  }
+  function restoreFocus(card, key, txt) {
+    let t = null;
+    try { if (key) t = card.querySelector(key); } catch { t = null; }
+    if (!t && txt) t = Array.from(card.querySelectorAll('button, input, summary, [tabindex]')).find((n) => (n.tagName + '|' + n.textContent) === txt) || null;
+    if (t && typeof t.focus === 'function' && document.activeElement !== t) t.focus({ preventScroll: true });
+  }
+  function drawBody(card, b, wear, health, pill) {
 
     const head = el('div', 'bf-head');
-    const h = el('h3', 'bf-title');
+    const h = el('h2', 'bf-title');
     h.appendChild(batteryIcon());
     h.appendChild(document.createTextNode('Replacement battery'));
     head.appendChild(h);
@@ -282,7 +315,7 @@
       const q = el('div', 'bf-quiet');
       q.appendChild(el('p', 'muted', 'This battery is healthy, so the finder stays out of the way.'));
       const btn = el('button', 'btn btn--ghost btn--sm', 'Show replacement options'); btn.type = 'button';
-      btn.addEventListener('click', () => { expanded = true; draw(); });
+      btn.addEventListener('click', () => { expanded = true; draw(); const lead = card.querySelector('.bf-lead'); if (lead) { lead.tabIndex = -1; lead.focus({ preventScroll: true }); } });
       q.appendChild(btn);
       card.appendChild(q);
       return;
@@ -293,7 +326,9 @@
       : wear >= 25
         ? 'This pack is down to ' + health + '% of its design capacity. These are the part numbers that fit this laptop and where to buy one safely.'
         : 'For when the customer asks anyway, or the pack is swollen despite reading healthy.';
-    card.appendChild(el('p', 'bf-lead', lead));
+    const all = lapPacks(lastData);
+    const which = all.length > 1 ? 'For battery ' + (all.indexOf(b) + 1) + ' of ' + all.length + (b.id ? ' (' + b.id + ')' : '') + ', the one that most needs attention. ' : '';
+    card.appendChild(el('p', 'bf-lead', which + lead));
 
     // This laptop
     card.appendChild(el('div', 'bf-sub', 'This laptop'));
@@ -301,7 +336,8 @@
     const add = (k, v) => { kv.append(el('div', 'kv__k', k), v instanceof Node ? v : el('div', 'kv__v', v)); };
     add('Model', !pcDone ? 'Identifying…' : (modelText() || 'Couldn’t identify this model'));
     const fp = el('div', 'kv__v');
-    const bits = [b.manufacturer, b.chemistry, b.designCapacity ? (b.designCapacity / 1000).toFixed(1) + ' Wh design' : ''].filter(Boolean).join(' · ');
+    const capOk = window.TMBattery ? window.TMBattery.capacityUsable(b) : !!b.designCapacity;
+    const bits = [b.manufacturer, b.chemistry, capOk && b.designCapacity ? (b.designCapacity / 1000).toFixed(1) + ' Wh design' : ''].filter(Boolean).join(' · ');
     fp.appendChild(document.createTextNode(bits + (bits ? ' · ' : '')));
     const fitted = fittedPart(b);
     if (b.id && b.id !== 'Primary' && fitted) { fp.appendChild(document.createTextNode('reports ')); fp.appendChild(el('code', null, b.id)); }
@@ -357,14 +393,16 @@
     const match = el('div', 'bf-match');
     const mi = (t, d) => { const m = el('div', 'bf-match__item'); m.appendChild(el('b', null, t)); m.appendChild(el('span', null, d)); match.appendChild(m); };
     mi('Part number', 'Exact match, or listed by the laptop maker as interchangeable');
-    mi(b.designCapacity ? 'Capacity near ' + Math.round(b.designCapacity / 1000) + ' Wh' : 'Capacity', 'A pack claiming much more than the original is a counterfeit tell');
+    mi(capOk && b.designCapacity ? 'Capacity near ' + Math.round(b.designCapacity / 1000) + ' Wh' : 'Capacity', 'A pack claiming much more than the original is a counterfeit tell');
     mi('Voltage and connector', 'Read both off the old pack label. A different voltage means a different cell count: never fit it');
     card.appendChild(match);
 
     // Sources
     const ctx = { model: modelText() };
     const bt = brandText(b);
-    const shown = SOURCES.filter((s) => !s.brand || s.brand.test(bt));
+    const shown = SOURCES.filter((s) => !s.brand || s.brand.test(bt))
+      .map((s) => (s.brandIs && s.notBrand && !s.brandIs.test(bt) ? Object.assign({}, s, s.notBrand) : s))
+      .sort((a, c) => (a.group === c.group ? 0 : a.group === 'maker' ? -1 : 1));
     const sh = el('div', 'bf-srchead');
     sh.appendChild(el('div', 'bf-sub', 'Reputable sources'));
     sh.appendChild(el('span', 'bf-spacer'));
@@ -373,12 +411,19 @@
     const priced = !!(live && !live.loading && live.key === liveKey);
     const lb = el('button', 'btn btn--primary btn--sm', isLoading ? 'Checking…' : priced ? 'Check again' : 'Check live prices');
     lb.type = 'button'; lb.id = 'bfLive';
-    lb.disabled = isLoading || !terms.length;
+    // While checking, the button stays focusable (marked busy) so keyboard focus isn't lost.
+    lb.disabled = !terms.length;
+    if (isLoading) { lb.setAttribute('aria-disabled', 'true'); lb.setAttribute('aria-busy', 'true'); }
     if (!terms.length) lb.title = 'Add a part number first';
-    lb.addEventListener('click', () => checkLive(terms));
+    lb.addEventListener('click', () => { if (!isLoading) checkLive(terms); });
     sh.appendChild(lb);
     card.appendChild(sh);
     if (priced && live.failed) card.appendChild(el('p', 'bf-hint bf-hint--warn', 'Live prices couldn’t be fetched. Check the connection, or open each source below.'));
+    // One status node reused across redraws, so its text change is announced.
+    if (!sayNode) { sayNode = el('div', 'tm-sr-only'); sayNode.setAttribute('role', 'status'); sayNode.setAttribute('aria-live', 'polite'); }
+    if (sayNode.parentNode !== card.parentNode) card.after(sayNode); // outside the redrawn card
+    const msg = isLoading ? 'Checking live prices…' : priced ? (live.failed ? 'Live prices couldn’t be fetched.' : (live.items || []).length ? 'Live prices updated.' : 'No live prices found for these numbers.') : '';
+    if (sayNode.textContent !== msg) setTimeout(() => { if (sayNode) sayNode.textContent = msg; }, 50);
 
     const list = el('div', 'bf-srcs');
     let lastGroup = '';
@@ -399,12 +444,13 @@
         const ps = priced ? (live.perSupplier || []).find((p) => p.id === s.id) : null;
         // With pack data: best listing for the fitted/standard pack(s), then any different pack that also fits.
         // Once the fitted pack is known, only it supplies the headline price; any other pack is "Other pack".
-        const mainPacks = view ? (view.fittedKnown ? view.packs.filter((x) => x.fitted) : view.packs.filter((x) => x.role === 'standard')) : [];
-        const altPacks = view ? view.packs.filter((x) => !mainPacks.includes(x)) : [];
+        const mainPacks = view ? (view.fittedKnown ? view.packs.filter((x) => x.fitted) : view.likely ? [view.likely] : view.packs.filter((x) => x.role === 'standard' && !x.alsoFitted)) : [];
+        const altPacks = view ? view.packs.filter((x) => !mainPacks.includes(x) && !x.alsoFitted) : [];
         const codesOf = (rows) => rows.reduce((a, x) => a.concat(x.pack.codes || [], x.pack.primary || []), []).concat(extra);
-        const best = priced ? bestFor(s.id, view ? codesOf(mainPacks.length ? mainPacks : view.packs) : terms) : null;
+        const ownPacks = view ? view.packs.filter((x) => !x.alsoFitted) : [];
+        const best = priced ? bestFor(s.id, view && (mainPacks.length || ownPacks.length) ? codesOf(mainPacks.length ? mainPacks : ownPacks) : terms) : null;
         const altBest = priced && altPacks.length ? bestFor(s.id, codesOf(altPacks)) : null;
-        if (isLoading) { const sp = el('span', 'spinner bf-spin'); sp.setAttribute('aria-label', 'Checking'); price.appendChild(sp); }
+        if (isLoading) { const sp = el('span', 'spinner bf-spin'); sp.setAttribute('aria-hidden', 'true'); price.appendChild(sp); }
         else if (best) {
           const it = best.item;
           price.appendChild(el('div', 'bf-cost', it.priceNum != null ? money(it.priceNum) : it.price));
@@ -425,14 +471,14 @@
           price.appendChild(el('div', 'bf-alt', 'Other pack, not the fitted one'));
           row.title = it.title;
           if (it.url) openHref = it.url;
-        } else if (priced && ps && ps.status === 'open') price.appendChild(el('span', 'bf-dash', s.id === 'target' ? 'add keys in Parts' : 'open to check'));
+        } else if (priced && ps && ps.status === 'open') price.appendChild(el('span', 'bf-dash', s.id === 'target' ? 'add keys in Settings' : 'open to check'));
         else if (priced && ps && ps.status === 'blocked') price.appendChild(el('span', 'bf-dash', 'couldn’t reach'));
         else if (priced) price.appendChild(el('span', 'bf-dash', 'no exact match'));
         else price.appendChild(el('span', 'bf-dash', 'live price'));
       } else price.appendChild(el('span', 'bf-dash', 'open to check'));
       row.appendChild(price);
 
-      const open = el('button', 'btn btn--sm btn--ghost', 'Open ↗'); open.type = 'button';
+      const open = el('button', 'btn btn--sm btn--ghost', 'Open ↗'); open.type = 'button'; open.setAttribute('data-fk', 'open-' + s.id);
       open.setAttribute('aria-label', 'Open ' + s.name);
       open.addEventListener('click', () => openUrl(openHref));
       row.appendChild(open);
@@ -464,17 +510,19 @@
   // Pack cards: specs, every number each pack is sold under, and what changes for a different pack.
   function drawPacks(card, view, b) {
     card.appendChild(el('div', 'bf-sub', 'Packs that fit'));
-    const standards = view.packs.filter((x) => x.role === 'standard' && !x.fitted);
-    if (!view.fittedKnown && standards.length > 1) card.appendChild(el('p', 'bf-choose', 'This model shipped with more than one pack, and Windows doesn\u2019t say which is fitted. Check the label on the old pack, or type its number below.'));
+    const standards = view.packs.filter((x) => x.role === 'standard' && !x.fitted && !x.alsoFitted);
+    if (!view.fittedKnown && standards.length > 1) card.appendChild(el('p', 'bf-choose', view.likely
+      ? 'This model shipped with more than one pack. Windows doesn\u2019t give the part number, but the ' + view.likely.likelyWh + ' Wh design capacity matches ' + view.likely.pack.primary + '. Confirm against the label on the old pack.'
+      : 'This model shipped with more than one pack, and Windows doesn\u2019t say which is fitted. Check the label on the old pack, or type its number below.'));
     const fittedRow = view.packs.find((x) => x.fitted);
     const wrap = el('div', 'bf-packs' + (!view.fittedKnown && standards.length > 1 ? ' bf-packs--two' : ''));
     view.packs.forEach((x) => {
       const p = x.pack;
-      const badge = x.fitted ? ['fitted', x.typed ? 'From the label' : 'Fitted'] : x.role === 'alternative' ? ['alt', 'Also fits'] : (view.fittedKnown ? ['std', 'Other standard pack'] : standards.length > 1 ? ['std', 'Possible fit'] : ['std', 'Fits this laptop']);
+      const badge = x.fitted ? ['fitted', x.typed ? 'From the label' : 'Fitted'] : x.alsoFitted ? ['std', 'Other battery in this laptop'] : x.likely ? ['std', 'Likely fitted'] : x.role === 'alternative' ? ['alt', 'Also fits'] : (view.fittedKnown ? ['std', 'Other standard pack'] : standards.length > 1 ? ['std', 'Possible fit'] : ['std', 'Fits this laptop']);
       const c = el('div', 'bf-pack bf-pack--' + badge[0]);
       const top = el('div', 'bf-pack__top');
       top.appendChild(el('span', 'bf-badge bf-badge--' + badge[0], badge[1]));
-      const code = el('button', 'bf-pack__code', p.primary); code.type = 'button'; code.title = 'Copy ' + p.primary; code.addEventListener('click', () => copyCode(p.primary));
+      const code = el('button', 'bf-pack__code', p.primary); code.type = 'button'; code.setAttribute('data-fk', 'code-' + x.id); code.title = 'Copy ' + p.primary; code.addEventListener('click', () => copyCode(p.primary));
       top.appendChild(code);
       const spec = el('span', 'bf-spec');
       const ref = fittedRow && fittedRow !== x ? fittedRow.pack : null;
@@ -490,10 +538,10 @@
       const open = openCodes.has(x.id); const LIMIT = 8;
       (open ? others : others.slice(0, LIMIT)).forEach((k) => {
         const isWin = b && norm(k) === norm(b.id) && norm(k) !== norm(p.primary);
-        const ch = el('button', 'bf-chip' + (isWin ? ' bf-chip--win' : ''), k); ch.type = 'button'; ch.title = isWin ? 'The number Windows reports' : 'Copy ' + k;
+        const ch = el('button', 'bf-chip' + (isWin ? ' bf-chip--win' : ''), k); ch.type = 'button'; ch.setAttribute('data-fk', 'chip-' + x.id + '-' + norm(k)); ch.title = isWin ? 'The number Windows reports' : 'Copy ' + k;
         ch.addEventListener('click', () => copyCode(k)); aka.appendChild(ch);
       });
-      if (others.length > LIMIT) { const more = el('button', 'bf-chip bf-chip--more', open ? 'Show fewer' : '+' + (others.length - LIMIT) + ' more'); more.type = 'button'; more.addEventListener('click', () => { if (open) openCodes.delete(x.id); else openCodes.add(x.id); draw(); }); aka.appendChild(more); }
+      if (others.length > LIMIT) { const more = el('button', 'bf-chip bf-chip--more', open ? 'Show fewer' : '+' + (others.length - LIMIT) + ' more'); more.type = 'button'; more.setAttribute('data-fk', 'more-' + x.id); more.addEventListener('click', () => { if (open) openCodes.delete(x.id); else openCodes.add(x.id); draw(); }); aka.appendChild(more); }
       if (!others.length) aka.appendChild(el('span', 'bf-hint', 'No other numbers known'));
       c.appendChild(aka);
       if (x.differs) { const d = el('div', 'bf-differs'); d.appendChild(alertIcon()); d.appendChild(el('span', null, x.differs)); c.appendChild(d); }
@@ -521,9 +569,16 @@
     const b = data && data.hasBattery ? primaryBattery(data) : null;
     if (!b) return [];
     const view = packView(b);
-    if (view) { const main = view.fittedKnown ? view.packs.filter((x) => x.fitted) : view.packs.filter((x) => x.role === 'standard'); return [...new Set((main.length ? main : view.packs).reduce((a, x) => a.concat(searchCodes(x.pack)), []))].slice(0, 6); }
+    if (view) {
+      // Never fall back to the other battery's pack: that's the healthy one.
+      const own = view.packs.filter((x) => !x.alsoFitted);
+      const main = view.fittedKnown ? own.filter((x) => x.fitted) : view.likely ? [view.likely] : own.filter((x) => x.role === 'standard');
+      const use = main.length ? main : own;
+      if (use.length) return [...new Set(use.reduce((a, x) => a.concat(searchCodes(x.pack)), []))].slice(0, 6);
+      return termsFor(b, true);
+    }
     return termsFor(b);
   }
 
-  window.TMBatteryFinder = { render, summary, _test: { fittedPart, kindOf, searchCodes, packView: (b) => packView(b), setData: (pd, d, p) => { packsDb = pd; codeIndex = null; db = d; pc = p; pcDone = true; } } };
+  window.TMBatteryFinder = { render, summary, ready, _test: { fittedPart, kindOf, searchCodes, packView: (b) => packView(b), setData: (pd, d, p) => { packsDb = pd; codeIndex = null; db = d; pc = p; pcDone = true; } } };
 })();

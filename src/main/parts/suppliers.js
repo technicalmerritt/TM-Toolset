@@ -7,16 +7,52 @@
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36';
 
+const MAX_BODY = 3 * 1024 * 1024;
+const bareHost = (h) => String(h || '').toLowerCase().replace(/^www\./, '');
+// Same site (ignoring a leading www.), https only.
+function sameSite(a, b) {
+  try { const x = new URL(a), y = new URL(b); return y.protocol === 'https:' && bareHost(x.hostname) === bareHost(y.hostname); } catch { return false; }
+}
+// Resolve a link from a supplier's own data against its site, keeping it only
+// if it stays on that site over https; otherwise use the site's home page.
+function pinUrl(link, root) {
+  try { const u = new URL(String(link || ''), root + '/'); return sameSite(root, u.href) && !u.username && !u.password ? u.href : root; } catch { return root; }
+}
+async function readCapped(res, cap) {
+  const len = Number(res.headers.get('content-length') || 0);
+  if (len > cap) throw new Error('Response too large.');
+  if (!res.body || !res.body.getReader) { const t = await res.text(); if (t.length > cap) throw new Error('Response too large.'); return t; }
+  const reader = res.body.getReader(); const chunks = []; let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.length; if (n > cap) { try { reader.cancel(); } catch { /* ignore */ } throw new Error('Response too large.'); }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
+}
+// Redirects are followed by hand (at most 3) and only within the same site
+// over https, so a shop can't bounce main to another host or the local network.
 async function getText(url, { timeoutMs = 12000, accept } = {}) {
   const ac = new AbortController();
   const t = setTimeout(() => ac.abort(), timeoutMs);
   try {
-    const res = await fetch(url, {
-      headers: { 'User-Agent': UA, 'Accept-Language': 'en-GB,en;q=0.9', Accept: accept || 'text/html,application/json;q=0.9,*/*;q=0.8' },
-      redirect: 'follow', signal: ac.signal,
-    });
-    const text = await res.text();
-    return { ok: res.ok, status: res.status, text };
+    let cur = url;
+    for (let hop = 0; hop <= 3; hop++) {
+      const res = await fetch(cur, {
+        headers: { 'User-Agent': UA, 'Accept-Language': 'en-GB,en;q=0.9', Accept: accept || 'text/html,application/json;q=0.9,*/*;q=0.8' },
+        redirect: 'manual', signal: ac.signal,
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get('location');
+        let next = null; try { next = loc ? new URL(loc, cur).href : null; } catch { next = null; }
+        if (!next || !sameSite(url, next)) return { ok: false, status: res.status, text: '' };
+        cur = next; continue;
+      }
+      const text = await readCapped(res, MAX_BODY);
+      return { ok: res.ok, status: res.status, text };
+    }
+    return { ok: false, status: 310, text: '' };
   } finally { clearTimeout(t); }
 }
 
@@ -36,7 +72,7 @@ async function shopify(base, name, query, limit = 12) {
     const price = toNum(p.price);
     return {
       supplier: name, title: decode(p.title), priceNum: price, price: price != null ? gbp(price) : '—',
-      url: p.url ? (p.url.startsWith('http') ? p.url : root + p.url) : root,
+      url: p.url ? pinUrl(p.url, root) : root,
       inStock: p.available !== false, stock: p.available === false ? 'Out of stock' : 'In stock',
       image: p.image || '',
     };
@@ -62,7 +98,7 @@ async function woo(base, name, query, limit = 12) {
     const inStock = p.is_in_stock !== false && p.is_purchasable !== false;
     return {
       supplier: name, title: decode(p.name), priceNum: price, price: price != null ? gbp(price) : '—',
-      url: typeof p.permalink === 'string' && /^https:\/\//.test(p.permalink) ? p.permalink : root,
+      url: typeof p.permalink === 'string' ? pinUrl(p.permalink, root) : root,
       inStock, stock: inStock ? 'In stock' : 'Out of stock',
       image: (p.images && p.images[0] && p.images[0].thumbnail) || '',
     };
@@ -106,9 +142,13 @@ async function ebayBrowse(name, query, creds, limit = 15) {
   const sums = j.itemSummaries || [];
   const items = sums.map((s) => {
     const pr = s.price && toNum(s.price.value);
-    return { supplier: name, title: decode(s.title), priceNum: pr, price: pr != null ? gbp(pr) : '—', url: s.itemWebUrl || 'https://www.ebay.co.uk', inStock: true, stock: s.condition || 'eBay', image: (s.image && s.image.imageUrl) || '' };
+    return { supplier: name, title: decode(s.title), priceNum: pr, price: pr != null ? gbp(pr) : '—', url: ebayLink(s.itemWebUrl), inStock: true, stock: s.condition || 'eBay', image: (s.image && s.image.imageUrl) || '' };
   }).filter((x) => x.title);
   return { ok: true, items };
+}
+function ebayLink(u) {
+  try { const x = new URL(String(u || '')); if (x.protocol === 'https:' && /(^|\.)ebay\.(co\.uk|com)$/i.test(x.hostname) && !x.username) return x.href; } catch { /* fall through */ }
+  return 'https://www.ebay.co.uk';
 }
 async function testEbay(creds) {
   try { await ebayToken(creds.appId, creds.certId); return { ok: true, message: 'eBay keys verified — live prices are on.' }; }
@@ -248,4 +288,4 @@ async function searchAll(suppliers, queries, opts) {
   return { ok: true, items: dedup, perSupplier: Object.values(perMap), terms };
 }
 
-module.exports = { searchAll, testEbay, testTarget };
+module.exports = { searchAll, testEbay, testTarget, _test: { pinUrl, sameSite, getText, ebayLink } };

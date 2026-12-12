@@ -168,26 +168,22 @@
     }
 
     // Battery
-    if (batRes && batRes.ok && batRes.data) {
-      const d = batRes.data;
-      if (!d.hasBattery) {
-        els.grid.appendChild(tile('battery', 'Battery', 'N/A', 'no battery (desktop)', ''));
-      } else {
-        const b = arr(d.batteries)[0] || {};
-        // Wear can be genuinely unreadable (firmware reports no design capacity).
-        // Don't fabricate a reassuring 100%/green — show it as unknown, like the
-        // Battery tab does (num(null) would otherwise default to 0 = "100% good").
-        const wearKnown = typeof b.wearPct === 'number' && Number.isFinite(b.wearPct);
-        if (!wearKnown) {
-          bump('warn');
-          els.grid.appendChild(tile('battery', 'Battery', '?', 'wear could not be read', 'warn'));
-        } else {
-          const wear = b.wearPct;
-          const cls = wear >= 40 ? 'bad' : wear >= 25 ? 'warn' : 'good';
-          bump(cls);
-          if (wear >= 25) attention.push('battery ' + wear + '% worn');
-          els.grid.appendChild(tile('battery', 'Battery', (100 - Math.round(wear)) + '%', 'health · ' + wear + '% worn', cls));
-        }
+    const TB = window.TMBattery;
+    const bState = batRes && batRes.ok && batRes.data && TB ? TB.outcome(batRes.data) : 'error';
+    if (bState === 'none' || bState === 'ups-only') {
+      const laptop = TB.isLaptopRole(batRes.data);
+      if (laptop) { bump('warn'); attention.push('laptop battery not reporting'); els.grid.appendChild(tile('battery', 'Battery', '?', 'laptop, but no battery reporting', 'warn')); }
+      else els.grid.appendChild(tile('battery', 'Battery', 'N/A', 'no battery reported', ''));
+    } else if (bState === 'ok') {
+      // The pack that most needs attention; unknown wear is never shown as healthy.
+      const b = TB.primary(batRes.data);
+      const wear = TB.wearOf(b);
+      const g = TB.band(wear);
+      bump(g.cls);
+      if (wear == null) { attention.push('battery wear unreadable'); els.grid.appendChild(tile('battery', 'Battery', '?', 'wear could not be read', 'warn')); }
+      else {
+        if (wear >= 25) attention.push('battery ' + wear + '% worn');
+        els.grid.appendChild(tile('battery', 'Battery', g.health + '%', 'health · ' + wear + '% worn', g.cls));
       }
     } else {
       failed++;
@@ -262,7 +258,10 @@
       }
     }
     let batt = '';
-    if (d.bat && d.bat.ok && d.bat.data && d.bat.data.hasBattery) { const b = arr(d.bat.data.batteries)[0] || {}; const wk = typeof b.wearPct === 'number' && Number.isFinite(b.wearPct); batt = row('Battery', wk ? ((100 - Math.round(b.wearPct)) + '% health (' + b.wearPct + '% worn)') : 'wear could not be read'); }
+    { const TB = window.TMBattery; const st = d.bat && d.bat.ok && d.bat.data && TB ? TB.outcome(d.bat.data) : 'error';
+      if (st === 'ok') { const b = TB.primary(d.bat.data); const w = TB.wearOf(b); const g = TB.band(w); batt = row('Battery', w != null ? (g.health + '% health (' + w + '% worn) · ' + g.short) : 'wear could not be read'); }
+      else if (st === 'error' || st === 'unreadable') batt = row('Battery', 'could not be read');
+      else if (TB && TB.isLaptopRole(d.bat.data)) batt = row('Battery', 'laptop, but no battery reporting (dead or disconnected?)'); }
     const bios = (d.bios && d.bios.ok && d.bios.data) ? d.bios.data : {};
     const net = (d.net && d.net.ok && d.net.data) ? d.net.data : {};
     const warns = arr(net.warnings).map((w) => '<li>' + esc(w.title) + '</li>').join('');
@@ -318,7 +317,8 @@
     els.start = $('#overviewStart');
     els.startBtn = $('#overviewStartBtn');
     if (!els.grid) return;
-    els.refresh && els.refresh.addEventListener('click', () => { loaded = false; load(); });
+    // Refresh reads again: drop any warmed results first, or pf() would hand back the old ones.
+    els.refresh && els.refresh.addEventListener('click', () => { if (window.TMPrefetch) ['drives', 'battery', 'crash', 'devices', 'net'].forEach((k) => window.TMPrefetch.take(k)); loaded = false; load(); });
     els.passport && els.passport.addEventListener('click', buildPassport);
     // "Where to start" map — shown by default until dismissed; button re-opens it.
     renderStart();

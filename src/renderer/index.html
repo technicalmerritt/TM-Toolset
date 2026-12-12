@@ -735,11 +735,16 @@
       </div>
       <div id="batteryStatus" class="scan-status" role="status" aria-live="polite" hidden>
         <div class="spinner" aria-hidden="true"></div>
-        <p class="muted">Reading battery report…</p>
+        <p class="muted">Reading the Windows battery report… usually 5 to 15 seconds.</p>
       </div>
       <div id="batteryError" class="scan-error" role="alert" hidden>
-        <h3>Couldn’t read battery health</h3>
-        <pre id="batteryErrorDetail" class="finding__detail"></pre>
+        <h3 id="batteryErrorTitle">Couldn’t read battery health</h3>
+        <p id="batteryErrorMsg" class="muted">Windows didn’t return a battery report. This is usually temporary, so try again. If it keeps failing, run <code>powercfg /batteryreport</code> in a command prompt to see Windows’ own message.</p>
+        <details id="batteryErrorMore"><summary>Technical details</summary><pre id="batteryErrorDetail" class="finding__detail"></pre></details>
+        <div class="settings-actions">
+          <button id="batteryErrorRetry" class="btn btn--primary btn--sm" type="button">Try again</button>
+          <button id="batteryErrorCopy" class="btn btn--ghost btn--sm" type="button">Copy details</button>
+        </div>
       </div>
       <div id="batteryContent" class="drives-list" hidden></div>
     </section>
@@ -2470,6 +2475,7 @@
     <script defer src="ui-prompt.js"></script>
     <script defer src="drives-ui.js"></script>
     <script defer src="crash-ui.js"></script>
+    <script defer src="battery-grade.js"></script>
     <script defer src="battery-ui.js"></script>
     <script defer src="battery-finder.js"></script>
     <script defer src="devices-ui.js"></script>

@@ -1344,12 +1344,42 @@ function registerIpc() {
   });
 
   // ---- Battery health ----
+  // The script also returns the raw Windows battery report (base64). Parse it
+  // here with the tested parser for the extra detail (runtime estimates,
+  // capacity history, laptop model) and never pass the raw report on: it holds
+  // the computer name and is large.
+  function enrichBattery(data) {
+    if (!data || typeof data !== 'object') return data;
+    const raw = typeof data.reportXml === 'string' ? data.reportXml : '';
+    delete data.reportXml;
+    if (!raw || raw.length > 6 * 1024 * 1024) return data;
+    let rep = null;
+    try { rep = require('./battery/report').parse(Buffer.from(raw, 'base64').toString('utf8')); } catch { rep = null; }
+    if (!rep) return data;
+    data.reportRead = true;
+    data.report = { scanTime: rep.scanTime, system: rep.system, runtime: rep.runtime, history: rep.history };
+    const wear = (d, f) => (d > 0 && f != null ? Math.max(0, Math.round((1 - f / d) * 1000) / 10) : null);
+    const ps = Array.isArray(data.batteries) ? data.batteries : (data.batteries ? [data.batteries] : []);
+    if (!ps.length && rep.batteries.length) {
+      // The script's own parse failed; fall back to the tested parser.
+      data.batteries = rep.batteries.map((b) => Object.assign({}, b, { wearPct: wear(b.designCapacity, b.fullChargeCapacity) }));
+      data.hasBattery = true;
+    } else {
+      data.batteries = ps.map((b, i) => {
+        const r = rep.batteries[i];
+        if (!r) return b;
+        return Object.assign({}, b, { serial: r.serial, chemistry: b.chemistry || r.chemistry, relativeCapacity: !!(b.relativeCapacity || r.relativeCapacity), longTerm: r.longTerm });
+      });
+    }
+    return data;
+  }
   ipcMain.handle('battery:list', async () => {
     try {
       const data = await runPowerShellScript({
         scriptPath: path.join(__dirname, 'battery', 'battery.ps1'),
         timeoutMs: 60000,
       });
+      enrichBattery(data);
       return { ok: true, data };
     } catch (err) {
       return { ok: false, error: (err && err.message) || String(err) };
@@ -2863,17 +2893,22 @@ function registerIpc() {
     if (!j || typeof j !== 'object' || !j.packs || typeof j.packs !== 'object' || Array.isArray(j.packs) || !j.models || typeof j.models !== 'object' || Array.isArray(j.models)) return null;
     const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
     const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
+    // Ids are plain codes; anything else (including prototype names such as
+    // "constructor") is dropped, and references are checked as own properties.
+    const PACK_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/, MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
+    const RESERVED = new Set(['__proto__', 'constructor', 'prototype', 'toString', 'valueOf', 'hasOwnProperty']);
+    const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
     const packs = {};
     for (const [id, p] of Object.entries(j.packs)) {
-      if (!p || typeof p !== 'object' || typeof id !== 'string' || id.length > 40) continue;
+      if (!p || typeof p !== 'object' || !PACK_ID.test(id) || RESERVED.has(id)) continue;
       const codes = Array.isArray(p.codes) ? p.codes.filter((c) => typeof c === 'string' && c.length && c.length <= 40).slice(0, 80) : [];
       const primary = str(p.primary, 40) || codes[0]; if (!primary) continue;
       packs[id] = { primary, codes, cells: num(p.cells), volts: num(p.volts), wh: num(p.wh), confidence: num(p.confidence), sources: Array.isArray(p.sources) ? p.sources.filter((x) => typeof x === 'string' && /^https:\/\//.test(x)).slice(0, 10) : [] };
     }
     const models = {};
     for (const [id, m] of Object.entries(j.models)) {
-      if (!m || typeof m !== 'object' || typeof id !== 'string' || id.length > 120) continue;
-      const list = Array.isArray(m.packs) ? m.packs.filter((e) => e && typeof e === 'object' && typeof e.pack === 'string' && packs[e.pack]).map((e) => ({ pack: e.pack, role: e.role === 'alternative' ? 'alternative' : 'standard', confidence: num(e.confidence), differs: str(e.differs, 600) })) : [];
+      if (!m || typeof m !== 'object' || !MODEL_ID.test(id) || RESERVED.has(id)) continue;
+      const list = Array.isArray(m.packs) ? m.packs.filter((e) => e && typeof e === 'object' && typeof e.pack === 'string' && own(packs, e.pack)).map((e) => ({ pack: e.pack, role: e.role === 'alternative' ? 'alternative' : 'standard', confidence: num(e.confidence), differs: str(e.differs, 600) })) : [];
       models[id] = { packs: list, note: str(m.note, 2000) };
     }
     return { version: num(j.version) || 1, updated: str(j.updated, 40), packs, models, unverified: Array.isArray(j.unverified) ? j.unverified.filter((x) => typeof x === 'string').slice(0, 500) : [] };

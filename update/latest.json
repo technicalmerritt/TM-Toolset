@@ -1,6 +1,6 @@
 {
-  "version": "0.73.4",
-  "notes": "Origin Storage added as a battery supplier in Parts & Quotes (and the Battery tab's quote button). Their site blocks automated searches and shows prices only after a trade login, so the button opens a search of originstorage.com for the part number. The app's built-in battery cross-reference now includes the 17 verified Dell laptops (189 laptops in total).",
-  "zip": "tmtoolset-app-0.73.4.zip",
-  "sha256": "2b4d6d90b7088e34d9a0e68bc3053618f18e590c925c418e94031f66d261cd30"
+  "version": "0.73.5",
+  "notes": "Battery tab overhaul (fixes). A failed Windows battery report no longer shows or posts 'No battery detected' on a laptop: it says the battery was found but couldn't be read. The health ring, verdict, replacement finder, Overview, Health Passport and Customer Report now use one grading, so they always agree (the Customer Report no longer says '100% Good' when wear can't be measured). Refresh always takes a fresh reading and the Syncro note shows when it was read, the laptop model, a verdict and Battery 1/2 labels. Cycle count 0 shows as 'Not reported'; packs that report odd units no longer show bogus Wh; a USB UPS isn't graded as a laptop battery; two-battery laptops are labelled properly and the finder never quotes the healthy pack. The finder spots the likely fitted pack from its capacity, keeps keyboard focus in place and announces prices to screen readers. Friendlier error screen with Try again. Security: supplier links and redirects stay on the shop's own site and downloads are size-capped; the temporary Windows battery report is always deleted.",
+  "zip": "tmtoolset-app-0.73.5.zip",
+  "sha256": "4049dc0414d4a7d39257c22ac855ca41cee09f1821a64de5376fbf11ba8ceff6"
 }
