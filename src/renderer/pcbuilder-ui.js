@@ -343,26 +343,33 @@
     const hiddenNo = scored.filter((x) => x.f[0] === 'no' && !(st.sel[k] && st.sel[k].code === x.p.code)).length;
     let shown = st.showAll ? scored : scored.filter((x) => x.f[0] !== 'no' || (st.sel[k] && st.sel[k].code === x.p.code));
     const rank = { ok: 0, check: 1, no: 2 };
-    shown.sort((a, b) => (rank[a.f[0]] - rank[b.f[0]]) || ((a.p.price || 0) - (b.p.price || 0)));
+    const isSel = (x) => !!(st.sel[k] && st.sel[k].code === x.p.code);
+    shown.sort((a, b) => (isSel(b) - isSel(a)) || (rank[a.f[0]] - rank[b.f[0]]) || ((a.p.price || 0) - (b.p.price || 0)));
     if (hiddenNo || st.showAll) {
       const fl = el('div', 'pcb-filters'); fl.appendChild(el('span', null, st.showAll ? 'Showing every part.' : 'Showing parts that fit what’s chosen (' + hiddenNo + ' hidden).'));
       const lab = el('label', 'pcb-chk'); const c2 = el('input'); c2.type = 'checkbox'; c2.checked = st.showAll; c2.addEventListener('change', () => { st.showAll = c2.checked; render(); }); lab.append(c2, document.createTextNode(" Show parts that won't fit")); fl.appendChild(lab);
       sec.appendChild(fl);
     }
     const list = el('div', 'pcb-list');
-    if (virtual && !words.length) { const vf = E().fit(k, virtual, st.sel); if (vf[0] !== 'no' || st.showAll || (st.sel[k] && st.sel[k].code === virtual.code)) list.appendChild(prodRow(k, virtual, vf)); }
+    // The part in the build always comes first; the "none / built-in / boxed" option next.
+    const rows = shown.slice(0, st.limit).map((x) => ({ p: x.p, f: x.f }));
+    if (virtual && !words.length) {
+      const vf = E().fit(k, virtual, st.sel); const vChosen = !!(st.sel[k] && st.sel[k].code === virtual.code);
+      if (vf[0] !== 'no' || st.showAll || vChosen) rows.splice(vChosen ? 0 : (rows[0] && st.sel[k] && rows[0].p.code === st.sel[k].code ? 1 : 0), 0, { p: virtual, f: vf });
+    }
     if (st.loading[k] && !shown.length) list.appendChild(el('div', 'muted pcb-pad', 'Loading Target stock…'));
     else if (!shown.length && !virtual) list.appendChild(el('div', 'muted pcb-pad', words.length ? 'Nothing matches that search.' : 'Nothing in stock for this part type right now.'));
-    for (const x of shown.slice(0, st.limit)) list.appendChild(prodRow(k, x.p, x.f));
+    for (const x of rows) list.appendChild(prodRow(k, x.p, x.f));
     sec.appendChild(list);
     if (shown.length > st.limit) sec.appendChild(btn('btn btn--ghost pcb-more', 'Show ' + Math.min(PAGE, shown.length - st.limit) + ' more of ' + (shown.length - st.limit), null, () => { st.limit += PAGE; render(); }));
     return sec;
   }
   function prodRow(k, p, f) {
     const chosen = st.sel[k] && st.sel[k].code === p.code;
-    const r = el('div', 'pcb-prod' + (f[0] === 'no' ? ' pcb-prod--off' : '') + (chosen ? ' pcb-prod--on' : ''));
+    const r = el('div', 'pcb-prod' + (f[0] === 'no' && !chosen ? ' pcb-prod--off' : '') + (chosen ? ' pcb-prod--on' : ''));
+
     r.appendChild(photo(p, 'pcb-prod__img', k));
-    const t = el('div', 'pcb-prod__t'); t.appendChild(el('div', 'pcb-prod__title', p.title));
+    const t = el('div', 'pcb-prod__t'); if (chosen) t.appendChild(el('div', 'pcb-chosen-lbl', 'In this build')); t.appendChild(el('div', 'pcb-prod__title', p.title));
     if (!p.virtual) t.appendChild(el('div', 'pcb-prod__code', p.code + ' · ' + (p.stock > 0 ? p.stock + ' in stock' : 'out of stock')));
     r.appendChild(t);
     const pr = el('div', 'pcb-prod__price');
@@ -370,7 +377,7 @@
     else { pr.appendChild(el('b', null, gbp(E().sellPrice(p, st.settings)))); pr.appendChild(el('span', 'tradeonly pcb-trade', 'trade ' + gbp(p.price))); }
     r.appendChild(pr);
     const noFit = f[0] === 'no' && !chosen;
-    const b = el('button', 'btn btn--sm' + (chosen || noFit ? '' : ' btn--primary'), chosen ? 'Chosen' : noFit ? "Won't fit" : 'Choose'); b.type = 'button';
+    const b = el('button', 'btn btn--sm' + (chosen ? ' pcb-chosen-btn' : noFit ? '' : ' btn--primary'), chosen ? '✓ In this build' : noFit ? "Won't fit" : 'Choose'); b.type = 'button';
     b.setAttribute('data-fk', 'choose-' + k + '-' + p.code);
     const shortName = String(p.title || '').slice(0, 70);
     b.setAttribute('aria-label', (chosen ? 'Chosen: ' : noFit ? "Won't fit: " : 'Choose ') + shortName + (p.virtual ? '' : ', ' + gbp(E().sellPrice(p, st.settings))));

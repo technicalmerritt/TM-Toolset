@@ -72,6 +72,12 @@
       ramSlots: firstInt(/(\d)\s?x\s?DDR[45]\s*(?:DIMM\s*)?slots?/i, t),
       m2: firstInt(/(\d)\s?x\s?M\.?2/i, t) || (/\bM\.?2\b/i.test(t) ? 1 : 0),
       wifi: /wi-?fi|\bax\b|wireless/i.test(t),
+      wifiGen: (() => { const m = t.match(/wi-?fi\s*([67]E?|5)\b/i); return m ? m[1].toUpperCase() : (/wi-?fi|wireless|\bax\b/i.test(t) ? '' : null); })(),
+      lan: (() => { const m = t.match(/\b(\d+(?:\.\d)?)\s?G(?:b|bE|bps)?\s*(?:E\s*)?LAN\b|\b(\d+(?:\.\d)?)GbE\b/i); if (m) return (m[1] || m[2]) + ' Gb'; return /\bGbE\b|gigabit/i.test(t) ? '1 Gb' : null; })(),
+      usbC: /USB-?C|Type-?C|USB4/i.test(t),
+      usb4: /USB4/i.test(t),
+      pcie5: /\bGEN\s?5\b|PCIe\s?5/i.test(t),
+      hdmi: /HDMI/i.test(t), dp: /DisplayPort|\bDP\b/i.test(t), vga: /D-?Sub|VGA/i.test(t),
     };
   }
 
@@ -124,7 +130,21 @@
     if (!ff.length) { if (/micro tower|mini tower|m-?atx/i.test(t)) guess = ['Micro-ATX', 'Mini-ITX']; else if (/mid[- ]?tower|full tower/i.test(t)) guess = ['ATX', 'Micro-ATX', 'Mini-ITX']; }
     // ATX cases take smaller boards too.
     const takes = new Set(ff); if (takes.has('E-ATX')) takes.add('ATX'); if (takes.has('ATX')) { takes.add('Micro-ATX'); takes.add('Mini-ITX'); } if (takes.has('Micro-ATX')) takes.add('Mini-ITX');
-    return { takes: takes.size ? [...takes] : null, guessed: guess, includesPsu: /with\s+\d{3}\s?W\s+PSU|psu included/i.test(t), server: /rackmount|\b\dU\b/i.test(t) };
+    // Fans that come with the case: "3 x Pre-Installed PWM Fans", "with 2 x 120mm ... Fans",
+    // "3x 120mm ARGB Fans", "6 Pre-Installed RGB Fans (4x 120mm + 2x 140mm)", "1 x 80mm Fan".
+    let fans = null;
+    const fm = t.match(/(\d{1,2})\s*x?\s*Pre-?installed/i) || t.match(/(\d{1,2})\s*x\s*(?:\d{2,3}\s?mm\s*)?(?:[A-Za-z0-9!]+\s+){0,4}?(?:A?RGB\s+|PWM\s+)?(?:Cooling\s+)?Fans?\b/i);
+    if (fm) fans = +fm[1];
+    const size = /full[- ]?tower/i.test(t) ? 'Full tower' : /mid[- ]?tower/i.test(t) ? 'Mid tower' : /micro[- ]?tower/i.test(t) ? 'Micro tower' : /mini[- ]?tower/i.test(t) ? 'Mini tower' : /\bSFF\b|small form|compact desktop|slim/i.test(t) ? 'Small' : null;
+    return {
+      takes: takes.size ? [...takes] : null, guessed: guess, includesPsu: /with\s+\d{3}\s?W\s+PSU|psu included/i.test(t), server: /rackmount|\b\dU\b/i.test(t),
+      rgb: /\bA?RGB\b|infinity mirror/i.test(t), argb: /\bARGB\b/i.test(t),
+      fans, usbC: /USB-?C|Type-?C/i.test(t),
+      glass: /panoramic|curved glass/i.test(t) ? 'Panoramic glass' : /tempered glass|glass (side|panel|window)|glass front/i.test(t) ? 'Glass side' : /mesh/i.test(t) ? 'Mesh' : null,
+      dual: /dual[- ]chamber/i.test(t), quiet: /silent|sound[- ]damp|low noise|quiet/i.test(t),
+      size, radiator: firstInt(/(\d{3})\s?mm\s*radiator/i, t), gpuMax: firstInt(/(\d{3})\s?mm\s*(?:GPU|graphics)/i, t),
+      white: /\bwhite\b/i.test(t) && !/black\s*&\s*white/i.test(t),
+    };
   }
 
   // ---- CPU coolers ----

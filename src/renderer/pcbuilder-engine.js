@@ -78,10 +78,12 @@
   // APUs or Ryzen 1000/2000, and older chipsets need a BIOS update for newer
   // processors. Returns null (no opinion) or ['no'|'check', reason].
   function chipsetOf(mb) { const m = String((mb && mb.title) || '').match(/\b([ABHXZ]\d{3})E?(?=[A-Z]{0,2}(?:\b|[-\s/+])|$)/i); return m ? m[1].toUpperCase() : ''; }
+  // Families by silicon (from AMD's AM4/AM5 tables, Intel's BIOS guidance and
+  // board makers' CPU lists, checked Dec 2026).
   function cpuFamily(cpu) {
     const t = String((cpu && cpu.title) || '');
-    let m = t.match(/Athlon\s*(?:Silver|Gold)?\s*(\d{3,4})\s*GE?\b/i); if (m) return 'apu-old';
-    m = t.match(/Ryzen\s*[3579]\s*(?:PRO\s*)?(\d{4})([A-Z0-9]*)/i);
+    if (/Athlon/i.test(t)) return 'raven';
+    let m = t.match(/Ryzen\s*[3579]\s*(?:PRO\s*)?(\d{4})\s*([A-Z0-9]*)/i);
     if (m) {
       const n = +m[1], suf = m[2].toUpperCase(), g = /G/.test(suf);
       if (n >= 9000 && n < 10000) return 'am5-9000';
@@ -89,25 +91,56 @@
       if (n >= 7000 && n < 8000) return 'am5-7000';
       if (n >= 5000 && n < 6000) return 'zen3';
       if (n >= 4000 && n < 5000) return 'zen2apu';
-      if (n >= 3000 && n < 4000) return g ? 'apu-old' : 'zen2';
-      if (n >= 2000 && n < 3000) return g ? 'apu-old' : 'zenplus';
+      if (n >= 3000 && n < 4000) return g ? 'picasso' : 'zen2';
+      if (n >= 2000 && n < 3000) return g ? 'raven' : 'zenplus';
       if (n >= 1000 && n < 2000) return 'zen1';
     }
+    if (/\bCore\s*[357]\s*1[2-9]0F?\b/i.test(t) && !/Ultra/i.test(t)) return 'intel-core-120';
     m = t.match(/\bi[3579][-\s]?(1[234])\d{3}/i); if (m) return 'intel-' + m[1];
+    if (/Ultra\s*[3579]\b[^0-9]{0,20}2\d{2}[A-Z]*\s*Plus/i.test(t)) return 'intel-ultra2plus';
     if (/Ultra\s*[3579]\b[^0-9]{0,20}2\d{2}[A-Z]*/i.test(t)) return 'intel-ultra2';
     return '';
   }
+  function cpuModel(cpu) { const m = String((cpu && cpu.title) || '').match(/Ryzen\s*[3579]\s*(?:PRO\s*)?(\d{4}\s*[A-Z0-9]*)/i); return m ? m[1].replace(/\s+/g, '').toUpperCase() : ''; }
+  // Chips released after most boards' factory BIOS: need a BIOS that lists them.
+  const LATE_ZEN3 = /^(5600XT|5600T|5500X3D|5600X3D|5700X3D|5500GT|5600GT)$/;
+  const LATE_9000 = /^(9500F|9700F|9850X3D|9950X3D)$/;
+  const HOT_AM5 = /^(7900X|7950X|9950X|9950X3D)$/; // 170 W: many A620 boards can't run them
   function boardCpu(cpu, mb) {
     if (!cpu || !mb) return null;
     const cs = chipsetOf(mb), fam = cpuFamily(cpu); if (!cs || !fam) return null;
-    const name = (cpu.title.match(/(Ryzen\s*[3579]\s*\d{4}\w*|Athlon\s*\w+|i[3579][-\s]?\d{4,5}\w*)/i) || [])[1] || 'this processor';
+    const model = cpuModel(cpu);
+    const name = (cpu.title.match(/(Ryzen\s*[3579]\s*\d{4}\w*|Athlon\s*\w+|Core\s*[357]\s*1\d0F?|i[3579][-\s]?\d{4,5}\w*|Ultra\s*[3579][^,]{0,20}?2\d{2}\w*(?:\s*Plus)?)/i) || [])[1] || 'this processor';
     const no = (why) => ['no', why], chk = (why) => ['check', why];
-    if (/^(A520|B550)$/.test(cs)) { if (fam === 'zen1' || fam === 'zenplus' || fam === 'apu-old') return no(cs + ' boards don’t support the ' + name + ' (it won’t start)'); return null; }
-    if (cs === 'X570') { if (fam === 'zen1' || fam === 'apu-old') return no('X570 boards don’t support the ' + name); if (fam === 'zenplus') return chk('Check the board’s CPU support list for the ' + name); return null; }
-    if (/^(B450|X470)$/.test(cs)) { if (fam === 'zen2apu' || fam === 'zen3') return chk(cs + ' boards need a BIOS update for the ' + name + ': check the board’s BIOS version or that it has BIOS flashback'); return null; }
-    if (/^(A320|B350|X370)$/.test(cs)) { if (fam === 'zen2' || fam === 'zen2apu' || fam === 'zen3') return chk(cs + ' boards need a BIOS update for the ' + name + ', and not every board got one'); return null; }
-    if (cs === 'A620' && (fam === 'am5-9000' || fam === 'am5-8000')) return chk('A620 boards need a recent BIOS for the ' + name + ' and many have no BIOS flashback: check the box says it’s supported');
-    if (/^(H610|B660|H670|Z690)$/.test(cs) && (fam === 'intel-13' || fam === 'intel-14')) return chk(cs + ' boards need a BIOS update for 13th/14th gen: check the box or BIOS version');
+    const bios = (why) => chk(why + ': flash the BIOS before building, or check the board’s BIOS version on the box');
+    // AM4
+    if (/^(A520|B550)$/.test(cs)) {
+      if (['zen1', 'zenplus', 'raven', 'picasso'].includes(fam)) return no(cs + ' boards don’t support the ' + name + ' (it won’t start)');
+      if (fam === 'zen3' && LATE_ZEN3.test(model)) return bios('The ' + name + ' needs a recent BIOS');
+      return null;
+    }
+    if (cs === 'X570') {
+      if (fam === 'zen1' || fam === 'raven') return no('X570 boards don’t support the ' + name);
+      if (fam === 'zen3' && LATE_ZEN3.test(model)) return bios('The ' + name + ' needs a recent BIOS');
+      return null;
+    }
+    if (/^(B450|X470)$/.test(cs)) {
+      if (fam === 'zen2apu' || fam === 'zen3') return bios(cs + ' boards need a BIOS update for the ' + name);
+      if (/Athlon\s*(Gold\s*|Silver\s*)?3000G/i.test(cpu.title)) return bios('The Athlon 3000G needs a late BIOS on ' + cs);
+      return null;
+    }
+    if (/^(A320|B350|X370)$/.test(cs)) { if (['zen2', 'zen2apu', 'zen3'].includes(fam)) return chk(cs + ' boards only run the ' + name + ' with a BIOS update, and not every board got one: check the board’s CPU list'); return null; }
+    // AM5
+    if (/^(A620|B650|X670)$/.test(cs)) {
+      if (cs === 'A620' && HOT_AM5.test(model)) return no('Most A620 boards can’t power the ' + name + ' (170 W)');
+      if (fam === 'am5-8000' || fam === 'am5-9000') return bios(cs + ' boards need a newer BIOS for the ' + name + (cs === 'A620' ? ', and many A620 boards can’t update it without a working processor' : ''));
+      return null;
+    }
+    if (/^(B840|B850|X870)$/.test(cs)) { if (fam === 'am5-9000' && LATE_9000.test(model)) return bios('The ' + name + ' needs a 2025 or later BIOS'); return null; }
+    // Intel
+    if (/^(H610|B660|H670|Z690)$/.test(cs) && ['intel-13', 'intel-14', 'intel-core-120'].includes(fam)) return bios(cs + ' boards need a BIOS update for the ' + name);
+    if (/^(B760|H770|Z790)$/.test(cs) && ['intel-14', 'intel-core-120'].includes(fam)) return bios(cs + ' boards made before late 2023 need a BIOS update for the ' + name);
+    if (/^(H810|B860|Z890)$/.test(cs) && fam === 'intel-ultra2plus') return bios('The ' + name + ' needs a 2026 BIOS');
     return null;
   }
 
@@ -276,7 +309,8 @@
             const cost = Object.values(sel).reduce((a, x) => a + (x.virtual ? 0 : x.price), 0);
             const up = upgradeOf(sel, data).score;
             const perf = tgt.games.length ? w.fps : (cpu.s.perf || 60) + (gpu.virtual ? 0 : gpu.s.index || 0) * 0.2;
-            const value = cost - (tgt.upg ? up * (T.upgWeight || 0) : 0);
+            // A pairing that needs a BIOS flash costs bench time: prefer one that doesn't.
+            const value = cost - (tgt.upg ? up * (T.upgWeight || 0) : 0) + (boardCpu(cpu, mb) ? 20 : 0);
             let better = !best || (hits && !best.hits);
             if (!better && hits === best.hits) {
               if (T.max || !hits) better = perf > best.perf || (perf === best.perf && (tgt.upg && up !== best.up ? up > best.up : value < best.value));

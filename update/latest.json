@@ -1,6 +1,6 @@
 {
-  "version": "0.74.2",
-  "notes": "PC Builder compatibility fix: the processor is now checked against the motherboard's chipset, not just the socket. B550 and A520 boards are never paired with Ryzen 3000G/2000G APUs or Ryzen 1000/2000 (they won't start), and boards that need a BIOS update for a newer processor (B450 with Ryzen 5000, H610 with 13th/14th gen Intel, A620 with Ryzen 8000/9000) are flagged and avoided by Pick a build. Pick a build also no longer pairs a weak processor with a much faster graphics card. 'Aim for' adds 30 fps (playable) and 45 fps for budget builds.",
-  "zip": "tmtoolset-app-0.74.2.zip",
-  "sha256": "858757f4d6805ad281ea504dd509abe49c4c0e1319eb4ce61ebf76be2da85e0e"
+  "version": "0.74.3",
+  "notes": "PC Builder: the part in your build is now clearly marked and shown first in each list; processor and motherboard compatibility rules corrected and checked against maker support lists; cases and motherboards now read RGB, fans, USB-C, glass, Wi-Fi and ports from the listing.",
+  "zip": "tmtoolset-app-0.74.3.zip",
+  "sha256": "6330645614d4188421536d32df5ad141cb8577297fc66f00229f06881448a7df"
 }

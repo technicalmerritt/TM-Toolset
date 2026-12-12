@@ -3156,7 +3156,8 @@ summary:focus-visible,
 @media (max-width: 900px) { .pcb-grid { grid-template-columns: 1fr; } .pcb-side, .pcb-picker { grid-column: 1; grid-row: auto; } }
 .pcb-slots { display: flex; flex-direction: column; gap: 6px; }
 .pcb-slot { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; border: 1px solid transparent; background: var(--bg-elev-2); cursor: pointer; text-align: left; font: inherit; color: inherit; width: 100%; }
-.pcb-slot[aria-current="true"] { border-color: var(--accent); }
+.pcb-slot[aria-current="true"] { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg-elev-2)); padding: 7px 9px; }
+.pcb-slot[aria-current="true"] .pcb-slot__name { color: var(--accent-text, var(--accent)); font-weight: 700; }
 .pcb-slot:focus-visible, .pcb-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pcb-slot__mid { display: flex; flex-direction: column; min-width: 0; }
 .pcb-slot__name { font-size: 11.5px; color: var(--text-dim); font-weight: 600; }
@@ -3181,7 +3182,10 @@ summary:focus-visible,
 .pcb-list { display: flex; flex-direction: column; gap: 6px; }
 .pcb-pad { padding: 10px 2px; }
 .pcb-prod { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto auto; gap: 4px 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-elev-2); }
-.pcb-prod--on { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); }
+.pcb-prod--on { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg-elev-2)); padding: 9px 11px; box-shadow: inset 4px 0 0 var(--accent); }
+.pcb-prod--on .pcb-prod__title { font-weight: 700; }
+.pcb-chosen-btn { border-color: var(--accent) !important; color: var(--accent-text, var(--accent)) !important; font-weight: 700; opacity: 1 !important; background: transparent; }
+.pcb-chosen-lbl { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--accent-text, var(--accent)); margin-bottom: 2px; }
 .pcb-prod--off { opacity: .6; }
 .pcb-prod__t { min-width: 0; }
 .pcb-prod__title { font-size: 12.5px; }
