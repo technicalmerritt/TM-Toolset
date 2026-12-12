@@ -29,7 +29,7 @@
   function ico(name, cls) { return window.TMIcon ? window.TMIcon(name, cls) : el('span'); }
   function btn(cls, text, icon, onClick) { const b = el('button', cls); b.type = 'button'; if (icon && window.TMIcon) b.appendChild(window.TMIcon.label(icon, text, 'tm-ico--sm')); else b.textContent = text; if (onClick) b.addEventListener('click', onClick); return b; }
   function toast(m) { const t = $('#toast'); if (!t) return; t.textContent = m; t.className = 'toast toast--show'; clearTimeout(toast._t); toast._t = setTimeout(() => (t.className = 'toast'), 3200); }
-  function gbp(n) { return '£' + (Number(n) || 0).toFixed(2); }
+  function gbp(n) { return '£' + (Number(n) || 0).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const RES = { '1080': '1080p', '1440': '1440p', '2160': '4K' }; const SETN = { low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra' };
 
@@ -241,7 +241,17 @@
     }
     g.appendChild(res);
     const go = btn('btn btn--primary pcb-go', st.busy ? 'Picking…' : 'Pick a build for this', null, pickBuild); go.disabled = st.busy || E().SLOTS.some((s) => st.loading[s]);
-    g.appendChild(go); sec.appendChild(g);
+    // The build's total sits right beside the button, so it's visible without scrolling.
+    const wrap = el('div', 'pcb-gowrap'); wrap.appendChild(go);
+    const pr = E().price(st.sel, st.settings);
+    if (E().SLOTS.some((k) => st.sel[k] && !st.sel[k].virtual && st.sel[k].price)) {
+      const tp = el('div', 'pcb-goprice'); tp.setAttribute('aria-live', 'polite');
+      tp.appendChild(el('b', null, gbp(pr.total)));
+      tp.appendChild(el('small', null, 'Total price' + (pr.incVat ? ', inc VAT' : ', ex VAT')));
+      tp.appendChild(el('small', 'tradeonly', 'Trade ' + gbp(pr.trade) + ' · margin ' + gbp(pr.margin)));
+      wrap.appendChild(tp);
+    }
+    g.appendChild(wrap); sec.appendChild(g);
     if (st.msg) sec.appendChild(el('div', 'pcb-msg', st.msg + ' Every part can still be changed.'));
     sec.appendChild(el('p', 'pcb-note', 'Frame rates are estimates from published benchmarks, shown as "about". Real results vary with the game version, drivers and background apps.'));
     return sec;
