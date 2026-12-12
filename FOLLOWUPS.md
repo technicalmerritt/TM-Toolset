@@ -125,3 +125,12 @@ Tested here with mocked Target data in Chromium; needs a real Windows run with l
 - **Saved builds:** Save build… under a customer name, close the app, reopen: the build is listed and opens with today's prices; a discontinued part is named and left empty. `pcb-builds.json` sits in the data folder on the stick.
 - **History:** picking, changing parts (after 45 s), saving a quote and making a PDF each add or refresh one history entry; nothing older than 60 days.
 - **PDF handout:** the save dialog opens in Documents with a sensible name; the PDF opens in the default viewer, fits one A4 page, shows the logo from Branding (or the default logo), shop phone/email/address from PC Builder settings, photos, no trade prices or Target codes. Try with no internet (photos missing, PDF still made).
+
+## 15. Windows check: drive optimisation in Drive Health (0.76.0)
+
+Tested here with stand-in Windows commands under PowerShell 7 and mocked drive data in Chromium; needs a real Windows run as administrator:
+
+- **Status:** on an SSD, TRIM reads as on or off for the PC; the weekly "Optimize Drives" task shows on/off with its last run; on a hard drive, "Check fragmentation" gives a percentage. Confirm the percentage matches `defrag D: /A` run by hand (the parser looks for "Average fragmentation is NN%"; if Windows words it differently the button says it couldn't read it).
+- **Actions:** Optimise now (TRIM) on an SSD completes quickly; Defragment now on a hard drive asks first and runs for the long time it takes, and the button stays disabled until it finishes; "Turn TRIM back on" and "Turn it back on" need administrator and say so when run without it.
+- **Refusals:** no defragment is ever offered or run on an SSD; no TRIM on a hard drive.
+- **Syncro note:** the drive's note gets an "Optimisation:" line with TRIM off, weekly task off, or fragmentation.

@@ -762,6 +762,9 @@
       }
     }
 
+    // TRIM, defragmentation and the weekly optimisation task (drives-opt.js).
+    if (window.TMDriveOpt) card.appendChild(window.TMDriveOpt.section(dr));
+
     return card;
   }
 
@@ -781,7 +784,8 @@
       (dr.temperatureC != null ? ' · ' + e(dr.temperatureC) + ' °C' : '') +
       (dr.powerOnHours != null ? ' · ' + e(dr.powerOnHours) + ' h on' : '') +
       (dr.wearPct != null && smartIsKnown(dr) ? ' · wear ' + e(dr.wearPct) + '%' : '') +
-      '<br><em>Based on:</em> ' + e(a.basis) + ' · <em>SMART source:</em> ' + e(dr.smartSource || 'n/a') + '</p>';
+      '<br><em>Based on:</em> ' + e(a.basis) + ' · <em>SMART source:</em> ' + e(dr.smartSource || 'n/a') +
+      (window.TMDriveOpt && window.TMDriveOpt.syncroLine(dr) ? '<br>' + e(window.TMDriveOpt.syncroLine(dr)) : '') + '</p>';
     // Carry the specific surface-scan / health reasons into the note too.
     if (a.reasons && a.reasons.length) html += '<ul>' + a.reasons.map((r) => '<li>' + e(r) + '</li>').join('') + '</ul>';
     return html;

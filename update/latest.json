@@ -1,6 +1,6 @@
 {
-  "version": "0.75.0",
-  "notes": "PC Builder redesign: product photos on white tiles with zoom, a summary bar that stays on screen, short part names and prices, padlocks to keep parts when picking again, a case gallery with RGB/USB-C/glass filters, motherboards compared side by side, a customer view that sells, researched markups per part type with a profit check (We build it / Target builds it), and \"Worth considering\" upgrades. New: save builds under the customer's name, a 60-day build history, and a one-page customer handout PDF with your logo and no trade prices.",
-  "zip": "tmtoolset-app-0.75.0.zip",
-  "sha256": "f1c8dbf172e4d0ddc6364e637ea3711d28089b6e8d704d0e787eb8feda355839"
+  "version": "0.76.0",
+  "notes": "Drive Health: each drive now shows its optimisation state. SSDs show whether TRIM is on, with Optimise now (TRIM) and a one-click way to turn it back on; hard drives show fragmentation, with Check fragmentation and Defragment now (asks first, never run on an SSD). The Windows weekly optimisation task is shown too, with a button to turn it back on. Needs administrator for changes.",
+  "zip": "tmtoolset-app-0.76.0.zip",
+  "sha256": "2b2a4e6bda8f10b88275345fd8b439d7fc283e241aab4191ef01967a31954889"
 }

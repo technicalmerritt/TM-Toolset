@@ -109,6 +109,7 @@ contextBridge.exposeInMainWorld('startupItems', {
 
 contextBridge.exposeInMainWorld('drives', {
   list: () => ipcRenderer.invoke('drives:list'),
+  optimise: (args) => ipcRenderer.invoke('drives:optimise', args),   // { action, letter? } -> { ok, data, error }
   surfaceTest: (disk) => ipcRenderer.invoke('drives:surface', { disk }),
   speedTest: (disk) => ipcRenderer.invoke('drives:speed', { disk }),
   capacityTest: (args) => ipcRenderer.invoke('drives:capacity', args),

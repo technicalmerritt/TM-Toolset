@@ -1206,6 +1206,33 @@ function registerIpc() {
     }
   });
 
+  // ---- Drive optimisation: TRIM for SSDs, defrag for hard drives, weekly task ----
+  // Only these actions; the drive letter is checked here before it reaches PowerShell.
+  const DRIVE_OPT_ACTIONS = { info: false, analyse: true, retrim: true, defrag: true, trimon: false, taskon: false };
+  const DRIVE_OPT_TIMEOUT = { info: 120000, analyse: 900000, retrim: 1800000, defrag: 14400000, trimon: 120000, taskon: 120000 };
+  let driveOptBusy = false;
+  ipcMain.handle('drives:optimise', async (_evt, a) => {
+    const action = String((a && a.action) || '');
+    if (!Object.prototype.hasOwnProperty.call(DRIVE_OPT_ACTIONS, action)) return { ok: false, error: 'Unknown action.' };
+    const letter = String((a && a.letter) || '').toUpperCase();
+    if (DRIVE_OPT_ACTIONS[action] && !/^[A-Z]$/.test(letter)) return { ok: false, error: 'Choose a drive first.' };
+    if (action !== 'info' && driveOptBusy) return { ok: false, error: 'Another drive optimisation is still running.' };
+    if (action !== 'info') driveOptBusy = true;
+    try {
+      const args = ['-Action', action];
+      if (DRIVE_OPT_ACTIONS[action]) args.push('-Letter', letter);
+      const data = await runPowerShellScript({ scriptPath: path.join(__dirname, 'drives', 'optimise.ps1'), scriptArgs: args, timeoutMs: DRIVE_OPT_TIMEOUT[action] });
+      const ok = !!(data && data.ok);
+      if (action !== 'info') tmLog('drives', action, ok ? 'ok' : 'refused', letter || 'pc');
+      return { ok, data, error: ok ? null : ((data && data.error) || 'That did not work.') };
+    } catch (err) {
+      if (action !== 'info') tmLog('drives', action, 'error', letter || 'pc');
+      return { ok: false, error: (err && err.message) || String(err) };
+    } finally {
+      if (action !== 'info') driveOptBusy = false;
+    }
+  });
+
   // ---- Per-drive surface test (sampled raw read across the whole disk) ----
   ipcMain.handle('drives:surface', async (_evt, args) => {
     const disk = String((args && args.disk) != null ? args.disk : 0);
