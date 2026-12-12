@@ -1,6 +1,6 @@
 {
-  "version": "0.74.5",
-  "notes": "PC Builder: frame-rate estimates recalibrated against about 500 published benchmark results. Typical error falls from about 32% to about 7%. Cheap cards and built-in graphics were badly underestimated before (a GT 1030 now shows about 67 fps in Fortnite at 1080p Low, close to tests, instead of 19). GTA V estimates now respect the game's frame cap.",
-  "zip": "tmtoolset-app-0.74.5.zip",
-  "sha256": "673c09b8c98173795f9649ad88897a2a9570fb618cbe945d44f12f427cdb5836"
+  "version": "0.75.0",
+  "notes": "PC Builder redesign: product photos on white tiles with zoom, a summary bar that stays on screen, short part names and prices, padlocks to keep parts when picking again, a case gallery with RGB/USB-C/glass filters, motherboards compared side by side, a customer view that sells, researched markups per part type with a profit check (We build it / Target builds it), and \"Worth considering\" upgrades. New: save builds under the customer's name, a 60-day build history, and a one-page customer handout PDF with your logo and no trade prices.",
+  "zip": "tmtoolset-app-0.75.0.zip",
+  "sha256": "f1c8dbf172e4d0ddc6364e637ea3711d28089b6e8d704d0e787eb8feda355839"
 }

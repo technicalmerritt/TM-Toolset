@@ -2717,11 +2717,16 @@ function registerIpc() {
   // ---- PC Builder (in-shop builds from live Target stock) ----
   const pcbTarget = require('./parts/target');
   pcbTarget.init(getDataDir());
-  const PCB_DEFAULTS = { markupPct: 15, buildFee: 83.33, includeVat: true, delivery: { contact: '', company: '', line1: '', line2: '', town: '', postcode: '', phone: '', email: '' } };
+  const PCB_MARKUPS = { cpu: 6, gpu: 6, mb: 12, mem: 15, ssd: 12, psu: 20, case: 25, cool: 25, os: 10 };
+  const PCB_DEFAULTS = { markupPct: 15, markups: PCB_MARKUPS, buildFee: 83.33, includeVat: true, whoBuilds: 'us', cardFeePct: 2, warrantyPct: 1.5, targetBuildFee: 35, targetCarriage: 6, carriageFreeOver: 500, handout: { phone: '', email: '', address: '', website: '', validDays: 7 }, delivery: { contact: '', company: '', line1: '', line2: '', town: '', postcode: '', phone: '', email: '' } };
   async function readPcbSettings() {
     const cfg = await readConfig();
     const p = (cfg.pcb && typeof cfg.pcb === 'object') ? cfg.pcb : {};
-    return Object.assign({}, PCB_DEFAULTS, p, { delivery: Object.assign({}, PCB_DEFAULTS.delivery, p.delivery || {}) });
+    // Older settings had one markup for every part. A shop that changed it from the old 15% default keeps that
+    // figure on every part type; otherwise the researched per-part defaults apply.
+    const legacy = !(p.markups && typeof p.markups === 'object') && Number.isFinite(Number(p.markupPct)) && Number(p.markupPct) !== 15 ? Number(p.markupPct) : null;
+    const base = legacy == null ? PCB_MARKUPS : Object.fromEntries(Object.keys(PCB_MARKUPS).map((k) => [k, legacy]));
+    return Object.assign({}, PCB_DEFAULTS, p, { markups: Object.assign({}, base, (p.markups && typeof p.markups === 'object') ? p.markups : {}), handout: Object.assign({}, PCB_DEFAULTS.handout, (p.handout && typeof p.handout === 'object') ? p.handout : {}), delivery: Object.assign({}, PCB_DEFAULTS.delivery, p.delivery || {}) });
   }
   const pcbCreds = async () => { try { return await settings.getTargetForApi(); } catch { return {}; } };
   ipcMain.handle('pcb:catalog', async (_evt, a) => {
@@ -2757,12 +2762,86 @@ function registerIpc() {
         markupPct: n(x.markupPct, 0, 200, cur.markupPct),
         buildFee: n(x.buildFee, 0, 2000, cur.buildFee),
         includeVat: x.includeVat === undefined ? cur.includeVat : !!x.includeVat,
+        markups: Object.assign({}, cur.markups),
+        whoBuilds: x.whoBuilds === 'target' ? 'target' : x.whoBuilds === 'us' ? 'us' : cur.whoBuilds,
+        cardFeePct: n(x.cardFeePct, 0, 10, cur.cardFeePct),
+        warrantyPct: n(x.warrantyPct, 0, 20, cur.warrantyPct),
+        targetBuildFee: n(x.targetBuildFee, 0, 500, cur.targetBuildFee),
+        targetCarriage: n(x.targetCarriage, 0, 100, cur.targetCarriage),
+        carriageFreeOver: n(x.carriageFreeOver, 0, 5000, cur.carriageFreeOver),
         delivery: Object.assign({}, cur.delivery),
+        handout: Object.assign({}, cur.handout),
       };
+      if (x.handout && typeof x.handout === 'object') {
+        for (const [k, max] of [['phone', 40], ['email', 80], ['address', 160], ['website', 80]]) if (x.handout[k] !== undefined) next.handout[k] = str(x.handout[k], max).replace(/[\u0000-\u001f]/g, ' ');
+        if (x.handout.validDays !== undefined) next.handout.validDays = Math.round(n(x.handout.validDays, 1, 60, cur.handout.validDays || 7));
+      }
+      if (x.markups && typeof x.markups === 'object') for (const k of Object.keys(PCB_MARKUPS)) if (x.markups[k] !== undefined) next.markups[k] = n(x.markups[k], 0, 200, next.markups[k]);
       if (x.delivery && typeof x.delivery === 'object') for (const k of Object.keys(PCB_DEFAULTS.delivery)) if (x.delivery[k] !== undefined) next.delivery[k] = str(x.delivery[k], 60);
       const cfg = await readConfig(); cfg.pcb = next; await writeConfig(cfg);
       return { ok: true, data: next };
     } catch (e) { return { ok: false, error: (e && e.message) || 'Could not save settings.' }; }
+  });
+
+  // ---- PC Builder: saved builds, history, customer handout PDF ----
+  // Builds hold customer names: stored only in pcb-builds.json on the stick,
+  // never synced, uploaded or logged (logs carry counts only).
+  const pcbBuilds = require('./parts/pcb-builds');
+  const pcbStore = pcbBuilds.createStore(getDataDir());
+  ipcMain.handle('pcb:builds:list', async () => {
+    try { const db = await pcbStore.list(); return { ok: true, data: { saved: db.saved, history: db.history } }; }
+    catch { return { ok: false, error: 'Could not read saved builds.' }; }
+  });
+  ipcMain.handle('pcb:builds:save', async (_evt, a) => {
+    try { const r = await pcbStore.save(a || {}); tmLog('pcb', 'build', 'saved', 'Saved a build'); return { ok: true, data: r }; }
+    catch (e) { return { ok: false, error: (e && /^(Give|There)/.test(e.message || '') && e.message) || 'Could not save the build.' }; }
+  });
+  ipcMain.handle('pcb:builds:delete', async (_evt, a) => {
+    try { const ok = await pcbStore.remove(String((a && a.id) || '')); return ok ? { ok: true } : { ok: false, error: 'That build was not found.' }; }
+    catch { return { ok: false, error: 'Could not delete the build.' }; }
+  });
+  ipcMain.handle('pcb:builds:record', async (_evt, a) => {
+    try { const r = await pcbStore.record(a || {}); return { ok: true, data: r }; }
+    catch { return { ok: false, error: 'Could not add to the build history.' }; }
+  });
+  let handoutBusy = false;
+  ipcMain.handle('pcb:handout', async (_evt, a) => {
+    if (handoutBusy) return { ok: false, error: 'A handout is already being made.' };
+    handoutBusy = true;
+    const tmp = path.join(require('os').tmpdir(), 'tm-handout-' + crypto.randomBytes(6).toString('hex') + '.html');
+    let win = null;
+    try {
+      const d = pcbBuilds.cleanHandout(a || {});
+      const s = await readPcbSettings(); const h = s.handout || {};
+      d.shop = { name: d.shop.name, phone: h.phone || '', email: h.email || '', address: h.address || '', website: h.website || '' };
+      d.validDays = Math.round(Math.min(60, Math.max(1, Number(h.validDays) || 7)));
+      if (!d.logo) { try { d.logo = 'data:image/svg+xml;base64,' + (await fsp.readFile(path.join(__dirname, '..', 'renderer', 'logo-light.svg'))).toString('base64'); } catch { /* text name instead */ } }
+      // Product photos come only from Target's image hosts, through the same capped fetcher as the builder.
+      const images = {};
+      await Promise.all(d.parts.filter((p) => p.imageUrl).map(async (p) => { try { const r = await pcbTarget.image(p.imageUrl); if (r && r.ok) images[p.imageUrl] = r.data; } catch { /* no photo */ } }));
+      await fsp.writeFile(tmp, pcbBuilds.handoutHtml(d, images), 'utf8');
+      // Render in a hidden, sandboxed window with scripts off and no navigation.
+      win = new BrowserWindow({ show: false, width: 800, height: 1130, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false, spellcheck: false } });
+      win.webContents.on('will-navigate', (e) => e.preventDefault());
+      win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      await Promise.race([win.loadFile(tmp), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 20000))]);
+      const pdf = await win.webContents.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true });
+      win.destroy(); win = null;
+      // The page holds the customer's name: remove it before the save dialog waits on the user.
+      await fsp.rm(tmp, { force: true }).catch(() => {});
+      const picked = await dialog.showSaveDialog(mainWindow, { title: 'Save customer handout', defaultPath: path.join(app.getPath('documents'), pcbBuilds.handoutFileName(d.customer, d.date)), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+      if (picked.canceled || !picked.filePath) return { ok: false, canceled: true };
+      await fsp.writeFile(picked.filePath, pdf);
+      tmLog('pcb', 'handout', 'saved', 'Customer handout PDF saved');
+      shell.openPath(picked.filePath).catch(() => {});
+      return { ok: true, data: { path: picked.filePath } };
+    } catch (e) {
+      return { ok: false, error: e && e.message === 'timeout' ? 'Making the PDF took too long. Try again.' : 'Could not make the PDF.' };
+    } finally {
+      handoutBusy = false;
+      if (win) { try { win.destroy(); } catch { /* ignore */ } }
+      fsp.rm(tmp, { force: true }).catch(() => {});
+    }
   });
 
   // ---- Shared part-number database (harvest + pin, synced via GitHub) ----

@@ -33,7 +33,7 @@
       if (slot === 'cool' && s.cpuCooler === false) continue;
       if (slot === 'gpu' && !s.chip) { const r = tableRow(data.GPUS, 'match', p.title); if (r) { s.chip = r.key; s.index = r.index; s.power = r.boardPowerW; if (!s.vram && r.vramGB) s.vram = r.vramGB; } }
       if (slot === 'cpu') { const r = tableRow(data.CPUS, 'match', p.title); s.perf = r ? r.index : null; if (!s.cores && r) s.cores = r.cores; const ig = s.igpu ? tableRow(data.IGPUS, 'cpuMatch', p.title) : null; s.igpuIndex = ig ? ig.index : (s.igpu ? 5 : 0); s.igpuName = ig ? ig.key : null; }
-      out.push(Object.assign({}, p, { s }));
+      out.push(Object.assign({}, p, { s, slot }));
     }
     return out;
   }
@@ -244,15 +244,74 @@
   // Every customer-facing line is rounded to the penny and the total is the sum of
   // those lines, so a quote always adds up exactly.
   const pennies = (n) => Math.round((Number(n) || 0) * 100) / 100;
-  function sellPrice(p, st) { return p && p.price ? pennies(p.price * (1 + (st.markupPct || 0) / 100) * (st.includeVat === false ? 1 : 1.2)) : 0; }
+  // Markup per part type: thin on parts customers price-check (processors,
+  // graphics), more on cases, coolers and power supplies (UK trade research,
+  // December 2026). Older settings with a single markupPct still work.
+  const DEFAULT_MARKUPS = { cpu: 6, gpu: 6, mb: 12, mem: 15, ssd: 12, psu: 20, case: 25, cool: 25, os: 10 };
+  const PROFIT_DEFAULTS = { cardFeePct: 2, warrantyPct: 1.5, targetBuildFee: 35, targetCarriage: 6, carriageFreeOver: 500 };
+  function markupFor(slot, st) {
+    const m = st && st.markups; const v = m && Number(m[slot]);
+    if (m && isFinite(v)) return v;
+    if (st && !m && isFinite(Number(st.markupPct))) return Number(st.markupPct);
+    return DEFAULT_MARKUPS[slot] != null ? DEFAULT_MARKUPS[slot] : 15;
+  }
+  function sellPrice(p, st, slot) { return p && p.price ? pennies(p.price * (1 + markupFor(slot || p.slot, st) / 100) * (st.includeVat === false ? 1 : 1.2)) : 0; }
   function feePrice(st) { return pennies((st.buildFee || 0) * (st.includeVat === false ? 1 : 1.2)); }
   function price(sel, st) {
     let trade = 0, parts = 0;
-    for (const k of SLOTS) { const p = sel[k]; if (p && !p.virtual && p.price) { trade += p.price; parts += sellPrice(p, st); } }
+    for (const k of SLOTS) { const p = sel[k]; if (p && !p.virtual && p.price) { trade += p.price; parts += sellPrice(p, st, k); } }
     parts = pennies(parts); const fee = feePrice(st);
     const total = pennies(parts + fee);
     const net = st.includeVat === false ? total : pennies(total / 1.2);
     return { trade: pennies(trade), parts, fee, net, vat: pennies(total - net), total, margin: pennies(net - trade), incVat: st.includeVat !== false };
+  }
+  // What the shop actually keeps, ex VAT: the customer price less trade cost,
+  // card fees, a warranty allowance, Target carriage on small orders and, when
+  // Target builds it, Target's build charge. Shown on the trade view only.
+  function profit(sel, st) {
+    const pr = price(sel, st); const c = Object.assign({}, PROFIT_DEFAULTS, st || {});
+    const num = (v, d) => (isFinite(Number(v)) ? Number(v) : d);
+    const target = st && st.whoBuilds === 'target';
+    const lines = [['Target trade cost', pr.trade]];
+    const carriage = pr.trade > 0 && pr.trade < num(c.carriageFreeOver, 500) ? num(c.targetCarriage, 6) : 0;
+    if (carriage) lines.push(['Target delivery (orders under ' + '£' + num(c.carriageFreeOver, 500) + ')', carriage]);
+    if (target) lines.push(['Target build charge', num(c.targetBuildFee, 35)]);
+    // The customer pays the VAT-inclusive price by card, whichever way prices are shown.
+    const card = pennies((pr.incVat ? pr.total : pr.total * 1.2) * num(c.cardFeePct, 2) / 100); if (card) lines.push(['Card fees (' + num(c.cardFeePct, 2) + '%)', card]);
+    const warr = pennies(pr.trade * num(c.warrantyPct, 1.5) / 100); if (warr) lines.push(['Warranty (' + num(c.warrantyPct, 1.5) + '% of parts)', warr]);
+    const costs = pennies(lines.reduce((a, l) => a + l[1], 0));
+    const keep = pennies(pr.net - costs);
+    return { net: pr.net, costs, lines, profit: keep, pct: pr.net ? Math.round(keep / pr.net * 1000) / 10 : 0, loss: keep < 0, thin: keep >= 0 && pr.net > 0 && keep / pr.net < 0.08 };
+  }
+
+  // Short, plain names: "RTX 5060 8 GB" + "Gigabyte Aero OC" instead of the
+  // full Target title. Falls back to the title's first clause.
+  const GENERIC = /\b(graphics card|processor|motherboard|desktop memory|memory kit|memory|power supply unit|power supply|psu|cpu cooler|air cooler|case|pc case|gaming case|chassis|solid state drive|internal|nvidia|amd|intel|geforce|radeon|with|socket|ultra durable)\b/gi;
+  function brandOf(title) { const w = String(title || '').trim().split(/\s+/); return w[0] && !/^\d/.test(w[0]) ? w[0].replace(/[(),]/g, '') : ''; }
+  function shortName(slot, p) {
+    if (!p) return { name: '', brand: '' };
+    const t = String(p.title || ''); const s = p.s || {}; const first = t.split(',')[0].replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+    const brand = brandOf(t);
+    const model = first.replace(GENERIC, ' ').replace(/\s+/g, ' ').trim();
+    const cut = (x, n) => (x.length > n ? x.slice(0, n - 1).trim() + '…' : x);
+    let name = '';
+    if (p.virtual) return { name: p.title, brand: '' };
+    if (slot === 'cpu') { const m = tidy(t).match(/(Ryzen\s*\d\s*(?:PRO\s*)?\d{4}\w*(?:\s*X3D)?|Core\s*Ultra\s*\d\s*\d{3}\w*(?:\s*Plus)?|Ultra\s*\d\s*\d{3}\w*|Core\s*i\d[-\s]?\d{4,5}\w*|i\d[-\s]\d{4,5}\w*|Core\s*\d\s*\d{3}\w*|Athlon\s*\w+|Pentium\s*\w+|Celeron\s*\w+)/i); name = m ? m[1].replace(/\s+/g, ' ') : cut(model, 34); if (/^i\d/i.test(name)) name = 'Core ' + name; return { name: (/ryzen|athlon/i.test(name) ? 'AMD ' : /core|ultra|pentium|celeron/i.test(name) ? 'Intel ' : '') + name.replace(/^Ultra/i, 'Core Ultra'), brand: s.cores ? s.cores + ' cores' : '' }; }
+    if (slot === 'gpu' && s.chip) name = /\dGB/i.test(s.chip) ? s.chip.replace(/(\d+)GB/i, '$1 GB') : s.chip + (s.vram ? ' ' + s.vram + ' GB' : '');
+    else if (slot === 'mem' && s.gb) { const k = t.match(/(\d)\s?x\s?(\d{1,3})\s?GB/i); name = s.gb + ' GB ' + (s.ddr || '') + (s.mhz ? '-' + s.mhz : '') + (k ? ' (' + k[1] + '× ' + k[2] + ' GB)' : ''); }
+    else if (slot === 'ssd' && s.tb) name = (s.tb >= 1 ? s.tb + ' TB' : Math.round(s.tb * 1000) + ' GB') + (s.kind === 'nvme' ? ' NVMe SSD' : s.kind === 'hdd' ? ' hard drive' : ' SSD');
+    else if (slot === 'psu' && s.watts) name = s.watts + ' W' + (s.eff ? ' 80+ ' + s.eff : '') + (s.modular ? ', modular' : '');
+    else if (slot === 'mb') { const cs = chipsetOf(p); name = [cs, s.ff, s.ddr].filter(Boolean).join(' ') || cut(model, 34); }
+    else if (slot === 'case') name = [s.size || (s.takes && s.takes[0] ? s.takes[0] + ' case' : 'Case'), s.glass && s.glass !== 'Mesh' ? s.glass.toLowerCase() : s.glass === 'Mesh' ? 'mesh front' : ''].filter(Boolean).join(', ');
+    else if (slot === 'cool') { const mm = (t.match(/\b(120|240|280|360|420)\s?mm\b|\b(240|280|360|420)\b/gi) || []).map((x) => parseInt(x, 10)).sort((x, y) => y - x); name = s.liquid ? (mm[0] ? mm[0] + ' mm liquid cooler' : 'Liquid cooler') : (/low[- ]profile/i.test(t) ? 'Low-profile air cooler' : 'Tower air cooler'); }
+    else if (slot === 'os' && s.windows) name = 'Windows 11 ' + (s.edition || '');
+    if (!name) return { name: cut(model, 40), brand };
+    // Brand line: maker plus the model words left once the spec words are removed.
+    let line = model.replace(new RegExp('\\b(' + [s.chip, s.ddr, s.watts ? s.watts + ' ?W' : '', s.eff, 'DDR[45]', '\\d+\\s?GB', '\\d+(\\.\\d)?\\s?TB', 'NVMe', 'M\\.2', 'Micro[- ]?ATX', 'Mini[- ]?ITX', 'ATX', 'Mid Tower', 'Micro Tower', 'Mini Tower', 'Full Tower', '80\\s?\\+?\\s?(Plus)?', 'Bronze', 'Gold', 'Platinum', 'Titanium', 'PCIe', 'Gen\\s?\\d', '\\d{4}\\s?MHz', 'CL\\d+', 'Kit', 'Black', 'White', 'Windows 11', 'Home', 'Pro', '64-?bit', 'OEM', 'DVD', 'CPU', '\\d{2,3}\\s?mm', 'PWM', 'Fans?', '\\d\\s?Heat\\s?pipes?', 'Heatpipes?', 'Liquid', 'AIO', '1700', '1851', '1200', 'AM4', 'AM5', 'LGA\\d+', '2\\.5\\s?(Inch|\\")', 'SATA', 'Tempered Glass', 'Glass', 'Windows?', 'A?RGB', 'Dual-?Chamber', 'Gaming', 'System', 'Interface', 'U-?DIMM', 'DIMM', 'Desktop', 'No Heatsink', 'Heatsink', 'Low Profile', 'Rev\\.?\\s?\\d(\\.\\d)?', 'GDDR\\d\\w*', 'V\\d', 'Certified', 'Fully', '-?Modular', 'Semi', 'USB\\s?\\d(\\.\\d)?', 'Type-?C', 'USB-?C'].filter(Boolean).join('|') + ')\\b', 'gi'), ' ').replace(/\s+/g, ' ').trim();
+    // Drop supplier part numbers (long codes with digits) and stray punctuation.
+    line = line.split(' ').filter((w) => !(w.length >= 12 && !w.includes('/') && (w.match(/\d/g) || []).length >= 4 && /[A-Z]/.test(w) && w === w.toUpperCase())).join(' ').replace(/\s[-/+&]+(?=\s|$)/g, '').replace(/\s+/g, ' ').trim();
+    if (brand && !line.toLowerCase().startsWith(brand.toLowerCase())) line = brand + ' ' + line;
+    return { name, brand: cut(line, 38) };
   }
 
   // ---- whole-build picker ----
@@ -263,20 +322,25 @@
   // fastest, then most upgradable, then cheapest.
   function autoBuild(cat, tgt, data, keep) {
     const T = data.TIERS[tgt.tier] || data.TIERS.mid; const N = needs(tgt, data);
+    // Locked parts ("keep this part") stay; everything else is picked around them.
+    const K = keep || {}; const locked = (slot, list) => (K[slot] ? [K[slot]] : list);
     const inStock = (arr) => (arr || []).filter((p) => p.stock > 0 && p.price > 0);
     const cheap = (arr) => arr.slice().sort((a, b) => a.price - b.price);
     const minCores = Math.max(N.cores || 0, T.minCores || 0);
-    const cpus = inStock(cat.cpu).filter((c) => c.s.socket && (c.s.cores || 0) >= minCores && (c.s.perf || 0) >= (T.minCpu || 0));
+    const cpus = K.cpu ? [K.cpu] : inStock(cat.cpu).filter((c) => c.s.socket && (c.s.cores || 0) >= minCores && (c.s.perf || 0) >= (T.minCpu || 0));
     // Halo cards (RTX 5090 class) only when nothing else can reach the target.
     const allGpus = inStock(cat.gpu).filter((g) => g.s.index && !g.s.workstation);
-    const gpus = [VIRTUAL.gpu].concat(allGpus.filter((g) => g.s.index < 230));
-    const halo = allGpus.filter((g) => g.s.index >= 230);
-    const boards = inStock(cat.mb).filter((m) => m.s.socket && m.s.ff && m.s.ddr);
+    const gpus = locked('gpu', [VIRTUAL.gpu].concat(allGpus.filter((g) => g.s.index < 230)));
+    const halo = K.gpu ? [] : allGpus.filter((g) => g.s.index >= 230);
+    const boards = locked('mb', inStock(cat.mb).filter((m) => m.s.socket && m.s.ff && m.s.ddr));
     const mems = inStock(cat.mem).filter((r) => r.s.ddr && r.s.gb >= N.ram);
-    const ssds = cheap(inStock(cat.ssd).filter((d) => d.s.tb >= N.ssd && (d.s.kind === 'nvme') && !d.s.enterprise));
-    const cases = cheap(inStock(cat.case).filter((k) => k.s.takes && !k.s.includesPsu && !smallPsuCase(k)));
+    const ssds = K.ssd ? [K.ssd] : cheap(inStock(cat.ssd).filter((d) => d.s.tb >= N.ssd && (d.s.kind === 'nvme') && !d.s.enterprise));
+    const cases = K.case ? [K.case] : cheap(inStock(cat.case).filter((k) => k.s.takes && !k.s.includesPsu && !smallPsuCase(k)));
     const coolers = cheap(inStock(cat.cool).filter((f) => f.s.sockets && !f.s.liquid));
-    const psus = cheap(inStock(cat.psu).filter((x) => x.s.watts && x.s.ff === 'ATX' && x.s.quality >= T.psuQ));
+    // A locked small-form case needs a TFX/SFX supply; a case that comes with its own supply can't take another.
+    if (K.case && K.case.s && K.case.s.includesPsu && !K.psu) return { ok: false, msg: 'The locked case comes with its own power supply. Unlock the case, or choose the parts by hand.' };
+    const smallCase = !!(K.case && smallPsuCase(K.case));
+    const psus = K.psu ? [K.psu] : cheap(inStock(cat.psu).filter((x) => x.s.watts && (smallCase ? x.s.ff && x.s.ff !== 'ATX' : x.s.ff === 'ATX') && (smallCase || x.s.quality >= T.psuQ)));
     if (!cpus.length || !boards.length || !mems.length || !ssds.length || !cases.length || !psus.length) return { ok: false, msg: 'Not enough parts in stock to build from yet. Check the Target catalogue has loaded.' };
 
     // Per socket+ddr: a few cheap boards plus the most upgradable cheap one.
@@ -290,24 +354,24 @@
       boardSets[k] = [...new Set(l.slice(0, 3).concat(pick, best))];
     }
     // Two-stick kits run dual-channel (matters for games and built-in graphics); a single stick only if no kit fits.
-    const memFor = (mb) => { const l = cheap(mems.filter((r) => r.s.ddr === mb.s.ddr && r.s.sticks <= (mb.s.ramSlots || 2))); const kit = l.filter((r) => r.s.sticks === 2); return kit.length ? kit.slice(0, 1) : l.slice(0, 1); };
+    const memFor = (mb) => { if (K.mem) return K.mem.s.ddr === mb.s.ddr && (K.mem.s.sticks || 1) <= (mb.s.ramSlots || 2) ? [K.mem] : []; const l = cheap(mems.filter((r) => r.s.ddr === mb.s.ddr && r.s.sticks <= (mb.s.ramSlots || 2))); const kit = l.filter((r) => r.s.sticks === 2); return kit.length ? kit.slice(0, 1) : l.slice(0, 1); };
     const ssd = ssds[0];
-    const os = keep && keep.os !== undefined ? keep.os : null;
+    const os = K.os !== undefined ? K.os : null;
 
     let best = null;
     const run = (gpuList) => { best = null; for (const cpu of cpus) for (const gpu of gpuList) {
-      if (N.gpu && (gpu.virtual || (gpu.s.index || 0) < N.gpuMin)) continue;
+      if (!K.gpu && N.gpu && (gpu.virtual || (gpu.s.index || 0) < N.gpuMin)) continue;
       if (gpu.virtual && !cpu.s.igpu) continue;
       // Balance: a card far faster than the processor can feed is wasted money.
-      if (!gpu.virtual && cpu.s.perf && gpu.s.index > Math.max(45, cpu.s.perf * 1.6)) continue;
+      if (!K.gpu && !K.cpu && !gpu.virtual && cpu.s.perf && gpu.s.index > Math.max(45, cpu.s.perf * 1.6)) continue;
       const w = tgt.games.length ? worst(cpu, gpu, tgt, data) : { fps: Infinity, known: true };
-      if (tgt.games.length && !w.fps) continue;
+      if (tgt.games.length && !w.fps && !K.gpu) continue;
       const hits = !tgt.games.length || w.fps >= tgt.fps * T.head;
       const boxedOk = cpu.s.cooler === true && !T.cool && cpuWatts(cpu) <= 105;
-      const cool = boxedOk ? VIRTUAL.cool : coolers.find((f) => f.s.sockets.includes(cpu.s.socket));
+      const cool = K.cool ? ((K.cool.virtual ? cpu.s.cooler === true : (K.cool.s.sockets ? K.cool.s.sockets.includes(cpu.s.socket) : true)) ? K.cool : null) : boxedOk ? VIRTUAL.cool : coolers.find((f) => f.s.sockets.includes(cpu.s.socket));
       if (!cool) continue;
       const need = Math.round((cpuWatts(cpu) + gpuWatts(gpu) + 60) / 10) * 10;
-      const psuA = psus.find((x) => x.s.watts >= need * 1.4); if (!psuA) continue;
+      const psuA = psus.find((x) => x.s.watts >= need * (K.psu ? 1 : 1.4)); if (!psuA) continue;
       const psuB = psus.find((x) => x.s.watts >= Math.max(need * 1.4, (cpuWatts(cpu) + 250 + 60) * 1.25));
       for (const ddr of ['DDR5', 'DDR4']) {
         const bset = (boardSets[cpu.s.socket + '|' + ddr] || []).filter((mb) => { const bc = boardCpu(cpu, mb); return (!bc || bc[0] !== 'no') && !(gpu.virtual && noVideo(mb)); });
@@ -315,7 +379,7 @@
         for (const mb of (clean.length ? clean : bset)) {
           // Big graphics cards and high-end builds get a full-size (ATX) case.
           const wantAtx = T.atxCase || (!gpu.virtual && gpuWatts(gpu) >= 200);
-          const kase = cases.find((k) => k.s.takes.includes(mb.s.ff) && (!wantAtx || k.s.takes.includes('ATX'))); if (!kase) continue;
+          const kase = cases.find((k) => { const tk = k.s.takes || k.s.guessed || []; return tk.includes(mb.s.ff) && (K.case || !wantAtx || tk.includes('ATX')); }); if (!kase) continue;
           for (const mem of memFor(mb)) for (const psu of [...new Set([psuA, psuB].filter(Boolean))]) {
             const sel = { cpu, mb, mem, ssd, gpu, psu, case: kase, cool };
             const cost = Object.values(sel).reduce((a, x) => a + (x.virtual ? 0 : x.price), 0);
@@ -340,7 +404,7 @@
     const normal = best;
     const reaches = (b) => !!b && (!tgt.games.length || (b.w && b.w.fps >= tgt.fps));
     if (!reaches(normal) && halo.length) { run(halo); if (!reaches(best)) best = normal || best; }
-    if (!best) return { ok: false, msg: 'No compatible build in stock meets those needs.' };
+    if (!best) return { ok: false, msg: Object.keys(K).some((k) => k !== 'os' && K[k]) ? 'No compatible build works with the locked parts. Unlock one or more and try again.' : 'No compatible build in stock meets those needs.' };
     if (os !== null) best.sel.os = os;
     else { const wins = cheap(inStock(cat.os).filter((o) => o.s.windows && o.s.edition === 'Home')); best.sel.os = wins[0] || cheap(inStock(cat.os).filter((o) => o.s.windows))[0] || VIRTUAL.os; }
     return { ok: true, sel: best.sel, hits: best.hits, w: best.w, up: best.up };
@@ -394,7 +458,7 @@
     return out.sort((a, b) => (b.warn ? 1 : 0) - (a.warn ? 1 : 0) || a.delta - b.delta).slice(0, 4);
   }
 
-  const api = { SLOTS, REQUIRED, VIRTUAL, smallPsuCase, chipsetOf, cpuFamily, boardCpu, enrich, estFps, worst, fit, checks, upgradeOf, needs, price, sellPrice, feePrice, powerNeed, cpuWatts, autoBuild, suggest };
+  const api = { DEFAULT_MARKUPS, PROFIT_DEFAULTS, markupFor, profit, shortName, SLOTS, REQUIRED, VIRTUAL, smallPsuCase, chipsetOf, cpuFamily, boardCpu, enrich, estFps, worst, fit, checks, upgradeOf, needs, price, sellPrice, feePrice, powerNeed, cpuWatts, autoBuild, suggest };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.TMPcbEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

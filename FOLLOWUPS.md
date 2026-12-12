@@ -113,3 +113,15 @@ try a two-battery ThinkPad if one comes in, and a desktop.
 browser) and the capacity history chart. Check the watts look sensible while
 charging and on battery, and that the report opens.
 
+
+## 14. Windows check: PC Builder redesign, saved builds and PDF handout (0.75.0)
+
+Tested here with mocked Target data in Chromium; needs a real Windows run with live Target keys:
+
+- **Photos and zoom:** photos on white tiles in the build list, picker, case gallery and customer view; the zoom button opens the viewer, ← → step through, Esc closes and focus returns.
+- **Margins:** Settings shows the researched per-part markups (processor 6% … case 25%); an older tools.json with a single 15% markup now uses the per-part defaults.
+- **Profit check:** "We build it" / "Target builds it" switch is remembered; the figures add up against a real Target quote (delivery under £500, £35 build charge).
+- **Locks:** lock the graphics card and case, then Pick a build: both stay.
+- **Saved builds:** Save build… under a customer name, close the app, reopen: the build is listed and opens with today's prices; a discontinued part is named and left empty. `pcb-builds.json` sits in the data folder on the stick.
+- **History:** picking, changing parts (after 45 s), saving a quote and making a PDF each add or refresh one history entry; nothing older than 60 days.
+- **PDF handout:** the save dialog opens in Documents with a sensible name; the PDF opens in the default viewer, fits one A4 page, shows the logo from Branding (or the default logo), shop phone/email/address from PC Builder settings, photos, no trade prices or Target codes. Try with no internet (photos missing, PDF still made).

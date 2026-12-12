@@ -212,6 +212,13 @@ contextBridge.exposeInMainWorld('pcb', {
   basket: (args) => ipcRenderer.invoke('pcb:basket', args),         // { lines: [{code, qty}], ref } -> { ordnum, total }
   getSettings: () => ipcRenderer.invoke('pcb:getSettings'),
   saveSettings: (args) => ipcRenderer.invoke('pcb:saveSettings', args),
+  builds: {
+    list: () => ipcRenderer.invoke('pcb:builds:list'),                 // -> { saved: [], history: [] }
+    save: (b) => ipcRenderer.invoke('pcb:builds:save', b),             // named build -> stored build
+    remove: (id) => ipcRenderer.invoke('pcb:builds:delete', { id }),
+    record: (b) => ipcRenderer.invoke('pcb:builds:record', b),         // history entry
+  },
+  handout: (d) => ipcRenderer.invoke('pcb:handout', d),                // customer handout -> PDF saved and opened
 });
 
 contextBridge.exposeInMainWorld('ebay', {
