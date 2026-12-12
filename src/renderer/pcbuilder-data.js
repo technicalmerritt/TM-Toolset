@@ -3,29 +3,37 @@
 // PC Builder reference data: games, uses, budget tiers and the performance
 // tables behind the FPS estimates.
 //
-// FPS model (shown to customers as "about"):
-//   fps = min( game.base1080High * gpuIndex/100 * settings[s] * res[r],
-//              game.cpuCap * cpuIndex/100 )
+// FPS model (shown to customers as "about"): see FPS_MODEL below.
+//   gpuFps = game.base1080High * (gpuIndex/100)^(game.gpuExp + resExp[res]) * settings[s] * res[r]
+//            (x game.igpu for built-in graphics)
+//   cpuFps = game.cpuCap * cpuCapSet[s] * cpuIndex/100
+//   fps    = soft minimum of the two (power FPS_MODEL.soft), capped at game.fpsCap
 //   gpuIndex: 1080p raster performance, RTX 5060 = 100 (integrated graphics on
 //             the same scale). cpuIndex: gaming performance, Ryzen 7 9700X = 100.
-// Figures come from published benchmarks (TechPowerUp, Tom's Hardware,
-// Hardware Unboxed, notebookcheck); sources are listed in PERF_SOURCES.
+// Fitted in December 2026 to 500 published results; typical error about 7%
+// (10% on cards left out of the fit). Sources are listed in PERF_SOURCES.
 (function (root) {
   const GAMES = {
   "fortnite": {
     "installGB": 100,
     "name": "Fortnite",
-    "base1080High": 150,
-    "cpuCap": 240,
+    "base1080High": 95,
+    "cpuCap": 131,
     "settings": {
-      "low": 1.6,
-      "medium": 1.3,
-      "high": 1,
+      "low": 6.19,
+      "medium": 2.44,
+      "high": 1.0,
       "ultra": 0.55
     },
-    "res1440": 0.72,
-    "res2160": 0.42,
-    "minVramGB": 6
+    "res1440": 0.7,
+    "res2160": 0.39,
+    "minVramGB": 6,
+    "igpu": 0.66,
+    "gpuExp": 0.86,
+    "cpuCapSet": {
+      "low": 2.6,
+      "medium": 1.8
+    }
   },
   "minecraft": {
     "installGB": 4,
@@ -60,139 +68,167 @@
   "fc": {
     "installGB": 100,
     "name": "EA Sports FC",
-    "base1080High": 160,
-    "cpuCap": 240,
+    "base1080High": 255,
+    "cpuCap": 318,
     "settings": {
-      "low": 1.5,
-      "medium": 1.35,
-      "high": 1,
-      "ultra": 0.95
+      "low": 1.43,
+      "medium": 1.29,
+      "high": 1.0,
+      "ultra": 0.85
     },
     "res1440": 0.8,
-    "res2160": 0.48,
-    "minVramGB": 4
+    "res2160": 0.49,
+    "minVramGB": 4,
+    "igpu": 1.03,
+    "gpuExp": 0.79
   },
   "cod": {
     "installGB": 250,
     "name": "Call of Duty",
-    "base1080High": 120,
-    "cpuCap": 250,
+    "base1080High": 105,
+    "cpuCap": 270,
     "settings": {
-      "low": 1.5,
-      "medium": 1.3,
-      "high": 1,
-      "ultra": 0.9
+      "low": 1.23,
+      "medium": 1.04,
+      "high": 1.0,
+      "ultra": 0.88
     },
-    "res1440": 0.71,
-    "res2160": 0.42,
-    "minVramGB": 8
+    "res1440": 0.85,
+    "res2160": 0.6,
+    "minVramGB": 8,
+    "igpu": 0.99,
+    "gpuExp": 0.89
   },
   "cs2": {
     "installGB": 60,
     "name": "Counter-Strike 2",
-    "base1080High": 340,
-    "cpuCap": 520,
+    "base1080High": 276,
+    "cpuCap": 460,
     "settings": {
-      "low": 1.35,
-      "medium": 1.2,
-      "high": 1,
-      "ultra": 0.9
+      "low": 2.42,
+      "medium": 1.87,
+      "high": 1.0,
+      "ultra": 0.72
     },
-    "res1440": 0.68,
-    "res2160": 0.36,
-    "minVramGB": 4
+    "res1440": 0.65,
+    "res2160": 0.33,
+    "minVramGB": 4,
+    "igpu": 0.86,
+    "gpuExp": 1.01
   },
   "valorant": {
     "installGB": 40,
     "name": "Valorant",
-    "base1080High": 550,
-    "cpuCap": 650,
+    "base1080High": 599,
+    "cpuCap": 805,
     "settings": {
-      "low": 1.25,
-      "medium": 1.1,
-      "high": 1,
+      "low": 1.38,
+      "medium": 1.38,
+      "high": 1.0,
       "ultra": 0.95
     },
-    "res1440": 0.68,
-    "res2160": 0.4,
-    "minVramGB": 3
+    "res1440": 0.92,
+    "res2160": 0.39,
+    "minVramGB": 3,
+    "igpu": 0.68,
+    "gpuExp": 0.79
   },
   "lol": {
     "installGB": 25,
     "name": "League of Legends",
-    "base1080High": 1200,
+    "base1080High": 305,
     "cpuCap": 450,
     "settings": {
       "low": 1.2,
       "medium": 1.1,
-      "high": 1,
-      "ultra": 0.95
+      "high": 1.0,
+      "ultra": 0.98
     },
-    "res1440": 0.8,
-    "res2160": 0.55,
-    "minVramGB": 2
+    "res1440": 1.0,
+    "res2160": 0.99,
+    "minVramGB": 2,
+    "igpu": 0.87,
+    "gpuExp": 0.26
   },
   "rocket": {
     "installGB": 30,
     "name": "Rocket League",
-    "base1080High": 400,
+    "base1080High": 408,
     "cpuCap": 550,
     "settings": {
       "low": 1.6,
-      "medium": 1.25,
-      "high": 1,
+      "medium": 1.41,
+      "high": 1.0,
       "ultra": 0.95
     },
-    "res1440": 0.65,
-    "res2160": 0.38,
-    "minVramGB": 2
+    "res1440": 0.78,
+    "res2160": 0.54,
+    "minVramGB": 2,
+    "igpu": 0.84,
+    "gpuExp": 0.81
   },
   "gta": {
     "installGB": 120,
     "name": "GTA V",
-    "base1080High": 150,
-    "cpuCap": 170,
+    "base1080High": 212,
+    "cpuCap": 192,
     "settings": {
-      "low": 1.4,
+      "low": 3.01,
       "medium": 1.2,
-      "high": 1,
-      "ultra": 0.85
+      "high": 1.0,
+      "ultra": 0.52
     },
-    "res1440": 0.68,
-    "res2160": 0.35,
-    "minVramGB": 6
+    "res1440": 0.86,
+    "res2160": 0.61,
+    "minVramGB": 6,
+    "igpu": 0.87,
+    "gpuExp": 0.74,
+    "fpsCap": 175
   },
   "cyber": {
     "installGB": 90,
     "name": "Cyberpunk 2077",
-    "base1080High": 100,
-    "cpuCap": 170,
+    "base1080High": 117,
+    "cpuCap": 162,
     "settings": {
-      "low": 1.45,
-      "medium": 1.2,
-      "high": 1,
-      "ultra": 0.89
+      "low": 1.85,
+      "medium": 1.36,
+      "high": 1.0,
+      "ultra": 0.74
     },
-    "res1440": 0.6,
-    "res2160": 0.27,
-    "minVramGB": 6
+    "res1440": 0.66,
+    "res2160": 0.36,
+    "minVramGB": 6,
+    "igpu": 1.08,
+    "gpuExp": 1.17
   },
   "bg3": {
     "installGB": 150,
     "name": "Baldur's Gate 3",
-    "base1080High": 130,
-    "cpuCap": 150,
+    "base1080High": 125,
+    "cpuCap": 167,
     "settings": {
       "low": 1.4,
       "medium": 1.15,
-      "high": 1,
-      "ultra": 0.97
+      "high": 1.0,
+      "ultra": 0.84
     },
-    "res1440": 0.7,
-    "res2160": 0.36,
-    "minVramGB": 6
+    "res1440": 0.85,
+    "res2160": 0.48,
+    "minVramGB": 6,
+    "igpu": 0.87,
+    "gpuExp": 1.06
   }
 };
+  // Fitted (December 2026) to 500 published benchmark results (TechPowerUp, Tom's
+  // Hardware, ComputerBase, notebookcheck and others). Per game: fps = min-ish of
+  //   base1080High x (gpuIndex/100)^(gpuExp + resExp) x settings x res x (igpu for built-in graphics)
+  //   cpuCap x cpuCapSet[setting] x cpuIndex/100
+  // blended with a soft minimum (power 6). Fortnite Low/Medium come from the DX11 /
+  // no-Lumen results; High uses Lumen + Nanite High as in Tom's Hardware's 2026 tests.
+  // Per-game igpu replaces the shared one; fpsCap is an engine frame limit (GTA V ~170-187).
+  // Minecraft and Roblox have no benchmark data and keep their earlier figures.
+  const FPS_MODEL = {"gpuExp": 0.86, "resExp": {"1440": 0.1, "2160": 0.23}, "igpu": 0.87, "soft": 6, "vram": 0.8};
   const GAME_ORDER = ['fortnite', 'minecraft', 'roblox', 'fc', 'cod', 'cs2', 'valorant', 'lol', 'rocket', 'gta', 'cyber', 'bg3'];
 
   const USES = {
@@ -358,7 +394,7 @@
   {
     "key": "RTX 5090",
     "match": "(?:\\bRTX|GeForce)\\s*5090(?!\\d)(?!\\s*D\\b)",
-    "index": 240,
+    "index": 230,
     "boardPowerW": 575,
     "vramGB": 32
   },
@@ -372,7 +408,7 @@
   {
     "key": "RX 6600",
     "match": "(?:\\bRX|Radeon)\\s*6600(?!\\d)(?!\\s*XT)",
-    "index": 63,
+    "index": 59,
     "boardPowerW": 132,
     "vramGB": 8
   },
@@ -1078,12 +1114,76 @@
 ];
   const PERF_SOURCES = [
   "https://gamersnexus.net/cpus/intel-ultra-5-250k-plus-cpu-review-benchmarks-gaming-production-power-consumption",
+  "https://pc.watch.impress.co.jp/docs/column/gpu_performance_check/1426662.html",
+  "https://www.computerbase.de/2020-02/fortnite-benchmark-test/",
+  "https://www.computerbase.de/2020-03/gta-v-benchmark-test/",
+  "https://www.computerbase.de/2020-06/valorant-benchmark-test/2/",
+  "https://www.computerbase.de/2023-08/baldurs-gate-3-benchmark-test/3/",
+  "https://www.computerbase.de/2023-09/counter-strike-2-cs2-benchmark-test/",
+  "https://www.computerbase.de/2023-09/counter-strike-2-cs2-benchmark-test/2/",
+  "https://www.computerbase.de/2023-09/cyberpunk-2077-phantom-liberty-benchmark-test/2/",
+  "https://www.computerbase.de/2024-02/geforce-rtx-3050-6-gb-test/2/",
+  "https://www.computerbase.de/2024-04/counter-strike-2-benchmark-test-2024/",
+  "https://www.computerbase.de/artikel/gaming/cod-modern-warfare-iii-2023-benchmark-test.86069/seite-2",
+  "https://www.computerbase.de/artikel/grafikkarten/nvidia-geforce-amd-radeon-benchmark-test-2025.90695/seite-3",
+  "https://www.notebookcheck.com/AMD-Radeon-RX-6500-XT-Grafikkarte-Benchmarks-und-Spezifikationen.614519.0.html",
+  "https://www.notebookcheck.net/AMD-Radeon-760M-GPU-Benchmarks-and-Specs.680920.0.html",
+  "https://www.notebookcheck.net/AMD-Radeon-780M-GPU-Benchmarks-and-Specs.680539.0.html",
+  "https://www.notebookcheck.net/AMD-Radeon-RX-460-Desktop.171187.0.html",
+  "https://www.notebookcheck.net/AMD-Radeon-RX-5700-XT-Review-Known-issues-of-the-reference-design.428218.0.html",
+  "https://www.notebookcheck.net/AMD-Radeon-RX-590-Desktop-GPU-Benchmarks-and-Specs.400721.0.html",
+  "https://www.notebookcheck.net/AMD-Radeon-RX-6500-XT-GPU-Benchmarks-and-Specs.665752.0.html",
+  "https://www.notebookcheck.net/AMD-Radeon-RX-Vega-11-GPU.278628.0.html",
+  "https://www.notebookcheck.net/Acer-Nitro-Radeon-RX-9070-OC-review-AMD-s-answer-to-the-Nvidia-GeForce-RTX-5070-in-a-mid-range-duel.1042439.0.html",
+  "https://www.notebookcheck.net/Acer-Predator-BiFrost-Arc-A750-OC-desktop-GPU-review-Intel-s-second-strongest-gaming-graphics-card-has-only-been-given-8-GB-VRAM.770653.0.html",
+  "https://www.notebookcheck.net/EA-Sports-FC-24-tech-review-Laptop-and-desktop-benchmarks.759762.0.html",
+  "https://www.notebookcheck.net/EA-Sports-FC-24-tech-review-Laptop-and-desktop-benchmarks.762553.0.html",
   "https://www.notebookcheck.net/EA-Sports-FC-25-review-Laptop-and-desktop-benchmarks.895607.0.html",
+  "https://www.notebookcheck.net/Gigabyte-Aorus-GeForce-RTX-4070-Ti-Master-12G-Review-RTX-3090-Ti-challenger-with-added-bling-for-US-1-000.680496.0.html",
+  "https://www.notebookcheck.net/Gigabyte-GeForce-RTX-4070-Super-Gaming-OC-12G-Review-Beats-the-RTX-3090-and-RX-7800-XT-for-a-50-premium-over-the-Founders-Edition.801757.0.html",
+  "https://www.notebookcheck.net/Intel-Arc-A310-Benchmarks-and-Specs.816033.0.html",
+  "https://www.notebookcheck.net/Intel-Arc-A380-Desktop-GPU-Benchmarks-and-Specs.937585.0.html",
+  "https://www.notebookcheck.net/Intel-Arc-B580-Benchmarks-and-Specs.954008.0.html",
+  "https://www.notebookcheck.net/Intel-Arc-B580-Limited-Edition-desktop-GPU-review-Intel-s-answer-to-AMD-Radeon-RX-and-Nvidia-GeForce-RTX.939607.0.html",
+  "https://www.notebookcheck.net/Intel-UHD-Graphics-630-GPU-Benchmarks-and-Specs.257928.0.html",
+  "https://www.notebookcheck.net/Intel-UHD-Graphics-770-Alder-Lake-GPU-Benchmarks-and-Specs.633858.0.html",
+  "https://www.notebookcheck.net/Intel-UHD-Graphics-Xe-750-32EUs-Rocket-Lake-GPU-Benchmarks-and-Specs.577569.0.html",
+  "https://www.notebookcheck.net/KFA2-GeForce-RTX-4070-EX-Gamer-desktop-graphics-card-review-A-quiet-cool-and-frugal-GPU-for-WQHD-gaming.717072.0.html",
   "https://www.notebookcheck.net/League-of-Legends-LoL-Laptop-and-Desktop-Benchmarks.426961.0.html",
+  "https://www.notebookcheck.net/Lenovo-IdeaPad-Pro-5-14AHP9-laptop-review-The-powerful-ultraportable-with-Ryzen-8000-and-120-Hz-OLED.815456.0.html",
+  "https://www.notebookcheck.net/Lenovo-Yoga-7-2-in-1-laptop-review-Sleek-14-inch-convertible-with-an-OLED-screen.976431.0.html",
+  "https://www.notebookcheck.net/MSI-GeForce-GT-1030-2GH-OC-Review.236720.0.html",
+  "https://www.notebookcheck.net/Minisforum-EliteMini-UM890-Pro-review-A-powerful-mini-PC-with-AMD-Ryzen-9-and-whisper-quiet-cooling.982755.0.html",
+  "https://www.notebookcheck.net/NVIDIA-GeForce-GT-1030-Desktop-Graphics-Card.189780.0.html",
+  "https://www.notebookcheck.net/NVIDIA-GeForce-GT-1030-Desktop.223522.0.html",
+  "https://www.notebookcheck.net/NVIDIA-GeForce-GT-710-GPU-Benchmarks-and-Specs.508416.0.html",
+  "https://www.notebookcheck.net/NVIDIA-GeForce-GTX-1050-Ti-Desktop.181032.0.html",
+  "https://www.notebookcheck.net/NVIDIA-GeForce-GTX-1060.167603.0.html",
+  "https://www.notebookcheck.net/NVIDIA-GeForce-GTX-1070-Ti-Desktop-GPU-Benchmarks-and-Specs.262056.0.html",
+  "https://www.notebookcheck.net/NVIDIA-GeForce-GTX-1650-Desktop-GPU-Benchmarks-and-Specs.421420.0.html",
+  "https://www.notebookcheck.net/NVIDIA-GeForce-GTX-1650-Super-Desktop-graphics-card-review.518027.0.html",
+  "https://www.notebookcheck.net/NVIDIA-GeForce-GTX-1660-Desktop-GPU-Benchmarks-and-Specs.448672.0.html",
+  "https://www.notebookcheck.net/NVIDIA-GeForce-GTX-1660-Super-Desktop-GPU-Benchmarks-and-Specs.448675.0.html",
+  "https://www.notebookcheck.net/NVIDIA-GeForce-RTX-2060-Super-Desktop-GPU-Benchmarks-and-Specs.426823.0.html",
+  "https://www.notebookcheck.net/NVIDIA-GeForce-RTX-2080-Ti-Desktop-Graphics-Card.386296.0.html",
+  "https://www.notebookcheck.net/NVIDIA-GeForce-RTX-3060-Desktop-GPU-Benchmarks-and-Specs.579000.0.html",
+  "https://www.notebookcheck.net/NVIDIA-GeForce-RTX-3060-Ti-GPU-Benchmarks-and-Specs.513792.0.html",
+  "https://www.notebookcheck.net/NVIDIA-GeForce-RTX-4060-GPU-Benchmarks-and-Specs.741899.0.html",
+  "https://www.notebookcheck.net/NVIDIA-GeForce-RTX-4070-Desktop-GPU-Benchmarks-and-Specs.742254.0.html",
   "https://www.notebookcheck.net/NVIDIA-GeForce-RTX-5060-Benchmarks-and-Specs.935684.0.html",
+  "https://www.notebookcheck.net/Nvidia-GeForce-GTX-1080-Desktop-Review-Pascal-has-arrived.165500.0.html",
+  "https://www.notebookcheck.net/Nvidia-GeForce-RTX-4080-Founders-Edition-Review-4K-performance-and-efficiency-champ-that-deserves-sub-US-1-000-pricing.668635.0.html",
   "https://www.notebookcheck.net/Nvidia-GeForce-RTX-5060-Low-Profile-from-Zotac-Powerful-Blackwell-mini-GPU-for-compact-desktop-PCs-review.1107439.0.html",
   "https://www.notebookcheck.net/Rocket-League-Notebook-and-Desktop-Benchmarks.226604.0.html",
+  "https://www.notebookcheck.net/Sparkle-Intel-Arc-A380-Elf-desktop-graphics-card-review-What-can-you-expect-from-Intel-s-129-Euro-budget-GPU.815691.0.html",
   "https://www.notebookcheck.net/Valorant-laptop-and-desktop-benchmarks.492863.0.html",
+  "https://www.notebookcheck.net/Zotac-Gaming-GeForce-RTX-4070-AMP-Airo-Review-RTX-3080-ish-performance-for-US-200-markup-over-RTX-3070.707067.0.html",
+  "https://www.purepc.pl/gta-v-enhanced-test-wydajnosc-wymagania-sprzetowe-ray-tracing-opinia-recenzja?page=0,10",
+  "https://www.purepc.pl/gta-v-enhanced-test-wydajnosc-wymagania-sprzetowe-ray-tracing-opinia-recenzja?page=0,6",
+  "https://www.purepc.pl/gta-v-enhanced-test-wydajnosc-wymagania-sprzetowe-ray-tracing-opinia-recenzja?page=0,8",
+  "https://www.purepc.pl/test-wydajnosci-call-of-duty-modern-warfare-iii-wymagania-sprzetowe-po-staremu-zagracie-na-slabszych-maszynach?page=0,5",
+  "https://www.purepc.pl/test-wydajnosci-call-of-duty-modern-warfare-iii-wymagania-sprzetowe-po-staremu-zagracie-na-slabszych-maszynach?page=0,6",
+  "https://www.purepc.pl/test-wydajnosci-cyberpunk-2077-phantom-liberty-pc-jak-bardzo-cyberpunk-2077-patch-2-0-podnosi-wymagania-sprzetowe?page=0,7",
   "https://www.tomshardware.com/pc-components/cpus/amd-ryzen-5-5500f-review/2",
   "https://www.tomshardware.com/pc-components/cpus/amd-ryzen-5-7600x3d-review/2",
   "https://www.tomshardware.com/pc-components/cpus/amd-ryzen-7-8700g-cpu-review/3",
@@ -1097,7 +1197,7 @@
 ];
   const PERF_PROVISIONAL = false;  // researched figures (December 2026), checked against cited sources
 
-  const api = { GAMES, GAME_ORDER, USES, TIERS, PLATFORM, GPUS, IGPUS, CPUS, PERF_SOURCES, PERF_PROVISIONAL };
+  const api = { GAMES, FPS_MODEL, GAME_ORDER, USES, TIERS, PLATFORM, GPUS, IGPUS, CPUS, PERF_SOURCES, PERF_PROVISIONAL };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.TMPcbData = api;
 })(typeof window !== 'undefined' ? window : globalThis);

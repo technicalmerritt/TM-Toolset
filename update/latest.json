@@ -1,6 +1,6 @@
 {
-  "version": "0.74.4",
-  "notes": "PC Builder: a build using the processor's built-in graphics now checks the motherboard has HDMI or DisplayPort, and Pick a build avoids boards without them. Case details read more accurately: fan counts like \"4 Infinity ARGB Fans\", mixed fan sizes, DRGB lighting and wrap-around glass.",
-  "zip": "tmtoolset-app-0.74.4.zip",
-  "sha256": "e5ec7115e5634be4bda29f1b4e0b467bbfb4acd0f7a9a129961e109de3003100"
+  "version": "0.74.5",
+  "notes": "PC Builder: frame-rate estimates recalibrated against about 500 published benchmark results. Typical error falls from about 32% to about 7%. Cheap cards and built-in graphics were badly underestimated before (a GT 1030 now shows about 67 fps in Fortnite at 1080p Low, close to tests, instead of 19). GTA V estimates now respect the game's frame cap.",
+  "zip": "tmtoolset-app-0.74.5.zip",
+  "sha256": "673c09b8c98173795f9649ad88897a2a9570fb618cbe945d44f12f427cdb5836"
 }

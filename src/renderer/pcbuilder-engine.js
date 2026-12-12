@@ -58,14 +58,22 @@
     const dedicated = gpu && !gpu.virtual;
     const idx = dedicated ? gpu.s.index : cpu.s.igpuIndex;
     if (!idx) return { fps: 0, limit: dedicated ? 'graphics card' : 'built-in graphics', known: !!dedicated && gpu.s.index != null };
+    const M = data.FPS_MODEL || { gpuExp: 1, resExp: {}, igpu: 1, soft: 0, vram: 0.6 };
     const resF = tgt.res === '2160' ? g.res2160 : tgt.res === '1440' ? g.res1440 : 1;
-    const gpuFps = g.base1080High * idx / 100 * (g.settings[tgt.set] || 1) * resF;
-    const cpuFps = g.cpuCap * (cpu.s.perf || 70) / 100;
-    let fps = Math.min(gpuFps, cpuFps);
-    // Not enough video memory: heavy stutter, count it as well short of target.
+    // Fitted to published benchmarks: frame rate grows a little slower than the
+    // graphics index (exponent under 1), more steeply at 4K, and integrated
+    // graphics fall short of their index because they share system memory.
+    const ex = (g.gpuExp != null ? g.gpuExp : M.gpuExp) + ((M.resExp && M.resExp[tgt.res]) || 0);
+    const gpuFps = g.base1080High * Math.pow(idx / 100, ex) * (g.settings[tgt.set] || 1) * resF * (dedicated ? 1 : (g.igpu != null ? g.igpu : (M.igpu || 1)));
+    const cpuFps = g.cpuCap * ((g.cpuCapSet && g.cpuCapSet[tgt.set]) || 1) * (cpu.s.perf || 70) / 100;
+    // Neither part is a hard wall: near the crossover both hold the frame rate back.
+    let fps = M.soft ? Math.pow(Math.pow(gpuFps, -M.soft) + Math.pow(cpuFps, -M.soft), -1 / M.soft) : Math.min(gpuFps, cpuFps);
+    // Too little video memory: flagged whenever settings need more; it costs frames
+    // mainly at Ultra and 4K (8 GB cards keep up at 1080p High in the benchmarks).
     const vram = dedicated ? gpu.s.vram : null;
     const vramShort = vram && g.minVramGB && vram < g.minVramGB && tgt.set !== 'low';
-    if (vramShort) fps *= 0.6;
+    if (vramShort && (tgt.set === 'ultra' || tgt.res === '2160')) fps *= (M.vram || 0.6);
+    if (g.fpsCap) fps = Math.min(fps, g.fpsCap);
     return { fps: Math.round(fps), limit: gpuFps <= cpuFps ? (dedicated ? 'graphics card' : 'built-in graphics') : 'processor', known: !!(cpu.s.perf && (dedicated ? gpu.s.index : true)), vramShort: !!vramShort };
   }
   function worst(cpu, gpu, tgt, data) {
