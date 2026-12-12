@@ -3372,7 +3372,7 @@ summary:focus-visible,
 .bat-live b { font-weight: 600; }
 .bat-live__dot { width: 9px; height: 9px; border-radius: 50%; background: var(--text-dim); flex: none; }
 .bat-live--charging .bat-live__dot, .bat-live--full .bat-live__dot { background: var(--ok-text, #3ec07a); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok-text, #3ec07a) 22%, transparent); }
-.bat-live--idle .bat-live__dot, .bat-live--battery .bat-live__dot { background: var(--warn-text, #f3b23c); box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn-text, #f3b23c) 22%, transparent); }
+.bat-live--idle .bat-live__dot, .bat-live--battery .bat-live__dot, .bat-live--draining .bat-live__dot { background: var(--warn-text, #f3b23c); box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn-text, #f3b23c) 22%, transparent); }
 .bat-live__meta { margin-left: auto; font-size: 12.5px; color: var(--text-dim); }
 .bat-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; align-items: start; margin-bottom: 14px; }
 @media (max-width: 1100px) { .bat-grid { grid-template-columns: minmax(0, 1fr); } }

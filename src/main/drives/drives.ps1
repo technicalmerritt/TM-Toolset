@@ -5,6 +5,7 @@
 # is unavailable (no admin / USB bridge / unsupported controller).
 
 $ErrorActionPreference = 'SilentlyContinue'
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
 $ProgressPreference    = 'SilentlyContinue'
 function Safe { param([scriptblock]$b) try { & $b } catch { $null } }
 trap { try { [Console]::Error.WriteLine('@@FATAL@@' + $_.Exception.Message) } catch { }; exit 1 }

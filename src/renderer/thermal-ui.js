@@ -170,7 +170,8 @@
       const drivesP = (window.drives && window.drives.list) ? window.drives.list().catch(() => null) : Promise.resolve(null);
       const res = await window.thermal.read();
       const dres = await drivesP;
-      lastDrives = (dres && dres.ok && dres.data && Array.isArray(dres.data.drives)) ? dres.data.drives : [];
+      // drives.ps1 gives a single object, not an array, on a PC with one disk.
+      lastDrives = (dres && dres.ok && dres.data) ? arr(dres.data.drives) : [];
       if (!res || !res.ok || !res.data || res.data.ok !== true) {
         els.result.innerHTML = '';
         els.result.appendChild(el('p', 'test-err', 'Could not read temperatures: ' + ((res && res.error) || (res && res.data && res.data.error) || 'unknown')));

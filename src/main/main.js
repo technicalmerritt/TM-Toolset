@@ -50,13 +50,25 @@ function isElevated() {
 // Called before we take the single-instance lock, so the elevated copy can take
 // the lock cleanly. The '--tm-elevated' arg marks the relaunched copy so it
 // never tries to elevate again (belt-and-braces against a loop).
+// The Start-Process command that relaunches this app elevated. When run unpackaged
+// (`npm start`), execPath is the bare electron.exe, so the app folder has to be
+// passed too or the elevated copy opens Electron's empty default window. It goes
+// as an absolute path because an elevated process starts in System32.
+function elevatedStartCommand(extraArgs) {
+  const q = (s) => "'" + String(s).replace(/'/g, "''") + "'";
+  const args = [];
+  if (!app.isPackaged) args.push('"' + app.getAppPath() + '"');
+  args.push(...extraArgs);
+  return `Start-Process -FilePath ${q(process.execPath)}` + (args.length ? ` -ArgumentList ${args.map(q).join(',')}` : '') + ' -Verb RunAs';
+}
+// PowerShell's -EncodedCommand takes base64 of UTF-16LE: no quoting survives cmd.exe untouched otherwise.
+const psEncoded = (cmd) => Buffer.from(cmd, 'utf16le').toString('base64');
+
 function relaunchElevatedSync() {
   try {
-    const exe = process.execPath.replace(/'/g, "''");
     execFileSync(
       'powershell.exe',
-      ['-NoProfile', '-WindowStyle', 'Hidden', '-Command',
-        `Start-Process -FilePath '${exe}' -ArgumentList '--tm-elevated' -Verb RunAs`],
+      ['-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', psEncoded(elevatedStartCommand(['--tm-elevated']))],
       { windowsHide: true, stdio: 'ignore', timeout: 120000 }
     );
     return true;
@@ -2519,14 +2531,13 @@ function registerIpc() {
   ipcMain.handle('app:isElevated', async () => isElevated());
   ipcMain.handle('app:relaunchElevated', async () => {
     try {
-      const exe = process.execPath.replace(/'/g, "''");
       // Launch a fully-detached helper via `cmd /c start`, so it is owned by the
       // shell (not this app) and survives our exit. It waits for us to close
       // (releasing the single-instance lock) then relaunches elevated via UAC.
-      const inner = `Start-Sleep -Milliseconds 1000; Start-Process -FilePath '${exe}' -Verb RunAs`;
+      const inner = `Start-Sleep -Milliseconds 1000; ${elevatedStartCommand([])}`;
       spawn(
         'cmd.exe',
-        ['/c', 'start', '', '/min', 'powershell.exe', '-NoProfile', '-WindowStyle', 'Hidden', '-Command', inner],
+        ['/c', 'start', '', '/min', 'powershell.exe', '-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', psEncoded(inner)],
         { detached: true, stdio: 'ignore', windowsHide: true }
       ).unref();
       setTimeout(() => app.quit(), 300);
@@ -2856,7 +2867,14 @@ function registerIpc() {
       const s = await readPcbSettings(); const h = s.handout || {};
       d.shop = { name: d.shop.name, phone: h.phone || '', email: h.email || '', address: h.address || '', website: h.website || '' };
       d.validDays = Math.round(Math.min(60, Math.max(1, Number(h.validDays) || 7)));
-      if (!d.logo) { try { d.logo = 'data:image/svg+xml;base64,' + (await fsp.readFile(path.join(__dirname, '..', 'renderer', 'logo-light.svg'))).toString('base64'); } catch { /* text name instead */ } }
+      // Logo: an uploaded one (already in d.logo), else a Branding preset's bundled file,
+      // else the TM logo, but only for the TM brand: another shop's name prints as text.
+      if (!d.logo) {
+        const preset = a && typeof a.logoFile === 'string' && /^logo-[a-z0-9-]+\.svg$/.test(a.logoFile) ? a.logoFile : '';
+        const isTm = !d.shop.name || d.shop.name === 'Technical Merritt Computer Services';
+        const file = preset || (isTm ? 'logo-light.svg' : '');
+        if (file) { try { d.logo = 'data:image/svg+xml;base64,' + (await fsp.readFile(path.join(__dirname, '..', 'renderer', file))).toString('base64'); } catch { /* text name instead */ } }
+      }
       // Product photos come only from Target's image hosts, through the same capped fetcher as the builder.
       const images = {};
       await Promise.all(d.parts.filter((p) => p.imageUrl).map(async (p) => { try { const r = await pcbTarget.image(p.imageUrl); if (r && r.ok) images[p.imageUrl] = r.data; } catch { /* no photo */ } }));

@@ -109,11 +109,23 @@ async function loadDiskCache() {
   const f = cacheFile(); if (!f || areaCache.size) return;
   try { const j = JSON.parse(await fsp.readFile(f, 'utf8')); for (const [k, v] of Object.entries(j.areas || {})) if (v && Array.isArray(v.items)) areaCache.set(k, { ts: v.ts || 0, items: v.items, disk: true }); if (Array.isArray(j.areaList)) areaList = j.areaList; } catch { /* no cache yet */ }
 }
-async function saveDiskCache() {
+// Part types load in parallel and each one saves the cache. Only one write runs at
+// a time; a save asked for meanwhile runs once more afterwards, so the file always
+// ends up with every part type that has loaded.
+let saving = null, saveAgain = false;
+async function writeDiskCache() {
   const f = cacheFile(); if (!f) return;
   const areas = {}; for (const [k, v] of areaCache) areas[k] = { ts: v.ts, items: v.items };
-  const tmp = f + '.tmp-' + process.pid;
+  const tmp = f + '.tmp-' + process.pid + '-' + Date.now().toString(36);
   try { await fsp.writeFile(tmp, JSON.stringify({ areaList, areas }), 'utf8'); await fsp.rename(tmp, f); } catch { try { await fsp.rm(tmp, { force: true }); } catch { /* ignore */ } }
+}
+function saveDiskCache() {
+  if (saving) { saveAgain = true; return saving; }
+  saving = (async () => {
+    try { do { saveAgain = false; await writeDiskCache(); } while (saveAgain); }
+    finally { saving = null; }
+  })();
+  return saving;
 }
 
 async function areas(creds) {

@@ -72,11 +72,14 @@
     const charging = list.some((x) => x.charging);
     const inW = list.reduce((a, x) => a + (BAD_RATE(x.chargeRate) ? 0 : x.chargeRate), 0) / 1000;
     const outW = list.reduce((a, x) => a + (BAD_RATE(x.dischargeRate) ? 0 : x.dischargeRate), 0) / 1000;
+    // Plugged in yet discharging: the adapter can't keep up (wrong wattage, weak USB-C charger).
+    const draining = list.some((x) => x.discharging);
     let state = 'unknown';
-    if (online === true) state = (charging || inW >= 1) ? 'charging' : (pct != null && pct >= 95) ? 'full' : 'idle';
+    if (online === true) state = (charging || inW >= 1) ? 'charging' : draining ? 'draining' : (pct != null && pct >= 95) ? 'full' : 'idle';
     else if (online === false) state = 'battery';
     const w = (n) => (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10) + ' W';
     const head = state === 'charging' ? 'Plugged in · charging' + (inW >= 1 ? ' at ' + w(inW) : '')
+      : state === 'draining' ? 'Plugged in · battery still draining' + (outW >= 1 ? ' at ' + w(outW) : '')
       : state === 'full' ? 'Plugged in · fully charged'
         : state === 'idle' ? 'Plugged in · not charging'
           : state === 'battery' ? 'On battery' + (outW >= 1 ? ' · using ' + w(outW) : '')
@@ -107,6 +110,7 @@
     card.appendChild(el('h3', 'bat-side__title', 'Charger check'));
     let status, cls, text;
     if (L.state === 'charging') { cls = 'good'; status = 'Charging normally'; text = L.inW >= 1 ? 'The adapter is putting ' + Math.round(L.inW) + ' W into the battery.' + (L.inW < 15 && L.pct != null && L.pct < 80 ? ' That’s slow for a laptop: check the adapter’s wattage and the cable, or try another charger.' : '') : 'Windows says the battery is charging.'; }
+    else if (L.state === 'draining') { cls = 'warn'; status = 'Plugged in but draining'; text = 'The adapter isn’t supplying enough power for this laptop, so the battery is making up the difference' + (L.outW >= 1 ? ' (' + Math.round(L.outW) + ' W)' : '') + '. Check the adapter’s wattage against the original, then the cable and the DC jack or USB-C port.'; }
     else if (L.state === 'full') { cls = 'good'; status = 'Plugged in and full'; text = 'The battery is full, so it isn’t taking charge. Normal.'; }
     else if (L.state === 'idle') { cls = 'warn'; status = 'Plugged in, not charging'; text = (L.pct != null ? 'It’s holding at ' + L.pct + '%. ' : '') + 'Before blaming the charger, check for a charge limit, which stops charging at about 55-80% to protect the battery. On this laptop that’s in ' + limitPlace(data) + '. If no limit is set, try another adapter, then the DC jack or USB-C port.'; }
     else if (L.state === 'battery') { cls = 'warn'; status = 'Running on battery'; text = 'Plug the charger in and press Refresh: it should say “charging”. If it doesn’t, test another adapter, then the DC jack or USB-C port.'; }
@@ -179,7 +183,10 @@
     const byMonth = new Map();
     for (const r of mine) { const d = new Date(r.start); byMonth.set(d.getUTCFullYear() * 12 + d.getUTCMonth(), { t: Date.parse(r.start), full: r.full, design: r.design }); }
     const pts = Array.from(byMonth.values()).sort((a, b) => a.t - b.t);
-    if (pts.length < 3 || pts[pts.length - 1].t - pts[0].t < 60 * 86400e3) return { pts: [], lastChange, since: mine.length ? Date.parse(mine[0].start) : null };
+    // Enough history means 60 days of real rows (not the gap between month-end points).
+    const rowT = (r) => Date.parse(r.start);
+    const spanMs = mine.length ? rowT(mine[mine.length - 1]) - rowT(mine[0]) : 0;
+    if (pts.length < 3 || spanMs < 60 * 86400e3) return { pts: [], lastChange, since: mine.length ? rowT(mine[0]) : null };
     // Trend over the last 12 months.
     const recent = pts.filter((p) => p.t >= pts[pts.length - 1].t - 365 * 86400e3);
     const n = recent.length; const mx = recent.reduce((a, p) => a + p.t, 0) / n; const my = recent.reduce((a, p) => a + p.full, 0) / n;
@@ -193,12 +200,14 @@
     // An unsettled gauge swings: consecutive recent rows more than 8% apart.
     const tail = mine.slice(-12); let swing = false;
     for (let i = 1; i < tail.length; i++) if (Math.abs(tail[i].full - tail[i - 1].full) / tail[i].design > 0.08) swing = true;
-    return { pts, design, slopeWhPerMonth: slopePerMs * 30.44 * 86400e3 / 1000, months: Math.round((recent[n - 1].t - recent[0].t) / (30.44 * 86400e3)), reachAt, target, lastChange, swing, since: pts[0].t };
+    const lastRowT = rowT(mine[mine.length - 1]);
+    const firstRecentRow = mine.find((r) => rowT(r) >= lastRowT - 365 * 86400e3) || mine[0];
+    return { pts, design, slopeWhPerMonth: slopePerMs * 30.44 * 86400e3 / 1000, months: Math.max(1, Math.round((lastRowT - rowT(firstRecentRow)) / (30.44 * 86400e3))), reachAt, target, lastChange, swing, since: pts[0].t };
   }
 
   function historyCard(data) {
     const H = history(data);
-    if (!H || (!H.pts.length && !H.lastChange)) return null;
+    if (!H || (!H.pts.length && !H.lastChange && !H.since)) return null;
     const card = el('section', 'bat-hist');
     const title = H.pts.length ? 'Capacity since ' + monthYear(new Date(H.pts[0].t), true) : 'Capacity history';
     card.appendChild(el('h3', 'bat-side__title', title));
@@ -211,9 +220,10 @@
       setTimeout(draw, 0);
     }
     const notes = [];
-    if (H.pts.length && H.slopeWhPerMonth < -0.05) notes.push('Lost about ' + Math.abs(H.slopeWhPerMonth).toFixed(1) + ' Wh a month over the last ' + Math.max(1, H.months) + ' months.' + (H.reachAt ? ' At this rate it reaches 60% health (' + Math.round(H.target / 1000) + ' Wh) around ' + monthYear(new Date(H.reachAt), true) + '.' : ''));
-    else if (H.pts.length) notes.push('Capacity has held steady over the last ' + Math.max(1, H.months) + ' months.');
-    if (H.lastChange) notes.push('A new pack was fitted around ' + monthYear(new Date(H.lastChange), true) + '; the chart starts from then.');
+    const span = H.months === 1 ? 'month' : H.months + ' months';
+    if (H.pts.length && H.slopeWhPerMonth < -0.05) notes.push('Lost about ' + Math.abs(H.slopeWhPerMonth).toFixed(1) + ' Wh a month over the last ' + span + '.' + (H.reachAt ? ' At this rate it reaches 60% health (' + Math.round(H.target / 1000) + ' Wh) around ' + monthYear(new Date(H.reachAt), true) + '.' : ''));
+    else if (H.pts.length) notes.push('Capacity has held steady over the last ' + span + '.');
+    if (H.lastChange) notes.push('A new pack was fitted around ' + monthYear(new Date(H.lastChange), true) + (H.pts.length ? '; the chart starts from then.' : '. There isn’t enough history since then for a trend yet.'));
     else if (H.since && !H.pts.length) notes.push('Windows has only a short history for this pack, so there’s no trend yet.');
     if (H.swing) notes.push('The readings jump around, so the battery’s gauge may need calibrating: charge to 100%, run it down to about 5%, then charge to 100% without interruption, and check again.');
     notes.forEach((t) => card.appendChild(el('p', 'bat-side__text', t)));

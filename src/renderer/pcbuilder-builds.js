@@ -59,24 +59,30 @@
   // ---------- status of a saved build against today's Target stock ----------
   function status(b) {
     const s = st(); if (!s.ready) return { cls: '', text: '' };
-    let gone = 0, out = 0, diff = 0;
+    let gone = 0, out = 0, diff = 0, unloaded = 0;
     for (const k of Object.keys(b.parts)) {
       const sp = b.parts[k]; if (sp.virtual) continue;
+      // A part type that failed to load from Target isn't "no longer sold".
+      if (s.errors && s.errors[k]) { unloaded++; continue; }
       const p = U().findCode(k, sp.code);
       if (!p) { gone++; continue; }
       if (!(p.stock > 0)) out++;
       if (p.price && sp.price) diff += U().sell(k, p) - U().sell(k, Object.assign({}, p, { price: sp.price }));
     }
     if (gone) return { cls: 'pcb-warnT', text: gone + ' part' + (gone > 1 ? 's' : '') + ' no longer sold: pick ' + (gone > 1 ? 'replacements' : 'a replacement') };
+    if (unloaded) return { cls: 'pcb-warnT', text: 'Couldn’t check ' + unloaded + ' part' + (unloaded > 1 ? 's' : '') + ' against Target: use Try again' };
     if (out) return { cls: 'pcb-warnT', text: out + ' part' + (out > 1 ? 's' : '') + ' out of stock at Target today' };
     if (Math.abs(diff) >= 0.5) return { cls: 'pcb-warnT', text: 'Prices changed since it was saved (' + (diff > 0 ? '+' : '−') + U().gbp(Math.abs(diff)) + ')' };
     return { cls: 'pcb-good', text: '✓ All parts in stock at the same price' };
   }
 
   // ---------- open a saved or past build ----------
+  // Returns true when every part opened, otherwise why not: 'loading' (nothing
+  // changed), 'missing' (a part is no longer sold) or 'unloaded' (a part type
+  // didn't load from Target).
   async function open(b) {
     const s = st();
-    if (!s.ready || E().SLOTS.some((k) => s.loading[k])) { U().toast('Wait for Target stock to finish loading, then open the build.'); return false; }
+    if (!s.ready || E().SLOTS.some((k) => s.loading[k])) { U().toast('Wait for Target stock to finish loading, then open the build.'); return 'loading'; }
     if (s.sel.cpu && sigOf(snapshot().parts) !== sigOf(b.parts)) await record();   // the build on screen goes into the history first
     const missing = []; const unloaded = []; let was = 0, now = 0; s.pending = {};
     for (const k of E().SLOTS) {
@@ -98,7 +104,7 @@
     s.msg = msg; s.msgOk = !missing.length && !unloaded.length; s.purposeOpen = false; s.showBuilds = false;
     s.cur = missing.length ? (E().SLOTS.find((k) => b.parts[k] && !s.sel[k] && !s.pending[k]) || 'cpu') : 'cpu';
     U().render(); focusAfterPanel();
-    return !missing.length && !unloaded.length;
+    return missing.length ? 'missing' : unloaded.length ? 'unloaded' : true;
   }
   // The Builds panel has closed: put focus somewhere sensible instead of losing it.
   function focusAfterPanel() { const t = document.querySelector('[data-fk="save-build"]') || document.querySelector('#pcbBuildsBtn'); if (t) t.focus(); }
@@ -138,7 +144,13 @@
 
   // ---------- customer handout PDF ----------
   async function handout(b) {
-    if (b && !(await open(b))) { if (st().ready) U().toast('Replace the missing parts before making a handout.'); return; }
+    if (b) {
+      const r = await open(b);
+      // 'loading' already showed the wait message.
+      if (r === 'missing') { U().toast('Replace the missing parts before making a handout.'); return; }
+      if (r === 'unloaded') { U().toast('Some parts couldn’t load from Target. Use Try again, then make the handout.'); return; }
+      if (r !== true) return;
+    }
     const s = st();
     const missing = Object.keys(E().REQUIRED).filter((k) => !s.sel[k]); const blocked = E().checks(s.sel).filter(([, f]) => f[0] === 'no');
     if (missing.length || blocked.length) { U().toast(missing.length ? 'Choose ' + missing.map((k) => U().SLOT_META[k].name.toLowerCase()).join(', ') + ' before making a handout.' : 'Fix the parts that won’t fit before making a handout.'); return; }
@@ -161,6 +173,8 @@
       fpsHead: T.games.length ? 'How games will run · ' + U().RES[T.res] + ' ' + U().SETN[T.set] : '', aim: T.games.length ? T.fps : 0,
       fps: T.games.map((g) => ({ game: D_.GAMES[g].name, fps: E().estFps(s.sel.cpu, s.sel.gpu, g, T, D_).fps })),
       grow: grow ? grow + '.' : '', shop: { name: theme.brand || 'Technical Merritt Computer Services' }, accent: theme.accent || '', logo: theme.logo && /^data:image\//.test(theme.logo) ? theme.logo : '',
+      // A Branding preset's logo is a bundled file (e.g. logo-oaklands.svg); main reads it.
+      logoFile: theme.logo && /^logo-[a-z0-9-]+\.svg$/.test(theme.logo) ? theme.logo : '',
     };
     U().toast('Making the handout…');
     try {
@@ -255,7 +269,7 @@
     const label = saved ? b.name : 'build from ' + when(b.updated);
     const o = btn('btn btn--sm btn--primary', 'Open', null, () => open(b)); o.setAttribute('aria-label', 'Open ' + label); o.setAttribute('data-fk', 'bopen-' + b.id); acts.appendChild(o);
     const p = btn('btn btn--sm', 'PDF', null, () => handout(b)); p.setAttribute('aria-label', 'Customer handout for ' + label); acts.appendChild(p);
-    if (!saved) { const sa = btn('btn btn--sm', 'Save as…', null, async () => { await open(b); startSave({ name: '' }); }); sa.setAttribute('aria-label', 'Save ' + label + ' with a name'); acts.appendChild(sa); }
+    if (!saved) { const sa = btn('btn btn--sm', 'Save as…', null, async () => { if ((await open(b)) === 'loading') return; startSave({ name: '' }); }); sa.setAttribute('aria-label', 'Save ' + label + ' with a name'); acts.appendChild(sa); }
     const d = btn('btn btn--sm btn--ghost', 'Delete', null, () => remove(b)); d.setAttribute('aria-label', 'Delete ' + label); acts.appendChild(d);
     r.appendChild(acts);
     return r;

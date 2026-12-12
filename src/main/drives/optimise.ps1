@@ -16,6 +16,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# UTF-8 output, so Windows' own messages in other languages reach the app intact.
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
 $TaskPath = '\Microsoft\Windows\Defrag\'
 $TaskName = 'ScheduledDefrag'
 

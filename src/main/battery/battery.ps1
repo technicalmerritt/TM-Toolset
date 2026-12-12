@@ -105,6 +105,22 @@ foreach ($s in @($bs | Where-Object { $_ })) {
 
 $batCount = 0
 try { $batCount = [int]((@($bats) | Measure-Object).Count) } catch { $batCount = 0 }
+
+# Two packs (some ThinkPads): the PC's charge is the whole of both, not the first pack's.
+if ($w.Count -gt 1) {
+  $pct = $null
+  try {
+    $rem = 0; $fullSum = 0
+    foreach ($l in @($live)) { if ($null -ne $l.remainingCapacity) { $rem += $l.remainingCapacity } }
+    foreach ($b in @($bats)) { if ($null -ne $b.fullChargeCapacity) { $fullSum += $b.fullChargeCapacity } }
+    if (@($live).Count -eq $w.Count -and $batCount -eq $w.Count -and $fullSum -gt 0 -and $rem -gt 0) { $pct = [int][math]::Min(100, [math]::Round(100 * $rem / $fullSum)) }
+  } catch { $pct = $null }
+  if ($null -eq $pct) {
+    $vals = @($w | ForEach-Object { $_.EstimatedChargeRemaining } | Where-Object { $null -ne $_ })
+    if ($vals.Count -gt 0) { $pct = [int][math]::Round((($vals | Measure-Object -Average).Average)) }
+  }
+  if ($null -ne $pct) { $cur = $pct }
+}
 $out.hasBattery       = ($batCount -gt 0)
 $out.batteries        = @($bats)
 $out.reportRead       = $reportRead

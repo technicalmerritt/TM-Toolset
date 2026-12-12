@@ -2,7 +2,17 @@
 
 Dev notes only. **Not shipped to the fleet** (the release zips stage specific `src/` files; this file is never included). A running list of things that need hardware, a live Windows box, or a decision from Jonny before they can be finished. We'll work through these in a dedicated testing session.
 
-_Last updated: 2026-12-11 (GPU live sensors 0.71.0; Backup busy-lock 0.71.1)_
+_Last updated: 2026-12-12 (first real Windows run of sections 13-15; fixes in 0.76.2)_
+
+**Dev setup on Windows (12 Dec):** `npm install` doesn't run Electron's install
+script (npm's allowScripts), and running `node node_modules/electron/install.js`
+by hand under Node 26 downloads the zip but `extract-zip` silently writes only
+the licence file. Fix: unzip `%LOCALAPPDATA%\electron\Cache\...\electron-v33.4.11-win32-x64.zip`
+into `node_modules/electron/dist` and write `electron.exe` (no newline) to
+`node_modules/electron/path.txt`. Start with
+`node_modules\electron\dist\electron.exe . --tm-elevated` to skip the UAC relaunch
+(non-admin), or run it from an elevated shell. Before 0.76.2 the UAC relaunch
+under `npm start` opened Electron's empty default window.
 
 ---
 
@@ -113,6 +123,17 @@ try a two-battery ThinkPad if one comes in, and a desktop.
 browser) and the capacity history chart. Check the watts look sensible while
 charging and on battery, and that the report opens.
 
+**Tested 12 Dec on a Dell XPS 15 9520 (PS 5.1, one pack, charging), non-elevated:**
+card, Refresh, live line (15-20 W charging, matches BatteryStatus ChargeRate),
+Open full Windows report all work; no tm_batt_*.xml left in %TEMP%. (powercfg
+itself leaves %TEMP%\battery-report.xml on every /batteryreport run; not ours.)
+Fixed in 0.76.2: the history chart never appeared with ~2 months of history
+(span measured between month-end points) and its "short history" note was dead
+code; plugged-in-but-discharging now has its own state; two-pack charge %.
+**Still to do:** Send to Syncro (not pressed: posts to a live ticket), on-battery
+watts, a two-battery ThinkPad (two-pack charge only tested with stub data), a desktop,
+and the new "draining" state on an underpowered USB-C charger.
+
 
 ## 14. Windows check: PC Builder redesign, saved builds and PDF handout (0.75.0)
 
@@ -126,6 +147,14 @@ Tested here with mocked Target data in Chromium; needs a real Windows run with l
 - **History:** picking, changing parts (after 45 s), saving a quote and making a PDF each add or refresh one history entry; nothing older than 60 days.
 - **PDF handout:** the save dialog opens in Documents with a sensible name; the PDF opens in the default viewer, fits one A4 page, shows the logo from Branding (or the default logo), shop phone/email/address from PC Builder settings, photos, no trade prices or Target codes. Try with no internet (photos missing, PDF still made).
 
+**12 Dec:** still no Target keys on the test PC, so none of the above was run live; the
+tab loads cleanly and shows the keys screen. A code review fixed in 0.76.2: the Oaklands
+preset logo was replaced by the TM logo on the handout (and another shop name without a
+logo now prints as text); a part type that failed to load counted as "no longer sold";
+PDF/Save as from a Builds row during Refresh stock gave the wrong message or saved the
+build on screen; overlapping catalogue-cache writes could race. Check the Oaklands handout
+and a Target load failure (e.g. go offline after loading) when keys are available.
+
 ## 15. Windows check: drive optimisation in Drive Health (0.76.0, reworked 0.76.1)
 
 Tested here with stand-in Windows commands under PowerShell 7 and mocked drive data in Chromium; needs a real Windows run (the shipped app always runs as administrator):
@@ -135,3 +164,14 @@ Tested here with stand-in Windows commands under PowerShell 7 and mocked drive d
 - **Actions:** Optimise now (TRIM) on an SSD; Defragment now on a hard drive asks first, shows Windows' progress messages in the card and the top-bar activity list, then checks the new level automatically. "Turn TRIM back on" only reports success if Windows now says TRIM is on.
 - **Refusals:** no defragment is ever offered or run on an SSD; no TRIM on a hard drive.
 - **Syncro:** a drive's note lists the work done (e.g. "D: defragmented, 22% → 3%", "C: TRIM run 10:41"); PC-wide settings appear once, and in a single-drive note only for the drive that holds Windows.
+
+**Tested 12 Dec (XPS 15 9520, one NVMe SSD C:, no hard drive, non-elevated):** `-Action info`
+returns in ~4.7 s and matches drives-opt.js field for field; the card shows TRIM On, weekly
+task On, last started "Not recorded", C: SSD "No record", actions disabled with the
+admin note. Those blanks are true: ScheduledDefrag has never run on this PC (result
+267011) and there are no Microsoft-Windows-Defrag events at all. `analyse` refuses
+without admin; an unknown letter says "not found". Fixed in 0.76.2: UTF-8 output
+(non-English Windows messages and defrag progress were garbled to U+FFFD; proven with a
+scratch script through ps-runner). **Still to do:** elevated run, `retrim` on C: to check
+the event-258 "Last optimised (TRIM)" parsing, and everything on a PC with a hard drive
+(analyse via WMI vs dfrgui, defrag progress, Syncro note).

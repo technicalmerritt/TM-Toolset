@@ -1,6 +1,6 @@
 {
-  "version": "0.76.1",
-  "notes": "Storage: drive optimisation re-checked. Fragmentation now read from the correct Windows field, with a fallback when Windows only says a defrag is recommended. TRIM and weekly-task fixes only report success when Windows confirms them. Last-optimised dates match the right drive. Defrag progress shows in the card and the top bar, and fragmentation is re-checked afterwards. Send to Syncro waits for the status, posts once, and says if it could not be read. Screen reader announcements and focus fixes.",
-  "zip": "tmtoolset-app-0.76.1.zip",
-  "sha256": "b289ab6cfe7690fa0604102ee0f0606899c771e35391b8a1384655f9f7ec6c4f"
+  "version": "0.76.2",
+  "notes": "Fixes from testing on a real Windows laptop. Battery: the capacity history chart now appears once Windows has two months of readings, and says so when it doesn't yet. A laptop that's plugged in but still draining now says the charger can't keep up instead of pointing at a charge limit. Two-battery laptops show the charge of both packs. Thermals: the drive temperature now shows on PCs with a single drive. Storage: Windows messages in other languages show correctly. PC Builder: the handout uses the Oaklands logo when that branding is chosen, and another shop's name prints as text instead of the TM logo. A part type that didn't load from Target is no longer called discontinued, the PDF button explains what to do, and Save as no longer saves the wrong build while stock is refreshing.",
+  "zip": "tmtoolset-app-0.76.2.zip",
+  "sha256": "46bf8d71a22b24c7a1dc6617488e67b0dd475d3735f3b53e81ff27a60bd7cc6f"
 }
