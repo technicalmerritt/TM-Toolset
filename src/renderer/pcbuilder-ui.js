@@ -243,7 +243,7 @@
     const sel = (id, label, opts, val, key, num) => { const f = el('div', 'pcb-field'); const l = el('label', null, label); l.htmlFor = id; const s = el('select'); s.id = id; for (const [k, v] of opts) { const o = el('option', null, v); o.value = k; if (String(k) === String(val)) o.selected = true; s.appendChild(o); } s.addEventListener('change', () => { T[key] = num ? +s.value : s.value; st.msg = ''; render(); }); f.append(l, s); return f; };
     sels.appendChild(sel('pcbRes', 'Resolution', Object.entries(RES), T.res, 'res'));
     sels.appendChild(sel('pcbSet', 'Graphics', Object.entries(SETN), T.set, 'set'));
-    sels.appendChild(sel('pcbFps', 'Aim for', [60, 120, 144, 165, 240].map((n) => [n, n + ' fps']), T.fps, 'fps', true));
+    sels.appendChild(sel('pcbFps', 'Aim for', [[30, '30 fps · playable'], [45, '45 fps'], [60, '60 fps · smooth'], [120, '120 fps · competitive'], [144, '144 fps'], [165, '165 fps'], [240, '240 fps']], T.fps, 'fps', true));
     g.appendChild(sels);
     const res = el('div', 'pcb-fpslist');
     if (!T.games.length) res.appendChild(el('div', 'muted', 'No games picked: the build is sized for the uses above.'));

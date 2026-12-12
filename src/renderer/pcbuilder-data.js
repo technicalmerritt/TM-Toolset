@@ -13,6 +13,7 @@
 (function (root) {
   const GAMES = {
   "fortnite": {
+    "installGB": 100,
     "name": "Fortnite",
     "base1080High": 150,
     "cpuCap": 240,
@@ -27,6 +28,7 @@
     "minVramGB": 6
   },
   "minecraft": {
+    "installGB": 4,
     "name": "Minecraft",
     "base1080High": 600,
     "cpuCap": 240,
@@ -41,6 +43,7 @@
     "minVramGB": 2
   },
   "roblox": {
+    "installGB": 4,
     "name": "Roblox",
     "base1080High": 240,
     "cpuCap": 220,
@@ -55,6 +58,7 @@
     "minVramGB": 3
   },
   "fc": {
+    "installGB": 100,
     "name": "EA Sports FC",
     "base1080High": 160,
     "cpuCap": 240,
@@ -69,6 +73,7 @@
     "minVramGB": 4
   },
   "cod": {
+    "installGB": 250,
     "name": "Call of Duty",
     "base1080High": 120,
     "cpuCap": 250,
@@ -83,6 +88,7 @@
     "minVramGB": 8
   },
   "cs2": {
+    "installGB": 60,
     "name": "Counter-Strike 2",
     "base1080High": 340,
     "cpuCap": 520,
@@ -97,6 +103,7 @@
     "minVramGB": 4
   },
   "valorant": {
+    "installGB": 40,
     "name": "Valorant",
     "base1080High": 550,
     "cpuCap": 650,
@@ -111,6 +118,7 @@
     "minVramGB": 3
   },
   "lol": {
+    "installGB": 25,
     "name": "League of Legends",
     "base1080High": 1200,
     "cpuCap": 450,
@@ -125,6 +133,7 @@
     "minVramGB": 2
   },
   "rocket": {
+    "installGB": 30,
     "name": "Rocket League",
     "base1080High": 400,
     "cpuCap": 550,
@@ -139,6 +148,7 @@
     "minVramGB": 2
   },
   "gta": {
+    "installGB": 120,
     "name": "GTA V",
     "base1080High": 150,
     "cpuCap": 170,
@@ -153,6 +163,7 @@
     "minVramGB": 6
   },
   "cyber": {
+    "installGB": 90,
     "name": "Cyberpunk 2077",
     "base1080High": 100,
     "cpuCap": 170,
@@ -167,6 +178,7 @@
     "minVramGB": 6
   },
   "bg3": {
+    "installGB": 150,
     "name": "Baldur's Gate 3",
     "base1080High": 130,
     "cpuCap": 150,

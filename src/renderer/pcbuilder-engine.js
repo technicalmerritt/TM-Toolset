@@ -73,6 +73,44 @@
 
   // ---- compatibility ----
   // Returns ['ok' | 'check' | 'no', reason].
+  // ---- processor vs board chipset ----
+  // Same socket isn't enough: e.g. B550/A520 boards can't run Ryzen 3000G/2000G
+  // APUs or Ryzen 1000/2000, and older chipsets need a BIOS update for newer
+  // processors. Returns null (no opinion) or ['no'|'check', reason].
+  function chipsetOf(mb) { const m = String((mb && mb.title) || '').match(/\b([ABHXZ]\d{3})E?(?=[A-Z]{0,2}(?:\b|[-\s/+])|$)/i); return m ? m[1].toUpperCase() : ''; }
+  function cpuFamily(cpu) {
+    const t = String((cpu && cpu.title) || '');
+    let m = t.match(/Athlon\s*(?:Silver|Gold)?\s*(\d{3,4})\s*GE?\b/i); if (m) return 'apu-old';
+    m = t.match(/Ryzen\s*[3579]\s*(?:PRO\s*)?(\d{4})([A-Z0-9]*)/i);
+    if (m) {
+      const n = +m[1], suf = m[2].toUpperCase(), g = /G/.test(suf);
+      if (n >= 9000 && n < 10000) return 'am5-9000';
+      if (n >= 8000 && n < 9000) return 'am5-8000';
+      if (n >= 7000 && n < 8000) return 'am5-7000';
+      if (n >= 5000 && n < 6000) return 'zen3';
+      if (n >= 4000 && n < 5000) return 'zen2apu';
+      if (n >= 3000 && n < 4000) return g ? 'apu-old' : 'zen2';
+      if (n >= 2000 && n < 3000) return g ? 'apu-old' : 'zenplus';
+      if (n >= 1000 && n < 2000) return 'zen1';
+    }
+    m = t.match(/\bi[3579][-\s]?(1[234])\d{3}/i); if (m) return 'intel-' + m[1];
+    if (/Ultra\s*[3579]\b[^0-9]{0,20}2\d{2}[A-Z]*/i.test(t)) return 'intel-ultra2';
+    return '';
+  }
+  function boardCpu(cpu, mb) {
+    if (!cpu || !mb) return null;
+    const cs = chipsetOf(mb), fam = cpuFamily(cpu); if (!cs || !fam) return null;
+    const name = (cpu.title.match(/(Ryzen\s*[3579]\s*\d{4}\w*|Athlon\s*\w+|i[3579][-\s]?\d{4,5}\w*)/i) || [])[1] || 'this processor';
+    const no = (why) => ['no', why], chk = (why) => ['check', why];
+    if (/^(A520|B550)$/.test(cs)) { if (fam === 'zen1' || fam === 'zenplus' || fam === 'apu-old') return no(cs + ' boards don’t support the ' + name + ' (it won’t start)'); return null; }
+    if (cs === 'X570') { if (fam === 'zen1' || fam === 'apu-old') return no('X570 boards don’t support the ' + name); if (fam === 'zenplus') return chk('Check the board’s CPU support list for the ' + name); return null; }
+    if (/^(B450|X470)$/.test(cs)) { if (fam === 'zen2apu' || fam === 'zen3') return chk(cs + ' boards need a BIOS update for the ' + name + ': check the board’s BIOS version or that it has BIOS flashback'); return null; }
+    if (/^(A320|B350|X370)$/.test(cs)) { if (fam === 'zen2' || fam === 'zen2apu' || fam === 'zen3') return chk(cs + ' boards need a BIOS update for the ' + name + ', and not every board got one'); return null; }
+    if (cs === 'A620' && (fam === 'am5-9000' || fam === 'am5-8000')) return chk('A620 boards need a recent BIOS for the ' + name + ' and many have no BIOS flashback: check the box says it’s supported');
+    if (/^(H610|B660|H670|Z690)$/.test(cs) && (fam === 'intel-13' || fam === 'intel-14')) return chk(cs + ' boards need a BIOS update for 13th/14th gen: check the box or BIOS version');
+    return null;
+  }
+
   // Slim cases that only take a small (TFX/SFX) power supply.
   function smallPsuCase(k) { const t = (k && k.title) || ''; return /\b(TFX|SFX)\b/i.test(t) && !/\bATX\s+(PSU|power)/i.test(t); }
   function fit(slot, p, sel) {
@@ -81,10 +119,12 @@
       case 'cpu':
         if (!s.socket) return ['check', "Listing doesn't name the socket"];
         if (mb && mb.s.socket && mb.s.socket !== s.socket) return ['no', 'The chosen board is ' + mb.s.socket];
+        { const bc = boardCpu(p, mb); if (bc) return bc; }
         return ['ok', s.socket + (s.socketInferred ? ' (from the model name)' : '') + (s.cores ? ' · ' + s.cores + ' cores' : '')];
       case 'mb': {
         if (!s.socket) return ['check', "Listing doesn't name the socket"];
         if (cpu && cpu.s.socket && cpu.s.socket !== s.socket) return ['no', 'Needs a ' + cpu.s.socket + ' board for the chosen processor'];
+        { const bc = boardCpu(cpu, p); if (bc) return bc; }
         if (kase && kase.s.takes && s.ff && !kase.s.takes.includes(s.ff)) return ['no', s.ff + " board won't fit the chosen case"];
         if (mem && mem.s.ddr && s.ddr && mem.s.ddr !== s.ddr) return ['check', 'Takes ' + s.ddr + '; the chosen memory is ' + mem.s.ddr + ' (memory will change)'];
         if (mem && s.ramSlots && mem.s.sticks > s.ramSlots) return ['no', 'Only ' + s.ramSlots + ' memory slots for a ' + mem.s.sticks + '-stick kit'];
@@ -101,6 +141,7 @@
         return ['ok', s.tb ? s.tb + 'TB' : ''];
       case 'gpu':
         if (s.none) { if (!cpu) return ['check', 'Choose a processor first']; return cpu.s.igpu ? ['ok', 'Processor has built-in graphics' + (cpu.s.igpuName ? ' (' + cpu.s.igpuName + ')' : '')] : ['no', 'This processor has no graphics. Add a card']; }
+        if (s.chip && cpu && cpu.s.perf && s.index && s.index > Math.max(45, cpu.s.perf * 1.8)) return ['check', 'Much faster than the processor can keep up with: frame rates will be held back'];
         return s.chip ? ['ok', s.chip + ' · about ' + (s.power || '?') + ' W'] : ['check', "Couldn't identify the graphics chip"];
       case 'psu': {
         if (!s.watts) return ['check', "Listing doesn't give the wattage"];
@@ -196,7 +237,13 @@
     // Per socket+ddr: a few cheap boards plus the most upgradable cheap one.
     const boardSets = {};
     for (const m of cheap(boards)) { const k = m.s.socket + '|' + m.s.ddr; (boardSets[k] = boardSets[k] || []).push(m); }
-    for (const k in boardSets) { const l = boardSets[k]; const best = l.filter((m) => (m.s.ramSlots || 2) >= 4 && (m.s.m2 || 0) >= 2).slice(0, 2); boardSets[k] = [...new Set(l.slice(0, 3).concat(best))]; }
+    // A few cheap boards per chipset (so every processor has a board it runs on), plus the most upgradable.
+    for (const k in boardSets) {
+      const l = boardSets[k]; const byCs = {}; l.forEach((m) => { const c = chipsetOf(m) || '?'; (byCs[c] = byCs[c] || []).push(m); });
+      const pick = Object.values(byCs).reduce((a, g) => a.concat(g.slice(0, 2)), []);
+      const best = l.filter((m) => (m.s.ramSlots || 2) >= 4 && (m.s.m2 || 0) >= 2).slice(0, 2);
+      boardSets[k] = [...new Set(l.slice(0, 3).concat(pick, best))];
+    }
     // Two-stick kits run dual-channel (matters for games and built-in graphics); a single stick only if no kit fits.
     const memFor = (mb) => { const l = cheap(mems.filter((r) => r.s.ddr === mb.s.ddr && r.s.sticks <= (mb.s.ramSlots || 2))); const kit = l.filter((r) => r.s.sticks === 2); return kit.length ? kit.slice(0, 1) : l.slice(0, 1); };
     const ssd = ssds[0];
@@ -206,6 +253,8 @@
     const run = (gpuList) => { best = null; for (const cpu of cpus) for (const gpu of gpuList) {
       if (N.gpu && (gpu.virtual || (gpu.s.index || 0) < N.gpuMin)) continue;
       if (gpu.virtual && !cpu.s.igpu) continue;
+      // Balance: a card far faster than the processor can feed is wasted money.
+      if (!gpu.virtual && cpu.s.perf && gpu.s.index > Math.max(45, cpu.s.perf * 1.6)) continue;
       const w = tgt.games.length ? worst(cpu, gpu, tgt, data) : { fps: Infinity, known: true };
       if (tgt.games.length && !w.fps) continue;
       const hits = !tgt.games.length || w.fps >= tgt.fps * T.head;
@@ -216,7 +265,9 @@
       const psuA = psus.find((x) => x.s.watts >= need * 1.4); if (!psuA) continue;
       const psuB = psus.find((x) => x.s.watts >= Math.max(need * 1.4, (cpuWatts(cpu) + 250 + 60) * 1.25));
       for (const ddr of ['DDR5', 'DDR4']) {
-        for (const mb of boardSets[cpu.s.socket + '|' + ddr] || []) {
+        const bset = (boardSets[cpu.s.socket + '|' + ddr] || []).filter((mb) => { const bc = boardCpu(cpu, mb); return !bc || bc[0] !== 'no'; });
+        const clean = bset.filter((mb) => !boardCpu(cpu, mb));
+        for (const mb of (clean.length ? clean : bset)) {
           // Big graphics cards and high-end builds get a full-size (ATX) case.
           const wantAtx = T.atxCase || (!gpu.virtual && gpuWatts(gpu) >= 200);
           const kase = cases.find((k) => k.s.takes.includes(mb.s.ff) && (!wantAtx || k.s.takes.includes('ATX'))); if (!kase) continue;
@@ -249,7 +300,55 @@
     return { ok: true, sel: best.sel, hits: best.hits, w: best.w, up: best.up };
   }
 
-  const api = { SLOTS, REQUIRED, VIRTUAL, smallPsuCase, enrich, estFps, worst, fit, checks, upgradeOf, needs, price, sellPrice, feePrice, powerNeed, cpuWatts, autoBuild };
+  // ---- worth considering: small spends with a big payoff ----
+  // Each suggestion swaps one part; delta is the change in customer price.
+  function suggest(sel, cat, tgt, data, st) {
+    const out = []; if (!sel.cpu || !sel.mb) return out;
+    const inStock = (arr) => (arr || []).filter((p) => p.stock > 0 && p.price > 0);
+    const cost = (p) => (p && !p.virtual ? sellPrice(p, st) : 0);
+    const swapOk = (slot, p) => { const s2 = Object.assign({}, sel, { [slot]: p }); return fit(slot, p, s2)[0] !== 'no' && !checks(s2).some(([, f]) => f[0] === 'no'); };
+    const cheapest = (arr) => arr.slice().sort((a, b) => a.price - b.price)[0];
+    // Storage: games plus Windows need room.
+    const ssd = sel.ssd; const need = 60 + (tgt.games || []).reduce((a, k) => a + ((data.GAMES[k] && data.GAMES[k].installGB) || 0), 0);
+    if (ssd && ssd.s && ssd.s.tb) {
+      const gb = ssd.s.tb * 1000;
+      const bigger = cheapest(inStock(cat.ssd).filter((d) => d.s.kind === 'nvme' && !d.s.enterprise && d.s.tb >= ssd.s.tb * 1.9 && swapOk('ssd', d)));
+      const tight = need > gb * 0.6;
+      if (bigger) { const delta = cost(bigger) - cost(ssd); if (delta > 0 && (tight || delta <= 30)) out.push({ slot: 'ssd', part: bigger, delta, warn: tight, title: (tight ? 'Storage is tight: ' : '') + 'double it to ' + (bigger.s.tb >= 1 ? bigger.s.tb + ' TB' : Math.round(bigger.s.tb * 1000) + ' GB'), why: tight ? 'Windows and the chosen games need about ' + need + ' GB of the ' + Math.round(gb) + ' GB, before updates and other files.' : 'Twice the space for a small extra cost.' }); }
+      else if (tight) out.push({ slot: 'ssd', part: null, delta: 0, warn: true, title: 'Storage is tight', why: 'Windows and the chosen games need about ' + need + ' GB of the ' + Math.round(gb) + ' GB.' });
+    }
+    // Memory: 16 GB to 32 GB for creative work, or when it's nearly free.
+    const mem = sel.mem;
+    if (mem && mem.s && mem.s.gb && mem.s.gb < 32) {
+      const more = cheapest(inStock(cat.mem).filter((r) => r.s.ddr === mem.s.ddr && r.s.gb >= mem.s.gb * 2 && r.s.sticks === (mem.s.sticks || 2) && swapOk('mem', r)));
+      const heavy = (tgt.uses || []).some((u) => ['photo', 'video', 'stream', 'cad'].includes(u)) || (tgt.games || []).some((g) => ['cod', 'cyber', 'bg3'].includes(g));
+      if (more) { const delta = cost(more) - cost(mem); if (delta > 0 && (heavy ? delta <= 90 : delta <= 35)) out.push({ slot: 'mem', part: more, delta, title: 'Double the memory to ' + more.s.gb + ' GB', why: heavy ? 'Recommended for what this PC is for, and it keeps it smooth for longer.' : 'Cheap insurance as games and Windows grow.' }); }
+    }
+    // Graphics: the next card up that gives a real jump for a modest spend.
+    if (tgt.games && tgt.games.length && sel.gpu) {
+      const cur = worst(sel.cpu, sel.gpu, tgt, data); const base = cur ? cur.fps : 0;
+      const opts = inStock(cat.gpu).filter((g) => g.s.index && !g.s.workstation && (g.virtual || g.s.index > ((sel.gpu.s && sel.gpu.s.index) || 0)) && swapOk('gpu', g))
+        .map((g) => ({ g, w: worst(sel.cpu, g, tgt, data), delta: cost(g) - cost(sel.gpu) }))
+        .filter((x) => x.w && base && x.w.fps >= base * 1.25 && x.delta > 0 && x.delta <= Math.max(60, cost(sel.gpu) * 0.35))
+        .sort((a, b) => (b.w.fps - base) / b.delta - (a.w.fps - base) / a.delta);
+      if (opts[0]) { const x = opts[0]; out.push({ slot: 'gpu', part: x.g, delta: x.delta, title: 'About ' + Math.round((x.w.fps / base - 1) * 100) + '% more fps in ' + data.GAMES[x.w.game].name, why: 'About ' + x.w.fps + ' fps instead of ' + base + ', with the ' + ((x.g.s && x.g.s.chip) || 'next card up') + '.' }); }
+    }
+    // Power supply: an unbranded or uncertified unit for a few pounds less.
+    const psu = sel.psu;
+    if (psu && psu.s && (psu.s.quality || 0) < 1) {
+      const better = cheapest(inStock(cat.psu).filter((x) => x.s.ff === psu.s.ff && (x.s.quality || 0) >= 1 && x.s.watts >= psu.s.watts && swapOk('psu', x)));
+      if (better) { const delta = cost(better) - cost(psu); if (delta > 0 && delta <= 25) out.push({ slot: 'psu', part: better, delta, title: 'A certified, branded power supply', why: 'Safer and more efficient, and it protects the other parts.' }); }
+    }
+    // Upgradability: a board with spare memory and M.2 slots.
+    const mb = sel.mb;
+    if (mb && mb.s && ((mb.s.ramSlots || 2) < 4 || (mb.s.m2 || 0) < 2)) {
+      const roomy = cheapest(inStock(cat.mb).filter((m) => m.s.socket === mb.s.socket && m.s.ddr === mb.s.ddr && (m.s.ramSlots || 2) >= 4 && (m.s.m2 || 0) >= 2 && swapOk('mb', m)));
+      if (roomy) { const delta = cost(roomy) - cost(mb); if (delta > 0 && delta <= 30) out.push({ slot: 'mb', part: roomy, delta, title: 'A board with room to grow', why: 'Four memory slots and a second M.2 slot, so it can be upgraded later.' }); }
+    }
+    return out.sort((a, b) => (b.warn ? 1 : 0) - (a.warn ? 1 : 0) || a.delta - b.delta).slice(0, 4);
+  }
+
+  const api = { SLOTS, REQUIRED, VIRTUAL, smallPsuCase, chipsetOf, cpuFamily, boardCpu, enrich, estFps, worst, fit, checks, upgradeOf, needs, price, sellPrice, feePrice, powerNeed, cpuWatts, autoBuild, suggest };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.TMPcbEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
