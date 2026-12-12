@@ -73,6 +73,8 @@
 
   // ---- compatibility ----
   // Returns ['ok' | 'check' | 'no', reason].
+  // Slim cases that only take a small (TFX/SFX) power supply.
+  function smallPsuCase(k) { const t = (k && k.title) || ''; return /\b(TFX|SFX)\b/i.test(t) && !/\bATX\s+(PSU|power)/i.test(t); }
   function fit(slot, p, sel) {
     const s = p.s || {}; const cpu = sel.cpu, mb = sel.mb, mem = sel.mem, kase = sel.case;
     switch (slot) {
@@ -103,10 +105,12 @@
       case 'psu': {
         if (!s.watts) return ['check', "Listing doesn't give the wattage"];
         const need = powerNeed(sel);
+        if (s.ff === 'ATX' && kase && smallPsuCase(kase)) return ['no', 'The chosen case only takes a small TFX/SFX power supply'];
         if (s.ff !== 'ATX' && kase && !/tfx|sfx|slim|small/i.test(kase.title)) return ['check', s.ff + ' supply: check it suits the case'];
         return s.watts >= need * 1.4 ? ['ok', s.watts + ' W for about ' + need + ' W of load'] : s.watts >= need ? ['check', 'Enough, but under 40% headroom (about ' + need + ' W load)'] : ['no', 'Too small: about ' + need + ' W of load'];
       }
       case 'case':
+        if (sel.psu && sel.psu.s && sel.psu.s.ff === 'ATX' && smallPsuCase(p)) return ['no', 'Only takes a small TFX/SFX power supply; the chosen one is ATX'];
         if (!s.takes && !s.guessed) return ['check', "Listing doesn't say which boards fit. Check before quoting"];
         if (sel.gpu && !sel.gpu.virtual && gpuWatts(sel.gpu) >= 200 && s.takes && !s.takes.includes('ATX')) return ['check', 'Small case for a big graphics card: check the card length fits'];
         if (mb && mb.s.ff) { if (s.takes) return s.takes.includes(mb.s.ff) ? ['ok', 'Takes ' + mb.s.ff + (s.includesPsu ? ' · power supply included' : '')] : ['no', 'Too small for a ' + mb.s.ff + ' board']; return s.guessed.includes(mb.s.ff) ? ['check', 'Probably takes ' + mb.s.ff + ' (from "' + (/mid/i.test(p.title) ? 'Mid Tower' : 'Micro Tower') + '"). Check'] : ['no', 'Probably too small for a ' + mb.s.ff + ' board']; }
@@ -132,13 +136,13 @@
     const cpu = sel.cpu, mb = sel.mb, mem = sel.mem, psu = sel.psu, notes = [];
     if (!cpu || !mb) return { score: 0, notes };
     const pl = data.PLATFORM[cpu.s.socket] || [0, 'Platform outlook unknown'];
-    notes.push([pl[0] >= 2 ? 'ok' : pl[0] ? 'check' : 'no', pl[1]]);
+    notes.push([pl[0] >= 2 ? 'ok' : 'check', pl[1]]);
     const slots = mb.s.ramSlots || 2; const used = mem ? (mem.s.sticks || 1) : 0; const free = slots - used;
-    notes.push([free > 0 ? 'ok' : 'no', free > 0 ? free + ' memory slot' + (free > 1 ? 's' : '') + ' free to add more' : 'All memory slots used: adding memory means replacing it']);
+    notes.push([free > 0 ? 'ok' : 'check', free > 0 ? free + ' memory slot' + (free > 1 ? 's' : '') + ' free to add more' : 'All memory slots used: adding memory means replacing it']);
     const m2 = (mb.s.m2 || 0) - 1;
-    notes.push([m2 > 0 ? 'ok' : 'no', m2 > 0 ? 'Spare M.2 slot for a second SSD' : 'No spare M.2 slot']);
+    notes.push([m2 > 0 ? 'ok' : 'check', m2 > 0 ? 'Spare M.2 slot for a second SSD' : 'No spare M.2 slot']);
     const room = psu && psu.s.watts && psu.s.watts >= (cpuWatts(cpu) + 250 + 60) * 1.25;
-    notes.push([room ? 'ok' : 'no', room ? 'Power supply has room for a bigger graphics card' : 'A bigger graphics card would need a bigger power supply']);
+    notes.push([room ? 'ok' : 'check', room ? 'Power supply has room for a bigger graphics card' : 'A bigger graphics card would need a bigger power supply']);
     return { score: pl[0] + (free > 0 ? 1 : 0) + (m2 > 0 ? 1 : 0) + (room ? 1 : 0), notes };
   }
 
@@ -184,7 +188,7 @@
     const boards = inStock(cat.mb).filter((m) => m.s.socket && m.s.ff && m.s.ddr);
     const mems = inStock(cat.mem).filter((r) => r.s.ddr && r.s.gb >= N.ram);
     const ssds = cheap(inStock(cat.ssd).filter((d) => d.s.tb >= N.ssd && (d.s.kind === 'nvme') && !d.s.enterprise));
-    const cases = cheap(inStock(cat.case).filter((k) => k.s.takes && !k.s.includesPsu));
+    const cases = cheap(inStock(cat.case).filter((k) => k.s.takes && !k.s.includesPsu && !smallPsuCase(k)));
     const coolers = cheap(inStock(cat.cool).filter((f) => f.s.sockets && !f.s.liquid));
     const psus = cheap(inStock(cat.psu).filter((x) => x.s.watts && x.s.ff === 'ATX' && x.s.quality >= T.psuQ));
     if (!cpus.length || !boards.length || !mems.length || !ssds.length || !cases.length || !psus.length) return { ok: false, msg: 'Not enough parts in stock to build from yet. Check the Target catalogue has loaded.' };
@@ -245,7 +249,7 @@
     return { ok: true, sel: best.sel, hits: best.hits, w: best.w, up: best.up };
   }
 
-  const api = { SLOTS, REQUIRED, VIRTUAL, enrich, estFps, worst, fit, checks, upgradeOf, needs, price, sellPrice, feePrice, powerNeed, cpuWatts, autoBuild };
+  const api = { SLOTS, REQUIRED, VIRTUAL, smallPsuCase, enrich, estFps, worst, fit, checks, upgradeOf, needs, price, sellPrice, feePrice, powerNeed, cpuWatts, autoBuild };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.TMPcbEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

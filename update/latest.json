@@ -1,6 +1,6 @@
 {
-  "version": "0.74.0",
-  "notes": "Battery tab redesign. The verdict now comes first, in its grade's colour, beside the health ring. New: runtime now vs when new; a live power line (plugged in and charging at 41 W, not charging, or on battery); a chart of how the pack's capacity has faded with a projection to 60% health (it spots swapped packs and gauges that need calibrating); a charger check that explains 'plugged in, not charging' with where each maker hides its charge limit; a swollen-battery check that goes in the note; and two plain sentences to tell the customer (copy button, also in the Customer Report). Numbers are tidier (pack details fold away, cell makers and chemistry decoded), the laptop name is shown cleanly, 'Open full Windows report' opens Microsoft's full report, and the replacement finder has Check live prices and Quote in Parts at the top with the best price found. Light themes: prices and small text are easier to read. Also: the PC Builder shows the total price beside 'Pick a build for this'.",
-  "zip": "tmtoolset-app-0.74.0.zip",
-  "sha256": "08283a392ea8c09360c2557f69014c1ac89dd8cdb4713a24bfb01f8eefe7c9e8"
+  "version": "0.74.1",
+  "notes": "Parts & Quotes and PC Builder now sit at the top of the menu, under Overview. PC Builder fixes: the grey placeholder icon no longer stays on top of product photos once they load; parts that won't fit can't be chosen, and quotes can't be saved or ordered while anything won't fit (the reason is shown); slim cases that only take a small TFX/SFX power supply are flagged against a standard ATX supply and never picked automatically; picking again asks before replacing parts you chose by hand; the total beside the button appears once there's a build; the frame-rate selects have room at smaller window sizes; clearer wording (Graphics / Aim for, no more 'about 0 fps'); Save quote names the ticket and checks for one first; keyboard focus stays where you were; screen-reader labels; readable status colours on light themes.",
+  "zip": "tmtoolset-app-0.74.1.zip",
+  "sha256": "07cea746450dbd25e10a3e85365c4f69e68f7cbd27108bf37db1c0154eb54a17"
 }

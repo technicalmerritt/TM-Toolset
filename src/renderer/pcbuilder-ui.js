@@ -83,9 +83,14 @@
       window.pcb.image({ url: p.image || p.thumb || p.imageLarge }).then(async (r) => {
         const src = r && r.ok ? await cutBackground(r.data) : null;
         imgCache.set(p.code, src || 'fail');
-        document.querySelectorAll('img[data-pcb-img="' + CSS.escape(p.code) + '"]').forEach((im) => { if (src) { im.src = src; im.hidden = false; } });
+        document.querySelectorAll('img[data-pcb-img="' + CSS.escape(p.code) + '"]').forEach((im) => { if (src) showImg(im, src); });
       }).catch(() => imgCache.set(p.code, 'fail')).finally(() => { imgActive--; pumpImages(); });
     }
+  }
+  // Show a loaded photo and drop the placeholder icon that stood in for it.
+  function showImg(im, src) {
+    im.onload = () => { im.hidden = false; const ph = im.parentElement && im.parentElement.querySelector('.pcb-ph-ico'); if (ph) ph.remove(); };
+    im.src = src;
   }
   function photo(p, cls, slot) {
     if (!p || p.virtual || !(p.image || p.thumb || p.imageLarge)) { const ph = el('span', cls + ' pcb-ph'); ph.appendChild(ico(SLOT_META[slot].icon)); return ph; }
@@ -93,6 +98,7 @@
     const c = imgCache.get(p.code);
     if (c && c !== 'fail' && c !== 'pending') im.src = c; else { im.hidden = true; if (!c) { imgCache.set(p.code, 'pending'); imgQueue.push(p); pumpImages(); } }
     const wrap = el('span', cls + '-wrap'); wrap.appendChild(im); if (im.hidden) { const ph = ico(SLOT_META[slot].icon, 'pcb-ph-ico'); wrap.appendChild(ph); }
+    im.alt = p.title ? 'Photo: ' + p.title.slice(0, 80) : '';
     return wrap;
   }
 
@@ -140,7 +146,17 @@
 
   function render() {
     if (!els.root) return;
+    // Keep keyboard focus on the same control across the redraw.
+    const ae = document.activeElement;
+    const fk = ae && els.root.contains(ae) ? (ae.id ? '#' + ae.id : ae.getAttribute('data-fk') ? '[data-fk="' + CSS.escape(ae.getAttribute('data-fk')) + '"]' : null) : null;
+    // Photos queued for rows that are about to disappear go back to "not loaded".
+    imgQueue.splice(0).forEach((p) => { if (imgCache.get(p.code) === 'pending') imgCache.delete(p.code); });
     els.root.textContent = '';
+    try { renderBody(); } finally {
+      if (fk) { const t = els.root.querySelector(fk); if (t && document.activeElement !== t) t.focus({ preventScroll: true }); }
+    }
+  }
+  function renderBody() {
     els.panel.setAttribute('data-view', st.view);
     syncViewButtons();
     if (st.settings && !st.settings.hasKeys) {
@@ -208,16 +224,16 @@
   function targetPanel() {
     const D_ = D(); const T = st.tgt;
     const sec = el('section', 'pcb-card pcb-target'); sec.setAttribute('aria-label', "What it's for");
-    sec.appendChild(el('div', 'pcb-sub', "What’s it for?"));
+    sec.appendChild(el('h3', 'pcb-sub', "What’s it for?"));
     const row1 = el('div', 'pcb-row');
-    const seg = el('div', 'seg pcb-tier'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Budget');
-    for (const [k, t] of Object.entries(D_.TIERS)) { const b = el('button', null, t.name); b.type = 'button'; b.setAttribute('aria-pressed', String(T.tier === k)); b.addEventListener('click', () => { T.tier = k; T.upg = k !== 'budget'; st.msg = ''; render(); }); seg.appendChild(b); }
+    const seg = el('div', 'seg pcb-tier'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Build level');
+    for (const [k, t] of Object.entries(D_.TIERS)) { const b = el('button', null, t.name); b.type = 'button'; b.setAttribute('data-fk', 'tier-' + k); b.setAttribute('aria-pressed', String(T.tier === k)); b.addEventListener('click', () => { T.tier = k; if (!T.upgSet) T.upg = k !== 'budget'; st.msg = ''; render(); }); seg.appendChild(b); }
     row1.appendChild(seg); row1.appendChild(el('span', 'muted pcb-why', D_.TIERS[T.tier].why));
-    const upg = el('button', 'pcb-pick' + (T.upg ? ' pcb-pick--on' : ''), 'Room to upgrade later'); upg.type = 'button'; upg.setAttribute('aria-pressed', String(T.upg)); upg.addEventListener('click', () => { T.upg = !T.upg; st.msg = ''; render(); });
+    const upg = el('button', 'pcb-pick' + (T.upg ? ' pcb-pick--on' : ''), 'Room to upgrade later'); upg.type = 'button'; upg.setAttribute('data-fk', 'upg'); upg.setAttribute('aria-pressed', String(T.upg)); upg.addEventListener('click', () => { T.upg = !T.upg; T.upgSet = true; st.msg = ''; render(); });
     row1.appendChild(upg); sec.appendChild(row1);
     const chips = (label, entries, arr, key) => {
       const r = el('div', 'pcb-row'); r.appendChild(el('span', 'pcb-lbl', label)); const w = el('div', 'pcb-picks');
-      for (const [k, name] of entries) { const on = arr.includes(k); const b = el('button', 'pcb-pick' + (on ? ' pcb-pick--on' : ''), name); b.type = 'button'; b.setAttribute('aria-pressed', String(on)); b.addEventListener('click', () => { T[key] = on ? T[key].filter((x) => x !== k) : T[key].concat(k); st.msg = ''; render(); }); w.appendChild(b); }
+      for (const [k, name] of entries) { const on = arr.includes(k); const b = el('button', 'pcb-pick' + (on ? ' pcb-pick--on' : ''), name); b.type = 'button'; b.setAttribute('data-fk', key + '-' + k); b.setAttribute('aria-pressed', String(on)); b.addEventListener('click', () => { T[key] = on ? T[key].filter((x) => x !== k) : T[key].concat(k); st.msg = ''; render(); }); w.appendChild(b); }
       r.appendChild(w); return r;
     };
     sec.appendChild(chips('Games', D_.GAME_ORDER.map((k) => [k, D_.GAMES[k].name]), T.games, 'games'));
@@ -226,8 +242,8 @@
     const sels = el('div', 'pcb-sels');
     const sel = (id, label, opts, val, key, num) => { const f = el('div', 'pcb-field'); const l = el('label', null, label); l.htmlFor = id; const s = el('select'); s.id = id; for (const [k, v] of opts) { const o = el('option', null, v); o.value = k; if (String(k) === String(val)) o.selected = true; s.appendChild(o); } s.addEventListener('change', () => { T[key] = num ? +s.value : s.value; st.msg = ''; render(); }); f.append(l, s); return f; };
     sels.appendChild(sel('pcbRes', 'Resolution', Object.entries(RES), T.res, 'res'));
-    sels.appendChild(sel('pcbSet', 'Settings', Object.entries(SETN), T.set, 'set'));
-    sels.appendChild(sel('pcbFps', 'Target', [60, 120, 144, 165, 240].map((n) => [n, n + ' fps']), T.fps, 'fps', true));
+    sels.appendChild(sel('pcbSet', 'Graphics', Object.entries(SETN), T.set, 'set'));
+    sels.appendChild(sel('pcbFps', 'Aim for', [60, 120, 144, 165, 240].map((n) => [n, n + ' fps']), T.fps, 'fps', true));
     g.appendChild(sels);
     const res = el('div', 'pcb-fpslist');
     if (!T.games.length) res.appendChild(el('div', 'muted', 'No games picked: the build is sized for the uses above.'));
@@ -236,6 +252,7 @@
       const c = !st.sel.cpu ? 'none' : e.fps >= T.fps ? 'ok' : e.fps >= T.fps * 0.75 ? 'short' : 'bad';
       const r = el('div', 'pcb-fps'); r.appendChild(el('span', null, D_.GAMES[k].name));
       const v = el('span', 'pcb-fps__v pcb-fps--' + c, st.sel.cpu ? (e.fps ? String(e.fps) : '—') : '—'); v.appendChild(el('small', null, ' fps'));
+      if (st.sel.cpu && e.fps) v.appendChild(el('span', 'tm-sr-only', c === 'ok' ? ', meets the ' + T.fps + ' fps aim' : ', below the ' + T.fps + ' fps aim'));
       const bar = el('span', 'pcb-bar'); const i = el('i', 'pcb-bar--' + c); i.style.width = Math.min(100, Math.round((e.fps || 0) / Math.max(T.fps, 1) * 100)) + '%'; bar.appendChild(i);
       r.append(v, bar); if (e.vramShort) r.title = 'Not enough video memory for these settings'; res.appendChild(r);
     }
@@ -244,27 +261,35 @@
     // The build's total sits right beside the button, so it's visible without scrolling.
     const wrap = el('div', 'pcb-gowrap'); wrap.appendChild(go);
     const pr = E().price(st.sel, st.settings);
-    if (E().SLOTS.some((k) => st.sel[k] && !st.sel[k].virtual && st.sel[k].price)) {
-      const tp = el('div', 'pcb-goprice'); tp.setAttribute('aria-live', 'polite');
+    if (st.sel.cpu) {
+      const tp = el('div', 'pcb-goprice');
       tp.appendChild(el('b', null, gbp(pr.total)));
-      tp.appendChild(el('small', null, 'Total price' + (pr.incVat ? ', inc VAT' : ', ex VAT')));
+      tp.appendChild(el('small', null, (st.msg ? 'This build' : 'Current build') + (pr.incVat ? ', inc VAT' : ', ex VAT')));
       tp.appendChild(el('small', 'tradeonly', 'Trade ' + gbp(pr.trade) + ' · margin ' + gbp(pr.margin)));
       wrap.appendChild(tp);
     }
     g.appendChild(wrap); sec.appendChild(g);
-    if (st.msg) sec.appendChild(el('div', 'pcb-msg', st.msg + ' Every part can still be changed.'));
+    const m = el('div', 'pcb-msg', st.msg ? st.msg + (st.msgOk ? ' Every part can still be changed.' : '') : ''); m.setAttribute('role', 'status'); m.hidden = !st.msg; sec.appendChild(m);
     sec.appendChild(el('p', 'pcb-note', 'Frame rates are estimates from published benchmarks, shown as "about". Real results vary with the game version, drivers and background apps.'));
     return sec;
   }
 
-  function pickBuild() {
+  async function pickBuild() {
+    const manual = Object.keys(st.manual || {}).filter((k) => st.sel[k] && st.manual[k]);
+    if (manual.length && window.tmConfirm) {
+      const names = manual.map((k) => SLOT_META[k].name.toLowerCase());
+      const ok = await window.tmConfirm('Picking again replaces the parts you chose by hand (' + names.join(', ') + '). Pick a new build anyway?');
+      if (!ok) return;
+    }
+    st.manual = {};
     st.busy = true; render();
     setTimeout(() => {
       const T = st.tgt; const D_ = D();
       // Keep whatever Windows choice the tech made (Home, Pro or none).
       const r = E().autoBuild(st.cat, T, D_, st.sel.os ? { os: st.sel.os } : null);
       st.busy = false;
-      if (!r.ok) { st.msg = r.msg; render(); return; }
+      if (!r.ok) { st.msg = r.msg; st.msgOk = false; render(); return; }
+      st.msgOk = true;
       for (const k of E().SLOTS) if (r.sel[k] !== undefined) st.sel[k] = r.sel[k];
       if (!st.sel.os) defaultWindows();
       const names = T.games.map((k) => D_.GAMES[k].name); const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : (names[0] || '');
@@ -272,7 +297,7 @@
       if (!r.hits && r.w && r.w.fps >= T.fps) st.msg = 'This reaches ' + T.fps + ' fps in ' + D_.GAMES[r.w.game].name + ' at ' + settings + ', but not with the headroom a ' + tier.name.toLowerCase() + ' build aims for.';
       else if (!r.hits && r.w) st.msg = 'Nothing in stock reaches ' + T.fps + ' fps in ' + D_.GAMES[r.w.game].name + ' at ' + settings + ', so this is the fastest compatible build. Try lower settings or resolution.';
       else if (r.sel.gpu && r.sel.gpu.virtual && names.length) st.msg = 'Built-in graphics are enough for ' + list + ' at ' + settings + ', so no graphics card is needed.';
-      else st.msg = tier.name + ' build picked' + (names.length ? ' for ' + list + ' at ' + settings : '') + (T.upg ? ', with room to upgrade (' + r.up + ' of 5)' : '') + '.';
+      else st.msg = tier.name + ' build picked' + (names.length ? ' for ' + list + ' at ' + settings : '') + (T.upg ? ', with room to upgrade (upgradability ' + r.up + ' of 5)' : '') + '.';
       st.cur = 'gpu'; st.limit = PAGE; render();
     }, 10);
   }
@@ -280,17 +305,17 @@
   // Build list
   function slotsPanel() {
     const sec = el('section', 'pcb-card'); sec.setAttribute('aria-label', 'Build');
-    sec.appendChild(el('div', 'pcb-sub', 'Build'));
+    sec.appendChild(el('h3', 'pcb-sub', 'Build'));
     const list = el('div', 'pcb-slots');
     for (const k of E().SLOTS) {
       const p = st.sel[k]; const f = p ? E().fit(k, p, st.sel) : null;
-      const b = el('button', 'pcb-slot'); b.type = 'button'; b.setAttribute('aria-current', String(st.cur === k));
+      const b = el('button', 'pcb-slot'); b.type = 'button'; b.setAttribute('data-fk', 'slot-' + k); b.setAttribute('aria-current', String(st.cur === k));
       b.appendChild(photo(p, 'pcb-slot__img', k));
       const mid = el('span', 'pcb-slot__mid');
-      const nm = el('span', 'pcb-slot__name', SLOT_META[k].name); if (E().REQUIRED[k]) nm.appendChild(el('span', 'pcb-req', 'required'));
+      const nm = el('span', 'pcb-slot__name', SLOT_META[k].name); if (E().REQUIRED[k] && !p) nm.appendChild(el('span', 'pcb-req', 'required'));
       mid.appendChild(nm); mid.appendChild(el('span', 'pcb-slot__pick' + (p ? '' : ' pcb-slot__pick--empty'), p ? p.title : (st.loading[k] ? 'Loading…' : 'Not chosen')));
       b.appendChild(mid);
-      const s = el('span', 'pcb-slot__st pcb-fit--' + (f ? f[0] : 'none')); if (f) { s.appendChild(ico(FIT_ICON[f[0]])); s.title = FIT_WORD[f[0]] + (f[1] ? ': ' + f[1] : ''); }
+      const s = el('span', 'pcb-slot__st pcb-fit--' + (f ? f[0] : 'none')); if (f) { s.appendChild(ico(FIT_ICON[f[0]])); s.title = FIT_WORD[f[0]] + (f[1] ? ': ' + f[1] : ''); s.appendChild(el('span', 'tm-sr-only', FIT_WORD[f[0]] + (f[1] ? ': ' + f[1] : ''))); }
       b.appendChild(s);
       b.addEventListener('click', () => { st.cur = k; st.q = ''; st.limit = PAGE; render(); });
       list.appendChild(b);
@@ -303,7 +328,7 @@
   function pickerPanel() {
     const k = st.cur; const sec = el('section', 'pcb-card pcb-picker'); sec.setAttribute('aria-label', 'Choose a part');
     const head = el('div', 'pcb-pkhead'); head.appendChild(el('h2', null, SLOT_META[k].name));
-    const q = el('input', 'pcb-search'); q.type = 'search'; q.id = 'pcbSearch'; q.placeholder = 'Search Target stock'; q.value = st.q; q.setAttribute('aria-label', 'Search ' + SLOT_META[k].name);
+    const q = el('input', 'pcb-search'); q.type = 'search'; q.id = 'pcbSearch'; q.placeholder = st.view === 'customer' ? 'Search parts' : 'Search Target stock'; q.value = st.q; q.setAttribute('aria-label', 'Search ' + SLOT_META[k].name);
     let tmr; q.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(() => { st.q = q.value; st.limit = PAGE; const pos = q.selectionStart; render(); const nq = $('#pcbSearch'); if (nq) { nq.focus(); try { nq.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } } }, 200); });
     head.appendChild(q);
     const stock = el('label', 'pcb-chk'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = st.inStock; cb.addEventListener('change', () => { st.inStock = cb.checked; render(); }); stock.append(cb, document.createTextNode(' In stock only'));
@@ -325,7 +350,7 @@
       sec.appendChild(fl);
     }
     const list = el('div', 'pcb-list');
-    if (virtual && !words.length) list.appendChild(prodRow(k, virtual, E().fit(k, virtual, st.sel)));
+    if (virtual && !words.length) { const vf = E().fit(k, virtual, st.sel); if (vf[0] !== 'no' || st.showAll || (st.sel[k] && st.sel[k].code === virtual.code)) list.appendChild(prodRow(k, virtual, vf)); }
     if (st.loading[k] && !shown.length) list.appendChild(el('div', 'muted pcb-pad', 'Loading Target stock…'));
     else if (!shown.length && !virtual) list.appendChild(el('div', 'muted pcb-pad', words.length ? 'Nothing matches that search.' : 'Nothing in stock for this part type right now.'));
     for (const x of shown.slice(0, st.limit)) list.appendChild(prodRow(k, x.p, x.f));
@@ -344,15 +369,22 @@
     if (p.virtual) pr.appendChild(el('b', null, '—'));
     else { pr.appendChild(el('b', null, gbp(E().sellPrice(p, st.settings)))); pr.appendChild(el('span', 'tradeonly pcb-trade', 'trade ' + gbp(p.price))); }
     r.appendChild(pr);
-    const b = el('button', 'btn btn--sm' + (chosen ? '' : ' btn--primary'), chosen ? 'Chosen' : 'Choose'); b.type = 'button'; b.disabled = chosen;
+    const noFit = f[0] === 'no' && !chosen;
+    const b = el('button', 'btn btn--sm' + (chosen || noFit ? '' : ' btn--primary'), chosen ? 'Chosen' : noFit ? "Won't fit" : 'Choose'); b.type = 'button';
+    b.setAttribute('data-fk', 'choose-' + k + '-' + p.code);
+    const shortName = String(p.title || '').slice(0, 70);
+    b.setAttribute('aria-label', (chosen ? 'Chosen: ' : noFit ? "Won't fit: " : 'Choose ') + shortName + (p.virtual ? '' : ', ' + gbp(E().sellPrice(p, st.settings))));
+    if (chosen || noFit) b.setAttribute('aria-disabled', 'true');
+    if (noFit) b.title = f[1] || "Won't fit with the parts already chosen";
     b.addEventListener('click', () => {
+      if (chosen || noFit) return;
       // A board that takes a different DDR type makes the chosen memory unusable: clear it and say so.
       if (k === 'mb' && st.sel.mem && p.s && p.s.ddr && st.sel.mem.s.ddr && st.sel.mem.s.ddr !== p.s.ddr) { delete st.sel.mem; toast('Memory removed: this board takes ' + p.s.ddr + '. Choose ' + p.s.ddr + ' memory.'); }
-      st.sel[k] = p; st.msg = ''; render();
+      st.sel[k] = p; st.msg = ''; st.manual = st.manual || {}; st.manual[k] = true; render();
     });
     r.appendChild(b);
     const why = el('div', 'pcb-why2 pcb-fit--' + f[0]); why.appendChild(ico(FIT_ICON[f[0]], 'tm-ico--sm')); why.appendChild(document.createTextNode(' ' + FIT_WORD[f[0]] + (f[1] ? ' · ' + f[1] : '')));
-    if (k === 'gpu' && st.tgt.games.length && st.sel.cpu) { const w = E().worst(st.sel.cpu, p, st.tgt, D()); if (w) { const s = el('span', 'pcb-fpschip pcb-fit--' + (w.fps >= st.tgt.fps ? 'ok' : 'check'), ' · about ' + (w.fps || 0) + ' fps in ' + D().GAMES[w.game].name); why.appendChild(s); } }
+    if (k === 'gpu' && st.tgt.games.length && st.sel.cpu && f[0] !== 'no') { const w = E().worst(st.sel.cpu, p, st.tgt, D()); if (w) { const g = D().GAMES[w.game].name; const s = el('span', 'pcb-fpschip pcb-fit--' + (!w.fps ? 'none' : w.fps >= st.tgt.fps ? 'ok' : w.fps >= st.tgt.fps * 0.75 ? 'check' : 'no'), !w.fps ? ' · no frame-rate estimate for this card' : ' · about ' + w.fps + ' fps in ' + g + (w.fps < st.tgt.fps * 0.75 ? ' (well short of ' + st.tgt.fps + ')' : '')); why.appendChild(s); } }
     r.appendChild(why);
     return r;
   }
@@ -361,37 +393,41 @@
   function sidePanel() {
     const sec = el('aside', 'pcb-card pcb-side'); sec.setAttribute('aria-label', 'Price and checks');
     const pr = E().price(st.sel, st.settings);
-    sec.appendChild(el('div', 'pcb-sub', 'Price'));
+    sec.appendChild(el('h3', 'pcb-sub', 'Price'));
     const rows = el('div', 'pcb-rows');
     const row = (a, b, cls) => { const d = el('div', cls || null); d.append(el('span', 'muted', a), el('span', null, b)); rows.appendChild(d); };
     row('Parts', gbp(pr.parts)); row('trade ' + gbp(pr.trade) + ' + ' + (st.settings.markupPct || 0) + '% markup', '', 'tradeonly pcb-hint');
-    row('Build, test and Windows setup', gbp(pr.fee)); if (pr.incVat) row('Includes VAT of', gbp(pr.vat), 'pcb-hint');
+    row(st.sel.os && !st.sel.os.virtual ? 'Build, test and Windows setup' : 'Build and test', gbp(pr.fee)); if (pr.incVat) row('Includes VAT of', gbp(pr.vat), 'pcb-hint');
     sec.appendChild(rows);
     const tot = el('div', 'pcb-total'); tot.append(el('small', null, 'Customer price'), el('span', null, gbp(pr.total))); sec.appendChild(tot);
     sec.appendChild(el('div', 'tradeonly pcb-margin', 'Your margin ' + gbp(pr.margin)));
     // power
-    sec.appendChild(el('div', 'pcb-sub', 'Power'));
+    sec.appendChild(el('h3', 'pcb-sub', 'Power'));
     const need = E().powerNeed(st.sel); const psu = st.sel.psu; const pct = psu && psu.s.watts ? Math.min(100, Math.round(need / psu.s.watts * 100)) : 0;
     const m = el('div', 'pcb-meter'); const mi = el('i'); mi.style.width = pct + '%'; if (pct > 72) mi.className = 'pcb-meter--warn'; m.appendChild(mi); sec.appendChild(m);
     sec.appendChild(el('div', 'pcb-hint', 'About ' + need + ' W load' + (psu && psu.s.watts ? ' on a ' + psu.s.watts + ' W supply' : '')));
     // upgradability
-    sec.appendChild(el('div', 'pcb-sub', 'Upgradability'));
+    sec.appendChild(el('h3', 'pcb-sub', 'Upgradability'));
     const u = E().upgradeOf(st.sel, D());
     const ub = el('div', 'pcb-upg'); const dots = el('span', 'pcb-dots'); for (let i = 0; i < 5; i++) dots.appendChild(el('i', i < u.score ? 'on' : null)); ub.append(dots, el('span', null, u.score + ' of 5')); sec.appendChild(ub);
     const ul = el('div', 'pcb-checks'); for (const [c, t] of u.notes) { const d = el('div', 'pcb-fit--' + c); d.append(ico(FIT_ICON[c], 'tm-ico--sm'), el('span', null, t)); ul.appendChild(d); } sec.appendChild(ul);
     // checks
-    sec.appendChild(el('div', 'pcb-sub', 'Checks'));
+    sec.appendChild(el('h3', 'pcb-sub', 'Checks'));
     const ch = E().checks(st.sel); const cl = el('div', 'pcb-checks');
     if (!ch.length) { const d = el('div', 'pcb-fit--ok'); d.append(ico('checkCircle', 'tm-ico--sm'), el('span', null, 'Everything fits')); cl.appendChild(d); }
     for (const [k, f] of ch) { const d = el('div', 'pcb-fit--' + f[0]); d.append(ico(FIT_ICON[f[0]], 'tm-ico--sm'), el('span', null, SLOT_META[k].name + ': ' + f[1])); cl.appendChild(d); }
     sec.appendChild(cl);
     // actions
     const acts = el('div', 'pcb-acts');
-    const complete = Object.keys(E().REQUIRED).every((k) => st.sel[k]);
-    const q = btn('btn btn--primary', 'Save quote to Syncro ticket', null, (e) => saveQuote(e.currentTarget)); q.disabled = !complete; acts.appendChild(q);
+    const missing = Object.keys(E().REQUIRED).filter((k) => !st.sel[k]);
+    const blocked = ch.filter(([, f]) => f[0] === 'no');
+    const complete = !missing.length && !blocked.length;
+    const tk = window.activeTicket && window.activeTicket.get && window.activeTicket.get();
+    const q = btn('btn btn--primary', tk ? 'Save quote to ticket #' + tk.number : 'Save quote to Syncro ticket', null, (e) => saveQuote(e.currentTarget)); q.disabled = !complete; acts.appendChild(q);
     const bk = btn('btn tradeonly', 'Put parts in my Target basket', null, (e) => toBasket(e.currentTarget)); bk.disabled = !complete; acts.appendChild(bk);
     const tb = btn('btn tradeonly', 'Ask Target to build it', null, askTarget); tb.disabled = !complete; acts.appendChild(tb);
     sec.appendChild(acts);
+    if (!complete) sec.appendChild(el('div', 'pcb-hint pcb-why-blocked', missing.length ? 'To save or order, choose: ' + missing.map((k) => SLOT_META[k].name.toLowerCase()).join(', ') + '.' : 'To save or order, fix what won’t fit: ' + blocked.map(([k, f]) => SLOT_META[k].name + ' (' + f[1] + ')').join('; ') + '.'));
     const when = st.ts ? new Date(st.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
     sec.appendChild(el('div', 'pcb-hint', (when ? 'Target stock and prices as of ' + when + (st.stale ? ' (saved copy, Target unreachable)' : '') + '. ' : '') + 'Prices and stock are re-checked with Target when the quote is saved.'));
     return sec;
@@ -400,19 +436,19 @@
   // Settings (tech view only)
   function settingsPanel() {
     const s = st.settings; const sec = el('section', 'pcb-card pcb-settings'); sec.setAttribute('aria-label', 'PC Builder settings');
-    sec.appendChild(el('div', 'pcb-sub', 'Target account'));
+    sec.appendChild(el('h3', 'pcb-sub', 'Target account'));
     const kr = el('div', 'pcb-row pcb-keyrow');
     kr.appendChild(el('span', s.hasKeys ? 'pcb-keyok' : 'muted', s.hasKeys ? 'Target keys saved.' : 'No Target keys yet.'));
     kr.appendChild(btn('btn btn--ghost btn--sm', s.hasKeys ? 'Change keys in Settings' : 'Add keys in Settings', null, () => { if (window.tmOpenSupplierAccounts) window.tmOpenSupplierAccounts('#acctTgtAccount'); }));
     sec.appendChild(kr);
-    sec.appendChild(el('div', 'pcb-sub', 'Pricing'));
+    sec.appendChild(el('h3', 'pcb-sub', 'Pricing'));
     const g = el('div', 'pcb-setgrid');
     const field = (id, label, value, type, attrs) => { const f = el('div', 'pcb-field'); const l = el('label', null, label); l.htmlFor = id; const i = el('input'); i.id = id; i.type = type || 'text'; i.value = value == null ? '' : value; Object.assign(i, attrs || {}); f.append(l, i); g.appendChild(f); return i; };
     const mk = field('pcbMarkup', 'Markup on parts (%)', s.markupPct, 'number', { min: 0, max: 200, step: 1 });
     const fee = field('pcbFee', 'Build fee (£, ex VAT)', s.buildFee, 'number', { min: 0, max: 2000, step: 0.01 });
     const vf = el('label', 'pcb-chk'); const vat = el('input'); vat.type = 'checkbox'; vat.checked = s.includeVat !== false; vf.append(vat, document.createTextNode(' Show prices with 20% VAT')); g.appendChild(vf);
     sec.appendChild(g);
-    sec.appendChild(el('div', 'pcb-sub', 'Delivery address for Target baskets'));
+    sec.appendChild(el('h3', 'pcb-sub', 'Delivery address for Target baskets'));
     sec.appendChild(el('p', 'muted pcb-hint', 'Target needs an address to create a basket. It goes only to your own Target account.'));
     const g2 = el('div', 'pcb-setgrid'); const d = s.delivery || {}; const inputs = {};
     for (const [k, label] of [['contact', 'Contact name'], ['company', 'Company'], ['line1', 'Address line 1'], ['line2', 'Address line 2'], ['town', 'Town'], ['postcode', 'Postcode'], ['phone', 'Phone'], ['email', 'Email']]) {
@@ -457,6 +493,8 @@
   }
   async function saveQuote(b) {
     if (!window.tmSyncroPost) { toast('Syncro isn’t available.'); return; }
+    // Check for a ticket before asking Target anything.
+    if (!(window.activeTicket && window.activeTicket.get && window.activeTicket.get())) { toast('Load a ticket in the top bar first.'); return; }
     const label = b.textContent; b.disabled = true; b.textContent = 'Checking with Target…';
     let chk; try { chk = await recheck(); } catch (e) { chk = { ok: false, error: 'Could not re-check with Target.' }; }
     b.disabled = false; b.textContent = label;
