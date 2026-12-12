@@ -1209,24 +1209,38 @@ function registerIpc() {
   // ---- Drive optimisation: TRIM for SSDs, defrag for hard drives, weekly task ----
   // Only these actions; the drive letter is checked here before it reaches PowerShell.
   const DRIVE_OPT_ACTIONS = { info: false, analyse: true, retrim: true, defrag: true, trimon: false, taskon: false };
-  const DRIVE_OPT_TIMEOUT = { info: 120000, analyse: 900000, retrim: 1800000, defrag: 14400000, trimon: 120000, taskon: 120000 };
+  // Defragmenting a big, full hard drive can take many hours, so the limit is long.
+  const DRIVE_OPT_TIMEOUT = { info: 180000, analyse: 3600000, retrim: 1800000, defrag: 86400000, trimon: 120000, taskon: 120000 };
   let driveOptBusy = false;
+  // If a defrag or analysis outlives its time limit, only our PowerShell is stopped:
+  // Windows' optimiser may still be working on that drive. Don't start another one
+  // on it for a while (restarting the app clears this).
+  const driveOptStill = new Map();
+  const STILL_MS = 6 * 3600000;
   ipcMain.handle('drives:optimise', async (_evt, a) => {
     const action = String((a && a.action) || '');
     if (!Object.prototype.hasOwnProperty.call(DRIVE_OPT_ACTIONS, action)) return { ok: false, error: 'Unknown action.' };
     const letter = String((a && a.letter) || '').toUpperCase();
     if (DRIVE_OPT_ACTIONS[action] && !/^[A-Z]$/.test(letter)) return { ok: false, error: 'Choose a drive first.' };
     if (action !== 'info' && driveOptBusy) return { ok: false, error: 'Another drive optimisation is still running.' };
+    const still = letter && driveOptStill.get(letter);
+    if ((action === 'defrag' || action === 'analyse') && still && Date.now() - still < STILL_MS) return { ok: false, error: 'Windows may still be optimising ' + letter + ': from the earlier run. Wait until the drive goes quiet, then try again later.' };
     if (action !== 'info') driveOptBusy = true;
+    const onProgress = (msg) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('drives:test-progress', { kind: 'optimise', letter, msg: String(msg || '').slice(0, 200) }); };
     try {
       const args = ['-Action', action];
       if (DRIVE_OPT_ACTIONS[action]) args.push('-Letter', letter);
-      const data = await runPowerShellScript({ scriptPath: path.join(__dirname, 'drives', 'optimise.ps1'), scriptArgs: args, timeoutMs: DRIVE_OPT_TIMEOUT[action] });
+      const data = await runPowerShellScript({ scriptPath: path.join(__dirname, 'drives', 'optimise.ps1'), scriptArgs: args, timeoutMs: DRIVE_OPT_TIMEOUT[action], onProgress: action === 'info' ? undefined : onProgress });
       const ok = !!(data && data.ok);
       if (action !== 'info') tmLog('drives', action, ok ? 'ok' : 'refused', letter || 'pc');
       return { ok, data, error: ok ? null : ((data && data.error) || 'That did not work.') };
     } catch (err) {
       if (action !== 'info') tmLog('drives', action, 'error', letter || 'pc');
+      const timedOut = /^Timed out/.test((err && err.message) || '');
+      if (timedOut && (action === 'defrag' || action === 'analyse')) {
+        driveOptStill.set(letter, Date.now());
+        return { ok: false, timedOut: true, error: 'This is taking longer than expected, so TM Toolset stopped waiting. Windows may still be optimising ' + letter + ': in the background: leave the PC on and check again later.' };
+      }
       return { ok: false, error: (err && err.message) || String(err) };
     } finally {
       if (action !== 'info') driveOptBusy = false;

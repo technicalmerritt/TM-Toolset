@@ -126,11 +126,12 @@ Tested here with mocked Target data in Chromium; needs a real Windows run with l
 - **History:** picking, changing parts (after 45 s), saving a quote and making a PDF each add or refresh one history entry; nothing older than 60 days.
 - **PDF handout:** the save dialog opens in Documents with a sensible name; the PDF opens in the default viewer, fits one A4 page, shows the logo from Branding (or the default logo), shop phone/email/address from PC Builder settings, photos, no trade prices or Target codes. Try with no internet (photos missing, PDF still made).
 
-## 15. Windows check: drive optimisation in Drive Health (0.76.0)
+## 15. Windows check: drive optimisation in Drive Health (0.76.0, reworked 0.76.1)
 
-Tested here with stand-in Windows commands under PowerShell 7 and mocked drive data in Chromium; needs a real Windows run as administrator:
+Tested here with stand-in Windows commands under PowerShell 7 and mocked drive data in Chromium; needs a real Windows run (the shipped app always runs as administrator):
 
-- **Status:** on an SSD, TRIM reads as on or off for the PC; the weekly "Optimize Drives" task shows on/off with its last run; on a hard drive, "Check fragmentation" gives a percentage. Confirm the percentage matches `defrag D: /A` run by hand (the parser looks for "Average fragmentation is NN%"; if Windows words it differently the button says it couldn't read it).
-- **Actions:** Optimise now (TRIM) on an SSD completes quickly; Defragment now on a hard drive asks first and runs for the long time it takes, and the button stays disabled until it finishes; "Turn TRIM back on" and "Turn it back on" need administrator and say so when run without it.
+- **Status:** TRIM on/off for the PC and the weekly "Optimize Drives" task on/off show once, on the first drive. Each drive shows "Last optimised N days ago (TRIM / defragmented)" from the storage optimiser's Application-log event 258: compare with Defragment and Optimize Drives (dfrgui) "Last run".
+- **Fragmentation:** "Check fragmentation" uses Windows' own analysis (Win32_Volume DefragAnalysis), falling back to `defrag D: /A` ("Total fragmented space = N%"). Compare the figure with dfrgui's "Current status". Note how long the check takes on a large drive.
+- **Actions:** Optimise now (TRIM) on an SSD; Defragment now on a hard drive asks first, shows Windows' progress messages in the card and the top-bar activity list, then checks the new level automatically. "Turn TRIM back on" only reports success if Windows now says TRIM is on.
 - **Refusals:** no defragment is ever offered or run on an SSD; no TRIM on a hard drive.
-- **Syncro note:** the drive's note gets an "Optimisation:" line with TRIM off, weekly task off, or fragmentation.
+- **Syncro:** a drive's note lists the work done (e.g. "D: defragmented, 22% → 3%", "C: TRIM run 10:41"); PC-wide settings appear once, and in a single-drive note only for the drive that holds Windows.

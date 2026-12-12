@@ -1,6 +1,6 @@
 {
-  "version": "0.76.0",
-  "notes": "Drive Health: each drive now shows its optimisation state. SSDs show whether TRIM is on, with Optimise now (TRIM) and a one-click way to turn it back on; hard drives show fragmentation, with Check fragmentation and Defragment now (asks first, never run on an SSD). The Windows weekly optimisation task is shown too, with a button to turn it back on. Needs administrator for changes.",
-  "zip": "tmtoolset-app-0.76.0.zip",
-  "sha256": "2b2a4e6bda8f10b88275345fd8b439d7fc283e241aab4191ef01967a31954889"
+  "version": "0.76.1",
+  "notes": "Storage: drive optimisation re-checked. Fragmentation now read from the correct Windows field, with a fallback when Windows only says a defrag is recommended. TRIM and weekly-task fixes only report success when Windows confirms them. Last-optimised dates match the right drive. Defrag progress shows in the card and the top bar, and fragmentation is re-checked afterwards. Send to Syncro waits for the status, posts once, and says if it could not be read. Screen reader announcements and focus fixes.",
+  "zip": "tmtoolset-app-0.76.1.zip",
+  "sha256": "b289ab6cfe7690fa0604102ee0f0606899c771e35391b8a1384655f9f7ec6c4f"
 }

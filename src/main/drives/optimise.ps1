@@ -19,6 +19,18 @@ $ErrorActionPreference = 'Stop'
 $TaskPath = '\Microsoft\Windows\Defrag\'
 $TaskName = 'ScheduledDefrag'
 
+# Progress for the app (stderr; stdout carries only the final JSON).
+function Step([string]$m) { try { [Console]::Error.WriteLine('@@STEP@@' + ($m -replace '[\r\n{}]', ' ')) } catch { } }
+
+# Run a Windows command and return its text. In Windows PowerShell 5.1 a line on
+# stderr would otherwise stop the script while $ErrorActionPreference is 'Stop'.
+function Invoke-Native([scriptblock]$Block) {
+  $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try { $text = (& $Block 2>&1 | ForEach-Object { "$_" }) -join "`n"; return [ordered]@{ text = $text; code = $LASTEXITCODE } }
+  catch { return [ordered]@{ text = "$($_.Exception.Message)"; code = -1 } }
+  finally { $ErrorActionPreference = $old }
+}
+
 function Test-Admin {
   $id = [Security.Principal.WindowsIdentity]::GetCurrent()
   return (New-Object Security.Principal.WindowsPrincipal $id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -26,7 +38,7 @@ function Test-Admin {
 
 # 0 = TRIM on, 1 = off. Null when fsutil gives no answer (not a supported filesystem).
 function Get-TrimState {
-  $text = (& fsutil behavior query DisableDeleteNotify 2>&1) -join "`n"
+  $text = (Invoke-Native { fsutil behavior query DisableDeleteNotify }).text
   $ntfs = [regex]::Match($text, 'NTFS\s+DisableDeleteNotify\s*=\s*([01])')
   $refs = [regex]::Match($text, 'ReFS\s+DisableDeleteNotify\s*=\s*([01])')
   return [ordered]@{
@@ -46,15 +58,57 @@ function Get-WeeklyTask {
   }
 }
 
-# Fragmentation from `defrag X: /A`. The report ends with a line like
-# "Average fragmentation is 12%" on current Windows. Null when it can't be read.
+# Fragmentation of a hard drive. First Windows' own analysis through WMI
+# (Win32_Volume.DefragAnalysis: numbers, the same in every Windows language);
+# if that fails, the text report of `defrag X: /A` ("Total fragmented space = N%").
 function Get-Fragmentation([string]$L) {
-  $text = (& defrag "$($L):" /A 2>&1) -join "`n"
-  $m = [regex]::Match($text, 'Average fragmentation is\s+(\d{1,3})\s*%', 'IgnoreCase')
-  if ($m.Success) { return [int]$m.Groups[1].Value }
-  $m2 = [regex]::Match($text, 'fragmented[^\r\n]*?(\d{1,3})\s*%', 'IgnoreCase')
-  if ($m2.Success) { return [int]$m2.Groups[1].Value }
+  try {
+    $vol = Get-CimInstance -ClassName Win32_Volume -Filter "DriveLetter='$($L):'" -ErrorAction Stop | Select-Object -First 1
+    if ($vol) {
+      $r = Invoke-CimMethod -InputObject $vol -MethodName DefragAnalysis -ErrorAction Stop
+      if ($r -and $r.ReturnValue -eq 0 -and $r.DefragAnalysis) {
+        # FilePercentFragmentation is the documented figure since Vista
+        # (TotalPercentFragmentation is no longer filled in).
+        $pct = $r.DefragAnalysis.FilePercentFragmentation
+        $rec = [bool]$r.DefragRecommended
+        # 0% while Windows still recommends a defrag doesn't add up: use the text report instead.
+        if ($null -ne $pct -and -not ($pct -eq 0 -and $rec)) { return [ordered]@{ pct = [int]$pct; recommended = $rec; source = 'wmi' } }
+      }
+    }
+  } catch { }
+  $text = (Invoke-Native { defrag "$($L):" /A }).text
+  foreach ($re in @('Total fragmented space\s*=\s*(\d{1,3})\s*%', 'Average fragmentation is\s+(\d{1,3})\s*%', 'fragmented[^\r\n]*?(\d{1,3})\s*%')) {
+    $m = [regex]::Match($text, $re, 'IgnoreCase')
+    if ($m.Success) { return [ordered]@{ pct = [int]$m.Groups[1].Value; recommended = $null; source = 'defrag' } }
+  }
   return $null
+}
+
+# When Windows last optimised each drive: the storage optimiser writes event 258
+# to the Application log for every run ("...completed retrim on Windows (C:)",
+# "...completed defragmentation on Data (D:)"). Analysis-only runs are skipped.
+function Get-LastOptimised([hashtable]$Media) {
+  $out = @{}
+  try {
+    $events = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Microsoft-Windows-Defrag'; Id = 258 } -MaxEvents 400 -ErrorAction Stop
+  } catch { return $out }
+  foreach ($e in $events) {
+    $msg = "$($e.Message)"
+    $m = [regex]::Match($msg, '\(([A-Za-z]):\)')
+    if (-not $m.Success) { continue }
+    $L = $m.Groups[1].Value.ToUpper()
+    if ($out.ContainsKey($L)) { continue }   # newest first
+    # The event names the volume as "Label (X:)". If the label doesn't match the drive in
+    # front of us, it was another disk that had this letter (e.g. an earlier customer drive).
+    $label = if ($Media -and $Media[$L]) { "$($Media[$L].label)" } else { '' }
+    if ($label -and $msg -notmatch ([regex]::Escape($label) + '\s*\(' + $L + ':\)')) { continue }
+    # Only runs positively identified as TRIM or defragmentation count. Anything else
+    # (analysis, slab consolidation, wording in another language) is not reported.
+    $kind = if ($msg -match '(?i)re-?trim') { 'trim' } elseif ($msg -match '(?i)defragment') { 'defrag' } else { $null }
+    if (-not $kind) { continue }
+    $out[$L] = [ordered]@{ when = $e.TimeCreated.ToString('o'); kind = $kind }
+  }
+  return $out
 }
 
 # Media type for each drive letter: SSD, HDD or Unspecified.
@@ -82,22 +136,29 @@ try {
     $trim = Get-TrimState
     $vols = @()
     $media = Get-MediaByLetter
+    $last = Get-LastOptimised $media
     foreach ($k in ($media.Keys | Sort-Object)) {
       $m = $media[$k]
-      $vols += [ordered]@{ letter = $k; media = $m.media; label = $m.label; sizeGB = $m.sizeGB; freeGB = $m.freeGB }
+      $vols += [ordered]@{ letter = $k; media = $m.media; label = $m.label; sizeGB = $m.sizeGB; freeGB = $m.freeGB; lastOptimised = $last[$k] }
     }
-    Emit ([ordered]@{ ok = $true; isAdmin = $admin; trim = $trim; weeklyTask = $task; volumes = $vols })
+    $sys = "$env:SystemDrive".TrimEnd(':').ToUpper()
+    Emit ([ordered]@{ ok = $true; isAdmin = $admin; systemDrive = $sys; trim = $trim; weeklyTask = $task; volumes = $vols })
     return
   }
 
   if ($Action -eq 'trimon' -or $Action -eq 'taskon') {
     if (-not $admin) { Emit ([ordered]@{ ok = $false; error = 'Run TM Toolset as administrator to change this.' }); return }
     if ($Action -eq 'trimon') {
-      & fsutil behavior set DisableDeleteNotify 0 | Out-Null
-      Emit ([ordered]@{ ok = $true; trim = (Get-TrimState) })
+      $r = Invoke-Native { fsutil behavior set DisableDeleteNotify 0 }
+      $now = Get-TrimState
+      # Only report success when Windows now says TRIM is on (a group policy can keep it off).
+      if ($r.code -eq 0 -and $now.ntfsOn -eq $true) { Emit ([ordered]@{ ok = $true; trim = $now }) }
+      else { Emit ([ordered]@{ ok = $false; trim = $now; error = 'TRIM is still off. A group policy ("Disable delete notifications") may be keeping it off.' }) }
     } else {
       Enable-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName -ErrorAction Stop | Out-Null
-      Emit ([ordered]@{ ok = $true; weeklyTask = (Get-WeeklyTask) })
+      $now = Get-WeeklyTask
+      if ($now.enabled -eq $true) { Emit ([ordered]@{ ok = $true; weeklyTask = $now }) }
+      else { Emit ([ordered]@{ ok = $false; weeklyTask = $now; error = 'The weekly optimisation task is still turned off. A group policy may be controlling it.' }) }
     }
     return
   }
@@ -111,10 +172,10 @@ try {
   if ($Action -eq 'analyse') {
     if (-not $admin) { Emit ([ordered]@{ ok = $false; error = 'Run TM Toolset as administrator to check fragmentation.' }); return }
     if ($media.media -eq 'SSD') { Emit ([ordered]@{ ok = $false; error = "Drive $L`: is an SSD. Fragmentation doesn't apply: use TRIM instead." }); return }
+    Step "Checking fragmentation on $L`:"
     $frag = Get-Fragmentation $L
-    $err = $null
-    if ($null -eq $frag) { $err = "Couldn't read the fragmentation of drive $L`:." }
-    Emit ([ordered]@{ ok = ($null -ne $frag); letter = $L; fragPct = $frag; error = $err })
+    if ($null -eq $frag) { Emit ([ordered]@{ ok = $false; letter = $L; fragPct = $null; error = "Couldn't read the fragmentation of drive $L`:." }); return }
+    Emit ([ordered]@{ ok = $true; letter = $L; fragPct = $frag.pct; recommended = $frag.recommended; source = $frag.source })
     return
   }
 
@@ -122,6 +183,7 @@ try {
 
   if ($Action -eq 'retrim') {
     if ($media.media -ne 'SSD') { Emit ([ordered]@{ ok = $false; error = "Drive $L`: isn't an SSD, so TRIM doesn't apply." }); return }
+    Step "Running TRIM on $L`:"
     Optimize-Volume -DriveLetter $L -ReTrim -ErrorAction Stop | Out-Null
     Emit ([ordered]@{ ok = $true; letter = $L; action = 'retrim' })
     return
@@ -130,7 +192,11 @@ try {
   if ($Action -eq 'defrag') {
     if ($media.media -eq 'SSD') { Emit ([ordered]@{ ok = $false; error = "Drive $L`: is an SSD. It is never defragmented; use TRIM." }); return }
     if ($media.media -ne 'HDD') { Emit ([ordered]@{ ok = $false; error = "Couldn't tell whether drive $L`: is a hard drive, so it was not defragmented." }); return }
-    Optimize-Volume -DriveLetter $L -Defrag -ErrorAction Stop | Out-Null
+    Step "Defragmenting $L`:"
+    # Pass Windows' own progress messages on to the app.
+    Optimize-Volume -DriveLetter $L -Defrag -Verbose -ErrorAction Stop 4>&1 | ForEach-Object {
+      if ($_ -is [System.Management.Automation.VerboseRecord]) { Step $_.Message }
+    }
     Emit ([ordered]@{ ok = $true; letter = $L; action = 'defrag' })
     return
   }
