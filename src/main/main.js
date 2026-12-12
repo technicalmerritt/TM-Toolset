@@ -1373,6 +1373,24 @@ function registerIpc() {
     }
     return data;
   }
+  // Full Windows battery report (HTML) for the tech: written to the system temp
+  // folder (overwritten each time, so no customer reports pile up on the stick)
+  // and opened in the default browser.
+  ipcMain.handle('battery:openReport', async () => {
+    if (process.platform !== 'win32') return { ok: false, error: 'Only available on Windows.' };
+    const out = path.join(require('os').tmpdir(), 'TM-Toolset-battery-report.html');
+    const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'powercfg.exe');
+    try {
+      await new Promise((resolve, reject) => {
+        require('node:child_process').execFile(exe, ['/batteryreport', '/output', out], { windowsHide: true, timeout: 45000 }, (err) => (err ? reject(err) : resolve()));
+      });
+      if (!fs.existsSync(out)) return { ok: false, error: 'Windows didn’t write the report.' };
+      const e = await shell.openPath(out);
+      return e ? { ok: false, error: e } : { ok: true };
+    } catch (err) {
+      return { ok: false, error: (err && err.killed) ? 'Windows took too long to write the report.' : 'Windows couldn’t write the battery report.' };
+    }
+  });
   ipcMain.handle('battery:list', async () => {
     try {
       const data = await runPowerShellScript({

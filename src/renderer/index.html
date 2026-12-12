@@ -726,11 +726,13 @@
       <div class="info-top">
         <div class="info-top__text">
           <h1>Battery Health</h1>
-          <p class="muted">Design vs full-charge capacity, wear and cycle count for each battery — the true condition of a laptop pack — plus the part numbers that fit and reputable places to buy a replacement. Read-only.</p>
+          <p id="batteryModel" class="bat-model" hidden></p>
+          <p class="muted">How worn each battery is, how long it lasts now, whether it’s charging, and the packs that fit. Read-only.</p>
         </div>
         <div class="info-top__actions">
-          <button id="batterySyncro" class="btn btn--primary" type="button">Send to Syncro</button>
+          <button id="batteryReport" class="btn btn--ghost" type="button" hidden>Open full Windows report</button>
           <button id="batteryRefresh" class="btn btn--ghost" type="button">Refresh</button>
+          <button id="batterySyncro" class="btn btn--primary" type="button">Send to Syncro</button>
         </div>
       </div>
       <div id="batteryStatus" class="scan-status" role="status" aria-live="polite" hidden>
@@ -2476,6 +2478,7 @@
     <script defer src="drives-ui.js"></script>
     <script defer src="crash-ui.js"></script>
     <script defer src="battery-grade.js"></script>
+    <script defer src="battery-detail.js"></script>
     <script defer src="battery-ui.js"></script>
     <script defer src="battery-finder.js"></script>
     <script defer src="devices-ui.js"></script>

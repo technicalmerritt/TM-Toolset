@@ -108,4 +108,8 @@ tested only under PowerShell 7 on Linux with stand-ins fed eight real battery
 reports. On a Windows laptop (PowerShell 5.1): open Battery, confirm the card,
 Refresh, Send to Syncro, and that %TEMP% has no tm_batt_*.xml afterwards. Also
 try a two-battery ThinkPad if one comes in, and a desktop.
+0.74.0 adds: the live power line (charging watts from root\wmi BatteryStatus),
+"Open full Windows report" (powercfg /batteryreport to %TEMP%, opened in the
+browser) and the capacity history chart. Check the watts look sensible while
+charging and on battery, and that the report opens.
 

@@ -235,6 +235,16 @@
     return { item: mine[0], more: mine.length - 1 };
   }
 
+  // Cheapest in-stock matching listing across the live sources (for the header).
+  function bestOverall(terms, view) {
+    let out = null;
+    for (const s of SOURCES.filter((x) => x.live && !x.exVat)) {
+      const codes = view ? view.packs.filter((x) => !x.alsoFitted).reduce((a, x) => a.concat(x.pack.codes || [], x.pack.primary || []), []).concat(extra) : terms;
+      const r = bestFor(s.id, codes);
+      if (r && r.item.priceNum != null && (!out || (r.item.inStock && !out.item.inStock) || (r.item.inStock === out.item.inStock && r.item.priceNum < out.item.priceNum))) out = { item: r.item, name: s.name };
+    }
+    return out;
+  }
   async function checkLive(terms) {
     if (!(window.parts && window.parts.search) || !terms.length) return;
     const key = terms.join('|');
@@ -329,6 +339,13 @@
     const all = lapPacks(lastData);
     const which = all.length > 1 ? 'For battery ' + (all.indexOf(b) + 1) + ' of ' + all.length + (b.id ? ' (' + b.id + ')' : '') + ', the one that most needs attention. ' : '';
     card.appendChild(el('p', 'bf-lead', which + lead));
+    const actions = el('div', 'bf-actions');
+    if (window.tmParts && window.tmParts.openBattery) {
+      const qp = el('button', 'btn btn--ghost btn--sm', 'Quote in Parts'); qp.type = 'button'; qp.setAttribute('data-fk', 'quote');
+      qp.addEventListener('click', () => { const t = termsFor(b); window.tmParts.openBattery(t[0] || (modelText() ? modelText() + ' battery' : '')); });
+      actions.appendChild(qp);
+    }
+    card.appendChild(actions);
 
     // This laptop
     card.appendChild(el('div', 'bf-sub', 'This laptop'));
@@ -405,7 +422,6 @@
       .sort((a, c) => (a.group === c.group ? 0 : a.group === 'maker' ? -1 : 1));
     const sh = el('div', 'bf-srchead');
     sh.appendChild(el('div', 'bf-sub', 'Reputable sources'));
-    sh.appendChild(el('span', 'bf-spacer'));
     const liveKey = terms.join('|');
     const isLoading = !!(live && live.loading && live.key === liveKey);
     const priced = !!(live && !live.loading && live.key === liveKey);
@@ -416,7 +432,12 @@
     if (isLoading) { lb.setAttribute('aria-disabled', 'true'); lb.setAttribute('aria-busy', 'true'); }
     if (!terms.length) lb.title = 'Add a part number first';
     lb.addEventListener('click', () => { if (!isLoading) checkLive(terms); });
-    sh.appendChild(lb);
+    // The two next steps sit at the top of the finder, with the best price found.
+    {
+      actions.insertBefore(lb, actions.firstChild);
+      const best = priced ? bestOverall(terms, view) : null;
+      if (best) { const bt = el('span', 'bf-best'); bt.append(document.createTextNode('Best found: '), el('b', null, money(best.item.priceNum)), document.createTextNode(' at ' + best.name + (best.item.inStock ? ', in stock' : ', out of stock'))); actions.appendChild(bt); }
+    }
     card.appendChild(sh);
     if (priced && live.failed) card.appendChild(el('p', 'bf-hint bf-hint--warn', 'Live prices couldn’t be fetched. Check the connection, or open each source below.'));
     // One status node reused across redraws, so its text change is announced.
@@ -453,16 +474,17 @@
         if (isLoading) { const sp = el('span', 'spinner bf-spin'); sp.setAttribute('aria-hidden', 'true'); price.appendChild(sp); }
         else if (best) {
           const it = best.item;
-          price.appendChild(el('div', 'bf-cost', it.priceNum != null ? money(it.priceNum) : it.price));
-          if (s.exVat) price.appendChild(el('div', 'bf-stock', 'ex VAT'));
-          price.appendChild(el('div', 'bf-stock' + (it.inStock ? ' bf-stock--in' : ''), it.inStock ? 'In stock' : 'Out of stock'));
+          price.appendChild(el('div', 'bf-cost', (it.priceNum != null ? money(it.priceNum) : it.price) + (s.exVat ? ' ex VAT' : '')));
           const k = kindOf(it.title);
-          price.appendChild(el('div', 'bf-kind bf-kind--' + (k || 'none'), k === 'genuine' ? 'Genuine' : k === 'compat' ? 'Compatible' : 'Check listing'));
-          if (best.more > 0) price.appendChild(el('div', 'bf-stock', '+' + best.more + ' more'));
-          const mt = matchedCode(it.title, view);
-          if (mt) price.appendChild(el('div', 'bf-matched', 'matched ' + mt));
+          const meta = el('div', 'bf-stock');
+          meta.appendChild(el('span', it.inStock ? 'bf-stock--in' : null, it.inStock ? 'In stock' : 'Out of stock'));
+          meta.appendChild(document.createTextNode(' · '));
+          meta.appendChild(el('span', 'bf-kind--' + (k || 'none'), k === 'genuine' ? 'Genuine' : k === 'compat' ? 'Compatible' : 'Not stated'));
+          if (best.more > 0) meta.appendChild(document.createTextNode(' · ' + best.more + ' more'));
+          price.appendChild(meta);
           if (altBest && altBest.item.priceNum != null) price.appendChild(el('div', 'bf-alt', 'Other pack ' + money(altBest.item.priceNum)));
-          row.title = it.title;
+          const mt = matchedCode(it.title, view);
+          row.title = it.title + (mt ? '\nMatched ' + mt : '');
           if (it.url) openHref = it.url;
         } else if (altBest) {
           const it = altBest.item;
@@ -474,8 +496,8 @@
         } else if (priced && ps && ps.status === 'open') price.appendChild(el('span', 'bf-dash', s.id === 'target' ? 'add keys in Settings' : 'open to check'));
         else if (priced && ps && ps.status === 'blocked') price.appendChild(el('span', 'bf-dash', 'couldn’t reach'));
         else if (priced) price.appendChild(el('span', 'bf-dash', 'no exact match'));
-        else price.appendChild(el('span', 'bf-dash', 'live price'));
-      } else price.appendChild(el('span', 'bf-dash', 'open to check'));
+        else price.appendChild(el('span', 'bf-dash', '—'));
+      } else price.appendChild(el('span', 'bf-dash', 'Open to check'));
       row.appendChild(price);
 
       const open = el('button', 'btn btn--sm btn--ghost', 'Open ↗'); open.type = 'button'; open.setAttribute('data-fk', 'open-' + s.id);
@@ -491,11 +513,6 @@
     const ft = el('div');
     ft.appendChild(el('strong', null, 'Marketplaces are left out on purpose. '));
     ft.appendChild(document.createTextNode('eBay, Amazon and AliExpress listings are where most counterfeit and uncertified lithium packs come from, so they are never searched from this tab. Live results are tagged from the listing title; check the listing before ordering. '));
-    if (window.tmParts && window.tmParts.openBattery) {
-      const a = el('button', 'bf-link', 'Quote this battery in Parts'); a.type = 'button';
-      a.addEventListener('click', () => window.tmParts.openBattery(terms[0] || (ctx.model ? ctx.model + ' battery' : '')));
-      ft.appendChild(a);
-    }
     foot.appendChild(ft);
     card.appendChild(foot);
   }

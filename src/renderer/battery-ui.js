@@ -19,12 +19,7 @@
     if (text != null) n.textContent = text;
     return n;
   }
-  function metric(label, value, cls) {
-    const b = el('div', 'metric' + (cls ? ' metric--' + cls : ''));
-    b.appendChild(el('div', 'metric__val', value));
-    b.appendChild(el('div', 'metric__lbl', label));
-    return b;
-  }
+  function toast(m) { const t = document.getElementById('toast'); if (!t) return; t.textContent = m; t.className = 'toast toast--show toast--error'; clearTimeout(toast._t); toast._t = setTimeout(() => (t.className = 'toast'), 3600); }
   function readAt(data) {
     const t = data && data.generatedAt ? new Date(data.generatedAt) : null;
     return t && !isNaN(t) ? t : null;
@@ -77,54 +72,69 @@
     els.error.hidden = false;
   }
 
+  function tile(value, label, cls) {
+    const t = el('div', 'bat-tile' + (cls ? ' bat-tile--' + cls : ''));
+    const v = el('div', 'bat-tile__v');
+    if (Array.isArray(value)) { v.appendChild(document.createTextNode(value[0])); v.appendChild(el('small', null, value[1])); } else v.textContent = value;
+    t.append(v, el('div', 'bat-tile__l', label));
+    return t;
+  }
   function batteryCard(b, data, index, count) {
-    const T = G();
+    const T = G(); const D = window.TMBatteryDetail;
     const wear = T.wearOf(b);
     const g = T.band(wear);
     const capOk = T.capacityUsable(b);
-    const card = el('section', 'drive-card');
+    const card = el('section', 'bat-card');
+    card.appendChild(el('h2', 'bat-card__label', count > 1 ? 'Battery ' + (index + 1) + (b.id ? ' · ' + b.id : '') : 'Battery'));
 
-    const head = el('div', 'drive-head');
-    const title = el('div', 'drive-title');
-    title.appendChild(el('h2', null, count > 1 ? 'Battery ' + (index + 1) : 'Battery'));
-    title.appendChild(el('div', 'drive-sub', [b.manufacturer, b.chemistry, b.id].filter(Boolean).join('  ·  ')));
-    head.appendChild(title);
-
-    const ring = el('div', 'drive-health drive-health--' + g.cls);
+    const top = el('div', 'bat-verdict');
+    const ring = el('div', 'drive-health bat-ring drive-health--' + g.cls);
     ring.style.setProperty('--pct', g.health != null ? g.health : 0);
     ring.setAttribute('role', 'img');
     ring.setAttribute('aria-label', g.health != null ? 'Battery health ' + g.health + '%, ' + g.short.toLowerCase() : 'Battery health unknown');
     const inner = el('div', 'drive-health__inner');
     inner.append(el('span', 'drive-health__pct', g.health != null ? g.health + '%' : '—'), el('small', null, g.health != null ? 'Health' : 'Unknown'));
     ring.appendChild(inner);
-    head.appendChild(ring);
-    card.appendChild(head);
+    const vt = el('div', 'bat-vt bat-vt--' + g.cls);
+    vt.appendChild(el('div', 'bat-vt__k', g.short));
+    vt.appendChild(el('p', 'bat-vt__p', g.verdict));
+    top.append(ring, vt);
+    card.appendChild(top);
 
-    const strip = el('div', 'metric-strip');
-    strip.appendChild(metric('Wear', wear != null ? wear + ' %' : 'Unknown', g.cls));
-    if (capOk) {
-      if (b.fullChargeCapacity != null) strip.appendChild(metric('Full charge', T.wh(b.fullChargeCapacity), b.fullChargeCapacity === 0 ? 'bad' : ''));
-      if (b.designCapacity) strip.appendChild(metric('Design capacity', T.wh(b.designCapacity)));
-    }
-    strip.appendChild(metric('Cycle count', b.cycleCount ? String(num(b.cycleCount)) : 'Not reported'));
-    // Charge level is for the whole laptop, so it goes on the first card only.
-    if (index === 0 && data.currentChargePct != null) strip.appendChild(metric('Charge now', num(data.currentChargePct) + ' %' + (data.onACPower === true ? ', plugged in' : data.onACPower === false ? ', on battery' : '')));
-    card.appendChild(strip);
+    const tiles = el('div', 'bat-tiles');
+    const rt = D ? D.runtime(data) : null;
+    if (index === 0 && rt) tiles.appendChild(tile(D.dur(rt.now), 'Runtime now' + (rt.fresh ? ' (' + D.dur(rt.fresh) + ' new)' : '') + (count > 1 ? ', both packs' : '')));
+    if (capOk && b.fullChargeCapacity != null) tiles.appendChild(tile(b.designCapacity ? [(b.fullChargeCapacity / 1000).toFixed(1), ' of ' + T.wh(b.designCapacity)] : T.wh(b.fullChargeCapacity), 'Full charge', b.fullChargeCapacity === 0 ? 'bad' : ''));
+    tiles.appendChild(tile(wear != null ? wear + '%' : 'Unknown', 'Wear', g.cls));
+    tiles.appendChild(tile(b.cycleCount ? String(num(b.cycleCount)) : 'Not reported', 'Cycle count'));
+    card.appendChild(tiles);
+    if (!capOk && (b.relativeCapacity || b.designCapacity || b.fullChargeCapacity)) card.appendChild(el('p', 'bat-side__text', 'This battery reports its capacity in relative units, not mWh, so Wh figures aren’t shown.'));
 
-    const specs = el('div', 'kv drive-specs');
-    const add = (k, v) => { if (v == null || v === '') return; specs.append(el('div', 'kv__k', k), el('div', 'kv__v', String(v))); };
-    add('Serial', b.serial);
-    add('Chemistry', b.chemistry);
-    if (capOk) {
-      add('Design capacity', b.designCapacity ? b.designCapacity + ' mWh' : null);
-      add('Full charge capacity', b.fullChargeCapacity != null ? b.fullChargeCapacity + ' mWh' + (b.fullChargeCapacity === 0 ? ' (dead, or the gauge isn’t reporting)' : '') : null);
-    } else if (b.relativeCapacity || b.designCapacity || b.fullChargeCapacity) {
-      add('Capacity', 'Reported in relative units, not mWh, so Wh figures aren’t shown');
-    }
-    card.appendChild(specs);
-
-    card.appendChild(el('p', 'muted', g.verdict));
+    const det = el('details', 'bat-pack');
+    det.appendChild(el('summary', null, 'Pack details'));
+    const kv = el('div', 'kv bat-kv');
+    const add = (k, v) => { if (v == null || v === '') return; kv.append(el('div', 'kv__k', k), el('div', 'kv__v', String(v))); };
+    add('Pack code', b.id);
+    add('Cell maker', D ? D.makerName(b.manufacturer) : b.manufacturer);
+    add('Chemistry', D ? D.chemName(b.chemistry) : b.chemistry);
+    add('Serial', b.serial || 'Not reported');
+    if (capOk) add('Design / full charge', (b.designCapacity ? b.designCapacity.toLocaleString('en-GB') : '—') + ' / ' + (b.fullChargeCapacity != null ? b.fullChargeCapacity.toLocaleString('en-GB') : '—') + ' mWh' + (b.fullChargeCapacity === 0 ? ' (dead, or the gauge isn’t reporting)' : ''));
+    else if (b.relativeCapacity || b.designCapacity || b.fullChargeCapacity) add('Capacity', 'Reported in relative units, not mWh, so Wh figures aren’t shown');
+    det.appendChild(kv);
+    card.appendChild(det);
     return card;
+  }
+
+  function liveStrip(data) {
+    const D = window.TMBatteryDetail;
+    const L = D.live(data);
+    const s = el('div', 'bat-live bat-live--' + L.state); s.setAttribute('role', 'status');
+    const dot = el('span', 'bat-live__dot'); dot.setAttribute('aria-hidden', 'true');
+    s.append(dot, el('b', null, L.head));
+    if (L.pct != null) s.appendChild(el('span', null, L.pct + '% charged'));
+    const t = readAt(data);
+    if (t) s.appendChild(el('span', 'bat-live__meta', 'Read at ' + t.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + (new Date().toDateString() === t.toDateString() ? ' today' : ', ' + t.toLocaleDateString('en-GB'))));
+    return s;
   }
 
   function upsCard(list) {
@@ -135,10 +145,7 @@
   }
 
   // ---- Syncro private note ----
-  function modelName(data) {
-    const s = data && data.report && data.report.system;
-    return s ? [s.manufacturer, s.product].filter(Boolean).join(' ') : '';
-  }
+  function modelName(data) { return window.TMBatteryDetail ? window.TMBatteryDetail.laptopName(data) : ''; }
   function buildSyncroHtml() {
     // Refuse to emit a report unless the last read genuinely succeeded. Returning
     // '' lets tmSyncroPost's empty-html guard show "Nothing to send yet" instead
@@ -166,6 +173,15 @@
         if (T.capacityUsable(b) && b.fullChargeCapacity != null) bits.push('full charge ' + e(T.wh(b.fullChargeCapacity)) + (b.designCapacity ? ' of ' + e(T.wh(b.designCapacity)) + ' design' : ''));
         out.push('<p><strong>' + e(label) + '</strong>' + (b.id || b.manufacturer ? ' (' + e([b.manufacturer, b.id].filter(Boolean).join(' ')) + ')' : '') + ': ' + bits.join(', ') + '.<br>' + e(g.verdict) + '</p>');
       });
+      const D = window.TMBatteryDetail;
+      const rt = D && D.runtime(data);
+      if (rt) out.push('<p>Runtime on a full charge: about ' + e(D.dur(rt.now)) + (rt.fresh ? ' (about ' + e(D.dur(rt.fresh)) + ' when new)' : '') + '.</p>');
+      const L = D && D.live(data);
+      if (L && L.state !== 'unknown') out.push('<p>Power: ' + e(L.head) + (L.pct != null ? ', ' + L.pct + '% charged' : '') + '.</p>');
+      if (D && D.swellState(data) === 'swollen') out.push('<p><strong>Swollen battery recorded on inspection: replace regardless of the health reading.</strong></p>');
+      else if (D && D.swellState(data) === 'none') out.push('<p>Checked for swelling: none seen.</p>');
+      const say = D && D.customerText(data);
+      if (say) out.push('<p><em>For the customer:</em> ' + e(say) + '</p>');
       const pns = window.TMBatteryFinder ? window.TMBatteryFinder.summary(data) : [];
       if (pns.length) out.push('<p>Replacement part numbers: ' + pns.map((p) => '<strong>' + e(p) + '</strong>').join(', ') + ' (confirm against the label on the old pack).</p>');
     }
@@ -175,6 +191,13 @@
     return out.join('\n');
   }
 
+  function setModel(data, packs) {
+    if (!els.model) return;
+    const name = window.TMBatteryDetail ? window.TMBatteryDetail.laptopName(data) : '';
+    const pack = packs && packs.length === 1 && packs[0].id && !/^primary$/i.test(packs[0].id) ? 'pack ' + packs[0].id : '';
+    const txt = [name, pack].filter(Boolean).join(' · ');
+    els.model.textContent = txt; els.model.hidden = !txt;
+  }
   function render(data) {
     const T = G();
     lastBattery = data;
@@ -195,6 +218,7 @@
     els.status.hidden = true; els.error.hidden = true; els.content.hidden = false;
     els.content.innerHTML = '';
     if (state === 'none' || state === 'ups-only') {
+      setModel(data, []);
       const laptop = T.isLaptopRole(data);
       const box = el('section', 'crash-summary');
       box.appendChild(el('h2', null, 'No laptop battery reported'));
@@ -207,7 +231,20 @@
       return;
     }
     const packs = T.packs(data);
-    packs.forEach((b, i) => els.content.appendChild(batteryCard(b, data, i, packs.length)));
+    const D = window.TMBatteryDetail;
+    setModel(data, packs);
+    els.content.appendChild(liveStrip(data));
+    const grid = el('div', 'bat-grid');
+    const main = el('div', 'bat-main');
+    packs.forEach((b, i) => main.appendChild(batteryCard(b, data, i, packs.length)));
+    const hist = D.historyCard(data); if (hist) main.appendChild(hist);
+    const side = el('div', 'bat-sidecol');
+    side.appendChild(D.chargerCard(data));
+    const cust = D.customerCard(data);
+    side.appendChild(D.swellCard(data, () => cust.refresh()));
+    side.appendChild(cust.card);
+    grid.append(main, side);
+    els.content.appendChild(grid);
     const ups = T.upsList(data);
     if (ups.length) els.content.appendChild(upsCard(ups));
     if (window.TMBatteryFinder) window.TMBatteryFinder.render(els.content, data);
@@ -234,7 +271,18 @@
     els.content = $('#batteryContent');
     els.refresh = $('#batteryRefresh');
     els.syncro = $('#batterySyncro');
+    els.model = $('#batteryModel');
+    els.report = $('#batteryReport');
     if (!els.content) return;
+    if (els.report && window.battery && window.battery.openReport) {
+      els.report.hidden = false;
+      els.report.addEventListener('click', async () => {
+        els.report.disabled = true; const label = els.report.textContent; els.report.textContent = 'Opening…';
+        try { const r = await window.battery.openReport(); if (!r || !r.ok) toast((r && r.error) || 'Couldn’t open the report.'); }
+        catch (e) { toast('Couldn’t open the report.'); }
+        finally { els.report.disabled = false; els.report.textContent = label; }
+      });
+    }
     els.refresh && els.refresh.addEventListener('click', () => load({ fresh: true }));
     const retry = $('#batteryErrorRetry'); if (retry) retry.addEventListener('click', () => load({ fresh: true }));
     const copy = $('#batteryErrorCopy');

@@ -69,6 +69,8 @@
       '--bad-text': dark ? '' : '#b42335',
       '--info-text': dark ? '' : '#2457c5',
       '--danger': dark ? '' : '#b42335',
+      // Accent used as text (prices, links): darkened on light themes so it stays readable.
+      '--accent-text': dark ? '' : mix(accent, '#000000', contrast(accent, bg) >= 6 ? 0 : 0.38),
       '_dark': dark,
     };
   }
@@ -82,6 +84,7 @@
     const vars = derive(t.bg, t.accent);
     const root = document.documentElement;
     for (const k of Object.keys(vars)) { if (k[0] !== '-') continue; if (vars[k]) root.style.setProperty(k, vars[k]); else root.style.removeProperty(k); }
+    root.setAttribute('data-tone', vars._dark ? 'dark' : 'light');
     // logo: custom, else the built-in that suits the background
     const img = document.querySelector('.brand__logo');
     if (img) {

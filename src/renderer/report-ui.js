@@ -96,6 +96,7 @@
       batterySec = '<div class="rep-sec"><h2>Battery</h2><div class="rep-kv">' +
         '<div class="k">Battery health</div><div class="v">' + (g.health != null ? g.health + '% of original capacity ' : 'Could not be measured on this laptop ') + '<span class="rep-pill rep-pill--' + g.cls + '">' + esc(g.customer) + '</span></div>' +
         (b.cycleCount ? '<div class="k">Charge cycles</div><div class="v">' + num(b.cycleCount) + '</div>' : '') +
+        (window.TMBatteryDetail && window.TMBatteryDetail.customerText(batD) ? '<div class="k">What this means</div><div class="v">' + esc(window.TMBatteryDetail.customerText(batD)) + '</div>' : '') +
         '</div></div>';
     }
 

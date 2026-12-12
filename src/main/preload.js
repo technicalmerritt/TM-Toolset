@@ -149,6 +149,7 @@ contextBridge.exposeInMainWorld('checklist', {
 
 contextBridge.exposeInMainWorld('battery', {
   list: () => ipcRenderer.invoke('battery:list'),
+  openReport: () => ipcRenderer.invoke('battery:openReport'),
 });
 
 contextBridge.exposeInMainWorld('devices', {
