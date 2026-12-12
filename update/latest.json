@@ -1,6 +1,6 @@
 {
-  "version": "0.73.3",
-  "notes": "Hidden boxes for keys and passwords (like the Target XML security code) now have an eye button so you can check what you typed. When Target's XML service is down for maintenance, the app now says so plainly instead of suggesting your keys are wrong. Fixes from review: text in the always-dark panels (Activity Log table, raw power monitor, part-number legend) is readable on light themes again; the PC Builder keeps what you typed in the key boxes if the screen redraws; Parts & Quotes shows 'Sync part numbers now' even without a GitHub token.",
-  "zip": "tmtoolset-app-0.73.3.zip",
-  "sha256": "6d8290c97d9a5ad9f734ffa09a96ddcebd51e4af05ddab16fd8be9eb3448f153"
+  "version": "0.73.4",
+  "notes": "Origin Storage added as a battery supplier in Parts & Quotes (and the Battery tab's quote button). Their site blocks automated searches and shows prices only after a trade login, so the button opens a search of originstorage.com for the part number. The app's built-in battery cross-reference now includes the 17 verified Dell laptops (189 laptops in total).",
+  "zip": "tmtoolset-app-0.73.4.zip",
+  "sha256": "2b4d6d90b7088e34d9a0e68bc3053618f18e590c925c418e94031f66d261cd30"
 }

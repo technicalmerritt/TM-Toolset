@@ -536,7 +536,7 @@
       lab.appendChild(cb);
       const t = el('span', 'parts-supchk__t');
       t.appendChild(el('strong', null, s.name));
-      t.appendChild(el('span', 'parts-supchk__k', s.kinds === 'both' ? 'screens + batteries' : s.kinds + 's only'));
+      t.appendChild(el('span', 'parts-supchk__k', s.kinds === 'both' ? 'screens + batteries' : s.kinds === 'battery' ? 'batteries only' : 'screens only'));
       if (s.note) t.appendChild(el('span', 'muted parts-supchk__note', s.note));
       lab.appendChild(t); grid.appendChild(lab);
     });
