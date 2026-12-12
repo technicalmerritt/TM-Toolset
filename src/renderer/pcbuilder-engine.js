@@ -46,6 +46,9 @@
     if (/X3D/i.test(t)) return 120; if (/\d{4,5}K/i.test(t) || /Ultra\s*[79]/i.test(t)) return 125; if (/\d{4}X\b/i.test(t)) return 105;
     return 65;
   }
+  // Built-in graphics need a video socket on the board. Target titles list the ports
+  // ("1x HDMI Port"); a board listing none gets a check, not a refusal.
+  function noVideo(mb) { return !!(mb && !mb.virtual && mb.s && !mb.s.hdmi && !mb.s.dp && !mb.s.vga && !/\bDVI\b|USB4|thunderbolt/i.test(mb.title || '')); }
   function gpuWatts(gpu) { return gpu && !gpu.virtual ? (gpu.s.power || 150) : 0; }
   function powerNeed(sel) { return Math.round((cpuWatts(sel.cpu) + gpuWatts(sel.gpu) + 60) / 10) * 10; }
 
@@ -159,6 +162,7 @@
         if (cpu && cpu.s.socket && cpu.s.socket !== s.socket) return ['no', 'Needs a ' + cpu.s.socket + ' board for the chosen processor'];
         { const bc = boardCpu(cpu, p); if (bc) return bc; }
         if (kase && kase.s.takes && s.ff && !kase.s.takes.includes(s.ff)) return ['no', s.ff + " board won't fit the chosen case"];
+        if (sel.gpu && sel.gpu.virtual && cpu && cpu.s.igpu && noVideo(p)) return ['check', 'No HDMI or DisplayPort listed, and the build uses the built-in graphics'];
         if (mem && mem.s.ddr && s.ddr && mem.s.ddr !== s.ddr) return ['check', 'Takes ' + s.ddr + '; the chosen memory is ' + mem.s.ddr + ' (memory will change)'];
         if (mem && s.ramSlots && mem.s.sticks > s.ramSlots) return ['no', 'Only ' + s.ramSlots + ' memory slots for a ' + mem.s.sticks + '-stick kit'];
         return ['ok', [s.socket, s.ff, s.ddr].filter(Boolean).join(' · ')];
@@ -173,7 +177,7 @@
         if (s.kind === 'hdd') return ['check', 'Hard drive: fine as a second drive, slow as the only one'];
         return ['ok', s.tb ? s.tb + 'TB' : ''];
       case 'gpu':
-        if (s.none) { if (!cpu) return ['check', 'Choose a processor first']; return cpu.s.igpu ? ['ok', 'Processor has built-in graphics' + (cpu.s.igpuName ? ' (' + cpu.s.igpuName + ')' : '')] : ['no', 'This processor has no graphics. Add a card']; }
+        if (s.none) { if (!cpu) return ['check', 'Choose a processor first']; if (cpu.s.igpu && noVideo(mb)) return ['check', 'The board lists no HDMI or DisplayPort for the built-in graphics. Check the board, or add a graphics card']; return cpu.s.igpu ? ['ok', 'Processor has built-in graphics' + (cpu.s.igpuName ? ' (' + cpu.s.igpuName + ')' : '')] : ['no', 'This processor has no graphics. Add a card']; }
         if (s.chip && cpu && cpu.s.perf && s.index && s.index > Math.max(45, cpu.s.perf * 1.8)) return ['check', 'Much faster than the processor can keep up with: frame rates will be held back'];
         return s.chip ? ['ok', s.chip + ' · about ' + (s.power || '?') + ' W'] : ['check', "Couldn't identify the graphics chip"];
       case 'psu': {
@@ -298,7 +302,7 @@
       const psuA = psus.find((x) => x.s.watts >= need * 1.4); if (!psuA) continue;
       const psuB = psus.find((x) => x.s.watts >= Math.max(need * 1.4, (cpuWatts(cpu) + 250 + 60) * 1.25));
       for (const ddr of ['DDR5', 'DDR4']) {
-        const bset = (boardSets[cpu.s.socket + '|' + ddr] || []).filter((mb) => { const bc = boardCpu(cpu, mb); return !bc || bc[0] !== 'no'; });
+        const bset = (boardSets[cpu.s.socket + '|' + ddr] || []).filter((mb) => { const bc = boardCpu(cpu, mb); return (!bc || bc[0] !== 'no') && !(gpu.virtual && noVideo(mb)); });
         const clean = bset.filter((mb) => !boardCpu(cpu, mb));
         for (const mb of (clean.length ? clean : bset)) {
           // Big graphics cards and high-end builds get a full-size (ATX) case.

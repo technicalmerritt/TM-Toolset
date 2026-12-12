@@ -1,6 +1,6 @@
 {
-  "version": "0.74.3",
-  "notes": "PC Builder: the part in your build is now clearly marked and shown first in each list; processor and motherboard compatibility rules corrected and checked against maker support lists; cases and motherboards now read RGB, fans, USB-C, glass, Wi-Fi and ports from the listing.",
-  "zip": "tmtoolset-app-0.74.3.zip",
-  "sha256": "6330645614d4188421536d32df5ad141cb8577297fc66f00229f06881448a7df"
+  "version": "0.74.4",
+  "notes": "PC Builder: a build using the processor's built-in graphics now checks the motherboard has HDMI or DisplayPort, and Pick a build avoids boards without them. Case details read more accurately: fan counts like \"4 Infinity ARGB Fans\", mixed fan sizes, DRGB lighting and wrap-around glass.",
+  "zip": "tmtoolset-app-0.74.4.zip",
+  "sha256": "e5ec7115e5634be4bda29f1b4e0b467bbfb4acd0f7a9a129961e109de3003100"
 }

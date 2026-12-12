@@ -132,15 +132,23 @@
     const takes = new Set(ff); if (takes.has('E-ATX')) takes.add('ATX'); if (takes.has('ATX')) { takes.add('Micro-ATX'); takes.add('Mini-ITX'); } if (takes.has('Micro-ATX')) takes.add('Mini-ITX');
     // Fans that come with the case: "3 x Pre-Installed PWM Fans", "with 2 x 120mm ... Fans",
     // "3x 120mm ARGB Fans", "6 Pre-Installed RGB Fans (4x 120mm + 2x 140mm)", "1 x 80mm Fan".
+    // Only fans that come fitted count: "supports up to 11 x 140mm fans" is room, not fans.
+    // Several sizes add up: "2 x 160mm / 1 x 120mm PWM Fans" is 3.
     let fans = null;
-    const fm = t.match(/(\d{1,2})\s*x?\s*Pre-?installed/i) || t.match(/(\d{1,2})\s*x\s*(?:\d{2,3}\s?mm\s*)?(?:[A-Za-z0-9!]+\s+){0,4}?(?:A?RGB\s+|PWM\s+)?(?:Cooling\s+)?Fans?\b/i);
-    if (fm) fans = +fm[1];
+    for (const seg of t.split(/,|;|\s-\s/)) {
+      if (!/\bfans?\b/i.test(seg) || /support|up to|optional|ready|capacity|mount/i.test(seg)) continue;
+      const pre = seg.match(/(\d{1,2})\s*x?\s*pre-?installed/i);
+      let n = pre ? +pre[1] : 0;
+      if (!n) for (const m of seg.matchAll(/(\d{1,2})\s*x?\s*\d{2,3}\s?mm/gi)) n += +m[1];
+      if (!n) { const w = seg.match(/(\d{1,2})\s*x?\s*(?:[A-Za-z!]+\s+){0,4}?fans?\b/i); if (w) n = +w[1]; }
+      if (n > 0 && n <= 12) { fans = n; break; }
+    }
     const size = /full[- ]?tower/i.test(t) ? 'Full tower' : /mid[- ]?tower/i.test(t) ? 'Mid tower' : /micro[- ]?tower/i.test(t) ? 'Micro tower' : /mini[- ]?tower/i.test(t) ? 'Mini tower' : /\bSFF\b|small form|compact desktop|slim/i.test(t) ? 'Small' : null;
     return {
       takes: takes.size ? [...takes] : null, guessed: guess, includesPsu: /with\s+\d{3}\s?W\s+PSU|psu included/i.test(t), server: /rackmount|\b\dU\b/i.test(t),
-      rgb: /\bA?RGB\b|infinity mirror/i.test(t), argb: /\bARGB\b/i.test(t),
+      rgb: /\b[AD]?-?RGB\b|infinity mirror/i.test(t), argb: /\b(?:ARGB|D-?RGB)\b/i.test(t),
       fans, usbC: /USB-?C|Type-?C/i.test(t),
-      glass: /panoramic|curved glass/i.test(t) ? 'Panoramic glass' : /tempered glass|glass (side|panel|window)|glass front/i.test(t) ? 'Glass side' : /mesh/i.test(t) ? 'Mesh' : null,
+      glass: /panoramic|curved (?:tempered )?glass|[23]-sided (?:curved )?(?:tempered )?glass/i.test(t) ? 'Panoramic glass' : /tempered glass|glass (side|panel|window)|glass front/i.test(t) ? 'Glass side' : /mesh/i.test(t) ? 'Mesh' : null,
       dual: /dual[- ]chamber/i.test(t), quiet: /silent|sound[- ]damp|low noise|quiet/i.test(t),
       size, radiator: firstInt(/(\d{3})\s?mm\s*radiator/i, t), gpuMax: firstInt(/(\d{3})\s?mm\s*(?:GPU|graphics)/i, t),
       white: /\bwhite\b/i.test(t) && !/black\s*&\s*white/i.test(t),
