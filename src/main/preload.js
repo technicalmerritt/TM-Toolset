@@ -471,6 +471,24 @@ contextBridge.exposeInMainWorld('drivers', {
   },
 });
 
+contextBridge.exposeInMainWorld('bootdrive', {
+  list: (fresh) => ipcRenderer.invoke('bootdrive:list', { fresh: !!fresh }),
+  pick: () => ipcRenderer.invoke('bootdrive:pick'),
+  add: (path) => ipcRenderer.invoke('bootdrive:add', { path }),
+  getWindows: () => ipcRenderer.invoke('bootdrive:getWindows'),
+  cancel: () => ipcRenderer.invoke('bootdrive:cancel'),
+  remove: (file) => ipcRenderer.invoke('bootdrive:remove', { file }),
+  bench: (file, result, edition) => ipcRenderer.invoke('bootdrive:bench', { file, result, edition }),
+  downloads: () => ipcRenderer.invoke('bootdrive:downloads'),
+  openDir: () => ipcRenderer.invoke('bootdrive:openDir'),
+  chooseDir: () => ipcRenderer.invoke('bootdrive:chooseDir'),
+  onProgress: (cb) => {
+    const handler = (_e, payload) => cb(payload);
+    ipcRenderer.on('bootdrive:progress', handler);
+    return () => ipcRenderer.removeListener('bootdrive:progress', handler);
+  },
+});
+
 contextBridge.exposeInMainWorld('disktools', {
   cleanupScan: () => ipcRenderer.invoke('cleanup:scan'),
   cleanupClean: (ids) => ipcRenderer.invoke('cleanup:clean', { ids }),

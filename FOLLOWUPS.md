@@ -195,3 +195,55 @@ record (button opens dfrgui). **Still to check:** the SYSTEMTIME is assumed to b
 Tested only in December (UK time = UTC), so compare the app with dfrgui's "Last run"
 during British Summer Time; at worst it's an hour out. Also check "Last run" on the main PC
 now matches dfrgui.
+
+## 16. Boot drive tab (0.78.0): stage 1 is the Windows ISO library only
+
+Built and tested on the Windows 11 test laptop on 14 Dec. Stage 1 lists, checks, adds and
+removes Windows ISOs in one folder (`<stick>:\TM-Boot\Windows` on a USB stick, or
+`TM-Toolset-Data\Boot-Library\Windows` / a chosen folder on a PC), with a manifest
+(`bootdrive.json`) holding build, SHA-256, date added and bench results. Nothing in it
+formats or repartitions a drive.
+
+**Tested for real:** Microsoft's release-information page and checksum tables fetched and
+parsed live; `inspect.ps1` against an ISO built from this laptop's own Winre.wim (a real
+WIM: build, language and architecture read correctly, ISO dismounted afterwards); copy with
+checksum, cancel (no `.part` left), duplicate refusal, in-place check of a hand-copied
+file, remove, bench result; bad file names refused; cancel while the ISO is being read (stops
+in under a second and the ISO is dismounted); leftover `.part` files cleared; two bench
+results saved at once; a damaged manifest record. Two independent review passes were run
+and their confirmed findings fixed (library folder can no longer be a drive root or inside
+Windows; file names are only accepted if the file is really in the folder).
+
+**Tested with a real ISO and a real stick (14 Dec, afternoon):**
+- "Get Windows 11…" opens Microsoft's download page in a locked-down window inside the
+  app (sandboxed, Microsoft hosts only, throwaway session). The owner made the three
+  choices; the app caught the 8.4 GB download into `Incoming`, read it, matched
+  Microsoft's checksum ("Genuine") and filed it as
+  `Windows11_26H2_26300.9457_en-US_x64.iso`. Cancel closes the window and leaves nothing.
+- Real ISO facts: 11 images (Home/Education/Pro shown), `install.wim`, and
+  `\Windows\System32\oobe\BypassNRO.cmd` **is present** in retail 26H2 (26300.9457).
+  The DISM check took about 19 s as admin. Whether typing it still works at OOBE is a
+  bench test; record it on the card.
+- Run from a new Kingston DataTraveler 64 GB (FAT32 as shipped): stick mode detected,
+  the 8.4 GB ISO refused with the FAT32 message in under 2 s, a 0.6 GB ISO copied in 45 s
+  (about 14 MB/s). Sticks ship FAT32, so stage 2 must reformat (Ventoy uses exFAT).
+- The Downloads watcher lists a finished Chrome download and hides it once the same
+  file is in the library.
+
+**Still not tested:**
+- A Windows 10 ISO, an `install.esd` image, an ARM64 ISO, the English International
+  ISO (the test download was en-US by mistake).
+- The in-app download when Microsoft's page changes or refuses the app's window; the
+  fallback is the "open Microsoft's page in my browser" link plus the Downloads watcher.
+- A Ventoy stick (detection in `context.ps1`), since none exists yet.
+
+**Stage 2 (not started, needs a spare USB stick on the bench):** make and update bootable
+sticks with Ventoy (download at runtime with SHA-256 check, `Ventoy2Disk.exe VTOYCLI /I`,
+USB bus only, never `/NoUSBCheck`, typed `ERASE <letter>` confirmation), write
+`ventoy.json` (search root, the two Windows 11 setup switches), stick-to-stick copies.
+The approved visual sample for that screen is the "Make a bootable stick" mock. Do not
+ship drive-wiping code that hasn't been run on a real stick.
+
+**Later:** MemTest86 Pro (bring-your-own file), clean repair tools (Hiren's PE,
+Rescuezilla, Clonezilla, Memtest86+), Medicat detect-only (its authors say it isn't for
+commercial use, so never auto-download it).

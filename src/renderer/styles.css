@@ -3469,3 +3469,47 @@ h3.pcb-sub { margin: 0; }
 .opt-msg { margin: 0; font-size: 12.5px; color: var(--text); }
 .opt-msg--bad { color: var(--bad-text, #ff5c6c); font-weight: 600; }
 .opt-err { margin: 0; font-size: 13px; color: var(--bad-text, #ff5c6c); }
+
+/* ---- Boot drive tab ---- */
+.bd-stick { display: grid; grid-template-columns: 1.25fr 1fr; gap: 18px; align-items: start; }
+.bd-stick h3 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bd-kv { display: grid; grid-template-columns: 96px 1fr; gap: 5px 14px; font-size: 13px; margin: 0; }
+.bd-kv dt { color: var(--text-dim); }
+.bd-kv dd { margin: 0; overflow-wrap: anywhere; }
+.bd-note { font-size: 12.5px; margin: 10px 0 0 !important; }
+.bd-space, .bd-job__bar { display: block; width: 100%; height: 8px; margin: 6px 0 4px; border: 0; border-radius: 5px; overflow: hidden; background: var(--bg-elev-2); appearance: none; -webkit-appearance: none; }
+.bd-space::-webkit-progress-bar, .bd-job__bar::-webkit-progress-bar { background: var(--bg-elev-2); border-radius: 5px; }
+.bd-space::-webkit-progress-value, .bd-job__bar::-webkit-progress-value { background: var(--accent); border-radius: 5px; }
+.bd-job { display: flex; align-items: center; gap: 14px; }
+.bd-job__main { flex: 1 1 auto; min-width: 0; font-size: 13px; }
+.bd-iso { background: var(--bg-elev); border: 1px solid var(--border); border-left: 4px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+.bd-iso--ok { border-left-color: var(--ok-text, #3ec07a); }
+.bd-iso--amber { border-left-color: var(--warn-text, #f3b23c); }
+.bd-iso--red { border-left-color: var(--bad-text, #ff5c6c); }
+.bd-iso__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.bd-iso__name { font-weight: 700; font-size: 15px; overflow-wrap: anywhere; }
+.bd-iso__meta { font-size: 12px; margin: 3px 0 0; }
+.bd-iso__tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.bd-iso__acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; flex: 0 0 auto; }
+.bd-gotchas { list-style: none; margin: 10px 0 0; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; display: grid; gap: 7px; }
+.bd-gotchas li { display: grid; grid-template-columns: 118px 1fr auto; gap: 10px; align-items: baseline; font-size: 12.5px; }
+.bd-gotchas__k { font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-dim); }
+.bd-gotchas__side { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.bd-gotchas code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--bg-elev-2); padding: 1px 5px; border-radius: 5px; font-size: 12px; }
+.bd-g-ok { color: var(--ok-text, #3ec07a); font-weight: 600; }
+.bd-g-warn { color: var(--warn-text, #f3b23c); font-weight: 600; }
+.bd-g-bad { color: var(--bad-text, #ff7a88); font-weight: 600; }
+.bd-link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-size: 12.5px; cursor: pointer; text-decoration: underline; }
+.bd-link:disabled { opacity: .5; cursor: default; }
+.bd-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.bd-bench { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.bd-bench__sel { background: var(--bg-elev-2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; font: inherit; font-size: 12px; }
+.bd-get { display: flex; align-items: flex-start; gap: 14px; flex-wrap: wrap; }
+.bd-get__text { flex: 1 1 380px; }
+.bd-get__steps { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--text-dim); }
+.bd-get__acts { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex: 0 0 auto; }
+.bd-found { flex: 1 1 100%; }
+.bd-found:empty { display: none; }
+.bd-found__t { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-dim); margin: 4px 0 6px; }
+.bd-found__row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 6px; font-size: 13px; overflow-wrap: anywhere; }
+.bd-empty, .bd-later { font-size: 13px; margin: 6px 0 14px; }

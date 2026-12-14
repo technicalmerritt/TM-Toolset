@@ -1,6 +1,6 @@
 {
-  "version": "0.77.0",
-  "notes": "Drive Health: the last-optimised date now comes from the same record as Windows' Defragment and Optimize Drives, so it shows on PCs where it used to say No record. It says Last optimised (TRIM) or (defragmented) when Windows recorded which it was, and Last run otherwise. Issue Scanner: new checks for SSDs. It warns when TRIM is turned off, when the weekly optimisation task is turned off, and when an SSD hasn't been trimmed for over 30 days, with a button to open Optimize Drives.",
-  "zip": "tmtoolset-app-0.77.0.zip",
-  "sha256": "8de39ec8046039c29b18006fe99f7800b03691661bb94252c46f008e038431b2"
+  "version": "0.78.0",
+  "notes": "New Boot drive tab (under Repair): keep your Windows installer ISOs in one place, on the USB stick or on a PC. Each installer shows its version, build, language and editions, whether it matches Microsoft's checksum, how far behind the latest updates it is, when support ends, and what to watch for (whether the OOBE\\BYPASSNRO script is in the ISO, hardware requirements, BitLocker, a non-UK language). Record your own bench result for the local-account trick. Get Windows 11 opens Microsoft's download page in a window inside the app and files the download for you; you can also add an ISO you already have. Making a stick bootable is not in this version yet.",
+  "zip": "tmtoolset-app-0.78.0.zip",
+  "sha256": "bac54bbd6b047849eed92af2418b67d43b9f17ebcc31663551ed4722f82481f0"
 }

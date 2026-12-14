@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const { spawn, execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
-const { runPowerShellScript } = require('./ps-runner');
+const { runPowerShellScript, powershellPath } = require('./ps-runner');
 const scanner = require('./scanner/scan');
 const inform = require('./inform/inform');
 const gpu = require('./gpu/gpu');
@@ -19,6 +19,7 @@ const syncroAgent = require('./syncro-agent');
 const emsisoft = require('./emsisoft');
 const startup = require('./startup/startup');
 const drives = require('./drives/drives');
+const bootdrive = require('./bootdrive/bootdrive');
 const news = require('./news/news');
 const driverpacks = require('./drivers/driverpacks');
 const licensing = require('./license/verify');
@@ -1207,6 +1208,402 @@ function registerIpc() {
   // ---- Open a whitelisted Windows location / doc link from a finding ----
   ipcMain.handle('action:open', async (_evt, token) => actions.openToken(String(token || '')));
   ipcMain.handle('action:openUrl', async (_evt, url) => actions.openUrl(String(url || '')));
+
+  // ---- Boot drive: the Windows installers (ISOs) on the stick, or in a library on a PC ----
+  // Read-only towards drives: nothing here formats or repartitions anything. Files are
+  // only ever written inside the boot folder, and only *.iso files that are really in
+  // its Windows folder can be removed.
+  const bootSend = (payload) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('bootdrive:progress', payload); };
+  const bootFail = (err) => ({ ok: false, error: String((err && err.message) || err).slice(0, 400) });
+  const gbText = (n) => (Math.round((n / 1073741824) * 10) / 10) + ' GB';
+  let bootJob = null;     // { cancelled, child, mounted, src } while an ISO is being checked or copied
+  let bootBase = null;    // memoised: where the app is running from (drive detection is slow)
+  let bootLock = Promise.resolve();
+  // One manifest change at a time, so two handlers can't overwrite each other's update.
+  const withManifest = (fn) => { const run = bootLock.then(fn, fn); bootLock = run.catch(() => {}); return run; };
+
+  async function bootContext(fresh) {
+    if (!bootBase || fresh) {
+      const letter = (path.parse(process.execPath).root || 'C:\\').charAt(0);
+      let drive = null;
+      try {
+        const d = await runPowerShellScript({ scriptPath: path.join(__dirname, 'bootdrive', 'context.ps1'), scriptArgs: ['-Letter', /^[A-Za-z]$/.test(letter) ? letter : 'C'], timeoutMs: 60000 });
+        if (d && d.ok) drive = d;
+      } catch { /* treated as "running from a PC" */ }
+      bootBase = { drive, onStick: !!(drive && drive.disk && drive.disk.isUsb && !drive.disk.isSystem) };
+    }
+    const { drive, onStick } = bootBase;
+    let dir; let chosen = false;
+    if (onStick) dir = path.join(drive.letter + ':\\', 'TM-Boot');
+    else {
+      const cfg = await readConfig();
+      const want = typeof cfg.bootLibraryDir === 'string' ? cfg.bootLibraryDir : '';
+      chosen = !!want && !bootdrive.libraryDirProblem(want);
+      dir = chosen ? path.resolve(want) : path.join(getDataDir(), 'Boot-Library');
+    }
+    // Space and reachability change, so they are read every time. A folder the
+    // technician chose is never re-created here: if its drive is unplugged and the
+    // letter now belongs to another drive, nothing must be written to that drive.
+    let space = null; let dirError = false;
+    try {
+      if (chosen) { const st = await fsp.stat(bootdrive.isoDir(dir)); if (!st.isDirectory()) throw new Error('not a folder'); }
+      else await fsp.mkdir(bootdrive.isoDir(dir), { recursive: true });
+      const s = await fsp.statfs(dir);
+      space = { freeGB: Math.round((Number(s.bavail) * Number(s.bsize) / 1073741824) * 10) / 10, sizeGB: Math.round((Number(s.blocks) * Number(s.bsize) / 1073741824) * 10) / 10 };
+    } catch { dirError = true; }
+    return { mode: onStick ? 'stick' : 'pc', dir, drive, space, dirError, ventoy: { detected: !!(onStick && drive.ventoy && drive.ventoy.detected) } };
+  }
+  const bootCache = () => path.join(getDataDir(), 'bootdrive-cache.json');
+  const bootUnreachable = (ctx) => new Error('The folder ' + ctx.dir + " can't be reached. " + (ctx.mode === 'pc' ? 'Plug the drive in, or press Change folder to choose another.' : 'Check the stick is still plugged in.'));
+  // A name is only accepted when a file of exactly that name is in the Windows folder.
+  async function bootFile(ctx, file) {
+    const name = String(file || '');
+    let names = [];
+    try { names = await fsp.readdir(bootdrive.isoDir(ctx.dir)); } catch { /* handled below */ }
+    if (!/\.iso$/i.test(name) || name !== path.basename(name) || !names.includes(name)) throw new Error('That installer is no longer in the boot folder. It may have been moved, renamed or deleted. Press Check for updates to refresh the list.');
+    return path.join(bootdrive.isoDir(ctx.dir), name);
+  }
+  // Stop a running ISO check: PowerShell and anything it started, then release the ISO
+  // if that run had mounted it (a killed script can't run its own clean-up).
+  function bootStopInspect(job) {
+    const child = job && job.child;
+    if (child && child.pid && child.exitCode === null) {
+      try { execFileSync(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 15000 }); } catch { /* already gone */ }
+    }
+  }
+  function bootDismountOnce(src) {
+    return new Promise((resolve) => {
+      try {
+        const c = spawn(powershellPath(), ['-NoProfile', '-NonInteractive', '-Command', 'Dismount-DiskImage -ImagePath $env:TM_BOOT_ISO -ErrorAction SilentlyContinue | Out-Null'],
+          { stdio: 'ignore', windowsHide: true, env: Object.assign({}, process.env, { TM_BOOT_ISO: src }) });
+        c.on('error', () => resolve());
+        c.on('exit', () => resolve());
+      } catch { resolve(); }
+    });
+  }
+  // Twice, two seconds apart: a mount that was still completing when the script was
+  // stopped is released by the second go.
+  async function bootDismount(src) {
+    await bootDismountOnce(src);
+    await new Promise((r) => setTimeout(r, 2000));
+    await bootDismountOnce(src);
+  }
+
+  ipcMain.handle('bootdrive:list', async (_evt, args) => {
+    try {
+      const fresh = !!(args && args.fresh);
+      const ctx = await bootContext(fresh);
+      const ms = await bootdrive.loadMicrosoft(bootCache(), fresh);
+      if (!bootJob && !ctx.dirError) await bootdrive.cleanParts(ctx.dir);
+      const entries = ctx.dirError ? [] : await bootdrive.listEntries(ctx.dir);
+      const used = entries.reduce((n, e) => n + (e.size || 0), 0);
+      const items = entries.map((e) => {
+        try { return bootdrive.describe(e, ms, ctx); }
+        catch { return bootdrive.describe({ file: e.file, size: e.size, added: e.added }, ms, ctx); }   // a damaged record: show it as not checked
+      });
+      return { ok: true, data: {
+        ctx, usedGB: Math.round((used / 1073741824) * 10) / 10, items,
+        latest: bootdrive.latestCard(ms), busy: !!bootJob,
+        offline: !!(ms.errors && ms.errors.length >= 4), partial: !!(ms.errors && ms.errors.length && ms.errors.length < 4),
+      } };
+    } catch (err) { return bootFail(err); }
+  });
+
+  ipcMain.handle('bootdrive:pick', async () => {
+    try {
+      const r = await dialog.showOpenDialog(mainWindow, { title: 'Choose a Windows ISO', defaultPath: app.getPath('downloads'), properties: ['openFile'], filters: [{ name: 'Disc image', extensions: ['iso'] }] });
+      return { ok: true, data: r.canceled ? null : r.filePaths[0] };
+    } catch (err) { return bootFail(err); }
+  });
+
+  // Check an ISO (what it is, its checksum) and put it in the boot folder. `path` may be
+  // a file anywhere (it is copied in) or one already in the folder (checked in place).
+  const bootNewJob = () => ({ cancelled: false, timedOut: false, child: null, mounted: false, src: '', item: null, win: null });
+
+  // Read, checksum and file one ISO. A file from anywhere is copied in; one already in
+  // the Windows folder is checked where it is; `move` is for a file TM Toolset has just
+  // downloaded into the Incoming folder, which is checked there and then renamed into place.
+  async function bootIngest(job, srcPath, move) {
+    // DISM's file listing goes here; removed below whatever happens to the script.
+    const listFile = path.join(require('node:os').tmpdir(), 'tm-bootdrive-' + crypto.randomUUID() + '.txt');
+    let watchdog = null;
+    try {
+      const src = path.resolve(String(srcPath || ''));
+      job.src = src;
+      if (!/\.iso$/i.test(src)) throw new Error('Choose a file that ends in .iso.');
+      const st = await fsp.stat(src).catch(() => null);
+      if (!st || !st.isFile()) throw new Error('The file was not found: ' + src);
+      const ctx = await bootContext(false);
+      if (ctx.dirError) throw bootUnreachable(ctx);
+      const isoDir = bootdrive.isoDir(ctx.dir);
+      const inPlace = path.dirname(src).toLowerCase() === isoDir.toLowerCase();
+      if (inPlace) await bootFile(ctx, path.basename(src));
+      const copy = !inPlace && !move;
+
+      bootSend({ phase: 'inspect', text: 'Reading the Windows version…', pct: -1 });
+      let info = null; let finished = false;
+      // Stop the script and everything it started a little before the runner's own
+      // limit, which would only stop PowerShell itself.
+      watchdog = setTimeout(() => { job.timedOut = true; bootStopInspect(job); }, 285000);
+      try {
+        info = await runPowerShellScript({
+          scriptPath: path.join(__dirname, 'bootdrive', 'inspect.ps1'), scriptArgs: ['-Path', src, '-ListFile', listFile], timeoutMs: 300000,
+          onChild: (c) => { job.child = c; if (job.cancelled) bootStopInspect(job); },
+          onProgress: (step) => {
+            const text = String(step || '');
+            if (text.startsWith('#')) { if (text === '#mounted') job.mounted = true; return; }
+            if (!job.cancelled) bootSend({ phase: 'inspect', text, pct: -1 });
+          },
+        });
+        finished = true;
+      } catch (e) {
+        if (job.cancelled) throw new Error('Cancelled.');
+        throw new Error(job.timedOut || /timed? ?out/i.test(String(e && e.message)) ? 'Reading the ISO took too long and was stopped. Try again; if it keeps happening the ISO may be damaged.' : 'The ISO could not be read. ' + ((e && e.message) || ''));
+      } finally {
+        clearTimeout(watchdog);
+        job.child = null;
+        // Also after a cancel that landed while the script was doing its own clean-up.
+        if ((job.cancelled || job.timedOut || !finished) && job.mounted) await bootDismount(src);
+      }
+      if (job.cancelled) throw new Error('Cancelled.');
+      if (job.timedOut) throw new Error('Reading the ISO took too long and was stopped. Try again; if it keeps happening the ISO may be damaged.');
+      if (!info || !info.ok) throw new Error((info && info.error) || 'The ISO could not be read.');
+      const sum = bootdrive.summarise(info);
+      if (!sum) throw new Error('This ISO has no Windows image in it.');
+
+      const ms = await bootdrive.loadMicrosoft(bootCache(), false);
+      const rel = bootdrive.releaseFor(sum.build, ms);
+      const name = inPlace ? path.basename(src) : bootdrive.isoFileName(sum, rel);
+      if (!inPlace && !bootdrive.SAFE_FILE.test(name)) throw new Error('TM Toolset could not work out a file name for this installer.');
+      const dest = path.join(isoDir, name);
+      if (!inPlace) {
+        const other = await fsp.stat(dest).catch(() => null);
+        if (other && other.size === st.size) throw new Error('This installer is already in the boot folder as ' + name + '.');
+        if (other) throw new Error('A different file called ' + name + ' is already in the boot folder. Remove it first.');
+        const fsName = (copy && ctx.mode === 'stick' && ctx.drive && ctx.drive.fileSystem) || '';
+        if (/^FAT/i.test(fsName) && st.size >= 4294967295) throw new Error('This stick is formatted as ' + fsName + ', which cannot hold a file over 4 GB, and this installer is ' + gbText(st.size) + '. Use a stick formatted as exFAT or NTFS.');
+        const s = await fsp.statfs(ctx.dir).catch(() => null);
+        if (copy && s && Number(s.bavail) * Number(s.bsize) < st.size + 64 * 1024 * 1024) throw new Error('Not enough free space: this installer needs ' + gbText(st.size) + '. Remove an installer you no longer need, then try again.');
+      }
+      const verb = copy ? 'Copying and checking' : 'Checking';
+      let done;
+      try {
+        done = await bootdrive.hashAndCopy(src, copy ? dest : null, job, (n, total) => {
+          if (!job.cancelled) bootSend({ phase: 'copy', pct: total ? Math.round((n / total) * 100) : -1, text: verb + ' ' + name + ' · ' + gbText(n) + ' of ' + gbText(total) });
+        });
+      } catch (e) {
+        if (job.cancelled) throw new Error('Cancelled.');
+        const code = e && e.code;
+        // A FAT32 drive refuses to grow a file past 4 GB and reports it as "disk full".
+        const room = code === 'ENOSPC' && st.size >= 4294967295 ? await fsp.statfs(ctx.dir).then((s) => Number(s.bavail) * Number(s.bsize) > 256 * 1024 * 1024, () => false) : false;
+        if (code === 'EFBIG' || room) throw new Error('The drive cannot hold a file this large (it is probably formatted as FAT32). Use a drive formatted as exFAT or NTFS.');
+        if (code === 'ENOSPC') throw new Error('The drive filled up before the copy finished. Free some space, then try again.');
+        throw new Error('The copy stopped part-way' + (code ? ' (' + code + ')' : '') + '. Check the drive is still plugged in, then try again.');
+      }
+      if (move) await fsp.rename(src, dest);
+      await withManifest(async () => {
+        const m = await bootdrive.readManifest(ctx.dir);
+        const prev = m.items[name] || {};
+        m.items[name] = { size: done.size, sha256: done.sha256, added: prev.added || new Date().toISOString(), info: sum, verified: bootdrive.matchChecksum(done.sha256, ms, rel.os), bench: prev.sha256 === done.sha256 ? (prev.bench || []) : [] };
+        await bootdrive.writeManifest(ctx.dir, m);
+      });
+      tmLog('bootdrive', inPlace ? 'check' : move ? 'download' : 'add', 'ok', name + ' build ' + sum.build + '.' + sum.ubr);
+      return { file: name, inPlace };
+    } finally {
+      clearTimeout(watchdog);
+      await fsp.rm(listFile, { force: true }).catch(() => {});
+    }
+  }
+
+  ipcMain.handle('bootdrive:add', async (_evt, args) => {
+    if (bootJob) return { ok: false, error: 'Another installer is still being checked. Wait for it to finish.' };
+    const job = bootNewJob();
+    bootJob = job;
+    try {
+      return { ok: true, data: await bootIngest(job, args && args.path, false) };
+    } catch (err) {
+      if (!job.cancelled) tmLog('bootdrive', 'add', 'failed', (err && err.message) || String(err));
+      return bootFail(job.cancelled ? new Error('Cancelled. Nothing was added.') : err);
+    } finally {
+      bootJob = null;
+      bootSend({ phase: 'done' });
+    }
+  });
+
+  // Get Windows 11 without leaving the app: Microsoft's own download page opens in a
+  // separate, locked-down window (sandboxed, no access to the app, Microsoft sites
+  // only, its own throwaway session). The technician makes the choices there; the
+  // download itself is caught here, saved into the boot folder's Incoming folder,
+  // then read, checksummed and filed like any other ISO. Nothing on the page is
+  // clicked or filled in by the app.
+  const bootMsHost = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && /(^|\.)microsoft\.com$/i.test(x.hostname); } catch { return false; } };
+  ipcMain.handle('bootdrive:getWindows', async () => {
+    if (bootJob) return { ok: false, error: 'Another installer is still being checked. Wait for it to finish.' };
+    const job = bootNewJob();
+    bootJob = job;
+    let win = null; let incoming = '';
+    try {
+      const ctx = await bootContext(false);
+      if (ctx.dirError) throw bootUnreachable(ctx);
+      incoming = path.join(ctx.dir, 'Incoming');
+      await fsp.rm(incoming, { recursive: true, force: true }).catch(() => {});   // an earlier unfinished download
+      await fsp.mkdir(incoming, { recursive: true });
+
+      const { session } = require('electron');
+      const ses = session.fromPartition('bootdrive-ms-' + crypto.randomUUID());   // in memory, thrown away afterwards
+      ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+      win = new BrowserWindow({
+        width: 1100, height: 780, parent: mainWindow, title: "Microsoft's Windows 11 download page", autoHideMenuBar: true,
+        webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true },
+      });
+      job.win = win;
+      win.setMenuBarVisibility(false);
+      win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      win.webContents.on('will-navigate', (e, url) => { if (!bootMsHost(url)) e.preventDefault(); });
+      win.webContents.on('will-redirect', (e, url) => { if (!bootMsHost(url)) e.preventDefault(); });
+
+      bootSend({ phase: 'pick', pct: -1, text: "Choose Windows 11, English International and 64-bit Download in the Microsoft window. Press Cancel here to stop." });
+      const saved = await new Promise((resolve, reject) => {
+        let started = false;
+        ses.on('will-download', (e, item) => {
+          const name = path.basename(item.getFilename() || '');
+          if (started || !bootMsHost(item.getURL()) || !/^[\w.() -]{1,150}\.iso$/i.test(name)) { e.preventDefault(); return; }
+          const total = item.getTotalBytes();
+          let free = Infinity;
+          try { const s = fs.statfsSync(ctx.dir); free = Number(s.bavail) * Number(s.bsize); } catch { /* found out when the write fails */ }
+          const fsName = (ctx.mode === 'stick' && ctx.drive && ctx.drive.fileSystem) || '';
+          if (/^FAT/i.test(fsName) && total >= 4294967295) {
+            e.preventDefault();
+            reject(new Error('This stick is formatted as ' + fsName + ', which cannot hold a file over 4 GB, and this installer is ' + gbText(total) + '. Use a stick formatted as exFAT or NTFS.'));
+            return;
+          }
+          if (total && free < total + 64 * 1024 * 1024) {
+            e.preventDefault();
+            reject(new Error('Not enough free space: this installer needs ' + gbText(total) + '. Remove an installer you no longer need, then try again.'));
+            return;
+          }
+          started = true;
+          job.item = item;
+          const dest = path.join(incoming, name);
+          item.setSavePath(dest);
+          if (!win.isDestroyed()) win.hide();   // keep it alive until the download ends
+          let last = 0;
+          item.on('updated', (_e, state) => {
+            if (job.cancelled || Date.now() - last < 400) return;
+            last = Date.now();
+            const got = item.getReceivedBytes();
+            bootSend({ phase: 'download', pct: total ? Math.round((got / total) * 100) : -1, text: (state === 'interrupted' ? 'Download paused, waiting for the connection · ' : 'Downloading from Microsoft · ') + gbText(got) + (total ? ' of ' + gbText(total) : '') });
+          });
+          item.once('done', (_e, state) => {
+            if (state === 'completed') resolve(dest);
+            else reject(new Error(job.cancelled ? 'Cancelled.' : 'The download from Microsoft stopped before it finished. Check the internet connection, then try again.'));
+          });
+        });
+        win.on('closed', () => { if (!started) resolve(null); });
+        win.loadURL(bootdrive.DOWNLOAD_PAGE.win11).catch((e) => reject(new Error("Microsoft's download page could not be opened. Check the internet connection. (" + ((e && e.code) || 'error') + ')')));
+      });
+      if (!saved) return { ok: true, data: null };   // window closed without choosing a download
+      if (job.cancelled) throw new Error('Cancelled.');
+      return { ok: true, data: await bootIngest(job, saved, true) };
+    } catch (err) {
+      if (!job.cancelled) tmLog('bootdrive', 'download', 'failed', (err && err.message) || String(err));
+      return bootFail(job.cancelled ? new Error('Cancelled. Nothing was added.') : err);
+    } finally {
+      try { if (win && !win.isDestroyed()) win.destroy(); } catch { /* ignore */ }
+      if (incoming) await fsp.rm(incoming, { recursive: true, force: true }).catch(() => {});
+      bootJob = null;
+      bootSend({ phase: 'done' });
+    }
+  });
+
+  ipcMain.handle('bootdrive:cancel', async () => {
+    if (bootJob) {
+      const job = bootJob;
+      job.cancelled = true;
+      bootStopInspect(job);
+      try { if (job.item) job.item.cancel(); } catch { /* already finished */ }
+      try { if (job.win && !job.win.isDestroyed() && !job.item) job.win.close(); } catch { /* ignore */ }
+    }
+    return { ok: true };
+  });
+
+  ipcMain.handle('bootdrive:remove', async (_evt, args) => {
+    try {
+      if (bootJob) throw new Error('Wait for the current check to finish first.');
+      const ctx = await bootContext(false);
+      const file = await bootFile(ctx, args && args.file);
+      if (bootJob) throw new Error('Wait for the current check to finish first.');
+      try { await fsp.rm(file); }
+      catch (e) { throw new Error(e && (e.code === 'EBUSY' || e.code === 'EPERM') ? 'Windows is still using this file. If it is open in File Explorer as a drive, eject it there, then try again.' : "The file couldn't be removed" + (e && e.code ? ' (' + e.code + ')' : '') + '.'); }
+      await withManifest(async () => {
+        const m = await bootdrive.readManifest(ctx.dir);
+        delete m.items[path.basename(file)];
+        await bootdrive.writeManifest(ctx.dir, m);
+      });
+      tmLog('bootdrive', 'remove', 'ok', path.basename(file));
+      return { ok: true };
+    } catch (err) { return bootFail(err); }
+  });
+
+  // Record what happened when OOBE\BYPASSNRO was tried on the bench with this installer.
+  ipcMain.handle('bootdrive:bench', async (_evt, args) => {
+    try {
+      const ctx = await bootContext(false);
+      const name = path.basename(await bootFile(ctx, args && args.file));
+      const result = ['works', 'fails', 'clear'].includes(args && args.result) ? args.result : null;
+      if (!result) throw new Error('Unknown result.');
+      const edition = ['Home', 'Pro'].includes(args && args.edition) ? args.edition : '';
+      await withManifest(async () => {
+        const m = await bootdrive.readManifest(ctx.dir);
+        if (!m.items[name]) throw new Error('Check this installer first.');
+        if (result === 'clear') m.items[name].bench = [];
+        else m.items[name].bench = (Array.isArray(m.items[name].bench) ? m.items[name].bench : []).concat({ date: new Date().toISOString(), result, edition }).slice(-10);
+        await bootdrive.writeManifest(ctx.dir, m);
+      });
+      return { ok: true };
+    } catch (err) { return bootFail(err); }
+  });
+
+  // Finished ISO downloads waiting in the Downloads folder.
+  ipcMain.handle('bootdrive:downloads', async () => {
+    try {
+      const ctx = await bootContext(false);
+      const known = ctx.dirError ? [] : await bootdrive.listEntries(ctx.dir);
+      return { ok: true, data: await bootdrive.findDownloads(app.getPath('downloads'), known) };
+    } catch (err) { return bootFail(err); }
+  });
+
+  ipcMain.handle('bootdrive:openDir', async () => {
+    try {
+      const ctx = await bootContext(false);
+      if (ctx.dirError) throw bootUnreachable(ctx);
+      await shell.openPath(bootdrive.isoDir(ctx.dir));
+      return { ok: true };
+    } catch (err) { return bootFail(err); }
+  });
+
+  // On a PC only: choose where the installer library is kept. The library always gets
+  // its own TM-Boot-Library folder inside the chosen one, never a whole drive or one of
+  // Windows' own folders.
+  ipcMain.handle('bootdrive:chooseDir', async () => {
+    try {
+      const ctx = await bootContext(false);
+      if (ctx.mode !== 'pc') throw new Error('On a stick the installers always live in the TM-Boot folder.');
+      if (bootJob) throw new Error('Wait for the current check to finish first.');
+      const r = await dialog.showOpenDialog(mainWindow, { title: 'Choose where to keep the Windows installer library', defaultPath: ctx.dirError ? undefined : path.dirname(ctx.dir), properties: ['openDirectory', 'createDirectory'] });
+      if (r.canceled || !r.filePaths[0]) return { ok: true, data: null };
+      const chosen = path.resolve(r.filePaths[0]);
+      const dir = /^TM-Boot-Library$/i.test(path.basename(chosen)) ? chosen : path.join(chosen, 'TM-Boot-Library');
+      const problem = bootdrive.libraryDirProblem(dir);
+      if (problem) throw new Error(problem + ' TM Toolset keeps the installers in a TM-Boot-Library folder inside the one you choose.');
+      try { await fsp.mkdir(bootdrive.isoDir(dir), { recursive: true }); }
+      catch (e) { throw new Error("That folder couldn't be created" + (e && e.code ? ' (' + e.code + ')' : '') + '. Choose another.'); }
+      const cfg = await readConfig();
+      cfg.bootLibraryDir = dir;
+      await writeConfig(cfg);
+      return { ok: true, data: dir };
+    } catch (err) { return bootFail(err); }
+  });
 
   // ---- Drive health ----
   ipcMain.handle('drives:list', async () => {
