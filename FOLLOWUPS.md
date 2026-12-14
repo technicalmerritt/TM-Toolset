@@ -172,6 +172,13 @@ admin note. Those blanks are true: ScheduledDefrag has never run on this PC (res
 267011) and there are no Microsoft-Windows-Defrag events at all. `analyse` refuses
 without admin; an unknown letter says "not found". Fixed in 0.76.2: UTF-8 output
 (non-English Windows messages and defrag progress were garbled to U+FFFD; proven with a
-scratch script through ps-runner). **Still to do:** elevated run, `retrim` on C: to check
-the event-258 "Last optimised (TRIM)" parsing, and everything on a PC with a hard drive
-(analyse via WMI vs dfrgui, defrag progress, Syncro note).
+scratch script through ps-runner).
+
+**Tested 14 Dec (same PC, elevated):** `-Action retrim -Letter C` returned
+`{"ok":true,"letter":"C","action":"retrim"}`. `info` then gave `lastOptimised` =
+`{"when":"2026-12-14T09:39:33.61…","kind":"trim"}` both elevated and non-elevated, so the
+event-258 parsing works without admin. drives-opt.js shows that as "today (TRIM)"; the
+7-digit fraction parses fine in JS. Seen in the script output only: the app had relaunched
+itself elevated without the debug port, so the card itself wasn't checked. **Still to do:**
+press Optimise now (TRIM) in the app (progress text, auto refresh, Syncro note), and
+everything on a PC with a hard drive (analyse via WMI vs dfrgui, defrag progress, Syncro note).
