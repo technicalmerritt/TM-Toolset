@@ -399,3 +399,29 @@ instead of crashing the main process.
 - **Windows check:** launch the packed app and confirm the admin banner, licence status,
   "Run as administrator" (from `npm start`), Backup's "Restart to recovery" and the
   driver CAB extract still work.
+
+## 19. Collapsible menu and Customer view full width (0.83.0)
+
+Built from the approved sample (owner approved it as shown; the optional "Full screen"
+button was not in the sample and was not built). New file `src/renderer/nav-rail.js`.
+
+- Top-bar button at the far left, or Ctrl+B: full menu (212px) ↔ icons only (60px).
+  Saved per PC in localStorage `tmNavRail`. Windows narrower than 1100px drop to icons
+  without changing the saved choice.
+- Icons only: names stay for screen readers (`.tab__text`, visually hidden); a label
+  shows beside an icon on hover or keyboard focus (`.nav-tip`, fixed on `<body>` because
+  the menu scrolls); group names become thin lines and stop being focusable; every item
+  shows even in collapsed groups, and opening one leaves the collapsed groups alone.
+  Count badges shrink to the icon's corner.
+- PC Builder Customer view hides the menu, the button, Search (Ctrl+K too), the activity
+  widget, the ticket box and the update, elevation and licence banners. A "Customer view"
+  chip and "Back to tech view" button show in the top bar. Done in CSS with `:has()` on
+  `#panel-pcbuilder[data-view="customer"]` while that panel is visible.
+- Tests: `$SP/nav-rail.test.js` (67 checks: toggle, saved state, narrow window, labels,
+  keyboard, collapsed groups, badges, Customer view in both modes, contrast in all 12
+  built-in themes). Reviewed by two independent reviewers; all confirmed findings fixed.
+- **Windows check:** in the packed app, try the button and Ctrl+B, a small window, and
+  Customer view with a ticket loaded (the customer's name must not show). Also: in
+  icons-only mode click an icon, Alt+Tab away and back; its name label should not reappear.
+- Not changed: PC Builder's own intro still says "Customer view hides trade prices" in
+  Customer view. Say if that line should hide there too.

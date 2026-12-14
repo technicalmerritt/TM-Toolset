@@ -1,6 +1,6 @@
 {
-  "version": "0.82.1",
-  "notes": "Security fix: TM Toolset now starts Windows programs such as net, reg and PowerShell by their full System32 path, so a copy left in the app folder can never run as administrator. The admin check also runs once per launch instead of up to three times.",
-  "zip": "tmtoolset-app-0.82.1.zip",
-  "sha256": "7e547129f61e2660aee79de73ff9e3577e6c2f9171587d8b5e15cd5ecfd70b48"
+  "version": "0.83.0",
+  "notes": "The left-hand menu can now shrink to a strip of icons: use the new button at the far left of the top bar, or Ctrl+B. Hover over an icon to see its name. Your choice is remembered, and small windows switch to icons by themselves. In the PC Builder, Customer view now hides the menu, Search and the ticket box, so the build fills the screen and no other customer details show. Back to tech view brings everything back.",
+  "zip": "tmtoolset-app-0.83.0.zip",
+  "sha256": "00ba02334dff9744da19536cac39b78f0492055f070fb6d19fb7c651ef06778c"
 }

@@ -55,7 +55,10 @@ window.addEventListener('DOMContentLoaded', () => {
     });
     Object.entries(panels).forEach(([key, el]) => { if (el) el.hidden = key !== name; });
     if (name === 'drivers' || name === 'devices') ddBtns.forEach((b) => { const on = b.dataset.dd === name; b.classList.toggle('dd-switch__btn--active', on); b.setAttribute('aria-pressed', String(on)); });
-    expandGroupOf(hl);
+    // In icons-only mode every item shows, so opening one leaves the
+    // technician's collapsed groups as they are (nav-rail.js expands the open
+    // section's group when the full menu comes back).
+    if (!document.body.classList.contains('nav-rail')) expandGroupOf(hl);
     try { localStorage.setItem(TKEY, name); } catch (e) { /* ignore */ }
   }
 
@@ -77,6 +80,7 @@ window.addEventListener('DOMContentLoaded', () => {
     let n = btn.previousElementSibling; while (n && !n.classList.contains('nav-label')) n = n.previousElementSibling;
     if (n && collapsed[groupKey(n)]) { collapsed[groupKey(n)] = false; saveCollapse(); applyCollapse(n); }
   }
+  window.tmNavExpandActive = () => { const a = document.querySelector('.sidebar .tab--active'); if (a) expandGroupOf(a.dataset.tab); };
   labels.forEach((label) => {
     label.classList.add('nav-label--toggle');
     // These group headers collapse/expand a block of nav items, so expose them as
