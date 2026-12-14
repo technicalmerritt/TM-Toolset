@@ -3555,3 +3555,17 @@ h3.pcb-sub { margin: 0; }
 .bd-check ul { margin: 4px 0 0; padding-left: 18px; }
 .bd-check li { margin: 2px 0; }
 @media (max-width: 900px) { .bd-usb { grid-template-columns: 1fr; } .bd-check { flex-direction: column; align-items: flex-start; } }
+
+/* Boot drive tab: other boot tools */
+.bd-tools__lead { font-size: 12.5px; margin: 0 0 4px; }
+.bd-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.bd-tool { background: var(--bg-elev); border: 1px solid var(--border); border-left: 4px solid var(--border); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.bd-tool--ok { border-left-color: #3ec07a; }
+.bd-tool__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bd-tool__name { font-weight: 700; font-size: 15px; }
+.bd-tool p { margin: 0; font-size: 12.5px; }
+.bd-tool__acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.bd-cat { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-dim); margin: 14px 0 6px; }
+.bd-toolfound { margin-top: 12px; display: grid; gap: 8px; font-size: 13px; }
+.bd-toolfound__row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+@media (max-width: 900px) { .bd-tools { grid-template-columns: 1fr; } }

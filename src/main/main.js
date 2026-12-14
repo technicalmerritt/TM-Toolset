@@ -21,6 +21,7 @@ const startup = require('./startup/startup');
 const drives = require('./drives/drives');
 const bootdrive = require('./bootdrive/bootdrive');
 const bootStick = require('./bootdrive/stick');
+const bootTools = require('./bootdrive/tools');
 const news = require('./news/news');
 const driverpacks = require('./drivers/driverpacks');
 const licensing = require('./license/verify');
@@ -363,10 +364,11 @@ async function downloadTo(url, destPath, onProgress) {
   }
   await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())));
 }
-function run7z(args) {
+function run7z(args, onChild) {
   return new Promise((resolve, reject) => {
     const exe = path.join(__dirname, 'drivers', 'bin', '7za.exe');
     const p = spawn(exe, args, { windowsHide: true });
+    if (onChild) onChild(p);
     let err = '';
     p.stderr.on('data', (d) => (err += d));
     p.on('error', reject);
@@ -1296,15 +1298,20 @@ function registerIpc() {
       const fresh = !!(args && args.fresh);
       const ctx = await bootContext(fresh);
       const ms = await bootdrive.loadMicrosoft(bootCache(), fresh);
-      if (!bootJob && !ctx.dirError) await bootdrive.cleanParts(ctx.dir);
+      if (!bootJob && !ctx.dirError) {
+        await bootdrive.cleanParts(ctx.dir); await bootTools.cleanParts(ctx.dir);
+        // A Get Windows that was cut short (app closed, stick pulled) leaves its folder.
+        await fsp.rm(path.join(ctx.dir, 'Incoming'), { recursive: true, force: true }).catch(() => {});
+      }
       const entries = ctx.dirError ? [] : await bootdrive.listEntries(ctx.dir);
+      const tools = ctx.dirError ? [] : await bootToolItems(ctx.dir);
       const used = entries.reduce((n, e) => n + (e.size || 0), 0);
       const items = entries.map((e) => {
         try { return bootdrive.describe(e, ms, ctx); }
         catch { return bootdrive.describe({ file: e.file, size: e.size, added: e.added }, ms, ctx); }   // a damaged record: show it as not checked
       });
       return { ok: true, data: {
-        ctx, usedGB: Math.round((used / 1073741824) * 10) / 10, items,
+        ctx, usedGB: Math.round((used / 1073741824) * 10) / 10, items, tools, catalogue: bootTools.publicCatalogue(),
         latest: bootdrive.latestCard(ms), busy: !!bootJob,
         offline: !!(ms.errors && ms.errors.length >= 4), partial: !!(ms.errors && ms.errors.length && ms.errors.length < 4),
       } };
@@ -1450,6 +1457,9 @@ function registerIpc() {
       incoming = path.join(ctx.dir, 'Incoming');
       await fsp.rm(incoming, { recursive: true, force: true }).catch(() => {});   // an earlier unfinished download
       await fsp.mkdir(incoming, { recursive: true });
+      // Ventoy skips a folder with this file in it, so an unfinished download inside
+      // a stick's TM-Boot folder never shows in its boot menu.
+      await fsp.writeFile(path.join(incoming, '.ventoyignore'), '', 'utf8').catch(() => {});
 
       const { session } = require('electron');
       const ses = session.fromPartition('bootdrive-ms-' + crypto.randomUUID());   // in memory, thrown away afterwards
@@ -1572,7 +1582,8 @@ function registerIpc() {
     try {
       const ctx = await bootContext(false);
       const known = ctx.dirError ? [] : await bootdrive.listEntries(ctx.dir);
-      return { ok: true, data: await bootdrive.findDownloads(app.getPath('downloads'), known) };
+      const found = await bootdrive.findDownloads(app.getPath('downloads'), known);
+      return { ok: true, data: found.filter((f) => !bootTools.identify(f.name)) };
     } catch (err) { return bootFail(err); }
   });
 
@@ -1605,6 +1616,205 @@ function registerIpc() {
       cfg.bootLibraryDir = dir;
       await writeConfig(cfg);
       return { ok: true, data: dir };
+    } catch (err) { return bootFail(err); }
+  });
+
+  // ---- Boot drive: other boot tools (memory test, cloning, rescue systems) ----
+  // Kept in <library>\\Tools beside the Windows folder. TM Toolset never downloads them:
+  // the technician gets each from its maker's page, and it is filed from the Downloads
+  // folder (or anywhere else) here. Its SHA-256 is recorded so every copy to a stick
+  // can be checked against it.
+  async function bootToolItems(dir) {
+    const m = await bootdrive.readManifest(dir);
+    return (await bootTools.listTools(dir, m)).map((t) => {
+      const c = t.id ? bootTools.byId(t.id) : null;
+      return { file: t.file, id: c ? t.id : null, name: c ? c.name : t.file.replace(/\.iso$/i, ''), version: bootTools.versionOf(t.file), size: t.size, sizeGB: Math.round((t.size / 1073741824) * 100) / 100, checked: !!t.sha256, added: t.added };
+    });
+  }
+  // Ventoy's menu entries for what is in a TM-Boot folder: friendly names for the
+  // Windows installers and the boot tools.
+  async function bootMenu(bootDir, manifest, ctx) {
+    const ms = await bootdrive.loadMicrosoft(bootCache(), false);
+    const wins = await bootdrive.listEntries(bootDir);
+    const tools = await bootTools.listTools(bootDir, manifest);
+    const menu = wins.map((e) => {
+      let title = '';
+      try { title = bootdrive.describe(e, ms, ctx).title; } catch { /* a damaged record: no friendly name */ }
+      const i = e.info && typeof e.info === 'object' ? e.info : null;
+      return { file: e.file, alias: title && title !== e.file && i && i.build ? title + ' - build ' + i.build + '.' + (i.ubr || 0) + (i.lang ? ' ' + i.lang : '') + (i.arch && i.arch !== 'x64' ? ' ' + i.arch : '') : '' };
+    }).filter((m) => bootdrive.SAFE_FILE.test(m.file)).concat(tools.map((t) => {
+      const c = t.id ? bootTools.byId(t.id) : null;
+      const v = bootTools.versionOf(t.file);
+      return { file: t.file, dir: 'Tools', alias: c ? c.name.replace(/'/g, '') + (v ? ' ' + v : '') : '' };
+    }));
+    return { menu, wins: wins.length, tools: tools.length };
+  }
+  // When TM Toolset runs from a stick it made, the stick can't be remade from itself,
+  // so its boot menu is rewritten here after a tool is added or removed. Only on a
+  // stick with TM Toolset's own marker; the boot loader itself is never touched.
+  async function bootRunningStickMenu(ctx) {
+    try {
+      if (ctx.mode !== 'stick' || !ctx.drive || !/^[A-Z]$/i.test(ctx.drive.letter || '')) return;
+      const L = ctx.drive.letter.toUpperCase();
+      const marker = await bootStick.readMarker(L);
+      if (!marker) return;
+      const vdir = path.join(L + ':\\', 'ventoy');
+      await bootStick.plainOrMissing(path.join(vdir, 'ventoy.json'), false);
+      const { menu } = await bootMenu(ctx.dir, await bootdrive.readManifest(ctx.dir), ctx);
+      await fsp.writeFile(path.join(vdir, 'ventoy.json'), bootStick.ventoyJson(menu, { localAccount: !!marker.localAccount, skipChecks: !!marker.skipChecks }), 'utf8');
+    } catch (e) { tmLog('bootdrive', 'menu', 'failed', (e && e.code) || 'error'); }
+  }
+
+  // A name is only accepted when a file of exactly that name is in the Tools folder.
+  async function bootToolFile(ctx, file) {
+    const name = String(file || '');
+    let names = [];
+    try { names = await fsp.readdir(bootTools.toolsDir(ctx.dir)); } catch { /* handled below */ }
+    if (!bootTools.SAFE_FILE.test(name) || name !== path.basename(name) || !names.includes(name)) throw new Error('That tool is no longer in the library. It may have been moved or deleted. Press Check for updates to refresh the list.');
+    return path.join(bootTools.toolsDir(ctx.dir), name);
+  }
+
+  ipcMain.handle('bootdrive:toolDownloads', async () => {
+    try {
+      const ctx = await bootContext(false);
+      const have = ctx.dirError ? [] : await bootTools.listTools(ctx.dir, await bootdrive.readManifest(ctx.dir));
+      const found = await bootTools.findDownloads(app.getPath('downloads'), have);
+      return { ok: true, data: found.map((f) => ({ path: f.path, name: f.name, id: f.id, tool: bootTools.byId(f.id).name, zip: f.zip, sizeMB: Math.max(1, Math.round(f.size / 1048576)) })) };
+    } catch (err) { return bootFail(err); }
+  });
+
+  ipcMain.handle('bootdrive:toolPick', async () => {
+    try {
+      const r = await dialog.showOpenDialog(mainWindow, { title: 'Choose a bootable ISO', defaultPath: app.getPath('downloads'), properties: ['openFile'], filters: [{ name: 'Disc image, or a zip with one inside', extensions: ['iso', 'zip'] }] });
+      return { ok: true, data: r.canceled ? null : r.filePaths[0] };
+    } catch (err) { return bootFail(err); }
+  });
+
+  // The one .iso inside a tool's zip, taken out into a fresh folder of its own.
+  // The ISO in a zip, without taking it out: { entry, size }.
+  async function bootToolZipEntry(zip) {
+    try { await assertSafeArchive(zip); } catch { throw new Error('This zip has an unsafe file path in it and was refused.'); }
+    let out;
+    try { out = await list7z(zip); } catch { throw new Error("This zip couldn't be opened. It may not have finished downloading, or it may be damaged."); }
+    const isos = [];
+    let inEntries = false; let cur = null; let size = null;
+    const done = () => { if (cur && /\.iso$/i.test(cur) && size != null) isos.push({ entry: cur, size }); cur = null; size = null; };
+    for (const line of out.split(/\r?\n/)) {
+      if (/^-{5,}\s*$/.test(line)) { inEntries = true; continue; }
+      if (!inEntries) continue;
+      if (line.startsWith('Path = ')) { done(); cur = line.slice(7).trim(); }
+      else if (line.startsWith('Size = ')) size = Number(line.slice(7).trim()) || 0;
+      else if (line.startsWith('Folder = +')) cur = null;
+    }
+    done();
+    if (isos.length !== 1) throw new Error(isos.length ? 'This zip has more than one ISO in it, so TM Toolset could not tell which to use. Take the right one out of the zip and add that instead.' : 'There is no ISO in this zip.');
+    return isos[0];
+  }
+  async function bootToolUnzip(zip, entry, into, job) {
+    await fsp.mkdir(into, { recursive: true });
+    try { await run7z(['e', zip, '-o' + into, '-y', '--', entry], (c) => { job.child = c; if (job.cancelled) bootStopInspect(job); }); }
+    catch (e) {
+      if (job.cancelled) throw new Error('Cancelled.');
+      throw new Error("The ISO couldn't be taken out of the zip. The drive may be full, or the zip may be damaged: try downloading it again.");
+    } finally { job.child = null; }
+    const isos = [entry];
+    const file = path.join(into, path.basename(isos[0].replace(/\\/g, '/')));
+    const st = await fsp.lstat(file).catch(() => null);
+    if (!st || !st.isFile()) throw new Error('The ISO could not be taken out of the zip.');
+    return file;
+  }
+
+  // File a boot tool: an .iso, or the zip a tool is published as. Copied into the
+  // library's Tools folder and its checksum recorded. Nothing is run or mounted.
+  ipcMain.handle('bootdrive:toolAdd', async (_evt, args) => {
+    if (bootJob) return { ok: false, error: 'Something else is still running on this tab. Wait for it to finish.' };
+    const job = bootNewJob();
+    bootJob = job;
+    let work = '';
+    try {
+      const src0 = path.resolve(String((args && args.path) || ''));
+      const zip = /\.zip$/i.test(src0);
+      if (!zip && !/\.iso$/i.test(src0)) throw new Error('Choose a file that ends in .iso, or the .zip a tool comes in.');
+      if (!/^[A-Za-z]:\\/.test(src0)) throw new Error('Choose a file on one of this PC\'s drives.');
+      // A link is never followed: only an ordinary file is read.
+      const st0 = await fsp.lstat(src0).catch(() => null);
+      if (!st0 || !st0.isFile()) throw new Error('The file was not found, or it is a shortcut or link rather than the file itself: ' + src0);
+      const ctx = await bootContext(false);
+      if (ctx.dirError) throw bootUnreachable(ctx);
+      const dir = bootTools.toolsDir(ctx.dir);
+      if (path.dirname(src0).toLowerCase() === dir.toLowerCase()) throw new Error('That file is already in the tools library.');
+      await fsp.mkdir(dir, { recursive: true });
+      let src = src0;
+      const roomFor = async (bytes) => {
+        const fsName = (ctx.mode === 'stick' && ctx.drive && ctx.drive.fileSystem) || '';
+        if (/^FAT/i.test(fsName) && bytes >= 4294967295) throw new Error('This stick is formatted as ' + fsName + ', which cannot hold a file over 4 GB. Use a stick formatted as exFAT or NTFS.');
+        const free = await fsp.statfs(ctx.dir).then((s) => Number(s.bavail) * Number(s.bsize), () => null);
+        if (free != null && free < bytes + 64 * 1048576) throw new Error('Not enough free space: this ISO needs ' + gbText(bytes) + '. Remove something you no longer need, then try again.');
+      };
+      if (zip) {
+        const z = await bootToolZipEntry(src0);
+        await roomFor(z.size);
+        bootSend({ phase: 'copy', pct: -1, text: 'Taking the ISO out of ' + path.basename(src0) + '…' });
+        // Unpacked outside the library, so a half-unpacked ISO can never end up in a
+        // stick's boot menu.
+        work = path.join(require('node:os').tmpdir(), 'tm-boottool-' + crypto.randomUUID().slice(0, 8));
+        src = await bootToolUnzip(src0, z.entry, work, job);
+      }
+      if (job.cancelled) throw new Error('Cancelled.');
+      const st = await fsp.stat(src);
+      if (st.size < bootTools.MIN_BYTES) throw new Error('That file is too small to be a bootable ISO.');
+      if (await bootdrive.listEntries(ctx.dir).then((w) => w.some((e) => e.file.toLowerCase() === path.basename(src).toLowerCase()), () => false)) throw new Error('This ISO is already in the library as a Windows installer.');
+      const name = bootTools.safeName(path.basename(src));
+      if (!name) throw new Error("TM Toolset couldn't make a safe file name from " + path.basename(src) + '. Rename it to letters, numbers and dashes, ending in .iso, and try again.');
+      const dest = path.join(dir, name);
+      const other = await fsp.stat(dest).catch(() => null);
+      if (other && other.size === st.size) throw new Error(name + ' is already in the tools library.');
+      if (other) throw new Error('A different file called ' + name + ' is already in the tools library. Remove it first.');
+      await roomFor(st.size);
+      let done;
+      try {
+        done = await bootdrive.hashAndCopy(src, dest, job, (n, total) => { if (!job.cancelled) bootSend({ phase: 'copy', pct: total ? Math.round((n / total) * 100) : -1, text: 'Copying and checking ' + name + ' · ' + gbText(n) + ' of ' + gbText(total) }); });
+      } catch (e) {
+        if (job.cancelled) throw new Error('Cancelled.');
+        if (e && e.code === 'ENOSPC') throw new Error('The drive filled up before the copy finished. Free some space, then try again.');
+        throw new Error('The copy stopped part-way' + (e && e.code ? ' (' + e.code + ')' : '') + '. Check the drive is still plugged in, then try again.');
+      }
+      const id = bootTools.identify(name) || bootTools.identify(path.basename(src0));
+      await withManifest(async () => {
+        const m = await bootdrive.readManifest(ctx.dir);
+        if (!m.tools || typeof m.tools !== 'object' || Array.isArray(m.tools)) m.tools = {};
+        m.tools[name] = { size: done.size, sha256: done.sha256, added: new Date().toISOString(), id: id || null, from: path.basename(src0) };
+        await bootdrive.writeManifest(ctx.dir, m);
+      });
+      await bootRunningStickMenu(ctx);
+      tmLog('bootdrive', 'tool-add', 'ok', (id || 'other') + ' ' + gbText(done.size));
+      const c = id ? bootTools.byId(id) : null;
+      return { ok: true, data: { file: name, name: c ? c.name : name, id: c ? id : null } };
+    } catch (err) {
+      if (!job.cancelled) tmLog('bootdrive', 'tool-add', 'failed', String((err && err.message) || err).slice(0, 120));
+      return bootFail(job.cancelled ? new Error('Cancelled. Nothing was added.') : err);
+    } finally {
+      if (work) await fsp.rm(work, { recursive: true, force: true }).catch(() => {});
+      bootJob = null;
+      bootSend({ phase: 'done' });
+    }
+  });
+
+  ipcMain.handle('bootdrive:toolRemove', async (_evt, args) => {
+    try {
+      if (bootJob) throw new Error('Wait for the current job to finish first.');
+      const ctx = await bootContext(false);
+      const file = await bootToolFile(ctx, args && args.file);
+      try { await fsp.rm(file); }
+      catch (e) { throw new Error(e && (e.code === 'EBUSY' || e.code === 'EPERM') ? 'Windows is still using this file. If it is open in File Explorer as a drive, eject it there, then try again.' : "The file couldn't be removed" + (e && e.code ? ' (' + e.code + ')' : '') + '.'); }
+      await withManifest(async () => {
+        const m = await bootdrive.readManifest(ctx.dir);
+        if (m.tools && typeof m.tools === 'object') delete m.tools[path.basename(file)];
+        await bootdrive.writeManifest(ctx.dir, m);
+      });
+      await bootRunningStickMenu(ctx);
+      tmLog('bootdrive', 'tool-remove', 'ok', bootTools.identify(path.basename(file)) || 'other');
+      return { ok: true };
     } catch (err) { return bootFail(err); }
   });
 
@@ -1719,7 +1929,10 @@ function registerIpc() {
         // FAT keeps times to two seconds, so a small difference is not "newer".
         x.settings = { state: same ? 'same' : theirs.mtimeMs > mine.mtimeMs + 3000 ? 'stickNewer' : 'pcNewer', pc, when: new Date(theirs.mtimeMs).toISOString() };
       }
-      if (s.disk.ventoy) x.installers = (await fsp.readdir(bootdrive.isoDir(path.join(root, 'TM-Boot'))).catch(() => [])).filter((n) => /\.iso$/i.test(n)).length;
+      if (s.disk.ventoy) {
+        x.installers = (await fsp.readdir(bootdrive.isoDir(path.join(root, 'TM-Boot'))).catch(() => [])).filter((n) => /\.iso$/i.test(n)).length;
+        x.bootTools = (await fsp.readdir(bootTools.toolsDir(path.join(root, 'TM-Boot'))).catch(() => [])).filter((n) => bootTools.SAFE_FILE.test(n)).length;
+      }
     } catch { /* the stick went away part-way: leave what could not be read as unknown */ }
     return x;
   }
@@ -1834,18 +2047,28 @@ function registerIpc() {
       if (!isElevated()) throw new Error('Making a boot stick needs TM Toolset to be running as administrator. Close it and start it again as administrator.');
       const files = Array.isArray(a.files) ? [...new Set(a.files.map(String))] : [];
       if (files.length > 40) throw new Error('Too many installers were chosen.');
+      const toolNames = Array.isArray(a.tools) ? [...new Set(a.tools.map(String))] : [];
+      if (toolNames.length > 40) throw new Error('Too many tools were chosen.');
       const wantApp = !!a.app;
       const keys = a.keys !== false;   // on unless the technician unticks it
 
       // What is being copied, from the library as it is now.
       const first = await bootSticks();
       const ctx = first.ctx;
-      if (files.length && ctx.dirError) throw bootUnreachable(ctx);
-      const lib = files.length ? await bootdrive.readManifest(ctx.dir) : { items: {} };
+      if ((files.length || toolNames.length) && ctx.dirError) throw bootUnreachable(ctx);
+      const lib = files.length || toolNames.length ? await bootdrive.readManifest(ctx.dir) : { items: {} };
       const srcs = [];
       for (const name of files) {
         const p = await bootFile(ctx, name);
         srcs.push({ name, path: p, size: (await fsp.stat(p)).size, rec: lib.items[name] && typeof lib.items[name] === 'object' ? lib.items[name] : null });
+      }
+      // Boot tools: their recorded checksum only counts while the size still matches.
+      const libTools = lib.tools && typeof lib.tools === 'object' && !Array.isArray(lib.tools) ? lib.tools : {};
+      for (const name of toolNames) {
+        const p = await bootToolFile(ctx, name);
+        const size = (await fsp.stat(p)).size;
+        const r = libTools[name] && typeof libTools[name] === 'object' && libTools[name].size === size ? libTools[name] : null;
+        srcs.push({ name, path: p, size, rec: r, tool: true });
       }
       const appInfo = wantApp ? await bootAppInfo() : null;
       if (wantApp && !appInfo.available) throw new Error('TM Toolset cannot be copied to the stick. ' + appInfo.why);
@@ -1941,6 +2164,7 @@ function registerIpc() {
       const L = vol.letter;
       const stickBoot = path.join(L + ':\\', 'TM-Boot');
       const stickIso = bootdrive.isoDir(stickBoot);
+      const stickTools = bootTools.toolsDir(stickBoot);
       // Only a stick TM Toolset made has its boot menu settings written. Someone else's
       // Ventoy stick keeps its own ventoy.json untouched.
       const madeVer = (await bootMade())[target.info.key];
@@ -1948,8 +2172,13 @@ function registerIpc() {
       touched = true;
       await fsp.mkdir(stickIso, { recursive: true });
       await bootdrive.cleanParts(stickBoot);
-      for (const n of await fsp.readdir(stickIso).catch(() => [])) { if (/\.iso\.tmcheck(\.tmcopy)?$/i.test(n)) await fsp.rm(path.join(stickIso, n), { force: true }).catch(() => {}); }
+      await bootTools.cleanParts(stickBoot);
+      for (const d of [stickIso, stickTools]) {
+        for (const n of await fsp.readdir(d).catch(() => [])) { if (/\.iso\.tmcheck(\.tmcopy)?$/i.test(n)) await fsp.rm(path.join(d, n), { force: true }).catch(() => {}); }
+      }
       const sm = await bootdrive.readManifest(stickBoot);
+      if (!sm.tools || typeof sm.tools !== 'object' || Array.isArray(sm.tools)) sm.tools = {};
+      if (srcs.some((s) => s.tool)) await fsp.mkdir(stickTools, { recursive: true });
 
       // Installers: copied, then read back from the stick and compared.
       let copied = 0; let skipped = 0;
@@ -1957,8 +2186,8 @@ function registerIpc() {
       {
         if (srcs.length) stage++;
         for (const s of srcs) {
-          const have = await fsp.stat(path.join(stickIso, s.name)).catch(() => null);
-          const rec = sm.items[s.name];
+          const have = await fsp.stat(path.join(s.tool ? stickTools : stickIso, s.name)).catch(() => null);
+          const rec = s.tool ? sm.tools[s.name] : sm.items[s.name];
           if (have && have.size === s.size && rec && s.rec && rec.sha256 && rec.sha256 === s.rec.sha256) skipped++; else todo.push(s);
         }
         const free = await fsp.statfs(L + ':\\').then((x) => Number(x.bavail) * Number(x.bsize), () => null);
@@ -1971,7 +2200,7 @@ function registerIpc() {
         if (free != null && bytes && bytes + 64 * 1048576 > free) throw new Error('Not enough room on the stick: ' + gbText(bytes) + ' to copy and ' + gbText(free) + ' free. Untick something. Nothing was copied.');
         for (const s of todo) {
           stop();
-          const dest = path.join(stickIso, s.name);
+          const dest = path.join(s.tool ? stickTools : stickIso, s.name);
           const n = ' (' + (todo.indexOf(s) + 1) + ' of ' + todo.length + ')';
           // Copied under a working name and only moved into place once it has been read
           // back and matches, so an installer of the same name already on the stick is
@@ -1994,10 +2223,10 @@ function registerIpc() {
           }
           if (s.rec && s.rec.sha256 && s.rec.sha256 !== done.sha256) {
             await fsp.rm(hold, { force: true }).catch(() => {});
-            throw new Error(s.name + ' has changed since it was checked, so it was not put on the stick. Press Check again on it in the installer list first.');
+            throw new Error(s.name + ' has changed since it was ' + (s.tool ? 'added' : 'checked') + ', so it was not put on the stick. ' + (s.tool ? 'Remove it from Other boot tools and add it again.' : 'Press Check again on it in the installer list first.'));
           }
           await fsp.rename(hold, dest);
-          sm.items[s.name] = Object.assign({}, s.rec || { added: new Date().toISOString() }, { size: done.size, sha256: done.sha256 });
+          (s.tool ? sm.tools : sm.items)[s.name] = Object.assign({}, s.rec || { added: new Date().toISOString() }, { size: done.size, sha256: done.sha256 });
           await bootdrive.writeManifest(stickBoot, sm);
           copied++;
         }
@@ -2037,20 +2266,16 @@ function registerIpc() {
       if (ours) await fsp.mkdir(vdir, { recursive: true });
       const marker = await bootStick.readMarker(L);
       const cfgFile = path.join(vdir, 'ventoy.json');
-      const ms = await bootdrive.loadMicrosoft(bootCache(), false);
-      const onStick = await bootdrive.listEntries(stickBoot);
-      const menu = onStick.map((e) => {
-        let title = '';
-        try { title = bootdrive.describe(e, ms, ctx).title; } catch { /* a damaged record: no friendly name */ }
-        const i = e.info && typeof e.info === 'object' ? e.info : null;
-        return { file: e.file, alias: title && title !== e.file && i && i.build ? title + ' - build ' + i.build + '.' + (i.ubr || 0) + (i.lang ? ' ' + i.lang : '') + (i.arch && i.arch !== 'x64' ? ' ' + i.arch : '') : '' };
-      }).filter((m) => bootdrive.SAFE_FILE.test(m.file));
+      const built = await bootMenu(stickBoot, sm, ctx);
+      const menu = built.menu;
+      const onStick = { length: built.wins };
+      const toolsOnStick = { length: built.tools };
       const ventoyNow = runVentoy ? V.version : (marker && typeof marker.ventoy === 'string' ? marker.ventoy : (typeof madeVer === 'string' ? madeVer : null));
       if (ours) await fsp.writeFile(cfgFile, bootStick.ventoyJson(menu, { localAccount: !!a.localAccount, skipChecks: !!a.skipChecks }), 'utf8');
       if (ours) await fsp.writeFile(path.join(vdir, bootStick.MARKER), JSON.stringify({ ventoy: ventoyNow, made: new Date().toISOString(), by: 'TM Toolset ' + app.getVersion(), localAccount: !!a.localAccount, skipChecks: !!a.skipChecks }, null, 2) + '\n', 'utf8');
 
       tmLog('bootdrive', 'make', 'ok', mode + ', ' + copied + ' copied, ' + skipped + ' already there, ' + onStick.length + ' on the stick' + (wantApp ? ', app copied' : ''));
-      return { ok: true, data: { letter: L, mode, ventoy: ventoyNow, upgraded: !!upgrade, copied, skipped, onStick: onStick.length, app: wantApp, keys, menu: ours } };
+      return { ok: true, data: { letter: L, mode, ventoy: ventoyNow, upgraded: !!upgrade, copied, skipped, onStick: onStick.length, toolsOnStick: toolsOnStick.length, app: wantApp, keys, menu: ours } };
     } catch (err) {
       let msg = String((err && err.message) || err);
       if (job.cancelled && !ventoyError) {

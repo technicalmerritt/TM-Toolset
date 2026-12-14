@@ -284,6 +284,29 @@ Windows; file names are only accepted if the file is really in the folder).
   installed app, then start TM Toolset from the stick.
 - Not built: updating the stick the app is running from; erasing a Ventoy stick; GPT.
 
-**Later:** MemTest86 Pro (bring-your-own file), clean repair tools (Hiren's PE,
-Rescuezilla, Clonezilla, Memtest86+), Medicat detect-only (its authors say it isn't for
-commercial use, so never auto-download it).
+**"Other boot tools" (0.81.0):**
+
+- A catalogue in `src/main/bootdrive/tools.js` of eight free tools (Memtest86+, Hiren's
+  BootCD PE, Rescuezilla, Clonezilla, GParted Live, ShredOS, Linux Mint, Windows 10). Each
+  card opens the maker's own download page; TM Toolset never downloads them itself.
+- The technician adds the ISO (or the Memtest86+ zip) from the Downloads folder or
+  anywhere else. It is copied into `<library>\Tools` and its SHA-256 recorded under
+  `tools` in `bootdrive.json`. There is no publisher checksum check: the recorded hash
+  is compared again whenever a tool is copied to a stick. Zips are unpacked in the
+  system temp folder, never inside `TM-Boot`.
+- Make a bootable stick ticks every tool by default and copies them to
+  `<stick>:\TM-Boot\Tools`. Ventoy's search root is now `/TM-Boot` (was
+  `/TM-Boot/Windows`); the menu names each tool. `TM-Boot\Incoming` gets a
+  `.ventoyignore` and is cleared when the list loads. Sticks made before 0.81.0 keep the
+  old root until they are made again. When the app runs from a stick, adding or removing
+  a tool rewrites that stick's `ventoy.json` straight away.
+- Windows 10 is a link only: its ISO goes in through Add a Windows ISO.
+- Tested: unit tests against the makers' real file names; the real app (dev copy, not
+  elevated) adding a made-up ISO and a zipped one, refusing an empty zip and duplicates,
+  then removing both; the page and the Make screen tick rows in a headless browser.
+- **Not tested: copying tools to a real stick and booting each tool from Ventoy.** Bench
+  run: download two or three tools, make the Kingston again, boot a PC from it and check
+  each menu entry starts.
+
+**Later:** MemTest86 Pro (bring-your-own file), Medicat detect-only (its authors say it
+isn't for commercial use, so never auto-download it).

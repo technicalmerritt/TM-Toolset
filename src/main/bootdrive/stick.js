@@ -27,7 +27,7 @@ const VENTOY = {
 
 const MIN_STICK_BYTES = 7.5e9;                 // sold as "8 GB"
 const MARKER = 'tm-bootdrive.json';            // in <stick>:\ventoy, written by TM Toolset
-const SEARCH_ROOT = '/TM-Boot/Windows';        // where Ventoy looks for installers
+const SEARCH_ROOT = '/TM-Boot';                // where Ventoy looks: the Windows and Tools folders inside it
 
 // -1, 0 or 1. Anything that isn't dotted numbers compares as 0.0.0.
 function cmpVer(a, b) {
@@ -141,7 +141,8 @@ async function readToolset(letter) {
 // Ventoy's menu shows plain ASCII reliably; anything else is dropped from a name.
 const ascii = (s) => String(s || '').replace(/[^\x20-\x7E]/g, '').replace(/["\\]/g, '').trim();
 
-// The stick's \ventoy\ventoy.json. `files` is [{ file, alias }] for the installers on it.
+// The stick's \ventoy\ventoy.json. `files` is [{ file, alias, dir }] for the ISOs on it;
+// dir is 'Windows' (the default) or 'Tools'.
 function ventoyJson(files, opts) {
   const o = opts || {};
   const doc = {
@@ -151,7 +152,7 @@ function ventoyJson(files, opts) {
       { VTOY_WIN11_BYPASS_CHECK: o.skipChecks ? '1' : '0' },
     ],
   };
-  const alias = (files || []).filter((f) => f && f.file && ascii(f.alias)).map((f) => ({ image: SEARCH_ROOT + '/' + f.file, alias: ascii(f.alias) }));
+  const alias = (files || []).filter((f) => f && f.file && ascii(f.alias)).map((f) => ({ image: SEARCH_ROOT + '/' + (f.dir === 'Tools' ? 'Tools' : 'Windows') + '/' + f.file, alias: ascii(f.alias) }));
   if (alias.length) doc.menu_alias = alias;
   return JSON.stringify(doc, null, 2) + '\n';
 }

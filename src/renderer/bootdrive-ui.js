@@ -7,7 +7,7 @@ window.addEventListener('DOMContentLoaded', () => {
   const panel = document.getElementById('panel-bootdrive');
   if (!panel || !window.bootdrive) return;
   const $ = (id) => document.getElementById(id);
-  const els = { lead: $('bdLead'), status: $('bdStatus'), error: $('bdError'), body: $('bdBody'), where: $('bdWhere'), job: $('bdJob'), jobTxt: $('bdJobTxt'), jobBar: $('bdJobBar'), jobCancel: $('bdJobCancel'), listHead: $('bdListHead'), list: $('bdList'), get: $('bdGet'), refresh: $('bdRefresh'), add: $('bdAdd'), home: $('bdHome'), check: $('bdCheck'), sticks: $('bdSticks'), sticksHead: $('bdSticksHead') };
+  const els = { lead: $('bdLead'), status: $('bdStatus'), error: $('bdError'), body: $('bdBody'), where: $('bdWhere'), job: $('bdJob'), jobTxt: $('bdJobTxt'), jobBar: $('bdJobBar'), jobCancel: $('bdJobCancel'), listHead: $('bdListHead'), list: $('bdList'), get: $('bdGet'), refresh: $('bdRefresh'), add: $('bdAdd'), home: $('bdHome'), tools: $('bdTools'), toolsHead: $('bdToolsHead'), toolFound: $('bdToolFound'), check: $('bdCheck'), sticks: $('bdSticks'), sticksHead: $('bdSticksHead') };
 
   let loaded = false;
   let loading = false;
@@ -16,6 +16,8 @@ window.addEventListener('DOMContentLoaded', () => {
   let cancelling = false; // Cancel was pressed; ignore progress lines until the job ends
   let state = null;
   let wantFocus = null;   // installer to give the keyboard focus back to after the next reload
+  let wantToolFocus = null; // the same for a boot tool card ('add': the add button)
+  let toolFocusAfter = null; // label of the button in the add-tool box to focus after it is redrawn
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -129,6 +131,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (s.ventoy) row('Boot loader', oldLoader(s) ? 'warn' : 'ok', 'Ventoy' + (s.ventoyVersion ? ' ' + s.ventoyVersion : ', not made by TM Toolset'), oldLoader(s) ? 'Ventoy ' + sticks.ventoy.version + ' is available' : '');
     else row('Boot loader', null, 'None. This is an ordinary stick.');
     if (s.ventoy && s.installers != null) row('Installers', s.installers ? 'ok' : null, s.installers ? plural(s.installers, 'Windows installer', 'Windows installers') : 'None yet');
+    if (s.ventoy && s.bootTools) row('Boot tools', 'ok', plural(s.bootTools, 'tool', 'tools'));
     if (canCopy(s)) {
       if (ts === 'none') row('TM Toolset', s.ours ? 'warn' : null, 'Not on this stick');
       else if (ts === 'partial') row('TM Toolset', 'warn', 'Only part-copied');
@@ -456,6 +459,124 @@ window.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // ----- other boot tools -----
+  // The catalogue comes from main; each card opens the maker's own page in the browser.
+  function renderTools(d) {
+    const box = els.tools;
+    const act = document.activeElement;
+    const had = act && box.contains(act) ? act.closest('[data-bd-tool]') : null;
+    const hadId = wantToolFocus || (had ? had.dataset.bdTool : null);
+    wantToolFocus = null;
+    box.textContent = '';
+    const cat = d.catalogue || [];
+    const lib = d.tools || [];
+    const known = new Set(cat.map((c) => c.id));
+    const inLib = cat.filter((c) => !c.windows && lib.some((t) => t.id === c.id)).length;
+    els.toolsHead.textContent = 'Other boot tools' + (inLib || lib.length ? ' (' + lib.length + ' in your library)' : '');
+    const groups = [];
+    cat.forEach((c) => { if (!groups.includes(c.group)) groups.push(c.group); });
+    const card = (c, files) => {
+      const has = files.length > 0;
+      const n = el('div', 'bd-tool' + (has && files.every((t) => t.checked) ? ' bd-tool--ok' : ''));
+      n.dataset.bdTool = c ? c.id : 'file:' + files[0].file;
+      const h = el('div', 'bd-tool__head');
+      h.appendChild(el('span', 'bd-tool__name', c ? c.name : files[0].name));
+      if (has) h.appendChild(files.every((t) => t.checked) ? el('span', 'drv-tag drv-tag--ok', 'In your library') : el('span', 'drv-tag drv-tag--fix', 'Changed since it was added'));
+      n.appendChild(h);
+      if (c) {
+        const p = el('p', 'muted', c.blurb);
+        if (c.danger) { p.appendChild(document.createTextNode(' ')); p.appendChild(el('span', 'bd-g-warn', c.danger)); }
+        n.appendChild(p);
+      }
+      files.forEach((t) => n.appendChild(el('p', null, t.file + ' · ' + (t.size >= 1073741824 ? gb(t.sizeGB) : Math.max(1, Math.round(t.size / 1048576)) + ' MB') + ' · added ' + new Date(t.added).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }))));
+      if (has && !files.every((t) => t.checked)) n.appendChild(el('p', 'bd-g-warn', 'This file has changed since it was added, so a copy on a stick cannot be checked against it. Remove it and add it again.'));
+      if (c && c.how && !has) n.appendChild(el('p', 'muted', c.how));
+      const acts = el('div', 'bd-tool__acts');
+      if (c) acts.appendChild(btn('Open download page', has ? 'btn--ghost btn--sm' : 'btn--action btn--sm', () => window.sys.openUrl(c.url)));
+      files.forEach((t) => {
+        const rm = btn(files.length > 1 ? 'Remove ' + t.file : 'Remove', 'btn--ghost btn--sm', async () => {
+          const ok = await window.tmConfirm('Remove ' + t.file + ' from the tools library?\n\nThe file is deleted. Sticks you have already made keep their copy.');
+          if (!ok) return;
+          const r = await window.bootdrive.toolRemove(t.file);
+          if (!r.ok) return toast(r.error, true);
+          toast('Removed ' + t.file + '.');
+          wantToolFocus = c ? n.dataset.bdTool : 'add';
+          load(false);
+        });
+        rm.dataset.bdLock = '1';
+        acts.appendChild(rm);
+      });
+      n.appendChild(acts);
+      return n;
+    };
+    groups.forEach((g) => {
+      box.appendChild(el('div', 'bd-cat', g));
+      const grid = el('div', 'bd-tools');
+      cat.filter((c) => c.group === g).forEach((c) => grid.appendChild(card(c, c.windows ? [] : lib.filter((t) => t.id === c.id))));
+      box.appendChild(grid);
+    });
+    const other = lib.filter((t) => !t.id || !known.has(t.id));
+    if (other.length) {
+      box.appendChild(el('div', 'bd-cat', 'Your other ISOs'));
+      const grid = el('div', 'bd-tools');
+      other.forEach((t) => grid.appendChild(card(null, [t])));
+      box.appendChild(grid);
+    }
+    toolFocusAfter = null;
+    if (hadId) {
+      const c = [...box.querySelectorAll('[data-bd-tool]')].find((x) => x.dataset.bdTool === hadId);
+      const b = c && c.querySelector('button:not(:disabled)');
+      if (b) b.focus(); else toolFocusAfter = 'Add any other ISO…';   // that card has gone: the add button instead
+    }
+    refreshToolDownloads();
+  }
+
+  async function refreshToolDownloads() {
+    const box = els.toolFound;
+    let r;
+    try { r = await window.bootdrive.toolDownloads(); } catch (e) { r = { ok: false }; }
+    const act = document.activeElement;
+    const hadLabel = toolFocusAfter || (act && box.contains(act) ? act.textContent : null);
+    toolFocusAfter = null;
+    box.textContent = '';
+    const found = r && r.ok ? r.data : [];
+    box.appendChild(el('strong', null, found.length ? 'Found in your Downloads folder' : 'Add a boot tool'));
+    found.forEach((f) => {
+      const row = el('div', 'bd-toolfound__row');
+      row.appendChild(el('span', 'muted', f.name + ' · ' + f.sizeMB + ' MB'));
+      const b = btn('Add to library as ' + f.tool, 'btn--action btn--sm', () => addTool(f.path));
+      b.dataset.bdLock = '1';
+      b.disabled = busy;
+      row.appendChild(b);
+      box.appendChild(row);
+    });
+    const row = el('div', 'bd-toolfound__row');
+    row.appendChild(el('span', 'muted', found.length ? 'Or choose an ISO from somewhere else.' : 'When you have downloaded a tool it shows here. You can also add any other bootable ISO.'));
+    const pick = btn('Add any other ISO…', 'btn--ghost btn--sm', async () => {
+      if (busy) return;
+      const p = await window.bootdrive.toolPick();
+      if (!p.ok) return toast(p.error, true);
+      if (p.data) addTool(p.data);
+    });
+    pick.dataset.bdLock = '1';
+    pick.disabled = busy;
+    row.appendChild(pick);
+    box.appendChild(row);
+    if (hadLabel) {
+      const all = [...box.querySelectorAll('button')];
+      const b = all.find((x) => x.textContent === hadLabel) || all[all.length - 1];
+      if (b) b.focus();
+    }
+  }
+
+  async function addTool(p) {
+    if (busy) return;
+    const r = await runJob('Adding a boot tool', 'Getting ready…', () => window.bootdrive.toolAdd(p));
+    if (!r.ok) { toast(r.error, true); toolFocusAfter = 'Add any other ISO…'; }
+    else { toast('Added ' + r.data.name + ' to the tools library.'); wantToolFocus = r.data.id || 'file:' + r.data.file; }
+    load(false);
+  }
+
   // ----- actions -----
   async function pickIso() {
     if (busy) return;
@@ -539,6 +660,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (!d.items.length) els.list.appendChild(el('p', 'muted bd-empty', 'No Windows installers yet. Get the latest one below, or press Add a Windows ISO to file one you already have.'));
     d.items.forEach((it) => els.list.appendChild(renderItem(it)));
     renderGet(d);
+    renderTools(d);
     renderCheck();
     loadSticks();
     setBusy(busy || d.busy);
@@ -567,7 +689,7 @@ window.addEventListener('DOMContentLoaded', () => {
   const open = () => { if (!panel.hidden && !loaded) load(false); };
   new MutationObserver(open).observe(panel, { attributes: true, attributeFilter: ['hidden'] });
   open();
-  window.addEventListener('focus', () => { if (!panel.hidden && loaded && !busy) { refreshDownloads(); if (!els.home.hidden) loadSticks(); } });
+  window.addEventListener('focus', () => { if (!panel.hidden && loaded && !busy) { refreshDownloads(); refreshToolDownloads(); if (!els.home.hidden) loadSticks(); } });
   // Coming back from the Make a bootable stick screen: the sticks may have changed.
   document.addEventListener('tm-bootdrive-home', () => { if (loaded) loadSticks(); });
 });

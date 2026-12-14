@@ -1,6 +1,6 @@
 {
-  "version": "0.80.0",
-  "notes": "Boot drive: Your USB sticks. The Boot drive page now shows every USB stick plugged in: whether it boots, which TM Toolset is on it and whether its keys and settings match this PC. Add or update TM Toolset on a stick with one button (nothing is erased), copy your keys and settings, or update every stick at once. Check for updates now covers the sticks too. Also fixes copying TM Toolset to a stick from the installed app, which could fail part-way in 0.79.",
-  "zip": "tmtoolset-app-0.80.0.zip",
-  "sha256": "520a69c6fc4068606619ea3c355f049cbaa231f36a51425f5c95af82f9b16a78"
+  "version": "0.81.0",
+  "notes": "Boot drive: Other boot tools. Links to the download pages for Memtest86+, Hiren's BootCD PE, Rescuezilla, Clonezilla, GParted Live, ShredOS, Linux Mint and Windows 10. Add the downloaded ISO (or the Memtest86+ zip) and it goes on every stick you make, with its own name in the boot menu.",
+  "zip": "tmtoolset-app-0.81.0.zip",
+  "sha256": "2df2035dab1a9bf0ed31182443942fc3499ebb4d824228927f5ec1be9d430cae"
 }

@@ -20,6 +20,8 @@ window.addEventListener('DOMContentLoaded', () => {
   let selKey = null;      // the chosen stick
   let lastSeen = null;    // what that stick looked like when it was chosen or last listed
   let picked = null;      // Set of chosen installer file names (null = not chosen yet)
+  let tools = [];         // the boot tools in the library
+  let pickedTools = null; // Set of chosen tool file names (null = not chosen yet)
   let wantApp = null;
   let wantKeys = true;    // your saved keys and settings: on by default, a tick to leave them off
   let busy = false;
@@ -104,11 +106,16 @@ window.addEventListener('DOMContentLoaded', () => {
     items.forEach((it) => {
       els.items.appendChild(checkRow(picked.has(it.file), false, it.title, it.meta, it.sizeGB != null ? it.sizeGB + ' GB' : '', (on) => { if (on) picked.add(it.file); else picked.delete(it.file); }));
     });
+    tools.forEach((t) => {
+      const size = t.size >= 1073741824 ? t.sizeGB + ' GB' : Math.max(1, Math.round(t.size / 1048576)) + ' MB';
+      els.items.appendChild(checkRow(pickedTools.has(t.file), false, t.name + (t.version ? ' ' + t.version : ''), 'Boot tool · ' + t.file, size, (on) => { if (on) pickedTools.add(t.file); else pickedTools.delete(t.file); }));
+    });
   }
 
   function chosenBytes() {
     let n = 0;
     items.forEach((it) => { if (picked.has(it.file)) n += (it.sizeGB || 0) * 1073741824; });
+    tools.forEach((t) => { if (pickedTools.has(t.file)) n += t.size || 0; });
     if (wantApp && data.app && data.app.available) n += data.app.bytes || 0;
     return n;
   }
@@ -151,7 +158,7 @@ window.addEventListener('DOMContentLoaded', () => {
       els.warn.appendChild(el('strong', null, 'This erases ' + stickName(s) + ', ' + gb(s.sizeBytes) + '.'));
       els.warn.appendChild(el('p', null, lost(s) + "Check it's the right stick before you carry on. It cannot be undone."));
     } else {
-      els.warn.appendChild(el('p', null, 'Nothing on ' + stickName(s) + ' is erased. Installers already on it are left alone; the ones ticked above are added.'));
+      els.warn.appendChild(el('p', null, 'Nothing on ' + stickName(s) + ' is erased. Installers and tools already on it are left alone; the ones ticked above are added.'));
     }
     els.typeLabel.hidden = !erase;
     els.type.hidden = !erase;
@@ -210,8 +217,13 @@ window.addEventListener('DOMContentLoaded', () => {
       const names = new Set(items.map((i) => i.file));
       if (picked === null) picked = new Set(items.filter((i) => i.stripe !== 'red').map((i) => i.file));
       else [...picked].forEach((f) => { if (!names.has(f)) picked.delete(f); });
+      tools = Array.isArray(rl.data.tools) ? rl.data.tools : [];
+      const tnames = new Set(tools.map((t) => t.file));
+      if (pickedTools === null) pickedTools = new Set(tools.map((t) => t.file));
+      else [...pickedTools].forEach((f) => { if (!tnames.has(f)) pickedTools.delete(f); });
     } else {
       if (picked === null) picked = new Set();
+      if (pickedTools === null) pickedTools = new Set();
       els.error.textContent = "The installer library couldn't be read" + (rl && rl.ok ? ' (' + rl.data.ctx.dir + ')' : '') + ', so installers can’t be chosen just now. Press Look again to retry.';
       els.error.hidden = false;
     }
@@ -244,7 +256,7 @@ window.addEventListener('DOMContentLoaded', () => {
     els.done.appendChild(el('strong', null, 'The stick (' + d.letter + ':) is ready.'));
     const bits = [];
     bits.push(d.mode === 'erase' ? 'It was erased and made bootable with Ventoy ' + d.ventoy + '.' : d.upgraded ? 'Its boot loader was updated to Ventoy ' + d.ventoy + '.' : 'Its boot loader was left as it is.');
-    bits.push(plural(d.copied, 'installer was', 'installers were') + ' copied and checked' + (d.skipped ? ', ' + d.skipped + ' already there' : '') + '; ' + plural(d.onStick, 'installer is', 'installers are') + ' on it now.');
+    bits.push(plural(d.copied, 'file was', 'files were') + ' copied and checked' + (d.skipped ? ', ' + d.skipped + ' already there' : '') + '; ' + plural(d.onStick, 'Windows installer', 'Windows installers') + (d.toolsOnStick ? ' and ' + plural(d.toolsOnStick, 'boot tool', 'boot tools') : '') + ' on it now.');
     if (d.app) bits.push('TM Toolset was copied to the TM-Toolset folder.');
     if (d.keys) bits.push('Your saved keys and settings were copied across, so you won\'t need to type them in on this stick.');
     if (!d.menu) bits.push('Its own boot menu settings were left alone.');
@@ -273,7 +285,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (window.TMActivity) window.TMActivity.start('bootdrive:make', 'Making a boot stick', 'bootdrive');
     let r;
     try {
-      r = await window.bootdrive.make({ key: s.key, seen: s.seen, confirm: els.type.value, files: items.filter((i) => picked.has(i.file)).map((i) => i.file), app: !!wantApp, keys: !!wantKeys, localAccount: els.local.checked, skipChecks: els.skip.checked });
+      r = await window.bootdrive.make({ key: s.key, seen: s.seen, confirm: els.type.value, files: items.filter((i) => picked.has(i.file)).map((i) => i.file), tools: tools.filter((t) => pickedTools.has(t.file)).map((t) => t.file), app: !!wantApp, keys: !!wantKeys, localAccount: els.local.checked, skipChecks: els.skip.checked });
     } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
     if (window.TMActivity) window.TMActivity.end('bootdrive:make');
     els.type.value = '';
@@ -304,6 +316,8 @@ window.addEventListener('DOMContentLoaded', () => {
     els.type.value = '';
     els.done.hidden = true;
     if (!on) wantKey = null;
+    // Ticks start again each time, so an installer or tool added since is ticked too.
+    if (on) { picked = null; pickedTools = null; }
     if (on) { data = null; selKey = null; els.body.hidden = true; load(); els.back.focus(); } else { els.open.focus(); document.dispatchEvent(new CustomEvent('tm-bootdrive-home')); }
   }
 
