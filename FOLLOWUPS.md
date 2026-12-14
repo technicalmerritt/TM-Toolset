@@ -237,12 +237,32 @@ Windows; file names are only accepted if the file is really in the folder).
   fallback is the "open Microsoft's page in my browser" link plus the Downloads watcher.
 - A Ventoy stick (detection in `context.ps1`), since none exists yet.
 
-**Stage 2 (not started, needs a spare USB stick on the bench):** make and update bootable
-sticks with Ventoy (download at runtime with SHA-256 check, `Ventoy2Disk.exe VTOYCLI /I`,
-USB bus only, never `/NoUSBCheck`, typed `ERASE <letter>` confirmation), write
-`ventoy.json` (search root, the two Windows 11 setup switches), stick-to-stick copies.
-The approved visual sample for that screen is the "Make a bootable stick" mock. Do not
-ship drive-wiping code that hasn't been run on a real stick.
+**Stage 2: "Make a bootable stick" (0.79.0):**
+- Files: `src/main/bootdrive/stick.js`, `sticks.ps1`, handlers `bootdrive:sticks` and
+  `bootdrive:make` in main, `src/renderer/bootdrive-make-ui.js`.
+- Ventoy is pinned (1.1.19, SHA-256 in `stick.js`, confirmed against GitHub's digest on
+  14 Dec), downloaded at run time into `<data>\Ventoy`, never shipped. Moving the pin
+  is a TM Toolset release. It is unpacked into an admin-only folder under
+  `%SystemRoot%\Temp` and run as `Ventoy2Disk.exe VTOYCLI /I|/U /PhyDrive:N`
+  (never `/NoUSBCheck`), MBR, Secure Boot support on.
+- Guards: USB removable media only; never the disk the app, its data, the library or
+  temp is on; typed `ERASE <letter>`; a fingerprint of what the screen showed; a full
+  re-list and a single-disk re-check right before the write; a Ventoy stick is never
+  erased; someone else's Ventoy stick keeps its own `ventoy.json`.
+- Two review rounds (5 reviewers, each finding verified) found 27 issues; all fixed
+  except: read-back check may be served from Windows' file cache (so it proves less
+  than it says); "TM Toolset and your settings" is ticked by default (owner's call).
+- Tested on the owner's Kingston DataTraveler (57.7 GB, D:) on 14 Dec: refusals (wrong
+  phrase, unknown stick, stale fingerprint, bad file name); a full erase and make (Ventoy
+  1.1.19, layout checked, 8.4 GB installer copied and checksum matched); the add-only
+  update on the finished stick (installer skipped, boot loader left alone).
+- **Not tested:** booting a PC from the stick (Secure Boot key enrolment); whether
+  `VTOY_WIN11_BYPASS_NRO` still gives a local account on 26H2; copying the app itself
+  (only possible from a packaged build); the saved-keys copy to a real stick (the screen
+  was checked in a non-admin copy only).
+- Saved keys and settings: a tick-box, on by default. Ticking it copies this PC's
+  `tools.json` onto the stick each time, replacing the one already there.
+- Not built: updating the stick the app is running from; erasing a Ventoy stick; GPT.
 
 **Later:** MemTest86 Pro (bring-your-own file), clean repair tools (Hiren's PE,
 Rescuezilla, Clonezilla, Memtest86+), Medicat detect-only (its authors say it isn't for

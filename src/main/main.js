@@ -20,6 +20,7 @@ const emsisoft = require('./emsisoft');
 const startup = require('./startup/startup');
 const drives = require('./drives/drives');
 const bootdrive = require('./bootdrive/bootdrive');
+const bootStick = require('./bootdrive/stick');
 const news = require('./news/news');
 const driverpacks = require('./drivers/driverpacks');
 const licensing = require('./license/verify');
@@ -1210,9 +1211,10 @@ function registerIpc() {
   ipcMain.handle('action:openUrl', async (_evt, url) => actions.openUrl(String(url || '')));
 
   // ---- Boot drive: the Windows installers (ISOs) on the stick, or in a library on a PC ----
-  // Read-only towards drives: nothing here formats or repartitions anything. Files are
-  // only ever written inside the boot folder, and only *.iso files that are really in
-  // its Windows folder can be removed.
+  // The installer library is read-only towards drives: nothing in it formats or
+  // repartitions anything. Files are only ever written inside the boot folder, and only
+  // *.iso files that are really in its Windows folder can be removed. Making a boot
+  // stick (further down) is the one exception, with its own guards.
   const bootSend = (payload) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('bootdrive:progress', payload); };
   const bootFail = (err) => ({ ok: false, error: String((err && err.message) || err).slice(0, 400) });
   const gbText = (n) => (Math.round((n / 1073741824) * 10) / 10) + ' GB';
@@ -1522,6 +1524,7 @@ function registerIpc() {
       job.cancelled = true;
       bootStopInspect(job);
       try { if (job.item) job.item.cancel(); } catch { /* already finished */ }
+      try { if (job.abort) job.abort(); } catch { /* already finished */ }
       try { if (job.win && !job.win.isDestroyed() && !job.item) job.win.close(); } catch { /* ignore */ }
     }
     return { ok: true };
@@ -1603,6 +1606,399 @@ function registerIpc() {
       await writeConfig(cfg);
       return { ok: true, data: dir };
     } catch (err) { return bootFail(err); }
+  });
+
+  // ---- Boot drive, stage 2: make a bootable stick ----
+  // The ONLY place in TM Toolset that erases a drive. A stick is made bootable with
+  // Ventoy's own installer, then the chosen Windows installers are copied on. Guards:
+  //   - only USB sticks (removable media) are offered: never a drive inside the PC, a
+  //     USB hard drive or SSD, the drive TM Toolset runs from, or a drive that holds
+  //     its data or the installer library;
+  //   - the renderer never names a disk: it sends back an opaque key, and the disk is
+  //     looked up afresh, and checked again, immediately before anything is written;
+  //   - erasing needs the phrase "ERASE <letter>" typed, checked here as well;
+  //   - Ventoy's own "USB only" check is left on (/NoUSBCheck is never passed);
+  //   - a stick that is already a Ventoy stick is never erased, only added to.
+  const bootAppDir = () => path.dirname(process.execPath);
+  const bootAppSkip = (rel) => /^TM-Toolset-Data($|\\)/i.test(rel);
+  let bootAppSize = null;
+  async function bootAppInfo() {
+    const dir = bootAppDir();
+    if (!app.isPackaged) return { available: false, why: 'Only from the installed app, not when TM Toolset is run from its source code.' };
+    if (path.parse(dir).root === dir) return { available: false, why: 'TM Toolset is not in a folder of its own, so it cannot be copied.' };
+    if (!bootAppSize) bootAppSize = await bootStick.treeSize(dir, bootAppSkip);
+    return { available: true, version: app.getVersion(), bytes: bootAppSize.bytes };
+  }
+
+  // Every USB drive, as sticks.ps1 sees it, with what may be done to each.
+  async function bootSticks() {
+    const d = await runPowerShellScript({ scriptPath: path.join(__dirname, 'bootdrive', 'sticks.ps1'), scriptArgs: [], timeoutMs: 90000 });
+    if (!d || !d.ok) throw new Error((d && d.error) || 'The USB drives could not be listed.');
+    const ctx = await bootContext(false);
+    const appDisk = ctx.drive && ctx.drive.disk && Number.isInteger(ctx.drive.disk.number) ? ctx.drive.disk.number : null;
+    const reserved = {};
+    const hold = (p, what) => { const m = /^([A-Za-z]):/.exec(path.resolve(String(p || ''))); if (m && !reserved[m[1].toUpperCase()]) reserved[m[1].toUpperCase()] = what; };
+    hold(process.execPath, 'TM Toolset');
+    hold(getDataDir(), "TM Toolset's data");
+    hold(ctx.dir, 'your installer library');
+    hold(require('node:os').tmpdir(), "Windows' temporary folder");
+    hold(process.env.SystemRoot || 'C:\\Windows', 'Windows');
+    const out = [];
+    for (const disk of (Array.isArray(d.disks) ? d.disks : [])) {
+      if (!disk || !Number.isInteger(disk.number) || !disk.id) continue;
+      disk.volumes = Array.isArray(disk.volumes) ? disk.volumes.filter((v) => v && /^[A-Z]$/.test(v.letter)) : [];
+      const v = bootStick.firstVolume(disk);
+      const marker = disk.ventoy && v ? await bootStick.readMarker(v.letter) : null;
+      out.push({ disk, info: bootStick.classify(disk, appDisk, marker, reserved) });
+    }
+    return { ctx, sticks: out };
+  }
+
+  ipcMain.handle('bootdrive:sticks', async () => {
+    try {
+      const { sticks } = await bootSticks();
+      const V = bootStick.VENTOY;
+      const cached = await fsp.stat(path.join(getDataDir(), 'Ventoy', V.zip)).then((s) => s.isFile(), () => false);
+      return { ok: true, data: { sticks: sticks.map((s) => s.info), ventoy: { version: V.version, cached }, app: await bootAppInfo(), elevated: isElevated(), busy: !!bootJob } };
+    } catch (err) { return bootFail(err); }
+  });
+
+  // The pinned Ventoy package: from the data folder if it is already there and still
+  // matches its checksum, otherwise downloaded and checked (fail closed).
+  // A download that Cancel can stop, and that gives up if nothing arrives for a minute.
+  async function bootDownload(url, dest, job, onPct) {
+    const ac = new AbortController();
+    let idle = null; let out = null;
+    const kick = () => { clearTimeout(idle); idle = setTimeout(() => ac.abort(), 60000); };
+    job.abort = () => ac.abort();
+    try {
+      kick();
+      const res = await fetch(url, { headers: { 'User-Agent': 'TM-Toolset', Accept: 'application/octet-stream' }, signal: ac.signal });
+      if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
+      const total = Number(res.headers.get('content-length') || 0);
+      out = await fsp.open(dest, 'w');
+      let got = 0;
+      for await (const chunk of res.body) {
+        kick();
+        got += chunk.length;
+        if (got > 200 * 1048576) throw new Error('the download is far larger than expected');
+        await out.write(Buffer.from(chunk));
+        onPct(total ? Math.round((got / total) * 100) : -1);
+      }
+    } finally {
+      clearTimeout(idle);
+      job.abort = null;
+      if (out) await out.close().catch(() => {});
+    }
+  }
+
+  // A new, empty folder that only administrators and Windows itself can write to, so
+  // nothing running without admin rights can swap Ventoy's files before they are run.
+  async function bootLockedDir() {
+    const root = process.env.SystemRoot || 'C:\\Windows';
+    const dir = path.join(root, 'Temp', 'tm-ventoy-' + crypto.randomUUID());
+    const icacls = path.join(root, 'System32', 'icacls.exe');
+    await fsp.mkdir(dir);
+    execFileSync(icacls, [dir, '/setowner', '*S-1-5-32-544'], { stdio: 'ignore', windowsHide: true, timeout: 20000 });
+    execFileSync(icacls, [dir, '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F'], { stdio: 'ignore', windowsHide: true, timeout: 20000 });
+    if ((await fsp.readdir(dir)).length) throw new Error('the folder was not empty');
+    return dir;
+  }
+
+  async function bootVentoyZip(job, say) {
+    const V = bootStick.VENTOY;
+    const dir = path.join(getDataDir(), 'Ventoy');
+    const zip = path.join(dir, V.zip);
+    await fsp.mkdir(dir, { recursive: true });
+    if (await fsp.stat(zip).then((s) => s.isFile(), () => false)) {
+      if (await sha256File(zip) === V.sha256) return zip;
+      await fsp.rm(zip, { force: true });
+    }
+    const tmp = zip + '.download';
+    try {
+      say('Downloading Ventoy ' + V.version + '…', -1);
+      try { await bootDownload(V.url, tmp, job, (pct) => say('Downloading Ventoy ' + V.version + '…', pct)); }
+      catch (e) { if (job.cancelled) throw new Error('Cancelled.'); throw new Error('Ventoy could not be downloaded (' + ((e && e.message) || e) + '). Check the internet connection and try again. Nothing on the stick was changed.'); }
+      if (await sha256File(tmp) !== V.sha256) throw new Error('The Ventoy download failed its integrity check and was thrown away. Try again later. Nothing on the stick was changed.');
+      await fsp.rename(tmp, zip);
+    } finally { await fsp.rm(tmp, { force: true }).catch(() => {}); }
+    return zip;
+  }
+
+  // Sticks this copy of TM Toolset has erased and made bootable: { key: Ventoy version }.
+  // It lets a stick whose marker file never got written still be recognised as ours.
+  const bootMadeFile = () => path.join(getDataDir(), 'Ventoy', 'made.json');
+  async function bootMade() {
+    try { const m = JSON.parse(await fsp.readFile(bootMadeFile(), 'utf8')); return m && typeof m === 'object' && !Array.isArray(m) ? m : {}; } catch { return {}; }
+  }
+
+  // The stick again, once Windows has caught up with a change to it.
+  async function bootWaitStick(id, wantVentoy) {
+    for (let i = 0; i < 16; i++) {
+      await new Promise((r) => setTimeout(r, i ? 2500 : 1500));
+      try {
+        const { sticks } = await bootSticks();
+        const s = sticks.find((x) => x.disk.id === id);
+        const v = s ? bootStick.firstVolume(s.disk) : null;
+        if (s && (!wantVentoy || (s.disk.ventoy && v && v.fileSystem && v.freeBytes != null))) return s;
+      } catch { /* try again */ }
+    }
+    return null;
+  }
+
+  ipcMain.handle('bootdrive:make', async (_evt, args) => {
+    if (bootJob) return { ok: false, error: 'Something else is still running on this tab. Wait for it to finish.' };
+    const job = bootNewJob();
+    bootJob = job;
+    const V = bootStick.VENTOY;
+    const a = args && typeof args === 'object' ? args : {};
+    let work = null; let stage = 0; let stages = 1;
+    let touched = false;      // something on the stick has been changed
+    let bootable = false;     // Ventoy finished on it in this run
+    let ventoyError = null;   // Ventoy itself failed: reported even if Cancel was pressed meanwhile
+    const say = (text, pct, noCancel) => { if (!job.cancelled || noCancel) bootSend({ phase: 'make', text: 'Step ' + stage + ' of ' + stages + ': ' + text, pct: typeof pct === 'number' ? pct : -1, noCancel: !!noCancel }); };
+    const stop = () => { if (job.cancelled) throw new Error('Cancelled.'); };
+    try {
+      if (!isElevated()) throw new Error('Making a boot stick needs TM Toolset to be running as administrator. Close it and start it again as administrator.');
+      const files = Array.isArray(a.files) ? [...new Set(a.files.map(String))] : [];
+      if (files.length > 40) throw new Error('Too many installers were chosen.');
+      const wantApp = !!a.app;
+      const keys = a.keys !== false;   // on unless the technician unticks it
+
+      // What is being copied, from the library as it is now.
+      const first = await bootSticks();
+      const ctx = first.ctx;
+      if (files.length && ctx.dirError) throw bootUnreachable(ctx);
+      const lib = files.length ? await bootdrive.readManifest(ctx.dir) : { items: {} };
+      const srcs = [];
+      for (const name of files) {
+        const p = await bootFile(ctx, name);
+        srcs.push({ name, path: p, size: (await fsp.stat(p)).size, rec: lib.items[name] && typeof lib.items[name] === 'object' ? lib.items[name] : null });
+      }
+      const appInfo = wantApp ? await bootAppInfo() : null;
+      if (wantApp && !appInfo.available) throw new Error('TM Toolset cannot be copied to the stick. ' + appInfo.why);
+
+      // The stick, found by its key in a fresh listing.
+      const pickStick = (list) => list.find((s) => s.info.key === String(a.key || ''));
+      let target = pickStick(first.sticks);
+      if (!target) throw new Error('That stick is no longer plugged in. Press Look again and choose it again.');
+      if (!target.info.offered) throw new Error('That drive cannot be used. ' + target.info.why);
+      if (String(a.seen || '') !== target.info.seen) throw new Error('The stick has changed since it was listed, so nothing was written. Press Look again, check it, and choose it again.');
+      const id = target.disk.id;
+      const mode = target.info.action;   // 'erase' or 'update'
+      if (mode === 'erase') {
+        const typed = String(a.confirm || '').trim().replace(/\s+/g, ' ').toUpperCase();
+        if (typed !== target.info.phrase) throw new Error('Type ' + target.info.phrase + ' exactly to confirm erasing the stick.');
+      }
+      const upgrade = mode === 'update' && target.info.ventoyVersion && bootStick.cmpVer(target.info.ventoyVersion, V.version) < 0;
+      const runVentoy = mode === 'erase' || upgrade;
+
+      // Room: the whole stick when it is being erased, its free space otherwise.
+      const need = srcs.reduce((n, s) => n + s.size, 0) + (appInfo ? appInfo.bytes : 0);
+      if (mode === 'erase' && need > target.disk.sizeBytes - 300 * 1048576) throw new Error('That is more than the stick can hold: ' + gbText(need) + ' chosen, and the stick is ' + gbText(target.disk.sizeBytes) + '. Untick something.');
+
+      stages = (runVentoy ? 2 : 0) + (srcs.length ? 1 : 0) + (keys ? 1 : 0) + (wantApp ? 1 : 0) + 1;
+
+      if (runVentoy) {
+        stage++;
+        const cached = await bootVentoyZip(job, say);
+        stop();
+        say('Unpacking Ventoy…', -1);
+        let root = null;
+        try {
+          work = await bootLockedDir();
+          // Work from a copy inside the locked folder, and check that copy.
+          const zip = path.join(work, V.zip);
+          await fsp.copyFile(cached, zip);
+          if (await sha256File(zip) !== V.sha256) throw new Error('the package changed after it was checked');
+          await assertSafeArchive(zip);
+          await fsp.mkdir(path.join(work, 'x'));
+          await run7z(['x', zip, '-o' + path.join(work, 'x'), '-y']);
+          root = await bootStick.ventoyRoot(path.join(work, 'x'));
+        } catch (e) {
+          throw new Error('Ventoy could not be unpacked safely (' + String((e && e.message) || e).slice(0, 160) + '). Nothing on the stick was changed.');
+        }
+        const ver = root ? String(await fsp.readFile(path.join(root, 'ventoy', 'version'), 'utf8').catch(() => '')).split(/\r?\n/)[0].trim() : '';
+        if (!root || ver !== V.version) throw new Error('The Ventoy package is not what was expected and was not used. Nothing on the stick was changed.');
+        stop();
+
+        // Look at the stick once more, immediately before writing to it.
+        const again = await bootSticks();
+        const now = again.sticks.find((s) => s.disk.id === id);
+        if (!now || now.disk.number !== target.disk.number || now.disk.sizeBytes !== target.disk.sizeBytes || !now.info.offered || now.info.action !== mode || now.info.key !== target.info.key || now.info.seen !== target.info.seen
+          || (mode === 'erase' && now.info.phrase !== target.info.phrase)) {
+          throw new Error('The stick changed while this was being prepared, so nothing was written. Press Look again and choose it again.');
+        }
+        stop();
+        // And once more, this disk alone, with nothing slow between this and the write.
+        const q = await runPowerShellScript({ scriptPath: path.join(__dirname, 'bootdrive', 'sticks.ps1'), scriptArgs: ['-Only', String(now.disk.number)], timeoutMs: 30000 }).catch(() => null);
+        const qd = q && q.ok && Array.isArray(q.disks) && q.disks.length === 1 ? q.disks[0] : null;
+        if (!qd || qd.id !== id || qd.number !== now.disk.number || qd.sizeBytes !== now.disk.sizeBytes || !qd.removable || qd.isSystem || qd.partsError || job.cancelled) {
+          if (job.cancelled) throw new Error('Cancelled.');
+          throw new Error('The stick changed while this was being prepared, so nothing was written. Press Look again and choose it again.');
+        }
+        stage++;
+        const what = mode === 'erase' ? 'Erasing the stick and making it bootable' : 'Updating the boot loader';
+        say(what + '… Do not unplug the stick.', -1, true);
+        tmLog('bootdrive', 'ventoy', 'start', mode + ' disk ' + now.disk.number + ' ' + gbText(now.disk.sizeBytes));
+        const r = await bootStick.runVentoy(root, mode === 'erase' ? 'install' : 'update', now.disk.number, (pct) => say(what + '… Do not unplug the stick.', pct, true), 900000);
+        if (r.start) touched = true;
+        if (!r.ok) {
+          tmLog('bootdrive', 'ventoy', 'failed', (r.timedOut ? 'timed out. ' : '') + r.log);
+          if (!r.start) throw new Error('Windows would not start the Ventoy installer (' + r.log + '). Antivirus may have blocked it. Nothing on the stick was changed.');
+          ventoyError = new Error((r.timedOut ? 'Ventoy took too long and was stopped.' : 'Ventoy could not prepare the stick.') + ' Close any Explorer windows showing the stick, unplug it, plug it back in and try again.' + (r.log ? ' Ventoy said: ' + r.log : '') + (mode === 'erase' ? ' The stick may have been partly erased.' : ''));
+          throw ventoyError;
+        }
+        bootable = true;
+        tmLog('bootdrive', 'ventoy', 'ok', mode + ' ' + V.version);
+        try { const made = await bootMade(); made[target.info.key] = V.version; await fsp.writeFile(bootMadeFile(), JSON.stringify(made, null, 2) + '\n', 'utf8'); } catch { /* the marker file on the stick is the main record */ }
+        say('Waiting for Windows to show the stick…', -1, true);
+        target = await bootWaitStick(id, true);
+        if (!target) throw new Error('The stick is now bootable, but Windows has not shown it again. Unplug it, plug it back in, press Look again and choose it to copy the installers.');
+        // Note what was made straight away, so a run that stops later still leaves a
+        // stick TM Toolset recognises as its own.
+        const v0 = bootStick.firstVolume(target.disk);
+        if (v0) {
+          await fsp.mkdir(path.join(v0.letter + ':\\', 'ventoy'), { recursive: true });
+          await fsp.writeFile(path.join(v0.letter + ':\\', 'ventoy', bootStick.MARKER), JSON.stringify({ ventoy: V.version, made: new Date().toISOString(), by: 'TM Toolset ' + app.getVersion() }, null, 2) + '\n', 'utf8');
+        }
+      }
+
+      const vol = bootStick.firstVolume(target.disk);
+      if (!target.disk.ventoy || !vol) throw new Error('The stick could not be opened. Unplug it, plug it back in and press Look again.');
+      const L = vol.letter;
+      const stickBoot = path.join(L + ':\\', 'TM-Boot');
+      const stickIso = bootdrive.isoDir(stickBoot);
+      // Only a stick TM Toolset made has its boot menu settings written. Someone else's
+      // Ventoy stick keeps its own ventoy.json untouched.
+      const madeVer = (await bootMade())[target.info.key];
+      const ours = !!(await bootStick.readMarker(L)) || typeof madeVer === 'string';
+      touched = true;
+      await fsp.mkdir(stickIso, { recursive: true });
+      await bootdrive.cleanParts(stickBoot);
+      for (const n of await fsp.readdir(stickIso).catch(() => [])) { if (/\.iso\.tmcheck(\.tmcopy)?$/i.test(n)) await fsp.rm(path.join(stickIso, n), { force: true }).catch(() => {}); }
+      const sm = await bootdrive.readManifest(stickBoot);
+
+      // Installers: copied, then read back from the stick and compared.
+      let copied = 0; let skipped = 0;
+      const todo = [];
+      {
+        if (srcs.length) stage++;
+        for (const s of srcs) {
+          const have = await fsp.stat(path.join(stickIso, s.name)).catch(() => null);
+          const rec = sm.items[s.name];
+          if (have && have.size === s.size && rec && s.rec && rec.sha256 && rec.sha256 === s.rec.sha256) skipped++; else todo.push(s);
+        }
+        const free = await fsp.statfs(L + ':\\').then((x) => Number(x.bavail) * Number(x.bsize), () => null);
+        const fsName = String(vol.fileSystem || '');
+        const big = todo.find((s) => /^FAT/i.test(fsName) && s.size >= 4294967295);
+        if (big) throw new Error('This stick is formatted as ' + fsName + ', which cannot hold a file over 4 GB, and ' + big.name + ' is ' + gbText(big.size) + '. Nothing was copied.');
+        // TM Toolset files already on the stick are replaced, so they don't need new room.
+        const appNew = appInfo ? Math.max(0, appInfo.bytes - (await bootStick.treeSize(path.join(L + ':\\', 'TM-Toolset'), bootAppSkip)).bytes) : 0;
+        const bytes = todo.reduce((n, s) => n + s.size, 0) + appNew;
+        if (free != null && bytes && bytes + 64 * 1048576 > free) throw new Error('Not enough room on the stick: ' + gbText(bytes) + ' to copy and ' + gbText(free) + ' free. Untick something. Nothing was copied.');
+        for (const s of todo) {
+          stop();
+          const dest = path.join(stickIso, s.name);
+          const n = ' (' + (todo.indexOf(s) + 1) + ' of ' + todo.length + ')';
+          // Copied under a working name and only moved into place once it has been read
+          // back and matches, so an installer of the same name already on the stick is
+          // never lost to a copy that failed or was cancelled.
+          const hold = dest + '.tmcheck';
+          let done; let back; let placed = false;   // placed: the working file exists
+          try {
+            done = await bootdrive.hashAndCopy(s.path, hold, job, (x, total) => say('Copying ' + s.name + n + ' · ' + gbText(x) + ' of ' + gbText(total), total ? Math.round((x / total) * 100) : -1));
+            placed = true;
+            back = await bootdrive.hashAndCopy(hold, null, job, (x, total) => say('Checking the copy of ' + s.name + n + ' · ' + gbText(x) + ' of ' + gbText(total), total ? Math.round((x / total) * 100) : -1));
+          } catch (e) {
+            if (placed) await fsp.rm(hold, { force: true }).catch(() => {});
+            if (job.cancelled) throw new Error('Cancelled.');
+            if (e && (e.code === 'EFBIG' || e.code === 'ENOSPC')) throw new Error('The stick could not hold ' + s.name + ' (' + e.code + '): it is full, or formatted as FAT32, which cannot hold a file over 4 GB.');
+            throw new Error('Copying ' + s.name + ' stopped part-way' + (e && e.code ? ' (' + e.code + ')' : '') + '. Check the stick is still plugged in, then choose it again to carry on.');
+          }
+          if (back.sha256 !== done.sha256) {
+            await fsp.rm(hold, { force: true }).catch(() => {});
+            throw new Error('The copy of ' + s.name + ' on the stick does not match the original, so it was removed. The stick may be faulty: try again, or use another stick.');
+          }
+          if (s.rec && s.rec.sha256 && s.rec.sha256 !== done.sha256) {
+            await fsp.rm(hold, { force: true }).catch(() => {});
+            throw new Error(s.name + ' has changed since it was checked, so it was not put on the stick. Press Check again on it in the installer list first.');
+          }
+          await fsp.rename(hold, dest);
+          sm.items[s.name] = Object.assign({}, s.rec || { added: new Date().toISOString() }, { size: done.size, sha256: done.sha256 });
+          await bootdrive.writeManifest(stickBoot, sm);
+          copied++;
+        }
+      }
+
+      // Your saved keys and settings: this PC's copy replaces the one on the stick every
+      // time it is ticked, so keys never have to be typed in again.
+      if (keys) {
+        stage++;
+        stop();
+        say('Copying your saved keys and settings…', -1);
+        const dataDir = path.join(L + ':\\', 'TM-Toolset', 'TM-Toolset-Data');
+        try {
+          await fsp.mkdir(dataDir, { recursive: true });
+          await fsp.copyFile(getConfigPath(), path.join(dataDir, 'tools.json'));
+        } catch (e) {
+          throw new Error("Your saved keys and settings couldn't be copied to the stick" + (e && e.code ? ' (' + e.code + ')' : '') + '. Choose the stick again to carry on.');
+        }
+      }
+
+      // TM Toolset itself. The settings file is only written by the step above.
+      if (wantApp) {
+        stage++;
+        stop();
+        const dest = path.join(L + ':\\', 'TM-Toolset');
+        let got = 0;
+        say('Copying TM Toolset…', 0);
+        try {
+          await bootStick.copyTree(bootAppDir(), dest, { skip: bootAppSkip, state: job, onFile: (n) => { got += n; say('Copying TM Toolset · ' + gbText(got) + ' of ' + gbText(appInfo.bytes), appInfo.bytes ? Math.min(100, Math.round((got / appInfo.bytes) * 100)) : -1); } });
+          await fsp.mkdir(path.join(dest, 'TM-Toolset-Data'), { recursive: true });
+        } catch (e) {
+          if (job.cancelled) throw new Error('Cancelled.');
+          throw new Error('Copying TM Toolset to the stick stopped part-way' + (e && e.code ? ' (' + e.code + ')' : '') + '. Choose the stick again to carry on.');
+        }
+      }
+
+      // Ventoy's settings for this stick, and TM Toolset's own note of what it made.
+      stage++;
+      stop();
+      say('Writing the boot menu…', -1);
+      const vdir = path.join(L + ':\\', 'ventoy');
+      if (ours) await fsp.mkdir(vdir, { recursive: true });
+      const marker = await bootStick.readMarker(L);
+      const cfgFile = path.join(vdir, 'ventoy.json');
+      const ms = await bootdrive.loadMicrosoft(bootCache(), false);
+      const onStick = await bootdrive.listEntries(stickBoot);
+      const menu = onStick.map((e) => {
+        let title = '';
+        try { title = bootdrive.describe(e, ms, ctx).title; } catch { /* a damaged record: no friendly name */ }
+        const i = e.info && typeof e.info === 'object' ? e.info : null;
+        return { file: e.file, alias: title && title !== e.file && i && i.build ? title + ' - build ' + i.build + '.' + (i.ubr || 0) + (i.lang ? ' ' + i.lang : '') + (i.arch && i.arch !== 'x64' ? ' ' + i.arch : '') : '' };
+      }).filter((m) => bootdrive.SAFE_FILE.test(m.file));
+      const ventoyNow = runVentoy ? V.version : (marker && typeof marker.ventoy === 'string' ? marker.ventoy : (typeof madeVer === 'string' ? madeVer : null));
+      if (ours) await fsp.writeFile(cfgFile, bootStick.ventoyJson(menu, { localAccount: !!a.localAccount, skipChecks: !!a.skipChecks }), 'utf8');
+      if (ours) await fsp.writeFile(path.join(vdir, bootStick.MARKER), JSON.stringify({ ventoy: ventoyNow, made: new Date().toISOString(), by: 'TM Toolset ' + app.getVersion(), localAccount: !!a.localAccount, skipChecks: !!a.skipChecks }, null, 2) + '\n', 'utf8');
+
+      tmLog('bootdrive', 'make', 'ok', mode + ', ' + copied + ' copied, ' + skipped + ' already there, ' + onStick.length + ' on the stick' + (wantApp ? ', app copied' : ''));
+      return { ok: true, data: { letter: L, mode, ventoy: ventoyNow, upgraded: !!upgrade, copied, skipped, onStick: onStick.length, app: wantApp, keys, menu: ours } };
+    } catch (err) {
+      let msg = String((err && err.message) || err);
+      if (job.cancelled && !ventoyError) {
+        return { ok: false, cancelled: true, touched, error: !touched ? 'Cancelled. Nothing on the stick was changed.'
+          : (bootable ? 'Stopped. The stick is bootable, but not everything was copied.' : 'Stopped. Not everything was copied to the stick.') + ' Choose it again to finish.' };
+      }
+      // A raw file error from the stick (pulled out, not ready yet): say what to do.
+      if (err && typeof err.code === 'string' && /^E[A-Z]+$/.test(err.code) && touched) msg = (bootable ? 'The stick is bootable, but it' : 'The stick') + ' could not be written to (' + err.code + '). Unplug it, plug it back in, press Look again and choose it again to finish.';
+      tmLog('bootdrive', 'make', 'failed', msg);
+      return { ok: false, error: msg.slice(0, 500), touched };
+    } finally {
+      if (work) await fsp.rm(work, { recursive: true, force: true }).catch(() => {});
+      bootJob = null;
+      bootSend({ phase: 'done' });
+    }
   });
 
   // ---- Drive health ----

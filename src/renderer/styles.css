@@ -3513,3 +3513,31 @@ h3.pcb-sub { margin: 0; }
 .bd-found__t { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-dim); margin: 4px 0 6px; }
 .bd-found__row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 6px; font-size: 13px; overflow-wrap: anywhere; }
 .bd-empty, .bd-later { font-size: 13px; margin: 6px 0 14px; }
+
+/* Boot drive tab: the "Make a bootable stick" screen */
+.bd-step { display: grid; grid-template-columns: 34px 1fr; gap: 12px; margin-bottom: 14px; }
+.bd-step__n { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--accent); color: var(--accent); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+.bd-step h3 { margin: 2px 0 8px; font-size: 15px; }
+.bd-step h3.bd-step__sub { margin-top: 16px; font-size: 13px; }
+.bd-step__note { font-size: 12px; margin: 8px 0 0; }
+.bd-step__sum { font-size: 13px; margin: 8px 0 0; }
+.bd-pick { display: grid; gap: 6px; }
+.bd-pick label { display: grid; grid-template-columns: 20px 1fr auto; gap: 10px; align-items: center; padding: 9px 12px; background: var(--bg-elev); border: 1px solid var(--border); border-radius: 9px; font-size: 13px; }
+.bd-pick label.is-on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--bg-elev)); }
+.bd-pick label.is-off { opacity: .55; }
+.bd-pick small { display: block; color: var(--text-dim); font-size: 11.5px; }
+.bd-pick label:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.bd-set { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 22px; }
+.bd-set label { display: flex; gap: 9px; align-items: flex-start; font-size: 13px; }
+.bd-set small { display: block; color: var(--text-dim); font-size: 11.5px; }
+.bd-confirm { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 10px; font-size: 13px; }
+.bd-confirm input { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; color: var(--text); padding: 8px 10px; font: inherit; width: 150px; }
+.bd-danger { background: transparent; border-color: var(--danger); color: var(--danger); }
+.bd-danger:disabled { opacity: .5; }
+.bd-make-prog { margin-top: 12px; max-width: 640px; }
+.bd-done { margin-top: 12px; padding: 12px 14px; border: 1px solid rgba(62,192,122,0.5); background: rgba(62,192,122,0.08); border-radius: 9px; font-size: 13px; max-width: 760px; }
+.bd-done p { margin: 4px 0 6px; }
+.bd-done ul { margin: 0; padding-left: 18px; }
+.bd-done li { margin: 3px 0; }
+@media (max-width: 900px) { .bd-set { grid-template-columns: 1fr; } }
+.bd-done--bad { border-color: rgba(255,92,108,0.5); background: rgba(255,92,108,0.08); }

@@ -1,6 +1,6 @@
 {
-  "version": "0.78.0",
-  "notes": "New Boot drive tab (under Repair): keep your Windows installer ISOs in one place, on the USB stick or on a PC. Each installer shows its version, build, language and editions, whether it matches Microsoft's checksum, how far behind the latest updates it is, when support ends, and what to watch for (whether the OOBE\\BYPASSNRO script is in the ISO, hardware requirements, BitLocker, a non-UK language). Record your own bench result for the local-account trick. Get Windows 11 opens Microsoft's download page in a window inside the app and files the download for you; you can also add an ISO you already have. Making a stick bootable is not in this version yet.",
-  "zip": "tmtoolset-app-0.78.0.zip",
-  "sha256": "bac54bbd6b047849eed92af2418b67d43b9f17ebcc31663551ed4722f82481f0"
+  "version": "0.79.0",
+  "notes": "Boot drive: Make a bootable stick. Turns a USB stick into a Windows boot stick with Ventoy 1.1.19 (downloaded and checked on first use), copies the Windows installers you choose from your library and checks each copy. Erasing needs you to type the stick name, and only USB sticks are offered; a stick already made by TM Toolset is updated without erasing. Your saved API keys and settings are copied to the stick by default, so you do not type them in again; untick it to leave them out. TM Toolset itself can be copied too when run from the installed app. Making a stick bootable has not been tried on a PC yet.",
+  "zip": "tmtoolset-app-0.79.0.zip",
+  "sha256": "7b8d5197906e64055404cbbb04fa66297cd561b65ecb6072dcb74ad811a1a6d6"
 }

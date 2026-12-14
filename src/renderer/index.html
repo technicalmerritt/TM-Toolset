@@ -1116,12 +1116,14 @@
 
     <!-- ================= BOARD-LEVEL REPAIR ================= -->
     <section id="panel-bootdrive" class="panel" hidden>
+      <div id="bdHome">
       <div class="info-top">
         <div class="info-top__text">
           <h1>Boot drive</h1>
           <p id="bdLead" class="muted">The Windows installers kept for booting a PC and installing Windows.</p>
         </div>
         <div class="info-top__actions">
+          <button id="bdMake" class="btn btn--ghost" type="button">Make a bootable stick…</button>
           <button id="bdRefresh" class="btn btn--ghost" type="button">Check for updates</button>
           <button id="bdAdd" class="btn btn--primary" type="button">Add a Windows ISO…</button>
         </div>
@@ -1141,7 +1143,66 @@
         <div id="bdList"></div>
         <div class="drv-sechead"><span class="drv-sechead__t">Get the latest Windows 11</span></div>
         <div id="bdGet" class="drv-panel bd-get"></div>
-        <p class="muted bd-later">Making and updating boot sticks, and memory tests and other repair tools, will be added to this tab later.</p>
+        <p class="muted bd-later">Memory tests and other repair tools will be added to this tab later.</p>
+      </div>
+      </div>
+      <div id="bdMakeView" hidden>
+        <div class="info-top">
+          <div class="info-top__text">
+            <h1>Make a bootable stick</h1>
+            <p id="bmLead" class="muted">Turn a USB stick into a boot stick with your Windows installers on it.</p>
+          </div>
+          <div class="info-top__actions">
+            <button id="bmRescan" class="btn btn--ghost" type="button">Look again</button>
+            <button id="bmBack" class="btn btn--ghost" type="button">Back to installers</button>
+          </div>
+        </div>
+        <div id="bmStatus" class="scan-status" hidden><div class="spinner"></div><p class="muted">Looking for USB sticks…</p></div>
+        <div id="bmError" class="scan-error" role="alert" hidden></div>
+        <div id="bmBody" hidden>
+          <div class="bd-step">
+            <div class="bd-step__n" aria-hidden="true">1</div>
+            <div>
+              <h3>Choose the stick</h3>
+              <div id="bmSticks" class="bd-pick" role="radiogroup" aria-label="USB sticks"></div>
+              <p class="muted bd-step__note">Drives inside this PC are never listed. USB hard drives and SSDs are shown but can't be chosen.</p>
+            </div>
+          </div>
+          <div class="bd-step">
+            <div class="bd-step__n" aria-hidden="true">2</div>
+            <div>
+              <h3>What goes on it</h3>
+              <div id="bmItems" class="bd-pick"></div>
+              <p id="bmTotal" class="bd-step__sum"></p>
+              <h3 class="bd-step__sub">When Windows 11 setup starts from this stick</h3>
+              <div class="bd-set">
+                <label><input id="bmLocal" type="checkbox" checked> <span>Allow a local account when the PC is offline<small>The stick sets the same switch as <code>OOBE\BYPASSNRO</code> before setup starts. Not yet bench-tested on the newest Windows 11.</small></span></label>
+                <label><input id="bmSkip" type="checkbox"> <span>Skip the Windows 11 hardware checks<small>Off: setup refuses PCs without TPM 2.0 or Secure Boot. Turn on only when the customer has agreed to an unsupported install.</small></span></label>
+              </div>
+            </div>
+          </div>
+          <div class="bd-step">
+            <div class="bd-step__n" aria-hidden="true">3</div>
+            <div>
+              <h3>Confirm</h3>
+              <div id="bmWarn" class="bd-note"></div>
+              <div id="bmConfirm" class="bd-confirm">
+                <label id="bmTypeLabel" for="bmType"></label>
+                <input id="bmType" type="text" autocomplete="off" spellcheck="false" maxlength="20">
+                <button id="bmGo" class="btn btn--primary" type="button" disabled>Make the stick</button>
+              </div>
+              <p id="bmNote" class="muted bd-step__note"></p>
+              <div id="bmProg" class="bd-job bd-make-prog" hidden>
+                <div class="bd-job__main">
+                  <div id="bmProgTxt" class="muted" role="status" aria-live="polite"></div>
+                  <progress id="bmProgBar" class="bd-job__bar" max="100" value="0"></progress>
+                </div>
+                <button id="bmCancel" class="btn btn--ghost btn--sm" type="button">Cancel</button>
+              </div>
+              <div id="bmDone" class="bd-done" role="status" hidden></div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -2547,6 +2608,7 @@
     <script defer src="checklist-ui.js"></script>
     <script defer src="report-ui.js"></script>
     <script defer src="bootdrive-ui.js"></script>
+  <script defer src="bootdrive-make-ui.js"></script>
     <script defer src="app.js"></script>
     <script defer src="storage-ui.js"></script>
   </body>

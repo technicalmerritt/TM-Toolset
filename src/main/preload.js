@@ -478,6 +478,8 @@ contextBridge.exposeInMainWorld('bootdrive', {
   getWindows: () => ipcRenderer.invoke('bootdrive:getWindows'),
   cancel: () => ipcRenderer.invoke('bootdrive:cancel'),
   remove: (file) => ipcRenderer.invoke('bootdrive:remove', { file }),
+  sticks: () => ipcRenderer.invoke('bootdrive:sticks'),
+  make: (opts) => ipcRenderer.invoke('bootdrive:make', opts),
   bench: (file, result, edition) => ipcRenderer.invoke('bootdrive:bench', { file, result, edition }),
   downloads: () => ipcRenderer.invoke('bootdrive:downloads'),
   openDir: () => ipcRenderer.invoke('bootdrive:openDir'),
