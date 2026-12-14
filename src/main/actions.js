@@ -44,6 +44,8 @@ async function openToken(token) {
       return runExe(sys32('perfmon.exe'), ['/rel']);
     case 'disk-cleanup':
       return runExe(sys32('cleanmgr.exe'));
+    case 'optimize-drives':
+      return runExe(sys32('dfrgui.exe'));
     case 'storage-settings':
       await shell.openExternal('ms-settings:storagesense');
       return true;

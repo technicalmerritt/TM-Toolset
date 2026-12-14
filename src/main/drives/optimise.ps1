@@ -113,6 +113,52 @@ function Get-LastOptimised([hashtable]$Media) {
   return $out
 }
 
+# The "Last run" date that Defragment and Optimize Drives (dfrgui) shows. The optimiser
+# keeps it per volume in HKLM\SOFTWARE\Microsoft\Dfrg\Statistics\Volume{GUID}\LastRunTime
+# as a 16-byte SYSTEMTIME (UTC), readable without admin. It is written by every optimiser
+# run (scheduled maintenance, dfrgui, Optimize-Volume, this app), unlike event 258, which
+# is missing on some PCs. All zeros = never run. Returns letter -> UTC [datetime].
+function Get-DfrgLastRun {
+  $out = @{}
+  $root = 'HKLM:\SOFTWARE\Microsoft\Dfrg\Statistics'
+  $byGuid = @{}
+  foreach ($v in @(Get-Volume -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter -and $_.Path })) {
+    $g = [regex]::Match("$($v.Path)", 'Volume\{[0-9A-Fa-f-]+\}')
+    if ($g.Success) { $byGuid[$g.Value.ToLower()] = "$($v.DriveLetter)".ToUpper() }
+  }
+  foreach ($k in @(Get-ChildItem $root -ErrorAction SilentlyContinue)) {
+    $L = $byGuid["$($k.PSChildName)".ToLower()]
+    if (-not $L) { continue }
+    try {
+      $b = [byte[]](Get-ItemProperty -Path $k.PSPath -Name LastRunTime -ErrorAction Stop).LastRunTime
+      if (-not $b -or $b.Length -lt 16) { continue }
+      $w = 0..7 | ForEach-Object { [int][BitConverter]::ToUInt16($b, $_ * 2) }
+      if ($w[0] -lt 2000) { continue }
+      $out[$L] = New-Object DateTime ($w[0], $w[1], $w[3], $w[4], $w[5], $w[6], $w[7], [DateTimeKind]::Utc)
+    } catch { }
+  }
+  return $out
+}
+
+# Last optimiser run per letter: the dfrgui date, labelled TRIM / defragmented when an
+# event 258 for that drive is within 10 minutes of it. Falls back to the event alone.
+function Get-LastRun([hashtable]$Media) {
+  $events = Get-LastOptimised $Media
+  $reg = Get-DfrgLastRun
+  $out = @{}
+  foreach ($L in @($reg.Keys) + @($events.Keys) | Select-Object -Unique) {
+    $ev = $events[$L]
+    if ($reg.ContainsKey($L)) {
+      $kind = $null
+      if ($ev) { try { if ([math]::Abs(([datetime]::Parse($ev.when).ToUniversalTime() - $reg[$L]).TotalMinutes) -le 10) { $kind = $ev.kind } } catch { } }
+      $out[$L] = [ordered]@{ when = $reg[$L].ToString('o'); kind = $kind; source = 'dfrg' }
+    } elseif ($ev) {
+      $out[$L] = [ordered]@{ when = $ev.when; kind = $ev.kind; source = 'event' }
+    }
+  }
+  return $out
+}
+
 # Media type for each drive letter: SSD, HDD or Unspecified.
 function Get-MediaByLetter {
   $map = @{}
@@ -138,7 +184,7 @@ try {
     $trim = Get-TrimState
     $vols = @()
     $media = Get-MediaByLetter
-    $last = Get-LastOptimised $media
+    $last = Get-LastRun $media
     foreach ($k in ($media.Keys | Sort-Object)) {
       $m = $media[$k]
       $vols += [ordered]@{ letter = $k; media = $m.media; label = $m.label; sizeGB = $m.sizeGB; freeGB = $m.freeGB; lastOptimised = $last[$k] }

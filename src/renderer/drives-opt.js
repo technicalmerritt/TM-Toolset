@@ -225,7 +225,10 @@
       box.appendChild(el('div', 'opt-vol__t', L + ':  ' + (media === 'SSD' ? 'SSD' : media === 'HDD' ? 'Hard drive' : 'Drive type not known')));
       const dl = el('dl', 'opt-rows');
       const lo = volInfo(L) && volInfo(L).lastOptimised;
-      if (media !== 'Unknown') row(dl, 'Last optimised', lo && ago(lo.when) ? ago(lo.when) + (lo.kind === 'trim' ? ' (TRIM)' : lo.kind === 'defrag' ? ' (defragmented)' : '') : 'No record', lo ? null : 'muted');
+      // The date is the "Last run" from Defragment and Optimize Drives. Windows also updates it
+      // after an analysis, so it only says "optimised" when the run is known to be a TRIM or defrag.
+      const loKind = lo && (lo.kind === 'trim' ? ' (TRIM)' : lo.kind === 'defrag' ? ' (defragmented)' : '');
+      if (media !== 'Unknown') row(dl, loKind ? 'Last optimised' : 'Last run', lo && ago(lo.when) ? ago(lo.when) + loKind : 'No record', lo && ago(lo.when) ? null : 'muted');
       if (media === 'SSD') {
         box.appendChild(dl);
         if (trimOn() === false) box.appendChild(el('p', 'opt-note opt-note--warn', 'With TRIM off, this SSD slows down over time and wears faster. Turn TRIM back on, then optimise.'));

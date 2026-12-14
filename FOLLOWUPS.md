@@ -182,3 +182,16 @@ event-258 parsing works without admin. drives-opt.js shows that as "today (TRIM)
 itself elevated without the debug port, so the card itself wasn't checked. **Still to do:**
 press Optimise now (TRIM) in the app (progress text, auto refresh, Syncro note), and
 everything on a PC with a hard drive (analyse via WMI vs dfrgui, defrag progress, Syncro note).
+
+**0.77.0 (14 Dec):** the owner's main PC showed "No record" in 0.76.2 although dfrgui had a
+date. Event 258 isn't reliable: this laptop had a run on 12 Dec
+(`LastRunFullDefragTime`) with no event at all. The date now comes from the same place
+dfrgui reads, `HKLM\SOFTWARE\Microsoft\Dfrg\Statistics\Volume{GUID}\LastRunTime` (16-byte
+SYSTEMTIME, readable without admin), matched to letters through `Get-Volume` `.Path`.
+Event 258 only adds "(TRIM)" / "(defragmented)" when it's within 10 minutes; otherwise the
+row says "Last run" because Windows updates that date after an analysis too. The Issue
+Scanner now reports TRIM off, weekly task off, an SSD not trimmed for over 30 days, or no
+record (button opens dfrgui). **Still to check:** the SYSTEMTIME is assumed to be UTC.
+Tested only in December (UK time = UTC), so compare the app with dfrgui's "Last run"
+during British Summer Time; at worst it's an hour out. Also check "Last run" on the main PC
+now matches dfrgui.

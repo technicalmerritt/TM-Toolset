@@ -1,6 +1,6 @@
 {
-  "version": "0.76.2",
-  "notes": "Fixes from testing on a real Windows laptop. Battery: the capacity history chart now appears once Windows has two months of readings, and says so when it doesn't yet. A laptop that's plugged in but still draining now says the charger can't keep up instead of pointing at a charge limit. Two-battery laptops show the charge of both packs. Thermals: the drive temperature now shows on PCs with a single drive. Storage: Windows messages in other languages show correctly. PC Builder: the handout uses the Oaklands logo when that branding is chosen, and another shop's name prints as text instead of the TM logo. A part type that didn't load from Target is no longer called discontinued, the PDF button explains what to do, and Save as no longer saves the wrong build while stock is refreshing.",
-  "zip": "tmtoolset-app-0.76.2.zip",
-  "sha256": "46bf8d71a22b24c7a1dc6617488e67b0dd475d3735f3b53e81ff27a60bd7cc6f"
+  "version": "0.77.0",
+  "notes": "Drive Health: the last-optimised date now comes from the same record as Windows' Defragment and Optimize Drives, so it shows on PCs where it used to say No record. It says Last optimised (TRIM) or (defragmented) when Windows recorded which it was, and Last run otherwise. Issue Scanner: new checks for SSDs. It warns when TRIM is turned off, when the weekly optimisation task is turned off, and when an SSD hasn't been trimmed for over 30 days, with a button to open Optimize Drives.",
+  "zip": "tmtoolset-app-0.77.0.zip",
+  "sha256": "8de39ec8046039c29b18006fe99f7800b03691661bb94252c46f008e038431b2"
 }

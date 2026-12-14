@@ -85,6 +85,47 @@ $out.volumes = Safe {
   }
 }
 
+# ---------- Drive optimisation (TRIM / defrag) ----------
+# When Windows' storage optimiser last ran on each fixed drive: the "Last run" date that
+# Defragment and Optimize Drives shows, from HKLM\SOFTWARE\Microsoft\Dfrg\Statistics\
+# Volume{GUID}\LastRunTime (16-byte SYSTEMTIME, UTC; all zeros = never). Readable without
+# admin. Same source as src/main/drives/optimise.ps1 (Get-DfrgLastRun).
+$out.optimise = Safe {
+  $trimText = (cmd /c 'fsutil behavior query DisableDeleteNotify' 2>$null) -join "`n"
+  $ntfs = [regex]::Match($trimText, 'NTFS\s+DisableDeleteNotify\s*=\s*([01])')
+  $task = Safe { Get-ScheduledTask -TaskPath '\Microsoft\Windows\Defrag\' -TaskName 'ScheduledDefrag' -ErrorAction Stop }
+  $byGuid = @{}
+  foreach ($v in @(Get-Volume | Where-Object { $_.DriveLetter -and $_.DriveType -eq 'Fixed' -and $_.Path })) {
+    $g = [regex]::Match("$($v.Path)", 'Volume\{[0-9A-Fa-f-]+\}')
+    if ($g.Success) { $byGuid[$g.Value.ToLower()] = "$($v.DriveLetter)".ToUpper() }
+  }
+  $runs = @{}
+  foreach ($k in @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Dfrg\Statistics')) {
+    $L = $byGuid["$($k.PSChildName)".ToLower()]
+    if (-not $L) { continue }
+    $b = Safe { [byte[]](Get-ItemProperty -Path $k.PSPath -Name LastRunTime -ErrorAction Stop).LastRunTime }
+    if (-not $b -or $b.Length -lt 16) { continue }
+    $w = 0..7 | ForEach-Object { [int][BitConverter]::ToUInt16($b, $_ * 2) }
+    if ($w[0] -lt 2000) { continue }
+    $runs[$L] = Safe { (New-Object DateTime ($w[0], $w[1], $w[3], $w[4], $w[5], $w[6], $w[7], [DateTimeKind]::Utc)).ToString('o') }
+  }
+  $vols = @()
+  foreach ($L in @($byGuid.Values | Sort-Object -Unique)) {
+    $media = Safe {
+      $part = Get-Partition -DriveLetter $L -ErrorAction Stop
+      $pd = Get-PhysicalDisk | Where-Object { "$($_.DeviceId)" -eq "$($part.DiskNumber)" } | Select-Object -First 1
+      "$($pd.MediaType)"
+    }
+    $vols += [ordered]@{ drive = "$($L):"; media = if ($media -in @('SSD', 'HDD')) { $media } else { 'Unknown' }; lastRun = $runs[$L] }
+  }
+  [ordered]@{
+    trimOn      = if ($ntfs.Success) { $ntfs.Groups[1].Value -eq '0' } else { $null }
+    taskFound   = [bool]$task
+    taskEnabled = if ($task) { "$($task.State)" -ne 'Disabled' } else { $null }
+    volumes     = $vols
+  }
+}
+
 Step 'Checking storage and drive health'
 # ---------- Physical disks + SMART / reliability ----------
 # Work out which physical disk hosts the OS (system) drive, so rules can flag a

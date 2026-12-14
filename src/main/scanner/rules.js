@@ -99,6 +99,52 @@ function evaluate(d) {
     }
   }
 
+  // ---------- Storage: TRIM on SSDs ----------
+  // lastRun is the "Last run" date from Defragment and Optimize Drives (collect.ps1).
+  // Windows' weekly maintenance normally TRIMs every SSD, so a month without a run
+  // means maintenance isn't getting the chance (PC never idle, task off, TRIM off).
+  const opt = d.optimise;
+  if (opt && typeof opt === 'object') {
+    const ssds = arr(opt.volumes).filter((v) => v && v.media === 'SSD' && v.drive);
+    const optActions = [{ label: 'Open Optimize Drives', token: 'optimize-drives' }];
+    const trimExplain =
+      'TRIM tells an SSD which blocks Windows no longer uses, so the drive can clear them in the background. Without it, writes slowly get slower and the drive wears a little faster. Windows normally does this by itself once a week during automatic maintenance; TM Toolset → Drive Health can run it now.';
+    if (ssds.length && opt.trimOn === false) {
+      add('warning', 'Storage', 'TRIM is turned off', 'Windows is set not to send TRIM to drives (DisableDeleteNotify = 1), so SSDs are never told which space is free.', {
+        recommendation: 'Turn TRIM back on: TM Toolset → Drive Health → "Turn TRIM back on", or as administrator run: fsutil behavior set DisableDeleteNotify 0',
+        explain: trimExplain,
+      });
+    }
+    if (ssds.length && opt.taskEnabled === false) {
+      add('warning', 'Maintenance', 'Weekly drive optimisation is turned off', 'The Windows "ScheduledDefrag" task is disabled, so SSDs are not trimmed automatically.', {
+        recommendation: 'Turn the task back on: TM Toolset → Drive Health, or Optimize Drives → Change settings → "Run on a schedule".',
+        explain: trimExplain,
+        actions: optActions,
+      });
+    }
+    for (const v of ssds) {
+      // With TRIM off, the optimiser's date says nothing about TRIM: the warning above covers it.
+      if (opt.trimOn === false) break;
+      const t = v.lastRun ? Date.parse(v.lastRun) : NaN;
+      const days = Number.isFinite(t) ? Math.max(0, Math.floor((Date.now() - t) / 86400000)) : null;
+      if (days == null) {
+        add('info', 'Storage', `No record of TRIM on ${v.drive}`, `Defragment and Optimize Drives has no "Last run" date for this SSD, so Windows may never have optimised it.`, {
+          recommendation: 'Run Optimise now (TRIM) in TM Toolset → Drive Health, then check the weekly task is on.',
+          explain: trimExplain,
+          actions: optActions,
+        });
+      } else if (days > 30) {
+        add('warning', 'Storage', `${v.drive} not trimmed for ${days} days`, `Windows last optimised this SSD ${days} days ago. Weekly maintenance should do it every 7 days.`, {
+          recommendation: 'Run Optimise now (TRIM) in TM Toolset → Drive Health. If it keeps happening, check the weekly task is on and the PC is left on and idle sometimes so maintenance can run.',
+          explain: trimExplain,
+          actions: optActions,
+        });
+      } else {
+        add('ok', 'Storage', `${v.drive} TRIM up to date`, `Windows last optimised this SSD ${days === 0 ? 'today' : days === 1 ? 'yesterday' : days + ' days ago'}.`);
+      }
+    }
+  }
+
   // ---------- Storage: SMART / physical health ----------
   for (const p of arr(d.physicalDisks)) {
     const health = (p.healthStatus || '').toLowerCase();
