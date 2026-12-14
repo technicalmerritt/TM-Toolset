@@ -1651,15 +1651,87 @@ function registerIpc() {
       const marker = disk.ventoy && v ? await bootStick.readMarker(v.letter) : null;
       out.push({ disk, info: bootStick.classify(disk, appDisk, marker, reserved) });
     }
-    return { ctx, sticks: out };
+    return { ctx, sticks: out, appDisk, reserved };
+  }
+
+  // TM Toolset's own folder on a stick. A link (symlink or junction) in place of the
+  // folder, its data folder or the settings file is refused, never written through.
+  async function bootToolsetDir(L) {
+    const dest = path.join(L + ':\\', bootStick.TOOLSET_DIR);
+    const data = path.join(dest, 'TM-Toolset-Data');
+    await bootStick.plainOrMissing(dest, true);
+    await bootStick.plainOrMissing(data, true);
+    await bootStick.plainOrMissing(path.join(data, 'tools.json'), false);
+    return { dest, data };
+  }
+  // Copy the running app into <L>:\\TM-Toolset. A marker file is there from the first
+  // file to the last, so a copy that stopped part-way is never taken for a whole one.
+  async function bootCopyApp(L, job, onBytes) {
+    const { dest, data } = await bootToolsetDir(L);
+    const mark = path.join(dest, bootStick.COPYING);
+    await fsp.mkdir(dest, { recursive: true });
+    await bootStick.plainOrMissing(mark, false);
+    await fsp.writeFile(mark, 'TM Toolset is being copied into this folder. If this file is still here, the copy did not finish.\r\n', 'utf8');
+    let got = 0;
+    await bootStick.copyTree(bootAppDir(), dest, { skip: (rel) => bootAppSkip(rel) || rel === bootStick.COPYING, state: job, verify: true, noLinks: true, onFile: (n) => { got += n; onBytes(got); } });
+    await fsp.mkdir(data, { recursive: true });
+    await fsp.rm(mark, { force: true });
+  }
+  // This PC's saved settings onto the stick: written beside the old file and swapped
+  // in only once whole, so a stick pulled part-way keeps the settings it had.
+  async function bootCopyKeys(L) {
+    const { data } = await bootToolsetDir(L);
+    await fsp.mkdir(data, { recursive: true });
+    const tmp = path.join(data, 'tools.json.' + crypto.randomUUID().slice(0, 8) + '.tmp');
+    try {
+      await fsp.copyFile(getConfigPath(), tmp);
+      if ((await fsp.stat(tmp)).size !== (await fsp.stat(getConfigPath())).size) { const e = new Error('the copy is not the same size'); e.code = 'EVERIFY'; throw e; }
+      await fsp.rename(tmp, path.join(data, 'tools.json'));
+    } finally { await fsp.rm(tmp, { force: true }).catch(() => {}); }
+  }
+
+  // What a stick holds besides its boot loader: the copy of TM Toolset, whether its
+  // saved settings match this PC's, and how many installers. Only states and a date
+  // leave main: nothing from the settings file itself.
+  async function bootStickExtras(s, appDisk, reserved) {
+    const t = bootStick.fileTarget(s.disk, appDisk, reserved);
+    const x = {
+      files: t.ok ? { ok: true, letter: t.letter, freeBytes: t.freeBytes } : { ok: false, why: t.why },
+      running: appDisk != null && s.disk.number === appDisk,
+      toolset: { state: 'unknown', version: null }, settings: { state: 'unknown' }, installers: null,
+      // Only when the stick's boot loader is OLDER than the one TM Toolset would put on.
+      loaderOld: !!(s.info.ventoyVersion && bootStick.cmpVer(s.info.ventoyVersion, bootStick.VENTOY.version) < 0),
+    };
+    if (!t.ok) return x;
+    const root = t.letter + ':\\';
+    try {
+      const ts = await bootStick.readToolset(t.letter);
+      if (ts.link) { x.files = { ok: false, why: 'There is a link on this stick where the TM-Toolset folder should be, so it is left alone.' }; return x; }
+      const c = ts.version ? bootStick.cmpVer(ts.version, app.getVersion()) : 0;
+      x.toolset = ts.partial ? { state: 'partial', version: ts.version, newer: c > 0 } : !ts.present ? { state: 'none', version: null } : { state: c < 0 ? 'old' : c > 0 ? 'newer' : 'ok', version: ts.version };
+      const there = path.join(root, bootStick.TOOLSET_DIR, 'TM-Toolset-Data', 'tools.json');
+      const [mine, theirs] = await Promise.all([fsp.stat(getConfigPath()).catch(() => null), fsp.lstat(there).catch(() => null)]);
+      const pc = !!(mine && mine.isFile());
+      if (!theirs || !theirs.isFile()) x.settings = { state: 'none', pc };
+      else if (!pc) x.settings = { state: 'stickOnly', pc };
+      else {
+        const same = mine.size === theirs.size && theirs.size < 5 * 1048576 && await sha256File(getConfigPath()) === await sha256File(there);
+        // FAT keeps times to two seconds, so a small difference is not "newer".
+        x.settings = { state: same ? 'same' : theirs.mtimeMs > mine.mtimeMs + 3000 ? 'stickNewer' : 'pcNewer', pc, when: new Date(theirs.mtimeMs).toISOString() };
+      }
+      if (s.disk.ventoy) x.installers = (await fsp.readdir(bootdrive.isoDir(path.join(root, 'TM-Boot'))).catch(() => [])).filter((n) => /\.iso$/i.test(n)).length;
+    } catch { /* the stick went away part-way: leave what could not be read as unknown */ }
+    return x;
   }
 
   ipcMain.handle('bootdrive:sticks', async () => {
     try {
-      const { sticks } = await bootSticks();
+      const { sticks, appDisk, reserved } = await bootSticks();
       const V = bootStick.VENTOY;
       const cached = await fsp.stat(path.join(getDataDir(), 'Ventoy', V.zip)).then((s) => s.isFile(), () => false);
-      return { ok: true, data: { sticks: sticks.map((s) => s.info), ventoy: { version: V.version, cached }, app: await bootAppInfo(), elevated: isElevated(), busy: !!bootJob } };
+      const list = [];
+      for (const s of sticks) list.push(Object.assign({}, s.info, await bootStickExtras(s, appDisk, reserved)));
+      return { ok: true, data: { pc: app.getVersion(), sticks: list, ventoy: { version: V.version, cached }, app: await bootAppInfo(), elevated: isElevated(), busy: !!bootJob } };
     } catch (err) { return bootFail(err); }
   });
 
@@ -1937,10 +2009,8 @@ function registerIpc() {
         stage++;
         stop();
         say('Copying your saved keys and settings…', -1);
-        const dataDir = path.join(L + ':\\', 'TM-Toolset', 'TM-Toolset-Data');
         try {
-          await fsp.mkdir(dataDir, { recursive: true });
-          await fsp.copyFile(getConfigPath(), path.join(dataDir, 'tools.json'));
+          await bootCopyKeys(L);
         } catch (e) {
           throw new Error("Your saved keys and settings couldn't be copied to the stick" + (e && e.code ? ' (' + e.code + ')' : '') + '. Choose the stick again to carry on.');
         }
@@ -1950,12 +2020,9 @@ function registerIpc() {
       if (wantApp) {
         stage++;
         stop();
-        const dest = path.join(L + ':\\', 'TM-Toolset');
-        let got = 0;
         say('Copying TM Toolset…', 0);
         try {
-          await bootStick.copyTree(bootAppDir(), dest, { skip: bootAppSkip, state: job, onFile: (n) => { got += n; say('Copying TM Toolset · ' + gbText(got) + ' of ' + gbText(appInfo.bytes), appInfo.bytes ? Math.min(100, Math.round((got / appInfo.bytes) * 100)) : -1); } });
-          await fsp.mkdir(path.join(dest, 'TM-Toolset-Data'), { recursive: true });
+          await bootCopyApp(L, job, (got) => say('Copying TM Toolset · ' + gbText(got) + ' of ' + gbText(appInfo.bytes), appInfo.bytes ? Math.min(100, Math.round((got / appInfo.bytes) * 100)) : -1));
         } catch (e) {
           if (job.cancelled) throw new Error('Cancelled.');
           throw new Error('Copying TM Toolset to the stick stopped part-way' + (e && e.code ? ' (' + e.code + ')' : '') + '. Choose the stick again to carry on.');
@@ -1996,6 +2063,78 @@ function registerIpc() {
       return { ok: false, error: msg.slice(0, 500), touched };
     } finally {
       if (work) await fsp.rm(work, { recursive: true, force: true }).catch(() => {});
+      bootJob = null;
+      bootSend({ phase: 'done' });
+    }
+  });
+
+  // Add or update TM Toolset on a stick, and/or copy this PC's saved settings to it.
+  // Never erases and never touches the boot loader: files are only added or replaced
+  // inside <stick>:\\TM-Toolset. The stick is found by its key in a fresh listing and
+  // must pass the same "never offered" rules as the Make screen.
+  ipcMain.handle('bootdrive:toolset', async (_evt, args) => {
+    if (bootJob) return { ok: false, error: 'Something else is still running on this tab. Wait for it to finish.' };
+    const job = bootNewJob();
+    bootJob = job;
+    const a = args && typeof args === 'object' ? args : {};
+    const wantApp = !!a.app; const wantKeys = !!a.keys;
+    let partial = false;     // the app copy was started and has not finished
+    let L = '';
+    const say = (text, pct) => { if (!job.cancelled) bootSend({ phase: 'toolset', text, pct: typeof pct === 'number' ? pct : -1 }); };
+    try {
+      if (!wantApp && !wantKeys) throw new Error('Nothing was chosen to copy.');
+      const { sticks, appDisk, reserved } = await bootSticks();
+      const s = sticks.find((x) => x.info.key === String(a.key || ''));
+      if (!s) throw new Error('That stick is no longer plugged in. Press Check for updates and try again.');
+      const t = bootStick.fileTarget(s.disk, appDisk, reserved);
+      if (!t.ok) throw new Error('That drive cannot be used. ' + t.why);
+      L = t.letter;
+      const { dest } = await bootToolsetDir(L);
+      const cfg = getConfigPath();
+      if (wantKeys && !(await fsp.stat(cfg).then((x) => x.isFile(), () => false))) {
+        if (!wantApp) throw new Error('There are no saved keys or settings on this PC yet, so there is nothing to copy.');
+      }
+      let version = null;
+      if (wantApp) {
+        const info = await bootAppInfo();
+        if (!info.available) throw new Error('TM Toolset cannot be copied to the stick. ' + info.why);
+        const ts = await bootStick.readToolset(L);
+        if (ts.version && bootStick.cmpVer(ts.version, info.version) > 0) throw new Error('The stick has a newer TM Toolset (' + ts.version + ') than this PC (' + info.version + '), so it was left alone.' + (ts.partial ? ' Finish the copy from a PC that has TM Toolset ' + ts.version + ' or newer.' : ''));
+        // Files already on the stick are replaced, so they don't need new room.
+        const have = (await bootStick.treeSize(dest, bootAppSkip)).bytes;
+        const need = Math.max(0, info.bytes - have) + 64 * 1048576;
+        const free = await fsp.statfs(L + ':\\').then((x) => Number(x.bavail) * Number(x.bsize), () => null);
+        if (free != null && need > free) throw new Error('Not enough room on the stick: TM Toolset needs about ' + gbText(need) + ' and ' + gbText(free) + ' is free. Nothing was copied.');
+        if (job.cancelled) throw new Error('Cancelled.');
+        say('Copying TM Toolset ' + info.version + ' to ' + L + ':…', 0);
+        tmLog('bootdrive', 'toolset', 'start', (ts.present ? 'update from ' + ts.version : 'add') + ' to ' + info.version);
+        partial = true;
+        await bootCopyApp(L, job, (got) => say('Copying TM Toolset to ' + L + ': · ' + gbText(got) + ' of ' + gbText(info.bytes), info.bytes ? Math.min(100, Math.round((got / info.bytes) * 100)) : -1));
+        partial = false;
+        version = info.version;
+      }
+      let keys = false;
+      if (wantKeys && await fsp.stat(cfg).then((x) => x.isFile(), () => false)) {
+        // Small and quick, so a Cancel that arrives this late is not acted on: what was
+        // asked for is finished and reported as done.
+        if (job.cancelled && !wantApp) throw new Error('Cancelled.');
+        bootSend({ phase: 'toolset', text: 'Copying your saved keys and settings to ' + L + ':…', pct: -1 });
+        await bootCopyKeys(L);
+        keys = true;
+      }
+      tmLog('bootdrive', 'toolset', 'ok', (wantApp ? 'app ' + version : 'no app') + (keys ? ', settings copied' : ''));
+      return { ok: true, data: { letter: L, app: wantApp, keys, version } };
+    } catch (err) {
+      const code = err && typeof err.code === 'string' ? err.code : '';
+      let msg = String((err && err.message) || err);
+      if (code === 'ELINK') msg = 'There is a link on the stick' + (L ? ' (' + L + ':)' : '') + " where TM Toolset's folder or files should be, so it was not written to. Delete the TM-Toolset folder on the stick and try again.";
+      else if (job.cancelled) msg = partial ? 'Stopped. TM Toolset on ' + L + ': is only part-copied. Press Finish copying on its card to complete it.' : 'Cancelled. Nothing on the stick was changed.';
+      else if (code === 'ENOSPC') msg = 'The stick (' + L + ':) is full, so the copy stopped part-way. Free some space on it and try again.';
+      else if (code === 'EVERIFY') msg = 'A file did not copy to the stick correctly, so the copy was stopped. The stick may be faulty: try again, or use another stick.';
+      else if (/^E[A-Z]+$/.test(code)) msg = 'The stick' + (L ? ' (' + L + ':)' : '') + ' could not be written to (' + code + '). Check it is still plugged in, then try again.' + (partial ? ' TM Toolset on it is only part-copied.' : '');
+      tmLog('bootdrive', 'toolset', job.cancelled ? 'cancelled' : 'failed', code || msg.slice(0, 120));
+      return { ok: false, cancelled: !!job.cancelled, partial, error: msg.slice(0, 500) };
+    } finally {
       bootJob = null;
       bootSend({ phase: 'done' });
     }

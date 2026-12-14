@@ -25,6 +25,7 @@ window.addEventListener('DOMContentLoaded', () => {
   let busy = false;
   let loading = false;
   let again = false;      // a reload was asked for while one was running
+  let wantKey = null;     // a stick chosen on the home page, to select once the list is in
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -216,6 +217,7 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     if (wantApp === null) wantApp = !!(data.app && data.app.available);
     const offered = data.sticks.filter((s) => s.offered);
+    if (wantKey) { if (offered.some((s) => s.key === wantKey)) { selKey = wantKey; lastSeen = null; } wantKey = null; }
     if (!offered.some((s) => s.key === selKey)) { selKey = offered.length === 1 ? offered[0].key : null; els.type.value = ''; }
     // Anything typed is thrown away when the chosen stick no longer looks the same.
     const cur = offered.find((s) => s.key === selKey) || null;
@@ -301,10 +303,13 @@ window.addEventListener('DOMContentLoaded', () => {
     els.home.hidden = on;
     els.type.value = '';
     els.done.hidden = true;
-    if (on) { data = null; selKey = null; els.body.hidden = true; load(); els.back.focus(); } else els.open.focus();
+    if (!on) wantKey = null;
+    if (on) { data = null; selKey = null; els.body.hidden = true; load(); els.back.focus(); } else { els.open.focus(); document.dispatchEvent(new CustomEvent('tm-bootdrive-home')); }
   }
 
-  els.open.addEventListener('click', () => show(true));
+  els.open.addEventListener('click', () => { wantKey = null; show(true); });
+  // "Make this stick bootable" or "Update boot loader" on a stick's card on the home page.
+  document.addEventListener('tm-bootdrive-make', (e) => { if (busy || !els.view.hidden) return; wantKey = e && e.detail && typeof e.detail.key === 'string' ? e.detail.key : null; show(true); });
   els.back.addEventListener('click', () => { if (!busy) show(false); });
   els.rescan.addEventListener('click', () => load());
   els.type.addEventListener('input', () => renderTotals());

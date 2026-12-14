@@ -262,6 +262,26 @@ Windows; file names are only accepted if the file is really in the folder).
   was checked in a non-admin copy only).
 - Saved keys and settings: a tick-box, on by default. Ticking it copies this PC's
   `tools.json` onto the stick each time, replacing the one already there.
+
+**"Your USB sticks" on the Boot drive home page (0.80.0):**
+
+- Each plugged-in stick gets a card: boot loader, installers, which TM Toolset is on
+  it, and whether its keys and settings match this PC's. Buttons add or update TM
+  Toolset (`bootdrive:toolset`, never erases), copy the settings, or open the Make
+  screen with that stick chosen. A summary at the top lists what needs doing, with one
+  button to update every stick (that button never copies keys).
+- The app copy (here and in Make) now uses `original-fs`: Electron's own fs cannot copy
+  `resources\app.asar`, so the 0.79.x "TM Toolset" tick-box would have failed in a packed
+  build. A `.tm-copying` marker in `<stick>:\TM-Toolset` marks an unfinished copy.
+- Links (symlinks, junctions) on the stick where TM Toolset's folders or files go are
+  refused, never written through.
+- Tested: unit tests; the page code against made-up sticks in a headless browser (all
+  card states, batch update, confirms); a real copy of the packed build folder into a
+  scratch folder with the app's runtime (285 MB, sizes matched, archive included);
+  planted junctions refused; the real app with no stick plugged in.
+- **Not tested: any of it against a real stick** (the Kingston was not plugged in), and
+  not from an installed build. First bench run: Add TM Toolset to the Kingston from the
+  installed app, then start TM Toolset from the stick.
 - Not built: updating the stick the app is running from; erasing a Ventoy stick; GPT.
 
 **Later:** MemTest86 Pro (bring-your-own file), clean repair tools (Hiren's PE,

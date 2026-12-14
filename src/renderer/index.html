@@ -1131,7 +1131,6 @@
       <div id="bdStatus" class="scan-status" hidden><div class="spinner"></div><p class="muted">Looking at the installers…</p></div>
       <div id="bdError" class="scan-error" role="alert" hidden></div>
       <div id="bdBody" hidden>
-        <div id="bdWhere" class="drv-panel bd-stick"></div>
         <div id="bdJob" class="drv-panel bd-job" hidden>
           <div class="bd-job__main">
             <div id="bdJobTxt" class="muted" role="status" aria-live="polite"></div>
@@ -1139,6 +1138,11 @@
           </div>
           <button id="bdJobCancel" class="btn btn--ghost btn--sm" type="button">Cancel</button>
         </div>
+        <div id="bdCheck" class="drv-panel bd-check" hidden></div>
+        <div class="drv-sechead"><span id="bdSticksHead" class="drv-sechead__t">Your USB sticks</span></div>
+        <div id="bdSticks"></div>
+        <div class="drv-sechead"><span class="drv-sechead__t">Where the installers are kept</span></div>
+        <div id="bdWhere" class="drv-panel bd-stick"></div>
         <div class="drv-sechead"><span id="bdListHead" class="drv-sechead__t">Windows installers</span></div>
         <div id="bdList"></div>
         <div class="drv-sechead"><span class="drv-sechead__t">Get the latest Windows 11</span></div>

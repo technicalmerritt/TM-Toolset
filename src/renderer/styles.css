@@ -3541,3 +3541,17 @@ h3.pcb-sub { margin: 0; }
 .bd-done li { margin: 3px 0; }
 @media (max-width: 900px) { .bd-set { grid-template-columns: 1fr; } }
 .bd-done--bad { border-color: rgba(255,92,108,0.5); background: rgba(255,92,108,0.08); }
+
+/* Boot drive tab: "Your USB sticks" and the things-to-do summary on the home page */
+.bd-usb { display: grid; grid-template-columns: 1.5fr 1fr; gap: 18px; align-items: center; margin-bottom: 10px; border-left: 4px solid var(--border); }
+.bd-usb--ok { border-left-color: #3ec07a; }
+.bd-usb--amber { border-left-color: #f3b23c; }
+.bd-usb h3 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }
+.bd-usb .bd-kv { grid-template-columns: 120px 1fr; }
+.bd-usb__acts { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.bd-usb__acts .btn { justify-content: center; }
+.bd-usb__note { font-size: 12px; margin: 0; }
+.bd-check { display: flex; gap: 12px; align-items: center; justify-content: space-between; border-left: 4px solid #f3b23c; margin-bottom: 14px; font-size: 13px; }
+.bd-check ul { margin: 4px 0 0; padding-left: 18px; }
+.bd-check li { margin: 2px 0; }
+@media (max-width: 900px) { .bd-usb { grid-template-columns: 1fr; } .bd-check { flex-direction: column; align-items: flex-start; } }

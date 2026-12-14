@@ -7,7 +7,7 @@ window.addEventListener('DOMContentLoaded', () => {
   const panel = document.getElementById('panel-bootdrive');
   if (!panel || !window.bootdrive) return;
   const $ = (id) => document.getElementById(id);
-  const els = { lead: $('bdLead'), status: $('bdStatus'), error: $('bdError'), body: $('bdBody'), where: $('bdWhere'), job: $('bdJob'), jobTxt: $('bdJobTxt'), jobBar: $('bdJobBar'), jobCancel: $('bdJobCancel'), listHead: $('bdListHead'), list: $('bdList'), get: $('bdGet'), refresh: $('bdRefresh'), add: $('bdAdd') };
+  const els = { lead: $('bdLead'), status: $('bdStatus'), error: $('bdError'), body: $('bdBody'), where: $('bdWhere'), job: $('bdJob'), jobTxt: $('bdJobTxt'), jobBar: $('bdJobBar'), jobCancel: $('bdJobCancel'), listHead: $('bdListHead'), list: $('bdList'), get: $('bdGet'), refresh: $('bdRefresh'), add: $('bdAdd'), home: $('bdHome'), check: $('bdCheck'), sticks: $('bdSticks'), sticksHead: $('bdSticksHead') };
 
   let loaded = false;
   let loading = false;
@@ -53,6 +53,211 @@ window.addEventListener('DOMContentLoaded', () => {
     els.refresh.disabled = on;
     els.job.hidden = !on;
     panel.querySelectorAll('[data-bd-lock]').forEach((b) => { b.disabled = on; });
+  }
+
+  // ----- your USB sticks -----
+  // Each stick plugged in: whether it boots, which TM Toolset is on it, and whether
+  // its saved keys and settings match this PC's. Adding or updating never erases.
+  let sticks = null;          // { sticks, ventoy, app } from main; null until the first look
+  let sticksErr = '';
+  let sticksLoading = false;
+  let sticksAgain = false;
+  let stickFocus = null;      // the stick whose card gets the keyboard focus back after a job
+  const bytesGb = (n) => (n == null ? '?' : (Math.round((n / 1073741824) * 10) / 10) + ' GB');
+  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+  const stickName = (s) => (s.label || s.model) + (s.letters.length ? ' (' + s.letters.map((l) => l + ':').join(', ') + ')' : ' (Disk ' + s.number + ')');
+  const canCopy = (s) => !!(s.files && s.files.ok);
+  // What a stick still needs from this PC: 'add', 'update', 'finish' or null.
+  function need(s) {
+    if (!canCopy(s)) return null;
+    const t = s.toolset.state;
+    return t === 'partial' ? (s.toolset.newer ? null : 'finish') : t === 'old' ? 'update' : (t === 'none' && s.ours) ? 'add' : null;
+  }
+  const oldLoader = (s) => !!(s.ventoy && s.loaderOld && s.offered && s.action === 'update');
+  const openMake = (s) => document.dispatchEvent(new CustomEvent('tm-bootdrive-make', { detail: { key: s.key } }));
+
+  // Copy TM Toolset and/or the saved settings to one stick.
+  // Returns 'ok', 'failed', 'cancelled' or 'declined' (the technician said no, nothing ran).
+  // The saved keys are never put on a stick without a question that names the stick,
+  // or a button that says so.
+  async function stickCopy(s, wantApp, wantKeys, quiet) {
+    if (busy) return 'declined';
+    if (!quiet && wantApp && (wantKeys || (s.toolset.state === 'none' && !s.ours))) {
+      const ok = await window.tmConfirm('Add TM Toolset ' + sticks.pc + ' to ' + stickName(s) + '?\n\n' + (wantKeys ? 'Your saved keys and settings are copied with it, so only do this on a stick of your own. ' : '') + 'Nothing on the stick is erased.');
+      if (!ok) return 'declined';
+    }
+    if (!quiet && wantKeys && s.settings.state === 'stickNewer') {
+      const ok = await window.tmConfirm('The settings on ' + stickName(s) + " were changed more recently than the ones on this PC.\n\nReplace them with this PC's keys and settings?");
+      if (!ok) return 'declined';
+    }
+    stickFocus = s.key;
+    const r = await runJob(wantApp ? 'Copying TM Toolset to a stick' : 'Copying settings to a stick', 'Looking at the stick…', () => window.bootdrive.toolset(s.key, wantApp, wantKeys));
+    if (!r.ok) { toast(r.error, !r.cancelled); return r.cancelled ? 'cancelled' : 'failed'; }
+    const d = r.data;
+    toast((d.app ? 'TM Toolset ' + d.version + ' is on ' + d.letter + ':' + (d.keys ? ', with your keys and settings.' : '.') : d.keys ? 'Your keys and settings were copied to ' + d.letter + ':.' : 'Nothing needed copying.'));
+    return 'ok';
+  }
+  // The settings go with a first copy of the app only (never with an update), and only
+  // from that stick's own button, which asks first.
+  const keysWithApp = (s) => s.toolset.state === 'none' && s.settings.state === 'none' && !!s.settings.pc;
+
+  function renderStick(s) {
+    const a = sticks.app || {};
+    const n = need(s);
+    const ts = s.toolset.state;
+    const card = el('div', 'drv-panel bd-usb' + (n || oldLoader(s) ? ' bd-usb--amber' : ts === 'ok' || ts === 'newer' ? ' bd-usb--ok' : ''));
+    card.dataset.bdStick = s.key;
+    const left = el('div');
+    const h = el('h3', null, stickName(s));
+    h.appendChild(el('span', 'drv-tag ' + (s.ventoy ? 'drv-tag--ok' : 'drv-tag--ghost'), s.ventoy ? 'Bootable' : 'Not bootable'));
+    if (n === 'add') h.appendChild(el('span', 'drv-tag drv-tag--fix', 'No TM Toolset'));
+    else if (n === 'update') h.appendChild(el('span', 'drv-tag drv-tag--fix', 'TM Toolset update'));
+    else if (ts === 'partial') h.appendChild(el('span', 'drv-tag drv-tag--fix', 'Copy not finished'));
+    else if (ts === 'ok') h.appendChild(el('span', 'drv-tag drv-tag--ok', 'Up to date'));
+    if (oldLoader(s)) h.appendChild(el('span', 'drv-tag drv-tag--fix', 'Boot loader update'));
+    left.appendChild(h);
+    const kv = el('dl', 'bd-kv');
+    const row = (k, mark, text, dim) => {
+      kv.appendChild(el('dt', null, k));
+      const dd = el('dd', mark ? null : 'muted');
+      if (mark) { dd.appendChild(el('span', mark === 'ok' ? 'bd-g-ok' : 'bd-g-warn', mark === 'ok' ? '✓' : '!')); dd.appendChild(document.createTextNode(' ')); }
+      dd.appendChild(document.createTextNode(text));
+      if (dim) dd.appendChild(el('span', 'muted', ' · ' + dim));
+      kv.appendChild(dd);
+    };
+    row('Stick', null, s.model + ', ' + bytesGb(s.sizeBytes) + (canCopy(s) ? ' · ' + bytesGb(s.files.freeBytes) + ' free' : ''));
+    if (s.ventoy) row('Boot loader', oldLoader(s) ? 'warn' : 'ok', 'Ventoy' + (s.ventoyVersion ? ' ' + s.ventoyVersion : ', not made by TM Toolset'), oldLoader(s) ? 'Ventoy ' + sticks.ventoy.version + ' is available' : '');
+    else row('Boot loader', null, 'None. This is an ordinary stick.');
+    if (s.ventoy && s.installers != null) row('Installers', s.installers ? 'ok' : null, s.installers ? plural(s.installers, 'Windows installer', 'Windows installers') : 'None yet');
+    if (canCopy(s)) {
+      if (ts === 'none') row('TM Toolset', s.ours ? 'warn' : null, 'Not on this stick');
+      else if (ts === 'partial') row('TM Toolset', 'warn', 'Only part-copied');
+      else if (ts === 'old') row('TM Toolset', 'warn', s.toolset.version, 'this PC has ' + sticks.pc);
+      else if (ts === 'newer') row('TM Toolset', 'ok', s.toolset.version, 'newer than this PC (' + sticks.pc + ')');
+      else if (ts === 'ok') row('TM Toolset', 'ok', s.toolset.version, 'same as this PC');
+      const st = s.settings.state;
+      const when = s.settings.when ? new Date(s.settings.when).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+      if (st === 'same') row('Keys & settings', 'ok', 'Same as this PC');
+      else if (st === 'pcNewer') row('Keys & settings', 'warn', "Not the same as this PC's", "this PC's are newer");
+      else if (st === 'stickNewer') row('Keys & settings', 'warn', 'Changed on the stick' + (when ? ' on ' + when : ''), "newer than this PC's");
+      else if (st === 'stickOnly') row('Keys & settings', 'ok', 'On the stick', 'this PC has none saved');
+      else if (st === 'none' && ts !== 'none') row('Keys & settings', 'warn', 'Not on this stick');
+    }
+    left.appendChild(kv);
+    card.appendChild(left);
+
+    const acts = el('div', 'bd-usb__acts');
+    const add = (label, cls, fn, off) => { const b = btn(label, cls, fn); if (off) b.disabled = true; else { b.dataset.bdLock = '1'; b.disabled = busy; } acts.appendChild(b); return b; };
+    const note = (text, cls) => acts.appendChild(el('p', (cls || 'muted') + ' bd-usb__note', text));
+    const after = async (res) => { if (res !== 'declined') await loadSticks(); };
+    const stuck = ts === 'partial' && s.toolset.newer;   // part-copied by a newer TM Toolset than this PC's
+    if (!canCopy(s)) {
+      if (s.offered && !s.ventoy) add('Make this stick bootable…', 'btn--ghost', () => openMake(s));
+      note(s.files && s.files.why ? s.files.why : "This stick can't be used.");
+    } else {
+      const mb = a.available ? Math.max(1, Math.round(a.bytes / 1048576)) : 0;
+      if (!s.ventoy && s.offered) add('Make this stick bootable…', 'btn--ghost', () => openMake(s));
+      if ((ts === 'none' || ts === 'old' || ts === 'partial') && !stuck) {
+        const label = ts === 'old' ? 'Update TM Toolset to ' + sticks.pc : ts === 'partial' ? 'Finish copying TM Toolset' : s.ventoy ? 'Add TM Toolset to this stick' : 'Add TM Toolset only (keeps files)';
+        add(label, s.ventoy || ts !== 'none' ? 'btn--action' : 'btn--ghost btn--sm', async () => after(await stickCopy(s, true, keysWithApp(s), false)), !a.available);
+      }
+      if (oldLoader(s)) add('Update boot loader…', 'btn--ghost btn--sm', () => openMake(s));
+      const st = s.settings.state;
+      if (ts !== 'none' && s.settings.pc && (st === 'none' || st === 'pcNewer' || st === 'stickNewer')) {
+        add(st === 'none' ? 'Copy my keys and settings' : 'Copy my keys and settings again', 'btn--ghost btn--sm', async () => after(await stickCopy(s, false, true, false)));
+      }
+      if (stuck) note('A newer TM Toolset (' + s.toolset.version + ') was being copied to this stick and did not finish. Finish it from a PC that has that version or newer.', 'bd-g-warn');
+      else if ((ts === 'none' || ts === 'old' || ts === 'partial') && !a.available) note('TM Toolset cannot be copied from here. ' + (a.why || ''), 'bd-g-warn');
+      else if (ts === 'none') note('Adds ' + sticks.pc + ' (about ' + mb + ' MB). Nothing on the stick is erased.' + (keysWithApp(s) ? ' Your keys and settings are copied too, after you confirm.' : ''));
+      else if (ts === 'old' || ts === 'partial') note('Saved builds and other data on the stick are kept.');
+      else if (ts === 'newer') note('This stick has a newer TM Toolset than this PC. Update this PC from the Settings tab.');
+    }
+    card.appendChild(acts);
+    return card;
+  }
+
+  function renderSticks() {
+    const act = document.activeElement;
+    const had = act && els.sticks.contains(act) ? act.closest('[data-bd-stick]') : null;
+    const hadKey = had ? had.dataset.bdStick : stickFocus;
+    stickFocus = null;
+    els.sticks.textContent = '';
+    if (!sticks) {
+      els.sticksHead.textContent = 'Your USB sticks';
+      els.sticks.appendChild(el('p', (sticksErr ? 'bd-g-bad' : 'muted') + ' bd-empty', sticksErr ? "The USB sticks couldn't be listed. " + sticksErr + ' Press Check for updates to try again.' : 'Looking for USB sticks…'));
+      return;
+    }
+    const list = sticks.sticks;
+    els.sticksHead.textContent = 'Your USB sticks' + (list.length ? ' (' + list.length + ')' : '');
+    if (sticksErr) els.sticks.appendChild(el('p', 'bd-g-warn bd-empty', "The USB sticks couldn't be listed again, so this list may be out of date. " + sticksErr + ' Press Check for updates to try again.'));
+    if (!list.length) els.sticks.appendChild(el('p', 'muted bd-empty', 'No USB stick is plugged in. Plug one in and it shows here, or press Make a bootable stick to set one up.'));
+    list.forEach((s) => els.sticks.appendChild(renderStick(s)));
+    if (hadKey) {
+      const card = [...els.sticks.querySelectorAll('[data-bd-stick]')].find((c) => c.dataset.bdStick === hadKey);
+      const b = (card && card.querySelector('button:not(:disabled)')) || els.refresh;
+      if (b && !b.disabled) b.focus();
+    }
+  }
+
+  // The things-to-do summary: what "Check for updates" found on the sticks and installers.
+  function renderCheck() {
+    const box = els.check;
+    box.textContent = '';
+    const lines = [];
+    const todo = [];
+    if (sticks) {
+      const a = sticks.app || {};
+      sticks.sticks.forEach((s) => {
+        const n = need(s);
+        if (n === 'add') lines.push([stickName(s), ' does not have TM Toolset on it.']);
+        else if (n === 'update') lines.push([stickName(s), ' has TM Toolset ' + s.toolset.version + '. This PC has ' + sticks.pc + '.']);
+        else if (n === 'finish') lines.push([stickName(s), ': TM Toolset was only part-copied.']);
+        if (n) todo.push(s);
+        if (oldLoader(s)) lines.push([stickName(s), ' has an older boot loader (Ventoy ' + s.ventoyVersion + '). Press Update boot loader on its card.']);
+      });
+    }
+    const newer = !!(state && state.items.some((it) => it.canGetNewer));
+    if (newer) lines.push(['', 'A newer Windows 11 is out. See “Get the latest Windows 11” further down.']);
+    box.hidden = !lines.length;
+    if (!lines.length) return;
+    const left = el('div');
+    left.appendChild(el('strong', null, plural(lines.length, 'thing', 'things') + ' to do:'));
+    const ul = el('ul');
+    lines.forEach(([name, text]) => { const li = el('li'); if (name) li.appendChild(el('span', 'bd-g-warn', name)); li.appendChild(document.createTextNode(text)); ul.appendChild(li); });
+    if (!newer && state && state.items.length && !state.offline) ul.appendChild(el('li', 'muted', 'Your Windows installers are up to date.'));
+    if (todo.length && !(sticks.app && sticks.app.available)) ul.appendChild(el('li', 'muted', 'TM Toolset cannot be copied from here. ' + ((sticks.app && sticks.app.why) || '')));
+    left.appendChild(ul);
+    box.appendChild(left);
+    if (todo.length && sticks.app && sticks.app.available) {
+      const b = btn(todo.length === 1 ? 'Update the stick' : todo.length === 2 ? 'Update both sticks' : 'Update all ' + todo.length + ' sticks', 'btn--action', async () => {
+        // Keys are never copied from here: each stick's own button does that, and asks.
+        let done = 0; let bad = 0;
+        for (const s of todo) {
+          const res = await stickCopy(s, true, false, true);
+          if (res === 'cancelled' || res === 'declined') break;
+          if (res === 'ok') done++; else bad++;
+        }
+        if (bad) toast(plural(done, 'stick was', 'sticks were') + ' updated. ' + plural(bad, 'stick', 'sticks') + " couldn't be: see its card and try it again.", true);
+        else if (done > 1) toast('TM Toolset is up to date on ' + done + ' sticks.');
+        loadSticks();
+      });
+      b.dataset.bdLock = '1';
+      b.disabled = busy;
+      box.appendChild(b);
+    }
+  }
+
+  async function loadSticks() {
+    if (sticksLoading) { sticksAgain = true; return; }
+    sticksLoading = true;
+    if (!sticks) renderSticks();
+    let r;
+    try { r = await window.bootdrive.sticks(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    sticksLoading = false;
+    if (sticksAgain) { sticksAgain = false; return loadSticks(); }
+    if (r.ok) { sticks = r.data; sticksErr = ''; } else sticksErr = r.error || 'Windows did not answer.';
+    renderSticks();
+    renderCheck();
   }
 
   // ----- where the installers live -----
@@ -320,8 +525,8 @@ window.addEventListener('DOMContentLoaded', () => {
     const d = r.data;
     els.body.hidden = false;
     els.lead.textContent = d.ctx.mode === 'stick'
-      ? 'The Windows installers on this stick, how current they are and what to watch for with each.'
-      : 'The Windows installers kept on this PC, how current they are and what to watch for with each.';
+      ? 'Your USB sticks, and the Windows installers on this stick: how current they are and what to watch for with each.'
+      : 'Your USB sticks, and the Windows installers kept on this PC: how current they are and what to watch for with each.';
     renderWhere(d);
     els.listHead.textContent = 'Windows installers' + (d.items.length ? ' (' + d.items.length + ')' : '');
     // Remember which installer had the keyboard focus so it can be given back.
@@ -334,6 +539,8 @@ window.addEventListener('DOMContentLoaded', () => {
     if (!d.items.length) els.list.appendChild(el('p', 'muted bd-empty', 'No Windows installers yet. Get the latest one below, or press Add a Windows ISO to file one you already have.'));
     d.items.forEach((it) => els.list.appendChild(renderItem(it)));
     renderGet(d);
+    renderCheck();
+    loadSticks();
     setBusy(busy || d.busy);
     if (focusLost) {
       const card = focusFile ? [...els.list.querySelectorAll('[data-bd-file]')].find((c) => c.dataset.bdFile === focusFile) : null;
@@ -360,5 +567,7 @@ window.addEventListener('DOMContentLoaded', () => {
   const open = () => { if (!panel.hidden && !loaded) load(false); };
   new MutationObserver(open).observe(panel, { attributes: true, attributeFilter: ['hidden'] });
   open();
-  window.addEventListener('focus', () => { if (!panel.hidden && loaded && !busy) refreshDownloads(); });
+  window.addEventListener('focus', () => { if (!panel.hidden && loaded && !busy) { refreshDownloads(); if (!els.home.hidden) loadSticks(); } });
+  // Coming back from the Make a bootable stick screen: the sticks may have changed.
+  document.addEventListener('tm-bootdrive-home', () => { if (loaded) loadSticks(); });
 });

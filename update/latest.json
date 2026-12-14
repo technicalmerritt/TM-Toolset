@@ -1,6 +1,6 @@
 {
-  "version": "0.79.1",
-  "notes": "Fixes the packaged app being unable to run its PowerShell scripts (the Boot drive detection and ISO reading, and other tools). No change to what you see. Also: the Make a bootable stick screen is unchanged from 0.79.0.",
-  "zip": "tmtoolset-app-0.79.1.zip",
-  "sha256": "4036e44254ecbba45dfc556b8c313228dc1931754a42d6509bcea6775fa6b417"
+  "version": "0.80.0",
+  "notes": "Boot drive: Your USB sticks. The Boot drive page now shows every USB stick plugged in: whether it boots, which TM Toolset is on it and whether its keys and settings match this PC. Add or update TM Toolset on a stick with one button (nothing is erased), copy your keys and settings, or update every stick at once. Check for updates now covers the sticks too. Also fixes copying TM Toolset to a stick from the installed app, which could fail part-way in 0.79.",
+  "zip": "tmtoolset-app-0.80.0.zip",
+  "sha256": "520a69c6fc4068606619ea3c355f049cbaa231f36a51425f5c95af82f9b16a78"
 }

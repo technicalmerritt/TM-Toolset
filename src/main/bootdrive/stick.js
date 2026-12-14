@@ -12,6 +12,11 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
+// Electron's own fs treats app.asar as a folder and cannot copy or size it. Copying
+// and sizing the app use the unpatched fs, where it is one ordinary file.
+let rawFs = fs;
+try { rawFs = require('original-fs'); } catch { /* plain Node (tests): fs is already unpatched */ }
+const rawFsp = rawFs.promises;
 
 const VENTOY = {
   version: '1.1.19',
@@ -62,7 +67,9 @@ function classify(disk, appDisk, marker, reserved) {
   // Changes when anything the technician was shown about the stick changes.
   const seen = crypto.createHash('sha256').update(JSON.stringify([disk.id, disk.number, disk.sizeBytes, disk.partitions || 0, !!disk.ventoy, known, items,
     used == null ? null : Math.floor(used / (64 * 1048576)), vols.map((v) => [v.letter, v.label || '', v.fileSystem || ''])])).digest('hex').slice(0, 16);
+  const named = vols.find((v) => v.label);
   const base = {
+    label: named ? String(named.label).slice(0, 40) : '',
     key: stickKey(disk.id), seen, number: disk.number, model: disk.model || 'USB drive', sizeBytes: disk.sizeBytes,
     letters: vols.map((v) => v.letter), known, usedBytes: used, items, ventoy: !!disk.ventoy,
     ventoyVersion: disk.ventoy && marker && typeof marker.ventoy === 'string' ? marker.ventoy : null,
@@ -84,6 +91,51 @@ function classify(disk, appDisk, marker, reserved) {
     return Object.assign(base, { offered: true, action: 'update', letter: v.letter, freeBytes: v.freeBytes, fileSystem: v.fileSystem || '' });
   }
   return Object.assign(base, { offered: true, action: 'erase', phrase: erasePhrase(disk) });
+}
+
+// Where files can be added to a stick WITHOUT erasing it (TM Toolset itself, and the
+// saved settings). Same "never offered" rules as erasing, apart from the size limit.
+function fileTarget(disk, appDisk, reserved) {
+  const vols = disk.volumes || [];
+  const no = (why) => ({ ok: false, why });
+  if (disk.isSystem) return no('Windows starts from this drive.');
+  if (disk.partsError) return no("Windows could not read this stick's layout. Unplug it and plug it back in.");
+  if (appDisk != null && disk.number === appDisk) return no('TM Toolset is running from this stick. It updates itself from the Settings tab.');
+  const held = vols.map((v) => reserved && reserved[v.letter]).find(Boolean);
+  if (held) return no(held + ' is on this drive.');
+  if (!disk.removable) return no('External hard drives and SSDs are left alone.');
+  if (disk.offline) return no('Windows has this drive offline.');
+  if (disk.readOnly) return no('The stick is write-protected.');
+  const usable = (v) => !!v && /^(NTFS|exFAT|FAT32|FAT)$/i.test(v.fileSystem || '') && v.freeBytes != null;
+  const v = disk.ventoy ? firstVolume(disk) : vols.find(usable);
+  if (!usable(v)) return no("Windows can't open this stick. It may be locked, blank, or not in a Windows format.");
+  return { ok: true, letter: v.letter, freeBytes: v.freeBytes, fileSystem: v.fileSystem };
+}
+
+const TOOLSET_DIR = 'TM-Toolset';
+const COPYING = '.tm-copying';   // in <stick>:\TM-Toolset while the app is being copied
+
+// The copy of TM Toolset on a stick, if there is one: { present, version, partial }.
+// The version comes from the app's own package.json, so a stick that has updated
+// itself since it was made is still read correctly.
+async function readToolset(letter) {
+  const dir = path.join(letter + ':\\', TOOLSET_DIR);
+  // A link in place of the folder is never followed.
+  const top = await rawFsp.lstat(dir).catch(() => null);
+  if (!top || top.isSymbolicLink() || !top.isDirectory()) return { present: false, version: null, partial: false, link: !!(top && top.isSymbolicLink()) };
+  const partial = await fsp.stat(path.join(dir, COPYING)).then(() => true, () => false);
+  let version = null;
+  for (const p of [['resources', 'app', 'package.json'], ['resources', 'app.asar', 'package.json']]) {
+    try {
+      const st = await fsp.stat(path.join(dir, ...p));
+      if (!st.isFile() || st.size > 100000) continue;
+      const raw = await fsp.readFile(path.join(dir, ...p), 'utf8');
+      const j = JSON.parse(raw);
+      if (j && typeof j.version === 'string' && /^\d+(\.\d+){1,3}$/.test(j.version)) { version = j.version; break; }
+    } catch { /* not there, or not readable */ }
+  }
+  const exe = (await rawFsp.readdir(dir).catch(() => [])).some((n) => /\.exe$/i.test(n));
+  return { present: !!version && exe, version: version && exe ? version : null, partial, link: false };
 }
 
 // Ventoy's menu shows plain ASCII reliably; anything else is dropped from a name.
@@ -115,22 +167,36 @@ async function readMarker(letter) {
 async function treeSize(dir, skip, rel) {
   let total = 0; let files = 0;
   let entries = [];
-  try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch { return { bytes: 0, files: 0 }; }
+  try { entries = await rawFsp.readdir(dir, { withFileTypes: true }); } catch { return { bytes: 0, files: 0 }; }
   for (const e of entries) {
     const r = rel ? rel + '\\' + e.name : e.name;
     if (e.isSymbolicLink()) continue;
     if (skip && skip(r, e.isDirectory())) continue;
     if (e.isDirectory()) { const t = await treeSize(path.join(dir, e.name), skip, r); total += t.bytes; files += t.files; }
-    else if (e.isFile()) { try { total += (await fsp.stat(path.join(dir, e.name))).size; files++; } catch { /* gone */ } }
+    else if (e.isFile()) { try { total += (await rawFsp.stat(path.join(dir, e.name))).size; files++; } catch { /* gone */ } }
   }
   return { bytes: total, files };
 }
 
-// Copy a folder. Links are not followed. `state.cancelled` stops it between files.
+// Refuse to write through a link (symlink or junction) that is already at the
+// destination: on a stick it could point at a folder on the PC or the network.
+async function plainOrMissing(p, wantDir) {
+  const st = await rawFsp.lstat(p).catch((e) => { if (e && e.code === 'ENOENT') return null; throw e; });
+  if (!st) return;
+  if (st.isSymbolicLink() || (wantDir ? !st.isDirectory() : !st.isFile())) {
+    const err = new Error('There is a link or an unexpected item on the stick where a ' + (wantDir ? 'folder' : 'file') + ' should be: ' + p);
+    err.code = 'ELINK';
+    throw err;
+  }
+}
+
+// Copy a folder. Links are not followed, at the source or (with o.noLinks) at the
+// destination. `state.cancelled` stops it between files.
 async function copyTree(src, dest, opts, rel) {
   const o = opts || {};
-  await fsp.mkdir(dest, { recursive: true });
-  const entries = await fsp.readdir(src, { withFileTypes: true });
+  if (o.noLinks) await plainOrMissing(dest, true);
+  await rawFsp.mkdir(dest, { recursive: true });
+  const entries = await rawFsp.readdir(src, { withFileTypes: true });
   for (const e of entries) {
     if (o.state && o.state.cancelled) throw new Error('Cancelled.');
     const r = rel ? rel + '\\' + e.name : e.name;
@@ -139,8 +205,12 @@ async function copyTree(src, dest, opts, rel) {
     const s = path.join(src, e.name); const d = path.join(dest, e.name);
     if (e.isDirectory()) await copyTree(s, d, o, r);
     else if (e.isFile()) {
-      await fsp.copyFile(s, d);
-      if (o.onFile) { let n = 0; try { n = (await fsp.stat(s)).size; } catch { /* ignore */ } o.onFile(n, r); }
+      if (o.noLinks) await plainOrMissing(d, false);
+      await rawFsp.copyFile(s, d);
+      let n = 0; try { n = (await rawFsp.stat(s)).size; } catch { /* ignore */ }
+      // o.verify: the copy must be the same size as the original.
+      if (o.verify && (await rawFsp.stat(d)).size !== n) { const err = new Error('A copied file is not the same size as the original: ' + r); err.code = 'EVERIFY'; throw err; }
+      if (o.onFile) o.onFile(n, r);
     }
   }
 }
@@ -183,4 +253,4 @@ function runVentoy(root, mode, number, onPercent, timeoutMs) {
   });
 }
 
-module.exports = { VENTOY, MARKER, SEARCH_ROOT, MIN_STICK_BYTES, cmpVer, stickKey, firstVolume, erasePhrase, classify, ventoyJson, readMarker, treeSize, copyTree, ventoyRoot, runVentoy };
+module.exports = { plainOrMissing, TOOLSET_DIR, COPYING, fileTarget, readToolset, VENTOY, MARKER, SEARCH_ROOT, MIN_STICK_BYTES, cmpVer, stickKey, firstVolume, erasePhrase, classify, ventoyJson, readMarker, treeSize, copyTree, ventoyRoot, runVentoy };
