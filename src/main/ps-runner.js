@@ -29,8 +29,17 @@ function powershellPath() {
   return _psPath;
 }
 
+// powershell.exe cannot read a file inside the packed app.asar archive. Packaged builds
+// keep the scripts unpacked beside it (asarUnpack), so point at that copy instead.
+function unpackedScript(p) {
+  if (!p || !/app\.asar[\\/]/i.test(p)) return p;
+  const u = p.replace(/app\.asar([\\/])/i, 'app.asar.unpacked$1');
+  return fs.existsSync(u) ? u : p;
+}
+
 function runPowerShellScript(opts) {
-  const { scriptPath, onProgress, onChild, timeoutMs = 120000, scriptArgs, env } = opts || {};
+  const { onProgress, onChild, timeoutMs = 120000, scriptArgs, env } = opts || {};
+  const scriptPath = unpackedScript(opts && opts.scriptPath);
   return new Promise((resolve, reject) => {
     if (!scriptPath || !fs.existsSync(scriptPath)) {
       reject(new Error('Script not found: ' + scriptPath));
