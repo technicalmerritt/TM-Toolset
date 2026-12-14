@@ -25,7 +25,9 @@ function powershellPath() {
   } catch {
     /* ignore */
   }
-  _psPath = 'powershell.exe';
+  // Never fall back to the bare name: Node looks in the current folder before
+  // PATH, and this app runs as administrator. A wrong path fails cleanly instead.
+  _psPath = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
   return _psPath;
 }
 

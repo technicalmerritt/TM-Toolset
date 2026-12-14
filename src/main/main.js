@@ -36,15 +36,26 @@ let packChild = null;        // current aria2/7za child for the network-pack fet
 let packCancelled = false;
 let serialSelectCb = null;   // pending Web Serial port-selection callback
 
-// On Windows, `net session` succeeds only when running elevated.
+// Full path to a Windows system program. Always use this rather than a bare
+// name such as 'net': Node on Windows looks in the current folder before PATH,
+// and this app runs as administrator, so a bare name could run a planted copy.
+function sys32(file) {
+  return path.join(process.env.SystemRoot || process.env.windir || 'C:\\Windows', 'System32', file);
+}
+
+// On Windows, `net session` succeeds only when running elevated. A process's
+// elevation never changes while it runs, so a "yes" is remembered. A "no" is
+// checked again next time, because `net session` also fails while the Server
+// service is stopped or still starting.
+let _elevated = false;
 function isElevated() {
   if (process.platform !== 'win32') return true;
+  if (_elevated) return true;
   try {
-    execFileSync('net', ['session'], { stdio: 'ignore', windowsHide: true });
-    return true;
-  } catch {
-    return false;
-  }
+    execFileSync(sys32('net.exe'), ['session'], { stdio: 'ignore', windowsHide: true, timeout: 15000 });
+    _elevated = true;
+  } catch { /* not elevated, or the check could not run */ }
+  return _elevated;
 }
 
 // Relaunch this app elevated via UAC. SYNCHRONOUS: blocks until the user answers
@@ -70,7 +81,7 @@ const psEncoded = (cmd) => Buffer.from(cmd, 'utf16le').toString('base64');
 function relaunchElevatedSync() {
   try {
     execFileSync(
-      'powershell.exe',
+      powershellPath(),
       ['-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', psEncoded(elevatedStartCommand(['--tm-elevated']))],
       { windowsHide: true, stdio: 'ignore', timeout: 120000 }
     );
@@ -263,7 +274,7 @@ function getMachineId() {
   if (_machineId) return _machineId;
   let base = '';
   try {
-    const out = execFileSync('reg', ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid'], { windowsHide: true }).toString();
+    const out = execFileSync(sys32('reg.exe'), ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid'], { windowsHide: true }).toString();
     const m = /MachineGuid\s+REG_SZ\s+([\w-]+)/i.exec(out);
     if (m) base = m[1];
   } catch { /* ignore */ }
@@ -635,7 +646,7 @@ async function catalogSearch(query) {
 
 function expandCab(cab, dir) {
   return new Promise((resolve, reject) => {
-    const c = spawn('expand.exe', ['-F:*', cab, dir], { windowsHide: true });
+    const c = spawn(sys32('expand.exe'), ['-F:*', cab, dir], { windowsHide: true });
     c.on('error', reject);
     c.on('close', (code) => (code === 0 ? resolve() : reject(new Error('expand exit ' + code))));
   });
@@ -2797,7 +2808,9 @@ function registerIpc() {
 
   ipcMain.handle('backup:bootRecovery', async () => {
     try {
-      spawn('shutdown.exe', ['/r', '/o', '/t', '8'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      const sd = spawn(sys32('shutdown.exe'), ['/r', '/o', '/t', '8'], { detached: true, stdio: 'ignore', windowsHide: true });
+      sd.on('error', (e) => tmLog('backup', 'restart to recovery', 'failed', e.message));
+      sd.unref();
       return { ok: true };
     } catch (e) { return { ok: false, error: e.message }; }
   });
@@ -3692,11 +3705,15 @@ function registerIpc() {
       // shell (not this app) and survives our exit. It waits for us to close
       // (releasing the single-instance lock) then relaunches elevated via UAC.
       const inner = `Start-Sleep -Milliseconds 1000; ${elevatedStartCommand([])}`;
-      spawn(
-        'cmd.exe',
-        ['/c', 'start', '', '/min', 'powershell.exe', '-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', psEncoded(inner)],
+      const helper = spawn(
+        sys32('cmd.exe'),
+        ['/c', 'start', '', '/min', powershellPath(), '-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', psEncoded(inner)],
         { detached: true, stdio: 'ignore', windowsHide: true }
-      ).unref();
+      );
+      // A failed start (for example a missing program) arrives as an 'error'
+      // event, not an exception. Without a listener it would crash the app.
+      helper.on('error', (e) => tmLog('app', 'relaunch as administrator', 'failed', e.message));
+      helper.unref();
       setTimeout(() => app.quit(), 300);
       return true;
     } catch (e) {

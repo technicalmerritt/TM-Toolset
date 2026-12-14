@@ -1,6 +1,6 @@
 {
-  "version": "0.82.0",
-  "notes": "PC Builder: every part in the picker now shows what the price difference buys against the part in the build: the extra cost to the customer, a verdict (worth it, little gain, saves money but…), what you gain or lose on paper, and what it means in use, such as frame rates before and after in the games picked, room for games, or cores and memory against what the PC is for. It uses the customer price only, so it also shows in Customer view. Also fixes how some power supply and case listings are read.",
-  "zip": "tmtoolset-app-0.82.0.zip",
-  "sha256": "4cd2eaf4532d5a4491ba4b75ec0b41875666a87eefcb884dda1eb9606c962fd0"
+  "version": "0.82.1",
+  "notes": "Security fix: TM Toolset now starts Windows programs such as net, reg and PowerShell by their full System32 path, so a copy left in the app folder can never run as administrator. The admin check also runs once per launch instead of up to three times.",
+  "zip": "tmtoolset-app-0.82.1.zip",
+  "sha256": "7e547129f61e2660aee79de73ff9e3577e6c2f9171587d8b5e15cd5ecfd70b48"
 }

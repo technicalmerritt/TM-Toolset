@@ -8,7 +8,7 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 
 function sys32(file) {
-  return path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', file);
+  return path.join(process.env.SystemRoot || process.env.windir || 'C:\\Windows', 'System32', file);
 }
 
 function runExe(file, args) {

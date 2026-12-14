@@ -361,3 +361,41 @@ or memory against the uses picked). The part in the build shows its own frame ra
   verdicts read sensibly at real prices (the "big jump in price" and "cheaper part does
   the same" rules depend on them), and that listings with odd titles do not produce a
   wrong spec line.
+
+## 18. Emsisoft blocked the app at launch, and full paths for system programs (0.82.1)
+
+Emsisoft Business Security showed "intercepted an exploit attempt … TM Toolset.exe" the
+moment the app opened (an unzipped 0.66.2 portable copy in Downloads). A static review of
+what the app starts by itself at launch found, in order:
+
+- `net session` (elevation check), then `reg query … MachineGuid` (licence ID).
+- The Overview tab runs five PowerShell scripts at once: drives, battery, crash, devices,
+  net. It runs them whichever tab is restored. All use `-ExecutionPolicy Bypass`.
+- About 1 s after load, prefetch.js runs collect-inform (fast, then full), the privacy scan
+  and the debloat list, one after another.
+- `drives.ps1` is the most exploit-like step: `Add-Type` compiles C# (csc.exe, DLL in
+  %TEMP%), opens `\\.\PhysicalDriveN` read/write and sends SMART and SCSI pass-through
+  IOCTLs, including JMicron data-out commands to USB bridges.
+- Only when not elevated: a hidden PowerShell with `-EncodedCommand` running
+  `Start-Process -Verb RunAs`. The packed build is always elevated, so this should not run.
+
+Which of these Emsisoft reacted to is not known. Its log on that PC names the blocked
+action. **Do not change scripts just to get past antivirus.** The fixes are a monitoring
+exclusion in the Emsisoft Cloud Console (exclusions are not set from Syncro policies), a
+false-positive report to Emsisoft, or code signing (owner's decision; costs money).
+Possible later decision for the owner: stop the Overview checks and the prefetch queue
+running on every launch, and run them when the tab is first opened instead.
+
+Fixed in 0.82.1 (security hardening, no visual change): every program main.js started by
+a bare name (`net`, `reg`, `expand.exe`, `shutdown.exe`, `cmd.exe`, `powershell.exe`)
+now uses its full System32 path. Node on Windows looks in the current folder before PATH,
+and the app runs as administrator. The PowerShell fallback in ps-runner.js and
+startup.js is now the full default path, never the bare name. `isElevated()` remembers a
+"yes" (a launch runs `net session` once instead of two or three times) but re-checks a
+"no", because `net session` also fails while the Server service is starting. The detached
+launches for "Run as administrator" and "Restart to recovery" now handle a failed start
+instead of crashing the main process.
+
+- **Windows check:** launch the packed app and confirm the admin banner, licence status,
+  "Run as administrator" (from `npm start`), Backup's "Restart to recovery" and the
+  driver CAB extract still work.
