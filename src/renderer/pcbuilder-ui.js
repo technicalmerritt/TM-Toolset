@@ -120,7 +120,7 @@
       if (s.pcie5) add('Graphics slot', 'PCIe 5.0');
     } else if (k === 'mem') { add('Size', s.gb ? s.gb + ' GB' : ''); add('Type', s.ddr); add('Speed', s.mhz ? s.mhz + ' MHz' : ''); add('Sticks', s.sticks); }
     else if (k === 'ssd') { add('Capacity', s.tb ? (s.tb >= 1 ? s.tb + ' TB' : Math.round(s.tb * 1000) + ' GB') : ''); add('Type', s.kind === 'nvme' ? 'NVMe (M.2)' : s.kind === 'm2sata' ? 'M.2 SATA' : s.kind === 'hdd' ? 'Hard drive' : s.kind === 'sata' ? '2.5" SATA' : ''); }
-    else if (k === 'psu') { add('Power', s.watts ? s.watts + ' W' : ''); add('Efficiency', s.eff ? '80+ ' + s.eff : 'Not certified'); add('Cables', s.modular ? 'Modular' : 'Fixed'); add('Size', s.ff); }
+    else if (k === 'psu') { add('Power', s.watts ? s.watts + ' W' : ''); add('Efficiency', s.eff ? '80+ ' + s.eff : s.cert ? '80 Plus certified' : 'Not listed'); add('Cables', s.modular === true ? 'Modular' : s.modular === false ? 'Fixed' : 'Not listed'); add('Size', s.ff); }
     else if (k === 'case') {
       add('Size', s.size || (s.takes ? s.takes[0] + ' case' : '')); add('Fans fitted', s.fans != null ? s.fans : 'Not stated'); add('Front USB-C', s.usbC ? 'Yes' : 'No');
       add('Side panel', s.glass === 'Panoramic glass' ? 'Wrap-around glass' : s.glass === 'Mesh' ? 'Mesh' : s.glass ? 'Glass side' : 'Solid');
@@ -465,6 +465,7 @@
   // Part picker for the chosen slot
   function pickerPanel() {
     const k = st.cur; const sec = el('section', 'pcb-card pcb-picker'); sec.setAttribute('aria-label', 'Choose a part');
+    altCache = null;
     const head = el('div', 'pcb-pkhead'); head.appendChild(el('h2', null, SLOT_META[k].name));
     const q = el('input', 'pcb-search'); q.type = 'search'; q.id = 'pcbSearch'; q.placeholder = st.view === 'customer' ? 'Search parts' : 'Search Target stock'; q.value = st.q; q.setAttribute('aria-label', 'Search ' + SLOT_META[k].name);
     let tmr; q.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(() => { st.q = q.value; st.limit = PAGE; const pos = q.selectionStart; render(); const nq = $('#pcbSearch'); if (nq) { nq.focus(); try { nq.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } } }, 200); });
@@ -566,8 +567,68 @@
   }
   function deltaChip(k, p) {
     const cur = st.sel[k]; if (!cur || isSel(k, p)) return null;
+    if ((!p.virtual && !(p.price > 0)) || (!cur.virtual && !(cur.price > 0))) return null; // no price listed: no difference to show
     const d = sell(k, p) - sell(k, cur); if (Math.abs(d) < 0.5) return el('span', 'pcb-chip', 'same price');
     return el('span', 'pcb-chip', (d > 0 ? '+' : '−') + gbp0(d));
+  }
+  // ---------- what the price difference buys ----------
+  // Under each part that isn't in the build: the change in customer price, what
+  // the listing says you gain or lose, and what that means for this build.
+  // The wording comes from the engine (compare); nothing here shows trade prices.
+  let altCache = null;
+  function altsFor(k) {
+    if (altCache && altCache.k === k) return altCache.list;
+    const list = (st.cat[k] || []).filter((p) => p.stock > 0 && p.price > 0 && (k !== 'gpu' || st.proCards || !p.s.workstation) && E().fit(k, p, st.sel)[0] !== 'no');
+    altCache = { k, list }; return list;
+  }
+  function fpsPair(x) {
+    const s = el('span', null, x.game + ': ' + x.from + ' ');
+    const arrow = el('span', null, '→'); arrow.setAttribute('aria-hidden', 'true'); s.appendChild(arrow);
+    s.appendChild(el('span', 'tm-sr-only', ' to ')); s.appendChild(document.createTextNode(' '));
+    s.appendChild(el('b', x.tone === 'up' ? 'pcb-cmp__up' : x.tone === 'down' ? 'pcb-cmp__down' : null, x.to + ' fps'));
+    return s;
+  }
+  function cmpBlock(k, p, f, compact) {
+    if (!st.sel[k] || isSel(k, p) || f[0] === 'no') return null;
+    let c = null;
+    try { c = E().compare(k, p, st.sel, st.tgt, D(), st.settings, { alts: altsFor(k) }); } catch (e) { c = null; }
+    if (!c) return null;
+    const box = el('div', 'pcb-cmp' + (compact ? ' pcb-cmp--sm' : ''));
+    const head = el('div', 'pcb-cmp__head');
+    head.appendChild(el('span', 'pcb-cmp__delta', Math.abs(c.delta) < 0.5 ? 'Same price' : (c.delta > 0 ? '+' : '−') + gbp0(c.delta)));
+    head.appendChild(el('span', 'pcb-cmp__vs', c.vs));
+    head.appendChild(el('span', 'pcb-pill pcb-pill--' + c.verdict.tone, c.verdict.text));
+    box.appendChild(head);
+    const dl = el('dl', 'pcb-cmp__dl');
+    dl.appendChild(el('dt', null, c.specLabel));
+    const dd = el('dd');
+    c.spec.forEach((x, i) => {
+      if (i) dd.appendChild(document.createTextNode(' · '));
+      const it = el('span', 'pcb-cmp__item');
+      if (x.tone) it.appendChild(el('span', 'tm-sr-only', x.tone === 'up' ? 'Better: ' : 'Worse: '));
+      it.appendChild(el('span', x.tone === 'up' ? 'pcb-cmp__up' : x.tone === 'down' ? 'pcb-cmp__down' : null, x.text));
+      if (x.note) it.appendChild(document.createTextNode(' ' + x.note));
+      dd.appendChild(it);
+    });
+    dl.appendChild(dd);
+    if (c.fps.length || c.lines.length) {
+      dl.appendChild(el('dt', null, 'In use'));
+      const use = el('dd');
+      if (c.fps.length) {
+        const row = el('div', 'pcb-cmp__fps'); c.fps.forEach((x) => row.appendChild(fpsPair(x)));
+        if (c.more) row.appendChild(el('span', 'pcb-cmp__dim', '+' + c.more + ' more game' + (c.more === 1 ? '' : 's')));
+        use.appendChild(row);
+      }
+      for (const l of c.lines) { const d = el('div', l.dim ? 'pcb-cmp__dim' : null); if (l.lead) { d.appendChild(el('b', null, l.lead)); d.appendChild(document.createTextNode(' ')); } d.appendChild(document.createTextNode(l.text)); use.appendChild(d); }
+      dl.appendChild(use);
+    }
+    box.appendChild(dl);
+    return box;
+  }
+  // The graphics in the build: its frame rates at the chosen settings.
+  function nowLine() {
+    const n = E().nowFps(st.sel, st.tgt, D()); if (!n) return null;
+    return el('div', 'pcb-cmp__now', n.lead + ': ' + n.items.map((x) => x.game + ': ' + x.fps + ' fps').join(' · ') + (n.more ? ' · +' + n.more + ' more' : ''));
   }
   function prodRow(k, p, f, zlist, zi, note) {
     const chosen = isSel(k, p);
@@ -591,10 +652,13 @@
     r.appendChild(pr);
     r.appendChild(chooseBtn(k, p, f, chosen));
     const why = el('div', 'pcb-why2 pcb-fit--' + f[0]); why.appendChild(ico(FIT_ICON[f[0]], 'tm-ico--sm')); why.appendChild(document.createTextNode(' ' + FIT_WORD[f[0]] + (f[1] ? ' · ' + f[1] : '')));
-    if (k === 'gpu' && st.tgt.games.length && st.sel.cpu && f[0] !== 'no') { const w = E().worst(st.sel.cpu, p, st.tgt, D()); if (w) { const g = D().GAMES[w.game].name; const s = el('span', 'pcb-fpschip pcb-fit--' + (!w.fps ? 'none' : w.fps >= st.tgt.fps ? 'ok' : w.fps >= st.tgt.fps * 0.75 ? 'check' : 'no'), !w.fps ? ' · no frame-rate estimate for this card' : ' · about ' + w.fps + ' fps in ' + g + (w.fps < st.tgt.fps * 0.75 ? ' (well short of ' + st.tgt.fps + ')' : '')); why.appendChild(s); } }
+    const cmp = cmpBlock(k, p, f); const now = !cmp && chosen && k === 'gpu' ? nowLine() : null;
+    if (k === 'gpu' && !cmp && !now && st.tgt.games.length && st.sel.cpu && f[0] !== 'no') { const w = E().worst(st.sel.cpu, p, st.tgt, D()); if (w) { const g = D().GAMES[w.game].name; const s = el('span', 'pcb-fpschip pcb-fit--' + (!w.fps ? 'none' : w.fps >= st.tgt.fps ? 'ok' : w.fps >= st.tgt.fps * 0.75 ? 'check' : 'no'), !w.fps ? ' · no frame-rate estimate for this card' : ' · about ' + w.fps + ' fps in ' + g + (w.fps < st.tgt.fps * 0.75 ? ' (well short of ' + st.tgt.fps + ')' : '')); why.appendChild(s); } }
     if (k !== 'mb' && k !== 'gpu' && !p.virtual) { const fitTxt = (f[1] || '').toLowerCase(); const sp = specs(k, p).slice(0, 3).map(([a, b]) => (k === 'cpu' && a === 'Cores' ? b + ' cores' : b)).filter((b) => !/^(None|No)$/.test(b) && !fitTxt.includes(String(b).toLowerCase())); if (sp.length) why.appendChild(el('span', 'pcb-spec', ' · ' + sp.join(' · '))); }
-    const dc = deltaChip(k, p); if (dc) why.appendChild(dc);
+    const dc = cmp ? null : deltaChip(k, p); if (dc) why.appendChild(dc);
     r.appendChild(why);
+    if (now) r.appendChild(now);
+    if (cmp) r.appendChild(cmp);
     return r;
   }
   function caseCard(p, f, zlist, zi) {
@@ -609,9 +673,10 @@
     for (const [a, b] of specs(k, p).filter(([a]) => ['Size', 'Fans fitted', 'Front USB-C', 'Side panel', 'Graphics card up to'].includes(a))) { dl.append(el('dt', null, a), el('dd', b === 'Yes' ? 'pcb-good' : (b === 'No' || b === 'Not stated') ? 'muted' : null, b === 'Yes' ? '✓ Yes' : b)); }
     body.appendChild(dl);
     const why = el('div', 'pcb-why2 pcb-fit--' + f[0]); why.appendChild(ico(FIT_ICON[f[0]], 'tm-ico--sm')); why.appendChild(document.createTextNode(' ' + FIT_WORD[f[0]] + (f[1] ? ' · ' + f[1] : ''))); body.appendChild(why);
+    const cmp = cmpBlock(k, p, f, true); if (cmp) body.appendChild(cmp);
     if (!p.virtual) { const code = el('div', 'pcb-prod__code tradeonly', p.code + ' · ' + (p.stock > 0 ? p.stock + ' in stock' : 'out of stock')); code.title = p.title; body.appendChild(code); }
     c.appendChild(body);
-    const foot = el('div', 'pcb-gcard__foot'); const pr = el('div', 'pcb-prod__price'); pr.appendChild(el('b', null, gbp(sell(k, p)))); pr.appendChild(el('span', 'tradeonly pcb-trade', 'trade ' + gbp(p.price))); const dc = deltaChip(k, p); if (dc) pr.appendChild(dc);
+    const foot = el('div', 'pcb-gcard__foot'); const pr = el('div', 'pcb-prod__price'); pr.appendChild(el('b', null, gbp(sell(k, p)))); pr.appendChild(el('span', 'tradeonly pcb-trade', 'trade ' + gbp(p.price))); const dc = cmp ? null : deltaChip(k, p); if (dc) pr.appendChild(dc);
     foot.appendChild(pr); foot.appendChild(chooseBtn(k, p, f, chosen)); c.appendChild(foot);
     return c;
   }

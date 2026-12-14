@@ -310,3 +310,54 @@ Windows; file names are only accepted if the file is really in the folder).
 
 **Later:** MemTest86 Pro (bring-your-own file), Medicat detect-only (its authors say it
 isn't for commercial use, so never auto-download it).
+
+## 17. PC Builder: what the extra money buys (0.82.0)
+
+In the part picker, every part that is not the one in the build now carries a note:
+the change in customer price against the part in the build, a verdict (worth it /
+little gain / saves money but…), what the listing says you gain or lose, and what that
+means in use (frame rates before and after in the games picked, room for games, cores
+or memory against the uses picked). The part in the build shows its own frame rates.
+
+- The wording comes from `compare()` and `nowFps()` in `pcbuilder-engine.js`; the
+  picker only lays it out (`cmpBlock` in `pcbuilder-ui.js`). It uses the customer price
+  only and never names a trade price or supplier code, so it also shows in Customer view.
+- Frame rates are the app's existing estimate. Where a listing gives no figure (cooler
+  noise, an unidentified graphics chip) the note says so and makes no claim.
+- Contrast: the note's own grey and status text is mixed towards the main text colour
+  in `styles.css`, so it reaches 4.5:1 on the part rows in every built-in theme. Themes
+  themselves are unchanged.
+- Parser fixes that the note relies on (`pcbuilder-parse.js`): a power supply's 80 Plus
+  tier is read from the words next to "80 Plus" first (so "Silver coating" is no longer a
+  rating, and "80 PLUS White" counts as the basic certificate); "Non-modular" now reads
+  as fixed cables, and a listing that says nothing reads as unknown rather than fixed;
+  Bronze or Silver from a well-known maker counts as a good unit; a case is only
+  "sound-damped" when the listing says so, not because the maker is be quiet!.
+- The note makes no claim from silence: no "not certified" when a listing just names no
+  rating, no noise or loading-time claims without figures, no frame rates when the
+  processor or built-in graphics has no performance figure, and no comparison at all for
+  a part with no price. Cooler advice follows what the processor listing says about a
+  cooler in the box (yes, no, or not stated).
+- **Open, needs a sample first:** app-wide, grey text (`--text-dim`) on raised rows in
+  light themes is about 3:1, and status text about 4:1, below the 4.5:1 target. A fix in
+  `theme.js` was tried and taken out because it made the Board Power chart text
+  unreadable on light themes and flattened grey into black on mid-tone custom themes.
+  A proper fix needs a visual sample and approval.
+- Tested in the Linux container: engine tests (every verdict rule, plus every catalogue
+  part swapped into several builds); the picker in a headless browser in dark and light
+  themes and at 820 to 1000 px widths; text contrast in every built-in theme; screen
+  readers hear "Better:" or "Worse:" before each coloured item. A second independent
+  review found a few more problems (power supply headroom ranked below efficiency, an
+  undersized cooler in the build not spotted, a game picked hiding a video-editing
+  shortfall, the processor note quoting the wrong frame rate, a SATA drive counted as
+  using an M.2 slot); all are fixed and covered by tests.
+- Kept as approved in the sample: a bigger drive is "Worth it for these games" once the
+  picked games and Windows fill half the current drive, even if it still has room for a
+  few more big games. Say if that should only trigger when the drive is nearly full.
+- Not changed (older code, outside this feature): the upgrade check in `upgradeOf()`
+  still says "No spare M.2 slot" when the build's only drive is a 2.5-inch SATA SSD.
+- **Not tested: on Windows, in the packed app, or against live Target stock.** The mock
+  catalogue's prices are not real, so the first real session should check that the
+  verdicts read sensibly at real prices (the "big jump in price" and "cheaper part does
+  the same" rules depend on them), and that listings with odd titles do not produce a
+  wrong spec line.

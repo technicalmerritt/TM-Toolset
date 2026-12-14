@@ -1,6 +1,6 @@
 {
-  "version": "0.81.0",
-  "notes": "Boot drive: Other boot tools. Links to the download pages for Memtest86+, Hiren's BootCD PE, Rescuezilla, Clonezilla, GParted Live, ShredOS, Linux Mint and Windows 10. Add the downloaded ISO (or the Memtest86+ zip) and it goes on every stick you make, with its own name in the boot menu.",
-  "zip": "tmtoolset-app-0.81.0.zip",
-  "sha256": "2df2035dab1a9bf0ed31182443942fc3499ebb4d824228927f5ec1be9d430cae"
+  "version": "0.82.0",
+  "notes": "PC Builder: every part in the picker now shows what the price difference buys against the part in the build: the extra cost to the customer, a verdict (worth it, little gain, saves money but…), what you gain or lose on paper, and what it means in use, such as frame rates before and after in the games picked, room for games, or cores and memory against what the PC is for. It uses the customer price only, so it also shows in Customer view. Also fixes how some power supply and case listings are read.",
+  "zip": "tmtoolset-app-0.82.0.zip",
+  "sha256": "4cd2eaf4532d5a4491ba4b75ec0b41875666a87eefcb884dda1eb9606c962fd0"
 }

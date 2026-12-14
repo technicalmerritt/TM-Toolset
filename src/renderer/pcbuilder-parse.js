@@ -115,11 +115,18 @@
     const t = p.title || '';
     let w = firstInt(/\b(\d{3,4})\s?W\b/i, t);
     if (!w) { const m = t.match(/\b(?:[A-Z]{1,4}-?)?(\d{3,4})(?:[A-Z]{1,3})?\b/); if (m && +m[1] >= 300 && +m[1] <= 1600) w = +m[1]; }
-    const eff = /titanium/i.test(t) ? 'Titanium' : /platinum/i.test(t) ? 'Platinum' : /\bgold\b/i.test(t) ? 'Gold' : /silver/i.test(t) ? 'Silver' : /bronze/i.test(t) ? 'Bronze' : null;
+    // The tier named next to "80 Plus" wins. Without that wording only the
+    // tier words that are never anything else count: "Silver Coating" is a
+    // paint finish, and "80 PLUS White" is the basic certificate.
+    const tier = (t.match(/80\s*(?:\+|plus)\s*(?:&\s*cybenetics\s*)?(titanium|platinum|gold|silver|bronze|white|standard)\b/i) || [])[1];
+    const word = (tier || (/titanium/i.test(t) ? 'titanium' : /platinum/i.test(t) ? 'platinum' : /\bgold\b/i.test(t) ? 'gold' : /bronze/i.test(t) ? 'bronze' : '')).toLowerCase();
+    const eff = word ? (word === 'standard' ? 'White' : word[0].toUpperCase() + word.slice(1)) : null;
     const ff = /\bSFX\b/i.test(t) ? 'SFX' : /\bTFX\b/i.test(t) ? 'TFX' : 'ATX';
     const known = /corsair|be quiet|seasonic|asus|gigabyte|msi|thermaltake|antec|deepcool|cooler master|fractal|asrock|nzxt|evga|super flower|fsp/i.test(t);
-    const quality = (eff === 'Gold' || eff === 'Platinum' || eff === 'Titanium') ? 2 : (eff === 'Bronze' && known) ? 1 : 0;
-    return { watts: w, eff, ff, quality, modular: /fully modular|semi-modular|modular/i.test(t) };
+    const quality = (eff === 'Gold' || eff === 'Platinum' || eff === 'Titanium') ? 2 : ((eff === 'Bronze' || eff === 'Silver') && known) ? 1 : 0;
+    // modular: true or false when the listing says so, null when it says nothing.
+    // cert: the listing mentions 80 Plus at all, even with no tier named.
+    return { watts: w, eff, ff, quality, modular: /non[\s-]*modular/i.test(t) ? false : /modular/i.test(t) ? true : null, cert: !!eff || /80\s*(?:\+|plus)/i.test(t), brand: known };
   }
 
   // ---- cases ----
@@ -149,7 +156,7 @@
       rgb: /\b[AD]?-?RGB\b|infinity mirror/i.test(t), argb: /\b(?:ARGB|D-?RGB)\b/i.test(t),
       fans, usbC: /USB-?C|Type-?C/i.test(t),
       glass: /panoramic|curved (?:tempered )?glass|[23]-sided (?:curved )?(?:tempered )?glass/i.test(t) ? 'Panoramic glass' : /tempered glass|glass (side|panel|window)|glass front/i.test(t) ? 'Glass side' : /mesh/i.test(t) ? 'Mesh' : null,
-      dual: /dual[- ]chamber/i.test(t), quiet: /silent|sound[- ]damp|low noise|quiet/i.test(t),
+      dual: /dual[- ]chamber/i.test(t), quiet: /sound[- ]?(?:damp|proof|insulat|absorb)/i.test(t),
       size, radiator: firstInt(/(\d{3})\s?mm\s*radiator/i, t), gpuMax: firstInt(/(\d{3})\s?mm\s*(?:GPU|graphics)/i, t),
       white: /\bwhite\b/i.test(t) && !/black\s*&\s*white/i.test(t),
     };
