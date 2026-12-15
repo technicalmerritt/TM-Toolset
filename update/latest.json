@@ -1,6 +1,6 @@
 {
-  "version": "0.83.0",
-  "notes": "The left-hand menu can now shrink to a strip of icons: use the new button at the far left of the top bar, or Ctrl+B. Hover over an icon to see its name. Your choice is remembered, and small windows switch to icons by themselves. In the PC Builder, Customer view now hides the menu, Search and the ticket box, so the build fills the screen and no other customer details show. Back to tech view brings everything back.",
-  "zip": "tmtoolset-app-0.83.0.zip",
-  "sha256": "00ba02334dff9744da19536cac39b78f0492055f070fb6d19fb7c651ef06778c"
+  "version": "0.83.1",
+  "notes": "Safety fix for the Syncro agent installer: it can no longer enrol a PC under the wrong customer. Old per-customer links are removed; the install is checked against Syncro before, during and after, and the app only names a customer Syncro has confirmed.",
+  "zip": "tmtoolset-app-0.83.1.zip",
+  "sha256": "6be8bde10f3ade5602a9f939f1e40280e94aec98c63bd943d48e3bdd0202c0a6"
 }

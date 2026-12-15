@@ -179,7 +179,13 @@ async function getCustomer({ subdomain, token, customerId }) {
       c.business_then_name || c.business_name ||
       [c.firstname, c.lastname].filter(Boolean).join(' ').trim() ||
       c.fullname || c.full_name || '';
-    return { ok: true, customer: { id: c.id || Number(id), email: c.email || '', name } };
+    // Every form Syncro may use for this customer (the agent installer could
+    // print any of them), for the stop-if-different check.
+    const names = [...new Set([
+      c.business_then_name, c.business_and_full_name, c.business_name,
+      [c.firstname, c.lastname].filter(Boolean).join(' ').trim(), c.fullname, c.full_name, name,
+    ].map((n) => String(n || '').trim()).filter(Boolean))];
+    return { ok: true, customer: { id: c.id || Number(id), email: c.email || '', name, names } };
   } catch (e) {
     return { ok: false, message: 'Could not reach Syncro: ' + e.message };
   }
@@ -416,4 +422,54 @@ function buildFindingsComment(result) {
   return out.join('\n');
 }
 
-module.exports = { testConnection, lookupTicket, listActiveTickets, getCustomer, postComment, listAssetTypes, createAsset, upsertProduct, addTicketLineItem, createEstimate, buildFindingsComment, normalizeBase };
+// Search Syncro's assets by free text (serial number or PC name) and return a
+// plain list with each asset's OWNING customer as Syncro records it. Used to
+// confirm, after an agent install, which customer Syncro actually filed this
+// PC under — the only trustworthy answer, because it comes from Syncro itself.
+// Reads every page (Syncro returns 25 per page); fails rather than returning a
+// partial list. authError is set when the token is refused.
+async function searchAssets({ subdomain, token, query, maxPages }) {
+  const base = normalizeBase(subdomain);
+  if (!base) return { ok: false, message: 'Syncro subdomain is not set' };
+  if (!token) return { ok: false, message: 'Syncro API token is not set' };
+  const q = String(query || '').trim();
+  if (!q) return { ok: true, assets: [] };
+  const cap = Math.max(1, Math.min(Number(maxPages) || 12, 40));
+  const assets = [];
+  try {
+    for (let page = 1; page <= cap; page++) {
+      const res = await apiRequest(base, token, '/customer_assets?query=' + encodeURIComponent(q) + '&page=' + page);
+      if (res.status === 401 || res.status === 403) return { ok: false, authError: true, message: 'Syncro refused the API token for assets (it needs the Assets view/search permission)' };
+      if (res.status !== 200) return { ok: false, message: 'Syncro returned HTTP ' + res.status + ' while searching assets' };
+      let j = {};
+      try { j = await res.json(); } catch { return { ok: false, message: 'Syncro sent an unreadable asset list' }; }
+      const raw = (j && (j.assets || j.customer_assets || j.data)) || [];
+      if (!Array.isArray(raw)) return { ok: false, message: 'Syncro sent an unexpected asset list' };
+      for (const a of raw) {
+        if (!a || a.id == null) continue;
+        const c = a.customer || {};
+        const customerName =
+          c.business_then_name || c.business_name ||
+          [c.firstname, c.lastname].filter(Boolean).join(' ').trim() ||
+          c.fullname || c.full_name || '';
+        assets.push({
+          id: a.id,
+          name: a.name || '',
+          serial: a.asset_serial || '',
+          customerId: a.customer_id != null ? String(a.customer_id) : (c.id != null ? String(c.id) : ''),
+          customerName,
+          createdAt: a.created_at || '',
+          updatedAt: a.updated_at || '',
+        });
+      }
+      const meta = (j && j.meta) || {};
+      const totalPages = Number(meta.total_pages) || 0;
+      if (raw.length === 0 || (totalPages && page >= totalPages) || (!totalPages && raw.length < 25)) return { ok: true, assets };
+    }
+    return { ok: false, message: 'Too many Syncro assets match "' + q + '" to check them all' };
+  } catch (e) {
+    return { ok: false, message: 'Could not reach Syncro (' + e.message + ')' };
+  }
+}
+
+module.exports = { searchAssets, testConnection, lookupTicket, listActiveTickets, getCustomer, postComment, listAssetTypes, createAsset, upsertProduct, addTicketLineItem, createEstimate, buildFindingsComment, normalizeBase };

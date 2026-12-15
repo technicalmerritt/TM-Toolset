@@ -425,3 +425,58 @@ button was not in the sample and was not built). New file `src/renderer/nav-rail
   icons-only mode click an icon, Alt+Tab away and back; its name label should not reappear.
 - Not changed: PC Builder's own intro still says "Customer view hides trade prices" in
   Customer view. Say if that line should hide there too.
+
+## 20. Syncro agent enrolled PCs to the wrong customer: fail-safes (0.83.1)
+
+What happened: two PCs installed with "Install agent" were filed in Syncro under a
+customer from a ticket months earlier, with no policy. Cause: a per-customer installer
+link (`/dl/rs/<token>`, token = base64 `v1-<customerId>-…`) saved by an older version was
+still used for every install. Those installers ignore `--customerid`. The app also named
+the installer file and its messages after the ticket's customer without checking, so it
+showed the wrong customer's name as fact. (The account-wide link is also under `/dl/rs/`,
+but its token has no `v1-<n>-` prefix.)
+
+Rule now: the app only names a customer that Syncro has confirmed for that check, and
+stops whenever a check fails. In order (`syncro-agent.js`, `main.js` agent handlers,
+`syncro.js` `searchAssets`/`getCustomer`, `agent-ui.js`):
+1. Links: per-customer links (a `v<n>-<id>-…` token in any path segment or query value,
+   plain or base64, or a `SyncroSetup-<name>-v1-<id>` file name) are removed from
+   `tools.json` on every read, refused when pasted and refused at install.
+2. Before installing: the ticket is looked up again by number and must still belong to
+   the same customer id; the customer's names (every form Syncro holds) come from Syncro,
+   never from the screen. Syncro's existing assets for this PC (by BIOS serial, or by PC
+   name when the serial is junk) are snapshotted. Any failure here means no install.
+3. Download: redirects are followed one by one; any hop, the final URL or the
+   Content-Disposition naming a customer means refusal. Signed-by-Servably check, then
+   a SHA-256 re-check just before running. Fresh temp folder, deleted afterwards; the
+   file is `SyncroSetup-account.exe` (never a customer name).
+4. While running: an "installer for X" line where X is not exactly the customer (same
+   words, company suffixes ignored, initials allowed), or cannot be read, kills the
+   installer and its process tree.
+5. After: Syncro is searched again (all pages). Evidence is one-sided: green needs a
+   NEW asset (not in the snapshot) under the ticket's customer that also carries this
+   PC's name; an existing asset that only checks in never confirms. Red "Wrong customer"
+   (with the asset number) for any new asset under another customer, or an existing one
+   that moved to, or changed under, another customer. Green only after the same result
+   for 4 rounds in a row (about 30 s); a mismatch stops at once. If an older asset for
+   this PC is still filed under another customer, the result is amber, asking for it to
+   be deleted or moved. Otherwise amber "could not confirm".
+- The manual "Run installer" / "Open folder" fallback is gone (it could not be checked).
+- Installer links are no longer synced through the public update repository (nothing had
+  been published). The link stays on the USB stick only.
+- Logs record ticket/customer/asset ids, never customer names.
+- Tests: `$SP/agent-safety.test.js` (114), `$SP/agent-handler.test.js` (24, real
+  handlers against a scripted Syncro), `$SP/agent-ui-safety.test.js` (60). Two rounds of
+  independent review; all confirmed findings fixed.
+
+**Windows checks (on a spare PC and a test customer, not a real customer's PC):**
+1. Settings → Syncro agent installer shows "An old installer link … has been removed" if
+   an old link was saved. Paste the account-wide `$InstallerUrl` link.
+2. Install for a test customer ticket: expect green "Confirmed in Syncro … asset #…", and
+   check the asset gets the customer's default policy (no `--folderid` is passed).
+3. Not yet seen on Windows, so watch for: the exact wording of Syncro's "installer for …"
+   line (a line naming something other than the customer, e.g. a product name, would stop
+   the install: tell the developer the line shown), the download's file name, and whether
+   the Syncro token has the Assets permission (without it, installs are refused).
+- **Owner action:** move the two misfiled PCs in Syncro to the right customers and check
+  their policy.
