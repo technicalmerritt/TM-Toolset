@@ -4725,6 +4725,9 @@ function registerIpc() {
     try { if (p) shell.showItemInFolder(p); return { ok: true }; } catch (e) { return { ok: false, message: (e && e.message) || String(e) }; }
   });
 
+  // ---- Ticket panel and labour timer (syncro:ticket*, syncro:timer*) ----
+  require('./syncro-ticket-ipc').register(ipcMain, { settings, syncro, tmLog });
+
   // ---- Look up a ticket by its human number (→ id + customer) ----
   ipcMain.handle('syncro:lookup', async (_evt, args) => {
     const { subdomain, token } = await settings.getForApi();
