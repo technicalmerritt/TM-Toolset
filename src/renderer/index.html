@@ -839,7 +839,7 @@
       <div class="info-top">
         <div class="info-top__text">
           <h1>Repairs</h1>
-          <p class="muted">Common one-click fixes. The system-changing ones create a restore point first and ask you to confirm. Run as administrator. Output is shown live as each runs.</p>
+          <p class="muted">Common one-click fixes. The system-changing ones ask you to confirm and try to create a restore point first. If one cannot be made, the result says so. Run as administrator. Output is shown live as each runs.</p>
         </div>
       </div>
 
@@ -2015,7 +2015,7 @@
           <h3>Board Identity Vault</h3>
           <p class="muted">Before you swap a board or BIOS chip, capture its identity — serial, UUID, baseboard serial, asset tag and NIC MAC(s). It’s saved in the app (travels with your USB) so you can restore the board’s own identity onto the new chip afterwards, and optionally post it to the Syncro ticket.</p>
           <div class="bk-actions">
-            <input id="vaultNote" aria-label="Vault note (ticket or customer)" class="bk-pathinput" type="text" placeholder="Ticket # / customer / note (optional)" />
+            <input id="vaultNote" aria-label="Ticket number (optional)" class="bk-pathinput" type="text" placeholder="Ticket number (optional)" />
             <button id="vaultCapture" class="btn btn--primary" type="button">Capture this PC</button>
             <button id="vaultOpenDir" class="btn btn--ghost" type="button">Open folder</button>
           </div>
@@ -2246,7 +2246,7 @@
             <button id="drvPacksUpdate" class="btn btn--ghost" type="button">Check for updates</button>
             <button id="drvPacksCancel" class="btn btn--ghost btn--danger" type="button" hidden>Cancel</button>
           </div>
-          <label class="drv-auto"><input id="drvPacksAuto" type="checkbox" /> <span>Keep my packs up to date automatically (check &amp; download on startup)</span></label>
+          <label class="drv-auto"><input id="drvPacksAuto" type="checkbox" /> <span>Check for newer packs when TM Toolset starts. Nothing is downloaded until you press Check for updates, which uses BitTorrent.</span></label>
           <p id="drvPacksScope" class="muted drv-scopeline"></p>
 
           <div id="drvPicker" class="drv-picker" hidden>

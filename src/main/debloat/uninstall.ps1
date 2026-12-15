@@ -12,6 +12,25 @@ trap {
   try { [Console]::Out.WriteLine(($e | ConvertTo-Json -Compress)) } catch { }
   exit 0
 }
+# Split an UninstallString into the program and its arguments. A quoted
+# "C:\...\x.exe" <args> wins. Unquoted paths often contain spaces
+# (C:\Program Files\Vendor\uninstall.exe /S), so each place where ".exe" ends a
+# word is tried in turn and the first one that is a real file is used. Only when
+# none exists does it fall back to splitting at the first space.
+function Split-UninstallCommand {
+  param([string]$cmd)
+  $r = @{ exe = ''; rest = '' }
+  if ($cmd -match '^\s*"([^"]+)"\s*(.*)$') { $r.exe = $Matches[1]; $r.rest = $Matches[2]; return $r }
+  foreach ($m in [regex]::Matches($cmd, '(?i)\.exe(?=\s|$)')) {
+    $cand = $cmd.Substring(0, $m.Index + 4).Trim()
+    $isFile = $false
+    try { $isFile = [bool](Test-Path -LiteralPath $cand -PathType Leaf -ErrorAction Stop) } catch { $isFile = $false }
+    if ($isFile) { $r.exe = $cand; $r.rest = $cmd.Substring($m.Index + 4).Trim(); return $r }
+  }
+  if ($cmd -match '^\s*(\S+)\s*(.*)$') { $r.exe = $Matches[1]; $r.rest = $Matches[2] }
+  return $r
+}
+
 $out = [ordered]@{ ok = $false; kind = $Kind }
 if (-not $Key) { $out.error = 'no-key'; ($out | ConvertTo-Json -Compress); exit 0 }
 
@@ -34,8 +53,9 @@ if ($Kind -eq 'win32') {
   $cmd = ''
   foreach ($base in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall')) {
     $rp = Join-Path $base $Key
-    if (Test-Path $rp) {
-      $ip = Get-ItemProperty $rp -ErrorAction SilentlyContinue
+    # -LiteralPath: the key name is used exactly as given, never as a wildcard.
+    if (Test-Path -LiteralPath $rp) {
+      $ip = Get-ItemProperty -LiteralPath $rp -ErrorAction SilentlyContinue
       if ($ip.QuietUninstallString) { $cmd = "$($ip.QuietUninstallString)" }
       elseif ($ip.UninstallString) { $cmd = "$($ip.UninstallString)" }
       break
@@ -59,12 +79,10 @@ if ($Kind -eq 'win32') {
     # Split the UninstallString into its executable and the remaining arguments
     # and launch the exe directly. Going through cmd.exe /c re-parses the whole
     # string a second time, which mangles paths or args containing spaces, quotes
-    # or shell metacharacters. A quoted "C:\...\x.exe" <args> wins; otherwise the
-    # first whitespace-delimited token is the exe. cmd /c is kept only if we
-    # cannot isolate an executable at all.
-    $exe = ''; $rest = ''
-    if ($cmd -match '^\s*"([^"]+)"\s*(.*)$') { $exe = $Matches[1]; $rest = $Matches[2] }
-    elseif ($cmd -match '^\s*(\S+)\s*(.*)$') { $exe = $Matches[1]; $rest = $Matches[2] }
+    # or shell metacharacters. See Split-UninstallCommand for how the program is
+    # found. cmd /c is kept only if we cannot isolate an executable at all.
+    $parts = Split-UninstallCommand $cmd
+    $exe = $parts.exe; $rest = $parts.rest
     if ($exe) {
       Step "Launching uninstaller (may show its own window): $exe"
       if ($rest -and $rest.Trim()) { $p = Start-Process -FilePath $exe -ArgumentList $rest -Wait -PassThru }

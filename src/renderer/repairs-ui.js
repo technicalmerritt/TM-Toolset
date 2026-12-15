@@ -71,6 +71,8 @@
       }
       els.state.textContent = d.ok ? 'Completed' : ('Finished (exit ' + (d.exitCode != null ? d.exitCode : '?') + ')');
       els.state.className = 'repairs-state ' + (d.ok ? 'repairs-state--good' : 'repairs-state--warn');
+      // The script reports restorePoint only for repairs that try to make one.
+      if (d.restorePoint === false && action !== 'restorepoint') appendLog('\n⚠  No restore point was created (System Restore may be turned off, or one was already made in the last 24 hours). The repair still ran.');
       if (d.restartRecommended) appendLog('\n⚠  A restart is required/recommended to finish this.');
     }).catch((e) => {
       appendLog('[error] ' + ((e && e.message) || e));

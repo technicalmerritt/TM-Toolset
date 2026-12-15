@@ -172,22 +172,38 @@ async function downloadNetworkPacks(opts) {
   return downloadByScope(Object.assign({}, opts, { scope: NET_CATS }));
 }
 
-// Check for updates within a scope (array of lowercased categories, or ['*']).
-// Downloads any in-scope pack we don't already have extracted.
-async function checkUpdates(opts) {
+// Which in-scope packs (array of lowercased categories, or ['*']) are in the
+// current pack list but not yet extracted into the library. This only fetches
+// the small pack list over https and reads it. No BitTorrent traffic.
+async function findMissing(opts) {
   const lib = opts.lib;
   const onProgress = opts.onProgress || (() => {});
   const scope = (opts.scope || []).map((s) => ('' + s).toLowerCase());
-  if (!scope.length) return { checked: 0, added: 0 };
+  if (!scope.length) return { inScope: [], missing: [] };
   const all = scope.indexOf('*') >= 0;
   const { files } = await listPacks(lib, onProgress, opts.onChild);
   const { extractRoot } = dirs(lib);
   const inScope = files.filter((f) => all || scope.indexOf(f.category.toLowerCase()) >= 0);
   const missing = inScope.filter((f) => !fs.existsSync(path.join(extractRoot, extractedName(f.name))));
+  return { inScope, missing };
+}
+
+// Check only: how many in-scope packs are new or updated. Never downloads.
+async function countMissing(opts) {
+  const { inScope, missing } = await findMissing(opts);
+  return { checked: inScope.length, missing: missing.length };
+}
+
+// Check for updates within a scope (array of lowercased categories, or ['*']).
+// Downloads any in-scope pack we don't already have extracted.
+async function checkUpdates(opts) {
+  const onProgress = opts.onProgress || (() => {});
+  if (!(opts.scope || []).length) return { checked: 0, added: 0 };
+  const { inScope, missing } = await findMissing(opts);
   onProgress(inScope.length + ' pack(s) in scope; ' + missing.length + ' new/updated to fetch.');
   if (!missing.length) return { checked: inScope.length, added: 0 };
   const r = await downloadByNames(Object.assign({}, opts, { names: missing.map((f) => f.name) }));
   return { checked: inScope.length, added: r.extracted };
 }
 
-module.exports = { listPacks, downloadByNames, downloadByScope, downloadNetworkPacks, checkUpdates, categoryOf };
+module.exports = { listPacks, downloadByNames, downloadByScope, downloadNetworkPacks, checkUpdates, countMissing, categoryOf };

@@ -42,7 +42,9 @@ $runKeys = @(
 foreach ($rk in $runKeys) {
   $p = Get-ItemProperty -Path $rk.path -ErrorAction SilentlyContinue
   if ($p) {
-    $p.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' } | ForEach-Object {
+    # Leave out only the five properties PowerShell adds itself. A real start-up
+    # entry whose name happens to begin with "PS" must still be listed.
+    $p.PSObject.Properties | Where-Object { @('PSPath', 'PSParentPath', 'PSChildName', 'PSDrive', 'PSProvider') -notcontains $_.Name } | ForEach-Object {
       $suffix = ''
       if ($rk.bit -eq '32') { $suffix = ' (32-bit)' }
       $items += [ordered]@{

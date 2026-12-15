@@ -14,20 +14,22 @@ function diff(aPath, bPath) {
   const len = Math.max(a.length, b.length);
   const min = Math.min(a.length, b.length);
   let diffBytes = 0;
-  const ranges = [];
+  // Changed runs are merged as they are found (runs within 4 KB of each other
+  // count as one region), so two very different files cannot build a list of
+  // millions of tiny ranges and run the app out of memory.
+  const merged = [];
+  const addRange = (from, to) => {
+    const last = merged[merged.length - 1];
+    if (last && from - last[1] <= 4096) last[1] = to;
+    else merged.push([from, to]);
+  };
   let runStart = -1;
   for (let i = 0; i < min; i++) {
     if (a[i] !== b[i]) { diffBytes++; if (runStart < 0) runStart = i; }
-    else if (runStart >= 0) { ranges.push([runStart, i - 1]); runStart = -1; }
+    else if (runStart >= 0) { addRange(runStart, i - 1); runStart = -1; }
   }
-  if (runStart >= 0) ranges.push([runStart, min - 1]);
-  if (a.length !== b.length) { diffBytes += (len - min); ranges.push([min, len - 1]); }
-  const merged = [];
-  for (const r of ranges) {
-    const last = merged[merged.length - 1];
-    if (last && r[0] - last[1] <= 4096) last[1] = r[1];
-    else merged.push([r[0], r[1]]);
-  }
+  if (runStart >= 0) addRange(runStart, min - 1);
+  if (a.length !== b.length) { diffBytes += (len - min); addRange(min, len - 1); }
   const pct = len ? (diffBytes / len * 100) : 0;
 
   const pa = parseFirmware(aPath);

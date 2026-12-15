@@ -127,7 +127,7 @@
       if (presetKeys.has(a.key)) title.appendChild(el('span', 'db-tag db-tag--safe', 'Safe to remove'));
       if (a.bloat) title.appendChild(el('span', 'db-tag db-tag--bloat', 'Bloat'));
       info.appendChild(title);
-      const meta = [a.publisher, a.version, (a.sizeMB ? a.sizeMB + ' MB' : '')].filter(Boolean).join('  ·  ');
+      const meta = [a.publisher, a.version, (a.sizeMB ? a.sizeMB + ' MB' : ''), (a.scope === 'user' ? 'Installed for this user only' : '')].filter(Boolean).join('  ·  ');
       info.appendChild(el('div', 'db-row__meta muted', meta));
       if (a.bloat) info.appendChild(el('div', 'db-row__why', a.bloat));
       row.appendChild(info);
@@ -158,6 +158,10 @@
     let ask = 'Uninstall ' + plural(sel.length, 'app', 'apps') + '?';
     if (nStore) ask += '\n\n' + plural(nStore, 'Store app', 'Store apps') + ' will be removed quietly for every user of this PC. Store apps can usually be put back free from the Microsoft Store.';
     if (nWin) ask += '\n\n' + plural(nWin, 'traditional program', 'traditional programs') + ' may show ' + (nWin === 1 ? 'its' : 'their') + ' own uninstaller. To put one back you would need its installer again, and its settings may be lost.';
+    // A per-user program's uninstaller was put there without administrator
+    // rights, but TM Toolset would run it as administrator.
+    const nUser = apps.filter((a) => selKeys.has(a.key) && a.kind === 'win32' && a.scope === 'user').length;
+    if (nUser) ask += '\n\n' + nUser + ' of these ' + (nUser === 1 ? 'was' : 'were') + ' installed for this user only, without administrator rights. ' + (nUser === 1 ? 'Its uninstaller' : 'Their uninstallers') + ' will run as administrator from here. Only continue if you trust ' + (nUser === 1 ? 'it' : 'them') + ', or remove ' + (nUser === 1 ? 'it' : 'them') + ' from Windows Settings > Apps instead.';
     if (!await window.tmConfirm(ask)) return;
     busy = true; els.uninstall.disabled = true; els.scan.disabled = true;
     els.runner.hidden = false; els.log.textContent = ''; els.state.textContent = 'Running…'; els.state.className = 'repairs-state repairs-state--run';

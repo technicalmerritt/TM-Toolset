@@ -79,6 +79,31 @@ function New-RestorePoint {
   $script:restorePointMade = $made
 }
 
+# Empty a temp folder without ever following a link. A junction or symbolic
+# link is removed as a link (its target is left alone), because in Windows
+# PowerShell 5.1 "Remove-Item -Recurse" follows junctions and would delete
+# whatever they point at. Returns the bytes of the files actually deleted.
+function Remove-TempTree {
+  param([string]$dir)
+  $bytes = [int64]0
+  foreach ($it in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
+    try {
+      $isLink = ((([int]$it.Attributes) -band 1024) -ne 0)   # 1024 = ReparsePoint
+      if ($it.PSIsContainer) {
+        if (-not $isLink) { $bytes += [int64](Remove-TempTree $it.FullName) }
+        # Not recursive: removes an emptied folder, or only the link itself.
+        [IO.Directory]::Delete($it.FullName, $false)
+      } else {
+        $len = [int64]0
+        if (-not $isLink) { $len = [int64]$it.Length }
+        Remove-Item -LiteralPath $it.FullName -Force -ErrorAction Stop
+        $bytes += $len
+      }
+    } catch { }
+  }
+  return $bytes
+}
+
 $code = 0
 $script:restorePointMade = $null
 switch ($Action) {
@@ -96,11 +121,9 @@ switch ($Action) {
     Step 'Clearing temporary files...'
     $freed = [int64]0
     foreach ($p in @("$env:TEMP", "$env:SystemRoot\Temp")) {
-      if (Test-Path $p) {
+      if ($p -and (Test-Path -LiteralPath $p)) {
         Step "Cleaning $p"
-        Get-ChildItem -Path $p -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object {
-          try { $freed += [int64]$_.Length; Remove-Item $_.FullName -Force -Recurse -ErrorAction SilentlyContinue } catch { }
-        }
+        $freed += [int64](Remove-TempTree $p)
       }
     }
     Step ("Done - freed roughly " + [math]::Round($freed / 1MB) + " MB (files in use were skipped).")

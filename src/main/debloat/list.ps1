@@ -6,9 +6,22 @@ try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } c
 trap { try { [Console]::Out.WriteLine('{"ok":false,"error":"list-failed","apps":[]}') } catch { }; exit 0 }
 function Clean { param($s) if ($null -eq $s) { return '' } (("" + $s) -replace '[^\x20-\x7E]', ' ').Trim() }
 
+# Known junk that is flagged even when its name also contains a keep-list word
+# such as "Security", "Driver" or "Update" (antivirus trials, driver updaters).
+$JUNK = @(
+  @{ re = 'McAfee|Norton|Avast|AVG Tech|WebAdvisor'; why = 'Pre-installed AV trial - usually unwanted' },
+  @{ re = 'Driver ?(Updater|Booster|Easy|Reviver)|DriverFix|DriverUpdate'; why = 'Driver-updater utility - usually unwanted' }
+)
+# Store apps are listed by package name (no spaces, e.g. Microsoft.BingNews), so
+# they need their own patterns. Checked for Store apps only.
+$APPXBLOAT = @(
+  @{ re = 'CandyCrush|BubbleWitch|FarmHeroes|MarchofEmpires|HiddenCity|RoyalRevolt|DolbyAccess'; why = 'Pre-installed game / promo app' },
+  @{ re = 'PrimeVideo|WPSOffice'; why = 'Promotional / bundled third-party app' },
+  @{ re = 'HPJumpStart|DellCustomerConnect|DellDigitalDelivery|LenovoNow|LenovoWelcome|LenovoHints|ASUSGiftBox|AcerCollection|AcerJumpstart'; why = 'OEM bloat / promo' },
+  @{ re = 'MicrosoftSolitaireCollection|BingWeather|BingNews|Microsoft\.GetHelp|Microsoft\.Getstarted|MixedReality|WindowsFeedbackHub|Microsoft3DViewer|Microsoft\.MSPaint$|Microsoft\.People$|ZuneVideo'; why = 'Optional Windows app most users do not need' }
+)
 # Patterns that mark something as likely bloat/trialware, with a reason.
 $BLOAT = @(
-  @{ re = 'McAfee|Norton|Avast|AVG Tech|WebAdvisor'; why = 'Pre-installed AV trial - usually unwanted' },
   @{ re = 'WildTangent|Candy Crush|King\.com|Bubble Witch|Farm Heroes|March of Empires|Hidden City|Royal Revolt|Asphalt|Disney|Dolby Access|Hidden'; why = 'Pre-installed game / promo app' },
   @{ re = 'Booking\.com|Amazon|TikTok|Instagram|Facebook|LinkedIn|Netflix|Spotify|Prime Video|ExpressVPN|Keeper|WPS Office|Wondershare|CyberLink|Power2Go'; why = 'Promotional / bundled third-party app' },
   @{ re = 'HP JumpStart|HP Support Solutions|HP Documentation|myHP|Dell Customer Connect|Dell Digital Delivery|Lenovo Now|Lenovo Welcome|Lenovo Hints|ASUS GiftBox|Acer Collection|Acer Jumpstart'; why = 'OEM bloat / promo' },
@@ -17,7 +30,14 @@ $BLOAT = @(
 # Never-touch (system / genuinely useful) - keep these out of the bloat flag.
 $KEEP = 'Edge|Defender|Visual C\+\+|\.NET|Runtime|Redistributable|Driver|Framework|Store|Security|Update|Phone Link|Sticky Notes|Snipping|Terminal|Notepad|Calculator|Photos|Camera'
 
-function IsBloat { param($name) $r = '' ; if ($name -match $KEEP) { return '' } ; foreach ($b in $BLOAT) { if ($name -match $b.re) { return $b.why } } ; return '' }
+function IsBloat {
+  param($name, [switch]$Appx)
+  foreach ($b in $JUNK) { if ($name -match $b.re) { return $b.why } }
+  if ($name -match $KEEP) { return '' }
+  foreach ($b in $BLOAT) { if ($name -match $b.re) { return $b.why } }
+  if ($Appx) { foreach ($b in $APPXBLOAT) { if ($name -match $b.re) { return $b.why } } }
+  return ''
+}
 
 $apps = @()
 $seen = @{}
@@ -28,6 +48,10 @@ $regPaths = @(
   'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
 )
 foreach ($p in $regPaths) {
+  # 'user' = installed for this user only (HKCU), which needs no administrator
+  # rights to write. The app warns before running such an uninstaller elevated.
+  $scope = 'machine'
+  if ($p -like 'HKCU:*') { $scope = 'user' }
   foreach ($k in (Get-ItemProperty $p -ErrorAction SilentlyContinue)) {
     $name = Clean $k.DisplayName
     if (-not $name) { continue }
@@ -42,7 +66,7 @@ foreach ($p in $regPaths) {
     $sizeMB = 0; if ($k.EstimatedSize) { $sizeMB = [int]([double]$k.EstimatedSize / 1024) }
     $apps += [ordered]@{
       kind = 'win32'; name = $name; publisher = Clean $k.Publisher; version = Clean $k.DisplayVersion
-      sizeMB = $sizeMB; key = Clean $key; bloat = (IsBloat $name)
+      sizeMB = $sizeMB; key = Clean $key; bloat = (IsBloat $name); scope = $scope
     }
   }
 }
@@ -57,7 +81,7 @@ foreach ($a in (Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue)) {
   if (-not $name) { continue }
   $apps += [ordered]@{
     kind = 'appx'; name = $name; publisher = Clean $a.Publisher; version = Clean ("$($a.Version)")
-    sizeMB = 0; key = Clean ("$($a.PackageFullName)"); bloat = (IsBloat $name)
+    sizeMB = 0; key = Clean ("$($a.PackageFullName)"); bloat = (IsBloat $name -Appx)
   }
 }
 

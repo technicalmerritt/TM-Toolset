@@ -266,13 +266,34 @@
       for (const c of cards) els.vaultList.appendChild(renderVaultCard(c));
     }).catch(() => {});
   }
+  // " · 12 days old" for a saved card, so old customer cards are easy to spot.
+  function cardAge(c) {
+    const when = Date.parse((c && c.captured) || '');
+    if (!Number.isFinite(when)) return '';
+    const days = Math.floor((Date.now() - when) / 86400000);
+    if (days < 1) return ' · saved today';
+    return ' · ' + days + ' day' + (days === 1 ? '' : 's') + ' old';
+  }
+  // A post goes to whichever ticket is in the top bar when it is sent. After the
+  // technician has agreed to a named ticket, check it is still that one.
+  function sameTicket(t) {
+    const now = window.activeTicket && window.activeTicket.get();
+    if (now && t && String(now.id) === String(t.id)) return true;
+    toast('The ticket in the top bar changed, so nothing was posted. Check the ticket and try again.');
+    return false;
+  }
+  // The ticket number a card was saved under: the first number in its note.
+  function cardTicketNo(c) {
+    const m = String((c && c.ticket) || '').match(/\d+/);
+    return m ? m[0] : '';
+  }
   function kvRow(k, v) { const r = el('div', 'bios-id__row'); r.append(el('span', 'bios-id__k', k), el('span', 'bios-id__v bk-mono', v || '—')); return r; }
   function renderVaultCard(c) {
     const card = el('div', 'drv-panel bios-id');
     const head = el('div', 'bios-id__head');
     head.appendChild(el('strong', null, [c.sysVendor, c.sysModel].filter(Boolean).join(' ') || 'Identity card'));
     if (c.ticket) head.appendChild(el('span', 'bios-id__ticket', c.ticket));
-    head.appendChild(el('span', 'muted bios-id__date', (c.captured || '').replace('T', ' ')));
+    head.appendChild(el('span', 'muted bios-id__date', (c.captured || '').replace('T', ' ') + cardAge(c)));
     card.appendChild(head);
     card.appendChild(kvRow('System serial', c.systemSerial));
     card.appendChild(kvRow('UUID', c.uuid));
@@ -289,12 +310,21 @@
       // tmSyncroPost always posts to the ticket loaded in the top bar. Guard
       // against writing one customer's board identity onto another customer's
       // ticket, mirroring checklist-ui.js doPost().
+      // A card saved under this ticket's number goes straight through. Any other
+      // card (no number, or a different one) is only posted after the technician
+      // has seen which PC it is and which ticket and customer it would go to.
       const t = window.activeTicket && window.activeTicket.get();
-      if (c.ticket && t && String(c.ticket).trim() !== String(t.number).trim()) {
-        toast('This identity card is for ticket ' + c.ticket + '. Load that ticket in the top bar before sending it.');
-        return;
-      }
-      window.tmSyncroPost(post, 'TM Toolset — Board Identity', cardSyncroHtml(c));
+      if (!t) { window.tmSyncroPost(post, 'TM Toolset — Board Identity', cardSyncroHtml(c)); return; } // shows "Load a ticket first"
+      const send = () => window.tmSyncroPost(post, 'TM Toolset — Board Identity', cardSyncroHtml(c));
+      const cardNo = cardTicketNo(c);
+      if (cardNo && cardNo === String(t.number).replace(/\D/g, '')) { send(); return; }
+      const what = [[c.sysVendor, c.sysModel].filter(Boolean).join(' ') || 'This PC', c.systemSerial ? 'serial ' + c.systemSerial : ''].filter(Boolean).join(', ');
+      const from = c.ticket ? 'was saved under “' + c.ticket + '”' : 'was not saved under a ticket number';
+      window.tmConfirm({
+        title: 'Post to ticket #' + t.number + '?',
+        message: 'This identity card (' + what + ') ' + from + '.\n\nPost it to ticket #' + t.number + (t.customerName ? ' for ' + t.customerName : '') + ' as a private note?',
+        okLabel: 'Post to ticket #' + t.number,
+      }).then((yes) => { if (yes && sameTicket(t)) send(); });
     });
     const del = el('button', 'btn btn--ghost btn--sm btn--danger', 'Delete');
     del.type = 'button';
@@ -354,13 +384,23 @@
 
   // ---------- BitLocker guard ----------
   let blData = null;
+  let blSys = null; // model and serial, read here only if the This system page has not loaded them
   function runBitlocker() {
     els.blResult.innerHTML = ''; els.blResult.appendChild(el('p', 'muted', 'Checking BitLocker…'));
     window.bios.bitlocker().then((res) => {
       const d = (res && res.data) || {}; els.blResult.innerHTML = '';
       if (!res || !res.ok || d.ok !== true) { els.blResult.appendChild(el('p', 'test-err', 'BitLocker check failed.')); return; }
       blData = d;
-      if (!d.supported) { els.blResult.appendChild(el('p', 'muted', 'BitLocker is not available on this edition of Windows.')); return; }
+      if (!sysInfo && !blSys && window.bios.info) window.bios.info().then((si) => { if (si && si.ok) blSys = si.data || {}; }).catch(() => {});
+      if (!d.supported) {
+        // The script reports any failure to read BitLocker this way, so never say
+        // the PC is safe: an encrypted PC must not look unencrypted before firmware work.
+        els.blSave.hidden = true; els.blSyncro.hidden = true;
+        els.blResult.appendChild(el('p', 'test-err', d.isAdmin === false
+          ? 'BitLocker could not be checked because TM Toolset is not running as administrator. Run TM Toolset as administrator and check again.'
+          : 'BitLocker status could not be read on this PC. This does not mean the drive is unencrypted. Check with “manage-bde -status” in an administrator Command Prompt before any firmware work.'));
+        return;
+      }
       const vols = d.volumes || [];
       if (d.anyEncrypted) {
         const warn = el('div', 'net-warn net-warn--warn');
@@ -384,15 +424,57 @@
       els.blSave.hidden = !hasKeys; els.blSyncro.hidden = !hasKeys;
     }).catch(() => { els.blResult.innerHTML = ''; els.blResult.appendChild(el('p', 'test-err', 'BitLocker check failed.')); });
   }
+  // Which PC the keys belong to, so a saved file or ticket note can be matched
+  // to the machine later. Only what is known is listed.
+  function pcIdentityLines() {
+    const out = [];
+    const si = sysInfo || blSys || {};
+    if (blData && blData.computer) out.push('Computer: ' + blData.computer);
+    const model = [si.sysVendor, si.sysModel].filter(Boolean).join(' ');
+    if (model) out.push('Model: ' + model);
+    if (si.biosSerial) out.push('Serial: ' + si.biosSerial);
+    return out;
+  }
+  // Drive letters (upper case) that BitLocker protects or is encrypting.
+  function protectedLetters() {
+    const out = [];
+    for (const vv of ((blData && blData.volumes) || [])) {
+      const m = /^([A-Za-z]):/.exec(String(vv.mount || ''));
+      if (m && (vv.protection === 'On' || /encrypt/i.test(String(vv.status || '')))) out.push(m[1].toUpperCase());
+    }
+    return out;
+  }
+  function bitlockerFileName() {
+    const serial = String(((sysInfo || blSys || {}).biosSerial) || (blData && blData.computer) || '').replace(/[^A-Za-z0-9-]+/g, '').slice(0, 30);
+    return 'BitLocker-recovery-keys' + (serial ? '-' + serial : '');
+  }
+  function saveBitlockerKeys() {
+    return window.bios.saveText(bitlockerFileName(), bitlockerText()).then(async (r) => {
+      if (!r || !r.ok) { if (r && !r.cancelled) toast('The file could not be saved: ' + (r.error || 'unknown error') + '. Choose another folder.'); return; }
+      const m = /^([A-Za-z]):/.exec(String(r.path || ''));
+      const letter = m ? m[1].toUpperCase() : '';
+      if (letter && protectedLetters().indexOf(letter) >= 0) {
+        const again = await window.tmConfirm({
+          title: 'Saved on a BitLocker-protected drive',
+          message: 'This file is on drive ' + letter + ':, which BitLocker protects. If that drive locks, the keys are locked inside it.\n\nSave a copy to the USB stick as well, or post it to the ticket.',
+          okLabel: 'Save another copy', cancelLabel: 'Close',
+        });
+        if (again) return saveBitlockerKeys();
+        return;
+      }
+      toast('Saved.');
+    });
+  }
   function bitlockerText() {
     if (!blData) return '';
-    let t = 'TM Toolset - BitLocker recovery keys\n' + (new Date().toLocaleString()) + '\n\n';
+    const id = pcIdentityLines();
+    let t = 'TM Toolset - BitLocker recovery keys\n' + (new Date().toLocaleString()) + '\n' + (id.length ? id.join('\n') + '\n' : '') + '\n';
     for (const vv of (blData.volumes || [])) { t += (vv.mount || '?') + '  [' + vv.protection + ']\n'; for (const k of (vv.keys || [])) { t += '  ID  ' + k.id + '\n  KEY ' + k.password + '\n'; } t += '\n'; }
     return t;
   }
   function bitlockerHtml() {
     const e = window.tmEsc || ((s) => ('' + s));
-    let h = '<p><strong>TM Toolset - BitLocker recovery keys</strong><br>' + e(new Date().toLocaleString()) + '</p>';
+    let h = '<p><strong>TM Toolset - BitLocker recovery keys</strong><br>' + e(new Date().toLocaleString()) + pcIdentityLines().map((l) => '<br>' + e(l)).join('') + '</p>';
     for (const vv of ((blData && blData.volumes) || [])) {
       h += '<p><strong>' + e(vv.mount || '?') + '</strong> [' + e(vv.protection) + ']</p><ul>';
       for (const k of (vv.keys || [])) h += '<li>ID ' + e(k.id) + '<br>KEY ' + e(k.password) + '</li>';
@@ -470,8 +552,20 @@
     $('#pfPickC').addEventListener('click', () => window.bios.pickDump().then((p) => { if (p) { pfC = p; els.pfCand.value = p; } }));
     $('#pfGo').addEventListener('click', runPreflight);
     $('#blGo').addEventListener('click', runBitlocker);
-    $('#blSave').addEventListener('click', () => window.bios.saveText('BitLocker-recovery-keys', bitlockerText()).then((r) => { if (r && r.ok) toast('Saved.'); }));
-    $('#blSyncro').addEventListener('click', () => { if (window.tmSyncroPost) window.tmSyncroPost($('#blSyncro'), 'TM Toolset — BitLocker recovery keys', bitlockerHtml()); else toast('Syncro not available.'); });
+    $('#blSave').addEventListener('click', () => { saveBitlockerKeys().catch((e) => toast('The file could not be saved: ' + ((e && e.message) || e))); });
+    $('#blSyncro').addEventListener('click', async () => {
+      if (!window.tmSyncroPost) { toast('Syncro not available.'); return; }
+      const send = () => window.tmSyncroPost($('#blSyncro'), 'TM Toolset — BitLocker recovery keys', bitlockerHtml());
+      const t = window.activeTicket && window.activeTicket.get();
+      if (!t) { send(); return; } // shows "Load a ticket first"
+      // Recovery keys unlock the customer's drive: name the ticket and customer first.
+      const yes = await window.tmConfirm({
+        title: 'Post recovery keys to ticket #' + t.number + '?',
+        message: 'Post this PC’s BitLocker recovery keys to ticket #' + t.number + (t.customerName ? ' for ' + t.customerName : '') + '?\n\nThey are added as a private note that is not emailed to the customer.',
+        okLabel: 'Post to ticket #' + t.number,
+      });
+      if (yes && sameTicket(t)) send();
+    });
     $('#spiGo').addEventListener('click', spiIdentify);
     els.spiInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') spiIdentify(); });
     $('#vaultCapture').addEventListener('click', captureVault);

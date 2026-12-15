@@ -138,11 +138,14 @@
     try {
       const res = await window.launcher.download({ id: t.id, name: t.name, dest });
       if (!res || res.ok !== true) { setProgress(0, ''); els.prog.hidden = true; toast('Download failed: ' + ((res && res.error) || ''), 'error'); return; }
+      // The size is shown so an unexpectedly small or large file stands out;
+      // the SHA-256 is written to the activity log for comparing later.
+      const size = res.bytes ? ' (' + (res.bytes / 1048576).toFixed(1) + ' MB)' : '';
       if (dest === 'usb') {
         window.dispatchEvent(new Event('tm-tools-changed'));
-        toast(t.name + ' added to My Tools' + (res.portable ? ' on the USB toolkit.' : '.'));
+        toast(t.name + ' added to My Tools' + (res.portable ? ' on the USB toolkit' : '') + size + '.');
       } else {
-        toast(t.name + ' downloaded to your Downloads folder.');
+        toast(t.name + ' downloaded to your Downloads folder' + size + '.');
       }
       closeModal();
     } catch (e) {
@@ -221,7 +224,8 @@
     if (feedInput && window.launcher && window.launcher.toolsGetFeedUrl) {
       window.launcher.toolsGetFeedUrl().then((r) => { if (r && r.url) feedInput.value = r.url; }).catch(() => {});
       feedSave && feedSave.addEventListener('click', () => {
-        window.launcher.toolsSetFeedUrl(feedInput.value.trim()).then(() => {
+        window.launcher.toolsSetFeedUrl(feedInput.value.trim()).then((r) => {
+          if (r && r.ok === false) { if (feedStatus) feedStatus.textContent = (r.error || 'Could not save.') + ' Nothing was changed.'; return; }
           if (feedStatus) feedStatus.textContent = 'Saved. Refreshing the tools feed…';
           NEW = new Set();
           loadFeed();

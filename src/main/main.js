@@ -129,8 +129,8 @@ const TOOL_DL = {
   procexp: { dl: 'https://live.sysinternals.com/procexp64.exe', file: 'procexp64.exe' },
   procmon: { dl: 'https://live.sysinternals.com/Procmon64.exe', file: 'Procmon64.exe' },
   rufus: { gh: 'pbatard/rufus', match: '^rufus-[0-9.]+\\.exe$' },
-  crystaldiskinfo: { dl: 'https://sourceforge.net/projects/crystaldiskinfo/files/latest/download', file: 'CrystalDiskInfo-setup.exe' },
-  crystaldiskmark: { dl: 'https://sourceforge.net/projects/crystaldiskmark/files/latest/download', file: 'CrystalDiskMark-setup.exe' },
+  // CrystalDiskInfo and CrystalDiskMark are not here: their "latest" link is a
+  // zip from a mirror, not a program, so they are added from the official site.
 };
 
 async function resolveDownload(id) {
@@ -203,6 +203,33 @@ async function downloadToFile(url, destPath, onProgress, opts) {
     await new Promise((r) => out.end(r));
   }
   return { bytes: received };
+}
+
+// A downloaded tool is run as administrator later, so it is only kept when it
+// came over https all the way, is complete and really is a Windows program. It
+// is fetched to a ".part" file first, so a failed download never replaces or
+// damages a copy that already works.
+const NOT_A_PROGRAM_MSG = 'The download was not a Windows program (the site sent something else, such as a web page or a zip file), so it was not kept. Open the official website, download it yourself, then use "Add a downloaded file".';
+async function downloadProgram(url, destPath, onProgress) {
+  const part = destPath + '.part';
+  try {
+    await downloadToFile(url, part, onProgress, { httpsOnly: true });
+    const size = (await fsp.stat(part)).size;
+    const head = Buffer.alloc(2);
+    const fd = await fsp.open(part, 'r');
+    try { await fd.read(head, 0, 2, 0); } finally { await fd.close(); }
+    if (size < 10240 || head[0] !== 0x4D || head[1] !== 0x5A) throw new Error(NOT_A_PROGRAM_MSG);
+    const sha256 = await sha256File(part);
+    try { await fsp.rename(part, destPath); } catch (e) {
+      // Windows will not replace a program that is running.
+      if (fs.existsSync(destPath)) throw new Error('The new copy could not replace the one already there, probably because that program is open. Close it and try again. The existing copy was not changed.');
+      throw e;
+    }
+    return { bytes: size, sha256 };
+  } catch (err) {
+    try { await fsp.unlink(part); } catch { /* nothing to tidy up */ }
+    throw err;
+  }
 }
 
 // Salvage the first complete top-level JSON object from a string, ignoring any
@@ -657,13 +684,22 @@ function pruneActivityLog() {
   } catch { /* never block start-up on log housekeeping */ }
 }
 
+// A feed address typed in Settings must be https, so the list cannot be changed
+// on its way here. Returns '' for "not set" and null for an address to refuse.
+const FEED_HTTPS_MSG = 'The feed address must start with https://';
+function httpsFeedUrl(v) {
+  const s = String(v == null ? '' : v).trim();
+  if (!s) return '';
+  try { return new URL(s).protocol === 'https:' ? s : null; } catch { return null; }
+}
+
 // ---- Recommended-tools feed: bundled list, optionally refreshed from a URL ----
 async function loadToolsFeed() {
   let feed = { updated: '', tools: [] };
   try { feed = JSON.parse(fs.readFileSync(path.join(__dirname, 'tools', 'feed.json'), 'utf8')); } catch { /* ignore */ }
   let source = 'bundled';
   let url = '';
-  try { const cfg = await readConfig(); if (cfg.toolsFeedUrl && typeof cfg.toolsFeedUrl === 'string') url = cfg.toolsFeedUrl.trim(); } catch { /* ignore */ }
+  try { const cfg = await readConfig(); if (cfg.toolsFeedUrl && typeof cfg.toolsFeedUrl === 'string') url = httpsFeedUrl(cfg.toolsFeedUrl) || ''; } catch { /* ignore */ }
   const cachePath = path.join(getDataDir(), 'tools-feed-cache.json');
   if (url) {
     try {
@@ -671,7 +707,7 @@ async function loadToolsFeed() {
       const to = setTimeout(() => ctrl.abort(), 6000);
       const res = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'TM-Toolset' } });
       clearTimeout(to);
-      if (res.ok) {
+      if (res.ok && /^https:/i.test(res.url || url)) {
         const remote = await res.json();
         if (remote && Array.isArray(remote.tools)) { feed = remote; source = 'remote'; try { fs.writeFileSync(cachePath, JSON.stringify(remote)); } catch { /* ignore */ } }
       }
@@ -688,7 +724,7 @@ async function loadM365Feed() {
   try { feed = JSON.parse(fs.readFileSync(path.join(__dirname, 'm365', 'feed.json'), 'utf8')); } catch { /* ignore */ }
   let source = 'bundled';
   let url = '';
-  try { const cfg = await readConfig(); if (cfg.m365FeedUrl && typeof cfg.m365FeedUrl === 'string') url = cfg.m365FeedUrl.trim(); } catch { /* ignore */ }
+  try { const cfg = await readConfig(); if (cfg.m365FeedUrl && typeof cfg.m365FeedUrl === 'string') url = httpsFeedUrl(cfg.m365FeedUrl) || ''; } catch { /* ignore */ }
   const cachePath = path.join(getDataDir(), 'm365-feed-cache.json');
   if (url) {
     try {
@@ -696,7 +732,7 @@ async function loadM365Feed() {
       const to = setTimeout(() => ctrl.abort(), 6000);
       const res = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'TM-Toolset' } });
       clearTimeout(to);
-      if (res.ok) {
+      if (res.ok && /^https:/i.test(res.url || url)) {
         const remote = await res.json();
         if (remote && Array.isArray(remote.updates)) { feed = remote; source = 'remote'; try { fs.writeFileSync(cachePath, JSON.stringify(remote)); } catch { /* ignore */ } }
       }
@@ -762,9 +798,10 @@ async function addPackScope(cats) {
   return next;
 }
 
-// When the "keep packs up to date" switch is on, quietly fetch any new/updated
-// packs in the remembered scope a few seconds after launch, so the offline
-// library stays current without the tech doing anything.
+// When the start-up check is switched on, look a few seconds after launch for
+// packs that are newer than the library holds, and say how many there are.
+// It only reads the pack list over https. It never downloads a pack, because
+// that uses BitTorrent and the stick may be plugged into a customer's network.
 function maybeAutoUpdatePacks() {
   setTimeout(async () => {
     try {
@@ -773,12 +810,44 @@ function maybeAutoUpdatePacks() {
       const scope = Array.isArray(cfg.packsScope) ? cfg.packsScope : [];
       if (!scope.length) return;
       const lib = await getDriverLib();
-      sendDriversProgress('Auto-update: checking your driverpacks are current…');
-      const r = await driverpacks.checkUpdates({ lib, scope, onProgress: sendDriversProgress, onChild: (c) => { packChild = c; } });
-      if (r.added) await reindexDriverLib(lib);
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('drivers:autoDone', r);
+      sendDriversProgress('Checking whether newer driverpacks are available (nothing is downloaded)…');
+      const r = await driverpacks.countMissing({ lib, scope, onProgress: sendDriversProgress, onChild: (c) => { packChild = c; } });
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('drivers:autoDone', { checked: r.checked, available: r.missing, added: 0 });
     } catch { /* best-effort; never blocks startup */ } finally { packChild = null; }
   }, 9000);
+}
+
+// The repairs the Repairs tab can run. Anything else is refused in main.
+const REPAIR_ACTIONS = ['restorepoint', 'sfc', 'clearpending', 'dism', 'chkdsk', 'wureset', 'netreset', 'flushdns', 'cleartemp'];
+// sfc.exe writes 16-bit text, which arrives with a blank between every letter
+// ("W i n d o w s   R e s o u r c e"). When every second character of a line
+// is a blank, drop those blanks so the line reads normally.
+function unspaceWide(line) {
+  const s = String(line == null ? '' : line).trim();
+  if (s.length < 3) return s;
+  for (let i = 1; i < s.length; i += 2) if (s[i] !== ' ') return s;
+  let out = '';
+  for (let i = 0; i < s.length; i += 2) out += s[i];
+  return out.replace(/\s+$/, '');
+}
+
+// A BIOS dump is at most 64 MB. Refuse anything far larger before it is read
+// into memory, so a disk image picked by mistake cannot freeze the window.
+const BIOS_MAX_BYTES = 256 * 1024 * 1024;
+function biosFileProblem(p) {
+  let st;
+  try { st = fs.statSync(p); } catch { return 'no-file'; }
+  if (!st.isFile()) return 'no-file';
+  if (st.size > BIOS_MAX_BYTES) return 'That file is too large to be a BIOS dump (' + Math.round(st.size / 1048576) + ' MB). Choose the firmware file itself.';
+  return '';
+}
+
+// A file name in dir that is not already taken: "name", then "name-2", "name-3"...
+// so saving never silently replaces an earlier file.
+function freeFileLabel(dir, label, ext) {
+  if (!fs.existsSync(path.join(dir, label + ext))) return label;
+  for (let n = 2; n < 1000; n++) if (!fs.existsSync(path.join(dir, label + '-' + n + ext))) return label + '-' + n;
+  return label + '-' + Date.now();
 }
 
 // ---- Microsoft Update Catalog: search + resolve direct download links ----
@@ -792,7 +861,8 @@ async function catalogSearch(query) {
   const html = await res.text();
   const out = [];
   const seen = new Set();
-  const re = /id="([0-9a-fA-F-]{36})_link"[^>]*>([\s\S]*?)<\/a>/g;
+  // The catalogue page writes these ids in single quotes; accept either kind.
+  const re = /id=["']([0-9a-fA-F-]{36})_link["'][^>]*>([\s\S]*?)<\/a>/g;
   let m;
   while ((m = re.exec(html)) !== null) {
     const id = m[1];
@@ -812,6 +882,16 @@ function expandCab(cab, dir) {
   });
 }
 
+// A catalogue download is installed as a driver later, so it is only fetched
+// from a Microsoft address and only over https. Returns '' for anything else.
+function catalogFileUrl(raw) {
+  let u;
+  try { u = new URL(String(raw)); } catch { return ''; }
+  if (u.protocol === 'http:' && !u.port) u.protocol = 'https:';
+  if (u.protocol !== 'https:' || u.username || u.password || u.port) return '';
+  return /(^|\.)(windowsupdate\.com|microsoft\.com)$/.test(u.hostname.toLowerCase()) ? u.href : '';
+}
+
 async function catalogDownload(id, title, lib, onProgress) {
   const body = 'updateIDs=' + encodeURIComponent(JSON.stringify([{ size: 0, languages: '', uidInfo: id, updateID: id }]));
   const res = await fetch('https://www.catalog.update.microsoft.com/DownloadDialog.aspx', {
@@ -825,8 +905,14 @@ async function catalogDownload(id, title, lib, onProgress) {
   const seen = new Set();
   const re = /(https?:\/\/[^'"\s]+\.(?:cab|exe|msi|msu|zip))/gi;
   let m;
-  while ((m = re.exec(txt)) !== null) { if (!seen.has(m[1])) { seen.add(m[1]); urls.push(m[1]); } }
-  if (!urls.length) throw new Error('No download link found (the catalog layout may have changed).');
+  let found = 0;
+  while ((m = re.exec(txt)) !== null) {
+    found++;
+    const safeUrl = catalogFileUrl(m[1]);
+    if (safeUrl && !seen.has(safeUrl)) { seen.add(safeUrl); urls.push(safeUrl); }
+  }
+  if (!found) throw new Error('No download link found (the catalog layout may have changed).');
+  if (!urls.length) throw new Error('The catalogue only offered downloads from addresses that are not Microsoft\'s, so nothing was downloaded.');
   const safe = (title || id).replace(/[^\w.() -]+/g, '_').slice(0, 80).trim() || id;
   const destDir = path.join(lib, 'catalog_' + safe);
   await fsp.mkdir(destDir, { recursive: true });
@@ -835,7 +921,7 @@ async function catalogDownload(id, title, lib, onProgress) {
     const fname = (decodeURIComponent(u.split('/').pop().split('?')[0]) || 'driver.bin').replace(/[^\w.() -]+/g, '_');
     const dest = path.join(destDir, fname);
     if (onProgress) onProgress('Downloading ' + fname + ' …');
-    await downloadToFile(u, dest, (pct) => { if (onProgress && pct >= 0 && pct % 10 === 0) onProgress('Downloading ' + fname + ' … ' + pct + '%'); });
+    await downloadToFile(u, dest, (pct) => { if (onProgress && pct >= 0 && pct % 10 === 0) onProgress('Downloading ' + fname + ' … ' + pct + '%'); }, { httpsOnly: true });
     files.push(dest);
     if (/\.cab$/i.test(dest)) {
       if (onProgress) onProgress('Expanding ' + fname + ' …');
@@ -1129,7 +1215,8 @@ function registerIpc() {
       } else {
         destPath = path.join(app.getPath('downloads'), file);
       }
-      await downloadToFile(url, destPath, onProgress);
+      const got = await downloadProgram(url, destPath, onProgress);
+      tmLog('tools', 'download', 'ok', file + ', ' + got.bytes + ' bytes, sha256 ' + got.sha256);
       let tool = null;
       if (dest === 'usb') {
         const config = await readConfig();
@@ -1140,7 +1227,7 @@ function registerIpc() {
         config.tools.push(tool);
         await writeConfig(config);
       }
-      return { ok: true, dest, path: destPath, tool: tool ? toolForRenderer(tool) : null, portable: path.dirname(getDataDir()) === path.dirname(process.execPath) };
+      return { ok: true, dest, path: destPath, bytes: got.bytes, sha256: got.sha256, tool: tool ? toolForRenderer(tool) : null, portable: path.dirname(getDataDir()) === path.dirname(process.execPath) };
     } catch (err) {
       return { ok: false, error: (err && err.message) || String(err) };
     }
@@ -1228,7 +1315,11 @@ function registerIpc() {
   });
 
   ipcMain.handle('tools:getFeedUrl', async () => { const cfg = await readConfig(); return { url: cfg.toolsFeedUrl || '' }; });
-  ipcMain.handle('tools:setFeedUrl', async (_evt, args) => { const cfg = await readConfig(); cfg.toolsFeedUrl = String((args && args.url) || '').trim(); await writeConfig(cfg); return { ok: true }; });
+  ipcMain.handle('tools:setFeedUrl', async (_evt, args) => {
+    const url = httpsFeedUrl(args && args.url);
+    if (url === null) return { ok: false, error: FEED_HTTPS_MSG };
+    const cfg = await readConfig(); cfg.toolsFeedUrl = url; await writeConfig(cfg); return { ok: true };
+  });
 
   // ---- Microsoft 365: what's new (curated) + training + live roadmap ----
   ipcMain.handle('m365:feed', async () => {
@@ -1257,7 +1348,11 @@ function registerIpc() {
     catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
   ipcMain.handle('m365:getFeedUrl', async () => { const cfg = await readConfig(); return { url: cfg.m365FeedUrl || '' }; });
-  ipcMain.handle('m365:setFeedUrl', async (_evt, args) => { const cfg = await readConfig(); cfg.m365FeedUrl = String((args && args.url) || '').trim(); await writeConfig(cfg); return { ok: true }; });
+  ipcMain.handle('m365:setFeedUrl', async (_evt, args) => {
+    const url = httpsFeedUrl(args && args.url);
+    if (url === null) return { ok: false, error: FEED_HTTPS_MSG };
+    const cfg = await readConfig(); cfg.m365FeedUrl = url; await writeConfig(cfg); return { ok: true };
+  });
 
   // ---- Feedback log: bugs/ideas the tech jots down, batched for review later ----
   function fbPath() { return path.join(getDataDir(), 'feedback.json'); }
@@ -3347,10 +3442,27 @@ function registerIpc() {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('drivers:progress', msg);
   };
 
+  // The page never chooses a folder or a program by itself. A folder is only
+  // accepted when the technician picked it in main's own dialog during this
+  // run, a library package only when the last library list showed it, and the
+  // SDIO program is saved by the dialog handler, never taken from the page.
+  const pathKey = (p) => path.resolve(String(p == null ? '' : p)).toLowerCase();
+  const pickedFolders = new Set();
+  const wasPicked = (p) => typeof p === 'string' && !!p.trim() && pickedFolders.has(pathKey(p));
+  const insideDir = (child, dir) => {
+    const rel = path.relative(path.resolve(String(dir)), path.resolve(String(child)));
+    return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+  };
+  const isFileAt = (p) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
+  const isFolderAt = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
+  let libFolders = null; // package folders shown by the last library list
+
   ipcMain.handle('drivers:getLibrary', async () => ({ path: await getDriverLib() }));
   ipcMain.handle('drivers:setLibrary', async (_evt, args) => {
     const p = String((args && args.path) || '').trim();
     if (!p) return { ok: false };
+    if (!wasPicked(p) || !isFolderAt(p)) return { ok: false, error: 'Choose the library folder with the Change button.' };
+    libFolders = null;
     const cfg = await readConfig();
     cfg.driverLibrary = p;
     await writeConfig(cfg);
@@ -3372,25 +3484,45 @@ function registerIpc() {
 
   ipcMain.handle('drivers:library', async (_evt, args) => {
     const a = args || {};
+    const action = String(a.action || '');
+    if (!['list', 'index', 'harvest', 'import', 'install', 'remove'].includes(action)) return { ok: false, error: 'That library action is not recognised.' };
     const lib = await getDriverLib();
-    const scriptArgs = ['-Action', String(a.action || ''), '-Lib', lib];
-    if (a.source) scriptArgs.push('-Source', String(a.source));
-    if (a.inf)    scriptArgs.push('-Inf', String(a.inf));
-    if (a.target) scriptArgs.push('-Target', String(a.target));
-    if (a.image)  scriptArgs.push('-Image', String(a.image));
+    const scriptArgs = ['-Action', action, '-Lib', lib];
+    if (action === 'import') {
+      if (!wasPicked(a.source) || !isFolderAt(a.source)) return { ok: false, error: 'Choose the folder to import with the Import a folder button.' };
+      scriptArgs.push('-Source', path.resolve(a.source));
+    } else if (action === 'install') {
+      // One named driver at a time. Without a file, pnputil would add every
+      // driver in the library (other PCs' drivers included) to this PC.
+      const inf = typeof a.inf === 'string' ? a.inf.trim() : '';
+      if (!inf) return { ok: false, error: 'No driver was chosen, so nothing was installed. Press Rescan and choose the driver to install.' };
+      if (!/\.inf$/i.test(inf) || !insideDir(inf, lib) || !isFileAt(inf)) return { ok: false, error: 'That driver file is not in the driver library, so it was not installed. On the Library tab press Refresh list, then Rescan and try again.' };
+      scriptArgs.push('-Inf', path.resolve(inf));
+    } else if (action === 'remove') {
+      const target = typeof a.target === 'string' ? a.target.trim() : '';
+      if (!target || !libFolders || !libFolders.has(pathKey(target)) || !insideDir(target, lib)) return { ok: false, error: 'That package is not in the library list, so nothing was removed. Press Refresh list and try again.' };
+      scriptArgs.push('-Target', path.resolve(target));
+    }
     try {
       const data = await runPowerShellScript({
         scriptPath: path.join(__dirname, 'drivers', 'library.ps1'),
         scriptArgs,
         onProgress: driversProgress,
-        timeoutMs: 3600000, // up to 1h (big libraries / injects)
+        timeoutMs: 3600000, // up to 1h (big libraries)
       });
+      if (action === 'list') {
+        const pkgs = (data && data.summary && Array.isArray(data.summary.packages)) ? data.summary.packages : [];
+        libFolders = new Set(pkgs.filter((p) => p && typeof p.folder === 'string' && p.folder).map((p) => pathKey(p.folder)));
+      } else if (action === 'remove' && libFolders) {
+        libFolders.delete(pathKey(a.target));
+      }
       return { ok: true, data };
     } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
 
   ipcMain.handle('drivers:wu', async (_evt, args) => {
     const mode = String((args && args.mode) || 'scan');
+    if (mode !== 'scan' && mode !== 'install') return { ok: false, error: 'That Windows Update action is not recognised.' };
     try {
       const data = await runPowerShellScript({
         scriptPath: path.join(__dirname, 'drivers', 'wu.ps1'),
@@ -3420,13 +3552,17 @@ function registerIpc() {
   ipcMain.handle('drivers:openLibrary', async () => {
     const lib = await getDriverLib();
     try { await fsp.mkdir(lib, { recursive: true }); } catch { /* ignore */ }
+    // Only ever open a folder: Windows would run a file handed to openPath.
+    if (!isFolderAt(lib)) return false;
     shell.openPath(lib);
     return true;
   });
 
   ipcMain.handle('drivers:pickFolder', async () => {
     const r = await dialog.showOpenDialog(mainWindow, { title: 'Choose a folder', properties: ['openDirectory'] });
-    return r.canceled ? null : r.filePaths[0];
+    if (r.canceled || !r.filePaths[0]) return null;
+    pickedFolders.add(pathKey(r.filePaths[0]));
+    return r.filePaths[0];
   });
 
   // ---- Snappy Driver Installer integration (bundle + drive via CLI) ----
@@ -3437,10 +3573,12 @@ function registerIpc() {
     return { exe, packs, exists: !!(exe && fs.existsSync(exe)) };
   });
   ipcMain.handle('drivers:setSdi', async (_evt, args) => {
+    // Only the packs folder is set here, and only to a folder picked in main's
+    // dialog. The program is saved by drivers:pickSdiExe.
     const a = args || {};
+    if (!wasPicked(a.packs) || !isFolderAt(a.packs)) return { ok: false, error: 'Choose the packs folder with the Change button.' };
     const cfg = await readConfig();
-    if (typeof a.exe === 'string') cfg.sdioExe = a.exe;
-    if (typeof a.packs === 'string') cfg.sdioPacks = a.packs;
+    cfg.sdioPacks = path.resolve(a.packs);
     await writeConfig(cfg);
     return { ok: true };
   });
@@ -3448,16 +3586,21 @@ function registerIpc() {
     const r = await dialog.showOpenDialog(mainWindow, {
       title: 'Locate SDIO (Snappy Driver Installer) executable',
       properties: ['openFile'],
-      filters: [{ name: 'SDIO', extensions: ['exe'] }, { name: 'All files', extensions: ['*'] }],
+      filters: [{ name: 'SDIO', extensions: ['exe'] }],
     });
-    return r.canceled ? null : r.filePaths[0];
+    if (r.canceled || !r.filePaths[0]) return null;
+    const exe = r.filePaths[0];
+    if (!/\.exe$/i.test(exe) || !isFileAt(exe)) return { ok: false, error: 'That is not a program (.exe) file, so it was not saved. Choose the SDIO .exe file.' };
+    const cfg = await readConfig(); cfg.sdioExe = exe; await writeConfig(cfg);
+    return exe;
   });
   ipcMain.handle('drivers:launchSdi', async (_evt, args) => {
     const a = args || {};
     const cfg = await readConfig();
-    const exe = (a.exe || cfg.sdioExe || '').trim();
-    const packs = (a.packs || cfg.sdioPacks || path.join(await getDriverLib(), 'SDI-DriverPacks')).trim();
-    if (!exe || !fs.existsSync(exe)) return { ok: false, error: 'not-found' };
+    // The program and folder come from the saved settings only, never from the page.
+    const exe = (typeof cfg.sdioExe === 'string' ? cfg.sdioExe : '').trim();
+    const packs = ((typeof cfg.sdioPacks === 'string' && cfg.sdioPacks.trim()) || path.join(await getDriverLib(), 'SDI-DriverPacks')).trim();
+    if (!exe || !/\.exe$/i.test(exe) || !isFileAt(exe)) return { ok: false, error: 'not-found' };
     try { await fsp.mkdir(packs, { recursive: true }); } catch { /* ignore */ }
     const sdioArgs = ['-drp_dir:' + packs, '-index_dir:' + path.join(packs, 'indexes')];
     if (a.mode === 'checkupdates') sdioArgs.push('-checkupdates');
@@ -3674,7 +3817,8 @@ function registerIpc() {
 
   ipcMain.handle('bios:parse', async (_evt, args) => {
     const p = String((args && args.path) || '');
-    if (!p || !fs.existsSync(p)) return { ok: false, error: 'no-file' };
+    const bad = p ? biosFileProblem(p) : 'no-file';
+    if (bad) return { ok: false, error: bad };
     try { return { ok: true, data: biosparse.parseFirmware(p) }; }
     catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
@@ -3682,7 +3826,8 @@ function registerIpc() {
   // Parse + expert advisor: verdict, confidence, findings, guided next steps.
   ipcMain.handle('bios:analyze', async (_evt, args) => {
     const p = String((args && args.path) || '');
-    if (!p || !fs.existsSync(p)) return { ok: false, error: 'no-file' };
+    const bad = p ? biosFileProblem(p) : 'no-file';
+    if (bad) return { ok: false, error: bad };
     try {
       const parsed = biosparse.parseFirmware(p);
       return { ok: true, data: { parse: parsed, advice: biosanalyze.analyze(parsed) } };
@@ -3720,6 +3865,11 @@ function registerIpc() {
     if (!inPath || !fs.existsSync(inPath)) return { ok: false, error: 'no-input' };
     const exe = path.join(__dirname, 'bios', 'bin', 'UEFIExtract.exe');
     if (!fs.existsSync(exe)) return { ok: false, error: 'tool-missing' };
+    // A report left by an earlier run must never be shown as this run's result:
+    // remove it first, and afterwards accept only a report written by this run.
+    const rep = inPath + '.report.txt';
+    const startedMs = Date.now();
+    try { fs.unlinkSync(rep); } catch { /* no earlier report, or it could not be removed (checked by date below) */ }
     return new Promise((resolve) => {
       let child;
       try { child = spawn(exe, [inPath, 'report'], { cwd: path.dirname(exe), windowsHide: true }); }
@@ -3728,16 +3878,17 @@ function registerIpc() {
       child.stderr.on('data', (d) => { err += d.toString(); });
       child.on('error', (e) => resolve({ ok: false, error: e.message }));
       child.on('close', async (code) => {
-        const rep = inPath + '.report.txt';
         try {
-          if (fs.existsSync(rep)) {
+          let fresh = false;
+          try { fresh = fs.statSync(rep).mtimeMs >= startedMs - 2000; } catch { fresh = false; }
+          if (fresh) {
             let txt = await fsp.readFile(rep, 'utf8');
             const cap = 400000;
             const truncated = txt.length > cap;
             if (truncated) txt = txt.slice(0, cap);
             resolve({ ok: true, report: txt, truncated, reportPath: rep });
           } else {
-            resolve({ ok: false, error: (err.trim() || ('UEFIExtract produced no report (exit ' + code + ').')) });
+            resolve({ ok: false, error: (err.trim() || ('UEFIExtract produced no report for this file (exit ' + code + '). The file may not be a UEFI image.')) });
           }
         } catch (e) { resolve({ ok: false, error: e.message }); }
       });
@@ -3747,24 +3898,35 @@ function registerIpc() {
   // Firmware diff + pre-flash safety cross-check.
   ipcMain.handle('bios:diff', async (_evt, args) => {
     const a = String((args && args.a) || ''); const b = String((args && args.b) || '');
-    if (!fs.existsSync(a) || !fs.existsSync(b)) return { ok: false, error: 'no-file' };
+    const bad = biosFileProblem(a) || biosFileProblem(b);
+    if (bad) return { ok: false, error: bad };
     try { return { ok: true, data: biosdiff.diff(a, b) }; }
     catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
   ipcMain.handle('bios:preflight', async (_evt, args) => {
     const t = String((args && args.target) || ''); const c = String((args && args.candidate) || '');
-    if (!fs.existsSync(t) || !fs.existsSync(c)) return { ok: false, error: 'no-file' };
+    const bad = biosFileProblem(t) || biosFileProblem(c);
+    if (bad) return { ok: false, error: bad };
     try { return { ok: true, data: biosdiff.preflight(t, c) }; }
     catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
   ipcMain.handle('bios:bitlocker', async () => {
-    try { return { ok: true, data: await runPowerShellScript({ scriptPath: path.join(__dirname, 'bios', 'bitlocker.ps1'), timeoutMs: 60000 }) }; }
-    catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
+    try {
+      const data = await runPowerShellScript({ scriptPath: path.join(__dirname, 'bios', 'bitlocker.ps1'), timeoutMs: 60000 });
+      // The computer name goes with the keys, so a saved key file or ticket note
+      // can be matched to the PC it belongs to.
+      if (data && typeof data === 'object') { try { data.computer = String(require('node:os').hostname() || '').replace(/[^\x20-\x7E]/g, '').slice(0, 63); } catch { data.computer = ''; } }
+      return { ok: true, data };
+    } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
   ipcMain.handle('bios:saveText', async (_evt, args) => {
-    const name = String((args && args.name) || 'TM-notes') + '.txt';
+    const name = (String((args && args.name) || 'TM-notes').replace(/[^\w.() -]+/g, '_').slice(0, 80) || 'TM-notes') + '.txt';
     try {
-      const picked = await dialog.showSaveDialog(mainWindow, { title: 'Save', defaultPath: name, filters: [{ name: 'Text', extensions: ['txt'] }] });
+      // Start in the portable data folder when TM Toolset runs from a USB stick,
+      // so the file is not saved on the PC being worked on by default.
+      let defaultPath = name;
+      try { const dir = getDataDir(); if (path.dirname(dir) === path.dirname(process.execPath)) defaultPath = path.join(dir, name); } catch { /* keep the plain name */ }
+      const picked = await dialog.showSaveDialog(mainWindow, { title: 'Save', defaultPath, filters: [{ name: 'Text', extensions: ['txt'] }] });
       if (picked.canceled || !picked.filePath) return { ok: false, cancelled: true };
       await fsp.writeFile(picked.filePath, String((args && args.text) || ''), 'utf8');
       return { ok: true, path: picked.filePath };
@@ -3791,14 +3953,21 @@ function registerIpc() {
 
   // ---- Debloat (installed software + bloat flags + uninstall) ----
   const debloatProgress = (msg) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('debloat:progress', msg); };
+  // Only a program that the last list showed can be uninstalled, so the page
+  // cannot name a registry key or package the technician never saw.
+  let debloatKnown = null;
   ipcMain.handle('debloat:list', async () => {
-    try { return { ok: true, data: await runPowerShellScript({ scriptPath: path.join(__dirname, 'debloat', 'list.ps1'), timeoutMs: 120000 }) }; }
-    catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
+    try {
+      const data = await runPowerShellScript({ scriptPath: path.join(__dirname, 'debloat', 'list.ps1'), timeoutMs: 120000 });
+      debloatKnown = new Set(((data && Array.isArray(data.apps)) ? data.apps : []).filter((x) => x && x.key).map((x) => String(x.kind) + '|' + String(x.key)));
+      return { ok: true, data };
+    } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
   ipcMain.handle('debloat:uninstall', async (_evt, args) => {
     const kind = String((args && args.kind) || ''); const key = String((args && args.key) || '');
     if (kind !== 'appx' && kind !== 'win32') return { ok: false, error: 'That kind of program is not recognised.' };
     if (!key || key.length > 200 || /[\\/\u0000-\u001f"]/.test(key) || key.includes('..')) return { ok: false, error: 'That program could not be identified, so nothing was removed.' };
+    if (!debloatKnown || !debloatKnown.has(kind + '|' + key)) return { ok: false, error: 'That program is not in the list TM Toolset last read, so nothing was removed. Scan the installed software again and retry.' };
     try {
       const data = await runPowerShellScript({ scriptPath: path.join(__dirname, 'debloat', 'uninstall.ps1'), scriptArgs: ['-Kind', kind, '-Key', key], onProgress: debloatProgress, timeoutMs: 900000 });
       tmLog('debloat', 'uninstall ' + kind, (data && data.ok) ? 'ok' : ('err ' + ((data && data.error) || (data && data.exitCode))), key);
@@ -3917,7 +4086,7 @@ function registerIpc() {
       if (!data || data.ok !== true) return { ok: false, error: 'capture-failed' };
       data.ticket = String((args && args.note) || '').replace(/[^\x20-\x7E]/g, '').trim();
       const tk = data.ticket ? (data.ticket.replace(/[^\w.() -]+/g, '_').slice(0, 20) + '_') : '';
-      const label = (tk + [data.sysVendor, data.sysModel, data.systemSerial].filter(Boolean).join(' ')).replace(/[^\w.() -]+/g, '_').trim().slice(0, 90) || ('identity_' + Date.now());
+      const label = freeFileLabel(getIdentityDir(), (tk + [data.sysVendor, data.sysModel, data.systemSerial].filter(Boolean).join(' ')).replace(/[^\w.() -]+/g, '_').trim().slice(0, 90) || ('identity_' + Date.now()), '.json');
       data.label = label;
       const file = path.join(getIdentityDir(), label + '.json');
       await fsp.writeFile(file, JSON.stringify(data, null, 2), 'utf8');
@@ -3965,7 +4134,7 @@ function registerIpc() {
       candidates: Array.isArray(c.candidates) ? c.candidates : [], ticket: note,
     };
     const tk = note ? (note.replace(/[^\w.() -]+/g, '_').slice(0, 20) + '_') : '';
-    const label = (tk + [card.sysVendor, card.sysModel, card.systemSerial].filter(Boolean).join(' ')).replace(/[^\w.() -]+/g, '_').trim().slice(0, 90) || ('dump_' + Date.now());
+    const label = freeFileLabel(getIdentityDir(), (tk + [card.sysVendor, card.sysModel, card.systemSerial].filter(Boolean).join(' ')).replace(/[^\w.() -]+/g, '_').trim().slice(0, 90) || ('dump_' + Date.now()), '.json');
     card.label = label;
     try {
       const file = path.join(getIdentityDir(), label + '.json');
@@ -4229,15 +4398,25 @@ function registerIpc() {
   ipcMain.handle('board:openLibDir', async () => { shell.openPath(getBoardLibDir()); return true; });
 
   // ---- Startup items (list + toggle) ----
+  // Only an item that the last list showed can be switched, and main uses its
+  // own copy of that item, so the page cannot name any other task or value.
+  let startupKnown = null;
   ipcMain.handle('startup:list', async () => {
     try {
       const data = await startup.runList();
+      startupKnown = new Map();
+      for (const it of ((data && Array.isArray(data.items)) ? data.items : [])) if (it && it.id) startupKnown.set(String(it.id), it);
       return { ok: true, data };
     } catch (err) {
       return { ok: false, error: (err && err.message) || String(err) };
     }
   });
-  ipcMain.handle('startup:toggle', async (_evt, args) => startup.toggle(args && args.item, args && args.enable));
+  ipcMain.handle('startup:toggle', async (_evt, args) => {
+    const id = String((args && args.item && args.item.id) || '');
+    const item = id && startupKnown ? startupKnown.get(id) : null;
+    if (!item) return { ok: false, message: 'That start-up item is not in the list TM Toolset last read, so nothing was changed. Press Refresh and try again.' };
+    return startup.toggle(item, !!(args && args.enable));
+  });
 
   // ---- Elevation (administrator) ----
   ipcMain.handle('app:version', async () => {
@@ -5325,7 +5504,9 @@ function registerIpc() {
   // ---- Repairs (DISM/SFC/chkdsk/WU/network/DNS/temp) with live output ----
   ipcMain.handle('repairs:run', async (_evt, args) => {
     const action = String((args && args.action) || '');
+    if (!REPAIR_ACTIONS.includes(action)) return { ok: false, error: 'That repair is not recognised, so nothing was run.' };
     const onProgress = (msg) => {
+      if (action === 'sfc') msg = unspaceWide(msg);
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('repairs:progress', { action, msg });
     };
     try {

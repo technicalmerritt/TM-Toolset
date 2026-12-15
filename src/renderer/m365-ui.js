@@ -215,7 +215,8 @@
     if (inp && window.m365 && window.m365.getFeedUrl) {
       window.m365.getFeedUrl().then((r) => { if (r && r.url) inp.value = r.url; }).catch(() => {});
       save && save.addEventListener('click', () => {
-        window.m365.setFeedUrl(inp.value.trim()).then(() => {
+        window.m365.setFeedUrl(inp.value.trim()).then((r) => {
+          if (r && r.ok === false) { if (status) status.textContent = (r.error || 'Could not save.') + ' Nothing was changed.'; return; }
           if (status) status.textContent = 'Saved. Refreshing…';
           NEW = new Set(); loadFeed();
           setTimeout(() => { if (status) status.textContent = 'Saved.'; }, 1500);

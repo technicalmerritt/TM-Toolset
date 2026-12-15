@@ -9,6 +9,7 @@
   let busy = false;
   let activeLog = null;
   let activeState = null;
+  let lastDevices = null;   // devices from the last successful scan of this PC
 
   function $(s) { return document.querySelector(s); }
   function el(tag, cls, text) {
@@ -105,6 +106,7 @@
     els.classes.hidden = true;
     els.summary.hidden = true;
     els.scanActions.hidden = true;
+    lastDevices = null;
     return window.drivers.scan().then((res) => {
       els.scanStatus.hidden = true;
       if (!res || !res.ok) { els.scanError.hidden = false; els.scanErrorDetail.textContent = (res && res.error) || 'Unknown error.'; return; }
@@ -227,6 +229,7 @@
 
   function renderScan(d) {
     const devices = flattenDevices(d);
+    lastDevices = devices;
     const groups = buildGroups(devices);
 
     // Classify physical devices into actionable buckets.
@@ -292,8 +295,10 @@
     }
 
     els.scanActions.hidden = false;
-    els.fixAll.disabled = !(d.fixableCount > 0);
-    els.fixAll.textContent = d.fixableCount > 0 ? ('Fix all from library (' + d.fixableCount + ')') : 'Nothing to fix from library';
+    // Count what "Fix all" will really install (one driver per connected device), not every Windows entry.
+    const fixable = fixAllTargets().length;
+    els.fixAll.disabled = !(fixable > 0);
+    els.fixAll.textContent = fixable > 0 ? ('Fix all from library (' + fixable + ')') : 'Nothing to fix from library';
 
     // ---------- lists ----------
     els.classes.hidden = false;
@@ -458,6 +463,19 @@
     if (els.catQuery && g.hwid) { els.catQuery.value = g.hwid; catSearch(); }
   }
 
+  // After an install Windows may keep the driver it already had (it ranks a
+  // maker-specific driver above a generic one). Look the device up in the new
+  // scan: 'kept' = same driver as before and the library one is still offered.
+  function afterInstall(dev) {
+    if (!lastDevices) return 'unknown';
+    const now = lastDevices.find((d) => d.hwid === dev.hwid && d.name === dev.name);
+    if (!now) return 'unknown';
+    if (now.libNewer && (now.version || '') === (dev.version || '') && (now.date || '') === (dev.date || '')) return 'kept';
+    return 'changed';
+  }
+  const KEPT_MSG = 'Windows added the driver but kept the one it was already using, because it ranks that one as a better match for this device. Nothing was changed for the device.';
+  const KEPT_PROBLEM_MSG = 'Windows added the driver but did not use it for this device, so the device still has a problem. Try Windows Update or the maker’s own driver.';
+
   function fixOne(dev) {
     if (busy) { toast('Something is already running.'); return; }
     startRun(els.runnerLog, els.runnerState, 'Installing: ' + (dev.name || 'driver') + '…', els.runnerTitle);
@@ -465,22 +483,68 @@
       const r = (res && res.data) || {};
       if (!res || !res.ok) { endRun(false, 'Failed: ' + ((res && res.error) || 'error')); return; }
       if (r.error) { endRun(false, 'Error: ' + explain(r.error)); return; }
-      endRun(r.ok, r.ok ? 'Driver installed.' + (r.restartRecommended ? ' A restart is recommended.' : '') : ('Finished (exit ' + r.exitCode + ').'));
-      if (r.ok) loadScan();
+      if (!r.ok) { endRun(false, 'Finished (exit ' + r.exitCode + ').'); return; }
+      const restart = r.restartRecommended ? ' A restart is recommended.' : '';
+      // Rescan before saying it worked, so the message matches what Windows is using now.
+      appendLog('Checking which driver Windows is using now…');
+      return loadScan().then(() => {
+        // When Windows asks for a restart the new driver is not in use yet, so
+        // an unchanged device does not mean Windows turned the driver down.
+        if (!r.restartRecommended && afterInstall(dev) === 'kept') endRun(!dev.hasProblem, dev.hasProblem ? KEPT_PROBLEM_MSG : KEPT_MSG);
+        else endRun(true, 'Driver installed.' + restart);
+      });
     }).catch((e) => endRun(false, 'Failed: ' + ((e && e.message) || e)));
+  }
+
+  // The devices "Fix all" will update: one per physical device that is
+  // connected and has a newer driver in the library. Only these named drivers
+  // are installed, never the whole library.
+  function fixAllTargets() {
+    const out = [];
+    const seen = new Set();
+    for (const g of buildGroups(lastDevices || [])) {
+      if (!g.present.length || !g.updMember) continue;
+      const key = String(g.updMember.libInf).toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ name: g.name, dev: g.updMember });
+    }
+    return out;
   }
 
   async function fixAll() {
     if (busy) { toast('Something is already running.'); return; }
-    if (!await window.tmConfirm('Install every library driver that matches this PC and is newer than what’s installed?\n\nWindows installs only better-ranked matches. A restart may be needed afterwards.')) return;
-    startRun(els.runnerLog, els.runnerState, 'Installing all matching drivers from the library…', els.runnerTitle);
-    window.drivers.library({ action: 'install' }).then((res) => {
-      const r = (res && res.data) || {};
-      if (!res || !res.ok) { endRun(false, 'Failed: ' + ((res && res.error) || 'error')); return; }
-      if (r.error) { endRun(false, 'Error: ' + explain(r.error)); return; }
-      endRun(r.ok, r.ok ? 'Done.' + (r.restartRecommended ? ' A restart is recommended.' : '') : ('Finished (exit ' + r.exitCode + ').'));
-      if (r.ok) loadScan();
-    }).catch((e) => endRun(false, 'Failed: ' + ((e && e.message) || e)));
+    const targets = fixAllTargets();
+    if (!targets.length) { toast('No driver in the library is newer than what this PC already has. Press Rescan to check again.'); return; }
+    const n = targets.length;
+    if (!await window.tmConfirm('Install ' + n + ' driver' + (n === 1 ? '' : 's') + ' from the library that match' + (n === 1 ? 'es' : '') + ' this PC and ' + (n === 1 ? 'is' : 'are') + ' newer than what is installed?\n\nOnly ' + (n === 1 ? 'that driver is' : 'those drivers are') + ' installed. Windows keeps its own driver where it ranks it as a better match. A restart may be needed afterwards.')) return;
+    startRun(els.runnerLog, els.runnerState, 'Installing ' + n + ' matching driver' + (n === 1 ? '' : 's') + ' from the library…', els.runnerTitle);
+    let done = 0, failed = 0, restart = false;
+    const settled = [];   // installed with no restart pending: the rescan shows what Windows chose
+    for (const t of targets) {
+      appendLog('\n>>> ' + t.name);
+      try {
+        const res = await window.drivers.library({ action: 'install', inf: t.dev.libInf });
+        const r = (res && res.data) || {};
+        if (!res || !res.ok) { failed++; appendLog('   [failed] ' + ((res && res.error) || 'error')); }
+        else if (r.error) { failed++; appendLog('   [failed] ' + explain(r.error)); }
+        else if (!r.ok) { failed++; appendLog('   [failed] pnputil exit ' + r.exitCode); }
+        else if (r.restartRecommended) restart = true;
+        else settled.push(t);
+      } catch (e) { failed++; appendLog('   [failed] ' + ((e && e.message) || e)); }
+      done++;
+      setProgress(done, n, Math.round((done / n) * 100));
+    }
+    appendLog('Checking which drivers Windows is using now…');
+    try { await loadScan(); } catch { /* the scan shows its own error */ }
+    // Only drivers that installed cleanly are judged: a failed install, or one
+    // waiting for a restart, also leaves the device unchanged.
+    const kept = settled.filter((t) => afterInstall(t.dev) === 'kept').length;
+    let msg = (n - failed) + ' of ' + n + ' driver' + (n === 1 ? '' : 's') + ' installed from the library.';
+    if (failed) msg += ' ' + failed + ' failed (see above).';
+    if (kept) msg += ' For ' + kept + ' device' + (kept === 1 ? '' : 's') + ' Windows added the driver but carried on using the one it already had.';
+    if (restart) msg += ' A restart is recommended.';
+    endRun(failed === 0, msg);
   }
 
   function wuScan() {
@@ -512,7 +576,13 @@
       const r = (res && res.data) || {};
       if (!res || !res.ok) { endRun(false, 'Failed: ' + ((res && res.error) || 'error')); return; }
       if (r.error) { endRun(false, 'Error: ' + explain(r.error)); return; }
-      endRun(true, (r.installed || 0) + ' driver(s) processed.' + (r.rebootRequired ? ' A restart is required.' : ''));
+      // Windows Update result: 2 = succeeded, 3 = succeeded with errors,
+      // 4 = failed, 5 = stopped. No code = there was nothing to install.
+      const code = (r.resultCode === undefined || r.resultCode === null) ? null : Number(r.resultCode);
+      const reboot = r.rebootRequired ? ' A restart is required.' : '';
+      if (code === null || code === 2) endRun(true, (r.installed || 0) + ' driver(s) processed.' + reboot);
+      else if (code === 3) endRun(true, (r.installed || 0) + ' driver(s) processed, but Windows Update reported errors for some of them. Open Windows Update in Settings to see which.' + reboot);
+      else endRun(false, 'Windows Update could not install these drivers' + (code === 5 ? ' (the install was stopped)' : '') + '. Try again, or use Windows Update in Settings.' + reboot);
       loadScan();
     }).catch((e) => endRun(false, 'Failed: ' + ((e && e.message) || e)));
   }
@@ -575,7 +645,7 @@
         rm.disabled = true;
         window.drivers.library({ action: 'remove', target: p.folder }).then((res) => {
           if (res && res.ok && res.data && res.data.ok) { toast('Removed.'); loadLib(); }
-          else { toast('Remove failed.'); rm.disabled = false; }
+          else { toast((res && res.ok === false && res.error) ? res.error : 'The package could not be removed. Press Refresh list and try again.'); rm.disabled = false; }
         });
       });
       row.appendChild(rm);
@@ -790,7 +860,10 @@
 
     $('#drvLibChange').addEventListener('click', () => window.drivers.pickFolder().then((p) => {
       if (!p) return;
-      window.drivers.setLibrary(p).then((r) => { if (r && r.ok) { els.libPath.value = r.path; loadLib(); loadedOnce = false; } });
+      window.drivers.setLibrary(p).then((r) => {
+        if (r && r.ok) { els.libPath.value = r.path; loadLib(); loadedOnce = false; }
+        else toast((r && r.error) || 'The library folder could not be changed. Choose the folder again.');
+      });
     }));
     $('#drvLibOpen').addEventListener('click', () => window.drivers.openLibrary());
     $('#drvHarvest').addEventListener('click', async () => {
@@ -802,13 +875,18 @@
     els.catQuery.addEventListener('keydown', (e) => { if (e.key === 'Enter') catSearch(); });
     $('#drvCatSearch').addEventListener('click', catSearch);
 
+    // The file dialog in the main process saves the program it returns.
     $('#drvSdiLocate').addEventListener('click', () => window.drivers.pickSdiExe().then((p) => {
       if (!p) return;
-      window.drivers.setSdi({ exe: p }).then(() => loadSdi());
+      if (typeof p !== 'string') { toast((p && p.error) || 'That file could not be used. Choose the SDIO .exe file.'); return; }
+      loadSdi();
     }));
     $('#drvSdiPacksChange').addEventListener('click', () => window.drivers.pickFolder().then((p) => {
       if (!p) return;
-      window.drivers.setSdi({ packs: p }).then(() => loadSdi());
+      window.drivers.setSdi({ packs: p }).then((r) => {
+        if (r && r.ok === false) toast(r.error || 'The packs folder could not be changed. Choose the folder again.');
+        loadSdi();
+      });
     }));
     $('#drvPacksNet').addEventListener('click', (e) => fetchScope(e.currentTarget.dataset.scope.split(','), e.currentTarget.dataset.label));
     $('#drvPacksStorage').addEventListener('click', (e) => fetchScope(e.currentTarget.dataset.scope.split(','), e.currentTarget.dataset.label));
@@ -818,9 +896,12 @@
     $('#drvPickAll').addEventListener('click', () => { for (const cb of els.pickerCats.querySelectorAll('input[type=checkbox]')) cb.checked = true; updatePickTotal(); });
     $('#drvPickNone').addEventListener('click', () => { for (const cb of els.pickerCats.querySelectorAll('input[type=checkbox]')) cb.checked = false; updatePickTotal(); });
     $('#drvPickGo').addEventListener('click', downloadSelected);
-    els.packsAuto.addEventListener('change', () => window.drivers.setPacksAuto(els.packsAuto.checked).then(() => toast(els.packsAuto.checked ? 'Auto-update on — packs refresh on startup.' : 'Auto-update off.')));
+    els.packsAuto.addEventListener('change', () => window.drivers.setPacksAuto(els.packsAuto.checked).then(() => toast(els.packsAuto.checked ? 'Start-up check on. Nothing is downloaded until you press Check for updates.' : 'Start-up check off.')));
     $('#drvPacksCancel').addEventListener('click', () => { els.packsCancel.disabled = true; els.packsCancel.textContent = 'Cancelling…'; window.drivers.packsCancel().finally(() => { els.packsCancel.disabled = false; els.packsCancel.textContent = 'Cancel'; }); });
-    if (window.drivers.onAutoDone) window.drivers.onAutoDone((r) => { if (r && r.added) toast('Driverpacks auto-updated: ' + r.added + ' new pack(s).'); });
+    if (window.drivers.onAutoDone) window.drivers.onAutoDone((r) => {
+      const n = r ? Number(r.available) || 0 : 0;
+      if (n > 0) toast(n + ' new driverpack' + (n === 1 ? '' : 's') + ' available. Press Check for updates to download ' + (n === 1 ? 'it' : 'them') + '.');
+    });
     $('#drvSdiLaunch').addEventListener('click', () => {
       window.drivers.launchSdi({}).then((r) => {
         if (r && r.ok) toast('Snappy Driver Installer launched — packs will go to ' + (r.packs || 'your folder') + '.');
