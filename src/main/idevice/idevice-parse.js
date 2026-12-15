@@ -65,6 +65,8 @@ const MODEL_NAMES = {
   'iPhone15,4': 'iPhone 15', 'iPhone15,5': 'iPhone 15 Plus', 'iPhone16,1': 'iPhone 15 Pro', 'iPhone16,2': 'iPhone 15 Pro Max',
   'iPhone17,3': 'iPhone 16', 'iPhone17,4': 'iPhone 16 Plus', 'iPhone17,1': 'iPhone 16 Pro', 'iPhone17,2': 'iPhone 16 Pro Max',
   'iPhone17,5': 'iPhone 16e',
+  'iPhone18,3': 'iPhone 17', 'iPhone18,4': 'iPhone Air', 'iPhone18,1': 'iPhone 17 Pro', 'iPhone18,2': 'iPhone 17 Pro Max',
+  'iPhone18,5': 'iPhone 17e',
   // iPad (common)
   'iPad7,11': 'iPad (7th gen)', 'iPad11,6': 'iPad (8th gen)', 'iPad12,1': 'iPad (9th gen)', 'iPad13,18': 'iPad (10th gen)',
   'iPad11,1': 'iPad mini (5th gen)', 'iPad14,1': 'iPad mini (6th gen)',
@@ -204,7 +206,21 @@ function triagePanic(text) {
 // mirroring the PC issues-scan shape (severity/category/title/...), so the UI
 // can render both consistently.
 // ---------------------------------------------------------------------------
-const LATEST_MAJOR_IOS = 18; // update occasionally; only used for a soft "behind" hint
+// Major iOS / iPadOS releases, oldest first. Apple jumped from 18 straight to
+// 26, so "how far behind" is the distance in THIS list, not a subtraction.
+// Add each new major to the end; a number higher than the last entry is treated
+// as current, so a missing update here never produces a false "behind" finding.
+const IOS_MAJORS = [12, 13, 14, 15, 16, 17, 18, 26, 27];
+const LATEST_MAJOR_IOS = IOS_MAJORS[IOS_MAJORS.length - 1];
+// How many major releases behind the newest known one (0 = current or newer).
+function iosMajorsBehind(major) {
+  const m = Number(major);
+  if (!Number.isFinite(m) || m <= 0) return null;
+  if (m >= LATEST_MAJOR_IOS) return 0;
+  let newer = 0;
+  for (const v of IOS_MAJORS) if (v > m) newer++;
+  return newer;
+}
 
 function analyzeDevice(d) {
   d = d || {};
@@ -246,9 +262,10 @@ function analyzeDevice(d) {
   // Software / OS currency
   const major = parseInt((info.ProductVersion || '').split('.')[0], 10);
   if (Number.isFinite(major) && major > 0) {
-    if (LATEST_MAJOR_IOS - major >= 2) {
+    const behind = iosMajorsBehind(major);
+    if (behind >= 2) {
       add('warning', 'Software', `iOS ${info.ProductVersion} is well behind`, `This device is on iOS ${major}; current is iOS ${LATEST_MAJOR_IOS}. It is missing security fixes.`, { recommendation: 'Update iOS (Settings → General → Software Update), storage permitting.' });
-    } else if (LATEST_MAJOR_IOS - major === 1) {
+    } else if (behind === 1) {
       add('info', 'Software', `iOS ${info.ProductVersion} is one major behind`, 'A newer iOS is available.', { recommendation: 'Offer to update while it is on the bench.' });
     }
   }
@@ -311,7 +328,11 @@ function buildRecord(raw) {
 
   const record = {
     name: info.DeviceName || '',
-    model: friendlyModel(info.ProductType, info.ProductName),
+    // Not info.ProductName: lockdown reports the generic "iPhone OS" there, which
+    // would title every model missing from MODEL_NAMES as "iPhone OS".
+    model: friendlyModel(info.ProductType, info.DeviceClass
+      ? info.DeviceClass + (info.ProductType ? ' (' + info.ProductType + ')' : '')
+      : ''),
     productType: info.ProductType || '',
     deviceClass: info.DeviceClass || '',
     serial: info.SerialNumber || '',
@@ -351,4 +372,6 @@ module.exports = {
   triagePanic,
   analyzeDevice,
   buildRecord,
+  IOS_MAJORS,
+  iosMajorsBehind,
 };

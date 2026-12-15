@@ -311,6 +311,14 @@ function pickAgentLink(a) {
 // Point the Apple-device tool runner at the portable data dir, so installed
 // libimobiledevice tools live on the USB stick and travel with it.
 idevice.configure({ dataDir: getDataDir() });
+// Apple device connect watcher (idevice:watch). Kept at module level so the
+// window's 'closed' handler can stop it too.
+let _idevTimer = null;
+let _idevLast = null;
+let _idevBusy = false;
+function stopIdeviceWatch() {
+  if (_idevTimer) { clearInterval(_idevTimer); _idevTimer = null; }
+}
 
 // ---- Driver library location (stored in the portable config) ----
 async function getDriverLib() {
@@ -899,6 +907,7 @@ function createWindow() {
   readConfig().then((cfg) => { const t = cfg.theme || {}; if (t.appIcon) applyAppIcon(t.appIcon); }).catch(() => {});
   mainWindow.on('closed', () => {
     try { gpu.stopGpuLive(); } catch { /* ignore */ }
+    stopIdeviceWatch();
     mainWindow = null;
   });
   // If the page crashes it can't ask us to stop, so the live GPU monitor is
@@ -3365,17 +3374,63 @@ function registerIpc() {
     try { return { ok: true, data: await netScript(['-Action', 'info']) }; }
     catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
+  // Private (RFC 1918) IPv4 ranges: the only networks the LAN scan may sweep.
+  const isPrivateV4 = (ip) => {
+    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(ip || ''));
+    if (!m) return false;
+    const a = Number(m[1]), b = Number(m[2]);
+    if ([a, b, Number(m[3]), Number(m[4])].some((n) => n > 255)) return false;
+    return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  };
   ipcMain.handle('net:ping', async (_evt, args) => {
-    try { return { ok: true, data: await netScript(['-Action', 'ping', '-Target', String((args && args.target) || '')]) }; }
-    catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
+    try {
+      let target = String((args && args.target) || '').trim();
+      if (!target) {
+        // Blank means "ping my gateway", as the hint under the box says.
+        const info = await netScript(['-Action', 'info']);
+        target = String((info && info.gateway) || '').trim();
+        if (!target) return { ok: true, data: { ok: false, error: 'no-target' } };
+      }
+      if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$/.test(target)) {
+        return { ok: false, code: 'bad-target', error: 'That does not look like an address or a name. Type an IP address, a website name or a PC name, for example 8.8.8.8 or google.com.' };
+      }
+      return { ok: true, data: await netScript(['-Action', 'ping', '-Target', target]) };
+    } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
   ipcMain.handle('net:discover', async () => {
-    try { return { ok: true, data: await netScript(['-Action', 'discover'], netProgress, 180000) }; }
-    catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
+    try {
+      // Only ever sweep a private LAN. On a public address or a full-tunnel VPN
+      // the "/24 around this PC" would be somebody else's network.
+      const info = await netScript(['-Action', 'info']);
+      const ip = String((info && info.ipv4) || '').trim();
+      if (!ip || /^169\.254\./.test(ip)) return { ok: true, data: { ok: false, error: 'no-subnet' } };
+      if (!isPrivateV4(ip)) {
+        return { ok: false, code: 'not-private', error: 'This PC\'s address (' + cleanShown(ip) + ') is not on a private network, so the scan was not run. Turn off any VPN, or connect to the home or office network, then try again.' };
+      }
+      return { ok: true, data: await netScript(['-Action', 'discover'], netProgress, 180000) };
+    } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
+  // Changes a Windows firewall profile, so main asks first in a window of its
+  // own, naming the networks it has just read for itself.
   ipcMain.handle('net:setprivate', async () => {
-    try { return { ok: true, data: await netScript(['-Action', 'setprivate']) }; }
-    catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
+    try {
+      let names = null;
+      try {
+        const info = await netScript(['-Action', 'info']);
+        if (info && Array.isArray(info.profiles)) {
+          names = info.profiles.filter((p) => p && p.category === 'Public').map((p) => cleanShown(p.name) || 'Unnamed network');
+        }
+      } catch { names = null; }
+      if (names && !names.length) return { ok: true, data: { ok: true, changed: [] } };
+      const yes = await askDestructive(
+        names && names.length === 1 ? 'Set the network "' + names[0] + '" to Private?' : 'Set this PC\'s Public networks to Private?',
+        (names && names.length > 1 ? 'Networks that will change: ' + names.join(', ') + '.\n\n' : '')
+          + 'Only do this on a home or office network you trust. It allows file and printer sharing and network discovery.',
+        'Set to Private',
+      );
+      if (!yes) return CANCELLED;
+      return { ok: true, data: await netScript(['-Action', 'setprivate']) };
+    } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
   ipcMain.handle('net:speed', async () => {
     try { return { ok: true, data: await netspeed.speedTest(netProgress) }; }
@@ -4038,21 +4093,34 @@ function registerIpc() {
     try { return await idevice.status(); }
     catch (err) { return { toolsPresent: false, message: (err && err.message) || String(err), devices: [] }; }
   });
+  // The UDID must look like one and must be a device that is connected right
+  // now (asked afresh here), so the page cannot hand the tools anything else.
   ipcMain.handle('idevice:read', async (_evt, args) => {
-    try { return await idevice.readDevice((args && args.udid) || ''); }
-    catch (err) { return { ok: false, reason: (err && err.message) || String(err) }; }
-  });
-  ipcMain.handle('idevice:crash', async (_evt, args) => {
+    const fail = (msg) => ({ ok: false, reason: msg, error: msg });
     try {
-      const out = path.join(app.getPath('temp'), 'tmts-ios-crash-' + Date.now());
-      await fsp.mkdir(out, { recursive: true });
-      return await idevice.crashReports((args && args.udid) || '', out);
-    } catch (err) { return { ok: false, reason: (err && err.message) || String(err) }; }
+      const udid = args && args.udid;
+      if (typeof udid !== 'string' || !/^[0-9A-Fa-f-]{24,64}$/.test(udid)) {
+        return fail('That device could not be identified. Unplug it, plug it back in, then press Read device.');
+      }
+      const connected = await idevice.listDevices();
+      if (connected.indexOf(udid) < 0) {
+        return fail('That device is no longer connected. Plug it back in, unlock it, then press Read device.');
+      }
+      const res = await idevice.readDevice(udid);
+      if (res && res.ok === false && res.reason && !res.error) res.error = res.reason;
+      return res;
+    } catch (err) { return fail((err && err.message) || String(err)); }
   });
   // Install the libimobiledevice tools from a zip the technician has downloaded
-  // and vetted (we never silently fetch unverified binaries). Extracts and
-  // flattens the .exe/.dll into the portable idevice-bin folder.
+  // and vetted (we never silently fetch unverified binaries). The zip is checked
+  // for unsafe paths, and only the .exe/.dll files that sit beside
+  // ideviceinfo.exe are copied into the portable idevice-bin folder. The zip's
+  // SHA-256 is shown in a confirmation window before anything is unpacked, and
+  // written to the activity log, so the technician can compare it with the
+  // published one.
   ipcMain.handle('idevice:install', async () => {
+    const fail = (msg) => ({ ok: false, reason: msg, error: msg });
+    let tmp = null;
     try {
       const pick = await dialog.showOpenDialog(mainWindow, {
         title: 'Select the libimobiledevice tools (.zip)',
@@ -4061,29 +4129,65 @@ function registerIpc() {
       });
       if (pick.canceled || !pick.filePaths || !pick.filePaths[0]) return { ok: false, canceled: true };
       const zip = pick.filePaths[0];
-      const tmp = path.join(app.getPath('temp'), 'tmts-idev-' + Date.now());
+      const fileName = path.basename(zip);
+      const sha256 = await sha256File(zip);
+      try { await assertSafeArchive(zip); }
+      catch (e) {
+        const unsafe = /unsafe path/i.test((e && e.message) || '');
+        tmLog('idevice', 'install', 'refused', (unsafe ? 'unsafe path in ' : 'could not list ') + fileName + ' sha256 ' + sha256);
+        return fail(unsafe
+          ? 'That zip has an unsafe file path in it and was refused. Nothing was installed.'
+          : 'That file could not be opened as a zip, so nothing was installed. Pick the libimobiledevice tools .zip and try again.');
+      }
+      // These programs will be run by an app that has administrator rights, so
+      // show what is about to be installed, with its SHA-256, before anything
+      // is unpacked. Asked in a window of main's own.
+      const go = await askDestructive(
+        'Install Apple device tools from this zip?',
+        'File: ' + cleanShown(fileName) + '\n\nSHA-256:\n' + sha256
+          + '\n\nOnly install a zip you downloaded yourself from the libimobiledevice release page. If that page publishes a SHA-256 for the file, check that it matches the one above.'
+          + ' TM Toolset runs these tools with administrator rights.',
+        'Install',
+      );
+      if (!go) { tmLog('idevice', 'install', 'cancelled', fileName + ' sha256 ' + sha256); return { ok: false, canceled: true }; }
+      tmp = path.join(app.getPath('temp'), 'tmts-idev-' + Date.now());
       await fsp.mkdir(tmp, { recursive: true });
       await run7z(['x', zip, '-o' + tmp, '-y']);
-      // Collect every .exe/.dll from the extracted tree (handles nested folders).
-      const found = [];
-      const walk = async (d) => {
-        for (const ent of await fsp.readdir(d, { withFileTypes: true })) {
-          const p = path.join(d, ent.name);
-          if (ent.isDirectory()) await walk(p);
-          else if (/\.(exe|dll)$/i.test(ent.name)) found.push(p);
-        }
+      // What was unpacked must be the file whose SHA-256 was shown and agreed to.
+      if ((await sha256File(zip)) !== sha256) {
+        tmLog('idevice', 'install', 'refused', fileName + ' changed after it was confirmed (was sha256 ' + sha256 + ')');
+        return fail('That zip changed while it was being installed, so nothing was installed. Pick the file again and check its SHA-256.');
+      }
+      // Find the folder(s) that hold ideviceinfo.exe (the zip may nest them).
+      const homes = [];
+      const walk = async (d, depth) => {
+        const ents = await fsp.readdir(d, { withFileTypes: true });
+        if (ents.some((e) => e.isFile() && /^ideviceinfo\.exe$/i.test(e.name))) homes.push({ dir: d, depth });
+        for (const ent of ents) if (ent.isDirectory()) await walk(path.join(d, ent.name), depth + 1);
       };
-      await walk(tmp);
-      if (!found.length) { try { await fsp.rm(tmp, { recursive: true, force: true }); } catch {} return { ok: false, reason: 'No .exe/.dll files were found in that archive.' }; }
+      await walk(tmp, 0);
+      if (!homes.length) {
+        tmLog('idevice', 'install', 'refused', 'no ideviceinfo.exe in ' + fileName + ' sha256 ' + sha256);
+        return fail('That zip does not contain ideviceinfo.exe, so nothing was installed. Download the libimobiledevice Windows tools zip and try again.');
+      }
+      // Several copies (for example 32-bit and 64-bit folders): prefer 64-bit, then the shallowest.
+      const is64 = (h) => (/(x64|win64|amd64|x86_64)/i.test(path.relative(tmp, h.dir)) ? 0 : 1);
+      homes.sort((a, b) => (is64(a) - is64(b)) || (a.depth - b.depth) || a.dir.localeCompare(b.dir));
+      const home = homes[0].dir;
+      const found = (await fsp.readdir(home, { withFileTypes: true }))
+        .filter((e) => e.isFile() && /\.(exe|dll)$/i.test(e.name)).map((e) => e.name);
       const dest = idevice.installDir();
       await fsp.mkdir(dest, { recursive: true });
-      for (const f of found) await fsp.copyFile(f, path.join(dest, path.basename(f)));
-      try { await fsp.rm(tmp, { recursive: true, force: true }); } catch {}
+      for (const name of found) await fsp.copyFile(path.join(home, name), path.join(dest, name));
       const verify = idevice.verifyDir(dest);
-      tmLog('idevice', 'install', verify.ok ? 'ok' : 'incomplete', 'copied ' + found.length + ' files');
-      return { ok: verify.ok, installed: found.length, dest, missing: verify.missing };
+      tmLog('idevice', 'install', verify.ok ? 'ok' : 'incomplete', 'copied ' + found.length + ' files from ' + fileName + ' sha256 ' + sha256);
+      const out = { ok: verify.ok, installed: found.length, dest, missing: verify.missing, file: fileName, sha256 };
+      if (!verify.ok) out.error = out.reason = 'That zip did not contain all the required tools.';
+      return out;
     } catch (err) {
-      return { ok: false, reason: (err && err.message) || String(err) };
+      return fail((err && err.message) || String(err));
+    } finally {
+      if (tmp) { try { await fsp.rm(tmp, { recursive: true, force: true }); } catch { /* ignore */ } }
     }
   });
   ipcMain.handle('idevice:openToolsDir', async () => {
@@ -4092,13 +4196,19 @@ function registerIpc() {
   });
 
   // Lightweight connect/disconnect watcher: poll the UDID list and push changes.
-  let _idevTimer = null;
-  let _idevLast = '';
+  // One poll at a time: idevice_id can hang for several seconds when usbmuxd is
+  // stuck, and the timer must not stack a new process on top of each hung one.
   ipcMain.handle('idevice:watch', async (_evt, args) => {
     const on = !!(args && args.on);
-    if (_idevTimer) { clearInterval(_idevTimer); _idevTimer = null; }
+    stopIdeviceWatch();
     if (!on) return { ok: true, watching: false };
+    // Start from "unknown" so the first poll always tells the page what is
+    // connected now (the list may have changed while the watcher was off).
+    _idevLast = null;
     const tick = async () => {
+      if (_idevBusy) return;
+      if (!mainWindow || mainWindow.isDestroyed()) { stopIdeviceWatch(); return; }
+      _idevBusy = true;
       try {
         const list = await idevice.listDevices();
         const sig = list.join(',');
@@ -4107,6 +4217,7 @@ function registerIpc() {
           if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('idevice:devices', list);
         }
       } catch { /* ignore */ }
+      finally { _idevBusy = false; }
     };
     _idevTimer = setInterval(tick, 2500);
     tick();

@@ -77,12 +77,18 @@ function run(dir, name, args, timeoutMs = 15000) {
   });
 }
 
+// One entry per device: some builds of idevice_id list a phone twice when it is
+// reachable over both USB and Wi-Fi, which must not read as "two devices".
+function udidLines(stdout) {
+  return [...new Set(String(stdout || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean))];
+}
+
 async function listDevices() {
   const dir = resolveToolDir();
   if (!dir) return [];
   const r = await run(dir, 'idevice_id', ['-l'], 8000);
   if (!r.ok) return [];
-  return r.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  return udidLines(r.stdout);
 }
 
 async function infoRaw(dir, udid, domain) {
@@ -118,28 +124,40 @@ async function readDevice(udid) {
     batteryIoreg(dir, udid),
   ]);
   const built = parse.buildRecord({ info, disk, batteryDomain, fmip, batteryIoreg: ioreg });
+  // The full ideviceinfo dump is not needed by the page (it only reads record
+  // and analysis), so it never leaves the main process.
+  delete built.rawInfo;
   built.ok = true;
   built.udid = udid;
   return built;
 }
 
+// Not wired to any IPC channel at the moment (the channel was removed until the
+// feature is built). '-k' copies the reports and leaves them on the device;
+// without it the tool moves them off the customer's phone. The output folder is
+// always removed once the hints have been read.
 async function crashReports(udid, outDir) {
   const dir = resolveToolDir();
   if (!dir) return { ok: false, reason: 'Tools not installed.' };
-  const r = await run(dir, 'idevicecrashreport', ['-u', udid || '', outDir].filter(Boolean), 30000);
   const hits = [];
   try {
-    if (fs.existsSync(outDir)) {
-      for (const f of fs.readdirSync(outDir)) {
-        if (/\.(panic|ips)$/i.test(f)) {
-          const txt = fs.readFileSync(path.join(outDir, f), 'utf8');
-          const t = parse.triagePanic(txt);
-          if (t.length) hits.push({ file: f, hints: t });
+    const args = udid ? ['-u', udid, '-k', outDir] : ['-k', outDir];
+    const r = await run(dir, 'idevicecrashreport', args, 30000);
+    try {
+      if (fs.existsSync(outDir)) {
+        for (const f of fs.readdirSync(outDir)) {
+          if (/\.(panic|ips)$/i.test(f)) {
+            const txt = fs.readFileSync(path.join(outDir, f), 'utf8');
+            const t = parse.triagePanic(txt);
+            if (t.length) hits.push({ file: f, hints: t });
+          }
         }
       }
-    }
-  } catch { /* ignore */ }
-  return { ok: r.ok, hints: hits };
+    } catch { /* ignore */ }
+    return { ok: r.ok, hints: hits };
+  } finally {
+    try { fs.rmSync(outDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
 }
 
 async function status() {
@@ -158,7 +176,7 @@ async function status() {
   }
   // idevice_id works but errors often mean Apple's Mobile Device driver is absent.
   const driverLikelyMissing = !idList.ok && /muxd|connect|usbmux|service/i.test(idList.stderr || '');
-  const udids = idList.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  const udids = udidLines(idList.stdout);
   return {
     toolsPresent: true,
     toolDir: dir,

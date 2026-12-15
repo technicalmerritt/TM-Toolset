@@ -224,6 +224,12 @@
       const warm = window.TMPrefetch && window.TMPrefetch.take && window.TMPrefetch.take('gpu');
       const res = await (warm || window.gpu.read());
       if (!res || res.ok !== true) { showError(res ? res.error : 'Unknown error'); return; }
+      // The collector itself can fail and still answer (ok:false, no adapters).
+      // That is a failed scan, not "this PC has no graphics adapter".
+      if (res.data && res.data.ok === false) {
+        showError('The graphics scan failed on this PC. Press Retry. If it keeps failing, check Device Manager.');
+        return;
+      }
       data = res.data;
       render(data);
     } catch (err) {
@@ -523,11 +529,19 @@
     setChip('idle');
   }
 
+  function snapshotRow(row) {
+    const out = Object.assign({}, row);
+    ['powerW', 'powerLimitW', 'coreClockMHz', 'memClockMHz'].forEach((k) => { if (!(Number(out[k]) > 0)) out[k] = null; });
+    return out;
+  }
+
   function buildLivePanel(primary, nvidiaRows) {
     stopLive(); // a re-render replaces these elements — never leave a monitor bound to stale DOM
     const wrap = el('div', 'gpu-live-panel');
     live.full = nvidiaRows.length > 0;
-    const nv0 = live.full ? nvidiaRows[0] : null;
+    // The one-shot collector turns a sensor nvidia-smi cannot read ("[N/A]") into
+    // 0. No card draws 0 W or runs at 0 MHz, so show those as "not available".
+    const nv0 = live.full ? snapshotRow(nvidiaRows[0]) : null;
     live.vramTotalMB = nv0 && nv0.vramTotalMB != null ? nv0.vramTotalMB : (primary && primary.vramMB) || null;
     live.tileEls = {};
 
@@ -593,10 +607,50 @@
 
   // ---------- Card B: upgrade advisor ----------
 
+  // Laptop graphics chips are soldered to the board. Their Windows names match
+  // the desktop cards in the table ("RTX 3060 Laptop GPU", "RX 6600M"), so they
+  // are caught here before any desktop upgrade is offered.
+  const LAPTOP_GPU_RE = /laptop gpu|max-q|\bmobile\b|\d{3,4}[ms]\b/i;
+  // AMD's processor graphics are also named "Radeon 780M" and the like, and the
+  // same chips are sold in desktop processors (Ryzen 8000G), where a graphics
+  // card can be added. The name alone does not say "laptop" for those, so
+  // they are decided by the chassis read below instead.
+  const AMD_INTEGRATED_RE = /radeon(?:\s*\(tm\))?\s+\d{3}m\b/i;
+  function isAmdIntegratedName(name) { return AMD_INTEGRATED_RE.test(String(name == null ? '' : name)); }
+  function isLaptopGpuName(name) {
+    const n = String(name == null ? '' : name);
+    return LAPTOP_GPU_RE.test(n) && !isAmdIntegratedName(n);
+  }
+  const LAPTOP_GPU_MSG = 'This is a laptop graphics chip. It is soldered to the board, so it can’t be upgraded.';
+  const LAPTOP_PC_MSG = 'This PC is a laptop, so its graphics chip is soldered to the board and can’t be upgraded.';
+
+  // Older mobile chips (for example a GTX 1060 in a laptop) carry no marker in
+  // their name, so also ask whether this PC has a laptop chassis. Read once.
+  let laptopChassis = null; // Promise<boolean>
+  function isLaptopChassis() {
+    if (!laptopChassis) {
+      laptopChassis = (window.parts && window.parts.thisPc)
+        ? Promise.resolve().then(() => window.parts.thisPc()).then((r) => !!(r && r.ok !== false && r.isLaptop === true)).catch(() => false)
+        : Promise.resolve(false);
+    }
+    return laptopChassis;
+  }
+  function showLaptopNote(c, message) {
+    while (c.children.length > 1) c.removeChild(c.lastChild); // keep the card title
+    c.appendChild(el('p', 'muted', message));
+    selectedOpt = null;
+  }
+
   function renderAdvisor(primary, cpuName, adapters) {
     const c = card('Upgrade advisor');
-    const oldG = primary ? matchGpu(primary.name) : null;
     if (primary) primary.displayName = primary.name;
+    if (primary && isLaptopGpuName(primary.name)) { showLaptopNote(c, LAPTOP_GPU_MSG); return c; }
+    const oldG = primary ? matchGpu(primary.name) : null;
+    // Swap the advice for the laptop note if this turns out to be a laptop.
+    // (Only while this card is still the one on screen: a refresh builds a new one.)
+    if (oldG || (primary && isAmdIntegratedName(primary.name))) {
+      isLaptopChassis().then((yes) => { if (yes && c.isConnected) showLaptopNote(c, LAPTOP_PC_MSG); });
+    }
 
     if (!oldG) {
       c.appendChild(el('p', 'muted', primary
@@ -844,7 +898,9 @@
     if (price <= 0) { toast('Enter an estimate price first.', 'error'); return; }
     const taxable = !!vatInput.checked;
     const label = 'GPU upgrade — ' + selectedOpt.name;
-    const lines = [{ item: label, name: label, price: price, cost: price, quantity: 1, taxable: taxable }];
+    // No cost is sent: the box holds the selling price, and recording it as the
+    // cost too would show every GPU upgrade as zero profit in Syncro.
+    const lines = [{ item: label, name: label, price: price, quantity: 1, taxable: taxable }];
     btn.disabled = true;
     const was = btn.textContent;
     btn.textContent = 'Creating…';

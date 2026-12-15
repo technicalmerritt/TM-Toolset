@@ -59,6 +59,7 @@
           window.net.setPrivate().then((res) => {
             const r = (res && res.data) || {};
             if (res && res.ok && r.ok) { toast(r.changed && r.changed.length ? ('Set to Private: ' + r.changed.join(', ')) : 'Updated.'); loadStatus(); }
+            else if (res && res.cancelled) { btn.disabled = false; } // answered Cancel in the confirmation window: nothing to report
             else if (r.error === 'admin') { toast('Needs administrator rights — use the “Run as administrator” banner.'); btn.disabled = false; }
             else { toast('Could not change the profile.'); btn.disabled = false; }
           }).catch(() => { btn.disabled = false; });
@@ -102,8 +103,11 @@
         appendSpeed('[error] ' + ((res && res.error) || 'speed test failed'));
         return;
       }
-      els.speedState.textContent = 'Done';
-      els.speedState.className = 'repairs-state repairs-state--good';
+      // One half can fail while the other is measured: show what was measured
+      // and say plainly that the rest failed (the reason is in the log above).
+      const partial = !!(d.downloadError || d.uploadError);
+      els.speedState.textContent = partial ? 'Finished with errors' : 'Done';
+      els.speedState.className = 'repairs-state repairs-state--' + (partial ? 'bad' : 'good');
       els.speedResult.hidden = false;
       els.speedResult.innerHTML = '';
       els.speedResult.appendChild(metric('Download', (d.downloadMbps != null ? d.downloadMbps : '—') + ' Mbps', d.downloadMbps >= 100 ? 'good' : d.downloadMbps >= 25 ? 'warn' : 'bad'));
@@ -127,14 +131,27 @@
       els.pingResult.innerHTML = '';
       if (!res || !res.ok || d.ok !== true) {
         if (d.error === 'no-target') els.pingResult.appendChild(el('p', 'test-err', 'No gateway found to ping — type a host.'));
+        else if (res && res.code === 'bad-target') els.pingResult.appendChild(el('p', 'test-err', res.error));
         else els.pingResult.appendChild(el('p', 'test-err', 'Ping failed: ' + ((res && res.error) || d.error || 'error')));
         return;
       }
       els.pingResult.appendChild(el('p', 'muted', 'Target: ' + d.target));
+      // No reply at all: the script reports 0 ms for every timing, which must
+      // not be shown as a (green) reading. Jitter also needs two replies.
+      const dead = !d.received;
+      if (dead) els.pingResult.appendChild(el('p', 'test-err', 'No reply from ' + d.target + '. Check the address, or the device may be off or set to ignore pings.'));
       const row = el('div', 'net-speed');
-      row.appendChild(metric('Avg', (d.avgMs != null ? d.avgMs : '—') + ' ms', d.avgMs == null ? 'bad' : d.avgMs <= 30 ? 'good' : d.avgMs <= 80 ? 'warn' : 'bad'));
-      row.appendChild(metric('Min / Max', d.minMs + ' / ' + d.maxMs + ' ms'));
-      row.appendChild(metric('Jitter', (d.jitterMs != null ? d.jitterMs : '—') + ' ms', d.jitterMs == null ? 'bad' : d.jitterMs <= 10 ? 'good' : d.jitterMs <= 30 ? 'warn' : 'bad'));
+      if (dead) {
+        row.appendChild(metric('Avg', '—', 'bad'));
+        row.appendChild(metric('Min / Max', '—', 'bad'));
+        row.appendChild(metric('Jitter', '—', 'bad'));
+      } else {
+        const oneReply = d.received < 2;
+        row.appendChild(metric('Avg', (d.avgMs != null ? d.avgMs : '—') + ' ms', d.avgMs == null ? 'bad' : d.avgMs <= 30 ? 'good' : d.avgMs <= 80 ? 'warn' : 'bad'));
+        row.appendChild(metric('Min / Max', d.minMs + ' / ' + d.maxMs + ' ms'));
+        if (oneReply || d.jitterMs == null) row.appendChild(metric('Jitter', '—', 'bad'));
+        else row.appendChild(metric('Jitter', d.jitterMs + ' ms', d.jitterMs <= 10 ? 'good' : d.jitterMs <= 30 ? 'warn' : 'bad'));
+      }
       row.appendChild(metric('Loss', d.lossPct + ' %', d.lossPct === 0 ? 'good' : d.lossPct <= 10 ? 'warn' : 'bad'));
       els.pingResult.appendChild(row);
     }).catch((e) => { els.pingResult.innerHTML = ''; els.pingResult.appendChild(el('p', 'test-err', 'Ping failed: ' + ((e && e.message) || e))); })
@@ -151,7 +168,9 @@
       const d = (res && res.data) || {};
       if (!res || !res.ok || d.ok !== true) {
         els.discoverHint.textContent = '';
-        els.discoverList.appendChild(el('p', 'test-err', d.error === 'no-subnet' ? 'No usable subnet (is this PC on a network?).' : ('Scan failed: ' + ((res && res.error) || d.error || 'error'))));
+        els.discoverList.appendChild(el('p', 'test-err', d.error === 'no-subnet' ? 'No usable subnet (is this PC on a network?).'
+          : (res && res.code === 'not-private') ? res.error
+            : ('Scan failed: ' + ((res && res.error) || d.error || 'error'))));
         return;
       }
       els.discoverHint.textContent = d.count + ' device(s) on ' + d.subnet;

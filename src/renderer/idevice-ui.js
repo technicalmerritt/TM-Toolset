@@ -9,6 +9,7 @@
   let els = {};
   let devices = [];
   let current = null; // last read record
+  let currentUdid = ''; // the connected device (as listed by the tools) that record was read from
   // Customer the asset modal was opened for — so a ticket switch between opening
   // the dialog and clicking Create can't register the device on the wrong account.
   let modalCustomerId = null;
@@ -56,14 +57,48 @@
     watching = true;
     window.idevice.onDevices((list) => {
       devices = Array.isArray(list) ? list : [];
+      listStale = false;
+      // The device this reading came from has been unplugged: drop the reading,
+      // so it cannot be exported or registered against whoever is served next.
+      if (current && devices.indexOf(currentUdid) < 0) clearReading();
       if (!els.setup || els.setup.hidden) reflectDevices();
     });
-    try { window.idevice.watch(true); } catch { /* ignore */ }
+    // Only poll for connects while the Apple Devices tab is on screen.
+    const panel = document.getElementById('panel-idevice');
+    setWatch(!(panel && panel.hidden));
+    if (panel && 'MutationObserver' in window) {
+      const mo = new MutationObserver(() => setWatch(!panel.hidden));
+      mo.observe(panel, { attributes: true, attributeFilter: ['hidden'] });
+    }
+    window.addEventListener('beforeunload', () => setWatch(false));
+  }
+  let watchOn = false;
+  // The device list is not kept up to date while the tab is hidden. From the
+  // moment polling resumes until the tools report what is connected now (or a
+  // fresh read succeeds), the list on hand may be out of date, so nothing is
+  // registered on the strength of it.
+  let listStale = false;
+  function setWatch(on) {
+    on = !!on;
+    if (on === watchOn) return;
+    watchOn = on;
+    if (on) listStale = true;
+    try { const p = window.idevice.watch(on); if (p && p.catch) p.catch(() => {}); } catch { /* ignore */ }
+  }
+
+  // Forget the last reading and take it off the screen.
+  function clearReading() {
+    current = null;
+    currentUdid = '';
+    show(els.content, false);
+    if (els.content) els.content.innerHTML = '';
+    closeAssetModal();
+    enableButtons(devices.length > 0);
   }
 
   function reflectDevices() {
     if (devices.length) {
-      setConn('on', devices.length === 1 ? 'Device connected — ready to read' : devices.length + ' devices connected');
+      setConn('on', devices.length === 1 ? 'Device connected — ready to read' : devices.length + ' devices connected — unplug all but one to read');
       enableButtons(true);
     } else {
       setConn('wait', 'No device detected — connect, unlock and tap “Trust”');
@@ -231,16 +266,34 @@
 
   async function readDevice() {
     if (!window.idevice || !devices.length) return;
-    show(els.error, false); show(els.content, false); show(els.busy, true);
+    // A new read always starts from nothing: if this one fails, the previous
+    // device's record must not stay behind (hidden) for Export or Register.
+    clearReading();
+    show(els.error, false); show(els.busy, false);
+    if (devices.length > 1) {
+      els.errDetail.textContent = 'More than one Apple device is connected. Unplug the others, then press Read device.';
+      show(els.error, true);
+      return;
+    }
+    show(els.busy, true);
+    const udid = devices[0];
     try {
-      const res = await window.idevice.read(devices[0]);
+      const res = await window.idevice.read(udid);
       show(els.busy, false);
       if (!res || !res.ok) {
-        els.errDetail.textContent = (res && res.reason) || 'Unknown error.';
+        els.errDetail.textContent = (res && (res.reason || res.error)) || 'Unknown error.';
+        show(els.error, true);
+        return;
+      }
+      // Unplugged while it was being read: do not keep a record for a device that has gone.
+      if (devices.indexOf(udid) < 0) {
+        els.errDetail.textContent = 'The device was unplugged while it was being read. Plug it back in, then press Read device.';
         show(els.error, true);
         return;
       }
       current = res.record;
+      currentUdid = udid;
+      listStale = false; // main has just checked that this device is connected
       render(res.record, res.analysis);
       enableButtons(true);
     } catch (err) {
@@ -293,12 +346,16 @@
       const res = await window.syncro.assetTypes();
       if (!res || !res.ok) { toast((res && res.message) || 'Could not load asset types.'); return; }
       if (!res.types || !res.types.length) { toast('No asset types in Syncro yet — create one under Admin → Asset Types, then try again.'); return; }
+      // The device may have been unplugged (and its reading dropped) while the list loaded.
+      if (!current) { toast('That device is no longer connected. Reconnect the device and read it again.'); return; }
       els.assetType.innerHTML = '';
       for (const t of res.types) { const o = document.createElement('option'); o.value = String(t.id); o.textContent = t.name; els.assetType.appendChild(o); }
       els.assetName.value = (current.model || current.name || 'Apple device').trim();
       modalCustomerId = tk.customerId;
       modalCustomerName = tk.customerName;
-      els.assetTarget.textContent = 'Customer: ' + tk.customerName;
+      // Name the device as well as the customer, so it is plain what is being registered to whom.
+      els.assetTarget.textContent = 'Customer: ' + tk.customerName + ' — '
+        + (current.name || current.model || 'Apple device') + (current.serial ? ', serial ' + current.serial : '');
       els.assetModal.hidden = false;
     } catch (err) {
       toast('Asset error: ' + ((err && err.message) || err));
@@ -318,6 +375,12 @@
       return;
     }
     if (!current) { toast('Read a device first.'); return; }
+    if (listStale) { toast('Still checking which device is connected. Try again in a moment.'); return; }
+    if (devices.indexOf(currentUdid) < 0) {
+      toast('That device is no longer connected. Reconnect the device and read it again.');
+      clearReading();
+      return;
+    }
     const r = current;
     const assetTypeId = parseInt(els.assetType.value, 10);
     const name = (els.assetName.value || '').trim() || (r.model || 'Apple device');
@@ -330,22 +393,20 @@
       ? (r.activation.findMyEnabled ? 'ON' : 'OFF')
       : 'unknown (verify manually)';
     // Keys best-effort match an Apple asset type's custom fields; Syncro drops unmatched keys.
+    // Data minimisation: only what identifies the device for repair work is sent.
+    // The phone number, SIM number (ICCID), UDID, MEID and Wi-Fi MAC stay on
+    // screen for the technician and are not copied into the customer's record.
     const properties = {
       Serial: r.serial,
       'Serial Number': r.serial,
       IMEI: r.imei,
       'IMEI 2': r.imei2,
-      MEID: r.meid,
-      ICCID: r.iccid,
-      UDID: r.udid,
       Model: r.model,
       'Model Number': r.modelNumber,
       'iOS Version': r.iosVersion ? r.iosVersion + (r.buildVersion ? ' (' + r.buildVersion + ')' : '') : undefined,
       'Battery Health': batStr,
       Storage: storage,
       'Activation Lock': activation,
-      'Phone Number': r.phoneNumber,
-      'Wi-Fi MAC': r.wifiMac,
       Region: r.regionInfo,
     };
     Object.keys(properties).forEach((k) => (properties[k] == null || properties[k] === '') && delete properties[k]);
@@ -369,7 +430,10 @@
       const r = await window.idevice.install();
       if (!r || r.canceled) { if (els.installMsg) els.installMsg.hidden = true; return; }
       if (r.ok) {
-        if (els.installMsg) els.installMsg.textContent = 'Installed ' + r.installed + ' files. Apple device support is now active.';
+        if (els.installMsg) {
+          els.installMsg.textContent = 'Installed ' + r.installed + ' files' + (r.file ? ' from ' + r.file : '') + '. Apple device support is now active.'
+            + (r.sha256 ? ' SHA-256 of the zip: ' + r.sha256 + ' (compare it with the one published for the download).' : '');
+        }
         toast('Apple device support installed');
         refreshStatus();
       } else {
@@ -411,6 +475,11 @@
     if (els.assetCreate) els.assetCreate.addEventListener('click', doCreateAsset);
     if (els.assetCancel) els.assetCancel.addEventListener('click', closeAssetModal);
     if (els.assetModal) els.assetModal.addEventListener('click', (e) => { if (e.target === els.assetModal) closeAssetModal(); });
+    // A different ticket means a different customer: close the dialog so the
+    // technician has to reopen it and see who the device will be registered to.
+    if (window.activeTicket && window.activeTicket.onChange) {
+      window.activeTicket.onChange(() => { if (els.assetModal && !els.assetModal.hidden) closeAssetModal(); });
+    }
 
     // Defer the device-status check and USB connect-watcher until the Apple
     // Devices tab is first opened. The panel is hidden at boot, so probing for

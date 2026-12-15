@@ -184,7 +184,6 @@ contextBridge.exposeInMainWorld('settings', {
 contextBridge.exposeInMainWorld('idevice', {
   status: () => ipcRenderer.invoke('idevice:status'),
   read: (udid) => ipcRenderer.invoke('idevice:read', { udid }),
-  crash: (udid) => ipcRenderer.invoke('idevice:crash', { udid }),
   watch: (on) => ipcRenderer.invoke('idevice:watch', { on }),
   install: () => ipcRenderer.invoke('idevice:install'),
   openToolsDir: () => ipcRenderer.invoke('idevice:openToolsDir'),

@@ -129,10 +129,30 @@ function Get-Discover {
     $res = $null
     try { $res = $tasks[$i].Result } catch { }
     if ($res -and $res.Status -eq 'Success') {
-      $addr = ($base + ($i + 1))
-      $name = ''
-      try { $name = Clean ([System.Net.Dns]::GetHostEntry($addr).HostName) } catch { }
-      $hosts += [ordered]@{ ip = $addr; name = $name; ms = [int]$res.RoundtripTime }
+      $hosts += [ordered]@{ ip = ($base + ($i + 1)); name = ''; ms = [int]$res.RoundtripTime }
+    }
+  }
+  # Names: start every reverse lookup at once and give them 12 seconds in total.
+  # One blocking lookup per device, in turn, could take several seconds each and
+  # run the whole scan past its time limit, losing every result.
+  if (@($hosts).Count) {
+    Step 'Looking up device names...'
+    $nameTasks = @()
+    foreach ($h in $hosts) {
+      $nt = $null
+      try { $nt = [System.Net.Dns]::GetHostEntryAsync([string]$h.ip) } catch { }
+      $nameTasks += , $nt
+    }
+    $waitFor = @($nameTasks | Where-Object { $null -ne $_ })
+    if ($waitFor.Count) {
+      try { [void][System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]$waitFor, 12000) } catch { }
+    }
+    for ($k = 0; $k -lt @($hosts).Count; $k++) {
+      $nt = $nameTasks[$k]
+      if ($null -eq $nt) { continue }
+      try {
+        if (('' + $nt.Status) -eq 'RanToCompletion') { $hosts[$k].name = Clean $nt.Result.HostName }
+      } catch { }
     }
   }
   Step ("Found " + @($hosts).Count + " device(s).")

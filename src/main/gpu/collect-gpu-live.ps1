@@ -8,7 +8,7 @@
 #       \GPU Engine(*)\Utilization Percentage   -> overall busy % (max across
 #                                                   engine instances = Task Manager)
 #       \GPU Adapter Memory(*)\Dedicated Usage  -> dedicated VRAM in use (bytes)
-#   - NVIDIA only (when nvidia-smi is on PATH): full temp/clocks/fan/power set.
+#   - NVIDIA only (when the driver's nvidia-smi is installed): full temp/clocks/fan/power set.
 # Temperature/clock/fan/power for AMD/Intel are NOT exposed by Windows without a
 # tool like HWiNFO, so they stay null and the UI says so honestly.
 #
@@ -36,9 +36,24 @@ function Clean { param($s) if ($null -eq $s) { return '' } (("" + $s) -replace '
 function NInt { param($v) $t = ("" + $v).Trim(); if ($t -match '^-?\d+(\.\d+)?$') { [int][math]::Round([double]$t) } else { $null } }
 function NNum { param($v) $t = ("" + $v).Trim(); if ($t -match '^-?\d+(\.\d+)?$') { [math]::Round([double]$t, 1) } else { $null } }
 
+# nvidia-smi is looked for ONLY in the two folders the NVIDIA driver installs it
+# to, never by bare name: this app runs as administrator, and a bare name would
+# run any nvidia-smi.exe/.cmd/.bat that some other program put on PATH.
+function Find-NvidiaSmi {
+  $dirs = @()
+  if ($env:SystemRoot)   { $dirs += (Join-Path $env:SystemRoot 'System32') }
+  if ($env:ProgramFiles) { $dirs += (Join-Path $env:ProgramFiles 'NVIDIA Corporation\NVSMI') }
+  foreach ($d in $dirs) {
+    $p = Join-Path $d 'nvidia-smi.exe'
+    try { if (Test-Path -LiteralPath $p -PathType Leaf) { return $p } } catch { }
+  }
+  return $null
+}
+
 # Detect nvidia-smi once. If absent, we rely on perf counters alone.
 $haveSmi = $false
-try { if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) { $haveSmi = $true } } catch { }
+$smiPath = $null
+try { $smiPath = Find-NvidiaSmi; if ($smiPath) { $haveSmi = $true } } catch { }
 $nvQuery = 'name,temperature.gpu,utilization.gpu,power.draw,power.limit,clocks.current.graphics,clocks.current.memory,fan.speed,memory.total,memory.used,pcie.link.gen.current,pcie.link.width.current'
 
 # Windows GPU performance counters, both read in ONE Get-Counter call (a call
@@ -73,7 +88,7 @@ function Read-Perf {
 function Read-Nvidia {
   if (-not $haveSmi) { return $null }
   try {
-    $raw = & nvidia-smi "--query-gpu=$nvQuery" --format=csv,noheader,nounits 2>$null
+    $raw = & $smiPath "--query-gpu=$nvQuery" --format=csv,noheader,nounits 2>$null
     foreach ($line in @($raw)) {
       $t = ("" + $line).Trim()
       if (-not $t) { continue }

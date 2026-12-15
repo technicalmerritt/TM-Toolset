@@ -39,13 +39,26 @@ function Get-AcpiZones {
 
 # NVIDIA GPU temperature, only if nvidia-smi is already on the machine. We never
 # bundle or install it (Option A ships no external binary).
+# nvidia-smi is looked for ONLY in the two folders the NVIDIA driver installs it
+# to, never by bare name: this app runs as administrator, and a bare name would
+# run any nvidia-smi.exe/.cmd/.bat that some other program put on PATH.
+function Find-NvidiaSmi {
+  $dirs = @()
+  if ($env:SystemRoot)   { $dirs += (Join-Path $env:SystemRoot 'System32') }
+  if ($env:ProgramFiles) { $dirs += (Join-Path $env:ProgramFiles 'NVIDIA Corporation\NVSMI') }
+  foreach ($d in $dirs) {
+    $p = Join-Path $d 'nvidia-smi.exe'
+    try { if (Test-Path -LiteralPath $p -PathType Leaf) { return $p } } catch { }
+  }
+  return $null
+}
 function Get-NvidiaGpus {
-  $has = $false
-  try { if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) { $has = $true } } catch { }
-  if (-not $has) { return [ordered]@{ source = 'none'; gpus = @() } }
+  $smi = $null
+  try { $smi = Find-NvidiaSmi } catch { }
+  if (-not $smi) { return [ordered]@{ source = 'none'; gpus = @() } }
   $gpus = @()
   try {
-    $lines = & nvidia-smi --query-gpu=name,temperature.gpu --format=csv,noheader,nounits 2>$null
+    $lines = & $smi --query-gpu=name,temperature.gpu --format=csv,noheader,nounits 2>$null
     foreach ($ln in $lines) {
       $t = Clean $ln
       if (-not $t) { continue }
