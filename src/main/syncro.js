@@ -607,4 +607,494 @@ async function searchAssets({ subdomain, token, query, maxPages }) {
   }
 }
 
+// ===========================================================================
+// Ticket panel and labour timer (used by syncro-ticket-ipc.js).
+//
+// Everything here returns { ok: true, data } or { ok: false, error }. Rules:
+//   - Ids go through cleanId() before they reach an address or a body.
+//   - Only a trimmed, plain-text copy of Syncro's answer leaves this file. No
+//     cost prices, no raw HTML, no fields the screen does not show.
+//   - The customer a ticket belongs to is always read from Syncro here. A
+//     customer id from the renderer is never accepted.
+//   - Nothing is stored or logged here. The caller logs ticket ids, counts and
+//     minutes only.
+// Field names are taken from Syncro's OpenAPI file. Where that file is silent
+// the code refuses or warns rather than guesses.
+// ===========================================================================
+const MAX_NOTES = 10;
+const MAX_NOTE_TEXT = 2000;
+const MAX_REPORTED_TEXT = 4000;
+const MAX_HISTORY = 25;
+const MAX_TIMER_NOTE = 200;
+const MAX_TIMER_MINUTES = 1440;
+const PERM_HELP = ' In Syncro go to Admin, then API Tokens, open this token and tick that permission.';
+const UNREADABLE = 'Syncro sent an answer the app could not read. Try again.';
+const NO_TICKET = 'No ticket is set. Pick the ticket in the top bar first.';
+const TIMER_PERM = 'Ticket Timers - Overview';
+
+// One line of plain text: control characters and line breaks become spaces.
+function oneLine(v, max) {
+  if (v == null || typeof v === 'object') return '';
+  return String(v).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+const ENTITIES = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', mdash: '—', ndash: '–', middot: '·',
+  hellip: '…', pound: '£', euro: '€', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”',
+  bull: '•', deg: '°', copy: '©', reg: '®', trade: '™',
+};
+function decodeEntities(s) {
+  // One pass, so "&amp;lt;" becomes "&lt;" and is not decoded a second time.
+  return s.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, (m, e) => {
+    if (e[0] === '#') {
+      const n = /^#x/i.test(e) ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      if (!(n > 0 && n <= 0x10ffff) || (n >= 0xd800 && n <= 0xdfff)) return '';
+      return String.fromCodePoint(n);
+    }
+    const k = e.toLowerCase();
+    return Object.prototype.hasOwnProperty.call(ENTITIES, k) ? ENTITIES[k] : m;
+  });
+}
+
+// Ticket comments can arrive as HTML. Turn them into plain text: tags removed,
+// common entities decoded, line breaks kept. The renderer still uses
+// textContent, so anything left that looks like a tag stays inert text.
+function plainText(v, max) {
+  if (v == null || typeof v === 'object') return '';
+  let s = String(v);
+  if (s.length > 200000) s = s.slice(0, 200000);
+  s = s.replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|tr|h[1-6]|ul|ol|table|blockquote)\s*>/gi, '\n');
+  for (let i = 0; i < 5; i++) {
+    const next = s.replace(/<\/?[a-z][^<>]*>/gi, '');
+    if (next === s) break;
+    s = next;
+  }
+  s = decodeEntities(s)
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ')
+    .replace(/[ \t ]+/g, ' ')
+    .replace(/ ?\n ?/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return s.slice(0, max);
+}
+
+function isoDate(v) {
+  if (v == null || v === '' || typeof v === 'object') return '';
+  const ms = Date.parse(String(v));
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : '';
+}
+
+function connect(subdomain, token) {
+  const host = syncroHost(subdomain);
+  if (!host) return { error: subdomainProblem(subdomain) };
+  if (!token) return { error: 'Syncro API token is not set. Add it in Settings.' };
+  return { host, base: 'https://' + host + '/api/v1' };
+}
+
+// Syncro's own reason for a refusal, as one short line.
+async function errorDetail(res) {
+  let bodyText = '';
+  try { bodyText = await res.text(); } catch { /* ignore */ }
+  if (!bodyText) return '';
+  let detail = '';
+  try {
+    const j = JSON.parse(bodyText);
+    const src = j && (j.errors != null ? j.errors : (j.message != null ? j.message : j.error));
+    if (Array.isArray(src)) detail = src.filter((x) => typeof x === 'string').join('; ');
+    else if (typeof src === 'string') detail = src;
+  } catch { /* not JSON: say nothing rather than show a web page */ }
+  detail = oneLine(detail, 200);
+  return detail ? 'Syncro said: ' + detail + (/[.!?]$/.test(detail) ? '' : '.') : '';
+}
+
+// Syncro's clock, from the reply's Date header, so a PC with the wrong time
+// still shows the right elapsed time. Falls back to this PC's clock.
+function serverNow(res) {
+  let ms = NaN;
+  try { ms = Date.parse(res && res.headers && typeof res.headers.get === 'function' ? res.headers.get('date') : ''); } catch { ms = NaN; }
+  return Number.isFinite(ms) ? ms : Date.now();
+}
+
+// One request, with the usual failures turned into plain messages.
+async function call(base, token, pathname, opts) {
+  const o = opts || {};
+  let res;
+  try {
+    res = await apiRequest(base, token, pathname, { method: o.method, body: o.body });
+  } catch {
+    return { ok: false, offline: true, error: 'Could not reach Syncro. Check the internet connection and try again.' };
+  }
+  const status = res.status;
+  if (status === 401 || status === 403) {
+    return { ok: false, status, auth: true, error: 'Syncro refused this (HTTP ' + status + '). The API token probably needs the “' + (o.perm || 'Tickets') + '” permission.' + PERM_HELP };
+  }
+  if (status === 404) return { ok: false, status, error: o.notFound || 'Syncro could not find that ticket. Pick the ticket again in the top bar.' };
+  if (!(status >= 200 && status < 300)) {
+    const detail = await errorDetail(res);
+    return { ok: false, status, error: 'Syncro returned HTTP ' + status + '.' + (detail ? ' ' + detail : ' Try again in a moment.') };
+  }
+  let json = null;
+  try { json = await res.json(); } catch { json = null; }
+  return { ok: true, status, json, now: serverNow(res) };
+}
+const fail = (r) => ({ ok: false, error: r.error });
+
+// GET /tickets/{id}, checked to be the ticket that was asked for.
+async function readTicket(conn, token, id) {
+  const r = await call(conn.base, token, '/tickets/' + id, { perm: 'Tickets - View Details' });
+  if (!r.ok) return r;
+  const t = r.json && r.json.ticket;
+  if (!t || typeof t !== 'object' || String(t.id) !== id) return { ok: false, error: UNREADABLE };
+  return { ok: true, ticket: t };
+}
+
+function commentTime(c) {
+  const ms = Date.parse(String((c && c.created_at) || ''));
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+// What the ticket panel shows. Trimmed in main: the renderer never sees the raw ticket.
+async function ticketDetail({ subdomain, token, ticketId }) {
+  const conn = connect(subdomain, token);
+  if (conn.error) return { ok: false, error: conn.error };
+  const id = cleanId(ticketId);
+  if (!id) return { ok: false, error: NO_TICKET };
+  const r = await readTicket(conn, token, id);
+  if (!r.ok) return fail(r);
+  const t = r.ticket;
+
+  // Oldest comment = what was written when the ticket was opened.
+  const comments = (Array.isArray(t.comments) ? t.comments : [])
+    .filter((c) => c && typeof c === 'object')
+    .sort((a, b) => (commentTime(a) - commentTime(b)) || ((Number(a.id) || 0) - (Number(b.id) || 0)));
+  const first = comments.length ? comments[0] : null;
+  const notes = comments.slice(1).reverse().slice(0, MAX_NOTES).map((c) => ({
+    subject: oneLine(c.subject, 160),
+    body: plainText(c.body, MAX_NOTE_TEXT),
+    hidden: c.hidden === true,
+    tech: oneLine(c.tech, 80),
+    createdAt: isoDate(c.created_at),
+  }));
+
+  const lineItems = (Array.isArray(t.line_items) ? t.line_items : [])
+    .filter((li) => li && typeof li === 'object')
+    .slice(0, 50)
+    .map((li) => {
+      const q = Number(li.quantity);
+      return { name: oneLine(li.name, 160), quantity: Number.isFinite(q) && q > 0 ? Math.round(q * 100) / 100 : null };
+    })
+    .filter((li) => li.name);
+
+  const assets = (Array.isArray(t.assets) ? t.assets : [])
+    .filter((a) => a && typeof a === 'object' && cleanId(a.id))
+    .slice(0, 20)
+    .map((a) => ({ id: Number(cleanId(a.id)), name: oneLine(a.name, 120), serial: oneLine(a.asset_serial, 100) }));
+
+  const cust = (t.customer && typeof t.customer === 'object') ? t.customer : {};
+  return {
+    ok: true,
+    data: {
+      id: Number(id),
+      number: oneLine(t.number, 20),
+      subject: oneLine(t.subject, 200),
+      status: oneLine(t.status, 60),
+      problemType: oneLine(t.problem_type, 80),
+      priority: oneLine(t.priority, 60),
+      dueDate: isoDate(t.due_date),
+      createdAt: isoDate(t.created_at),
+      reported: first ? plainText(first.body, MAX_REPORTED_TEXT) : '',
+      notes,
+      lineItems,
+      assets,
+      // Built here from the allow-listed host. Never taken from the renderer or from Syncro's reply.
+      url: 'https://' + conn.host + '/tickets/' + id,
+      contact: { phone: oneLine(cust.phone, 60), mobile: oneLine(cust.mobile, 60), email: oneLine(cust.email, 160) },
+    },
+  };
+}
+
+// Other jobs for the ticket's customer. The customer id comes from Syncro's
+// own copy of the ticket, and rows for any other customer are dropped.
+async function ticketHistory({ subdomain, token, ticketId }) {
+  const conn = connect(subdomain, token);
+  if (conn.error) return { ok: false, error: conn.error };
+  const id = cleanId(ticketId);
+  if (!id) return { ok: false, error: NO_TICKET };
+  const own = await readTicket(conn, token, id);
+  if (!own.ok) return fail(own);
+  const cid = cleanId(own.ticket.customer_id);
+  if (!cid) return { ok: false, error: 'Syncro did not say which customer this ticket belongs to, so earlier jobs cannot be shown.' };
+  const r = await call(conn.base, token, '/tickets?customer_id=' + cid, { perm: 'Tickets - List/Search' });
+  if (!r.ok) return fail(r);
+  const rows = r.json && r.json.tickets;
+  if (!Array.isArray(rows)) return { ok: false, error: UNREADABLE };
+  const jobs = rows
+    .filter((x) => x && typeof x === 'object' && String(x.customer_id) === cid && String(x.id) !== id)
+    .map((x) => ({ number: oneLine(x.number, 20), subject: oneLine(x.subject, 200), status: oneLine(x.status, 60), createdAt: isoDate(x.created_at) }))
+    .filter((x) => /^\d{1,12}$/.test(x.number))
+    .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
+    .slice(0, MAX_HISTORY);
+  const pages = Number(r.json && r.json.meta && r.json.meta.total_pages) || 0;
+  return { ok: true, data: { jobs, more: pages > 1 } };
+}
+
+// The account's own status names, and whether stopping a timer adds a charge.
+async function ticketSettings({ subdomain, token }) {
+  const conn = connect(subdomain, token);
+  if (conn.error) return { ok: false, error: conn.error };
+  const r = await call(conn.base, token, '/tickets/settings', { perm: 'Tickets - List/Search', notFound: 'Syncro did not send its ticket settings. Try again.' });
+  if (!r.ok) return fail(r);
+  const j = (r.json && typeof r.json === 'object') ? r.json : {};
+  const seen = new Set();
+  const statuses = [];
+  for (const s of (Array.isArray(j.ticket_status_list) ? j.ticket_status_list : [])) {
+    if (typeof s !== 'string') continue;
+    if (!s || s.length > 60 || /[\u0000-\u001f\u007f]/.test(s) || s !== s.trim() || seen.has(s)) continue;
+    seen.add(s);
+    statuses.push(s);
+    if (statuses.length >= 60) break;
+  }
+  if (!statuses.length) return { ok: false, error: 'Syncro did not send its list of ticket statuses. Try again.' };
+  const has = Object.prototype.hasOwnProperty.call(j, 'ticket_timer_charge_by_default');
+  return { ok: true, data: { statuses, chargeTimersByDefault: has ? !!j.ticket_timer_charge_by_default : null } };
+}
+
+// Change a ticket's status. `allowed` is the list main read from Syncro; the
+// status must be exactly one of them. Only the status is sent.
+async function setTicketStatus({ subdomain, token, ticketId, status, allowed }) {
+  const conn = connect(subdomain, token);
+  if (conn.error) return { ok: false, error: conn.error };
+  const id = cleanId(ticketId);
+  if (!id) return { ok: false, error: NO_TICKET };
+  if (typeof status !== 'string' || !Array.isArray(allowed) || !allowed.includes(status)) {
+    return { ok: false, error: 'That status is not in your Syncro status list. Close the ticket panel, open it again and pick a status from the list.' };
+  }
+  const UNSURE = 'The status may or may not have changed: ';
+  const r = await call(conn.base, token, '/tickets/' + id, { method: 'PUT', body: { status }, perm: 'Tickets - Edit' });
+  if (!r.ok) {
+    // The request may have reached Syncro before the connection dropped.
+    if (r.offline) return { ok: false, error: UNSURE + 'the app lost its connection to Syncro. Check the internet connection, then open the ticket panel again to see the status.' };
+    return fail(r);
+  }
+  // Syncro answers with the ticket. If that cannot be read, read the ticket again rather than assume.
+  let t = r.json && r.json.ticket;
+  if (!t || typeof t !== 'object' || typeof t.status !== 'string') {
+    const again = await readTicket(conn, token, id);
+    t = again.ok ? again.ticket : null;
+    if (!t || typeof t.status !== 'string') {
+      return { ok: false, error: UNSURE + 'Syncro accepted the request but the app could not read its answer. Open the ticket panel again to see the status.' };
+    }
+  }
+  if (t.status !== status) {
+    return { ok: false, error: 'Syncro did not change the status. It is still “' + oneLine(t.status, 60) + '”. Check the ticket in Syncro.' };
+  }
+  return { ok: true, data: { status } };
+}
+
+// The technician this API token belongs to (GET /me), so only their own timer is shown and stopped.
+async function currentUserId({ subdomain, token }) {
+  const conn = connect(subdomain, token);
+  if (conn.error) return { ok: false, error: conn.error };
+  const r = await call(conn.base, token, '/me', { perm: 'Tickets' });
+  if (!r.ok) return fail(r);
+  const uid = cleanId(r.json && r.json.user_id);
+  return uid ? { ok: true, data: { userId: uid } } : { ok: false, error: UNREADABLE };
+}
+
+// A timer row from Syncro, kept only if it is live (running or paused, no end
+// time, readable start) AND belongs to the ticket that was asked about.
+function liveTimer(row, ticketId) {
+  if (!row || typeof row !== 'object') return null;
+  const id = cleanId(row.id);
+  if (!id || String(row.ticket_id) !== ticketId) return null;
+  const status = String(row.status == null ? '' : row.status).toLowerCase().replace(/^status_/, '');
+  if (status !== 'running' && status !== 'paused') return null;
+  if (row.end_time != null && row.end_time !== '') return null;
+  const startMs = Date.parse(String(row.start_time == null ? '' : row.start_time));
+  if (!Number.isFinite(startMs)) return null;
+  const el = row.elapsed_seconds == null ? NaN : Number(row.elapsed_seconds);
+  return {
+    id, status, startMs,
+    userId: cleanId(row.user_id),
+    billable: typeof row.billable === 'boolean' ? row.billable : null,
+    elapsedSeconds: Number.isFinite(el) && el >= 0 ? Math.round(el) : null,
+  };
+}
+
+// Live timers on a ticket, oldest first. With a user id, other technicians' timers are left out.
+async function liveTimers(conn, token, id, userId) {
+  const replies = await Promise.all(['running', 'paused'].map((st) =>
+    call(conn.base, token, '/ticket_timers?ticket_id=' + id + '&status=' + st, { perm: TIMER_PERM, notFound: 'Syncro could not list the timers for this ticket. Try again.' })));
+  const found = new Map();
+  let now = Date.now();
+  for (const r of replies) {
+    if (!r.ok) return r;
+    const rows = r.json && r.json.ticket_timers;
+    if (!Array.isArray(rows)) return { ok: false, error: UNREADABLE };
+    now = r.now;
+    for (const row of rows) {
+      const t = liveTimer(row, id);
+      if (t && !found.has(t.id)) found.set(t.id, t);
+    }
+  }
+  const mine = cleanId(userId);
+  const timers = [...found.values()]
+    .filter((t) => !mine || !t.userId || t.userId === mine)
+    .sort((a, b) => a.startMs - b.startMs);
+  return { ok: true, timers, now };
+}
+
+function elapsedOf(t, now) {
+  if (t.status === 'paused' && t.elapsedSeconds != null) return t.elapsedSeconds;
+  return Math.max(0, Math.round((now - t.startMs) / 1000));
+}
+function timerView(t, now) {
+  return {
+    running: t.status === 'running',
+    paused: t.status === 'paused',
+    startedAt: new Date(t.startMs).toISOString(),
+    elapsedSeconds: elapsedOf(t, now),
+    billable: t.billable,
+  };
+}
+
+// Is a timer live on this ticket, and since when? Syncro holds the timer; nothing is kept here.
+async function timerState({ subdomain, token, ticketId, userId }) {
+  const conn = connect(subdomain, token);
+  if (conn.error) return { ok: false, error: conn.error };
+  const id = cleanId(ticketId);
+  if (!id) return { ok: false, error: NO_TICKET };
+  const r = await liveTimers(conn, token, id, userId);
+  if (!r.ok) return fail(r);
+  if (!r.timers.length) return { ok: true, data: { running: false, paused: false, startedAt: '', elapsedSeconds: 0, billable: null } };
+  return { ok: true, data: timerView(r.timers[0], r.now) };
+}
+
+// Start a timer. If one is already running on the ticket it is returned and
+// nothing new is created. A paused one is resumed (Syncro does that itself on
+// POST /ticket_timers). Billable is left to the account's own default.
+async function timerStart({ subdomain, token, ticketId, userId }) {
+  const conn = connect(subdomain, token);
+  if (conn.error) return { ok: false, error: conn.error };
+  const id = cleanId(ticketId);
+  if (!id) return { ok: false, error: NO_TICKET };
+  const before = await liveTimers(conn, token, id, userId);
+  if (!before.ok) return fail(before);
+  const running = before.timers.find((t) => t.status === 'running');
+  if (running) return { ok: true, data: Object.assign(timerView(running, before.now), { already: true }) };
+
+  const r = await call(conn.base, token, '/ticket_timers', { method: 'POST', body: { ticket_id: Number(id) }, perm: TIMER_PERM });
+  if (!r.ok) return fail(r);
+  const made = liveTimer(r.json && r.json.ticket_timer, id);
+  if (made && made.status === 'running') return { ok: true, data: Object.assign(timerView(made, r.now), { already: false }) };
+  // Syncro's reply was not a running timer for this ticket. Ask again rather than assume.
+  const after = await liveTimers(conn, token, id, userId);
+  const now = after.ok ? after.timers.find((t) => t.status === 'running') : null;
+  if (now) return { ok: true, data: Object.assign(timerView(now, after.now), { already: false }) };
+  return { ok: false, error: 'Syncro did not confirm that the timer started. Check the ticket in Syncro before trying again.' };
+}
+
+function recordedMinutes(t) {
+  if (!t || typeof t !== 'object') return null;
+  const d = t.active_duration == null ? NaN : Number(t.active_duration);
+  if (Number.isFinite(d) && d >= 0) return Math.round(d / 60);
+  const a = Date.parse(String(t.start_time || '')), b = Date.parse(String(t.end_time || ''));
+  return Number.isFinite(a) && Number.isFinite(b) && b >= a ? Math.round((b - a) / 60000) : null;
+}
+
+// Stop the ticket's timer and log the time.
+//   1. Find the live timer again, from Syncro, for THIS ticket.
+//   2. If the minutes were changed and the account charges timers the moment
+//      they stop (or that cannot be read), refuse before changing anything: the
+//      charge would be made for the uncorrected time.
+//   3. Set Billable (PATCH /ticket_timers/{id}) while the timer is still live.
+//   4. Stop it (POST /ticket_timers/{id}/stop).
+//   5. Save the corrected minutes and the note (PUT /tickets/{id}/update_timer_entry)
+//      and check what Syncro says it recorded. Anything that does not match is
+//      reported as a warning, never passed over.
+async function timerStop({ subdomain, token, ticketId, minutes, notes, billable, userId }) {
+  const conn = connect(subdomain, token);
+  if (conn.error) return { ok: false, error: conn.error };
+  const id = cleanId(ticketId);
+  if (!id) return { ok: false, error: NO_TICKET };
+  if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 1 || minutes > MAX_TIMER_MINUTES) {
+    return { ok: false, error: 'Enter a whole number of minutes from 1 to ' + MAX_TIMER_MINUTES + '.' };
+  }
+  if (typeof billable !== 'boolean') return { ok: false, error: 'Tick or untick Billable, then try again.' };
+  const note = oneLine(typeof notes === 'string' ? notes : '', MAX_TIMER_NOTE);
+
+  const live = await liveTimers(conn, token, id, userId);
+  if (!live.ok) return fail(live);
+  if (!live.timers.length) return { ok: false, code: 'not-running', error: 'No timer is running on this ticket in Syncro. It may already have been stopped.' };
+  if (live.timers.length > 1) return { ok: false, error: 'More than one timer is running on this ticket. Stop them in Syncro, so the right one is logged.' };
+  const tm = live.timers[0];
+  const elapsedMin = Math.max(1, Math.round(elapsedOf(tm, live.now) / 60));
+  const corrected = Math.abs(minutes - elapsedMin) > 1;
+
+  if (corrected) {
+    const s = await ticketSettings({ subdomain, token });
+    if (!s.ok || s.data.chargeTimersByDefault !== false) {
+      return {
+        ok: false, code: 'charges',
+        error: (s.ok
+          ? 'Your Syncro account adds timer time to the ticket as a charge as soon as a timer stops, so the minutes cannot be corrected from here.'
+          : 'The app could not check whether Syncro charges timer time as soon as a timer stops, so the minutes cannot be corrected from here.') +
+          (elapsedMin > MAX_TIMER_MINUTES
+            ? ' Nothing was stopped. This timer has run for more than 24 hours: stop it in Syncro and correct the time there.'
+            : ' Nothing was stopped. Log the full ' + elapsedMin + ' minutes, or stop the timer in Syncro and correct the time there.'),
+      };
+    }
+  }
+
+  if (tm.billable !== billable) {
+    const p = await call(conn.base, token, '/ticket_timers/' + tm.id, { method: 'PATCH', body: { billable }, perm: TIMER_PERM, notFound: 'Syncro could not find the timer.' });
+    const got = p.ok && p.json && p.json.ticket_timer;
+    if (!p.ok || !got || got.billable !== billable) {
+      return { ok: false, error: 'Syncro would not set Billable on this timer, so it was left running. ' + (p.ok ? 'Stop it in Syncro instead.' : p.error) };
+    }
+  }
+
+  const stop = await call(conn.base, token, '/ticket_timers/' + tm.id + '/stop', { method: 'POST', perm: TIMER_PERM, notFound: 'Syncro could not find the timer. It may already have been stopped.' });
+  if (!stop.ok) {
+    if (stop.offline) return { ok: false, error: 'Could not reach Syncro to stop the timer. It may still be running. Check the internet connection and try again.' };
+    return { ok: false, code: stop.status === 422 || stop.status === 404 ? 'not-running' : undefined, error: 'The timer was not stopped. ' + stop.error };
+  }
+  const stopped = stop.json && (stop.json.ticket_timer || stop.json);
+  let final = stopped;
+  const ownMinutes = recordedMinutes(stopped);
+  // A charge line made as the timer stopped is for the timer's own time, not the corrected time.
+  const charged = !!(stopped && typeof stopped === 'object' && stopped.ticket_line_item_id != null && stopped.ticket_line_item_id !== '');
+
+  let warning = '';
+  if (corrected || note) {
+    const body = { timer_entry_id: Number(tm.id) };
+    if (corrected) body.duration_minutes = minutes;
+    if (note) body.notes = note;
+    const up = await call(conn.base, token, '/tickets/' + id + '/update_timer_entry', { method: 'PUT', body, perm: TIMER_PERM, notFound: 'Syncro could not find the timer entry.' });
+    const saved = up.ok && up.json && (up.json.ticket_timer || up.json);
+    if (up.ok && saved && typeof saved === 'object' && String(saved.id) === tm.id) final = saved;
+    else if (corrected) warning = 'The timer was stopped, but Syncro did not save the corrected time' + (note ? ' or the note' : '') + '. Correct it on the ticket in Syncro.';
+    else warning = 'The timer was stopped, but Syncro did not save the note. Add it on the ticket in Syncro.';
+  }
+  const recorded = recordedMinutes(final);
+  if (corrected && !warning && (recorded == null || Math.abs(recorded - minutes) > 1)) {
+    warning = 'The timer was stopped, but the app could not confirm that Syncro saved the corrected time' +
+      (recorded == null ? '' : ' (Syncro reports ' + recorded + ' minutes, not ' + minutes + ')') + '. Check the time on the ticket in Syncro.';
+  }
+  // Only a note was sent, yet the time Syncro holds is no longer what the timer recorded.
+  if (!corrected && !warning && note && ownMinutes != null && recorded != null && Math.abs(recorded - ownMinutes) > 1) {
+    warning = 'The timer was stopped, but saving the note changed the time on it from ' + ownMinutes + ' to ' + recorded + ' minutes. Correct the time on the ticket in Syncro.';
+  }
+  if (corrected && charged) {
+    warning = 'The timer was stopped, but Syncro added a charge to the ticket for the timer’s own time, not the corrected ' + minutes + ' minutes. Check the charge on the ticket in Syncro.';
+  }
+  return { ok: true, data: { stopped: true, minutes: recorded, asked: minutes, warning } };
+}
+
 module.exports = { searchAssets, testConnection, lookupTicket, listActiveTickets, listOpenTickets, getCustomer, postComment, listAssetTypes, createAsset, upsertProduct, addTicketLineItem, createEstimate, buildFindingsComment, normalizeBase, syncroHost, subdomainProblem, cleanId };
+// Ticket panel and labour timer (see the block above).
+Object.assign(module.exports, { ticketDetail, ticketHistory, ticketSettings, setTicketStatus, currentUserId, timerState, timerStart, timerStop, plainText });

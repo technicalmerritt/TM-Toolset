@@ -4727,6 +4727,8 @@ function registerIpc() {
 
   // ---- Is this PC already in Syncro, and which open ticket is it here for? (no arguments) ----
   require('./syncro-thispc-ipc').register(ipcMain, { syncro, syncroAgent, settings, tmLog });
+  // ---- Ticket panel and labour timer (syncro:ticket*, syncro:timer*) ----
+  require('./syncro-ticket-ipc').register(ipcMain, { settings, syncro, tmLog });
 
   // ---- Look up a ticket by its human number (→ id + customer) ----
   ipcMain.handle('syncro:lookup', async (_evt, args) => {

@@ -215,6 +215,21 @@ contextBridge.exposeInMainWorld('parts', {
   historyClear: () => ipcRenderer.invoke('parts:historyClear'),
 });
 
+// Ticket panel and labour timer in the top bar. Only a ticket id (plus the new
+// status, or the minutes, note and billable tick) is ever sent: main reads the
+// customer, the timer and the allowed statuses from Syncro itself.
+contextBridge.exposeInMainWorld('syncroTicket', {
+  detail: (ticketId) => ipcRenderer.invoke('syncro:ticketDetail', { ticketId }),
+  history: (ticketId) => ipcRenderer.invoke('syncro:ticketHistory', { ticketId }),
+  statuses: () => ipcRenderer.invoke('syncro:ticketStatuses'),
+  setStatus: (ticketId, status) => ipcRenderer.invoke('syncro:setTicketStatus', { ticketId, status }),
+  timerState: (ticketId) => ipcRenderer.invoke('syncro:timerState', { ticketId }),
+  timerStart: (ticketId) => ipcRenderer.invoke('syncro:timerStart', { ticketId }),
+  timerStop: (args) => ipcRenderer.invoke('syncro:timerStop', {
+    ticketId: args && args.ticketId, minutes: args && args.minutes, notes: args && args.notes, billable: args && args.billable,
+  }),
+});
+
 // PC Builder: live Target stock for in-shop builds. Each call returns {ok, data|error}.
 contextBridge.exposeInMainWorld('pcb', {
   catalog: (args) => ipcRenderer.invoke('pcb:catalog', args),       // { slot, force } -> { items, ts, stale }
