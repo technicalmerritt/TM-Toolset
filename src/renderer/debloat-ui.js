@@ -7,6 +7,42 @@
   const selKeys = new Set(); // uninstall selections, kept across search/filter re-renders
   let busy = false;
   let loadedOnce = false;
+  let presetKeys = new Set();   // rows a job pre-ticked (New PC setup only)
+  let presetTried = false;      // the preset has been offered for this list
+  let skipScanNote = false;     // the rescan after an uninstall must not replace its result
+
+  // New PC setup pre-ticks ONLY these: promotional games and social apps that
+  // makers pin to a new PC. Every one is a Microsoft Store app, so it holds no
+  // customer data on a new PC and can be put back free from the Store.
+  // Deliberately NOT here: antivirus trials (ask the customer first), any
+  // traditional program, Microsoft's own apps, maker tools, Dolby and other
+  // audio apps, and streaming apps people often keep (Netflix, Spotify, ...).
+  const SAFE_PROMO = /^king\.com\.|CandyCrush|BubbleWitch|FarmHeroes|MarchofEmpires|HiddenCity|RoyalRevolt|Asphalt\d|AsphaltLegends|Booking\.com|TikTok|Instagram|^Facebook\.Facebook$|^FACEBOOK\.FACEBOOK$|LinkedInforWindows/i;
+  function isSafePromo(a) { return !!a && a.kind === 'appx' && typeof a.name === 'string' && SAFE_PROMO.test(a.name); }
+  function jobPreset() { return (window.TMJobs && window.TMJobs.presetFor) ? window.TMJobs.presetFor('debloat') : ''; }
+  // Tick the safe choices once per list, and only when a job asks for it and
+  // the technician has not already chosen something themselves.
+  function applyPreset() {
+    if (presetTried || !apps.length) return false;
+    if (jobPreset() !== 'newpc') return false;
+    presetTried = true;
+    if (selKeys.size) return false;
+    for (const a of apps) if (isSafePromo(a)) { selKeys.add(a.key); presetKeys.add(a.key); }
+    return presetKeys.size > 0;
+  }
+  function renderPresetNote() {
+    if (!els.preset) return;
+    els.preset.textContent = '';
+    const n = apps.filter((a) => presetKeys.has(a.key) && selKeys.has(a.key)).length;
+    if (!presetKeys.size || !n) { els.preset.hidden = true; return; }
+    els.preset.hidden = false;
+    const t = el('span', 'db-preset__text');
+    t.appendChild(el('strong', null, 'New PC setup: ' + n + ' promotional app' + (n === 1 ? ' is' : 's are') + ' ticked.'));
+    t.appendChild(document.createTextNode(' These are Store games and social apps that can be put back free from the Microsoft Store. Antivirus trials and everything else are left for you to decide.'));
+    const b = el('button', 'btn btn--sm btn--ghost', 'Untick all'); b.type = 'button';
+    b.addEventListener('click', () => { selKeys.clear(); presetKeys.clear(); render(); });
+    els.preset.append(t, b);
+  }
 
   function $(s) { return document.querySelector(s); }
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
@@ -34,8 +70,15 @@
       const d = (res && res.data) || {};
       if (!res || !res.ok || d.ok !== true) { showScanError((d && d.error) || (res && res.error)); return; }
       apps = d.apps || [];
-      selKeys.clear(); // a fresh scan starts with nothing selected
+      selKeys.clear(); // a fresh scan starts with nothing selected...
+      presetKeys = new Set(); presetTried = false;
+      applyPreset();   // ...unless a New PC job suggests its safe choices
       render();
+      if (window.TMJobs && !skipScanNote) {
+        const flagged = apps.filter((a) => a.bloat).length;
+        window.TMJobs.signal('debloat', { text: flagged ? flagged + ' flagged as bloat' : 'Nothing flagged', kind: flagged ? 'warn' : 'ok', done: false });
+      }
+      skipScanNote = false;
     }).catch((e) => { showScanError((e && e.message) || ''); });
   }
 
@@ -54,16 +97,18 @@
     els.total.textContent = (q || flaggedOnly) ? (base + ' · ' + shown.length + ' shown') : base;
     // flagged first, then by size
     shown.sort((a, b) => (b.bloat ? 1 : 0) - (a.bloat ? 1 : 0) || (b.sizeMB || 0) - (a.sizeMB || 0));
-    if (!shown.length) { els.list.appendChild(el('p', 'muted', 'Nothing to show.')); return; }
+    renderPresetNote();
+    if (!shown.length) { els.list.appendChild(el('p', 'muted', 'Nothing to show.')); updateBtn(); return; }
     for (const a of shown) {
       const row = el('label', 'db-row' + (a.bloat ? ' db-row--bloat' : ''));
       const cb = el('input'); cb.type = 'checkbox'; cb.dataset.kind = a.kind; cb.dataset.key = a.key;
       cb.checked = selKeys.has(a.key); // restore selection after a search/filter re-render
-      cb.addEventListener('change', () => { if (cb.checked) selKeys.add(a.key); else selKeys.delete(a.key); updateBtn(); });
+      cb.addEventListener('change', () => { if (cb.checked) selKeys.add(a.key); else selKeys.delete(a.key); updateBtn(); renderPresetNote(); });
       row.appendChild(cb);
       const info = el('div', 'db-row__info');
       const title = el('div', 'db-row__name', a.name);
       if (a.kind === 'appx') title.appendChild(el('span', 'db-tag', 'Store app'));
+      if (presetKeys.has(a.key)) title.appendChild(el('span', 'db-tag db-tag--safe', 'Safe to remove'));
       if (a.bloat) title.appendChild(el('span', 'db-tag db-tag--bloat', 'Bloat'));
       info.appendChild(title);
       const meta = [a.publisher, a.version, (a.sizeMB ? a.sizeMB + ' MB' : '')].filter(Boolean).join('  ·  ');
@@ -90,7 +135,13 @@
     if (busy) return;
     const sel = selected();
     if (!sel.length) return;
-    if (!await window.tmConfirm('Uninstall ' + sel.length + ' app(s)?\n\nStore apps go quietly; traditional programs may pop up their own uninstaller. This cannot be undone.')) return;
+    const nStore = sel.filter((x) => x.kind === 'appx').length;
+    const nWin = sel.length - nStore;
+    const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+    let ask = 'Uninstall ' + plural(sel.length, 'app', 'apps') + '?';
+    if (nStore) ask += '\n\n' + plural(nStore, 'Store app', 'Store apps') + ' will be removed quietly for every user of this PC. Store apps can usually be put back free from the Microsoft Store.';
+    if (nWin) ask += '\n\n' + plural(nWin, 'traditional program', 'traditional programs') + ' may show ' + (nWin === 1 ? 'its' : 'their') + ' own uninstaller. To put one back you would need its installer again, and its settings may be lost.';
+    if (!await window.tmConfirm(ask)) return;
     busy = true; els.uninstall.disabled = true; els.scan.disabled = true;
     els.runner.hidden = false; els.log.textContent = ''; els.state.textContent = 'Running…'; els.state.className = 'repairs-state repairs-state--run';
     let done = 0, failed = 0;
@@ -107,6 +158,11 @@
     els.state.textContent = failed ? ('Done — ' + done + ' removed, ' + failed + ' failed') : ('Done — ' + done + ' removed');
     els.state.className = 'repairs-state ' + (failed ? 'repairs-state--warn' : 'repairs-state--good');
     busy = false; els.uninstall.disabled = false; els.scan.disabled = false;
+    if (window.TMJobs) {
+      // Ticks the step only when everything chosen was removed.
+      window.TMJobs.signal('debloat', { text: failed ? done + ' removed, ' + failed + ' failed' : done + ' removed', kind: failed ? 'warn' : 'ok', done: !failed && done > 0 });
+      skipScanNote = true;
+    }
     scan();
   }
   function appendLog(l) { els.log.textContent += String(l).replace(/\s+$/, '') + '\n'; els.log.scrollTop = els.log.scrollHeight; }
@@ -115,12 +171,18 @@
     els.scan = $('#dbScan'); els.flaggedOnly = $('#dbFlaggedOnly'); els.uninstall = $('#dbUninstall'); els.total = $('#dbTotal'); els.search = $('#dbSearch');
     els.status = $('#dbStatus'); els.error = $('#dbError'); els.list = $('#dbList'); els.runner = $('#dbRunner'); els.state = $('#dbState'); els.log = $('#dbLog');
     if (!els.list) return;
+    els.preset = el('div', 'db-preset'); els.preset.hidden = true; els.preset.setAttribute('role', 'status');
+    els.list.parentNode.insertBefore(els.preset, els.list);
     els.scan.addEventListener('click', scan);
     els.flaggedOnly.addEventListener('change', () => { if (apps.length) render(); });
     if (els.search) els.search.addEventListener('input', () => { if (apps.length) render(); });
     els.uninstall.addEventListener('click', uninstall);
     if (window.debloat && window.debloat.onProgress) window.debloat.onProgress((m) => { if (busy) appendLog('   ' + m); });
     const tab = document.querySelector('.tab[data-tab="debloat"]');
-    if (tab) tab.addEventListener('click', () => { if (!loadedOnce) { loadedOnce = true; scan(); } });
+    if (tab) tab.addEventListener('click', () => {
+      if (!loadedOnce) { loadedOnce = true; scan(); return; }
+      // Scanned before the job was chosen: offer the job's safe choices now.
+      if (!busy && applyPreset()) render();
+    });
   });
 })();

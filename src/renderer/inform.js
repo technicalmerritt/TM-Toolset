@@ -744,6 +744,7 @@
       if (res && res.ok) {
         closeAssetModal();
         toast(res.message || 'Asset created.');
+        if (window.TMJobs) window.TMJobs.signal('asset', { text: 'Saved to Syncro', kind: 'ok' });
       } else {
         toast((res && res.message) || 'Could not create asset.', 'error');
       }

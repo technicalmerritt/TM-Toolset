@@ -7,6 +7,22 @@
   let items = [];
   let busy = false, loadedOnce = false;
   let lastApplied = [], lastRestore = false;
+  let presetSticky = false;   // a New PC job is steering what is pre-ticked
+  let skipScanNote = false;   // the rescan after applying must not replace its result
+
+  // New PC setup pre-ticks ONLY these: adverts, suggestions and tips. Each is an
+  // ordinary per-user Windows setting (no policies, no services), so nothing
+  // shows as "managed by your organisation", nothing the customer relies on
+  // stops working, and each can be switched back on in Windows Settings.
+  const SAFE_NEWPC = new Set(['advertisingid', 'tailored', 'feedback', 'startsuggestions', 'lockscreen', 'settingssuggest', 'tips', 'silentapps', 'explorerads']);
+  function presetOn() {
+    const J = window.TMJobs;
+    if (!J || !J.presetFor) return false;
+    if (J.presetFor('privacy') === 'newpc') presetSticky = true;
+    else { const a = J.active && J.active(); if (!a || a.id !== 'newpc') presetSticky = false; }
+    return presetSticky;
+  }
+  function wantTick(it, preset) { return it.state === 'exposed' && (preset ? SAFE_NEWPC.has(it.id) : !!it.rec); }
 
   function $(s) { return document.querySelector(s); }
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
@@ -25,6 +41,11 @@
       }
       items = d.items || [];
       render();
+      if (window.TMJobs && !skipScanNote) {
+        const n = items.filter((i) => i.state === 'exposed').length;
+        window.TMJobs.signal('privacy', { text: n ? n + ' not private yet' : 'All private', kind: n ? 'warn' : 'ok', done: false });
+      }
+      skipScanNote = false;
     }).catch((e) => { items = []; els.status.hidden = true; els.summary.hidden = false; els.summary.className = 'info-line'; els.summary.textContent = 'Scan failed: ' + ((e && e.message) || e); });
   }
 
@@ -47,6 +68,17 @@
     els.list.innerHTML = '';
     const exposedOnly = els.exposedOnly.checked;
     const exposed = items.filter((i) => i.state === 'exposed').length;
+    const preset = presetOn();
+    const safeN = preset ? items.filter((i) => wantTick(i, true)).length : 0;
+    if (els.preset) {
+      els.preset.hidden = !preset;
+      els.preset.textContent = '';
+      if (preset) {
+        els.preset.appendChild(el('strong', null, 'New PC setup: ' + (safeN ? 'only the ' + safeN + ' safe choice' + (safeN === 1 ? ' is' : 's are') + ' ticked.' : 'the safe choices are already applied.')));
+        els.preset.appendChild(document.createTextNode(' They turn off adverts, suggestions and tips. Each is an ordinary Windows setting the customer can switch back on in Settings, and a restore point is made first. Anything else is yours to tick.'));
+        if (els.restore) els.restore.checked = true;
+      }
+    }
     els.summary.hidden = false;
     els.summary.textContent = '';
     const sc = scoreOf(items);
@@ -62,7 +94,7 @@
       els.summary.appendChild(el('span', 'pv-score ' + badge, sc.pct + '%'));
       const lbl = el('span', 'pv-score__lbl');
       lbl.appendChild(el('strong', null, 'Privacy rating: ' + sc.rating));
-      lbl.appendChild(el('span', 'muted', '  ·  ' + sc.priv + ' of ' + sc.total + ' settings private' + (exposed ? '  ·  ' + exposed + ' to review (recommended pre-ticked)' : ' — all done')));
+      lbl.appendChild(el('span', 'muted', '  ·  ' + sc.priv + ' of ' + sc.total + ' settings private' + (exposed ? '  ·  ' + exposed + ' to review (' + (preset ? 'safe choices' : 'recommended') + ' pre-ticked)' : ' — all done')));
       if (!exposed && window.TMIcon) { const ok = el('span', 'pv-done'); ok.appendChild(window.TMIcon('checkCircle', 'tm-ico--sm')); lbl.appendChild(ok); }
       els.summary.appendChild(lbl);
       // Count applicable settings (matching the summary denominator), not raw item
@@ -80,13 +112,14 @@
         const row = el('label', 'db-row' + (it.warn ? ' pv-row--warn' : ''));
         const cb = el('input'); cb.type = 'checkbox'; cb.dataset.id = it.id;
         if (it.state === 'na') cb.disabled = true;
-        else if (it.rec && it.state === 'exposed') cb.checked = true;
+        else if (wantTick(it, preset)) cb.checked = true;
         cb.addEventListener('change', updateApply);
         row.appendChild(cb);
         const info = el('div', 'db-row__info');
         const title = el('div', 'db-row__name', it.name);
         title.appendChild(stateChip(it.state));
         if (it.rec) title.appendChild(el('span', 'db-tag', 'Recommended'));
+        if (preset && SAFE_NEWPC.has(it.id)) title.appendChild(el('span', 'db-tag db-tag--safe', 'Safe choice'));
         if (it.warn) title.appendChild(el('span', 'db-tag pv-chip--warn', '⚠ Check first'));
         info.appendChild(title);
         info.appendChild(el('div', 'db-row__meta muted', it.desc));
@@ -122,6 +155,11 @@
         els.state.textContent = fa ? ('Done — ' + ap + ' applied, ' + fa + ' failed') : ('Done — ' + ap + ' applied');
         els.state.className = 'repairs-state ' + (fa ? 'repairs-state--warn' : 'repairs-state--good');
         lastApplied = (d.applied || []).slice(); lastRestore = !!d.restorePoint;
+        if (window.TMJobs) {
+          // Ticks the step only when everything chosen was applied.
+          window.TMJobs.signal('privacy', { text: fa ? ap + ' applied, ' + fa + ' failed' : ap + ' applied', kind: fa ? 'warn' : 'ok', done: !fa && ap > 0 });
+          skipScanNote = true;
+        }
       } else {
         appendLog('[failed] ' + ((d && d.error) || (res && res.error) || 'error'));
         els.state.textContent = 'Failed'; els.state.className = 'repairs-state repairs-state--warn';
@@ -152,6 +190,8 @@
     els.exposedOnly = $('#pvExposedOnly'); els.selRec = $('#pvSelRec'); els.selNone = $('#pvSelNone'); els.count = $('#pvCount');
     els.runner = $('#pvRunner'); els.state = $('#pvState'); els.log = $('#pvLog'); els.syncro = $('#pvSyncro');
     if (!els.list) return;
+    els.preset = el('div', 'db-preset db-preset--text'); els.preset.hidden = true; els.preset.setAttribute('role', 'status');
+    els.list.parentNode.insertBefore(els.preset, els.list);
     els.scan.addEventListener('click', scan);
     els.apply.addEventListener('click', apply);
     els.exposedOnly.addEventListener('change', () => { if (items.length) render(); });
@@ -160,6 +200,11 @@
     els.syncro.addEventListener('click', postSyncro);
     if (window.privacy && window.privacy.onProgress) window.privacy.onProgress((m) => { if (busy) appendLog(m); });
     const tab = document.querySelector('.tab[data-tab="privacy"]');
-    if (tab) tab.addEventListener('click', () => { if (!loadedOnce) { loadedOnce = true; scan(); } });
+    if (tab) tab.addEventListener('click', () => {
+      if (!loadedOnce) { loadedOnce = true; scan(); return; }
+      // Scanned before the job was chosen (or the job changed): show the right ticks.
+      const was = presetSticky;
+      if (!busy && items.length && was !== presetOn()) render();
+    });
   });
 })();

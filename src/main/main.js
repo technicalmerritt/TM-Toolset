@@ -3891,6 +3891,33 @@ function registerIpc() {
     return { ok, key };
   });
 
+  // ---- Guided jobs: where a job got to on THIS PC (step ticks only) ----
+  // Kept on the stick in jobs.json, keyed by this machine's id. The renderer
+  // cannot choose which PC's entry it reads or writes, and jobs-store rebuilds
+  // every entry from a strict shape, so no customer details can be stored.
+  let _jobsStore = null;
+  function jobsStore() {
+    if (!_jobsStore) {
+      _jobsStore = require('./jobs-store').create({
+        file: path.join(getDataDir(), 'jobs.json'),
+        onError: (what, detail) => tmLog('jobs', what, 'failed', detail),
+      });
+    }
+    return _jobsStore;
+  }
+  ipcMain.handle('jobs:get', async () => {
+    try { return { ok: true, data: await jobsStore().get(getMachineId()) }; }
+    catch (e) { tmLog('jobs', 'get', 'failed', (e && e.message) || ''); return { ok: false, error: 'The saved job for this PC could not be read.' }; }
+  });
+  ipcMain.handle('jobs:save', async (_evt, args) => {
+    try { return await jobsStore().save(getMachineId(), args && args.data); }
+    catch (e) { tmLog('jobs', 'save', 'failed', (e && e.message) || ''); return { ok: false, error: 'The job could not be saved on the USB stick.' }; }
+  });
+  ipcMain.handle('jobs:clear', async () => {
+    try { return await jobsStore().clear(getMachineId()); }
+    catch (e) { tmLog('jobs', 'clear', 'failed', (e && e.message) || ''); return { ok: false, error: 'The saved job could not be removed from the USB stick.' }; }
+  });
+
   // ---- Parts & Quotes: shop pricing + per-shop price/URL overrides (portable) ----
   ipcMain.handle('parts:get', async () => {
     const cfg = await readConfig();

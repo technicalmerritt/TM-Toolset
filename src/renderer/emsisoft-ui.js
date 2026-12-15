@@ -523,6 +523,8 @@
     // logging, and silently consuming the one-shot note would leave a later retry
     // (with real links) unable to post. The tech can still post manually.
     if (defaults.logToTicket !== false && ctx.ticket && ctx.ticket.id && !ctx.noted && !res.reused && res.links) postNote(res, noteStatus, false);
+    // Links are ready, but nothing is installed on this PC yet: the step is ticked by hand once it is.
+    if (window.TMJobs && res.links) window.TMJobs.signal('emsisoft', { text: 'Install links ready', kind: 'ok', done: false });
   }
 
   function noteBody(res) {

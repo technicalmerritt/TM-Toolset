@@ -438,6 +438,7 @@
       if (!res || !res.ok) { finishRun(els.createState, false, 'Failed: ' + ((res && res.error) || 'error')); return; }
       if (d.error) { finishRun(els.createState, false, errLine(d)); return; }
       finishRun(els.createState, d.ok, d.ok ? 'Completed.' : ('Finished (exit ' + d.exitCode + ').'));
+      if (d.ok === true && window.TMJobs) window.TMJobs.signal('backup', { text: 'Backup finished', kind: 'ok' });
     }).catch((e) => finishRun(els.createState, false, 'Failed: ' + ((e && e.message) || e)))
       .finally(() => { setBusy(false); activeLog = null; window.TMActivity && window.TMActivity.end('backup:image'); });
   }
@@ -709,6 +710,7 @@
         let msg = isImage ? 'Image complete.' : ('Files backed up — ' + fmt(d.totalBytes || 0) + ' in ' + (d.totalFiles || 0) + ' files.');
         if (d.dest) msg += '\nSaved to: ' + d.dest;
         finishRun(stateEl, true, msg);
+        if (window.TMJobs) window.TMJobs.signal('backup', { text: 'Backup finished', kind: 'ok' });
       } else {
         finishRun(stateEl, false, d.error || ('Finished with errors' + (d.exitCode != null ? ' (exit ' + d.exitCode + ')' : '') + '.'));
       }

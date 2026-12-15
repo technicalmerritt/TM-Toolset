@@ -83,6 +83,8 @@
       const res = await ((window.TMPrefetch && window.TMPrefetch.take('crash')) || window.crash.list());
       if (!res || res.ok !== true) { showError(res ? res.error : 'Unknown error'); return; }
       render(res.data || {});
+      const jn = arr(lastCrash && lastCrash.dumps).length, je = arr(lastCrash && lastCrash.events).length;
+      if (lastOk && window.TMJobs) window.TMJobs.signal('crash', jn ? { text: jn + ' crash' + (jn === 1 ? '' : 'es') + ' on record', kind: 'warn' } : je ? { text: je + ' crash event' + (je === 1 ? '' : 's') + ' on record', kind: 'warn' } : { text: 'No crashes on record', kind: 'ok' });
     } catch (e) {
       showError((e && e.message) || String(e));
     } finally {

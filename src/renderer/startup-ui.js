@@ -42,6 +42,7 @@
       // attempt retries the next time the tab is opened (rather than showing a
       // stale error with no way to recover short of Refresh).
       loaded = true;
+      if (window.TMJobs) window.TMJobs.signal('startup', { text: allItems.length + ' startup item' + (allItems.length === 1 ? '' : 's'), done: false });
     } catch (e) {
       showError((e && e.message) || String(e));
     } finally {
@@ -194,6 +195,7 @@
           it.enabled = want;
           el.classList.toggle('su-row--off', !want);
           toast((want ? 'Enabled ' : 'Disabled ') + it.name);
+          if (window.TMJobs) window.TMJobs.signal('startup', { text: allItems.filter((x) => x && !x.enabled).length + ' disabled' });
         } else {
           cb.checked = !want;
           toast((res && res.message) || 'Could not change that item.', 'error');

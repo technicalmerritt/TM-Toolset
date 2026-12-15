@@ -16,7 +16,6 @@
     return n;
   }
   function safe(p) { return Promise.resolve(p).then((r) => r).catch(() => null); }
-  function syncStartAria() { if (els.startBtn && els.start) els.startBtn.setAttribute('aria-expanded', String(!els.start.hidden)); }
 
   // Line-icon set for the dashboard tiles — the same paths the sidebar nav uses
   // for each section, so a tile reads as the section it opens.
@@ -42,41 +41,6 @@
       return;
     }
     const b = document.querySelector('.tab[data-tab="' + t + '"]'); if (b) b.click();
-  }
-
-  const START = [
-    ['First look at any PC', [['Overview (here)', 'overview'], ['Issue Scanner', 'scanner'], ['Guided diagnose', 'diagnose']]],
-    ['Storage & fake drives', [['Drive Health', 'drives'], ['Disk Tools', 'disktools']]],
-    ['Slow / bloated / junk', [['Debloat', 'debloat'], ['Startup Items', 'startup'], ['Disk Tools', 'disktools']]],
-    ["Won't boot / crashes", [['Diagnose', 'diagnose'], ['Crash Analysis', 'crash']]],
-    ['Drivers & devices', [['Drivers', 'drivers'], ['Devices', 'devices']]],
-    ['Network issues', [['Networking', 'network']]],
-    ['Back up before risky work', [['Backup & Clone', 'backup']]],
-    ['BIOS chip / firmware', [['BIOS / UEFI', 'bios']]],
-    ['Board-level / soldering', [['Board Repair', 'board']]],
-    ['Hand it to the customer', [['Customer Report', 'report']]],
-    ['Review & setup', [['Activity Log', 'logs'], ['Tools', 'tools'], ['Settings', 'settings']]],
-  ];
-  function renderStart() {
-    if (!els.start) return;
-    els.start.innerHTML = '';
-    const head = el('div', 'ov-start__head');
-    head.appendChild(el('strong', null, 'Where to start'));
-    const x = el('button', 'ov-start__x', '×'); x.type = 'button'; x.title = 'Hide'; x.setAttribute('aria-label', 'Hide the where-to-start guide');
-    x.addEventListener('click', () => { els.start.hidden = true; syncStartAria(); try { localStorage.setItem('tmStartHidden', '1'); } catch { /* ignore */ } });
-    head.appendChild(x);
-    els.start.appendChild(head);
-    els.start.appendChild(el('p', 'muted ov-start__sub', 'Big toolkit — here’s the quick map. Click a job to jump to the right tab.'));
-    const grid = el('div', 'ov-start__grid');
-    for (const [label, items] of START) {
-      const row = el('div', 'ov-start__row');
-      row.appendChild(el('div', 'ov-start__label', label));
-      const chips = el('div', 'ov-start__chips');
-      for (const [name, tab] of items) { const c = el('button', 'ov-chip', name); c.type = 'button'; c.addEventListener('click', () => openTab(tab)); chips.appendChild(c); }
-      row.appendChild(chips);
-      grid.appendChild(row);
-    }
-    els.start.appendChild(grid);
   }
 
   function tile(tab, title, val, sub, cls) {
@@ -131,6 +95,10 @@
     }
   }
 
+  // Guided jobs: show each quick result beside its step. These are notes only
+  // (done: false); the step is ticked when its own tool is opened and read.
+  function jobNote(key, text, kind) { if (window.TMJobs) window.TMJobs.signal(key, { text, kind, done: false }); }
+
   function render(drRes, batRes, crRes, devRes, netRes) {
     const attention = [];
     let failed = 0;   // quick checks that could not be read at all
@@ -161,6 +129,7 @@
         if (unknown > 0) attention.push(unknown + ' drive' + (unknown === 1 ? '' : 's') + ' whose SMART can’t be read');
         const sub = ds.length + ' drive' + (ds.length === 1 ? '' : 's') + ' · worst health' + (unknown ? ' · ' + unknown + ' unreadable' : '');
         els.grid.appendChild(tile('drives', 'Drive Health', worst + '%', sub, cls));
+        jobNote('drives', 'Worst drive ' + worst + '%', cls === 'good' ? 'ok' : cls);
       }
     } else {
       failed++;
@@ -172,6 +141,7 @@
     const bState = batRes && batRes.ok && batRes.data && TB ? TB.outcome(batRes.data) : 'error';
     if (bState === 'none' || bState === 'ups-only') {
       const laptop = TB.isLaptopRole(batRes.data);
+      if (window.TMJobs) window.TMJobs.fact('laptop', !!laptop);
       if (laptop) { bump('warn'); attention.push('laptop battery not reporting'); els.grid.appendChild(tile('battery', 'Battery', '?', 'laptop, but no battery reporting', 'warn')); }
       else els.grid.appendChild(tile('battery', 'Battery', 'N/A', 'no battery reported', ''));
     } else if (bState === 'ok') {
@@ -180,6 +150,8 @@
       const wear = TB.wearOf(b);
       const g = TB.band(wear);
       bump(g.cls);
+      if (window.TMJobs) window.TMJobs.fact('laptop', true);
+      if (wear != null) jobNote('battery', g.health + '% health', g.cls === 'good' ? 'ok' : g.cls);
       if (wear == null) { attention.push('battery wear unreadable'); els.grid.appendChild(tile('battery', 'Battery', '?', 'wear could not be read', 'warn')); }
       else {
         if (wear >= 25) attention.push('battery ' + wear + '% worn');
@@ -197,6 +169,7 @@
       bump(cls);
       if (dumps > 0) attention.push(dumps + ' crash dump' + (dumps === 1 ? '' : 's'));
       els.grid.appendChild(tile('crash', 'Crashes', String(dumps), dumps ? 'recent blue screens' : 'no recent crashes', cls));
+      jobNote('crash', dumps ? dumps + ' crash' + (dumps === 1 ? '' : 'es') + ' on record' : 'No crashes on record', dumps ? 'warn' : 'ok');
     } else {
       failed++;
       els.grid.appendChild(tile('crash', 'Crashes', '—', 'could not read', ''));
@@ -209,6 +182,7 @@
       bump(cls);
       if (pc > 0) attention.push(pc + ' device problem' + (pc === 1 ? '' : 's'));
       els.grid.appendChild(tile('devices', 'Devices', String(pc), pc ? 'with driver problems' : 'all drivers OK', cls));
+      jobNote('devices', pc ? pc + ' device problem' + (pc === 1 ? '' : 's') : 'All drivers OK', pc ? 'bad' : 'ok');
     } else {
       failed++;
       els.grid.appendChild(tile('devices', 'Devices', '—', 'could not read', ''));
@@ -243,6 +217,14 @@
     } else {
       els.headline.className = 'ov-headline ov-headline--good';
       els.headline.textContent = 'All clear — no problems found in the quick checks.';
+    }
+    // The "Quick checks" step: done once every check ran; never on a partial read.
+    if (window.TMJobs) {
+      window.TMJobs.signal('overview', {
+        text: failed > 0 ? failed + ' check' + (failed === 1 ? '' : 's') + ' could not run' : attention.length ? attention.length + ' to look at' : 'All clear',
+        kind: failed > 0 || attention.length ? (maxSev === 'bad' ? 'bad' : 'warn') : 'ok',
+        done: failed === 0,
+      });
     }
   }
 
@@ -314,22 +296,10 @@
     els.grid = $('#overviewGrid');
     els.refresh = $('#overviewRefresh');
     els.passport = $('#overviewPassport');
-    els.start = $('#overviewStart');
-    els.startBtn = $('#overviewStartBtn');
     if (!els.grid) return;
     // Refresh reads again: drop any warmed results first, or pf() would hand back the old ones.
     els.refresh && els.refresh.addEventListener('click', () => { if (window.TMPrefetch) ['drives', 'battery', 'crash', 'devices', 'net'].forEach((k) => window.TMPrefetch.take(k)); loaded = false; load(); });
     els.passport && els.passport.addEventListener('click', buildPassport);
-    // "Where to start" map — shown by default until dismissed; button re-opens it.
-    renderStart();
-    let startHidden = false; try { startHidden = localStorage.getItem('tmStartHidden') === '1'; } catch { /* ignore */ }
-    els.start.hidden = startHidden;
-    syncStartAria();
-    els.startBtn && els.startBtn.addEventListener('click', () => {
-      els.start.hidden = !els.start.hidden;
-      syncStartAria();
-      try { localStorage.setItem('tmStartHidden', els.start.hidden ? '1' : '0'); } catch { /* ignore */ }
-    });
     const tab = document.querySelector('.tab[data-tab="overview"]');
     if (tab) tab.addEventListener('click', () => { if (!loaded) load(); });
     // Overview is the default landing view - run the quick checks on startup.

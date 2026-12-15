@@ -294,6 +294,8 @@
       const res = await ((window.TMPrefetch && window.TMPrefetch.take('drives')) || window.drives.list());
       if (!res || res.ok !== true) { showError(res ? res.error : 'Unknown error'); return; }
       render(arr(res.data && res.data.drives));
+      const jh = lastDrives.map((d) => window.tmDriveHealth(d)).filter((h) => h != null), jw = jh.length ? Math.min.apply(null, jh) : null;
+      if (window.TMJobs && lastDrives.length) window.TMJobs.signal('drives', jw == null ? { text: 'Health not readable', kind: 'warn', done: false } : { text: 'Worst drive ' + jw + '%', kind: jw >= 85 ? 'ok' : jw >= 55 ? 'warn' : 'bad' });
     } catch (e) {
       showError((e && e.message) || String(e));
     } finally {

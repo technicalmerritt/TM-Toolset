@@ -225,6 +225,7 @@
       builtTicket = (window.activeTicket && window.activeTicket.get()) || null;
       els.print.disabled = false; els.save.disabled = false; els.syncro.disabled = false;
       els.save.dataset.name = ('TM-Toolset-Report' + (r.customer ? '-' + r.customer.replace(/[^\w -]+/g, '') : '')).trim();
+      if (window.TMJobs) window.TMJobs.signal('report', { text: 'Report made', kind: 'ok' });
     } catch (e) {
       toast('Could not build the report: ' + ((e && e.message) || e), 'error');
     } finally {
@@ -243,6 +244,7 @@
       const res = await window.report.saveHtml({ html: standaloneHtml, name: els.save.dataset.name || 'TM-Toolset-Report' });
       if (res && res.cancelled) return;
       if (res && res.ok) toast('Report saved.'); else toast('Save failed: ' + ((res && res.error) || ''), 'error');
+      if (res && res.ok && window.TMJobs) window.TMJobs.signal('report', { text: 'Report made', kind: 'ok' });
     } catch (e) { toast('Save failed: ' + ((e && e.message) || e), 'error'); }
   }
 
@@ -268,6 +270,7 @@
       const res = await window.syncro.postNote({ ticketId: builtTicket.id, subject: 'Service Report', body: els.preview.innerHTML, hidden: true });
       if (res && res.ok) toast('Report posted to ticket #' + builtTicket.number + ' (private note).');
       else toast('Syncro: ' + ((res && res.message) || 'failed'), 'error');
+      if (res && res.ok && window.TMJobs) window.TMJobs.signal('report', { text: 'Report made', kind: 'ok' });
     } catch (e) { toast('Syncro error: ' + ((e && e.message) || e), 'error'); }
   }
 

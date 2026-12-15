@@ -49,6 +49,10 @@
         const res = await fetchBattery(fresh);
         if (!res || res.ok !== true) { showError(null, res ? res.error : 'Unknown error'); return; }
         render(res.data || {});
+        if (lastOk && window.TMJobs && G().outcome(lastBattery) === 'ok') {
+          const jg = G().band(G().wearOf(G().primary(lastBattery)));
+          window.TMJobs.signal('battery', jg.health != null ? { text: jg.health + '% health', kind: jg.cls === 'good' ? 'ok' : jg.cls } : { text: 'Wear not readable', kind: 'warn', done: false });
+        }
       } catch (e) { showError(null, (e && e.message) || String(e)); }
       finally { setBusy(false); loading = null; }
     })();

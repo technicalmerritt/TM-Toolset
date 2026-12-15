@@ -1,0 +1,178 @@
+'use strict';
+
+// Guided jobs: the eight jobs and the steps each one is made of.
+//
+// A step only POINTS at a tool that already exists (a tab, a sub-tab, or a
+// Windows settings page from the fixed list in main/actions.js). It never runs
+// anything. `auto` names the signal a tool sends when its work is finished
+// (see TMJobs.signal in jobs-ui.js); steps without one are ticked by hand.
+//
+// `when` leaves a step out unless an answer at the top of the list matches:
+//   laptop   - the PC has a battery
+//   managed  - the customer is a managed (contract) client
+//   data     - the customer's own files are on this PC
+// `preset` is passed to the tool when it is opened from the job, so it can
+// pre-tick its safe choices (Debloat and Privacy on a new PC only).
+(function () {
+  const STEPS = {
+    ticket: { title: 'Pick the ticket', why: 'So everything is recorded against the right customer.', go: { focus: 'ticket' }, open: 'Choose ticket', live: 'ticket' },
+    intake: { title: 'Intake checklist', why: 'Condition, accessories, passwords and whether their files matter.', go: { tab: 'checklist' }, auto: 'intake' },
+    asset: { title: 'Save this PC to Syncro', why: 'Adds make, model, serial and specification as an asset.', go: { tab: 'information' }, auto: 'asset' },
+    spec: { title: 'Check the specification', why: 'Is the processor, memory and storage what was ordered?', go: { tab: 'information' } },
+    updates: { title: 'Windows updates', why: 'Install everything waiting, then restart.', go: { token: 'windows-update' }, open: 'Open Windows Update' },
+    debloat: { title: 'Remove bloatware', why: 'Trial software and adverts the maker pre-installed.', go: { tab: 'debloat' }, auto: 'debloat' },
+    debloatask: { title: 'Remove unwanted programs', why: 'Only what the customer agrees they do not use.', go: { tab: 'debloat' }, auto: 'debloat' },
+    privacy: { title: 'Privacy settings', why: 'Turn off advertising ID, tracking and suggested apps.', go: { tab: 'privacy' }, auto: 'privacy' },
+    startup: { title: 'Startup items', why: 'Stop things that slow down every start.', go: { tab: 'startup' }, auto: 'startup' },
+    drivers: { title: 'Drivers', why: 'Nothing missing or broken in Device Manager.', go: { tab: 'devices' }, auto: 'devices' },
+    agent: { title: 'Install the Syncro agent', why: 'Checked against the customer on the ticket.', go: { click: '#ticketAgent', needs: 'ticket' }, open: 'Install agent', auto: 'agent', when: 'managed' },
+    emsisoft: { title: 'Install Emsisoft', why: 'Antivirus for this customer.', go: { click: '#ticketDeployEms', needs: 'ticket' }, open: 'Deploy Emsisoft', auto: 'emsisoft', when: 'managed' },
+    drives: { title: 'Drive health', why: 'Wear, errors and temperature of every drive.', go: { tab: 'drives' }, auto: 'drives' },
+    battery: { title: 'Battery health', why: 'How much of its original capacity is left.', go: { tab: 'battery' }, auto: 'battery', when: 'laptop' },
+    scan: { title: 'Issue scan', why: 'Security, stability, storage and maintenance problems in one pass.', go: { tab: 'scanner' }, auto: 'scan' },
+    quick: { title: 'Quick checks', why: 'Drives, battery, crashes, devices and network at a glance.', go: { tab: 'overview' }, auto: 'overview' },
+    symptom: { title: 'Diagnose by symptom', why: 'Follow the guide for what the customer reported.', go: { tab: 'diagnose' } },
+    crash: { title: 'Crash history', why: 'Blue screens and sudden restarts, in plain English.', go: { tab: 'crash' }, auto: 'crash' },
+    thermals: { title: 'Temperatures', why: 'Overheating, blocked vents or a failing fan.', go: { tab: 'thermal' } },
+    backup: { title: 'Back up first', why: 'Copy their files before any risky work.', go: { tab: 'backup', sub: ['data-bsub', 'nas'] }, auto: 'backup', when: 'data' },
+    copy: { title: 'Back up or clone', why: 'Copy their files, or the whole drive.', go: { tab: 'backup' }, auto: 'backup' },
+    verify: { title: 'Check the copy opens', why: 'Open the backup and look for their files.', go: { tab: 'backup', sub: ['data-bsub', 'mount'] } },
+    restore: { title: 'Restore on the new PC', why: 'Run the app on the new PC and put the files back.', go: { tab: 'backup', sub: ['data-bsub', 'restore'] } },
+    quote: { title: 'Quote parts and labour', why: 'Price the parts and send the estimate to Syncro.', go: { tab: 'parts' }, auto: 'quote' },
+    fix: { title: 'Do the repair', why: 'Tick this when the fault is fixed and tested.', go: { tab: 'repairs' }, open: 'Open Repairs' },
+    cleanup: { title: 'Clean up junk files', why: 'Free space taken by temporary files.', go: { tab: 'disktools', sub: ['data-sub', 'cleanup'] }, auto: 'cleanup' },
+    backups: { title: 'Check their backups ran', why: 'Ask to see the last backup, or check their backup software.', go: null },
+    qc: { title: 'Final checks', why: 'Sound, Wi-Fi, USB ports, keyboard, cleaned.', go: { tab: 'checklist' }, auto: 'qc' },
+    report: { title: 'Customer report', why: 'A one-page summary to print or send.', go: { tab: 'report' }, auto: 'report' },
+    power: { title: 'Power and picture guide', why: 'Step-by-step for a PC that will not start.', go: { tab: 'diagnose', sub: ['data-dgsub', 'post'] } },
+    boottools: { title: 'Boot tools', why: 'Memory test and rescue systems from a boot stick.', go: { tab: 'bootdrive' } },
+    firmware: { title: 'Firmware', why: 'BIOS version, corruption and recovery.', go: { tab: 'bios' } },
+    board: { title: 'Board-level help', why: 'No-power playbook, short finding and schematics.', go: { tab: 'board' } },
+    auth: { title: 'Component authenticity', why: 'Is the memory and hardware what it claims to be?', go: { tab: 'diagnose', sub: ['data-dgsub', 'auth'] } },
+    capacity: { title: 'Fake-capacity test', why: 'For USB sticks, SD cards and drives of unknown origin.', go: { tab: 'drives' }, optional: true },
+    gpu: { title: 'Graphics card check', why: 'Model, memory and signs of a re-flashed or mining card.', go: { tab: 'gpu' } },
+    activation: { title: 'Windows activation', why: 'Is Windows genuine and activated?', go: { tab: 'information' } },
+  };
+
+  // group title, then step ids
+  const JOBS = [
+    {
+      id: 'newpc', name: 'New PC setup', blurb: 'Out of the box to ready for the customer.', mins: 45, ico: 'newpc',
+      asks: ['managed'],
+      groups: [
+        ['Record it', ['ticket', 'asset', 'spec']],
+        ['Clean it up', ['updates', { id: 'debloat', preset: 'newpc' }, { id: 'privacy', preset: 'newpc' }, 'startup', 'drivers']],
+        ['Protect it', ['agent', 'emsisoft', 'drives', 'battery']],
+        ['Hand it over', ['qc']],
+      ],
+    },
+    {
+      id: 'repair', name: 'Repair', blurb: 'In with a fault: find it, quote it, fix it, check it.', ico: 'repair',
+      asks: ['data'],
+      groups: [
+        ['Book it in', ['ticket', 'intake', 'backup']],
+        ['Find the fault', ['scan', 'symptom', 'crash', 'drives', 'battery']],
+        ['Quote and fix', ['quote', 'fix']],
+        ['Hand it over', ['qc', 'report']],
+      ],
+    },
+    {
+      id: 'tuneup', name: 'Tune-up', blurb: 'Slow or cluttered PC that otherwise works.', mins: 30, ico: 'tune',
+      asks: [],
+      groups: [
+        ['Look first', ['ticket', 'scan', 'drives']],
+        ['Speed it up', ['cleanup', 'startup', 'debloatask', 'updates', 'drivers', 'thermals']],
+        ['Hand it over', ['report']],
+      ],
+    },
+    {
+      id: 'health', name: 'Health check', blurb: 'Quick once-over with a report for the customer.', mins: 10, ico: 'health',
+      asks: [],
+      groups: [
+        ['Look', ['ticket', 'quick', 'scan', 'drives', 'battery']],
+        ['Hand it over', ['report']],
+      ],
+    },
+    {
+      id: 'visit', name: 'Maintenance visit', blurb: 'Regular check for a managed client.', mins: 20, ico: 'visit',
+      asks: [], fixed: { managed: true },
+      groups: [
+        ['Look', ['ticket', 'scan', 'updates', 'drives', 'battery']],
+        ['Protection', ['agent', 'emsisoft', 'backups']],
+        ['Record it', ['report']],
+      ],
+    },
+    {
+      id: 'data', name: 'Back up or move data', blurb: 'Save their files, or move them to a new PC.', ico: 'data',
+      asks: [], fixed: { data: true },
+      groups: [
+        ['Before you copy', ['ticket', 'drives']],
+        ['Copy', ['copy', 'verify']],
+        ['New PC', ['restore']],
+      ],
+    },
+    {
+      id: 'dead', name: 'Won’t start', blurb: 'No power, no picture or won’t boot.', ico: 'dead',
+      asks: [],
+      groups: [
+        ['Work through it', ['ticket', 'power', 'boottools', 'drives', 'firmware', 'board']],
+      ],
+    },
+    {
+      id: 'used', name: 'Second-hand check', blurb: 'Is it what it claims to be? Ready to sell?', mins: 25, ico: 'used',
+      asks: [],
+      groups: [
+        ['Is it genuine?', ['auth', 'gpu', 'activation', 'capacity']],
+        ['What condition is it in?', ['drives', 'battery', 'scan']],
+        ['Hand it over', ['report']],
+      ],
+    },
+  ];
+
+  // The three questions. `auto` ones are answered by the app when it can.
+  const ASKS = {
+    laptop: { label: 'Type', yes: 'Laptop', no: 'Desktop' },
+    managed: { label: 'Managed client', yes: 'Yes', no: 'No' },
+    data: { label: 'Customer’s files on it', yes: 'Yes', no: 'No' },
+  };
+
+  // Line icons (24x24, stroke only) for the job cards.
+  const ICONS = {
+    newpc: '<rect x="2" y="4" width="20" height="13" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/><path d="M12 7.5v6M9 10.5h6"/>',
+    repair: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-2.4z"/>',
+    tune: '<circle cx="12" cy="13" r="8"/><path d="M12 13l4-4"/><line x1="12" y1="2" x2="12" y2="5"/>',
+    health: '<path d="M22 12h-4l-3 8-6-16-3 8H2"/>',
+    visit: '<rect x="3" y="4" width="18" height="17" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="16" y1="2" x2="16" y2="6"/><polyline points="9 15 11 17 15 13"/>',
+    data: '<rect x="2" y="5" width="8" height="14" rx="1.5"/><rect x="14" y="5" width="8" height="14" rx="1.5"/><path d="M10 12h4M12.5 10l1.5 2-1.5 2"/>',
+    dead: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/>',
+    used: '<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.6" y2="16.6"/><polyline points="8 11 10.3 13.3 14 9.5"/>',
+  };
+
+  // Resolve a job into its ordered, filtered step list for a set of answers.
+  // answers: { laptop: true|false|undefined, managed: bool, data: bool }
+  function plan(jobId, answers) {
+    const job = JOBS.find((j) => j.id === jobId);
+    if (!job) return null;
+    const a = Object.assign({}, answers || {}, job.fixed || {});
+    const groups = [];
+    for (const [title, items] of job.groups) {
+      const steps = [];
+      for (const it of items) {
+        const id = typeof it === 'string' ? it : it.id;
+        const def = STEPS[id];
+        if (!def) continue;
+        // A step with a condition is left out only on a definite "no". If the
+        // app could not tell (laptop unknown), keep it so nothing is missed.
+        if (def.when && a[def.when] === false) continue;
+        steps.push(Object.assign({ id }, def, typeof it === 'string' ? null : { preset: it.preset }));
+      }
+      if (steps.length) groups.push({ title, steps });
+    }
+    return { job, groups, steps: groups.reduce((all, g) => all.concat(g.steps), []), answers: a };
+  }
+
+  function stepCount(job) { return job.groups.reduce((n, g) => n + g[1].length, 0); }
+
+  window.TMJobsData = { STEPS, JOBS, ASKS, ICONS, plan, stepCount };
+  if (typeof module !== 'undefined' && module.exports) module.exports = window.TMJobsData;
+})();

@@ -50,6 +50,9 @@
       <button id="presentBack" class="btn btn--sm btn--ghost present-back" type="button">Back to tech view</button>
     </header>
 
+    <!-- Guided job: the current step, shown above every tool except the Overview. -->
+    <div id="jobBar" class="jobbar" role="region" aria-label="Current job" hidden></div>
+
     <div class="layout">
       <aside class="sidebar" id="appNav">
         <nav class="tabs" aria-label="Sections">
@@ -116,16 +119,16 @@
       <div class="info-top">
         <div class="info-top__text">
           <h1>Overview</h1>
-          <p class="muted">A one-glance health check of this PC. Click a card to open the full tab.</p>
+          <p class="muted">Pick a job to be guided through it, or use the quick checks below. Click a check to open its tab.</p>
         </div>
         <div class="info-top__actions">
-          <button id="overviewStartBtn" class="btn btn--ghost" type="button" aria-controls="overviewStart" aria-expanded="false">Where to start</button>
+          <button id="jobStartBtn" class="btn btn--ghost" type="button" hidden>Start a job</button>
           <button id="overviewPassport" class="btn btn--primary" type="button">Build Health Passport</button>
           <button id="overviewRefresh" class="btn btn--ghost" type="button">Refresh</button>
           <button class="btn btn--primary" type="button" data-syncro-subject="TM Toolset — Overview" data-syncro-target="#overviewHeadline, #overviewGrid">Send to Syncro</button>
         </div>
       </div>
-      <div id="overviewStart" class="ov-start" hidden></div>
+      <div id="jobHost" class="job-host" hidden></div>
       <div id="overviewHeadline" class="ov-headline" role="status" aria-live="polite"></div>
       <div id="overviewGrid" class="ov-grid"></div>
     </section>
@@ -1785,7 +1788,7 @@
       <div class="info-top">
         <div class="info-top__text">
           <h1>Debloat</h1>
-          <p class="muted">Every installed program and Windows Store app in one list, with likely <strong>bloatware/trialware flagged</strong>. Tick what to remove and uninstall it. Run as administrator for machine-wide programs. Nothing is pre-ticked — you decide.</p>
+          <p class="muted">Every installed program and Windows Store app in one list, with likely <strong>bloatware/trialware flagged</strong>. Tick what to remove and uninstall it. Run as administrator for machine-wide programs. Nothing is ticked for you, except a few promotional Store apps during a New PC setup job, and nothing is removed until you press Uninstall.</p>
         </div>
         <div class="info-top__actions">
           <button id="dbScan" class="btn btn--primary" type="button">Scan installed software</button>
@@ -2615,6 +2618,8 @@
     <script defer src="news-ui.js"></script>
     <script defer src="checklist-ui.js"></script>
     <script defer src="report-ui.js"></script>
+    <script defer src="jobs-data.js"></script>
+    <script defer src="jobs-ui.js"></script>
     <script defer src="bootdrive-ui.js"></script>
   <script defer src="bootdrive-make-ui.js"></script>
     <script defer src="app.js"></script>

@@ -24,16 +24,65 @@ async function apiRequest(base, token, pathname, options = {}) {
   });
 }
 
+// Read-only probes for the Settings "Test connection" button: which parts of
+// Syncro can this token read? Nothing is created or changed, and nothing from
+// the replies is kept. "Create" permissions cannot be probed without creating
+// something, so the message says so instead of guessing.
+const READ_PROBES = [
+  { label: 'Assets', perm: 'Assets – List/Search', path: '/customer_assets?query=tm-toolset-permission-check', usedFor: 'the Install agent safety check' },
+  { label: 'Products', perm: 'Products – List/Search', path: '/products?query=tm-toolset-permission-check', usedFor: 'sending quotes to Syncro' },
+];
+
 async function testConnection({ subdomain, token }) {
   const base = normalizeBase(subdomain);
   if (!base) return { ok: false, message: 'Enter your Syncro subdomain.' };
   if (!token) return { ok: false, message: 'Enter your Syncro API token.' };
+  const where = base.replace('/api/v1', '');
   try {
     const res = await apiRequest(base, token, '/tickets?per_page=1');
-    if (res.status === 200) return { ok: true, message: 'Connected to ' + base.replace('/api/v1', '') + '.' };
-    if (res.status === 401 || res.status === 403) return { ok: false, message: 'Token rejected — check the API token and that it has ticket permissions.' };
-    if (res.status === 404) return { ok: false, message: 'Not found — check the subdomain is correct.' };
-    return { ok: false, message: `Syncro returned HTTP ${res.status}.` };
+    if (res.status === 401 || res.status === 403) return { ok: false, message: 'Syncro rejected the token. Check you pasted the whole token, that it has not expired, and that it has the “Tickets – List/Search” permission.' };
+    if (res.status === 404) return { ok: false, message: 'Not found. Check the subdomain is correct.' };
+    if (res.status !== 200) return { ok: false, message: `Syncro returned HTTP ${res.status}.` };
+
+    // The token works for tickets. Now check the other areas the app reads.
+    const missing = [];
+    let unsure = 0;
+    const probe = async (pr) => {
+      try {
+        const r = await apiRequest(base, token, pr.path);
+        if (r.status === 401 || r.status === 403) missing.push(pr);
+        else if (r.status !== 200) unsure++;
+      } catch { unsure++; }
+    };
+    const probes = READ_PROBES.map(probe);
+    // Customer details: only checkable when a ticket gives us a customer id.
+    let j = {};
+    try { j = await res.json(); } catch { /* ignore */ }
+    const first = ((j && (j.tickets || j.data)) || [])[0];
+    const cid = first && /^\d+$/.test(String(first.customer_id || '')) ? String(first.customer_id) : '';
+    if (cid) probes.push(probe({ label: 'Customers', perm: 'Customers – View Detail', path: '/customers/' + cid, usedFor: 'checking the customer on a ticket' }));
+    await Promise.all(probes);
+
+    if (missing.length) {
+      return {
+        ok: false,
+        connected: true,
+        missing: missing.map((m) => m.perm),
+        message: 'Connected to ' + where + ', but this token cannot read: ' + missing.map((m) => m.label + ' (needed for ' + m.usedFor + ')').join('; ') +
+          '. In Syncro go to Admin → API → API Tokens, open this token and tick: ' + missing.map((m) => m.perm).join(', ') + '. Then press Test again.',
+      };
+    }
+    if (unsure) {
+      return {
+        ok: true, connected: true, missing: [],
+        message: 'Connected to ' + where + '. Tickets can be read, but ' + unsure + ' of the other checks could not be completed because Syncro did not answer properly. Press Test again.',
+      };
+    }
+    return {
+      ok: true, connected: true, missing: [],
+      message: 'Connected to ' + where + '. This token can read tickets, ' + (cid ? 'customers, ' : '') + 'assets and products.' +
+        ' Permissions to create things (comments, estimates, assets) cannot be checked without creating something.',
+    };
   } catch (e) {
     return { ok: false, message: 'Could not reach Syncro: ' + e.message };
   }

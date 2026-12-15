@@ -134,11 +134,13 @@
 
   async function doSave() {
     const key = currentKey;
+    const js = { intake: sectionStats('intake'), qc: sectionStats('qc') }; // counts as saved
     try {
       const res = await window.checklist.save({ ticketId: key, data: payload() });
       // Ignore a late save that returns after the ticket changed.
       if (key !== currentKey) return;
       markSaved(res && res.ok ? 'Saved' : 'Save failed');
+      if (res && res.ok && window.TMJobs) for (const k of ['intake', 'qc']) if (js[k].set) window.TMJobs.signal(k, { text: js[k].set + ' of ' + js[k].total + ' ticked', kind: js[k].issues ? 'warn' : js[k].set === js[k].total ? 'ok' : '', done: js[k].set === js[k].total });
     } catch (e) { if (key === currentKey) markSaved('Save failed'); }
   }
 

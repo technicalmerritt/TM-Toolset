@@ -156,6 +156,7 @@
       if (r && r.ok) {
         toast(r.message || 'Estimate created.');
         if (r.url && window.sys && window.sys.openUrl) { try { window.sys.openUrl(r.url); } catch { /* ignore */ } }
+        if (window.TMJobs && !(Array.isArray(r.failed) && r.failed.length)) window.TMJobs.signal('quote', { text: 'Estimate sent', kind: 'ok' });
       } else { toast('Syncro: ' + ((r && r.message) || 'failed')); }
     } catch (e) { toast('Syncro error.'); }
     finally { syncroBusy = false; }

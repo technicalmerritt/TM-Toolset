@@ -112,6 +112,7 @@
       toast('Freed about ' + fmtBytes(d.totalFreed) + '.');
       cleaned = true;
       lastFreed = num(d.totalFreed);
+      if (window.TMJobs) window.TMJobs.signal('cleanup', { text: lastFreed >= 1073741824 ? (lastFreed / 1073741824).toFixed(1) + ' GB freed' : lastFreed >= 1048576 ? Math.round(lastFreed / 1048576) + ' MB freed' : 'Cleaned', kind: 'ok' });
       await cleanupScan(); // refresh sizes
     } catch (e) { toast('Clean failed: ' + ((e && e.message) || e), 'error'); }
     finally { cleanBusy = false; els.cleanScan.disabled = false; els.cleanStatus.hidden = true; updateCleanButton(); }

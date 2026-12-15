@@ -57,6 +57,8 @@
       const res = await ((window.TMPrefetch && window.TMPrefetch.take('devices')) || window.devices.list());
       if (!res || res.ok !== true) { showError(res ? res.error : 'Unknown error'); return; }
       render(res.data || {});
+      const pc = arr(lastDevices && lastDevices.problems).length;
+      if (lastOk && window.TMJobs) window.TMJobs.signal('devices', pc ? { text: pc + ' device problem' + (pc === 1 ? '' : 's'), kind: 'bad', done: false } : { text: 'All drivers OK', kind: 'ok' });
     } catch (e) { showError((e && e.message) || String(e)); }
     finally { loading = false; if (els.refresh) els.refresh.disabled = false; }
   }

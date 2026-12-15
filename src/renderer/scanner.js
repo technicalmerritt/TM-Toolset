@@ -107,6 +107,8 @@
       window.TMEta && window.TMEta.end('scan'); // learn this machine's step times
       lastResult = res.result;
       render(lastResult);
+      const jc = (lastResult && lastResult.counts) || {}, jn = (Number(jc.critical) || 0) + (Number(jc.warning) || 0);
+      if (window.TMJobs) window.TMJobs.signal('scan', { text: jn ? jn + ' problem' + (jn === 1 ? '' : 's') + ' found' : 'No major problems', kind: Number(jc.critical) > 0 ? 'bad' : jn ? 'warn' : 'ok' });
     } catch (err) {
       window.TMEta && window.TMEta.abort('scan');
       showError((err && err.message) || String(err), '');

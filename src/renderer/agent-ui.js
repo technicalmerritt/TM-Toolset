@@ -72,6 +72,7 @@
       if (res && res.needsLink) { state.hasLink = false; show(els.setup, true); els.go.textContent = 'Save link and install'; }
       status((res && res.message) || 'Install failed. Nothing was confirmed in Syncro.', KIND[verdict] || 'error');
       if (verdict === 'confirmed') els.go.textContent = 'Install again';
+      if (res && res.ok === true && res.verdict === 'confirmed' && window.TMJobs) window.TMJobs.signal('agent', { text: 'Installed', kind: 'ok' });
       els.go.disabled = false;
     } catch (e) {
       status('Failed: ' + ((e && e.message) || e) + '. Check the asset in Syncro before handing the PC back.', 'error');

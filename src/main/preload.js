@@ -148,6 +148,14 @@ contextBridge.exposeInMainWorld('checklist', {
   save: (args) => ipcRenderer.invoke('checklist:save', args),
 });
 
+// Guided jobs: step ticks for the PC the stick is plugged into. The renderer
+// never names the PC; main always uses this machine's own id.
+contextBridge.exposeInMainWorld('jobs', {
+  get: () => ipcRenderer.invoke('jobs:get'),
+  save: (args) => ipcRenderer.invoke('jobs:save', { data: args && args.data }),
+  clear: () => ipcRenderer.invoke('jobs:clear'),
+});
+
 contextBridge.exposeInMainWorld('battery', {
   list: () => ipcRenderer.invoke('battery:list'),
   openReport: () => ipcRenderer.invoke('battery:openReport'),
