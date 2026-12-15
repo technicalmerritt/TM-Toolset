@@ -7,15 +7,23 @@
 //   • Stage 2 (image)  — backup-image.ps1 (wbadmin all-critical image)
 // plus a connectivity/writability test (test-target.ps1).
 //
-// SECURITY: the NAS password is passed to PowerShell via an environment
-// variable (TM_BK_PASS), never on the command line, and is never logged here.
-// The host/share/base/subfolder are passed as ordinary script args.
+// SECURITY: the NAS password is handed to PowerShell in an environment variable
+// (TM_BK_PASS), never as a script argument, and is never logged here.
+// ONE EXCEPTION, in the image stage: wbadmin only accepts a network password on
+// its own command line, so backup-image.ps1 has to put it there. Security
+// software on the PC being imaged can record that command line. Use a NAS
+// account that can only write to the backups folder.
+// The host/share/base/subfolder are passed as ordinary script arguments.
 
 const path = require('node:path');
+const cp = require('node:child_process');
 const { runPowerShellScript } = require('../ps-runner');
 const settings = require('../settings');
 
-const HOURS6 = 6 * 60 * 60 * 1000;
+// A stage may run for a day. When it is still going after that, the whole
+// process tree is stopped (PowerShell and the robocopy it started), not just
+// PowerShell, and the connection to the share is closed.
+const limits = { stageMs: 24 * 60 * 60 * 1000, graceMs: 2 * 60 * 1000 };
 
 function script(name) {
   return path.join(__dirname, name);
@@ -23,11 +31,13 @@ function script(name) {
 
 // Strip characters Windows forbids in a path segment, collapse whitespace, and
 // trim trailing dots/spaces (also illegal). Keeps spaces, hyphens, en dashes.
+// A leading hyphen goes too: PowerShell would read it as a parameter name.
 function sanitizeSegment(s) {
   return String(s == null ? '' : s)
     .replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ')
     .replace(/\s+/g, ' ')
     .replace(/[. ]+$/g, '')
+    .replace(/^[-\u2013\u2014\u2015\s]+/, '')
     .trim()
     .slice(0, 80);
 }
@@ -51,58 +61,135 @@ function credEnv(username, password) {
   return env;
 }
 
-// Resolve the effective target: anything the renderer passes explicitly wins,
-// otherwise fall back to the saved target. A blank password always falls back
-// to the saved one (so the tech can test without re-typing it).
+// Script arguments by name. powershell.exe drops an empty argument, which would
+// shift every positional value after it, so empty values are simply left out.
+function namedArgs(pairs) {
+  const out = [];
+  for (const [name, value] of pairs) {
+    const v = String(value == null ? '' : value);
+    if (v) out.push('-' + name, v);
+  }
+  return out;
+}
+
+const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
+// Resolve the effective target: anything the caller passes explicitly wins,
+// otherwise the saved target is used. The saved password is only ever used
+// with the saved host, share and username. Name a different server or account
+// and the password has to come with it.
 async function resolveTarget(target) {
   const saved = await settings.getBackupForApi();
   target = target || {};
-  return {
-    host: target.host || saved.host || '',
-    share: target.share || saved.share || '',
-    base: (target.base != null && target.base !== '') ? target.base : (saved.base || ''),
-    username: (target.username != null && target.username !== '') ? target.username : (saved.username || ''),
-    password: (target.password != null && target.password !== '') ? target.password : (saved.password || ''),
+  const pick = (v, d) => ((v != null && String(v).trim() !== '') ? String(v).trim() : (d || ''));
+  const t = {
+    host: pick(target.host, saved.host),
+    share: pick(target.share, saved.share),
+    base: pick(target.base, saved.base),
+    username: pick(target.username, saved.username),
+    password: '',
+    needsPassword: false,
   };
+  const given = (typeof target.password === 'string' && target.password.length) ? target.password : '';
+  const isSaved = same(t.host, saved.host) && same(t.share, saved.share) && same(t.username, saved.username);
+  if (given) t.password = given;
+  else if (isSaved) t.password = saved.password || '';
+  else t.needsPassword = true;
+  return t;
 }
+
+const refused = (error) => ({ ok: false, reachable: false, writable: false, error });
+// A username with no password cannot sign in to a share. It is what is left
+// after the host or username was changed and the old password was dropped, so
+// say that plainly instead of letting Windows fail with its own wording.
+const NO_PASSWORD = 'No password is saved for this NAS account. Open “Edit target…” and enter the password, then try again.';
 
 // Test a target (reachable / writable / free space). Uses the saved target when
 // the renderer doesn't supply one.
 async function test(target, onProgress) {
   const t = await resolveTarget(target);
-  if (!t.host || !t.share) {
-    return { ok: false, reachable: false, writable: false, error: 'Enter the NAS host and share first.' };
-  }
+  if (!t.host || !t.share) return refused('Enter the NAS host and share first.');
+  const problem = settings.backupTargetProblem(t);
+  if (problem) return refused(problem);
+  if (t.needsPassword) return refused('Enter the password for this NAS. The saved password is only used with the saved host, share and username.');
+  if (t.username && !t.password) return refused(NO_PASSWORD);
   return runPowerShellScript({
     scriptPath: script('test-target.ps1'),
     onProgress,
     timeoutMs: 60000,
-    scriptArgs: [t.host, t.share, t.base || ''],
+    scriptArgs: namedArgs([['NasHost', t.host], ['Share', t.share], ['Base', t.base]]),
     env: credEnv(t.username, t.password),
   });
 }
 
-async function runStage(scriptName, timeoutMs, job, onProgress) {
+// Stop PowerShell and everything it started. taskkill walks the tree, which
+// only works while the parent is still alive, so this runs before anything
+// else kills PowerShell.
+function killTree(child) {
+  if (!child || !child.pid) return;
+  const plain = () => { try { child.kill(); } catch { /* already gone */ } };
+  try {
+    const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
+    const tk = cp.spawn(exe, ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+    tk.on('error', plain);
+  } catch { plain(); }
+}
+
+const STAGES = {
+  files: {
+    script: 'backup-files.ps1',
+    keepDays: true, // written into the manifest as the delete-by date
+    timedOut: 'The file backup was still running after 24 hours, so TM Toolset stopped it. The copy on the NAS is not complete. Restart this PC before handing it back (that also ends any copying that is still going on), then run the backup again.',
+  },
+  image: {
+    script: 'backup-image.ps1',
+    timedOut: 'The image was still being made after 24 hours, so TM Toolset stopped waiting. Windows Backup may still be writing it: leave the PC on, and check the Image folder on the NAS before relying on it.',
+  },
+};
+
+async function runStage(stage, job, onProgress) {
+  const def = STAGES[stage];
   const t = await settings.getBackupForApi();
   if (!t.host || !t.share) {
     throw new Error('No backup target is set up yet — add your TrueNAS details first.');
   }
+  const problem = settings.backupTargetProblem(t);
+  if (problem) throw new Error(problem + ' Open “Edit target…” and save it again.');
+  if (t.username && !t.password) throw new Error(NO_PASSWORD);
   const sub = buildSub(job && job.ticketNumber, job && job.customerName);
-  return runPowerShellScript({
-    scriptPath: script(scriptName),
-    onProgress,
-    timeoutMs,
-    scriptArgs: [t.host, t.share, t.base || '', sub],
-    env: credEnv(t.username, t.password),
-  });
+  let child = null;
+  let stopped = false;
+  const stopper = setTimeout(() => { stopped = true; killTree(child); }, limits.stageMs);
+  try {
+    return await runPowerShellScript({
+      scriptPath: script(def.script),
+      onProgress,
+      onChild: (c) => { child = c; },
+      // Our own stop comes first; this later limit is only the fallback.
+      timeoutMs: limits.stageMs + limits.graceMs,
+      scriptArgs: namedArgs([['NasHost', t.host], ['Share', t.share], ['Base', t.base], ['Sub', sub], ['KeepDays', def.keepDays ? t.keepDays : '']]),
+      env: credEnv(t.username, t.password),
+    });
+  } catch (err) {
+    if (!stopped && !/^Timed out/.test((err && err.message) || '')) throw err;
+    // The script never reached its own clean-up, so the share is still
+    // connected with the NAS account. The connection test removes any mapping
+    // to the share on its way in and again on its way out.
+    if (stage === 'files') { try { await test(null); } catch { /* best effort */ } }
+    const e = new Error(def.timedOut);
+    e.timedOut = true;
+    throw e;
+  } finally {
+    clearTimeout(stopper);
+  }
 }
 
 function runFiles(job, onProgress) {
-  return runStage('backup-files.ps1', HOURS6, job, onProgress);
+  return runStage('files', job, onProgress);
 }
 
 function runImage(job, onProgress) {
-  return runStage('backup-image.ps1', HOURS6, job, onProgress);
+  return runStage('image', job, onProgress);
 }
 
-module.exports = { test, runFiles, runImage, buildSub, sanitizeSegment };
+module.exports = { test, runFiles, runImage, buildSub, sanitizeSegment, resolveTarget, _limits: limits };

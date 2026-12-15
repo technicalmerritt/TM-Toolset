@@ -7,7 +7,7 @@
 # requires -user/-password on its own command line for a network target (there is
 # no way around that in wbadmin), but we never log them.
 #
-# Destination: \\<NasHost>\<Share>\<Base>\<Sub>\Image\<timestamp>
+# Destination: \\<NasHost>\<Share>\<Base>\<Sub>\<this PC's name>\Image\<timestamp>
 # (wbadmin then creates its own WindowsImageBackup\<ComputerName>\ beneath it.)
 param([string]$NasHost, [string]$Share, [string]$Base, [string]$Sub)
 
@@ -26,7 +26,7 @@ trap {
 $u = $env:TM_BK_USER
 $p = $env:TM_BK_PASS
 $remote = "\\$NasHost\$Share"
-$stamp = (Get-Date).ToString('yyyy-MM-dd_HHmm')
+$stamp = (Get-Date).ToString('yyyy-MM-dd_HHmmss')
 $out = [ordered]@{ ok = $false; dest = $null; stamp = $stamp; exitCode = $null; error = $null }
 
 # wbadmin must exist and we must be elevated.
@@ -50,7 +50,7 @@ try {
   throw ('Could not connect to ' + $remote + ': ' + $_.Exception.Message)
 }
 $target = $remote
-foreach ($seg in @($Base, $Sub, 'Image', $stamp)) {
+foreach ($seg in @($Base, $Sub, $env:COMPUTERNAME, 'Image', $stamp)) {
   if ($seg) { $target = Join-Path $target $seg }
 }
 Safe { New-Item -ItemType Directory -Path $target -Force | Out-Null }

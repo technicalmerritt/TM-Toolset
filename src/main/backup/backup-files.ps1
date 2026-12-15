@@ -4,8 +4,9 @@
 #
 # Credentials arrive via environment (TM_BK_USER / TM_BK_PASS) so they never
 # appear on the command line. The destination is:
-#   \\<NasHost>\<Share>\<Base>\<Sub>\Files\<timestamp>\<profile>\<folder>
-param([string]$NasHost, [string]$Share, [string]$Base, [string]$Sub)
+#   \\<NasHost>\<Share>\<Base>\<Sub>\<this PC's name>\Files\<timestamp>\<profile>\<folder>
+# KeepDays is how long the backup is kept; the delete-by date goes in the manifest.
+param([string]$NasHost, [string]$Share, [string]$Base, [string]$Sub, [int]$KeepDays = 30)
 
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'
@@ -14,6 +15,8 @@ try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 function Step { param($m) try { [Console]::Error.WriteLine('@@STEP@@' + $m) } catch { } }
 function Safe { param([scriptblock]$b) try { & $b } catch { $null } }
 trap {
+  # Stopping early must not leave the share connected with the NAS account.
+  if ($mapped) { try { Remove-SmbMapping -RemotePath $remote -Force -ErrorAction SilentlyContinue | Out-Null } catch { } }
   [Console]::Error.WriteLine('@@FATAL@@' + $_.Exception.Message)
   (@{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress)
   exit 1
@@ -30,8 +33,9 @@ function FolderBytes {
 $u = $env:TM_BK_USER
 $p = $env:TM_BK_PASS
 $remote = "\\$NasHost\$Share"
-$stamp = (Get-Date).ToString('yyyy-MM-dd_HHmm')
-$out = [ordered]@{ ok = $false; dest = $null; stamp = $stamp; copied = @(); totalBytes = [int64]0; totalFiles = [int64]0; errors = @(); error = $null }
+$stamp = (Get-Date).ToString('yyyy-MM-dd_HHmmss')
+if ($KeepDays -lt 1) { $KeepDays = 30 }
+$out = [ordered]@{ ok = $false; dest = $null; stamp = $stamp; copied = @(); profiles = @(); missing = @(); totalBytes = [int64]0; totalFiles = [int64]0; errors = @(); error = $null }
 
 Step 'Connecting to NAS'
 Safe { Remove-SmbMapping -RemotePath $remote -Force -ErrorAction SilentlyContinue | Out-Null }
@@ -44,9 +48,10 @@ try {
   throw ('Could not connect to ' + $remote + ': ' + $_.Exception.Message)
 }
 
-# Build the destination folder tree.
+# Build the destination folder tree. The PC's name is part of it, so two PCs on
+# one ticket never share a folder.
 $jobRoot = $remote
-foreach ($seg in @($Base, $Sub, 'Files', $stamp)) {
+foreach ($seg in @($Base, $Sub, $env:COMPUTERNAME, 'Files', $stamp)) {
   if ($seg) { $jobRoot = Join-Path $jobRoot $seg }
 }
 Safe { New-Item -ItemType Directory -Path $jobRoot -Force | Out-Null }
@@ -58,31 +63,42 @@ $folders = @('Desktop', 'Documents', 'Downloads', 'Pictures', 'Videos', 'Music',
 $extra = @(
   @{ name = 'Outlook (local store)'; rel = 'AppData\Local\Microsoft\Outlook' },
   @{ name = 'Outlook Files';         rel = 'Documents\Outlook Files' },
-  @{ name = 'Chrome profile';        rel = 'AppData\Local\Google\Chrome\User Data' },
-  @{ name = 'Edge profile';          rel = 'AppData\Local\Microsoft\Edge\User Data' },
-  @{ name = 'Firefox profiles';      rel = 'AppData\Roaming\Mozilla\Firefox\Profiles' }
+  @{ name = 'Chrome profile';        rel = 'AppData\Local\Google\Chrome\User Data';         caches = $true },
+  @{ name = 'Edge profile';          rel = 'AppData\Local\Microsoft\Edge\User Data';        caches = $true },
+  @{ name = 'Firefox profiles';      rel = 'AppData\Roaming\Mozilla\Firefox\Profiles';      caches = $true }
 )
-# Caches we never bother copying (huge, worthless to a customer).
+# Browser caches we never bother copying (huge, worthless to a customer). Only
+# the browser profiles skip these names: a customer's own folder that happens to
+# be called Cache is copied like any other.
 $excludeDirs = @('Cache', 'Code Cache', 'GPUCache', 'Service Worker', 'ShaderCache', 'CacheStorage')
 
 $skipProfiles = @('Public', 'Default', 'Default User', 'All Users', 'defaultuser0', 'WDAGUtilityAccount')
 $profiles = Safe { Get-ChildItem -LiteralPath 'C:\Users' -Directory -ErrorAction SilentlyContinue | Where-Object { $skipProfiles -notcontains $_.Name } }
 $profiles = @($profiles)
+$out.profiles = @($profiles | ForEach-Object { $_.Name })
 
 if (-not $profiles.Count) {
   $out.errors += 'No user profiles found under C:\Users.'
 }
 
 function DoCopy {
-  param([string]$label, [string]$src, [string]$dst)
+  param([string]$label, [string]$src, [string]$dst, [switch]$SkipCaches, [switch]$CloudFolder)
   if (-not (Test-Path -LiteralPath $src)) { return }
   Step ('Copying ' + $label)
-  $xd = @()
-  foreach ($d in $excludeDirs) { $xd += '/XD'; $xd += $d }
   # /MT:16 = 16 parallel copy threads. Big speedup on many-small-file folders
   # (browser profiles, Documents) where per-file overhead dominates. Compatible
   # with /ZB and the quiet-output flags; exit-code semantics are unchanged.
-  $rcArgs = @($src, $dst, '/E', '/ZB', '/MT:16', '/R:1', '/W:1', '/XJ', '/NP', '/NFL', '/NDL', '/NJH', '/NJS', '/BYTES') + $xd
+  $rcArgs = @($src, $dst, '/E', '/ZB', '/MT:16', '/R:1', '/W:1', '/NP', '/NFL', '/NDL', '/NJH', '/NJS', '/BYTES')
+  if ($CloudFolder) {
+    # A OneDrive folder. Its files and folders are reparse points, which /XJ
+    # would skip, so /XJ is left off here. Files kept online only carry the
+    # Offline attribute and are left out (/XA:O): reading one would make
+    # Windows download it, and it is safe in OneDrive anyway.
+    $rcArgs += '/XA:O'
+  } else {
+    $rcArgs += '/XJ'
+  }
+  if ($SkipCaches) { foreach ($d in $excludeDirs) { $rcArgs += '/XD'; $rcArgs += $d } }
   Safe { & robocopy.exe @rcArgs | Out-Null }
   $code = $LASTEXITCODE
   $bytes = FolderBytes $dst
@@ -102,13 +118,32 @@ foreach ($prof in $profiles) {
   foreach ($f in $folders) {
     $src = Join-Path $prof.FullName $f
     $dst = Join-Path (Join-Path $jobRoot $pname) $f
+    # The technician is told when one of the main folders is not where it is
+    # expected (OneDrive backup or folder redirection moves them).
+    if (($f -eq 'Desktop' -or $f -eq 'Documents' -or $f -eq 'Pictures') -and -not (Test-Path -LiteralPath $src)) { $out.missing += "$pname \ $f" }
     DoCopy ("$pname \ $f") $src $dst
   }
   foreach ($e in $extra) {
     $src = Join-Path $prof.FullName $e.rel
     $dst = Join-Path (Join-Path $jobRoot $pname) ($e.rel -replace '[\\/]', '_')
-    DoCopy ("$pname \ " + $e.name) $src $dst
+    if ($e.caches) { DoCopy ("$pname \ " + $e.name) $src $dst -SkipCaches }
+    else { DoCopy ("$pname \ " + $e.name) $src $dst }
   }
+  # OneDrive folders ("OneDrive", "OneDrive - Company"). With OneDrive backup
+  # switched on, Desktop, Documents and Pictures live in here.
+  $clouds = Safe { Get-ChildItem -LiteralPath $prof.FullName -Directory -Force -Filter 'OneDrive*' -ErrorAction SilentlyContinue }
+  foreach ($od in @($clouds)) {
+    if (-not $od) { continue }
+    $dst = Join-Path (Join-Path $jobRoot $pname) $od.Name
+    DoCopy ("$pname \ " + $od.Name) $od.FullName $dst -CloudFolder
+  }
+}
+
+# Shared files: accounting packages keep their company files in Public\Documents.
+foreach ($f in @('Documents', 'Desktop')) {
+  $src = Join-Path 'C:\Users\Public' $f
+  $dst = Join-Path (Join-Path $jobRoot 'Public') $f
+  DoCopy ("Public \ $f") $src $dst
 }
 
 # Write a small manifest alongside the files for the technician.
@@ -118,9 +153,12 @@ Safe {
     job        = $Sub
     stamp      = $stamp
     machine    = $env:COMPUTERNAME
+    takenAt     = (Get-Date).ToString('yyyy-MM-dd')
+    deleteAfter = (Get-Date).AddDays($KeepDays).ToString('yyyy-MM-dd')
     totalBytes = $out.totalBytes
     totalFiles = $out.totalFiles
     items      = $out.copied
+    missing    = $out.missing
   }
   $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $jobRoot '_manifest.json') -Encoding UTF8 -ErrorAction SilentlyContinue
 }

@@ -28,6 +28,28 @@ function Get-Cats {
   return $c
 }
 
+# The items a category covers, one level only: the contents of each folder, or
+# whatever each wildcard matches. Nothing here looks inside a sub-folder.
+function Get-CatItems {
+  param($cat)
+  $items = @()
+  foreach ($p in $cat.paths) {
+    if ($cat.type -eq 'glob') {
+      $items += @(Get-Item -Path $p -Force -ErrorAction SilentlyContinue)
+    } elseif (Test-Path -LiteralPath $p) {
+      $items += @(Get-ChildItem -LiteralPath $p -Force -ErrorAction SilentlyContinue)
+    }
+  }
+  return $items
+}
+
+# A junction or symbolic link. These are never followed: Windows PowerShell 5.1
+# would otherwise count, and delete, whatever the link points at.
+function Test-Link {
+  param($item)
+  return [bool]($item.Attributes -band [IO.FileAttributes]::ReparsePoint)
+}
+
 function Measure-Cat {
   param($cat)
   $sum = [int64]0; $cnt = 0
@@ -37,11 +59,39 @@ function Measure-Cat {
       if (Test-Path $rb) { Get-ChildItem -LiteralPath $rb -Force -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $sum += [int64]$_.Length; $cnt++ } }
     }
   } else {
-    foreach ($p in $cat.paths) {
-      Get-ChildItem -Path $p -Force -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $sum += [int64]$_.Length; $cnt++ }
+    $todo = New-Object System.Collections.Stack
+    foreach ($i in (Get-CatItems $cat)) { if ($i) { $todo.Push($i) } }
+    while ($todo.Count -gt 0) {
+      $i = $todo.Pop()
+      if (Test-Link $i) { continue }
+      if ($i.PSIsContainer) {
+        foreach ($ch in @(Get-ChildItem -LiteralPath $i.FullName -Force -ErrorAction SilentlyContinue)) { if ($ch) { $todo.Push($ch) } }
+      } else {
+        $sum += [int64]$i.Length; $cnt++
+      }
     }
   }
   return @{ bytes = $sum; count = $cnt }
+}
+
+# Deletes one file or folder. A link is removed as a link and its target is
+# left alone; a real folder is emptied the same way, level by level, and then
+# removed. -Recurse is never used, so nothing outside the folder can be reached.
+function Remove-Tree {
+  param($item)
+  if (-not $item) { return }
+  if ($item.PSIsContainer) {
+    if (-not (Test-Link $item)) {
+      foreach ($ch in @(Get-ChildItem -LiteralPath $item.FullName -Force -ErrorAction SilentlyContinue)) { Remove-Tree $ch }
+      # A read-only folder cannot be removed until the flag is cleared.
+      if ($item.Attributes -band [IO.FileAttributes]::ReadOnly) { Safe { $item.Attributes = [IO.FileAttributes]::Directory } }
+    }
+    # Removes an empty folder, or just the link. It fails, harmlessly, when a
+    # file inside was in use and is still there.
+    Safe { [IO.Directory]::Delete($item.FullName, $false) }
+  } else {
+    Safe { Remove-Item -LiteralPath $item.FullName -Force -ErrorAction SilentlyContinue }
+  }
 }
 
 function Clean-Cat {
@@ -50,15 +100,7 @@ function Clean-Cat {
     Safe { Clear-RecycleBin -Force -ErrorAction SilentlyContinue }
     return
   }
-  foreach ($p in $cat.paths) {
-    if ($cat.type -eq 'glob') {
-      Get-ChildItem -Path $p -Force -Recurse -ErrorAction SilentlyContinue | ForEach-Object { Safe { Remove-Item -LiteralPath $_.FullName -Force -Recurse -ErrorAction SilentlyContinue } }
-    } else {
-      if (Test-Path $p) {
-        Get-ChildItem -LiteralPath $p -Force -ErrorAction SilentlyContinue | ForEach-Object { Safe { Remove-Item -LiteralPath $_.FullName -Force -Recurse -ErrorAction SilentlyContinue } }
-      }
-    }
-  }
+  foreach ($i in (Get-CatItems $cat)) { Remove-Tree $i }
 }
 
 $out = [ordered]@{ mode = $Mode }

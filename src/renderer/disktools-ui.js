@@ -42,7 +42,11 @@
   }
 
   // ---------------- Clean Up ----------------
-  const OFF_BY_DEFAULT = { prefetch: true };
+  // Not ticked until the technician chooses them. Many people keep files in the
+  // Recycle Bin, so emptying it is never assumed.
+  const OFF_BY_DEFAULT = { prefetch: true, 'recycle-bin': true };
+  // These categories belong to one Windows account only.
+  const PER_USER = { 'user-temp': true, thumbnails: true, 'browser-cache': true };
 
   async function cleanupScan() {
     if (cleanBusy) { toast('A clean-up scan is already running - please wait.', 'error'); return; }
@@ -82,6 +86,11 @@
       row.append(cb, info, size);
       els.cleanList.appendChild(row);
     }
+    // The app runs as administrator. When the technician signs in to the UAC
+    // prompt with a different account, the per-user figures are that account's.
+    if (data.account && cats.some((c) => PER_USER[c.id])) {
+      els.cleanList.appendChild(el('p', 'muted', 'User temporary files, thumbnails and browser caches are measured and cleaned for the account TM Toolset is running as (' + data.account + ') only. Other accounts on this PC, including the customer’s if they sign in with a different one, are not touched.'));
+    }
     els.cleanTotal.textContent = 'Reclaimable: ' + fmtBytes(data.totalBytes);
     els.cleanClean.hidden = selectable === 0;
     if (els.cleanSyncro) els.cleanSyncro.hidden = !(num(data.totalBytes) > 0 || selectable > 0);
@@ -90,6 +99,15 @@
 
   function checkedIds() {
     return Array.from(els.cleanList.querySelectorAll('input[type=checkbox]:checked:not(:disabled)')).map((c) => c.dataset.id);
+  }
+  // The question names exactly what was ticked, and says so plainly when the
+  // Recycle Bin is one of them.
+  function cleanQuestion(ids) {
+    const cats = arr(lastClean && lastClean.categories);
+    const names = ids.map((id) => { const c = cats.find((x) => x.id === id); return (c && c.label) || id; });
+    let q = 'Delete these now?\n\n' + names.map((n) => '• ' + n).join('\n') + '\n\nThe files are removed for good. Files that are in use are skipped.';
+    if (ids.indexOf('recycle-bin') >= 0) q += '\n\nThis empties the Recycle Bin on every drive. Deleted files cannot be restored afterwards.';
+    return q;
   }
   function updateCleanButton() {
     const ids = checkedIds();
@@ -101,7 +119,7 @@
     if (cleanBusy) { toast('A clean-up is already running - please wait.', 'error'); return; }
     const ids = checkedIds();
     if (!ids.length) return;
-    if (!await window.tmConfirm('Delete the selected junk categories?\n\nThis permanently removes those cached/temporary files (safe, but not undoable). Continue?')) return;
+    if (!await window.tmConfirm(cleanQuestion(ids))) return;
     cleanBusy = true; els.cleanClean.disabled = true; els.cleanScan.disabled = true;
     els.cleanStatus.hidden = false; els.cleanStatusText.textContent = 'Cleaning…';
     try {
@@ -318,18 +336,46 @@
     b.appendChild(el('div', 'metric__lbl', label));
     return b;
   }
+  // The quick volume list only knows fixed disks, so USB sticks and card
+  // readers are added from the full drive list (slower, so it arrives second).
+  function fillSpeedDrives(vols) {
+    const keep = els.speedDrive.value;
+    els.speedDrive.innerHTML = '';
+    for (const v of vols) {
+      const o = el('option', null, `${v.drive}  ${v.label ? '(' + v.label + ') ' : ''}— ${v.freeGB} GB free${v.removable ? '  (USB / removable)' : ''}`);
+      o.value = v.drive;
+      els.speedDrive.appendChild(o);
+    }
+    if (!vols.length) { const o = el('option', null, 'C:\\'); o.value = 'C:\\'; els.speedDrive.appendChild(o); }
+    if (keep && vols.some((v) => v.drive === keep)) els.speedDrive.value = keep;
+  }
+  let speedLoadNo = 0;
   async function loadSpeedVolumes() {
+    const mine = ++speedLoadNo;
+    let vols = [];
     try {
       const res = await window.disktools.volumes();
-      const vols = (res && res.ok && res.data && arr(res.data.volumes)) || [];
-      els.speedDrive.innerHTML = '';
-      for (const v of vols) {
-        const o = el('option', null, `${v.drive}  ${v.label ? '(' + v.label + ') ' : ''}— ${v.freeGB} GB free`);
-        o.value = v.drive;
-        els.speedDrive.appendChild(o);
+      vols = ((res && res.ok && res.data && arr(res.data.volumes)) || []).map((v) => ({ drive: v.drive, label: v.label, freeGB: v.freeGB }));
+      if (mine === speedLoadNo) fillSpeedDrives(vols);
+    } catch { /* the full list below may still work */ }
+    try {
+      if (!window.drives || !window.drives.list) return;
+      const res = await window.drives.list();
+      if (mine !== speedLoadNo || speedBusy) return;
+      const have = {};
+      for (const v of vols) have[String(v.drive).slice(0, 1).toUpperCase()] = true;
+      let added = 0;
+      for (const dr of arr(res && res.ok && res.data && res.data.drives)) {
+        for (const v of arr(dr && dr.volumes)) {
+          const m = /^([A-Za-z]):/.exec(String((v && v.drive) || ''));
+          if (!m || have[m[1].toUpperCase()]) continue;
+          have[m[1].toUpperCase()] = true;
+          vols.push({ drive: m[1].toUpperCase() + ':\\', label: v.label, freeGB: v.freeGB, removable: true });
+          added++;
+        }
       }
-      if (!vols.length) { const o = el('option', null, 'C:\\'); o.value = 'C:\\'; els.speedDrive.appendChild(o); }
-    } catch { /* ignore */ }
+      if (added) { vols.sort((a, b) => String(a.drive).localeCompare(String(b.drive))); fillSpeedDrives(vols); }
+    } catch { /* fixed disks are already listed */ }
   }
   async function runSpeed() {
     if (speedBusy) { toast('A speed test is already running - please wait.', 'error'); return; }
@@ -393,9 +439,22 @@
     const files = byBytes(lastUsage.files).slice(0, 15);
     const pct = (b) => ((num(b) / total) * 100).toFixed(1) + '%';
     const row = (name, bytes) => '<tr><td>' + esc(name) + '</td><td style="text-align:right">' + esc(fmtBytes(bytes)) + '</td><td style="text-align:right">' + pct(bytes) + '</td></tr>';
+    // A ticket note does not need the customer's file names: the type of each
+    // big file and the top-level folder it sits in are enough to act on.
+    const fileKind = (p) => {
+      const leaf = String(p || '').split('\\').pop();
+      const dot = leaf.lastIndexOf('.');
+      const ext = dot > 0 ? leaf.slice(dot).toLowerCase() : '';
+      const kind = /^\.[a-z0-9]{1,8}$/.test(ext) ? ext + ' file' : 'File (no type)';
+      const root = String(lastUsage.path || '').replace(/\\+$/, '');
+      const full = String(p || '');
+      const rest = full.toLowerCase().indexOf(root.toLowerCase() + '\\') === 0 ? full.slice(root.length + 1) : '';
+      const parts = rest.split('\\');
+      return kind + (parts.length > 1 && parts[0] ? ', in ' + parts[0] : ', in this folder');
+    };
     let h = '<p><strong>Disk usage — ' + esc(lastUsage.path) + '</strong><br>Total ' + esc(fmtBytes(lastUsage.totalBytes)) + ' in ' + num(lastUsage.scannedFiles).toLocaleString() + ' items</p>';
     if (folders.length) h += '<p><strong>Largest folders</strong></p><table border="1" cellspacing="0" cellpadding="4"><thead><tr><th style="text-align:left">Folder</th><th style="text-align:right">Size</th><th style="text-align:right">%</th></tr></thead><tbody>' + folders.map((f) => row(f.name, f.bytes)).join('') + '</tbody></table>';
-    if (files.length) h += '<p><strong>Largest files</strong></p><table border="1" cellspacing="0" cellpadding="4"><thead><tr><th style="text-align:left">File</th><th style="text-align:right">Size</th><th style="text-align:right">%</th></tr></thead><tbody>' + files.map((f) => row(f.path, f.bytes)).join('') + '</tbody></table>';
+    if (files.length) h += '<p><strong>Largest files</strong></p><table border="1" cellspacing="0" cellpadding="4"><thead><tr><th style="text-align:left">File type and place</th><th style="text-align:right">Size</th><th style="text-align:right">%</th></tr></thead><tbody>' + files.map((f) => row(fileKind(f.path), f.bytes)).join('') + '</tbody></table>';
     return h;
   }
 

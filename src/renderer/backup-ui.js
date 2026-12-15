@@ -436,6 +436,7 @@
 
     window.backup.image({ mode, source, target, name }).then((res) => {
       const d = (res && res.data) || {};
+      if (res && res.timedOut) { finishRun(els.createState, false, res.error, 'Not finished'); return; }
       if (!res || !res.ok) { finishRun(els.createState, false, 'Failed: ' + ((res && res.error) || 'error')); return; }
       if (d.error) { finishRun(els.createState, false, errLine(d)); return; }
       finishRun(els.createState, d.ok, d.ok ? 'Completed.' : ('Finished (exit ' + d.exitCode + ').'));
@@ -475,6 +476,7 @@
         window.backup.image({ mode: 'apply', target: img, applyTo: dest, index, confirm: v.confirm.trim() }).then((res) => {
           const d = (res && res.data) || {};
           if (res && res.cancelled) { finishRun(els.applyState, false, 'Cancelled. Nothing was changed.'); return; }
+          if (res && res.timedOut) { finishRun(els.applyState, false, res.error, 'Not finished'); return; }
           if (!res || !res.ok) { finishRun(els.applyState, false, 'Failed: ' + ((res && res.error) || 'error')); return; }
           if (d.error) { finishRun(els.applyState, false, errLine(d)); return; }
           finishRun(els.applyState, d.ok, d.ok ? 'Restore complete.' : ('Finished (exit ' + d.exitCode + ').'));
@@ -494,10 +496,12 @@
     pre.textContent += String(line).replace(/\s+$/, '') + '\n';
     pre.scrollTop = pre.scrollHeight;
   }
-  function finishRun(stateEl, ok, msg) {
+  // label / cls override the default "Completed" or "Failed" (for a job that
+  // was cut off, or one that finished but needs checking).
+  function finishRun(stateEl, ok, msg, label, cls) {
     appendLog(activeLog, '\n' + msg);
-    stateEl.textContent = ok ? 'Completed' : 'Failed';
-    stateEl.className = 'repairs-state ' + (ok ? 'repairs-state--good' : 'repairs-state--bad');
+    stateEl.textContent = label || (ok ? 'Completed' : 'Failed');
+    stateEl.className = 'repairs-state ' + (cls || (ok ? 'repairs-state--good' : 'repairs-state--bad'));
   }
 
   // ---------- mount & browse ----------
@@ -560,6 +564,7 @@
       .replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ')
       .replace(/\s+/g, ' ')
       .replace(/[. ]+$/g, '')
+      .replace(/^[-\u2013\u2014\u2015\s]+/, '')
       .trim()
       .slice(0, 80);
   }
@@ -584,7 +589,7 @@
     if (!els.nasTargetSub) return;
     if (!nasTarget || !nasTarget.host || !nasTarget.share) { els.nasTargetSub.hidden = true; return; }
     const sub = buildSubLabel(currentTicket());
-    els.nasTargetSub.textContent = 'This job → …\\' + (nasTarget.base ? nasTarget.base + '\\' : '') + sub + '\\ {Files, Image} \\ <time>';
+    els.nasTargetSub.textContent = 'This job → …\\' + (nasTarget.base ? nasTarget.base + '\\' : '') + sub + '\\ <this PC’s name> \\ {Files, Image} \\ <time>';
     els.nasTargetSub.hidden = false;
   }
   function renderNasTarget() {
@@ -623,19 +628,28 @@
     const t = nasTarget || {};
     openModal({
       title: 'Backup target (TrueNAS / network share)',
-      msg: 'Where backups are written. The password is stored on your USB stick in obfuscated form and is never shown again.',
+      msg: 'Where backups are written. The password is stored on your USB stick in obfuscated form and is never shown again. Use a NAS account made only for backups, which can write to the backups folder and nothing else: the full-image stage has to give the password to Windows Backup on the command line, where security software on the customer’s PC can record it.',
       fields: [
         { key: 'host', label: 'NAS host or IP', type: 'text', value: t.host || '', placeholder: '192.168.1.20' },
         { key: 'share', label: 'Share name', type: 'text', value: t.share || '', placeholder: 'Workbench' },
         { key: 'base', label: 'Base folder (optional)', type: 'text', value: t.base || '', placeholder: 'backups' },
         { key: 'username', label: 'Username', type: 'text', value: t.username || '', placeholder: 'backupuser' },
-        { key: 'password', label: t.hasPassword ? 'Password (leave blank to keep current)' : 'Password', type: 'password', placeholder: t.hasPassword ? '••••••••' : '' },
+        { key: 'password', label: t.hasPassword ? 'Password (leave blank to keep it; changing the host or username clears it)' : 'Password', type: 'password', placeholder: t.hasPassword ? '••••••••' : '' },
       ],
       okText: 'Save target',
       validate: (v) => ((!(v.host || '').trim() || !(v.share || '').trim()) ? 'Enter at least the host and share.' : ''),
       onOk: (v) => {
         window.backup.navSaveTarget({ host: v.host, share: v.share, base: v.base, username: v.username, password: v.password }).then((res) => {
-          if (res && res.ok) { nasTarget = res.data; renderNasTarget(); toast('Backup target saved.'); }
+          if (res && res.ok) {
+            nasTarget = res.data; renderNasTarget();
+            if (res.data && res.data.passwordCleared) {
+              const gone = 'The saved password was removed because the host or username changed. Open “Edit target…” and enter the password for this NAS.';
+              toast('Backup target saved. ' + gone);
+              showTest(false, gone); // the toast fades; this stays on the screen
+            } else {
+              toast('Backup target saved.');
+            }
+          }
           else { toast('Could not save: ' + ((res && res.error) || 'error')); }
         }).catch((e) => toast('Could not save: ' + ((e && e.message) || e)));
       },
@@ -680,9 +694,14 @@
     const logEl = isImage ? els.nasImageLog : els.nasFilesLog;
     const job = nasJob();
     const subLabel = buildSubLabel(currentTicket());
+    const tk = currentTicket();
+    const keep = (nasTarget && nasTarget.keepDays) || 30;
+    const held = '\n\nThe backup is kept for ' + keep + ' days. ' + ((tk && tk.id)
+      ? 'When it finishes, a private note with the delete-by date is added to ticket #' + tk.number + '.'
+      : 'No ticket is loaded, so note the delete-by date yourself when it finishes.');
     const human = isImage
-      ? 'Create a full system image of this PC to the NAS?\n\nFolder: ' + subLabel + ' \\ Image\n\nThis needs administrator rights and can take a while. The PC stays usable.'
-      : 'Back up all customer files on this PC to the NAS?\n\nFolder: ' + subLabel + ' \\ Files\n\nThe PC is not changed.';
+      ? 'Create a full system image of this PC to the NAS?\n\nFolder: ' + subLabel + ' \\ <this PC’s name> \\ Image\n\nThis needs administrator rights and can take a while. The PC stays usable.' + held
+      : 'Back up all customer files on this PC to the NAS?\n\nFolder: ' + subLabel + ' \\ <this PC’s name> \\ Files\n\nThe PC is not changed.' + held;
     if (!await window.tmConfirm(human)) return;
     if (busy) { toast('Another operation is running.'); return; }
 
@@ -702,6 +721,7 @@
     const call = isImage ? window.backup.navImage({ job }) : window.backup.navFiles({ job });
     call.then((res) => {
       const d = (res && res.data) || {};
+      if (res && res.timedOut) { finishRun(stateEl, false, res.error, 'Not finished'); return; }
       if (!res || !res.ok) { finishRun(stateEl, false, 'Failed: ' + ((res && res.error) || 'error')); return; }
       if (d.ok && !isImage && !d.totalFiles) {
         // robocopy can exit "success" (0–7) having enumerated nothing — a wrong
@@ -711,13 +731,114 @@
       } else if (d.ok) {
         let msg = isImage ? 'Image complete.' : ('Files backed up — ' + fmt(d.totalBytes || 0) + ' in ' + (d.totalFiles || 0) + ' files.');
         if (d.dest) msg += '\nSaved to: ' + d.dest;
-        finishRun(stateEl, true, msg);
-        if (window.TMJobs) window.TMJobs.signal('backup', { text: 'Backup finished', kind: 'ok' });
+        if (d.deleteAfter) msg += '\nDelete this backup by ' + ukDate(d.deleteAfter) + (d.keepDays ? ' (kept for ' + d.keepDays + ' days).' : '.');
+        const gaps = isImage ? [] : profileGaps(d);
+        if (!isImage) for (const line of profileLines(d)) appendLog(activeLog, line);
+        if (gaps.length) {
+          finishRun(stateEl, false, msg + '\n\n' + gapWarning(d, gaps), 'Check before wiping', 'repairs-state--warn');
+        } else {
+          finishRun(stateEl, true, msg);
+        }
+        // A backup that needs checking is noted on the job step but not ticked
+        // off: the technician ticks it once the missing folders are found.
+        // (The note has to be made of words the job list accepts.)
+        if (window.TMJobs) window.TMJobs.signal('backup', gaps.length ? { text: 'Check backup', kind: 'warn', done: false } : { text: 'Backup finished', kind: 'ok' });
+        noteBackupOnTicket(isImage, d, job);
       } else {
         finishRun(stateEl, false, d.error || ('Finished with errors' + (d.exitCode != null ? ' (exit ' + d.exitCode + ')' : '') + '.'));
       }
     }).catch((e) => finishRun(stateEl, false, 'Failed: ' + ((e && e.message) || e)))
       .finally(() => { setBusy(false); activeLog = null; window.TMActivity && window.TMActivity.end(actKey); });
+  }
+
+  // ---------- what the file backup really copied ----------
+  function ukDate(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+    if (!m) return String(iso || '');
+    const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    return Number(m[3]) + ' ' + months[Number(m[2]) - 1] + ' ' + m[1];
+  }
+  function list(v) { return Array.isArray(v) ? v : (v == null ? [] : [v]); }
+  // copied items arrive as "<profile> \ <folder>": group them by profile.
+  function copiedByProfile(d) {
+    const by = {};
+    for (const c of list(d.copied)) {
+      const m = /^(.*?) \\ (.+)$/.exec(String((c && c.item) || ''));
+      if (!m) continue;
+      (by[m[1]] = by[m[1]] || {})[m[2]] = { files: Number(c.files) || 0, bytes: Number(c.bytes) || 0 };
+    }
+    return by;
+  }
+  const KEY_FOLDERS = ['Desktop', 'Documents', 'Pictures'];
+  // Profiles where Desktop, Documents or Pictures was not there, or came across
+  // with no files at all. That is what OneDrive backup and folder redirection
+  // look like: the real folders live somewhere else. Profiles that hold nothing
+  // (service accounts, never-used accounts) are not reported.
+  function profileGaps(d) {
+    const by = copiedByProfile(d);
+    const gaps = [];
+    for (const name of Object.keys(by)) {
+      if (name === 'Public') continue;
+      const items = by[name];
+      if (!Object.keys(items).some((k) => items[k].files > 0)) continue;
+      const absent = KEY_FOLDERS.filter((k) => !items[k] || items[k].files === 0);
+      if (!absent.length) continue;
+      const cloud = Object.keys(items).filter((k) => /^OneDrive/i.test(k));
+      gaps.push({
+        profile: name, absent,
+        cloudFiles: cloud.reduce((n, k) => n + items[k].files, 0),
+        cloudBytes: cloud.reduce((n, k) => n + items[k].bytes, 0),
+        hasCloud: cloud.length > 0,
+      });
+    }
+    return gaps;
+  }
+  function profileLines(d) {
+    const by = copiedByProfile(d);
+    const out = [];
+    for (const name of Object.keys(by)) {
+      const items = by[name];
+      const files = Object.keys(items).reduce((n, k) => n + items[k].files, 0);
+      const bytes = Object.keys(items).reduce((n, k) => n + items[k].bytes, 0);
+      out.push(name + ': ' + files + ' files, ' + fmt(bytes));
+    }
+    return out.length ? ['', 'Copied for each account:'].concat(out) : out;
+  }
+  function gapWarning(d, gaps) {
+    const lines = ['CHECK BEFORE WIPING THIS PC'];
+    for (const g of gaps) {
+      let line = g.absent.join(', ') + (g.absent.length > 1 ? ' were' : ' was') + ' missing or empty for ' + g.profile + '.';
+      if (g.hasCloud && g.cloudFiles > 0) {
+        line += ' A OneDrive folder was copied for this account (' + g.cloudFiles + ' files, ' + fmt(g.cloudBytes) + '), apart from files kept online only. Open the backup and check those folders are in it.';
+      } else if (g.hasCloud) {
+        line += ' A OneDrive folder was found for this account but no files came across from it, so these folders were NOT backed up.';
+      } else {
+        line += ' If this PC uses OneDrive or redirected folders, those folders live somewhere else and were NOT backed up.';
+      }
+      lines.push(line);
+    }
+    lines.push('Find where these folders really are and copy them by hand before Windows is reinstalled.');
+    return lines.join('\n');
+  }
+
+  // A private note on the ticket is the record of what is held and when it has
+  // to go. No folder or account names: Syncro already knows whose ticket it is.
+  function noteBackupOnTicket(isImage, d, job) {
+    if (!d.deleteAfter || !window.tmSyncroPost) return;
+    const t = currentTicket();
+    if (!t || !t.id) return;
+    if (String(t.number || '') !== String((job && job.ticketNumber) || '')) {
+      appendLog(activeLog, 'The ticket was changed while the backup ran, so no note was added to it. Add one by hand: backup taken ' + ukDate(d.takenAt) + ', delete by ' + ukDate(d.deleteAfter) + '.');
+      return;
+    }
+    const esc = window.tmEsc || ((x) => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+    const what = isImage ? 'Full system image' : ('Customer files, ' + fmt(d.totalBytes || 0) + ' in ' + (Number(d.totalFiles) || 0) + ' files');
+    const html = '<p><strong>Customer backup held on the workshop NAS</strong></p><ul>'
+      + '<li>What: ' + esc(what) + '</li>'
+      + '<li>Taken: ' + esc(ukDate(d.takenAt)) + '</li>'
+      + '<li>Delete by: ' + esc(ukDate(d.deleteAfter)) + '</li>'
+      + '<li>Backup reference: ' + esc((isImage ? 'Image ' : 'Files ') + String(d.stamp || '')) + '</li></ul>';
+    window.tmSyncroPost(null, 'TM Toolset — Backup held on NAS', html);
   }
 
   // ---------- sub-nav ----------
@@ -795,10 +916,12 @@
     $('#bkMountGo').addEventListener('click', doMount);
     $('#bkApplyPick').addEventListener('click', () => window.backup.pickImage().then((p) => { if (p) els.applyImg.value = p; }));
     $('#bkApplyStart').addEventListener('click', startApply);
-    $('#bkBootRecovery').addEventListener('click', async () => {
-      if (await window.tmConfirm('Reboot this PC into the Windows Recovery Environment now?\n\nSave your work first — the PC will restart in a few seconds.')) {
-        window.backup.bootRecovery().then((r) => { if (!r || !r.ok) toast('Could not trigger a reboot to recovery.'); });
-      }
+    // The question is asked by the main process in a window of its own.
+    $('#bkBootRecovery').addEventListener('click', () => {
+      window.backup.bootRecovery().then((r) => {
+        if (r && r.cancelled) return;
+        if (!r || !r.ok) toast('The PC could not be restarted into recovery. Hold Shift and choose Restart from the Start menu instead.');
+      }).catch(() => toast('The PC could not be restarted into recovery. Hold Shift and choose Restart from the Start menu instead.'));
     });
     for (const b of document.querySelectorAll('#panel-backup [data-openurl]')) {
       b.addEventListener('click', () => window.sys && window.sys.openUrl(b.dataset.openurl));

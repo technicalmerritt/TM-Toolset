@@ -14,6 +14,7 @@ const gpu = require('./gpu/gpu');
 const actions = require('./actions');
 const settings = require('./settings');
 const backupNas = require('./backup/backup-nas');
+const backupRegister = require('./backup/backup-register');
 const syncro = require('./syncro');
 const syncroAgent = require('./syncro-agent');
 const emsisoft = require('./emsisoft');
@@ -2660,31 +2661,86 @@ function registerIpc() {
   });
 
   // ---- Fake / counterfeit capacity test (write-verify fill test) ----
+  // The script may run for six hours. A quarter of an hour before that it is
+  // asked to stop (the same signal as the Cancel button), so it deletes its
+  // test files and reports back instead of being cut off with the drive full.
+  const CAP_LIMIT_MS = 6 * 3600000;
+  const CAP_STOP_EARLY_MS = 15 * 60000;
+  const capSentinel = () => path.join(process.env.TEMP || process.env.TMP || require('node:os').tmpdir(), 'TM-CAPTEST.cancel');
+  // Test files left by a run that was cut short (timed out, crashed, cable
+  // pulled). Only the test's own cap00000.bin files are removed, one by one, and
+  // never through a link. Returns a message when the folder cannot be used.
+  async function clearCapLeftovers(dir, letter) {
+    let st;
+    try { st = await fsp.lstat(dir); } catch { return ''; }
+    if (st.isSymbolicLink() || !st.isDirectory()) {
+      return 'There is a link or a file called TM-CAPTEST on drive ' + letter + ':, where the test keeps its files. Delete it, then run the test again.';
+    }
+    let names = [];
+    try { names = await fsp.readdir(dir); } catch { /* treated as not empty below */ }
+    for (const n of names) {
+      if (!/^cap\d{5}\.bin$/i.test(n)) continue;
+      const f = path.join(dir, n);
+      try { if ((await fsp.lstat(f)).isFile()) await fsp.unlink(f); } catch { /* reported below if it is still there */ }
+    }
+    try { await fsp.rmdir(dir); } catch {
+      return 'The TM-CAPTEST folder on drive ' + letter + ': holds files that are not from this test, or could not be emptied. Move or delete that folder, then run the test again.';
+    }
+    return '';
+  }
+  let capBusy = false;
+  // Cancel pressed while main is still clearing leftovers, before the script
+  // has started. The script deletes the cancel signal file when it starts, so
+  // without this the Cancel would be lost and the test would run anyway.
+  let capCancelEarly = false;
   ipcMain.handle('drives:capacity', async (_evt, args) => {
-    const p = String((args && args.path) || '');
-    const maxGB = Number((args && args.maxGB) || 0) || 0;
+    const m = /^\s*([A-Za-z]):?\\?\s*$/.exec(String((args && args.path) || ''));
+    if (!m) return { ok: false, refused: true, error: 'Choose a drive to test first.' };
+    const letter = m[1].toUpperCase();
+    const p = letter + ':\\';
+    let maxGB = Number((args && args.maxGB) || 0) || 0;
+    if (!(maxGB > 0) || maxGB > 65536) maxGB = 0;
+    if (capBusy) return { ok: false, refused: true, error: 'A capacity test is already running. Wait for it to finish, or cancel it first.' };
+    capBusy = true;
+    capCancelEarly = false;
     const onProgress = (msg) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('drives:test-progress', { kind: 'capacity', path: p, msg });
     };
     const scriptArgs = ['-Path', p];
     if (maxGB > 0) scriptArgs.push('-MaxGB', String(maxGB));
+    let stopEarly = null;
+    let hitLimit = false;
     try {
+      // The script refuses the Windows drive itself, so nothing is touched there.
+      const isWindowsDrive = letter === String(process.env.SystemDrive || 'C:').slice(0, 1).toUpperCase();
+      const blocked = isWindowsDrive ? '' : await clearCapLeftovers(p + 'TM-CAPTEST', letter);
+      if (blocked) return { ok: false, refused: true, error: blocked };
+      if (capCancelEarly) return { ok: true, data: { ok: true, cancelled: true } };
+      stopEarly = setTimeout(() => { hitLimit = true; fsp.writeFile(capSentinel(), 'x').catch(() => {}); }, CAP_LIMIT_MS - CAP_STOP_EARLY_MS);
       const data = await runPowerShellScript({
         scriptPath: path.join(__dirname, 'drives', 'capacitytest.ps1'),
         scriptArgs,
         onProgress,
-        timeoutMs: 21600000, // up to 6h for a full large-drive test
+        timeoutMs: CAP_LIMIT_MS,
       });
+      if (hitLimit && data && data.cancelled) data.timeLimit = true;
       return { ok: true, data };
     } catch (err) {
-      return { ok: false, error: (err && err.message) || String(err) };
+      const msg = (err && err.message) || String(err);
+      if (/^Timed out/.test(msg)) {
+        return { ok: false, timedOut: true, error: 'The test did not finish within 6 hours and had to be stopped. Its test files may still be in a TM-CAPTEST folder on ' + letter + ': they are removed when you run the test again, or you can delete the folder yourself. Choose a smaller amount to test.' };
+      }
+      return { ok: false, error: msg };
+    } finally {
+      if (stopEarly) clearTimeout(stopEarly);
+      capBusy = false;
     }
   });
 
   ipcMain.handle('drives:capacityCancel', async () => {
     try {
-      const tmp = process.env.TEMP || process.env.TMP || require('node:os').tmpdir();
-      await fsp.writeFile(path.join(tmp, 'TM-CAPTEST.cancel'), 'x');
+      if (capBusy) capCancelEarly = true;
+      await fsp.writeFile(capSentinel(), 'x');
       return { ok: true };
     } catch (e) {
       return { ok: false, error: e.message };
@@ -2844,6 +2900,11 @@ function registerIpc() {
         onProgress: dtProgress('cleanup'),
         timeoutMs: 300000,
       });
+      // The per-user categories belong to the account this (elevated) app runs
+      // as, which is not always the person signed in. The page says whose.
+      if (data && typeof data === 'object') {
+        try { data.account = String(require('node:os').userInfo().username || '').slice(0, 60); } catch { /* leave it out */ }
+      }
       return { ok: true, data };
     } catch (err) {
       return { ok: false, error: (err && err.message) || String(err) };
@@ -2965,23 +3026,45 @@ function registerIpc() {
   const OWN_DRIVE_MSG = 'That is the drive TM Toolset is running from, so it was left alone.';
   const NO_RECHECK_MSG = 'The drives could not be re-checked just now, so nothing was changed. Press Refresh and try again.';
 
+  // An image of a big drive over USB 2 can take most of a day. If one outlives
+  // the limit only our PowerShell is stopped: DISM or Windows Backup may still
+  // be working on that drive, so no other image or partition job is started on
+  // it for a while (restarting the app clears this).
+  const IMAGE_LIMIT_MS = 24 * 3600000;
+  const imageStill = new Map();
+  const imageStillOn = (letter) => { const at = letter && imageStill.get(letter); return !!(at && Date.now() - at < STILL_MS); };
+  const imageStillMsg = (letter) => 'Windows may still be working on ' + letter + ': from an image job that ran past its time limit. Leave the PC on, wait until the drive goes quiet, then try again.';
+  // What a log line may say about a failure: one of the scripts' short codes or
+  // an exit code. A raw error message can hold a path, so it is not logged.
+  const scriptFailure = (data) => {
+    const code = String((data && data.error) || '');
+    if (/^[a-z-]{1,30}$/.test(code)) return 'err ' + code;
+    const exit = Number(data && data.exitCode);
+    return Number.isInteger(exit) ? 'err exit ' + exit : 'err';
+  };
+
   ipcMain.handle('backup:image', async (_evt, args) => {
     const a = args || {};
     const mode = String(a.mode || '');
     if (!['systemimage', 'capture', 'apply'].includes(mode)) return REFUSED('That imaging action is not recognised.');
     const scriptArgs = ['-Mode', mode];
+    let busyLetter = ''; // the drive this job writes to
     const pathOk = (v) => typeof v === 'string' && v.length > 2 && v.length < 400 && !/[\u0000-\u001f"<>|*?]/.test(v);
     if (mode === 'systemimage') {
       const tgt = driveLetterOf(a.target);
       if (!tgt) return REFUSED('Choose the drive to save the system image to.');
       const inc = a.source ? driveLetterOf(a.source) : '';
       if (a.source && !inc) return REFUSED('The drive to include is not a valid drive letter.');
+      if (imageStillOn(tgt)) return REFUSED(imageStillMsg(tgt));
+      busyLetter = tgt;
       if (inc) scriptArgs.push('-Source', inc + ':');
       scriptArgs.push('-Target', tgt + ':');
     } else if (mode === 'capture') {
       const src = driveLetterOf(a.source);
       if (!src) return REFUSED('Choose the drive to capture.');
       if (!pathOk(a.target) || !/\.wim$/i.test(a.target)) return REFUSED('Choose where to save the image. The file name must end in .wim.');
+      busyLetter = rootLetter(a.target);
+      if (imageStillOn(busyLetter)) return REFUSED(imageStillMsg(busyLetter));
       scriptArgs.push('-Source', src + ':', '-Target', a.target);
       if (a.name) scriptArgs.push('-Name', cleanShown(a.name));
     } else {
@@ -2992,6 +3075,8 @@ function registerIpc() {
       if (!Number.isInteger(index) || index < 1 || index > 99) return REFUSED('The image number must be between 1 and 99.');
       if (dest === sysLetter()) return REFUSED('That is the Windows drive of this PC. An image cannot be restored onto it from inside Windows.');
       if (ownLetters().has(dest)) return REFUSED(OWN_DRIVE_MSG);
+      if (imageStillOn(dest)) return REFUSED(imageStillMsg(dest));
+      busyLetter = dest;
       const disks = await liveDriveMap();
       if (!disks) return REFUSED(NO_RECHECK_MSG);
       const hit = findByLetter(disks, dest);
@@ -3011,11 +3096,25 @@ function registerIpc() {
         scriptPath: path.join(__dirname, 'backup', 'image.ps1'),
         scriptArgs,
         onProgress: backupProgress,
-        timeoutMs: 10800000, // up to 3 hours for a large image
+        timeoutMs: IMAGE_LIMIT_MS,
       });
-      tmLog('backup', mode, (data && data.ok) ? 'ok' : ('err ' + ((data && data.error) || (data && data.exitCode))), backupLogWhere(a.target || a.applyTo || a.source));
+      tmLog('backup', mode, (data && data.ok) ? 'ok' : scriptFailure(data), backupLogWhere(a.target || a.applyTo || a.source));
       return { ok: true, data };
-    } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
+    } catch (err) {
+      const msg = (err && err.message) || String(err);
+      const where = busyLetter ? busyLetter + ':' : '';
+      if (/^Timed out/.test(msg)) {
+        tmLog('backup', mode, 'timed out', where);
+        if (busyLetter) imageStill.set(busyLetter, Date.now());
+        return {
+          ok: false, timedOut: true,
+          error: 'This is taking longer than expected, so TM Toolset stopped waiting. Windows may still be working on ' + (busyLetter ? 'drive ' + busyLetter : 'the drive') + '. Leave the PC on and do not start another image or partition job on that drive.'
+            + (mode === 'apply' ? ' The restore is not complete; run it again before using the drive.' : ''),
+        };
+      }
+      tmLog('backup', mode, 'failed', where);
+      return { ok: false, error: msg };
+    }
   });
   ipcMain.handle('backup:mount', async (_evt, args) => {
     const a = args || {};
@@ -3058,6 +3157,7 @@ function registerIpc() {
       if (!hit) return REFUSED('That partition is not there any more. Press Refresh and choose again.');
       const letter = String(hit.part.letter || '').toUpperCase();
       if (letter && ownLetters().has(letter)) return REFUSED(OWN_DRIVE_MSG);
+      if (imageStillOn(letter)) return REFUSED(imageStillMsg(letter));
       if (action === 'format') {
         const fs_ = ['NTFS', 'EXFAT', 'FAT32', 'REFS'].includes(String(a.fsType || '').toUpperCase()) ? String(a.fsType).toUpperCase() : 'NTFS';
         if (hit.part.protected) return REFUSED('That is a protected Windows, boot or recovery volume, so it was left alone.');
@@ -3073,7 +3173,7 @@ function registerIpc() {
     }
     try {
       const data = await runPowerShellScript({ scriptPath: path.join(__dirname, 'backup', 'partition.ps1'), scriptArgs, timeoutMs: 1200000 });
-      tmLog('partition', action, (data && data.ok) ? 'ok' : ('err ' + (data && data.error)), 'disk ' + disk + ' part ' + part);
+      tmLog('partition', action, (data && data.ok) ? 'ok' : scriptFailure(data), 'disk ' + disk + ' part ' + part);
       return { ok: true, data };
     } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
@@ -3108,8 +3208,15 @@ function registerIpc() {
     } catch { return false; }
   });
 
+  // Restarting the PC is asked about here, in a window of the app's own, so a
+  // page can never restart a customer's PC by itself.
   ipcMain.handle('backup:bootRecovery', async () => {
     try {
+      const yes = await askDestructive(
+        'Restart this PC into Windows Recovery now?',
+        'Save any open work first. The PC restarts a few seconds after you choose Restart.',
+        'Restart into recovery');
+      if (!yes) return CANCELLED;
       const sd = spawn(sys32('shutdown.exe'), ['/r', '/o', '/t', '8'], { detached: true, stdio: 'ignore', windowsHide: true });
       sd.on('error', (e) => tmLog('backup', 'restart to recovery', 'failed', e.message));
       sd.unref();
@@ -3138,20 +3245,50 @@ function registerIpc() {
     } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
 
-  ipcMain.handle('backup:navFiles', async (_evt, args) => {
+  // Every finished backup goes in the register on the stick with the date it
+  // should be deleted by (ticket number only, never a name), and the page is
+  // told that date so it can show it and note it on the ticket.
+  async function recordNasBackup(stage, job, data) {
+    if (!data || data.ok !== true) return;
+    // The dates are worked out first, so the screen and the ticket note still
+    // get the delete-by date when the register cannot be written (stick full
+    // or write-protected).
+    const now = Date.now();
+    let keepDays = 30;
+    try { keepDays = (await settings.getBackupPublic()).keepDays; } catch { /* keep the default */ }
+    data.takenAt = backupRegister.isoDay(now);
+    data.deleteAfter = backupRegister.deleteAfter(now, keepDays);
+    data.keepDays = keepDays;
     try {
-      const data = await backupNas.runFiles((args && args.job) || {}, backupProgress);
-      tmLog('backup', 'nas-files', (data && data.ok) ? 'ok' : 'error', nasLogDetail(args && args.job, data));
+      backupRegister.add(path.join(getDataDir(), 'backup-register.json'), {
+        ticket: job && job.ticketNumber, stage, stamp: data.stamp, bytes: data.totalBytes, keepDays,
+      }, now);
+    } catch { /* the backup itself succeeded; never fail it over the register */ }
+  }
+  const nasFailed = (stage, job, err) => {
+    const timedOut = !!(err && err.timedOut);
+    tmLog('backup', 'nas-' + stage, timedOut ? 'timed out' : 'failed', nasLogDetail(job, null));
+    return { ok: false, timedOut, error: (err && err.message) || String(err) };
+  };
+
+  ipcMain.handle('backup:navFiles', async (_evt, args) => {
+    const job = (args && args.job) || {};
+    try {
+      const data = await backupNas.runFiles(job, backupProgress);
+      tmLog('backup', 'nas-files', (data && data.ok) ? 'ok' : 'error', nasLogDetail(job, data));
+      await recordNasBackup('files', job, data);
       return { ok: true, data };
-    } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
+    } catch (err) { return nasFailed('files', job, err); }
   });
 
   ipcMain.handle('backup:navImage', async (_evt, args) => {
+    const job = (args && args.job) || {};
     try {
-      const data = await backupNas.runImage((args && args.job) || {}, backupProgress);
-      tmLog('backup', 'nas-image', (data && data.ok) ? 'ok' : ('error' + ((data && data.exitCode) ? ' exit ' + Number(data.exitCode) : '')), nasLogDetail(args && args.job, data));
+      const data = await backupNas.runImage(job, backupProgress);
+      tmLog('backup', 'nas-image', (data && data.ok) ? 'ok' : ('error' + ((data && data.exitCode) ? ' exit ' + Number(data.exitCode) : '')), nasLogDetail(job, data));
+      await recordNasBackup('image', job, data);
       return { ok: true, data };
-    } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
+    } catch (err) { return nasFailed('image', job, err); }
   });
 
   // ---- Drivers (offline library, scan/match/fix, Windows Update, catalog) ----
@@ -3908,7 +4045,7 @@ function registerIpc() {
       const rows = (args && args.rows) || [];
       const n0 = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
       let csv = 'time_ms,volts,amps,marker\n';
-      for (const s of rows) csv += [n0(s.t), n0(s.v), n0(s.a), (s.marker ? '"' + String(s.marker).replace(/"/g, '""') + '"' : '')].join(',') + '\n';
+      for (const s of rows) csv += [n0(s.t), n0(s.v), n0(s.a), (s.marker ? '"' + String(s.marker).replace(/[\r\n]+/g, ' ').replace(/"/g, '""') + '"' : '')].join(',') + '\n';
       await fsp.writeFile(r.filePath, csv, 'utf8');
       return { ok: true, path: r.filePath };
     } catch (e) { return { ok: false, error: e.message }; }
@@ -3925,7 +4062,14 @@ function registerIpc() {
         const parts = ln.split(',');
         const t = parseFloat(parts[0]); const v = parseFloat(parts[1]); const a = parseFloat(parts[2]);
         if (!Number.isFinite(t) || !Number.isFinite(v) || !Number.isFinite(a)) continue; // skips header
-        rows.push({ t, v, a });
+        const row = { t, v, a };
+        // The fourth column is the marker the export wrote. It may hold commas,
+        // so it is everything after the third comma, not just the next field.
+        let marker = parts.length > 3 ? parts.slice(3).join(',').trim() : '';
+        if (marker.length >= 2 && marker[0] === '"' && marker[marker.length - 1] === '"') marker = marker.slice(1, -1);
+        marker = marker.replace(/""/g, '"').slice(0, 200);
+        if (marker) row.marker = marker;
+        rows.push(row);
       }
       return { ok: true, rows, name: path.basename(r.filePaths[0]) };
     } catch (e) { return { ok: false, error: e.message }; }

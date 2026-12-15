@@ -480,7 +480,7 @@
     }
     const warn = el('div', 'cap-warn');
     warn.appendChild(el('strong', null, 'Counterfeit-capacity test'));
-    warn.appendChild(el('p', 'muted', 'Writes uniquely-stamped data across the free space and reads it all back. It does not delete your existing files, but it fills free space — best run on an empty or freshly-formatted drive. For certainty, test an amount larger than this PC’s RAM.'));
+    warn.appendChild(el('p', 'muted', 'Writes uniquely-stamped data across the free space and reads it all back. If the drive is genuine, files already on it are not touched. If it is counterfeit, this test can overwrite them. Copy anything needed off the drive first. Best run on an empty or freshly-formatted drive. For certainty, test an amount larger than this PC’s RAM.'));
     box.appendChild(warn);
 
     const opts = el('div', 'cap-opts');
@@ -503,12 +503,34 @@
     const ar = el('div', 'field__row'); ar.appendChild(amtSel); al.appendChild(ar); opts.appendChild(al);
     box.appendChild(opts);
 
+    const chosenVol = () => {
+      const letter = volSel ? volSel.value : vols[0].drive.substring(0, 1);
+      return vols.find((v) => v.drive.substring(0, 1).toUpperCase() === String(letter).toUpperCase()) || vols[0];
+    };
+    // Filling a big drive can take longer than the six hours the test is
+    // allowed, so large volumes start on the quick option.
+    const pickDefaultAmount = () => { amtSel.value = num(chosenVol().sizeGB) > 256 ? '32' : '0'; };
+    pickDefaultAmount();
+    if (volSel) volSel.addEventListener('change', pickDefaultAmount);
+
     const actions = el('div', 'cap-actions');
     const start = el('button', 'btn btn--primary btn--sm', 'Start capacity test');
     start.type = 'button';
-    start.addEventListener('click', () => {
-      const letter = volSel ? volSel.value : vols[0].drive.substring(0, 1);
-      runCapacity(dr, letter, parseInt(amtSel.value, 10) || 0, btn, box);
+    start.addEventListener('click', async () => {
+      const v = chosenVol();
+      const letter = v.drive.substring(0, 1).toUpperCase();
+      const maxGB = parseInt(amtSel.value, 10) || 0;
+      // Anything already on the drive is at risk if it turns out to be a fake.
+      const usedGB = num(v.sizeGB) - num(v.freeGB);
+      if (usedGB > 0.1) {
+        start.disabled = true;
+        let go = false;
+        try {
+          go = await window.tmConfirm('Run the capacity test on ' + letter + ':' + (v.label ? ' (' + v.label + ')' : '') + ', ' + num(v.sizeGB) + ' GB?\n\nThis drive has about ' + (Math.round(usedGB * 10) / 10) + ' GB of files on it. If the drive is counterfeit, the test can overwrite them and they cannot be recovered. Copy anything needed off the drive first.');
+        } finally { start.disabled = false; }
+        if (!go) return;
+      }
+      runCapacity(dr, letter, maxGB, btn, box);
     });
     actions.appendChild(start);
     box.appendChild(actions);
@@ -535,6 +557,8 @@
     window.drives.capacityTest({ path, maxGB }).then((res) => {
       delete progressNodes['capacity:' + path];
       box.innerHTML = '';
+      // Main's own refusals and its time-limit message are already whole sentences.
+      if (res && res.ok !== true && res.error && (res.timedOut || res.refused)) { box.appendChild(el('p', 'test-err', res.error)); return; }
       if (!res || res.ok !== true) { box.appendChild(el('p', 'test-err', 'Test failed: ' + ((res && res.error) || 'unknown'))); return; }
       renderCapacity(box, res.data || {});
     }).catch((e) => {
@@ -560,6 +584,7 @@
       box.appendChild(el('p', 'test-err', map[d.error] || ('Test error: ' + d.error)));
       return;
     }
+    if (d.cancelled && d.timeLimit) { box.appendChild(el('p', 'test-err', 'The test was stopped because it was about to pass its 6-hour limit, so there is no result. The test files were removed. Run it again with a smaller amount, such as “Quick — up to 32 GB”.')); return; }
     if (d.cancelled) { box.appendChild(el('p', 'muted test-note', 'Test cancelled. Temporary test files were cleaned up.')); return; }
     const cls = d.fake ? 'bad' : 'good';
     const head = el('div', 'test-result test-result--' + cls);

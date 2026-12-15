@@ -287,6 +287,31 @@ async function readBackup() {
   cfg = cfg && typeof cfg === 'object' ? cfg : {};
   return (cfg.backup && typeof cfg.backup === 'object') ? cfg.backup : {};
 }
+// How long a customer backup is kept on the NAS before it should be deleted.
+const BACKUP_KEEP_DAYS_DEFAULT = 30;
+function backupKeepDays(v) {
+  const n = Number(v);
+  return (Number.isInteger(n) && n >= 1 && n <= 3650) ? n : BACKUP_KEEP_DAYS_DEFAULT;
+}
+// What is wrong with a backup target, in words, or '' when it is fine. The host
+// has to be a plain name or IP address and the share and base folder may not
+// climb out with "..", so the saved password can only ever go to a real
+// \\host\share that the technician typed.
+function backupTargetProblem(t) {
+  const host = String((t && t.host) || '');
+  const share = String((t && t.share) || '');
+  const base = String((t && t.base) || '');
+  // (An underscore is allowed: Windows and NAS names such as MY_NAS use one.)
+  if (host && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/.test(host)) {
+    return 'The NAS host must be a plain name or IP address, such as nas01 or 192.168.1.20, with no slashes or spaces.';
+  }
+  for (const [v, what] of [[share, 'share name'], [base, 'base folder']]) {
+    if (/\.\./.test(v) || /^[\\/\u2013\u2014\u2015-]/.test(v) || /[\u0000-\u001f]/.test(v)) {
+      return 'The ' + what + ' cannot contain "..", or start with a slash or a hyphen.';
+    }
+  }
+  return '';
+}
 async function getBackupPublic() {
   const b = await readBackup();
   return {
@@ -295,6 +320,7 @@ async function getBackupPublic() {
     base: (b && b.base) || '',
     username: (b && b.username) || '',
     hasPassword: !!(b && b.password && b.password.v),
+    keepDays: backupKeepDays(b && b.keepDays),
   };
 }
 async function getBackupForApi() {
@@ -305,9 +331,10 @@ async function getBackupForApi() {
     base: (b && b.base) || '',
     username: (b && b.username) || '',
     password: unpackToken(b && b.password),
+    keepDays: backupKeepDays(b && b.keepDays),
   };
 }
-async function saveBackup({ host, share, base, username, password } = {}) {
+async function saveBackup({ host, share, base, username, password, keepDays } = {}) {
   if (!_readConfig || !_writeConfig) throw new Error('Settings store not initialised.');
   const cfg = (await _readConfig()) || {};
   const cur = (cfg.backup && typeof cfg.backup === 'object') ? cfg.backup : {};
@@ -317,20 +344,32 @@ async function saveBackup({ host, share, base, username, password } = {}) {
     base: cur.base || '',
     username: cur.username || '',
     password: cur.password || null,
+    keepDays: backupKeepDays(cur.keepDays),
   };
   if (host !== undefined) next.host = String(host || '').trim();
   if (share !== undefined) next.share = String(share || '').trim().replace(/^[\\/]+|[\\/]+$/g, '');
   if (base !== undefined) next.base = String(base || '').trim().replace(/^[\\/]+|[\\/]+$/g, '');
   if (username !== undefined) next.username = String(username || '').trim();
-  // A blank password means "keep the existing one" (so the tech can edit the
-  // host without re-typing it); pass null to explicitly clear.
+  if (keepDays !== undefined) next.keepDays = backupKeepDays(keepDays);
+  const problem = backupTargetProblem(next);
+  if (problem) throw new Error(problem);
+  // A blank password means "keep the existing one", but only while it still
+  // belongs to the same NAS account: if the host or the username changes and no
+  // new password is typed, the old one is dropped, so it is never sent to a
+  // different server. Pass null to clear it on purpose.
+  const lower = (v) => String(v || '').toLowerCase();
+  const moved = lower(next.host) !== lower(cur.host) || lower(next.username) !== lower(cur.username);
+  let passwordCleared = false;
   if (password === null) next.password = null;
   else if (typeof password === 'string' && password.length) next.password = packToken(password);
+  else if (moved && next.password) { next.password = null; passwordCleared = true; }
   cfg.backup = next;
   await _writeConfig(cfg);
   return {
     host: next.host, share: next.share, base: next.base, username: next.username,
     hasPassword: !!(next.password && next.password.v),
+    keepDays: next.keepDays,
+    passwordCleared,
   };
 }
 
@@ -340,5 +379,5 @@ module.exports = {
   getEbayPublic, getEbayForApi, saveEbay,
   getTargetPublic, getTargetForApi, saveTarget,
   getGithubPublic, getGithubForApi, saveGithub,
-  getBackupPublic, getBackupForApi, saveBackup,
+  getBackupPublic, getBackupForApi, saveBackup, backupTargetProblem, backupKeepDays,
 };

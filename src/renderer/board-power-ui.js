@@ -597,7 +597,7 @@
   function importCsv() {
     window.power.importCsv().then((r) => {
       if (r && r.cancelled) return;
-      if (r && r.ok) { samples = r.rows || []; markers.length = 0; draw(); renderVerdict(analyse(samples)); updatePanels(true); toast('Imported ' + samples.length + ' samples from ' + (r.name || 'CSV') + '.'); }
+      if (r && r.ok) { samples = r.rows || []; markers.length = 0; for (const row of samples) { if (row && row.marker) markers.push({ t: row.t, label: String(row.marker) }); } draw(); renderVerdict(analyse(samples)); updatePanels(true); toast('Imported ' + samples.length + ' samples from ' + (r.name || 'CSV') + '.'); }
       else toast('Could not import that file.', true);
     });
   }

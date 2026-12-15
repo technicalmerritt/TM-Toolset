@@ -79,6 +79,8 @@ switch ($Mode) {
     $dest = Norm-Letter $ApplyTo
     $conf = Norm-Letter $Confirm
     if (-not $dest)            { $out.error = 'no-dest'; ($out | ConvertTo-Json -Compress); exit 0 }
+    # Only a plain drive letter is accepted: no path, no \\?\ prefix.
+    if ($dest -notmatch '^[A-Z]:$') { $out.error = 'bad-letter'; ($out | ConvertTo-Json -Compress); exit 0 }
     if (-not (Test-Path $Target)) { $out.error = 'image-missing'; ($out | ConvertTo-Json -Compress); exit 0 }
     if ($conf -ne $dest)       { $out.error = 'confirm-mismatch'; ($out | ConvertTo-Json -Compress); exit 0 }
 
