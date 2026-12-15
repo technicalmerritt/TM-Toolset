@@ -41,7 +41,6 @@
         } else if (s.state === 'trial') els.setLine.textContent = 'Trial - ' + s.daysLeft + ' day(s) left. Full functionality.';
         else els.setLine.textContent = (s.reason || 'Not licensed') + ' - activate below.';
       }
-      if (els.setEmail && s.email && !els.setEmail.value) els.setEmail.value = s.email;
       // Gate + banner
       if (s.state === 'licensed') { hideGate(); els.banner.hidden = true; }
       else if (s.state === 'trial') {

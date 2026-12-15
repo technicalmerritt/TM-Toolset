@@ -128,10 +128,12 @@ function toolCard(tool) {
 
 async function launch(id) {
   try {
-    await window.launcher.launch(id);
+    const res = await window.launcher.launch(id);
+    if (res && res.cancelled) return;
+    if (res && res.ok === false) { toast(res.error || 'The program could not be started.', 'error'); return; }
     toast('Launching…');
   } catch (err) {
-    toast(err.message || 'Launch failed.', 'error');
+    toast('The program could not be started.', 'error');
   }
 }
 
@@ -173,11 +175,12 @@ async function saveModal() {
     cwd: els.fCwd.value,
   };
   try {
-    await window.launcher.save(tool);
+    const res = await window.launcher.save(tool);
+    if (res && res.ok === false) { toast(res.error || 'The tool could not be saved.', 'error'); return; }
     closeModal();
     await refresh();
   } catch (err) {
-    toast(err.message || 'Could not save.', 'error');
+    toast('The tool could not be saved.', 'error');
   }
 }
 

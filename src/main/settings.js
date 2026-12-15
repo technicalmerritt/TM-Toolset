@@ -103,17 +103,36 @@ async function getForApi() {
   return { subdomain: (s && s.subdomain) || '', token: unpackToken(s && s.token) };
 }
 
+// The subdomain must be a Syncro address (see syncro.syncroHost), because the
+// token is sent to whatever host it names. A token belongs to one Syncro
+// account, so changing the subdomain without pasting a token removes the
+// saved one rather than sending it to a different account.
+// Returns { subdomain, hasToken } and, when nothing was saved, { error }.
 async function save({ subdomain, token } = {}) {
   if (!_readConfig || !_writeConfig) throw new Error('Settings store not initialised.');
+  const { syncroHost, subdomainProblem } = require('./syncro');
   const cfg = (await _readConfig()) || {};
   const cur = (cfg.syncro && typeof cfg.syncro === 'object') ? cfg.syncro : {};
   const next = { subdomain: cur.subdomain || '', token: cur.token || null };
-  if (subdomain !== undefined) next.subdomain = String(subdomain || '').trim();
+  const newToken = (typeof token === 'string' && token.trim().length) ? token.trim() : null;
+  let tokenCleared = false;
+  if (subdomain !== undefined) {
+    const raw = String(subdomain || '').trim();
+    if (raw && !syncroHost(raw)) {
+      return { subdomain: cur.subdomain || '', hasToken: !!(cur.token && cur.token.v), error: subdomainProblem(raw) };
+    }
+    const before = syncroHost(cur.subdomain);
+    const after = raw ? syncroHost(raw) : null;
+    next.subdomain = raw;
+    if (before && before !== after && !newToken && next.token) { next.token = null; tokenCleared = true; }
+  }
   if (token === null) next.token = null; // explicit clear
-  else if (typeof token === 'string' && token.length) next.token = packToken(token);
+  else if (newToken) next.token = packToken(newToken);
   cfg.syncro = next;
   await _writeConfig(cfg);
-  return { subdomain: next.subdomain || '', hasToken: !!(next.token && next.token.v) };
+  const out = { subdomain: next.subdomain || '', hasToken: !!(next.token && next.token.v) };
+  if (tokenCleared) out.tokenCleared = true;
+  return out;
 }
 
 // ─────────────────────────────────────────────────────────────────────────

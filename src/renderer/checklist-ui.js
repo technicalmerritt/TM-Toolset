@@ -35,6 +35,8 @@
     { id: 'physical-clean', label: 'Device cleaned physically' },
   ];
   const DEFS = { intake: INTAKE, qc: QC };
+  // Items about passwords: the note box must not invite typing the password.
+  const NO_SECRET = { creds: true, bootpw: true };
   const LABEL = {};
   for (const k of Object.keys(DEFS)) for (const it of DEFS[k]) LABEL[k + '/' + it.id] = it.label;
 
@@ -45,6 +47,7 @@
   let saveTimer = null;
   let suppress = false;       // true while we populate the DOM, so it doesn't trigger a save
 
+  const NO_TICKET_TEXT = 'No ticket loaded: this checklist is not saved. Load a ticket in the top bar to keep it with the job.';
   function emptyState() { return { intake: { items: {}, note: '' }, qc: { items: {}, note: '' } }; }
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function ticketId() { const t = window.activeTicket && window.activeTicket.get(); return (t && t.id) || null; }
@@ -63,7 +66,7 @@
         '<span class="ck-item__label">' + esc(def.label) + '</span>' +
         '<div class="ck-item__states">' + btn('ok', '&#10003;', 'OK / Yes') + btn('issue', '!', 'Issue / No') + btn('na', 'N/A', 'Not applicable') + '</div>' +
       '</div>' +
-      '<input class="ck-item__note" type="text" placeholder="Note (optional)" aria-label="Note: ' + esc(def.label) + '" value="' + esc(note) + '" />' +
+      '<input class="ck-item__note" type="text" maxlength="500" placeholder="' + (NO_SECRET[def.id] ? 'Do not type the password here' : 'Note (optional)') + '" aria-label="Note: ' + esc(def.label) + '" value="' + esc(note) + '" />' +
     '</div>';
   }
 
@@ -135,6 +138,13 @@
   async function doSave() {
     const key = currentKey;
     const js = { intake: sectionStats('intake'), qc: sectionStats('qc') }; // counts as saved
+    // No ticket: nothing is written to the stick. The ticks stay on screen for
+    // this session only, so they can never follow the stick to another customer.
+    if (key == null) {
+      markSaved('Not saved (no ticket)');
+      if (window.TMJobs) for (const k of ['intake', 'qc']) if (js[k].set) window.TMJobs.signal(k, { text: js[k].set + ' of ' + js[k].total + ' ticked', kind: js[k].issues ? 'warn' : js[k].set === js[k].total ? 'ok' : '', done: js[k].set === js[k].total });
+      return;
+    }
     try {
       const res = await window.checklist.save({ ticketId: key, data: payload() });
       // Ignore a late save that returns after the ticket changed.
@@ -152,8 +162,7 @@
     return {
       intake: state.intake,
       qc: state.qc,
-      ticketNumber: currentMeta.number,
-      customerName: currentMeta.customerName,
+      ticketNumber: currentMeta.number, // the customer's name is never stored; the ticket has it
     };
   }
 
@@ -179,17 +188,21 @@
   async function loadForCurrentTicket() {
     // Flush any pending debounced edit for the ticket we're leaving, so a quick
     // edit-then-switch can't drop the last change (state is about to be replaced).
-    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; try { await window.checklist.save({ ticketId: currentKey, data: payload() }); } catch (e) { /* ignore */ } }
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; if (currentKey != null) { try { await window.checklist.save({ ticketId: currentKey, data: payload() }); } catch (e) { /* ignore */ } } }
     const key = ticketId();
     currentKey = key;
     const at = window.activeTicket && window.activeTicket.get();
     currentMeta = { number: (at && at.number) || null, customerName: (at && at.customerName) || null };
     markSaved('Loading…');
-    try {
-      const res = await window.checklist.get({ ticketId: key });
-      if (key !== currentKey) return; // ticket changed while loading
-      state = normalize(res && res.data);
-    } catch (e) { state = emptyState(); }
+    if (key == null) {
+      state = emptyState(); // a checklist with no ticket always starts blank
+    } else {
+      try {
+        const res = await window.checklist.get({ ticketId: key });
+        if (key !== currentKey) return; // ticket changed while loading
+        state = normalize(res && res.data);
+      } catch (e) { state = emptyState(); }
+    }
     renderAll();
     const t = window.activeTicket && window.activeTicket.get();
     if (els.scope) {
@@ -197,8 +210,9 @@
       // (e.g. "Marks & Spencer" would show as "Marks &amp; Spencer").
       els.scope.textContent = t
         ? ('Checklist for ticket #' + t.number + (t.customerName ? ' — ' + t.customerName : ''))
-        : 'No ticket loaded — this checklist is saved to a general bucket. Load a ticket up top to tie it to the job.';
+        : NO_TICKET_TEXT;
     }
+    if (els.del) els.del.textContent = key == null ? 'Clear checklist' : 'Delete this checklist';
     markSaved('');
   }
 
@@ -268,6 +282,30 @@
     }
   }
 
+  // Delete the saved checklist for the loaded ticket (or just clear the screen
+  // when no ticket is loaded, where nothing was saved in the first place).
+  async function doDelete() {
+    const key = currentKey;
+    if (ticketId() !== key) { loadForCurrentTicket(); return; }
+    const ok = window.tmConfirm ? await window.tmConfirm({
+      title: key == null ? 'Clear this checklist?' : 'Delete this checklist?',
+      message: key == null
+        ? 'All ticks and notes on screen will be cleared.'
+        : 'The saved intake and QC checklist for ticket #' + (currentMeta.number || '?') + ' will be removed from the USB stick. Anything already sent to Syncro stays on the ticket.',
+    }) : true;
+    if (!ok || key !== currentKey) return;
+    clearTimeout(saveTimer); saveTimer = null;
+    if (key != null) {
+      let res = null;
+      try { res = await window.checklist.delete({ ticketId: key }); } catch (e) { res = null; }
+      if (key !== currentKey) return;
+      if (!res || !res.ok) { markSaved((res && res.error) || 'Could not delete'); return; }
+    }
+    state = emptyState();
+    renderAll();
+    markSaved(key == null ? 'Cleared' : 'Deleted');
+  }
+
   function rowsHtml(section) {
     const items = state[section].items || {};
     let rows = '';
@@ -328,6 +366,7 @@
     els.saved = document.getElementById('ckSaved');
     els.scope = document.getElementById('ckScope');
     els.post = document.getElementById('ckPost');
+    els.del = document.getElementById('ckDelete');
     if (!els.intakeList) return;
 
     renderAll();
@@ -340,6 +379,7 @@
     if (els.qcNote) els.qcNote.addEventListener('input', () => { state.qc.note = els.qcNote.value; queueSave(); });
     for (const b of document.querySelectorAll('#panel-checklist .ck-tab')) b.addEventListener('click', () => showSub(b.dataset.cksub));
     if (els.post) els.post.addEventListener('click', doPost);
+    if (els.del) els.del.addEventListener('click', doDelete);
 
     // Load (or reload for the current ticket) whenever the tab is opened — the
     // ticket in the bar may have changed since last time.

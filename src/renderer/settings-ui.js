@@ -27,10 +27,12 @@
     const payload = { subdomain: els.subdomain.value };
     if (els.token.value) payload.token = els.token.value;
     try {
-      await window.settings.save(payload);
+      const r = await window.settings.save(payload);
+      if (r && r.error) { status(r.error, 'error'); return; }
       els.token.value = ''; if (window.TMReveal) window.TMReveal.hide(els.token);
       await refresh();
-      status('Saved.', 'ok');
+      if (r && r.tokenCleared) status('Saved. The subdomain changed, so the saved API token was removed. Paste the token for this Syncro account and press Save.', 'error');
+      else status('Saved.', 'ok');
     } catch (e) {
       status('Could not save: ' + ((e && e.message) || e), 'error');
     }

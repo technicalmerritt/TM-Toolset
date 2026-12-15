@@ -298,6 +298,7 @@
     setBusy(true);
     window.backup.partition(args).then((res) => {
       const d = (res && res.data) || {};
+      if (res && res.cancelled) { toast('Cancelled. Nothing was changed.'); return; }
       if (!res || !res.ok || d.ok !== true) {
         toast('Failed: ' + explainErr(d.error || (res && res.error)));
         return;
@@ -453,7 +454,7 @@
     if (!dest) { toast('Pick a destination volume.'); return; }
     openModal({
       title: 'Restore image onto ' + dest,
-      msg: 'This ERASES and overwrites everything on ' + dest + ' with the contents of the image. This cannot be undone.',
+      msg: 'Files from the image are written onto ' + dest + ' and replace any files with the same names. Other files already on ' + dest + ' are left where they are, so format the drive first if you want a clean restore. This cannot be undone. You will be asked once more before it starts.',
       danger: true,
       fields: [{ key: 'confirm', label: 'Type "' + dest + '" to confirm', type: 'text', placeholder: dest }],
       okText: 'Overwrite & restore',
@@ -473,6 +474,7 @@
         els.applyRunner.scrollIntoView({ behavior: 'smooth', block: 'start' });
         window.backup.image({ mode: 'apply', target: img, applyTo: dest, index, confirm: v.confirm.trim() }).then((res) => {
           const d = (res && res.data) || {};
+          if (res && res.cancelled) { finishRun(els.applyState, false, 'Cancelled. Nothing was changed.'); return; }
           if (!res || !res.ok) { finishRun(els.applyState, false, 'Failed: ' + ((res && res.error) || 'error')); return; }
           if (d.error) { finishRun(els.applyState, false, errLine(d)); return; }
           finishRun(els.applyState, d.ok, d.ok ? 'Restore complete.' : ('Finished (exit ' + d.exitCode + ').'));

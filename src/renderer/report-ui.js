@@ -266,6 +266,14 @@
         '. Re-build it for the ticket you want before posting.', 'error');
       return;
     }
+    // The name printed on the report must be the ticket's customer.
+    const fieldCust = (els.customer && els.customer.value || '').trim();
+    const tktCust = String(builtTicket.customerName || '').trim();
+    if (fieldCust && tktCust && fieldCust.toLowerCase() !== tktCust.toLowerCase()) {
+      toast('The Customer box does not match the loaded ticket #' + builtTicket.number +
+        '. Correct it and build the report again.', 'error');
+      return;
+    }
     try {
       const res = await window.syncro.postNote({ ticketId: builtTicket.id, subject: 'Service Report', body: els.preview.innerHTML, hidden: true });
       if (res && res.ok) toast('Report posted to ticket #' + builtTicket.number + ' (private note).');
@@ -305,6 +313,26 @@
     els.print.addEventListener('click', doPrint);
     els.save.addEventListener('click', doSave);
     els.syncro.addEventListener('click', doSyncro);
+
+    // When the ticket in the top bar changes (or is cleared), the report must
+    // start again: otherwise the previous customer's name, ticket number, work
+    // notes and built report stay on screen and could be printed or saved for
+    // the next customer.
+    let lastTicketId;
+    if (window.activeTicket && window.activeTicket.onChange) {
+      window.activeTicket.onChange((t) => {
+        const id = (t && t.id) || null;
+        if (lastTicketId === undefined) { lastTicketId = id; return; } // first call on subscribe
+        if (id === lastTicketId) return;
+        lastTicketId = id;
+        els.customer.value = (t && t.customerName) || '';
+        els.ticket.value = (t && t.number) || '';
+        if (els.notes) els.notes.value = '';
+        els.preview.innerHTML = '';
+        els.print.disabled = true; els.save.disabled = true; els.syncro.disabled = true;
+        standaloneHtml = ''; builtTicket = null;
+      });
+    }
 
     // Pre-fill customer + ticket from the active ticket when the tab opens.
     const tab = document.querySelector('.tab[data-tab="report"]');

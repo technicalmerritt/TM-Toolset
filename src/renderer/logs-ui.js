@@ -6,6 +6,10 @@
   const els = {};
   let loadedOnce = false;
   let rows = [];            // parsed entries, newest first
+  let sessionStart = '';    // ISO time this run of the app started (from main)
+  // "This session" is the default because the stick moves between customers'
+  // PCs: older entries can belong to someone else's job.
+  function inSession(r) { return !!(sessionStart && r.time && r.time >= sessionStart); }
   function $(s) { return document.querySelector(s); }
 
   // tmLog format: [ISO] [category] action  ->  status  |  detail
@@ -66,14 +70,18 @@
   function render() {
     const q = (els.search.value || '').trim().toLowerCase();
     const cat = els.cat.value;
-    const shown = rows.filter((r) => {
+    const all = !!(els.scope && els.scope.value === 'all');
+    const pool = all ? rows : rows.filter(inSession);
+    const shown = pool.filter((r) => {
       if (cat && r.cat !== cat) return false;
       if (!q) return true;
       return (r.cat + ' ' + r.action + ' ' + r.status + ' ' + r.detail).toLowerCase().indexOf(q) >= 0;
     });
 
-    if (!rows.length) { els.view.innerHTML = '<div class="logs-empty">(no activity logged yet)</div>'; return; }
-    if (!shown.length) { els.view.innerHTML = '<div class="logs-empty">No entries match this filter.</div>'; }
+    syncSend(all, cat, q, shown.length);
+    if (!rows.length) { els.view.innerHTML = '<div class="logs-empty">(no activity logged yet)</div>'; els.meta.textContent = ''; return; }
+    if (!pool.length) { els.view.innerHTML = '<div class="logs-empty">Nothing has been logged since the app was opened. Choose “Everything on this stick” to see older entries.</div>'; }
+    else if (!shown.length) { els.view.innerHTML = '<div class="logs-empty">No entries match this filter.</div>'; }
     else {
       const body = shown.map((r) => {
         const sv = sev(r.status);
@@ -94,22 +102,27 @@
         '</tr></thead><tbody>' + body + '</tbody></table>';
     }
 
-    const total = rows.length;
+    const total = pool.length;
     const filtered = (q || cat);
+    const where = all ? '' : ' from this session';
     els.meta.textContent = filtered
-      ? (shown.length + ' of ' + total + ' entries shown')
-      : (total + ' entries' + (els._truncated ? ' (showing newest 1000)' : ''));
+      ? (shown.length + ' of ' + total + ' entries' + where + ' shown')
+      : (total + ' entries' + where + (all && els._truncated ? ' (showing newest 1000)' : ''));
+  }
 
-    // The "Send to Syncro" button posts the on-screen (filtered) rows, so mark
-    // the ticket note's subject when a filter is active — otherwise a partial
-    // log reads on the ticket as if it were the complete activity record.
-    if (els.send) {
-      const bits = [];
-      if (cat) bits.push('category=' + cat);
-      if (q) bits.push('search="' + (els.search.value || '').trim() + '"');
-      els.send.setAttribute('data-syncro-subject',
-        bits.length ? ('TM Toolset — Activity Log (filtered: ' + bits.join(', ') + ')') : 'TM Toolset — Activity Log');
-    }
+  // "Send to Syncro" posts the rows on screen. It only works on "This session",
+  // so entries from other customers' jobs can never land on this ticket, and
+  // the note's subject says what it covers.
+  function syncSend(all, cat, q, count) {
+    if (!els.send) return;
+    const bits = ['this session only'];
+    if (cat) bits.push('category=' + cat);
+    if (q) bits.push('search="' + (els.search.value || '').trim() + '"');
+    els.send.setAttribute('data-syncro-subject', 'TM Toolset — Activity Log (' + bits.join(', ') + ')');
+    els.send.disabled = all || !count;
+    els.send.title = all
+      ? 'Switch to “This session” to send. Older entries can belong to other customers’ jobs.'
+      : (count ? 'Posts the entries shown, from this session only, to the ticket as a private note.' : 'There are no entries to send.');
   }
 
   function load() {
@@ -117,6 +130,7 @@
       if (!res || !res.ok) { els.view.innerHTML = '<div class="logs-empty">Could not read the log.</div>'; return; }
       const lines = (res.text || '').split(/\r?\n/).filter(Boolean);
       rows = lines.map(parseLine);
+      sessionStart = String(res.sessionStart || '');
       els._truncated = (res.lines || 0) > 1000;
       populateCats();
       render();
@@ -125,7 +139,7 @@
 
   window.addEventListener('DOMContentLoaded', () => {
     els.view = $('#logsView'); els.meta = $('#logsMeta');
-    els.search = $('#logsSearch'); els.cat = $('#logsCat');
+    els.search = $('#logsSearch'); els.cat = $('#logsCat'); els.scope = $('#logsScope');
     els.send = document.querySelector('[data-syncro-target="#logsView"]');
     if (!els.view) return;
     $('#logsRefresh').addEventListener('click', load);
@@ -133,6 +147,7 @@
     $('#logsClear').addEventListener('click', async () => { if (await window.tmConfirm('Clear the activity log?')) window.logs.clear().then(load); });
     if (els.search) els.search.addEventListener('input', render);
     if (els.cat) els.cat.addEventListener('change', render);
+    if (els.scope) els.scope.addEventListener('change', render);
     const tab = document.querySelector('.tab[data-tab="logs"]');
     if (tab) tab.addEventListener('click', () => { loadedOnce = true; load(); });
   });

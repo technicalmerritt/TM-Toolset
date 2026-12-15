@@ -146,6 +146,7 @@ contextBridge.exposeInMainWorld('thermal', {
 contextBridge.exposeInMainWorld('checklist', {
   get: (args) => ipcRenderer.invoke('checklist:get', args),
   save: (args) => ipcRenderer.invoke('checklist:save', args),
+  delete: (args) => ipcRenderer.invoke('checklist:delete', args),
 });
 
 // Guided jobs: step ticks for the PC the stick is plugged into. The renderer

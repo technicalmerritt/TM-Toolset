@@ -150,8 +150,40 @@ async function resolveDownload(id) {
   throw new Error('No direct download available.');
 }
 
-async function downloadToFile(url, destPath, onProgress) {
-  const res = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': 'TM-Toolset/1.0' } });
+// File name for a downloaded Emsisoft installer. The name is decoded first and
+// only then reduced to its last part, so an encoded slash or backslash cannot
+// smuggle in a folder. Anything unusual falls back to a fixed name.
+function emsisoftFileName(pathname) {
+  let name = '';
+  try { name = decodeURIComponent(String(pathname || '')); } catch { name = ''; }
+  name = name.replace(/\\/g, '/').split('/').pop() || '';
+  return /^[A-Za-z0-9][A-Za-z0-9._() -]{0,79}\.(exe|msi)$/i.test(name) && !/\.\./.test(name) ? name : 'EmsisoftInstaller.exe';
+}
+
+// Follow redirects by hand so every hop can be checked: https only, at most
+// five hops. Used where the file is saved to disk from a link the renderer
+// passed in.
+async function fetchHttpsOnly(url) {
+  let next = String(url);
+  for (let hop = 0; hop < 6; hop++) {
+    let u; try { u = new URL(next); } catch { throw new Error('The download link is not valid.'); }
+    if (u.protocol !== 'https:') throw new Error('The download was refused because it is not a secure (https) link.');
+    const res = await fetch(u.href, { redirect: 'manual', headers: { 'User-Agent': 'TM-Toolset/1.0' } });
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get('location');
+      if (!loc) throw new Error('Download failed (the server redirected nowhere).');
+      next = new URL(loc, u).href;
+      continue;
+    }
+    return res;
+  }
+  throw new Error('Download failed (too many redirects).');
+}
+
+async function downloadToFile(url, destPath, onProgress, opts) {
+  const res = (opts && opts.httpsOnly)
+    ? await fetchHttpsOnly(url)
+    : await fetch(url, { redirect: 'follow', headers: { 'User-Agent': 'TM-Toolset/1.0' } });
   if (!res.ok) throw new Error('Download failed (HTTP ' + res.status + ').');
   const total = Number(res.headers.get('content-length')) || 0;
   await fsp.mkdir(path.dirname(destPath), { recursive: true });
@@ -313,16 +345,22 @@ function getMachineId() {
   _machineId = h.replace(/(.{5})(?=.)/g, '$1-');
   return _machineId;
 }
+// The licensee's e-mail never goes to the renderer in full: the screen only
+// needs enough to recognise which licence is active.
+function maskEmail(e) {
+  const m = /^([^@\s])[^@\s]*@([^@\s]+)$/.exec(String(e || '').trim());
+  return m ? m[1] + '***@' + m[2] : '';
+}
 async function licenseStatus() {
   const mid = getMachineId();
   const cfg = await readConfig();
   const lic = cfg.license ? licensing.verifyLicense(cfg.license) : null;
   if (lic) {
-    if (lic.expires && Date.now() > Date.parse(lic.expires)) return { state: 'expired', reason: 'Licence expired on ' + lic.expires + '.', name: lic.name, email: lic.email, machineId: mid };
+    if (lic.expires && Date.now() > Date.parse(lic.expires)) return { state: 'expired', reason: 'Licence expired on ' + lic.expires + '.', name: lic.name || '', email: maskEmail(lic.email), machineId: mid };
     // Machine binding is optional and only used for special one-off keys. Normal
     // per-user licences carry no `machine`, so they work on every PC the tech uses.
     if (lic.machine && lic.machine !== mid) return { state: 'invalid', reason: 'This licence is locked to a different machine.', machineId: mid };
-    return { state: 'licensed', name: lic.name || '', email: lic.email || '', expires: lic.expires || '', seats: lic.seats || 0, machineId: mid };
+    return { state: 'licensed', name: lic.name || '', email: maskEmail(lic.email), expires: lic.expires || '', seats: lic.seats || 0, machineId: mid };
   }
   let first = cfg.firstRun;
   if (!first) { first = new Date().toISOString(); cfg.firstRun = first; await writeConfig(cfg); }
@@ -509,14 +547,70 @@ async function applyUpdate() {
   return { ok: true, info };
 }
 
+// What a backup log line may say about where it went: a drive letter or
+// "network share" plus the file type. Folder names often hold a customer name.
+function backupLogWhere(p) {
+  const t = String(p || '');
+  if (!t) return '';
+  const drive = /^[A-Za-z]:/.test(t) ? t.slice(0, 2).toUpperCase() : (/^\\\\/.test(t) ? 'network share' : 'path');
+  const ext = path.extname(t).toLowerCase();
+  return drive + (/^\.[a-z0-9]{1,6}$/.test(ext) ? ' ' + ext : '');
+}
+function nasLogDetail(job, data) {
+  const tk = String((job && job.ticketNumber) || '').replace(/[^0-9A-Za-z-]/g, '').slice(0, 20);
+  const bits = ['ticket ' + (tk || 'none')];
+  if (data && data.totalFiles != null) bits.push(Number(data.totalFiles) + ' files');
+  if (data && Array.isArray(data.errors) && data.errors.length) bits.push(data.errors.length + ' folder error(s)');
+  return bits.join(', ');
+}
+
 // ---- Central activity log (audit trail of what the app did) ----
 function getLogsDir() { const d = path.join(getDataDir(), 'logs'); try { fs.mkdirSync(d, { recursive: true }); } catch { /* ignore */ } return d; }
+// Privacy: the log records what the app did, not who it was done for. Callers
+// pass counts, ids and short reasons; this also strips Windows account names
+// from any path that slips through. Entries older than LOG_KEEP_DAYS are
+// removed at start-up, and the file is capped so it cannot grow for ever.
+const LOG_KEEP_DAYS = 90;
+const LOG_MAX_LINES = 5000;
+const SESSION_START = new Date().toISOString();
+function scrubLogText(v) {
+  return String(v == null ? '' : v)
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/([\\/]Users[\\/])[^\\/|"<>\r\n]+/gi, '$1...');
+}
 function tmLog(category, action, status, detail) {
   try {
-    const line = '[' + new Date().toISOString() + '] [' + (category || '') + '] ' + (action || '')
-      + (status ? ('  ->  ' + status) : '') + (detail ? ('  |  ' + String(detail).replace(/[\r\n]+/g, ' ').slice(0, 400)) : '') + '\n';
+    const line = '[' + new Date().toISOString() + '] [' + scrubLogText(category || '') + '] ' + scrubLogText(action || '')
+      + (status ? ('  ->  ' + scrubLogText(status)) : '') + (detail ? ('  |  ' + scrubLogText(detail).slice(0, 400)) : '') + '\n';
     fs.appendFileSync(path.join(getLogsDir(), 'activity.log'), line);
   } catch { /* logging must never break the app */ }
+}
+// Keep only recent entries. Lines without a readable date are kept only if
+// they sit after a line that is being kept (they belong to it).
+function pruneLogLines(lines, nowMs, keepDays, maxLines) {
+  const cutoff = nowMs - keepDays * 86400000;
+  const out = [];
+  let keeping = false;
+  for (const ln of lines) {
+    if (!ln) continue;
+    const m = /^\[([^\]]+)\]/.exec(ln);
+    const t = m ? Date.parse(m[1]) : NaN;
+    if (!Number.isNaN(t)) keeping = t >= cutoff;
+    if (keeping) out.push(ln);
+  }
+  return out.length > maxLines ? out.slice(out.length - maxLines) : out;
+}
+function pruneActivityLog() {
+  try {
+    const f = path.join(getLogsDir(), 'activity.log');
+    if (!fs.existsSync(f)) return;
+    const before = fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(Boolean);
+    const after = pruneLogLines(before, Date.now(), LOG_KEEP_DAYS, LOG_MAX_LINES);
+    if (after.length === before.length) return;
+    const tmp = f + '.tmp';
+    fs.writeFileSync(tmp, after.length ? after.join('\n') + '\n' : '');
+    fs.renameSync(tmp, f);
+  } catch { /* never block start-up on log housekeeping */ }
 }
 
 // ---- Recommended-tools feed: bundled list, optionally refreshed from a URL ----
@@ -579,7 +673,7 @@ async function fetchM365Roadmap() {
   const to = setTimeout(() => ctrl.abort(), 9000);
   let items;
   try {
-    const res = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0) TM-Toolset', Accept: 'application/json' } });
+    const res = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'TM-Toolset', Accept: 'application/json' } });
     clearTimeout(to);
     if (!res.ok) throw new Error('Roadmap API returned HTTP ' + res.status);
     items = await res.json();
@@ -649,7 +743,7 @@ function maybeAutoUpdatePacks() {
 async function catalogSearch(query) {
   if (!query) return [];
   const url = 'https://www.catalog.update.microsoft.com/Search.aspx?q=' + encodeURIComponent(query);
-  const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0) TM-Toolset' } });
+  const res = await fetch(url, { headers: { 'User-Agent': 'TM-Toolset' } });
   if (!res.ok) throw new Error('Catalog returned HTTP ' + res.status);
   const html = await res.text();
   const out = [];
@@ -678,7 +772,7 @@ async function catalogDownload(id, title, lib, onProgress) {
   const body = 'updateIDs=' + encodeURIComponent(JSON.stringify([{ size: 0, languages: '', uidInfo: id, updateID: id }]));
   const res = await fetch('https://www.catalog.update.microsoft.com/DownloadDialog.aspx', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0) TM-Toolset' },
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'TM-Toolset' },
     body,
   });
   if (!res.ok) throw new Error('Download dialog HTTP ' + res.status);
@@ -719,6 +813,34 @@ function sanitizeTool(input) {
     category: str(input.category),
   };
 }
+
+// ---- My Tools: what may be launched ----
+// Every tool runs with the app's administrator rights, so main decides what is
+// approved, not the page. A tool is approved when main added it itself (a
+// download or an imported file) or after the technician says yes to a question
+// that main shows. The approval covers the program, its arguments and its
+// folder; change any of them and the question is asked again. The drive letter
+// is left out because a USB stick gets a different letter on each PC.
+function toolKeyPath(p) {
+  return String(p || '').replace(/^[A-Za-z]:/, '').replace(/\//g, '\\').toLowerCase();
+}
+function toolApproval(tool) {
+  return crypto.createHash('sha256')
+    .update(toolKeyPath(tool && tool.path) + '\n' + String((tool && tool.args) || '') + '\n' + toolKeyPath(tool && tool.cwd))
+    .digest('hex');
+}
+// A tool kept in the stick's data folder is found again when the stick has a
+// different drive letter (or the folder was moved with the app).
+function resolveToolPath(p) {
+  const s = String(p || '');
+  if (!s || fs.existsSync(s)) return s;
+  const marker = '\\tm-toolset-data\\';
+  const i = s.toLowerCase().indexOf(marker);
+  if (i < 0) return s;
+  const alt = path.join(getDataDir(), s.slice(i + marker.length));
+  return fs.existsSync(alt) ? alt : s;
+}
+const toolForRenderer = (t) => { const o = Object.assign({}, t); delete o.approved; return o; };
 
 // Split an argument string into argv, honouring double quotes.
 function parseArgs(argString) {
@@ -832,21 +954,35 @@ function createWindow() {
 function registerIpc() {
   ipcMain.handle('tools:list', async () => {
     const config = await readConfig();
-    return config.tools;
+    // Heal entries whose stick changed drive letter since they were added.
+    let healed = false;
+    for (const t of config.tools) {
+      const np = resolveToolPath(t.path);
+      if (np !== t.path) { t.path = np; healed = true; }
+      if (t.cwd) { const nc = resolveToolPath(t.cwd); if (nc !== t.cwd) { t.cwd = nc; healed = true; } }
+    }
+    if (healed) { try { await writeConfig(config); } catch { /* shown paths are still right for this run */ } }
+    return config.tools.map(toolForRenderer);
   });
-
   ipcMain.handle('tools:save', async (_evt, toolInput) => {
-    const tool = sanitizeTool(toolInput || {});
-    if (!tool.name) throw new Error('Tool name is required.');
-    if (!tool.path) throw new Error('Executable path is required.');
-    const config = await readConfig();
-    const idx = config.tools.findIndex((t) => t.id === tool.id);
-    if (idx >= 0) config.tools[idx] = tool;
-    else config.tools.push(tool);
-    await writeConfig(config);
-    return tool;
+    try {
+      const tool = sanitizeTool(toolInput || {});
+      if (!tool.name) return { ok: false, error: 'Give the tool a name.' };
+      if (!tool.path) return { ok: false, error: 'Choose the program to run.' };
+      const config = await readConfig();
+      const idx = config.tools.findIndex((t) => t.id === tool.id);
+      // An approval is never taken from the page. It is kept only when the
+      // program, arguments and folder are exactly what was approved before.
+      const prev = idx >= 0 ? config.tools[idx] : null;
+      if (prev && prev.approved && prev.approved === toolApproval(tool)) tool.approved = prev.approved;
+      if (idx >= 0) config.tools[idx] = tool;
+      else config.tools.push(tool);
+      await writeConfig(config);
+      return { ok: true, data: toolForRenderer(tool) };
+    } catch (err) {
+      return { ok: false, error: 'The tool could not be saved on the USB stick. ' + ((err && err.message) || '') };
+    }
   });
-
   ipcMain.handle('tools:delete', async (_evt, id) => {
     const config = await readConfig();
     config.tools = config.tools.filter((t) => t.id !== id);
@@ -855,28 +991,53 @@ function registerIpc() {
   });
 
   ipcMain.handle('tools:launch', async (_evt, id) => {
-    const config = await readConfig();
-    const tool = config.tools.find((t) => t.id === id);
-    if (!tool) throw new Error('Tool not found.');
-    if (!tool.path || !fs.existsSync(tool.path)) {
-      throw new Error(`Executable not found:\n${tool.path}`);
-    }
-    const cwd = tool.cwd && fs.existsSync(tool.cwd) ? tool.cwd : path.dirname(tool.path);
-    const child = spawn(tool.path, parseArgs(tool.args), {
-      cwd,
-      detached: true,
-      stdio: 'ignore',
-      shell: false,
-    });
-    child.on('error', (err) => {
-      if (mainWindow) {
-        mainWindow.webContents.send('tools:launch-error', { id, message: err.message });
+    try {
+      const config = await readConfig();
+      const tool = config.tools.find((t) => t.id === id);
+      if (!tool) return { ok: false, error: 'That tool is no longer in the list.' };
+      const fixed = resolveToolPath(tool.path);
+      let dirty = false;
+      if (fixed !== tool.path) { tool.path = fixed; dirty = true; }
+      if (!tool.path || !fs.existsSync(tool.path)) {
+        return { ok: false, error: 'The program could not be found: ' + tool.path + '. Edit the tool and choose the program again.' };
       }
-    });
-    child.unref();
-    return true;
+      if (tool.approved !== toolApproval(tool)) {
+        const r = await dialog.showMessageBox(mainWindow, {
+          type: 'question', buttons: ['Cancel', 'Run it'], defaultId: 0, cancelId: 0, noLink: true,
+          title: 'TM Toolset',
+          message: 'Run this program as administrator?',
+          detail: tool.path + (tool.args ? '\nwith: ' + tool.args : '') +
+            '\n\nTM Toolset has not run this program with these settings before. You are only asked once for each tool.',
+        });
+        if (!r || r.response !== 1) return { ok: false, cancelled: true };
+        tool.approved = toolApproval(tool); dirty = true;
+      }
+      if (dirty) { try { await writeConfig(config); } catch { /* still launch; the question is asked again next time */ } }
+      const cwd = tool.cwd && fs.existsSync(tool.cwd) ? tool.cwd : path.dirname(tool.path);
+      const argv = parseArgs(tool.args);
+      const ext = path.extname(tool.path).toLowerCase();
+      // Scripts and installers are not programs Windows can start directly.
+      if ((ext === '.bat' || ext === '.cmd' || ext === '.msi') && !argv.length) {
+        const msg = await shell.openPath(tool.path);
+        return msg ? { ok: false, error: 'Windows could not open it: ' + msg } : { ok: true };
+      }
+      let file = tool.path; let args = argv;
+      if (ext === '.bat' || ext === '.cmd') {
+        if (argv.some((x) => /["&|<>^%]/.test(x))) return { ok: false, error: 'Arguments for a .bat or .cmd tool cannot contain any of these characters: " & | < > ^ %' };
+        file = sys32('cmd.exe'); args = ['/d', '/c', tool.path, ...argv];
+      } else if (ext === '.msi') {
+        file = sys32('msiexec.exe'); args = ['/i', tool.path, ...argv];
+      }
+      const child = spawn(file, args, { cwd, detached: true, stdio: 'ignore', shell: false });
+      child.on('error', (err) => {
+        if (mainWindow) mainWindow.webContents.send('tools:launch-error', { id, message: 'The program could not be started: ' + err.message });
+      });
+      child.unref();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: 'The program could not be started: ' + ((err && err.message) || 'unknown error') };
+    }
   });
-
   ipcMain.handle('dialog:pickExe', async () => {
     const result = await dialog.showOpenDialog(mainWindow, {
       title: 'Select tool executable',
@@ -929,11 +1090,12 @@ function registerIpc() {
         const config = await readConfig();
         // replace an existing entry with the same name, else add
         tool = sanitizeTool({ name, path: destPath, category: 'Downloaded tools' });
+        tool.approved = toolApproval(tool); // main fetched it from the built-in list
         config.tools = config.tools.filter((t) => (t.path || '').toLowerCase() !== destPath.toLowerCase());
         config.tools.push(tool);
         await writeConfig(config);
       }
-      return { ok: true, dest, path: destPath, tool, portable: path.dirname(getDataDir()) === path.dirname(process.execPath) };
+      return { ok: true, dest, path: destPath, tool: tool ? toolForRenderer(tool) : null, portable: path.dirname(getDataDir()) === path.dirname(process.execPath) };
     } catch (err) {
       return { ok: false, error: (err && err.message) || String(err) };
     }
@@ -958,10 +1120,11 @@ function registerIpc() {
       await fsp.copyFile(src, destPath);
       const config = await readConfig();
       const tool = sanitizeTool({ name: label, path: destPath, category: 'Downloaded tools' });
+      tool.approved = toolApproval(tool); // the technician chose this file in main's own file dialog
       config.tools = config.tools.filter((t) => (t.path || '').toLowerCase() !== destPath.toLowerCase());
       config.tools.push(tool);
       await writeConfig(config);
-      return { ok: true, path: destPath, tool };
+      return { ok: true, path: destPath, tool: toolForRenderer(tool) };
     } catch (err) {
       return { ok: false, error: (err && err.message) || String(err) };
     }
@@ -1069,7 +1232,7 @@ function registerIpc() {
     };
     if (!item.text && !item.audio) return { ok: false, error: 'empty' };
     d.items.unshift(item); await fbWrite(d);
-    tmLog('feedback', 'added', 'ok', item.type + ': ' + item.text.slice(0, 80));
+    tmLog('feedback', 'added', 'ok', item.type === 'bug' ? 'bug' : 'idea');
     return { ok: true, item };
   });
   ipcMain.handle('feedback:update', async (_evt, args) => {
@@ -2748,15 +2911,92 @@ function registerIpc() {
   });
 
   // Create or apply an image (systemimage / capture / apply) with live output.
+  // ---- Guards for the operations that can destroy data ----
+  // Nothing here trusts the page for the target or for the confirmation. Main
+  // checks every value, refuses the Windows drive and the drive TM Toolset runs
+  // from, re-reads the drive map so the question names what is really there,
+  // asks in a window of its own (which a web page cannot press), and only then
+  // builds the confirmation value the script expects.
+  const driveLetterOf = (v) => { const m = /^\s*([A-Za-z]):?\\?\s*$/.exec(String(v == null ? '' : v)); return m ? m[1].toUpperCase() : ''; };
+  const rootLetter = (p) => { const m = /^([A-Za-z]):/.exec(String(p || '')); return m ? m[1].toUpperCase() : ''; };
+  function ownLetters() {
+    const out = new Set();
+    for (const p of [process.execPath, (() => { try { return getDataDir(); } catch { return ''; } })(), process.env.PORTABLE_EXECUTABLE_DIR]) {
+      const l = rootLetter(p); if (l) out.add(l);
+    }
+    return out;
+  }
+  const sysLetter = () => rootLetter(process.env.SystemDrive || 'C:');
+  const gbOf = (n) => { const v = Number(n); return Number.isFinite(v) && v > 0 ? (v >= 1e9 ? (v / 1e9).toFixed(v >= 1e10 ? 0 : 1) + ' GB' : Math.round(v / 1e6) + ' MB') : 'unknown size'; };
+  const cleanShown = (v) => String(v == null ? '' : v).replace(/[^\x20-\x7E]/g, ' ').trim().slice(0, 60);
+  async function liveDriveMap() {
+    try {
+      const data = await runPowerShellScript({ scriptPath: path.join(__dirname, 'backup', 'map.ps1'), timeoutMs: 90000 });
+      return (data && Array.isArray(data.disks)) ? data.disks : null;
+    } catch { return null; }
+  }
+  function findPartition(disks, diskNo, partNo) {
+    const d = (disks || []).find((x) => Number(x && x.number) === diskNo);
+    const pt = d && (d.partitions || []).find((x) => Number(x && x.number) === partNo);
+    return pt ? { disk: d, part: pt } : null;
+  }
+  function findByLetter(disks, letter) {
+    for (const d of disks || []) for (const pt of (d.partitions || [])) if (String(pt.letter || '').toUpperCase() === letter) return { disk: d, part: pt };
+    return null;
+  }
+  async function askDestructive(message, detail, okLabel) {
+    const r = await dialog.showMessageBox(mainWindow, {
+      type: 'warning', buttons: ['Cancel', okLabel], defaultId: 0, cancelId: 0, noLink: true,
+      title: 'TM Toolset', message, detail,
+    });
+    return !!(r && r.response === 1);
+  }
+  const REFUSED = (error) => ({ ok: false, error });
+  const CANCELLED = { ok: false, cancelled: true, error: 'Cancelled. Nothing was changed.' };
+  const OWN_DRIVE_MSG = 'That is the drive TM Toolset is running from, so it was left alone.';
+  const NO_RECHECK_MSG = 'The drives could not be re-checked just now, so nothing was changed. Press Refresh and try again.';
+
   ipcMain.handle('backup:image', async (_evt, args) => {
     const a = args || {};
-    const scriptArgs = ['-Mode', String(a.mode || '')];
-    if (a.source)  scriptArgs.push('-Source', String(a.source));
-    if (a.target)  scriptArgs.push('-Target', String(a.target));
-    if (a.name)    scriptArgs.push('-Name', String(a.name));
-    if (a.applyTo) scriptArgs.push('-ApplyTo', String(a.applyTo));
-    if (a.index != null)   scriptArgs.push('-Index', String(a.index));
-    if (a.confirm) scriptArgs.push('-Confirm', String(a.confirm));
+    const mode = String(a.mode || '');
+    if (!['systemimage', 'capture', 'apply'].includes(mode)) return REFUSED('That imaging action is not recognised.');
+    const scriptArgs = ['-Mode', mode];
+    const pathOk = (v) => typeof v === 'string' && v.length > 2 && v.length < 400 && !/[\u0000-\u001f"<>|*?]/.test(v);
+    if (mode === 'systemimage') {
+      const tgt = driveLetterOf(a.target);
+      if (!tgt) return REFUSED('Choose the drive to save the system image to.');
+      const inc = a.source ? driveLetterOf(a.source) : '';
+      if (a.source && !inc) return REFUSED('The drive to include is not a valid drive letter.');
+      if (inc) scriptArgs.push('-Source', inc + ':');
+      scriptArgs.push('-Target', tgt + ':');
+    } else if (mode === 'capture') {
+      const src = driveLetterOf(a.source);
+      if (!src) return REFUSED('Choose the drive to capture.');
+      if (!pathOk(a.target) || !/\.wim$/i.test(a.target)) return REFUSED('Choose where to save the image. The file name must end in .wim.');
+      scriptArgs.push('-Source', src + ':', '-Target', a.target);
+      if (a.name) scriptArgs.push('-Name', cleanShown(a.name));
+    } else {
+      const dest = driveLetterOf(a.applyTo);
+      if (!dest) return REFUSED('Pick the drive to restore onto.');
+      if (!pathOk(a.target) || !/\.wim$/i.test(a.target)) return REFUSED('Choose a .wim image file to restore.');
+      const index = Number(a.index == null ? 1 : a.index);
+      if (!Number.isInteger(index) || index < 1 || index > 99) return REFUSED('The image number must be between 1 and 99.');
+      if (dest === sysLetter()) return REFUSED('That is the Windows drive of this PC. An image cannot be restored onto it from inside Windows.');
+      if (ownLetters().has(dest)) return REFUSED(OWN_DRIVE_MSG);
+      const disks = await liveDriveMap();
+      if (!disks) return REFUSED(NO_RECHECK_MSG);
+      const hit = findByLetter(disks, dest);
+      if (!hit) return REFUSED('Drive ' + dest + ': is not there any more. Press Refresh and choose again.');
+      if (hit.part.protected) return REFUSED('Drive ' + dest + ': is a protected Windows, boot or recovery volume, so it was left alone.');
+      const yes = await askDestructive(
+        'Restore the image onto ' + dest + ':?',
+        'Drive ' + dest + ': ' + (cleanShown(hit.part.label) || 'no label') + ', ' + gbOf(hit.part.sizeBytes) + ', on ' + (cleanShown(hit.disk.model) || 'disk ' + hit.disk.number) + '.\n' +
+        'Image: ' + path.basename(a.target) + '\n\n' +
+        'Files from the image are written onto this drive and replace any files with the same names. This cannot be undone.',
+        'Restore onto ' + dest + ':');
+      if (!yes) return CANCELLED;
+      scriptArgs.push('-Target', a.target, '-ApplyTo', dest + ':', '-Index', String(index), '-Confirm', dest + ':');
+    }
     try {
       const data = await runPowerShellScript({
         scriptPath: path.join(__dirname, 'backup', 'image.ps1'),
@@ -2764,11 +3004,10 @@ function registerIpc() {
         onProgress: backupProgress,
         timeoutMs: 10800000, // up to 3 hours for a large image
       });
-      tmLog('backup', String(a.mode || 'image'), (data && data.ok) ? 'ok' : ('err ' + ((data && data.error) || (data && data.exitCode))), a.target || a.applyTo || a.source || '');
+      tmLog('backup', mode, (data && data.ok) ? 'ok' : ('err ' + ((data && data.error) || (data && data.exitCode))), backupLogWhere(a.target || a.applyTo || a.source));
       return { ok: true, data };
     } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
-
   ipcMain.handle('backup:mount', async (_evt, args) => {
     const a = args || {};
     const scriptArgs = ['-Action', String(a.action || 'mount')];
@@ -2783,17 +3022,49 @@ function registerIpc() {
 
   ipcMain.handle('backup:partition', async (_evt, args) => {
     const a = args || {};
-    const scriptArgs = ['-Action', String(a.action || '')];
-    if (a.disk != null) scriptArgs.push('-Disk', String(a.disk));
-    if (a.part != null) scriptArgs.push('-Part', String(a.part));
-    if (a.newLetter)    scriptArgs.push('-NewLetter', String(a.newLetter));
-    if (a.newLabel != null) scriptArgs.push('-NewLabel', String(a.newLabel));
-    if (a.sizeMB != null)   scriptArgs.push('-SizeMB', String(a.sizeMB));
-    if (a.fsType)  scriptArgs.push('-FsType', String(a.fsType));
-    if (a.confirm) scriptArgs.push('-Confirm', String(a.confirm));
+    const action = String(a.action || '');
+    if (!['letter', 'label', 'resize', 'format'].includes(action)) return REFUSED('That drive action is not recognised.');
+    const disk = Number(a.disk); const part = Number(a.part);
+    if (!Number.isInteger(disk) || disk < 0 || disk > 999 || !Number.isInteger(part) || part < 0 || part > 999) return REFUSED('The disk or partition number is not valid.');
+    const scriptArgs = ['-Action', action, '-Disk', String(disk), '-Part', String(part)];
+    if (action === 'letter') {
+      const nl = driveLetterOf(a.newLetter);
+      if (!nl) return REFUSED('Choose a drive letter from A to Z.');
+      scriptArgs.push('-NewLetter', nl);
+    }
+    if (action === 'label' || action === 'format') {
+      const lab = String(a.newLabel == null ? '' : a.newLabel).replace(/[^\x20-\x7E]/g, '').replace(/["\\/:*?<>|]/g, '').trim().slice(0, 32);
+      if (lab) scriptArgs.push('-NewLabel', lab); // an empty label is the script's default
+    }
+    if (action === 'resize') {
+      const mb = Number(a.sizeMB == null ? 0 : a.sizeMB);
+      if (!Number.isInteger(mb) || mb < 0 || mb > 64000000) return REFUSED('The new size is not valid.');
+      scriptArgs.push('-SizeMB', String(mb));
+    }
+    if (action !== 'label') {
+      // These can break or wipe a drive, so look at what is really there first.
+      const disks = await liveDriveMap();
+      if (!disks) return REFUSED(NO_RECHECK_MSG);
+      const hit = findPartition(disks, disk, part);
+      if (!hit) return REFUSED('That partition is not there any more. Press Refresh and choose again.');
+      const letter = String(hit.part.letter || '').toUpperCase();
+      if (letter && ownLetters().has(letter)) return REFUSED(OWN_DRIVE_MSG);
+      if (action === 'format') {
+        const fs_ = ['NTFS', 'EXFAT', 'FAT32', 'REFS'].includes(String(a.fsType || '').toUpperCase()) ? String(a.fsType).toUpperCase() : 'NTFS';
+        if (hit.part.protected) return REFUSED('That is a protected Windows, boot or recovery volume, so it was left alone.');
+        if (!letter) return REFUSED('That partition has no drive letter. Give it a letter first, then format it.');
+        const yes = await askDestructive(
+          'Format drive ' + letter + ':?',
+          'Drive ' + letter + ': ' + (cleanShown(hit.part.label) || 'no label') + ', ' + gbOf(hit.part.sizeBytes) + ', on ' + (cleanShown(hit.disk.model) || 'disk ' + disk) + '.\n\n' +
+          'Everything on this drive will be erased and it will be formatted as ' + fs_ + '. This cannot be undone.',
+          'Erase and format ' + letter + ':');
+        if (!yes) return CANCELLED;
+        scriptArgs.push('-FsType', fs_, '-Confirm', letter + ':');
+      }
+    }
     try {
       const data = await runPowerShellScript({ scriptPath: path.join(__dirname, 'backup', 'partition.ps1'), scriptArgs, timeoutMs: 1200000 });
-      tmLog('partition', String(a.action || ''), (data && data.ok) ? 'ok' : ('err ' + (data && data.error)), 'disk ' + a.disk + ' part ' + a.part);
+      tmLog('partition', action, (data && data.ok) ? 'ok' : ('err ' + (data && data.error)), 'disk ' + disk + ' part ' + part);
       return { ok: true, data };
     } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
@@ -2861,7 +3132,7 @@ function registerIpc() {
   ipcMain.handle('backup:navFiles', async (_evt, args) => {
     try {
       const data = await backupNas.runFiles((args && args.job) || {}, backupProgress);
-      tmLog('backup', 'nas-files', (data && data.ok) ? 'ok' : ('err ' + ((data && data.error) || '')), (data && data.dest) || '');
+      tmLog('backup', 'nas-files', (data && data.ok) ? 'ok' : 'error', nasLogDetail(args && args.job, data));
       return { ok: true, data };
     } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
@@ -2869,7 +3140,7 @@ function registerIpc() {
   ipcMain.handle('backup:navImage', async (_evt, args) => {
     try {
       const data = await backupNas.runImage((args && args.job) || {}, backupProgress);
-      tmLog('backup', 'nas-image', (data && data.ok) ? 'ok' : ('err ' + ((data && data.error) || (data && data.exitCode) || '')), (data && data.dest) || '');
+      tmLog('backup', 'nas-image', (data && data.ok) ? 'ok' : ('error' + ((data && data.exitCode) ? ' exit ' + Number(data.exitCode) : '')), nasLogDetail(args && args.job, data));
       return { ok: true, data };
     } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
@@ -3196,7 +3467,7 @@ function registerIpc() {
       child.stdout.on('data', feed);
       child.stderr.on('data', feed);
       child.on('error', (e) => resolve({ ok: false, error: e.message }));
-      child.on('close', (code) => { tmLog('bios', 'clean ME region', code === 0 ? 'ok' : ('exit ' + code), inPath); resolve({ ok: code === 0, code, out: code === 0 ? out : '', log }); });
+      child.on('close', (code) => { tmLog('bios', 'clean ME region', code === 0 ? 'ok' : ('exit ' + code), path.extname(String(inPath || '')).toLowerCase() || 'file'); resolve({ ok: code === 0, code, out: code === 0 ? out : '', log }); });
     });
   });
 
@@ -3283,6 +3554,8 @@ function registerIpc() {
   });
   ipcMain.handle('debloat:uninstall', async (_evt, args) => {
     const kind = String((args && args.kind) || ''); const key = String((args && args.key) || '');
+    if (kind !== 'appx' && kind !== 'win32') return { ok: false, error: 'That kind of program is not recognised.' };
+    if (!key || key.length > 200 || /[\\/\u0000-\u001f"]/.test(key) || key.includes('..')) return { ok: false, error: 'That program could not be identified, so nothing was removed.' };
     try {
       const data = await runPowerShellScript({ scriptPath: path.join(__dirname, 'debloat', 'uninstall.ps1'), scriptArgs: ['-Kind', kind, '-Key', key], onProgress: debloatProgress, timeoutMs: 900000 });
       tmLog('debloat', 'uninstall ' + kind, (data && data.ok) ? 'ok' : ('err ' + ((data && data.error) || (data && data.exitCode))), key);
@@ -3562,7 +3835,7 @@ function registerIpc() {
       s.id = validSigId(s.id) || ('sig' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
       s.created = s.created || new Date().toISOString();
       await fsp.writeFile(path.join(sigDir(), s.id + '.json'), JSON.stringify(s));
-      tmLog('power', 'saved signature', 'ok', (s.device || '') + ' / ' + (s.fault || s.label || ''));
+      tmLog('power', 'saved signature', 'ok', '');
       return { ok: true, id: s.id };
     } catch (e) { return { ok: false, error: e.message }; }
   });
@@ -3612,10 +3885,10 @@ function registerIpc() {
   ipcMain.handle('logs:read', async () => {
     try {
       const f = path.join(getLogsDir(), 'activity.log');
-      if (!fs.existsSync(f)) return { ok: true, text: '', lines: 0 };
+      if (!fs.existsSync(f)) return { ok: true, text: '', lines: 0, sessionStart: SESSION_START };
       const t = await fsp.readFile(f, 'utf8');
       const lines = t.split(/\r?\n/).filter(Boolean);
-      return { ok: true, text: lines.slice(-1000).reverse().join('\n'), lines: lines.length };
+      return { ok: true, text: lines.slice(-1000).reverse().join('\n'), lines: lines.length, sessionStart: SESSION_START };
     } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
   ipcMain.handle('logs:clear', async () => {
@@ -3630,7 +3903,7 @@ function registerIpc() {
   ipcMain.handle('board:openBoardview', async (_evt, args) => {
     const p = String((args && args.path) || ''); const exe = brBin('openboardview.exe');
     if (!fs.existsSync(exe)) return { ok: false, error: 'tool-missing' };
-    try { spawn(exe, (p && fs.existsSync(p)) ? [p] : [], { cwd: path.dirname(exe), detached: true, stdio: 'ignore' }).unref(); tmLog('board', 'open boardview', 'launched', p); return { ok: true }; }
+    try { spawn(exe, (p && fs.existsSync(p)) ? [p] : [], { cwd: path.dirname(exe), detached: true, stdio: 'ignore' }).unref(); tmLog('board', 'open boardview', 'launched', path.extname(p).toLowerCase()); return { ok: true }; }
     catch (e) { return { ok: false, error: e.message }; }
   });
   ipcMain.handle('board:openPdf', async (_evt, args) => {
@@ -3686,7 +3959,7 @@ function registerIpc() {
         }
         if (n >= 5000) break;
       }
-      tmLog('board', 'import folder', 'ok', n + ' file(s) from ' + src);
+      tmLog('board', 'import folder', 'ok', n + ' file(s)');
       return { ok: true, count: n, group };
     } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
@@ -3845,9 +4118,16 @@ function registerIpc() {
   ipcMain.handle('settings:save', async (_evt, payload) => settings.save(payload || {}));
   ipcMain.handle('settings:test', async (_evt, payload) => {
     const stored = await settings.getForApi();
-    const subdomain = (payload && payload.subdomain) || stored.subdomain;
-    const token = (payload && payload.token) || stored.token;
-    return syncro.testConnection({ subdomain, token });
+    const typedSub = String((payload && payload.subdomain) || '').trim();
+    const typedToken = (payload && typeof payload.token === 'string') ? payload.token.trim() : '';
+    const subdomain = typedSub || stored.subdomain;
+    // The saved token is only ever used with the saved subdomain. Testing a
+    // different one needs the token pasted, so it cannot be sent elsewhere.
+    if (!typedToken && typedSub && stored.token && syncro.syncroHost(typedSub) &&
+        syncro.syncroHost(typedSub) !== syncro.syncroHost(stored.subdomain)) {
+      return { ok: false, message: 'To test a different subdomain, paste the API token as well. The saved token is only used with the saved subdomain.' };
+    }
+    return syncro.testConnection({ subdomain, token: typedToken || stored.token });
   });
 
   // ---- Intake / QC checklists: per-ticket, portable sidecar JSON ----
@@ -3873,22 +4153,47 @@ function registerIpc() {
     try { await fsp.writeFile(tmp, JSON.stringify(db), 'utf8'); await fsp.rename(tmp, p); return true; }
     catch (e) { try { await fsp.rm(tmp, { force: true }); } catch { /* ignore */ } tmLog('checklist', 'write', 'failed', (e && e.message) || ''); return false; }
   }
-  function checklistKey(k) { return (k == null || k === '') ? 'no-ticket' : String(k); }
+  // What may be stored is decided by checklist-store.js: ticket id as the key,
+  // ticks and short notes only, no customer name, nothing without a ticket,
+  // and nothing older than 90 days. Reading the file cleans it and writes the
+  // cleaned copy back, so old entries really leave the stick.
+  const checklistStore = require('./checklist-store');
+  async function readCleanChecklists() {
+    const raw = await readChecklists();
+    const { db, changed } = checklistStore.clean(raw, Date.now());
+    if (changed) await writeChecklists(db);
+    return db;
+  }
   ipcMain.handle('checklist:get', async (_evt, args) => {
-    const key = checklistKey(args && args.ticketId);
-    const db = await readChecklists();
-    return { ok: true, key, data: (db.tickets && db.tickets[key]) || null };
+    const key = checklistStore.validKey(args && args.ticketId);
+    if (!key) return { ok: true, key: null, data: null }; // no ticket: nothing is kept
+    const db = await readCleanChecklists();
+    return { ok: true, key, data: db.tickets[key] || null };
   });
   ipcMain.handle('checklist:save', async (_evt, args) => {
-    const key = checklistKey(args && args.ticketId);
-    const entry = (args && args.data && typeof args.data === 'object') ? args.data : null;
-    if (!entry) return { ok: false, error: 'no data' };
-    const db = await readChecklists();
-    db.tickets = db.tickets || {};
-    entry.updatedAt = Date.now();
-    db.tickets[key] = entry;
+    const key = checklistStore.validKey(args && args.ticketId);
+    if (!key) return { ok: false, error: 'Load a ticket first. A checklist is only saved against a ticket.' };
+    const raw = (args && args.data && typeof args.data === 'object') ? args.data : null;
+    if (!raw) return { ok: false, error: 'There was nothing to save.' };
+    const db = await readCleanChecklists();
+    const entry = checklistStore.sanitizeEntry(Object.assign({}, raw, { updatedAt: Date.now() }), Date.now());
+    if (checklistStore.isEmpty(entry)) delete db.tickets[key];
+    else db.tickets[key] = entry;
     const ok = await writeChecklists(db);
-    return { ok, key };
+    return ok ? { ok: true, key } : { ok: false, key, error: 'The checklist could not be saved on the USB stick.' };
+  });
+  // Delete one ticket's checklist, or ({ all: true }) every saved checklist.
+  ipcMain.handle('checklist:delete', async (_evt, args) => {
+    const all = !!(args && args.all === true);
+    const key = all ? '' : checklistStore.validKey(args && args.ticketId);
+    if (!all && !key) return { ok: false, error: 'No ticket is loaded, so there is no saved checklist to delete.' };
+    const db = await readCleanChecklists();
+    const before = Object.keys(db.tickets).length;
+    if (all) db.tickets = {}; else delete db.tickets[key];
+    const removed = before - Object.keys(db.tickets).length;
+    const ok = await writeChecklists(db);
+    if (ok) tmLog('checklist', all ? 'delete all' : 'delete', 'ok', removed + ' removed');
+    return ok ? { ok: true, data: { removed } } : { ok: false, error: 'The checklist could not be deleted from the USB stick.' };
   });
 
   // ---- Guided jobs: where a job got to on THIS PC (step ticks only) ----
@@ -4364,8 +4669,7 @@ function registerIpc() {
     const { key } = await settings.getEmsisoftForApi();
     if (!key) return { ok: false, message: 'Add your Emsisoft API key in the Settings tab first.' };
     const res = await emsisoft.getLinks({ key, name: args && args.name, guid: args && args.guid, pgGuid: args && args.pgGuid });
-    const traceStr = Array.isArray(res.trace) && res.trace.length ? (' | ' + res.trace.join(' ; ')) : '';
-    tmLog('emsisoft', 'get links', res.ok ? ('ok ' + (res.guid || '')) : 'failed', (res.message || '') + traceStr);
+    tmLog('emsisoft', 'get links', res.ok ? ('ok ' + (res.guid || '')) : 'failed', emsisoft.traceStatusLines(res.trace));
     return res;
   });
   ipcMain.handle('emsisoft:listPolicyTemplates', async () => {
@@ -4389,25 +4693,27 @@ function registerIpc() {
       template,
     });
     const lic = (args && args.licence) || {};
-    const traceStr = Array.isArray(res.trace) && res.trace.length ? (' | ' + res.trace.join(' ; ')) : '';
-    tmLog('emsisoft', 'deploy ' + (lic.type || '?'), res.ok ? ('created ' + (res.name || '') + (res.guid ? ' ' + res.guid : '')) : 'failed', (res.message || '') + traceStr);
+    // Ids and HTTP statuses only: never the workspace (customer) name or reply bodies.
+    tmLog('emsisoft', 'deploy ' + String(lic.type || '?').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 20), res.ok ? ('ok' + (res.guid ? ' ' + res.guid : '')) : 'failed', emsisoft.traceStatusLines(res.trace));
     return res;
   });
 
   // ---- Download an Emsisoft installer to the Downloads folder (no auto-install) ----
   ipcMain.handle('emsisoft:download', async (_evt, args) => {
     const url = String((args && args.url) || '');
-    let host = '';
-    try { host = new URL(url).hostname; } catch { return { ok: false, message: 'Invalid download link.' }; }
-    if (!/(^|\.)emsisoft\.com$/i.test(host)) return { ok: false, message: 'That link isn’t an Emsisoft download.' };
+    let u;
+    try { u = new URL(url); } catch { return { ok: false, message: 'Invalid download link.' }; }
+    if (u.protocol !== 'https:' || u.username || u.password) return { ok: false, message: 'That link isn’t a secure Emsisoft download.' };
+    if (!/(^|\.)emsisoft\.com$/i.test(u.hostname)) return { ok: false, message: 'That link isn’t an Emsisoft download.' };
     let destDir; try { destDir = app.getPath('downloads'); } catch { destDir = app.getPath('temp'); }
-    let fname = 'EmsisoftInstaller.exe';
-    try { const b = path.basename(new URL(url).pathname); if (b && /\.(exe|msi)$/i.test(b)) fname = decodeURIComponent(b); } catch { /* keep default */ }
+    const fname = emsisoftFileName(u.pathname);
     const destPath = path.join(destDir, fname);
+    // Belt and braces: the file must land directly in the Downloads folder.
+    if (path.dirname(path.resolve(destPath)) !== path.resolve(destDir)) return { ok: false, message: 'That download has an unusual file name, so it was not saved.' };
     const onProgress = (pct, received, total) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('emsisoft:download-progress', { pct, received, total }); };
     try {
-      await downloadToFile(url, destPath, onProgress);
-      tmLog('emsisoft', 'download installer', 'ok', destPath);
+      await downloadToFile(u.href, destPath, onProgress, { httpsOnly: true });
+      tmLog('emsisoft', 'download installer', 'ok', fname);
       return { ok: true, path: destPath, name: fname };
     } catch (e) {
       tmLog('emsisoft', 'download installer', 'failed', (e && e.message) || String(e));
@@ -4775,6 +5081,10 @@ if (_elevating) {
   });
 
   app.whenReady().then(() => {
+    // Log housekeeping first, then mark where this run starts so the Activity
+    // Log can show (and send) only what was done since the app was opened.
+    pruneActivityLog();
+    try { tmLog('app', 'session start', 'ok', 'pc ' + String(getMachineId()).slice(0, 5)); } catch { /* ignore */ }
     // Give Windows a stable identity so the taskbar shows our icon/title and
     // groups windows under "TM Toolset" rather than the generic Electron id.
     try { app.setAppUserModelId('com.technicalmerit.tmtoolset'); } catch { /* ignore */ }

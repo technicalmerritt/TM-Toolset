@@ -2,10 +2,12 @@
 
 // In-app supplier search for the Parts tab. Runs in the MAIN process (no CORS),
 // on the technician's own connection. Shopify stores (e.g. AJ Parts) expose a
-// clean JSON search; eBay is a best-effort HTML read; sites that block automated
-// reads fall back to an "open on site" link in the renderer.
+// clean JSON search; eBay is read only through its official Browse API (with
+// the technician's own keys). The app always says who it is: it never pretends
+// to be a web browser and never reads pages that sit behind bot checks. A shop
+// that will not answer falls back to an "open on site" link in the renderer.
 
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36';
+const UA = 'TM-Toolset';
 
 const MAX_BODY = 3 * 1024 * 1024;
 const bareHost = (h) => String(h || '').toLowerCase().replace(/^www\./, '');
@@ -155,27 +157,6 @@ async function testEbay(creds) {
   catch (e) { return { ok: false, message: 'eBay rejected the keys: ' + ((e && e.message) || 'failed') + '. Check the App ID and Cert ID (Production keys).' }; }
 }
 
-// ---- eBay UK (best-effort HTML; works best on a residential connection) ----
-async function ebay(name, query, limit = 14) {
-  const u = 'https://www.ebay.co.uk/sch/i.html?_nkw=' + encodeURIComponent(query) + '&_sop=15'; // lowest price + postage
-  const r = await getText(u);
-  if (!r.ok) return { ok: false, status: r.status };
-  const items = [];
-  const segs = r.text.split('s-item__info');
-  for (const seg of segs.slice(1)) {
-    const tm = seg.match(/s-item__title[^>]*>(?:\s*<[^>]+>)*\s*([^<][\s\S]*?)<\/(?:span|div|h3)/i);
-    const pm = seg.match(/s-item__price[^>]*>\s*(?:<[^>]+>)*\s*£\s*([\d,]+\.\d{2})/i);
-    const lm = seg.match(/href="(https:\/\/www\.ebay\.co\.uk\/itm\/[^"?]+)/i);
-    const title = tm ? decode(tm[1].replace(/<[^>]+>/g, '')) : '';
-    if (title && pm && !/shop on ebay|new listing$/i.test(title)) {
-      items.push({ supplier: name, title: title.slice(0, 140), priceNum: toNum(pm[1]), price: '£' + pm[1], url: lm ? lm[1] : u, inStock: true, stock: 'eBay listing', image: '' });
-    }
-    if (items.length >= limit) break;
-  }
-  if (!items.length) return { ok: false, status: r.status };
-  return { ok: true, items };
-}
-
 // ---- Target Components XML Services (live TRADE stock + price; needs the
 // tech's Target account code + XML security code). STOCKSEARCH matches the term
 // against product code, description, manufacturer part code and category — so
@@ -247,8 +228,9 @@ async function searchOne(sup, query, opts) {
     }
     if (sup.live === 'ebay') {
       const c = opts && opts.ebay;
-      if (c && c.appId && c.certId) { try { return await ebayBrowse(sup.name, query, c); } catch (e) { /* fall through to HTML */ } }
-      return await ebay(sup.name, query);
+      // Official API only. No keys, or the API did not answer: "open on site".
+      if (c && c.appId && c.certId) { try { return await ebayBrowse(sup.name, query, c); } catch (e) { return { ok: false, status: 0, unsupported: true }; } }
+      return { ok: false, status: 0, unsupported: true };
     }
     if (sup.live === 'target') {
       const c = opts && opts.target;

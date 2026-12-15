@@ -77,10 +77,10 @@ async function request(key, method, pathname, opts) {
     // The trace body is rendered in the UI (and may be screenshotted), so strip
     // secrets before storing it: install tokens, tokenized download URLs and
     // customer email must not sit in cleartext next to the masked token field.
-    const safeBody = String(out.text || '').slice(0, 600)
-      .replace(/("(?:install_?token|token)"\s*:\s*")[^"]*(")/gi, '$1***$2')
-      .replace(/("(?:download_?url|url)"\s*:\s*")[^"]*(")/gi, '$1***$2')
-      .replace(/("(?:customer_?email|email)"\s*:\s*")[^"]*(")/gi, '$1***$2')
+    // The list of all workspaces names every customer, so its body is never kept.
+    const listsEveryone = method === 'GET' && pathname === API.listWorkspaces;
+    const safeBody = listsEveryone ? (out.ok ? '(workspace list not shown)' : '') : String(out.text || '').slice(0, 600)
+      .replace(/("[A-Za-z_]*(?:token|url|email|name)[A-Za-z_]*"\s*:\s*")[^"]*(")/gi, '$1***$2')
       .replace(/([?&](?:token|key|apikey)=)[^&"'\s]+/gi, '$1***');
     opts.trace.push({ method, pathname: pathname, status: out.status, ms: out.ms, aborted: out.aborted, networkError: out.networkError, body: safeBody });
   }
@@ -96,6 +96,13 @@ async function getWithRetry(key, pathname, opts) {
     r = await request(key, 'GET', pathname, opts);
   }
   return r;
+}
+
+// For the activity log: method, path and HTTP status of each call, no bodies.
+// Accepts the text lines traceLines() returns.
+function traceStatusLines(lines) {
+  if (!Array.isArray(lines)) return '';
+  return lines.map((l) => String(l).split('  ::  ')[0]).join(' ; ').slice(0, 380);
 }
 
 function traceLines(trace) {
@@ -419,6 +426,7 @@ async function deploy({ key, name, customerEmail, licence, template }) {
 
 module.exports = {
   PRODUCTS,
+  traceStatusLines,
   testConnection,
   listLicences,
   createWorkspace,

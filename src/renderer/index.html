@@ -511,7 +511,7 @@
         <p id="acctEbayState" class="info-line" role="status" aria-live="polite"></p>
         <label class="field"><span>App ID (Client ID)</span><input id="acctEbayApp" type="text" placeholder="From your eBay developer account, Production keyset" autocomplete="off" /></label>
         <label class="field"><span>Cert ID (Client Secret)</span><input id="acctEbayCert" type="password" placeholder="Production keyset" autocomplete="off" /></label>
-        <p class="muted settings-hint">Free developer keys make eBay prices in the parts search reliable. Without them, eBay is a best-effort web read.</p>
+        <p class="muted settings-hint">Free developer keys let the parts search show eBay prices. Without them, eBay is a link that opens the search on eBay’s site.</p>
         <div class="settings-actions">
           <button id="acctEbaySave" class="btn btn--primary" type="button">Save</button>
           <button id="acctEbayTest" class="btn btn--ghost" type="button">Test connection</button>
@@ -1115,6 +1115,7 @@
       <p id="logsMeta" class="muted" role="status" aria-live="polite"></p>
       <div class="logs-filterbar">
         <input id="logsSearch" class="logs-search" type="search" placeholder="Filter by any text…" aria-label="Filter activity log by text" />
+        <select id="logsScope" class="select logs-cat" aria-label="Show entries from this session or everything on this stick"><option value="session">This session</option><option value="all">Everything on this stick</option></select>
         <select id="logsCat" class="select logs-cat" aria-label="Filter activity log by category"><option value="">All categories</option></select>
       </div>
       <div id="logsView" class="logs-table-wrap repairs-log--tall" role="region" aria-label="Activity log entries" tabindex="0"></div>
@@ -2322,16 +2323,17 @@
       <div class="info-top">
         <div class="info-top__text">
           <h1>Intake &amp; QC checklists</h1>
-          <p class="muted">Record the device's condition on intake and tick off the quality checks before it goes back. Saved per ticket, so it's there when you reopen the job.</p>
+          <p class="muted">Record the device's condition on intake and tick off the quality checks before it goes back. Saved per ticket on this USB stick, so it's there when you reopen the job. Saved checklists are removed after 90 days; send it to Syncro to keep it with the ticket.</p>
         </div>
         <div class="info-top__actions">
+          <button id="ckDelete" class="btn btn--ghost btn--danger" type="button">Delete this checklist</button>
           <button id="ckPost" class="btn btn--ghost" type="button" disabled>Send to Syncro</button>
           <span id="ckSaved" class="ck-saved" aria-live="polite"></span>
         </div>
       </div>
 
       <div class="ck-meta">
-        <span id="ckScope" class="muted">No ticket loaded &mdash; this checklist is saved to a general bucket. Load a ticket up top to tie it to the job.</span>
+        <span id="ckScope" class="muted">No ticket loaded: this checklist is not saved. Load a ticket in the top bar to keep it with the job.</span>
       </div>
 
       <div class="ck-tabs" role="tablist">

@@ -4,13 +4,43 @@
 // comment on an existing ticket. Uses a Bearer API token (Syncro: Admin → API
 // Tokens). All requests run here, not in the renderer, so no CSP concerns.
 
-function normalizeBase(subdomain) {
-  let s = String(subdomain || '').trim();
-  s = s.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
-  if (!s) return null;
-  const host = s.includes('.') ? s.split('/')[0] : s + '.syncromsp.com';
-  return `https://${host}/api/v1`;
+// The API token is only ever sent to a Syncro address. The subdomain box
+// accepts the short name ("mycompany") or the full Syncro host
+// ("mycompany.syncromsp.com", with or without https:// and a path). Anything
+// else (another website, an IP address, a port, user@host) is refused, so a
+// typo or a pasted link can never send the token somewhere else.
+const SYNCRO_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const SYNCRO_HOST = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:syncromsp|repairshopr)\.com$/;
+
+function syncroHost(subdomain) {
+  let s = String(subdomain == null ? '' : subdomain).trim().toLowerCase();
+  if (!s || s.length > 200) return null;
+  s = s.replace(/^https?:\/\//, '');
+  s = s.split(/[/?#]/)[0];
+  if (SYNCRO_LABEL.test(s)) return s + '.syncromsp.com';
+  if (SYNCRO_HOST.test(s)) return s;
+  return null;
 }
+
+function normalizeBase(subdomain) {
+  const host = syncroHost(subdomain);
+  return host ? `https://${host}/api/v1` : null;
+}
+
+// What to tell the user when normalizeBase() gives nothing.
+function subdomainProblem(subdomain) {
+  if (!String(subdomain == null ? '' : subdomain).trim()) return 'Syncro subdomain is not set. Add it in Settings.';
+  return 'The Syncro subdomain in Settings does not look right. Enter just the first part of your Syncro address, for example “mycompany” for mycompany.syncromsp.com.';
+}
+
+// Syncro ids are whole numbers. Anything else (a path, a query string, text)
+// is refused before it can become part of a request address or body.
+function cleanId(v) {
+  const s = String(v == null ? '' : v).trim().replace(/^#/, '');
+  return /^\d{1,12}$/.test(s) ? s : '';
+}
+const MAX_NOTE_SUBJECT = 200;
+const MAX_NOTE_BODY = 200 * 1024; // characters; a full scan report is far smaller
 
 async function apiRequest(base, token, pathname, options = {}) {
   return fetch(base + pathname, {
@@ -35,7 +65,7 @@ const READ_PROBES = [
 
 async function testConnection({ subdomain, token }) {
   const base = normalizeBase(subdomain);
-  if (!base) return { ok: false, message: 'Enter your Syncro subdomain.' };
+  if (!base) return { ok: false, message: String(subdomain || '').trim() ? subdomainProblem(subdomain) : 'Enter your Syncro subdomain.' };
   if (!token) return { ok: false, message: 'Enter your Syncro API token.' };
   const where = base.replace('/api/v1', '');
   try {
@@ -91,7 +121,7 @@ async function testConnection({ subdomain, token }) {
 // Resolve a human ticket NUMBER to its internal id (+ customer) via search.
 async function lookupTicket({ subdomain, token, number }) {
   const base = normalizeBase(subdomain);
-  if (!base) return { ok: false, message: 'Syncro subdomain is not set.' };
+  if (!base) return { ok: false, message: subdomainProblem(subdomain) };
   if (!token) return { ok: false, message: 'Syncro API token is not set.' };
   const num = String(number || '').trim().replace(/^#/, '');
   if (!/^\d+$/.test(num)) return { ok: false, message: 'Enter a numeric ticket number.' };
@@ -129,7 +159,7 @@ async function lookupTicket({ subdomain, token, number }) {
 // lookupTicket's ticket, so the picker can set the active ticket directly.
 async function listActiveTickets({ subdomain, token, limit }) {
   const base = normalizeBase(subdomain);
-  if (!base) return { ok: false, message: 'Syncro subdomain is not set.' };
+  if (!base) return { ok: false, message: subdomainProblem(subdomain) };
   if (!token) return { ok: false, message: 'Syncro API token is not set.' };
   const per = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 100);
   try {
@@ -160,7 +190,7 @@ async function listActiveTickets({ subdomain, token, limit }) {
 
 async function listAssetTypes({ subdomain, token }) {
   const base = normalizeBase(subdomain);
-  if (!base) return { ok: false, message: 'Syncro subdomain is not set.' };
+  if (!base) return { ok: false, message: subdomainProblem(subdomain) };
   if (!token) return { ok: false, message: 'Syncro API token is not set.' };
   try {
     let res = await apiRequest(base, token, '/customer_asset_types');
@@ -180,13 +210,16 @@ async function listAssetTypes({ subdomain, token }) {
 // Create a customer asset from this machine's details.
 async function createAsset({ subdomain, token, customerId, name, assetTypeId, serial, properties }) {
   const base = normalizeBase(subdomain);
-  if (!base) return { ok: false, message: 'Syncro subdomain is not set.' };
+  if (!base) return { ok: false, message: subdomainProblem(subdomain) };
   if (!token) return { ok: false, message: 'Syncro API token is not set.' };
-  if (!customerId) return { ok: false, message: 'No customer selected — set a ticket first so the asset attaches to the right customer.' };
-  if (!assetTypeId) return { ok: false, message: 'Choose an asset type.' };
+  const cid = cleanId(customerId);
+  const tid = cleanId(assetTypeId);
+  if (!cid) return { ok: false, message: 'No customer selected — set a ticket first so the asset attaches to the right customer.' };
+  if (!tid) return { ok: false, message: 'Choose an asset type.' };
   try {
-    const body = { name: name || 'PC', customer_id: customerId, asset_type_id: assetTypeId, properties: properties || {} };
-    if (serial) body.asset_serial = serial; // native "Serial Number" field
+    const props = (properties && typeof properties === 'object' && !Array.isArray(properties)) ? properties : {};
+    const body = { name: String(name || 'PC').slice(0, 200), customer_id: Number(cid), asset_type_id: Number(tid), properties: props };
+    if (serial) body.asset_serial = String(serial).slice(0, 100); // native "Serial Number" field
     const res = await apiRequest(base, token, '/customer_assets', { method: 'POST', body });
     if (res.status >= 200 && res.status < 300) {
       let id = null;
@@ -212,10 +245,10 @@ async function createAsset({ subdomain, token, customerId, name, assetTypeId, se
 // pre-fill the invite. Best-effort: returns ok:false with a message on failure.
 async function getCustomer({ subdomain, token, customerId }) {
   const base = normalizeBase(subdomain);
-  if (!base) return { ok: false, message: 'Syncro subdomain is not set.' };
+  if (!base) return { ok: false, message: subdomainProblem(subdomain) };
   if (!token) return { ok: false, message: 'Syncro API token is not set.' };
-  const id = String(customerId || '').trim();
-  if (!/^\d+$/.test(id)) return { ok: false, message: 'No customer selected.' };
+  const id = cleanId(customerId);
+  if (!id) return { ok: false, message: 'No customer selected.' };
   try {
     const res = await apiRequest(base, token, `/customers/${id}`);
     if (res.status === 401 || res.status === 403) return { ok: false, message: 'Token rejected — the API token needs Customers permission.' };
@@ -242,16 +275,18 @@ async function getCustomer({ subdomain, token, customerId }) {
 
 async function postComment({ subdomain, token, ticketId, subject, body, hidden }) {
   const base = normalizeBase(subdomain);
-  if (!base) return { ok: false, message: 'Syncro subdomain is not set.' };
+  if (!base) return { ok: false, message: subdomainProblem(subdomain) };
   if (!token) return { ok: false, message: 'Syncro API token is not set.' };
-  const id = String(ticketId || '').trim().replace(/^#/, '');
-  if (!/^\d+$/.test(id)) return { ok: false, message: 'Enter a numeric ticket number.' };
+  const id = cleanId(ticketId);
+  if (!id) return { ok: false, message: 'No ticket is set. Pick the ticket in the top bar first.' };
+  const text = String(body == null ? '' : body);
+  if (text.length > MAX_NOTE_BODY) return { ok: false, message: 'That note is too long to post to a ticket. Shorten it and try again.' };
   try {
     const res = await apiRequest(base, token, `/tickets/${id}/comment`, {
       method: 'POST',
       body: {
-        subject: subject || 'TM Toolset Issue Scan',
-        body: body || '',
+        subject: String(subject || 'TM Toolset Issue Scan').replace(/[\r\n]+/g, ' ').slice(0, MAX_NOTE_SUBJECT),
+        body: text,
         hidden: hidden !== false,
         do_not_email: true,
       },
@@ -283,9 +318,10 @@ async function postComment({ subdomain, token, ticketId, subject, body, hidden }
 // Syncro requires name + description even when a product_id is supplied.
 async function addTicketLineItem({ subdomain, token, ticketId, name, description, quantity, price, cost, taxable, productId }) {
   const base = normalizeBase(subdomain);
-  if (!base) return { ok: false, message: 'Syncro subdomain is not set.' };
+  if (!base) return { ok: false, message: subdomainProblem(subdomain) };
   if (!token) return { ok: false, message: 'Syncro API token is not set.' };
-  if (!ticketId) return { ok: false, message: 'No ticket is set in the top bar.' };
+  const tkt = cleanId(ticketId);
+  if (!tkt) return { ok: false, message: 'No ticket is set in the top bar.' };
   const nm = String(name || '').trim();
   if (!nm) return { ok: false, message: 'The line item needs a name.' };
   try {
@@ -293,8 +329,8 @@ async function addTicketLineItem({ subdomain, token, ticketId, name, description
     if (price != null) body.price = Math.round(Number(price) * 100) / 100;
     if (cost != null) body.cost = Math.round(Number(cost) * 100) / 100;
     if (taxable != null) body.taxable = !!taxable;
-    if (productId) body.product_id = productId;
-    const res = await apiRequest(base, token, '/tickets/' + ticketId + '/add_line_item', { method: 'POST', body });
+    if (cleanId(productId)) body.product_id = Number(cleanId(productId));
+    const res = await apiRequest(base, token, '/tickets/' + tkt + '/add_line_item', { method: 'POST', body });
     if (res.status >= 200 && res.status < 300) {
       let id = null;
       try { const j = await res.json(); id = (j && j.line_item && j.line_item.id) || (j && j.id) || null; } catch { /* ignore */ }
@@ -317,15 +353,15 @@ async function addTicketLineItem({ subdomain, token, ticketId, name, description
 // Date is required by Syncro (a 422 returns "date can't be blank").
 async function createEstimate({ subdomain, token, customerId, ticketId, name, note, lines }) {
   const base = normalizeBase(subdomain);
-  if (!base) return { ok: false, message: 'Syncro subdomain is not set.' };
+  if (!base) return { ok: false, message: subdomainProblem(subdomain) };
   if (!token) return { ok: false, message: 'Syncro API token is not set.' };
-  const cid = String(customerId || '').trim();
-  if (!/^\d+$/.test(cid)) return { ok: false, message: 'No customer selected — set a ticket first so the estimate attaches to the right customer.' };
+  const cid = cleanId(customerId);
+  if (!cid) return { ok: false, message: 'No customer selected — set a ticket first so the estimate attaches to the right customer.' };
   try {
     const body = { customer_id: Number(cid), date: new Date().toISOString(), status: 'Fresh' };
     if (name) body.name = String(name);
     if (note) body.note = String(note);
-    if (ticketId != null && /^\d+$/.test(String(ticketId))) body.ticket_id = Number(ticketId);
+    if (cleanId(ticketId)) body.ticket_id = Number(cleanId(ticketId));
     const res = await apiRequest(base, token, '/estimates', { method: 'POST', body });
     if (!(res.status >= 200 && res.status < 300)) {
       const detail = await readError(res);
@@ -382,7 +418,7 @@ function gbp(n) { return '£' + (Number(n) || 0).toFixed(2); }
 // reusable Syncro product without making duplicates.
 async function upsertProduct({ subdomain, token, name, priceRetail, priceCost, description }) {
   const base = normalizeBase(subdomain);
-  if (!base) return { ok: false, message: 'Syncro subdomain is not set.' };
+  if (!base) return { ok: false, message: subdomainProblem(subdomain) };
   if (!token) return { ok: false, message: 'Syncro API token is not set.' };
   const nm = String(name || '').trim();
   if (!nm) return { ok: false, message: 'The product needs a name.' };
@@ -521,4 +557,4 @@ async function searchAssets({ subdomain, token, query, maxPages }) {
   }
 }
 
-module.exports = { searchAssets, testConnection, lookupTicket, listActiveTickets, getCustomer, postComment, listAssetTypes, createAsset, upsertProduct, addTicketLineItem, createEstimate, buildFindingsComment, normalizeBase };
+module.exports = { searchAssets, testConnection, lookupTicket, listActiveTickets, getCustomer, postComment, listAssetTypes, createAsset, upsertProduct, addTicketLineItem, createEstimate, buildFindingsComment, normalizeBase, syncroHost, subdomainProblem, cleanId };

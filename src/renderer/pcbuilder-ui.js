@@ -930,7 +930,11 @@
     const live = new Map(r.data.map((x) => [x.code, x])); const changes = [];
     for (const [k, p] of parts) {
       const x = live.get(p.code); if (!x) { changes.push(SLOT_META[k].name + ': no longer listed'); continue; }
-      if (x.price != null && Math.abs(x.price - p.price) >= 0.01) { changes.push(SLOT_META[k].name + ': trade price ' + gbp(p.price) + ' → ' + gbp(x.price)); p.price = x.price; }
+      if (x.price != null && Math.abs(x.price - p.price) >= 0.01) {
+        // Customer view never shows a trade price, including in this dialog.
+        const was = p.price; p.price = x.price;
+        changes.push(SLOT_META[k].name + (st.view === 'customer' ? ': price is now ' + gbp(sell(k, p)) : ': trade price ' + gbp(was) + ' → ' + gbp(x.price)));
+      }
       if (x.stock !== p.stock) { if (x.stock <= 0 && p.stock > 0) changes.push(SLOT_META[k].name + ': now out of stock'); p.stock = x.stock; }
     }
     return { ok: true, changes };
@@ -952,11 +956,12 @@
     if (!window.tmSyncroPost) { toast('Syncro isn’t available.'); return; }
     // Check for a ticket before asking Target anything.
     if (!(window.activeTicket && window.activeTicket.get && window.activeTicket.get())) { toast('Load a ticket in the top bar first.'); return; }
-    const label = b.textContent; b.disabled = true; b.textContent = 'Checking with Target…';
+    const cust = st.view === 'customer'; // the customer can see the screen: no supplier name, no trade prices
+    const label = b.textContent; b.disabled = true; b.textContent = cust ? 'Checking prices…' : 'Checking with Target…';
     let chk; try { chk = await recheck(); } catch (e) { chk = { ok: false, error: 'Could not re-check with Target.' }; }
     b.disabled = false; b.textContent = label;
-    if (chk.ok && chk.changes.length) { render(); const go = window.tmConfirm ? await window.tmConfirm({ title: 'Target prices or stock changed', message: chk.changes.join('\n') + '\n\nThe quote has been updated. Post it to the ticket?' }) : true; if (!go) return; }
-    else if (!chk.ok) { const go = window.tmConfirm ? await window.tmConfirm({ title: 'Couldn’t re-check with Target', message: chk.error + ' Post the quote with the prices shown?' }) : true; if (!go) return; }
+    if (chk.ok && chk.changes.length) { render(); const go = window.tmConfirm ? await window.tmConfirm({ title: cust ? 'Prices or stock changed' : 'Target prices or stock changed', message: chk.changes.join('\n') + '\n\nThe quote has been updated. Post it to the ticket?' }) : true; if (!go) return; }
+    else if (!chk.ok) { const go = window.tmConfirm ? await window.tmConfirm({ title: cust ? 'Couldn’t re-check prices' : 'Couldn’t re-check with Target', message: (cust ? 'The latest prices could not be checked.' : chk.error) + ' Post the quote with the prices shown?' }) : true; if (!go) return; }
     window.tmSyncroPost(b, 'TM Toolset — PC build quote', quoteHtml());
     if (window.TMPcbBuilds && window.TMPcbBuilds.record) window.TMPcbBuilds.record('quoted');
   }

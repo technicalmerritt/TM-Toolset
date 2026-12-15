@@ -600,7 +600,7 @@
     if (!q) { toast('Type a model or part number first.'); return; }
     if (!(window.parts && window.parts.search)) { toast('Update the app to use this.'); return; }
     const sups = liveSupplierPayload();
-    if (!sups.length) { toast('No readable suppliers ticked (AJ Parts / eBay).'); return; }
+    if (!sups.length) { toast('None of the ticked suppliers can be read in the app. Tick AJ Parts, Target or eBay.'); return; }
     const { terms, resolved, pinned } = liveTermsFor(q);
     liveResults = { query: q, terms, resolved, pinned, loading: true, items: [], perSupplier: [] };
     // Log the lookup for the parts-history intelligence.
@@ -693,7 +693,7 @@
     });
     wrap.appendChild(status);
     if (!liveResults.items.length) {
-      wrap.appendChild(el('p', 'muted', 'No live results came back. Use the “open on site” buttons below — some suppliers (eBay included) block apps from reading them, especially on a VPN.'));
+      wrap.appendChild(el('p', 'muted', 'No live results came back. Use the “open on site” buttons below. eBay prices need your eBay keys (Settings → Supplier accounts), and a supplier may not answer on some connections.'));
       if (liveResults.resolved) wrap.appendChild(pinBox(liveResults.resolved));
       return wrap;
     }
