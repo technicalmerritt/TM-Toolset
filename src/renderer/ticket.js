@@ -78,33 +78,96 @@
 
   // ---- Live-ticket picker (pick instead of typing a number) ----
   let allTickets = [];
-  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+  let suggested = null; // { heading, tickets }: open tickets Syncro has for this PC (thispc-ui.js). Memory only.
+  let pickNote = '';    // shown in place of the live list: loading, empty or an error
+  let pickOpener = null;
 
-  function renderPickList(list) {
+  function pickEmpty(text) {
+    const d = document.createElement('div');
+    d.className = 'ticket__pickempty';
+    d.textContent = text;
+    return d;
+  }
+  // One row. Built with textContent: ticket text comes from Syncro and is never used as HTML.
+  function pickItem(t, forThisPc) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'ticket__pickitem' + (forThisPc ? ' ticket__pickitem--pc' : '');
+    const num = document.createElement('strong');
+    num.textContent = '#' + t.number;
+    const sub = document.createElement('span');
+    sub.className = 'ticket__picksub';
+    sub.textContent = (t.subject || '') + (t.status ? ' · ' + t.status : '');
+    b.append(num, ' ' + (t.customerName || ''), sub);
+    // A ticket found for this PC is read again from Syncro by its number, the same
+    // as typing it, so what loads is today's ticket and customer, not a remembered one.
+    b.addEventListener('click', async () => { if (forThisPc) { closePicker(); await lookup(String(t.number)); } else setTicket(t); focusInfo(); });
+    return b;
+  }
+  // The chosen row has gone, so keyboard focus moves to the loaded ticket.
+  function focusInfo() {
+    if (!current || !els.info) return;
+    els.info.tabIndex = -1;
+    try { els.info.focus(); } catch { /* ignore */ }
+  }
+  function pickGroup(heading, nodes) {
+    const g = document.createElement('div');
+    g.className = 'ticket__pickgroup';
+    g.setAttribute('role', 'group');
+    g.setAttribute('aria-label', heading);
+    const h = document.createElement('div');
+    h.className = 'ticket__pickgrp';
+    h.textContent = heading;
+    g.append(h, ...nodes);
+    return g;
+  }
+  function renderPicker() {
     if (!els.pickList) return;
-    if (!list.length) { els.pickList.innerHTML = '<div class="ticket__pickempty">No live tickets.</div>'; return; }
-    els.pickList.innerHTML = list.map((t) => `<button class="ticket__pickitem" type="button" data-i="${allTickets.indexOf(t)}"><strong>#${esc(t.number)}</strong> ${esc(t.customerName)}<span class="ticket__picksub">${esc(t.subject)}${t.status ? ' · ' + esc(t.status) : ''}</span></button>`).join('');
-    els.pickList.querySelectorAll('.ticket__pickitem').forEach((b) => b.addEventListener('click', () => { const t = allTickets[+b.dataset.i]; if (t) setTicket(t); }));
+    const q = ((els.pickFilter && els.pickFilter.value) || '').trim().toLowerCase();
+    const hit = (t) => !q || ('#' + t.number + ' ' + t.customerName + ' ' + t.subject + ' ' + t.status).toLowerCase().includes(q);
+    const mine = suggested ? suggested.tickets : [];
+    const mineIds = new Set(mine.map((t) => String(t.id)));
+    const rest = allTickets.filter((t) => !mineIds.has(String(t.id)) && hit(t));
+    const restNodes = pickNote ? [pickEmpty(pickNote)] : rest.length ? rest.map((t) => pickItem(t, false)) : [pickEmpty('No live tickets.')];
+    els.pickList.textContent = '';
+    if (!mine.length) { els.pickList.append(...restNodes); return; }
+    const mineHit = mine.filter(hit);
+    els.pickList.append(
+      pickGroup(suggested.heading, mineHit.length ? mineHit.map((t) => pickItem(t, true)) : [pickEmpty('No match.')]),
+      pickGroup('Other live tickets', restNodes),
+    );
   }
-  function filterPick() {
-    const q = (els.pickFilter.value || '').trim().toLowerCase();
-    if (!q) return renderPickList(allTickets);
-    renderPickList(allTickets.filter((t) => (('#' + t.number + ' ' + t.customerName + ' ' + t.subject + ' ' + t.status).toLowerCase()).includes(q)));
-  }
-  async function openPicker() {
+  async function openPicker(opener) {
     if (!(window.syncro && window.syncro.listTickets)) { toast('Configure Syncro in Settings first.', 'error'); return; }
+    pickOpener = opener || els.pickBtn || null;
     els.picker.hidden = false;
-    els.pickList.innerHTML = '<div class="ticket__pickempty">Loading live tickets…</div>';
+    allTickets = [];
+    pickNote = 'Loading live tickets…';
     if (els.pickFilter) { els.pickFilter.value = ''; els.pickFilter.focus(); }
+    renderPicker();
     try {
       const res = await window.syncro.listTickets({ limit: 50 });
-      if (!res || !res.ok) { els.pickList.innerHTML = '<div class="ticket__pickempty">' + esc((res && res.message) || 'Could not load tickets.') + '</div>'; return; }
-      allTickets = res.tickets || [];
-      if (!allTickets.length) { els.pickList.innerHTML = '<div class="ticket__pickempty">No live (unresolved) tickets.</div>'; return; }
-      renderPickList(allTickets);
-    } catch (e) { els.pickList.innerHTML = '<div class="ticket__pickempty">Error: ' + esc((e && e.message) || e) + '</div>'; }
+      if (!res || !res.ok) pickNote = (res && res.message) || 'Could not load tickets.';
+      else {
+        allTickets = res.tickets || [];
+        pickNote = allTickets.length ? '' : 'No live (unresolved) tickets.';
+      }
+    } catch (e) { pickNote = 'Error: ' + ((e && e.message) || e); }
+    renderPicker();
   }
   function closePicker() { if (els.picker) els.picker.hidden = true; }
+  // Esc closes the picker and puts focus back on the control that opened it.
+  function escPicker() {
+    closePicker();
+    const back = [pickOpener, els.pickBtn, els.clear].find((n) => n && n.offsetParent !== null);
+    if (back) { try { back.focus(); } catch { /* ignore */ } }
+  }
+  // Tickets from the "this PC" lookup, shown as the first group in the picker.
+  function suggest(group) {
+    const list = group && Array.isArray(group.tickets) ? group.tickets.filter((t) => t && t.id != null && /^\d+$/.test(String(t.number))) : [];
+    suggested = list.length ? { heading: String(group.heading || 'For this PC').slice(0, 80), tickets: list.slice(0, 10) } : null;
+    if (els.picker && !els.picker.hidden) renderPicker();
+  }
 
   window.activeTicket = {
     get: () => current,
@@ -113,6 +176,8 @@
       subs.push(cb);
       try { cb(current); } catch { /* ignore */ }
     },
+    suggest,
+    openPicker: (opener) => { if (els.picker) openPicker(opener); },
   };
 
   window.addEventListener('DOMContentLoaded', () => {
@@ -136,9 +201,10 @@
     });
     els.clear.addEventListener('click', clear);
     if (els.pickBtn) els.pickBtn.addEventListener('click', (e) => { e.stopPropagation(); if (els.picker.hidden) openPicker(); else closePicker(); });
-    if (els.pickFilter) els.pickFilter.addEventListener('input', filterPick);
+    if (els.pickFilter) els.pickFilter.addEventListener('input', renderPicker);
+    if (els.picker) els.picker.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); escPicker(); } });
     // close the picker when clicking elsewhere
-    document.addEventListener('click', (e) => { if (els.picker && !els.picker.hidden && !els.picker.contains(e.target) && e.target !== els.pickBtn) closePicker(); });
+    document.addEventListener('click', (e) => { if (els.picker && !els.picker.hidden && !els.picker.contains(e.target) && e.target !== els.pickBtn && !(e.target.closest && e.target.closest('[data-ticket-picker]'))) closePicker(); });
     render();
   });
 })();

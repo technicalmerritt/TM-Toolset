@@ -738,6 +738,7 @@
     };
     Object.keys(properties).forEach((k) => (properties[k] == null || properties[k] === '') && delete properties[k]);
 
+    if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Save this PC to Syncro'))) return;
     els.assetCreate.disabled = true;
     try {
       const res = await window.syncro.createAsset({ customerId: tk.customerId, name, assetTypeId, serial: c.serial, properties });
