@@ -8,6 +8,7 @@
 //     → resolves the entered string, or null if cancelled.
 //   const ok = await window.tmConfirm({ title, message, danger });
 //     → resolves true / false.
+//     focusCancel: true puts the keyboard on Cancel, for questions where Enter must not mean yes.
 (function () {
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -78,7 +79,7 @@
       document.addEventListener('keydown', keydown, true);
 
       document.body.appendChild(overlay);
-      setTimeout(() => { try { (input || ok).focus(); if (input) input.select(); } catch { /* ignore */ } }, 20);
+      setTimeout(() => { try { (input || (o.focusCancel ? cancel : ok)).focus(); if (input) input.select(); } catch { /* ignore */ } }, 20);
     });
   }
 

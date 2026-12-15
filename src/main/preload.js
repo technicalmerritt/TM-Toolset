@@ -194,6 +194,7 @@ contextBridge.exposeInMainWorld('idevice', {
 contextBridge.exposeInMainWorld('syncro', {
   lookup: (args) => ipcRenderer.invoke('syncro:lookup', args),
   listTickets: (args) => ipcRenderer.invoke('syncro:listTickets', args),
+  thisPc: () => ipcRenderer.invoke('syncro:thisPc'),
   getCustomer: (args) => ipcRenderer.invoke('syncro:getCustomer', args),
   postScan: (args) => ipcRenderer.invoke('syncro:postScan', args),
   postNote: (args) => ipcRenderer.invoke('syncro:postNote', args),

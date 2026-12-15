@@ -4725,6 +4725,9 @@ function registerIpc() {
     try { if (p) shell.showItemInFolder(p); return { ok: true }; } catch (e) { return { ok: false, message: (e && e.message) || String(e) }; }
   });
 
+  // ---- Is this PC already in Syncro, and which open ticket is it here for? (no arguments) ----
+  require('./syncro-thispc-ipc').register(ipcMain, { syncro, syncroAgent, settings, tmLog });
+
   // ---- Look up a ticket by its human number (→ id + customer) ----
   ipcMain.handle('syncro:lookup', async (_evt, args) => {
     const { subdomain, token } = await settings.getForApi();

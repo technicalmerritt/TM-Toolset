@@ -845,6 +845,7 @@
     const taxable = !!vatInput.checked;
     const label = 'GPU upgrade — ' + selectedOpt.name;
     const lines = [{ item: label, name: label, price: price, cost: price, quantity: 1, taxable: taxable }];
+    if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Create this estimate'))) return;
     btn.disabled = true;
     const was = btn.textContent;
     btn.textContent = 'Creating…';

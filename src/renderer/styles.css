@@ -3715,3 +3715,30 @@ body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .present-back { d
 .jobbar .btn { flex: 0 0 auto; white-space: nowrap; }
 /* The customer must never see the technician's job bar. */
 body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .jobbar { display: none !important; }
+
+/* ================= This PC in Syncro (thispc-ui.js) =================
+   Layout: a green chip to the left of the ticket box when Syncro has an open
+   ticket for this PC; two headed groups in the ticket picker; and an amber line
+   under the top bar (above the guided-jobs bar) when the loaded ticket is for a
+   different customer from the one Syncro files this PC under. The status
+   colours use --ok-text / --warn-text, which the light themes darken. */
+.ticket__found { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; margin-right: 8px; padding: 4px 11px; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; color: var(--ok-text, #7fe0ad); background: color-mix(in srgb, #3ec07a 18%, var(--bg-elev)); border: 1px solid color-mix(in srgb, #3ec07a 50%, var(--border)); }
+.ticket__found:hover { border-color: var(--ok-text, #7fe0ad); }
+.ticket__found:focus-visible { border-radius: 999px; }
+.ticket__founddot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.ticket__pickgroup { display: grid; gap: 4px; }
+.ticket__pickgrp { padding: 4px 4px 0; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-dim); }
+.ticket__pickitem--pc { border-color: color-mix(in srgb, #3ec07a 70%, var(--border)); }
+.ticketwarn { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; flex-wrap: wrap; padding: 8px 20px; font-size: 13px; color: var(--warn-text, #f6c871); background: color-mix(in srgb, #f3b23c 18%, var(--bg-elev)); border-bottom: 1px solid color-mix(in srgb, #f3b23c 50%, var(--border)); }
+.ticketwarn__msg { flex: 1 1 260px; min-width: 0; }
+.ticketwarn .btn { flex: 0 0 auto; white-space: nowrap; }
+/* Light themes: tint the page colour instead, so the darker status text keeps 4.5:1. */
+:root[data-tone="light"] .ticket__found { background: color-mix(in srgb, #3ec07a 14%, var(--bg)); }
+:root[data-tone="light"] .ticketwarn { background: color-mix(in srgb, #f3b23c 16%, var(--bg)); }
+/* The customer must never see either of these, and they are not printed. */
+body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .ticket__found,
+body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .ticketwarn { display: none !important; }
+@media print { .ticketwarn { display: none !important; } }
+/* Nothing to see: it only stops clicks for the few seconds an action waits for the
+   "this PC" lookup, so the dialog the action came from cannot be closed underneath it. */
+.ticketwait { position: fixed; inset: 0; z-index: 3000; cursor: progress; outline: none; }

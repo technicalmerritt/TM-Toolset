@@ -188,6 +188,56 @@ async function listActiveTickets({ subdomain, token, limit }) {
   }
 }
 
+// Open tickets for ONE asset serial number or ONE customer, first page only.
+// Used by the "this PC" lookup (syncro-thispc.js). Exactly one filter must be
+// given: with none this would list every customer's tickets, so it refuses.
+// Returns every row Syncro sent, in the same shape as listActiveTickets, so the
+// caller can tell whether Syncro really applied the filter. assetIds is set
+// only when the reply says which assets a ticket is linked to (the ticket
+// list carries "assets", a single ticket carries "asset_ids").
+async function listOpenTickets({ subdomain, token, assetSerial, customerId }) {
+  const base = normalizeBase(subdomain);
+  if (!base) return { ok: false, message: subdomainProblem(subdomain) };
+  if (!token) return { ok: false, message: 'Syncro API token is not set.' };
+  const serial = String(assetSerial == null ? '' : assetSerial).trim();
+  const hasCustomer = customerId != null && String(customerId).trim() !== '';
+  const cid = cleanId(customerId);
+  let filter = '';
+  if (serial && !hasCustomer && serial.length <= 100) filter = 'asset_serial=' + encodeURIComponent(serial);
+  else if (!serial && cid) filter = 'customer_id=' + cid;
+  if (!filter) return { ok: false, message: 'Give one serial number or one customer to list tickets for.' };
+  try {
+    const res = await apiRequest(base, token, '/tickets?status=' + encodeURIComponent('Not Closed') + '&' + filter);
+    if (res.status === 401 || res.status === 403) return { ok: false, authError: true, message: 'Token rejected. The API token needs the Tickets - List/Search permission.' };
+    if (res.status !== 200) return { ok: false, message: `Syncro returned HTTP ${res.status}.` };
+    let j = null;
+    try { j = await res.json(); } catch { return { ok: false, message: 'Syncro sent an unreadable ticket list.' }; }
+    const list = j && j.tickets;
+    if (!Array.isArray(list)) return { ok: false, message: 'Syncro sent an unexpected ticket list.' };
+    const tickets = list.filter((t) => t && typeof t === 'object').map((t) => {
+      const out = {
+        id: t.id,
+        number: t.number,
+        subject: t.subject || '',
+        status: t.status || '',
+        customerId: t.customer_id,
+        customerName:
+          t.customer_business_then_name || t.customer_full_name || t.customer_fullname ||
+          (t.customer && (t.customer.business_name || [t.customer.firstname, t.customer.lastname].filter(Boolean).join(' ').trim())) ||
+          (t.customer_id ? 'Customer ' + t.customer_id : 'Unknown customer'),
+      };
+      const linked = Array.isArray(t.asset_ids) ? t.asset_ids
+        : Array.isArray(t.assets) ? t.assets.map((a) => (a && typeof a === 'object' ? a.id : null))
+          : null;
+      if (linked) out.assetIds = linked.map((id) => cleanId(id)).filter(Boolean);
+      return out;
+    });
+    return { ok: true, tickets };
+  } catch (e) {
+    return { ok: false, message: 'Could not reach Syncro: ' + e.message };
+  }
+}
+
 async function listAssetTypes({ subdomain, token }) {
   const base = normalizeBase(subdomain);
   if (!base) return { ok: false, message: subdomainProblem(subdomain) };
@@ -557,4 +607,4 @@ async function searchAssets({ subdomain, token, query, maxPages }) {
   }
 }
 
-module.exports = { searchAssets, testConnection, lookupTicket, listActiveTickets, getCustomer, postComment, listAssetTypes, createAsset, upsertProduct, addTicketLineItem, createEstimate, buildFindingsComment, normalizeBase, syncroHost, subdomainProblem, cleanId };
+module.exports = { searchAssets, testConnection, lookupTicket, listActiveTickets, listOpenTickets, getCustomer, postComment, listAssetTypes, createAsset, upsertProduct, addTicketLineItem, createEstimate, buildFindingsComment, normalizeBase, syncroHost, subdomainProblem, cleanId };
