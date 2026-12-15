@@ -300,10 +300,14 @@
   async function exportReport() {
     if (!lastResult) return;
     try {
-      const p = await window.scanner.exportReport(lastResult);
-      if (p) toast('Report saved:\n' + p);
+      // Main builds the report from its own copy of the scan; the page only says
+      // which ticket is loaded, so the number can go in the file name.
+      const tk = window.activeTicket && window.activeTicket.get();
+      const res = await window.scanner.exportReport({ ticket: tk && tk.number != null ? String(tk.number) : '' });
+      if (res && res.ok && res.data && res.data.path) toast('Report saved:\n' + res.data.path);
+      else if (res && !res.ok && !res.cancelled) toast((res && res.error) || 'The report could not be saved. Try again.', 'error');
     } catch (err) {
-      toast('Export failed: ' + ((err && err.message) || err), 'error');
+      toast('The report could not be saved: ' + ((err && err.message) || err), 'error');
     }
   }
 
@@ -355,10 +359,10 @@
     }
     els.syncPost.disabled = true;
     try {
+      // Main posts its own copy of the last scan; the result is not sent from the page.
       const res = await window.syncro.postScan({
         ticketId: tk.id,
         hidden: els.syncHidden.checked,
-        result: lastResult,
       });
       if (res && res.ok) {
         closeSyncro();

@@ -32,7 +32,7 @@ contextBridge.exposeInMainWorld('launcher', {
 contextBridge.exposeInMainWorld('scanner', {
   run: () => ipcRenderer.invoke('scan:run'),
   cancel: () => ipcRenderer.invoke('scan:cancel'),
-  exportReport: (result) => ipcRenderer.invoke('scan:export', result),
+  exportReport: (opts) => ipcRenderer.invoke('scan:export', opts),
   onProgress: (cb) => {
     const handler = (_e, msg) => cb(msg);
     ipcRenderer.on('scan:progress', handler);
@@ -43,7 +43,7 @@ contextBridge.exposeInMainWorld('scanner', {
 contextBridge.exposeInMainWorld('inform', {
   run: () => ipcRenderer.invoke('inform:run'),
   runFast: () => ipcRenderer.invoke('inform:runFast'),
-  exportText: (data) => ipcRenderer.invoke('inform:export', data),
+  exportText: (data, opts) => ipcRenderer.invoke('inform:export', data, opts),
   onProgress: (cb) => {
     const handler = (_e, msg) => cb(msg);
     ipcRenderer.on('inform:progress', handler);

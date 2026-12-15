@@ -29,8 +29,13 @@ function arr(v) {
   return Array.isArray(v) ? v : v == null ? [] : [v];
 }
 
-function buildTextReport(d) {
+// The export leaves out what the job does not need: the registered owner (often
+// the customer's e-mail address) and the list of USB sticks ever plugged in are
+// never written; the logged-in user name and the network adapters' MAC addresses
+// only when the caller asks with { includePersonal: true }.
+function buildTextReport(d, opts) {
   d = d || {};
+  const includePersonal = !!(opts && opts.includePersonal === true);
   const L = [];
   const rule = '='.repeat(66);
   const sub = '-'.repeat(40);
@@ -54,8 +59,7 @@ function buildTextReport(d) {
   kv('Last boot', os.lastBoot);
   kv('Uptime (hours)', os.uptimeHours);
   kv('Boot mode', os.bootMode);
-  kv('Registered user', os.registeredUser);
-  kv('Logged-in user', os.loggedInUser);
+  if (includePersonal) kv('Logged-in user', os.loggedInUser);
   kv('Activation', os.activation);
 
   const c = d.computer || {};
@@ -104,14 +108,15 @@ function buildTextReport(d) {
   const s = d.security || {};
   kv('UAC', s.uac === true ? 'Enabled' : s.uac === false ? 'Disabled' : null);
   kv('Defender real-time', s.defenderRTP === true ? 'On' : s.defenderRTP === false ? 'Off' : null);
-  kv('Definitions age', s.defenderSigAge != null ? s.defenderSigAge + ' days' : null);
+  // A huge number means Defender is not the antivirus in use, not a real age.
+  kv('Definitions age', s.defenderSigAge != null && Number(s.defenderSigAge) <= 3650 ? s.defenderSigAge + ' days' : null);
   for (const f of arr(s.firewall)) kv('Firewall ' + f.profile, f.enabled ? 'On' : 'Off');
   for (const a of arr(s.avProducts)) kv('AV', a.name + (a.active ? ' (active)' : ' (inactive)'));
   kv('BitLocker (system)', s.bitlocker);
 
   section('Network');
   const n = d.network || {};
-  kv('Status', n.status);
+  kv('Windows network status', n.status);
   kv('Proxy', n.proxy);
   kv('Hosts entries', n.hostsCount);
   for (const a of arr(n.adapters)) {
@@ -119,7 +124,7 @@ function buildTextReport(d) {
     kv('  Description', a.desc);
     kv('  Status', a.status);
     kv('  IPv4', a.ipv4);
-    kv('  MAC', a.mac);
+    if (includePersonal) kv('  MAC', a.mac);
     kv('  DHCP', a.dhcp);
   }
 
@@ -129,7 +134,6 @@ function buildTextReport(d) {
   kv('Shadow copies', h.shadowCopies);
   kv('Crash dumps (BSOD)', h.bsodDumps);
   kv('Unexpected shutdowns (30d)', h.unexpectedShutdowns);
-  for (const u of arr(h.usbDevices)) kv('USB device', u);
 
   const progs = arr(d.programs);
   section(`Installed Programs (${progs.length})`);

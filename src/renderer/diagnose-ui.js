@@ -140,13 +140,42 @@
   }
 
   // ----- authenticity -----
+  // Many PCs (Dell especially) report the memory maker as its JEDEC code in hex,
+  // e.g. "80CE" or "80CE000080CE" for Samsung, and older PCs as the code padded with
+  // zeros ("CE00000000000000"). That is a real maker ID, not a blank.
+  const JEDEC = { '80CE': 'Samsung', '80AD': 'SK Hynix', '802C': 'Micron', '0198': 'Kingston', '859B': 'Crucial', '04CB': 'ADATA', '029E': 'Corsair', '04CD': 'G.Skill', '830B': 'Nanya' };
+  function isJedecCode(mfr) {
+    const s = String(mfr || '').trim();
+    return (/^[0-9A-F]{4}0000[0-9A-F]{4}$/i.test(s) || /^[0-9A-F]{4}$/i.test(s) || /^[0-9A-F]{2,4}0{12,14}$/i.test(s)) && !/^0+$/.test(s);
+  }
+  // The maker to show: "Samsung (80CE)" for a known code, the text as reported otherwise.
+  function makerName(mfr) {
+    const s = String(mfr || '').trim();
+    if (!isJedecCode(s)) return s || 'Unknown';
+    const padded = { CE: 'Samsung', AD: 'SK Hynix', '2C': 'Micron' }[(/^([0-9A-F]{2})0{14}$/i.exec(s) || [])[1] ? s.slice(0, 2).toUpperCase() : ''];
+    const known = JEDEC[s.slice(0, 4).toUpperCase()] || (s.length === 12 ? JEDEC[s.slice(8).toUpperCase()] : '') || padded || '';
+    return known ? known + ' (' + s + ')' : 'Maker code ' + s;
+  }
+  // Drops the "no real manufacturer ID" flag for a module that does report a maker code.
+  function authFlags(d) {
+    const ram = Array.isArray(d.ram) ? d.ram : d.ram ? [d.ram] : [];
+    const all = Array.isArray(d.flags) ? d.flags : d.flags ? [d.flags] : [];
+    return all.filter((f) => {
+      const m = /^RAM in (.*): no real manufacturer ID/.exec(String(f));
+      if (!m) return true;
+      const mods = ram.filter((x) => x && String(x.slot || '') === m[1]);
+      return !(mods.length && mods.every((x) => isJedecCode(x.manufacturer)));
+    });
+  }
+  window.TMDiagnose = { authFlags: authFlags, makerName: makerName, isJedecCode: isJedecCode };
+
   function runAuth() {
     els.authResult.innerHTML = '';
     els.authResult.appendChild(el('p', 'muted', 'Reading components…'));
     window.diag.authenticity().then((res) => {
       const d = (res && res.data) || {}; els.authResult.innerHTML = '';
       if (!res || !res.ok || d.ok !== true) { els.authResult.appendChild(el('p', 'test-err', 'Check failed.')); return; }
-      const flags = d.flags || [];
+      const flags = authFlags(d);
       for (const f of flags) {
         const w = el('div', 'net-warn net-warn--warn'); const b = el('div', 'net-warn__body');
         b.appendChild(el('div', 'net-warn__title', '⚠ ' + f)); w.appendChild(b); els.authResult.appendChild(w);
@@ -169,7 +198,7 @@
         els.authResult.appendChild(el('h4', 'info-sub', 'Memory (as reported)'));
         for (const m of d.ram) {
           const row = el('div', 'drv-pkg'); const info = el('div', 'drv-pkg__info');
-          info.appendChild(el('span', 'drv-pkg__prov', (m.slot || 'DIMM') + ' — ' + (m.capacityGB || '?') + ' GB ' + (m.manufacturer || 'Unknown')));
+          info.appendChild(el('span', 'drv-pkg__prov', (m.slot || 'DIMM') + ' — ' + (m.capacityGB || '?') + ' GB ' + makerName(m.manufacturer)));
           info.appendChild(el('span', 'muted drv-pkg__meta', 'Part ' + (m.part || '?') + '  ·  ' + (m.configuredMHz || '?') + '/' + (m.ratedMHz || '?') + ' MHz'));
           row.appendChild(info); els.authResult.appendChild(row);
         }

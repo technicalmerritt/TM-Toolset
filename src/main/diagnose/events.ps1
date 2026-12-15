@@ -40,7 +40,14 @@ foreach ($e in (Get-WinEvent -FilterHashtable @{ LogName = 'System'; StartTime =
   elseif ($id -eq 6008) { $k = 'power' }
   elseif ($id -eq 1001 -and $src -match 'BugCheck') { $k = 'bsod' }
   elseif ($src -match 'WHEA') { $k = 'whea' }
-  elseif ($src -match 'disk|Ntfs|storahci|stornvme|volmgr' -or ($id -in 7, 11, 51, 153, 55)) { $k = 'disk' }
+  # volmgr 161 = Windows crashed and could not write the dump: a crash, not a disk fault.
+  elseif ($src -eq 'volmgr' -and $id -eq 161) { $k = 'bsod' }
+  # Storage errors only from the storage drivers themselves (Windows' own and the
+  # usual Intel, AMD and NVIDIA controller drivers, e.g. atapi 11 "controller error").
+  # An ID such as 7 or 11 means something else from any other provider, and other
+  # volmgr errors (46 = no crash dump could be set up) are not drive faults, so
+  # those stay under 'other'.
+  elseif ($src -match '^(Microsoft-Windows-)?(disk|Ntfs|atapi|storahci|stornvme|nvme|iaStor\w*|amd_?sata|amd_?xata|nvstor\w*|storvsc|UASPStor)$') { $k = 'disk' }
   elseif ($src -match 'Service Control Manager' -or ($id -in 7000, 7001, 7031, 7034)) { $k = 'service' }
   AddEvt $k $e.Message $e.TimeCreated
 }

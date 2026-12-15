@@ -31,6 +31,16 @@ function powershellPath() {
   return _psPath;
 }
 
+// The System32 folder, or '' when it is not there (never the case on Windows).
+function systemFolder() {
+  const dir = path.join(process.env.SystemRoot || process.env.windir || 'C:\\Windows', 'System32');
+  try {
+    return fs.statSync(dir).isDirectory() ? dir : '';
+  } catch {
+    return '';
+  }
+}
+
 // powershell.exe cannot read a file inside the packed app.asar archive. Packaged builds
 // keep the scripts unpacked beside it (asarUnpack), so point at that copy instead.
 function unpackedScript(p) {
@@ -58,6 +68,10 @@ function runPowerShellScript(opts) {
       // be passed OFF the command line. Merge it over the inherited environment so
       // the child keeps PATH/SystemRoot etc. Never logged.
       const spawnOpts = { windowsHide: true };
+      // Start in System32, not wherever the app was launched from: scripts that call
+      // a Windows tool through cmd.exe would otherwise look in that folder first.
+      const sys32 = systemFolder();
+      if (sys32) spawnOpts.cwd = sys32;
       if (env && typeof env === 'object') spawnOpts.env = Object.assign({}, process.env, env);
       child = spawn(powershellPath(), args, spawnOpts);
     } catch (e) {
@@ -147,4 +161,4 @@ function runPowerShellScript(opts) {
   });
 }
 
-module.exports = { runPowerShellScript, powershellPath };
+module.exports = { runPowerShellScript, powershellPath, systemFolder };

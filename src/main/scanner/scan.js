@@ -6,6 +6,9 @@ const { runPowerShellScript } = require('../ps-runner');
 
 let active = null; // current child process
 let cancelledFlag = false;
+// The last finished scan, kept here so the export and the Syncro note are built
+// from main's own copy and never from an object the page sends back.
+let lastResult = null;
 
 class ScanError extends Error {
   constructor(message, detail) {
@@ -16,6 +19,7 @@ class ScanError extends Error {
 
 async function runScan(onProgress) {
   cancelledFlag = false;
+  lastResult = null;
   let data;
   try {
     data = await runPowerShellScript({
@@ -39,7 +43,12 @@ async function runScan(onProgress) {
   if (data && data.__error__) throw new ScanError('The scanner reported an internal error.', String(data.__error__));
   if (onProgress) onProgress('Analysing results…');
   const evaluated = rules.evaluate(data);
-  return { data, ...evaluated, generatedAt: data.generatedAt || new Date().toISOString() };
+  lastResult = { data, ...evaluated, generatedAt: data.generatedAt || new Date().toISOString() };
+  return lastResult;
+}
+
+function getLastResult() {
+  return lastResult;
 }
 
 function cancel() {
@@ -64,19 +73,27 @@ function esc(s) {
 const SEV_LABEL = { critical: 'Critical', warning: 'Warning', info: 'Info', ok: 'OK' };
 const SEV_COLOR = { critical: '#ff5c6c', warning: '#f3b23c', info: '#4c8dff', ok: '#3ec07a' };
 
-function buildHtmlReport(result) {
+const DEFAULT_BRAND = 'Technical Merritt Computer Services';
+
+// `brand` is the shop name from Branding settings, when one is set.
+function buildHtmlReport(result, brand) {
   const r = result || {};
+  const shop = String(brand || '').trim().slice(0, 80) || DEFAULT_BRAND;
   const sys = (r.data && r.data.system) || {};
   const counts = r.counts || {};
   const when = new Date(r.generatedAt || Date.now());
 
-  const findingsHtml = (r.findings || [])
+  const findingsHtml = (Array.isArray(r.findings) ? r.findings : [])
     .map((f) => {
-      const color = SEV_COLOR[f.severity] || '#888';
+      f = f || {};
+      // Only the four known levels are ever written; anything else reads as "Info".
+      const known = Object.prototype.hasOwnProperty.call(SEV_LABEL, f.severity);
+      const color = known ? SEV_COLOR[f.severity] : '#888';
+      const sevLabel = known ? SEV_LABEL[f.severity] : 'Info';
       const detail = f.detail ? `<pre class="detail">${esc(f.detail)}</pre>` : '';
       const rec = f.recommendation ? `<p class="rec"><strong>Recommended:</strong> ${esc(f.recommendation)}</p>` : '';
       return `<div class="finding" style="border-left-color:${color}">
-        <div class="fhead"><span class="sev" style="background:${color}">${SEV_LABEL[f.severity] || f.severity}</span>
+        <div class="fhead"><span class="sev" style="background:${color}">${esc(sevLabel)}</span>
         <span class="cat">${esc(f.category)}</span><span class="ftitle">${esc(f.title)}</span></div>
         <p class="summary">${esc(f.summary)}</p>${rec}${detail}</div>`;
     })
@@ -129,8 +146,8 @@ function buildHtmlReport(result) {
     <div><strong>RAM:</strong> ${esc(sys.ramGB || '?')} GB</div>
   </div>
   ${findingsHtml || '<p class="muted">No findings.</p>'}
-  <footer>TM Toolset · Technical Merit — PC Health Report · ${esc(when.toLocaleString())}</footer>
+  <footer>TM Toolset · ${esc(shop)} — PC Health Report · ${esc(when.toLocaleString())}</footer>
 </div></body></html>`;
 }
 
-module.exports = { runScan, cancel, buildHtmlReport };
+module.exports = { runScan, cancel, buildHtmlReport, getLastResult };

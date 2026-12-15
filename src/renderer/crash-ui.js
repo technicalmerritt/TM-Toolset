@@ -22,6 +22,28 @@
     try { return new Date(iso).toLocaleString(); } catch { return iso || ''; }
   }
 
+  // Splits the crash dumps into recent ones (written in the last 30 days) and old
+  // files that are simply still on disk, which can be years old. MEMORY.DMP is the
+  // full dump of the latest crash and normally has a minidump beside it, so it only
+  // counts when it is the only record. A dump with no readable date counts as recent.
+  const RECENT_DAYS = 30;
+  function tally(data, now) {
+    const cut = (typeof now === 'number' ? now : Date.now()) - RECENT_DAYS * 86400000;
+    let recent = 0, older = 0, memRecent = false, memOlder = false;
+    for (const d of arr(data && data.dumps)) {
+      if (!d) continue;
+      const t = Date.parse(d.time);
+      const isRecent = !Number.isFinite(t) || t >= cut;
+      if (/^memory\.dmp$/i.test(String(d.name || ''))) { if (isRecent) memRecent = true; else memOlder = true; }
+      else if (isRecent) recent++;
+      else older++;
+    }
+    if (!recent && memRecent) recent = 1;
+    else if (!recent && !older && memOlder) older = 1;
+    return { recent: recent, older: older, days: RECENT_DAYS };
+  }
+  window.TMCrash = { tally: tally };
+
   // Bug-check lookup, keyed by numeric stop code.
   const COMMON_DRIVER = 'A device driver (graphics, network, storage, chipset or a third-party filter such as antivirus) is the usual culprit.';
   const FIX_DRIVERS = 'Update — or if it started recently, roll back — graphics, chipset, network and storage drivers. Note any driver named on the blue screen.';
@@ -83,7 +105,9 @@
       const res = await ((window.TMPrefetch && window.TMPrefetch.take('crash')) || window.crash.list());
       if (!res || res.ok !== true) { showError(res ? res.error : 'Unknown error'); return; }
       render(res.data || {});
-      const jn = arr(lastCrash && lastCrash.dumps).length, je = arr(lastCrash && lastCrash.events).length;
+      // Only dumps from the last 30 days count as crashes; old dump files do not. (The
+      // wording stays within the words the saved job notes allow: see jobs-store.js.)
+      const jn = tally(lastCrash).recent, je = arr(lastCrash && lastCrash.events).length;
       if (lastOk && window.TMJobs) window.TMJobs.signal('crash', jn ? { text: jn + ' crash' + (jn === 1 ? '' : 'es') + ' on record', kind: 'warn' } : je ? { text: je + ' crash event' + (je === 1 ? '' : 's') + ' on record', kind: 'warn' } : { text: 'No crashes on record', kind: 'ok' });
     } catch (e) {
       showError((e && e.message) || String(e));

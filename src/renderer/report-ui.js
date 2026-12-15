@@ -224,7 +224,8 @@
       standaloneHtml = r.standalone;
       builtTicket = (window.activeTicket && window.activeTicket.get()) || null;
       els.print.disabled = false; els.save.disabled = false; els.syncro.disabled = false;
-      els.save.dataset.name = ('TM-Toolset-Report' + (r.customer ? '-' + r.customer.replace(/[^\w -]+/g, '') : '')).trim();
+      // The customer's name never goes in the file name; main adds the ticket number and the time.
+      els.save.dataset.name = 'TM-Toolset-Report';
       if (window.TMJobs) window.TMJobs.signal('report', { text: 'Report made', kind: 'ok' });
     } catch (e) {
       toast('Could not build the report: ' + ((e && e.message) || e), 'error');
@@ -241,7 +242,7 @@
   async function doSave() {
     if (!standaloneHtml) return;
     try {
-      const res = await window.report.saveHtml({ html: standaloneHtml, name: els.save.dataset.name || 'TM-Toolset-Report' });
+      const res = await window.report.saveHtml({ html: standaloneHtml, name: els.save.dataset.name || 'TM-Toolset-Report', ticket: builtTicket && builtTicket.number != null ? String(builtTicket.number) : '' });
       if (res && res.cancelled) return;
       if (res && res.ok) toast('Report saved.'); else toast('Save failed: ' + ((res && res.error) || ''), 'error');
       if (res && res.ok && window.TMJobs) window.TMJobs.signal('report', { text: 'Report made', kind: 'ok' });

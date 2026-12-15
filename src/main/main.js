@@ -244,6 +244,41 @@ async function readConfig() {
   return data;
 }
 
+// The shop name from Branding settings, or '' when none is set.
+async function brandName() {
+  try {
+    const cfg = await readConfig();
+    return String((cfg && cfg.theme && cfg.theme.brand) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+// ---- Default name and folder for a saved export ----
+// Exports default to the Documents folder of the PC being worked on, not the USB
+// stick, so one customer's machine details do not build up beside another's. The
+// name carries the date and time, and the ticket number when one is loaded (digits
+// only, checked here). The customer's name never goes in a file name.
+function exportStamp(d) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+}
+function exportDefaultPath(base, ext, ticket) {
+  const t = /^\d{1,10}$/.test(String(ticket == null ? '' : ticket)) ? '-Ticket-' + String(ticket) : '';
+  const name = `${base}${t}-${exportStamp(new Date())}.${ext}`;
+  try {
+    return path.join(app.getPath('documents'), name);
+  } catch {
+    return name;
+  }
+}
+// The customer report and the Health Passport share one save handler; only these
+// base names are used, whatever the page asks for.
+function reportBaseName(asked) {
+  const s = String(asked == null ? '' : asked);
+  return ['TM-Health-Passport', 'TM-Toolset-Report'].find((n) => s === n || s.startsWith(n + '-')) || 'TM-Toolset-Report';
+}
+
 // Serialized atomic writes with a unique temp name, so concurrent callers can
 // never clobber each other's temp file (the bug that corrupted tools.json).
 let _cfgWriteChain = Promise.resolve();
@@ -1322,18 +1357,31 @@ function registerIpc() {
     }
   });
 
-  ipcMain.handle('scan:cancel', async () => scanner.cancel());
+  ipcMain.handle('scan:cancel', async () => {
+    try {
+      return { ok: true, data: { cancelled: !!scanner.cancel() } };
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || String(err) };
+    }
+  });
 
-  ipcMain.handle('scan:export', async (_evt, result) => {
-    const stamp = new Date().toISOString().slice(0, 10);
-    const res = await dialog.showSaveDialog(mainWindow, {
-      title: 'Save health report',
-      defaultPath: `TM-Toolset-Health-Report-${stamp}.html`,
-      filters: [{ name: 'HTML report', extensions: ['html'] }],
-    });
-    if (res.canceled || !res.filePath) return null;
-    await fsp.writeFile(res.filePath, scanner.buildHtmlReport(result), 'utf8');
-    return res.filePath;
+  // The report is built from main's own copy of the last scan, never from an
+  // object the page sends. The page only says which ticket is loaded.
+  ipcMain.handle('scan:export', async (_evt, opts) => {
+    try {
+      const result = scanner.getLastResult();
+      if (!result) return { ok: false, error: 'There is no scan to export yet. Run a scan first, then export the report.' };
+      const res = await dialog.showSaveDialog(mainWindow, {
+        title: 'Save health report',
+        defaultPath: exportDefaultPath('TM-Toolset-Health-Report', 'html', opts && opts.ticket),
+        filters: [{ name: 'HTML report', extensions: ['html'] }],
+      });
+      if (res.canceled || !res.filePath) return { ok: false, cancelled: true };
+      await fsp.writeFile(res.filePath, scanner.buildHtmlReport(result, await brandName()), 'utf8');
+      return { ok: true, data: { path: res.filePath } };
+    } catch (err) {
+      return { ok: false, error: 'The report could not be saved (' + ((err && err.message) || String(err)) + '). Choose another folder and try again.' };
+    }
   });
 
   // ---- Information (system inventory) ----
@@ -1402,16 +1450,20 @@ function registerIpc() {
     catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
 
-  ipcMain.handle('inform:export', async (_evt, data) => {
-    const stamp = new Date().toISOString().slice(0, 10);
-    const res = await dialog.showSaveDialog(mainWindow, {
-      title: 'Export system information',
-      defaultPath: `TM-Toolset-System-Info-${stamp}.txt`,
-      filters: [{ name: 'Text file', extensions: ['txt'] }],
-    });
-    if (res.canceled || !res.filePath) return null;
-    await fsp.writeFile(res.filePath, inform.buildTextReport(data), 'utf8');
-    return res.filePath;
+  ipcMain.handle('inform:export', async (_evt, data, opts) => {
+    try {
+      const res = await dialog.showSaveDialog(mainWindow, {
+        title: 'Export system information',
+        defaultPath: exportDefaultPath('TM-Toolset-System-Info', 'txt', opts && opts.ticket),
+        filters: [{ name: 'Text file', extensions: ['txt'] }],
+      });
+      if (res.canceled || !res.filePath) return { ok: false, cancelled: true };
+      // Plain text only, and without the personal details (see buildTextReport).
+      await fsp.writeFile(res.filePath, inform.buildTextReport(data), 'utf8');
+      return { ok: true, data: { path: res.filePath } };
+    } catch (err) {
+      return { ok: false, error: 'The file could not be saved (' + ((err && err.message) || String(err)) + '). Choose another folder and try again.' };
+    }
   });
 
   // ---- Open a whitelisted Windows location / doc link from a finding ----
@@ -2763,16 +2815,15 @@ function registerIpc() {
   // ---- Save the customer report as a standalone HTML file ----
   ipcMain.handle('report:saveHtml', async (_evt, args) => {
     const html = String((args && args.html) || '');
-    const suggested = String((args && args.name) || 'TM-Toolset-Report') + '.html';
     try {
       const picked = await dialog.showSaveDialog(mainWindow, {
         title: 'Save customer report',
-        defaultPath: suggested,
+        defaultPath: exportDefaultPath(reportBaseName(args && args.name), 'html', args && args.ticket),
         filters: [{ name: 'HTML page', extensions: ['html'] }],
       });
       if (picked.canceled || !picked.filePath) return { ok: false, cancelled: true };
       await fsp.writeFile(picked.filePath, html, 'utf8');
-      return { ok: true, path: picked.filePath };
+      return { ok: true, data: { path: picked.filePath }, path: picked.filePath };
     } catch (err) {
       return { ok: false, error: (err && err.message) || String(err) };
     }
@@ -5005,7 +5056,10 @@ function registerIpc() {
   ipcMain.handle('syncro:postScan', async (_evt, args) => {
     const { subdomain, token } = await settings.getForApi();
     if (!subdomain || !token) return { ok: false, message: 'Configure Syncro in the Settings tab first.' };
-    const body = syncro.buildFindingsComment(args && args.result);
+    // Built from main's own copy of the last scan, never from an object the page sends.
+    const result = scanner.getLastResult();
+    if (!result) return { ok: false, message: 'There is no scan to send yet. Run an Issue Scan first.' };
+    const body = syncro.buildFindingsComment(result, await brandName());
     return syncro.postComment({
       subdomain,
       token,

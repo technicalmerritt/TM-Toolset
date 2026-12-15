@@ -75,18 +75,40 @@ async function openToken(token) {
   }
 }
 
+// True for this PC and for addresses on the local network. No link in the app
+// points at one, so a page that asks for one is not behaving as designed.
+function isLocalHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!h || h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local')) return true;
+  if (h.includes(':')) {
+    // IPv6: loopback, unspecified, link-local (fe80::/10), unique local (fc00::/7), IPv4-mapped.
+    return h === '::1' || h === '::' || /^fe[89ab]/.test(h) || /^f[cd]/.test(h) || h.startsWith('::ffff:');
+  }
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
+}
+
+// Hands a web link to the default browser. Only http/https, no sign-in details
+// inside the address, nothing absurdly long, and nothing on this PC or the local
+// network. There is deliberately no list of allowed sites: News, Parts and the
+// supplier links go to any public site.
 async function openUrl(url) {
   try {
-    const u = new URL(String(url));
-    // Only ever hand https/http links to the system browser (never file:, etc.).
-    if (u.protocol === 'https:' || u.protocol === 'http:') {
-      await shell.openExternal(u.href);
-      return true;
-    }
+    const raw = String(url == null ? '' : url);
+    if (!raw || raw.length > 2000) return false;
+    const u = new URL(raw);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+    if (u.username || u.password) return false;
+    if (isLocalHost(u.hostname)) return false;
+    await shell.openExternal(u.href);
+    return true;
   } catch {
     /* ignore */
   }
   return false;
 }
 
-module.exports = { openToken, openUrl };
+module.exports = { openToken, openUrl, isLocalHost };

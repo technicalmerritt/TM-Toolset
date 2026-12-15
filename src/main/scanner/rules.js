@@ -3,6 +3,8 @@
 // Pure evaluation layer: takes the raw data object produced by collect.ps1 and
 // returns scored, categorised findings. No I/O here so it is easily testable.
 
+const win11 = require('./win11');
+
 const SEVERITY_WEIGHT = { critical: 22, warning: 9, info: 0, ok: 0 };
 
 function num(v, fallback = 0) {
@@ -15,11 +17,13 @@ function arr(v) {
   return Array.isArray(v) ? v : v == null ? [] : [v];
 }
 
-function evaluate(d) {
+// `now` (milliseconds) is only passed by tests; the app always uses the real clock.
+function evaluate(d, now) {
   d = d || {};
+  now = typeof now === 'number' && Number.isFinite(now) ? now : Date.now();
   const findings = [];
-  const add = (severity, category, title, summary, opts = {}) =>
-    findings.push({
+  const add = (severity, category, title, summary, opts = {}) => {
+    const f = {
       severity,
       category,
       title,
@@ -29,32 +33,78 @@ function evaluate(d) {
       explain: opts.explain || '',
       actions: Array.isArray(opts.actions) ? opts.actions : [],
       links: Array.isArray(opts.links) ? opts.links : [],
-    });
+    };
+    findings.push(f);
+    return f;
+  };
 
   const sys = d.system || {};
 
   // ---------- System / OS lifecycle ----------
+  // Works out once whether this Windows release still gets security updates; the
+  // "updates look stalled" rule further down reuses the answer.
   const build = num(sys.buildNumber);
   const caption = sys.caption || 'Windows';
-  if (build > 0 && build < 22000) {
-    add(
+  const osLine = `${caption}${sys.displayVersion ? ' ' + sys.displayVersion : ''} (build ${build})`;
+  const LIFECYCLE_LINK = { label: 'Windows support dates (Microsoft)', url: 'https://learn.microsoft.com/lifecycle/products/' };
+  const WIN11_LINK = { label: 'Windows 11 & requirements', url: 'https://www.microsoft.com/windows/windows-11' };
+  let outOfSupport = false;
+  let lifecycleFinding = null;
+  if (build <= 0 || /server/i.test(caption)) {
+    // Build not read, or Windows Server: it has its own support dates, and the
+    // Home/Pro rules below would give a wrong answer for it.
+  } else if (/LTS[CB]/i.test(caption)) {
+    add('info', 'System', 'Long-term servicing edition of Windows', `${osLine}. LTSC and LTSB editions keep their own, longer support dates, so the usual Windows 10 and Windows 11 end dates do not apply.`, {
+      recommendation: 'Check Microsoft’s support dates for this exact edition before advising an upgrade.',
+      links: [LIFECYCLE_LINK],
+    });
+  } else if (build < 10240) {
+    const old = build >= 9600 ? 'Windows 8.1' : build >= 9200 ? 'Windows 8' : build >= 7600 ? 'Windows 7' : 'This version of Windows';
+    outOfSupport = true;
+    lifecycleFinding = add('warning', 'System', `${old} — past end of support`, `${caption} (build ${build}). Microsoft stopped security updates for it years ago, and current browsers and antivirus programs no longer support it either.`, {
+      recommendation: 'It cannot be upgraded in place to Windows 11. Plan a replacement PC, or a clean install of a supported Windows if the hardware is good enough.',
+      explain: 'Without security updates, newly discovered vulnerabilities on this PC stay unpatched. Tell the customer, so that what to do next is their informed decision.',
+      links: [WIN11_LINK],
+    });
+  } else if (build < 22000) {
+    const ready = win11Readiness(d);
+    outOfSupport = true;
+    lifecycleFinding = add(
       'warning',
       'System',
       'Windows 10 — past end of support',
-      `${caption} (build ${build}). Microsoft ended free support for Windows 10 on 14 October 2025; without Extended Security Updates it no longer receives security patches.`,
+      `${caption} (build ${build}). Microsoft ended support for Windows 10 on 14 October 2025, and the extra year of Extended Security Updates for home users ended on 13 October 2026. This PC no longer receives security patches, unless a business has paid for Extended Security Updates through volume licensing.`,
       {
-        recommendation:
-          sys.tpmPresent && sys.secureBoot
-            ? 'This machine has TPM and Secure Boot, so it looks eligible for Windows 11 — plan the in-place upgrade.'
-            : 'Check Windows 11 eligibility (TPM 2.0 + Secure Boot + supported CPU), or enrol the machine in Extended Security Updates.',
+        recommendation: ready.advice,
         explain:
-          'Without security updates, newly discovered vulnerabilities on this PC stay unpatched. Three paths: upgrade to Windows 11 if the hardware qualifies (free), enrol in Extended Security Updates to keep getting patches for a while, or replace the machine. For a shop, flag this to the customer so it is their informed decision.',
+          'Without security updates, newly discovered vulnerabilities on this PC stay unpatched. The choices are to upgrade to Windows 11 if the hardware qualifies (free), or to replace the PC. Businesses can still buy Extended Security Updates through volume licensing until October 2028; home users no longer can. Tell the customer, so that it is their informed decision.',
+        detail: ready.detail,
         actions: [{ label: 'Check for updates', token: 'windows-update' }],
-        links: [{ label: 'Windows 11 & requirements', url: 'https://www.microsoft.com/windows/windows-11' }],
+        links: [WIN11_LINK],
       }
     );
-  } else if (build >= 22000) {
-    add('ok', 'System', 'Windows 11', `${caption}${sys.displayVersion ? ' ' + sys.displayVersion : ''} (build ${build}) — a supported release.`);
+  } else {
+    const rel = win11Release(build);
+    if (!rel) {
+      // Newer than the releases this version of the app knows about.
+      add('ok', 'System', 'Windows 11', `${osLine}.`);
+    } else {
+      // Enterprise and Education editions are patched for a year longer than Home and Pro
+      // ("Pro Education" follows the Pro dates).
+      const end = /enterprise|education/i.test(caption) && !/pro\s+education/i.test(caption) ? rel.endLong : rel.end;
+      if (now > Date.parse(end + 'T23:59:59Z')) {
+        outOfSupport = true;
+        lifecycleFinding = add('warning', 'System', `Windows 11 ${rel.name} — past end of support`, `${osLine}. Microsoft stopped security updates for this release of Windows 11 on ${ukDate(end)}.`, {
+          recommendation: 'Install the current Windows 11 feature update from Windows Update (it is free). If Windows Update does not offer it, check that the PC still meets the Windows 11 requirements.',
+          explain:
+            'Each yearly release of Windows 11 only gets security updates for about two years (three for Enterprise and Education). After that the PC gets no more fixes until it moves to a newer release, which is a normal, free update.',
+          actions: [{ label: 'Open Windows Update', token: 'windows-update' }],
+          links: [LIFECYCLE_LINK],
+        });
+      } else {
+        add('ok', 'System', 'Windows 11', `${osLine} — a supported release (security updates until ${ukDate(end)}).`);
+      }
+    }
   }
 
   if (sys.isAdmin === false) {
@@ -77,11 +127,26 @@ function evaluate(d) {
   }
 
   // ---------- Storage: free space ----------
+  // The collector does not say which volume Windows runs from, so C: is treated
+  // as the system drive. Only the system drive can be "critical": Windows itself
+  // is not affected when a data drive fills up.
   for (const v of arr(d.volumes)) {
+    if (!v) continue;
     const pct = num(v.freePct);
     const freeGB = num(v.freeGB);
+    const sizeGB = num(v.sizeGB);
     const label = `${v.drive}${v.label ? ' (' + v.label + ')' : ''}`;
-    if (pct < 7 || freeGB < 10) {
+    const isSystem = String(v.drive || '').toUpperCase() === 'C:';
+    if (sizeGB <= 0) {
+      // Windows gives no size for a volume it cannot open, e.g. a locked BitLocker drive.
+      add('info', 'Storage', `Could not read ${label}`, 'Windows reported no size for this drive, so its free space could not be checked. It is usually locked by BitLocker, or unreadable.', {
+        recommendation: 'Unlock the drive (or check it in Disk Management), then scan again.',
+      });
+      continue;
+    }
+    // Recovery and maker-tools partitions, and other small volumes, are full by design.
+    if (!isSystem && (sizeGB < 32 || /(^|[^a-z])(recovery|hp_tools|winre|restore|esp|oem)([^a-z]|$)/i.test(String(v.label || '')))) continue;
+    if (isSystem && (pct < 7 || freeGB < 10)) {
       add('critical', 'Storage', `Very low disk space on ${label}`, `${freeGB} GB free of ${v.sizeGB} GB (${pct}%). Windows can become unstable below ~10% free.`, {
         recommendation: 'Free space now: Disk Cleanup, uninstall unused apps, empty the Recycle Bin, and move large files off this drive.',
         explain:
@@ -92,9 +157,14 @@ function evaluate(d) {
           { label: 'Uninstall programs', token: 'programs' },
         ],
       });
-    } else if (pct < 15) {
+    } else if (isSystem && pct < 15) {
       add('warning', 'Storage', `Low disk space on ${label}`, `${freeGB} GB free of ${v.sizeGB} GB (${pct}%).`, {
         recommendation: 'Clear space soon to keep performance and updates healthy.',
+      });
+    } else if (!isSystem && pct < 7) {
+      add('warning', 'Storage', `${label} is nearly full`, `${freeGB} GB free of ${v.sizeGB} GB (${pct}%).`, {
+        recommendation: 'Move or delete files on this drive if more room is needed. A full data drive does not make Windows unstable, but saving or backing up to it will start to fail.',
+        actions: [{ label: 'Storage settings', token: 'storage-settings' }],
       });
     }
   }
@@ -229,6 +299,8 @@ function evaluate(d) {
   const avs = arr(sec.avProducts).filter((a) => a && a.name);
   // Multiple *active* real-time AV engines conflict. productState middle nibble 0x1000 = enabled.
   const activeAvs = avs.filter((a) => (num(a.state) & 0x1000) !== 0);
+  const isDefender = (a) => /windows defender|microsoft defender/i.test(String(a.name));
+  const staleAvs = avs.filter((a) => !isDefender(a) && (num(a.state) & 0x1000) === 0);
   if (activeAvs.length > 1) {
     add('warning', 'Security', 'Multiple active antivirus products', `${activeAvs.map((a) => a.name).join(' + ')} appear to be running real-time protection at once. Two live AV engines fight each other and cause slowdowns and quarantine loops.`, {
       recommendation: 'Keep one real-time AV; fully uninstall the others (leftover trials like Norton/McAfee are common).',
@@ -237,8 +309,10 @@ function evaluate(d) {
       actions: [{ label: 'Uninstall programs', token: 'programs' }],
       detail: avs.map((a) => `${a.name} — state 0x${num(a.state).toString(16)} (${(num(a.state) & 0x1000) ? 'active' : 'off'})`).join('\n'),
     });
-  } else if (avs.length > 1) {
-    add('info', 'Security', 'Leftover antivirus registration', `More than one AV product is registered, but only one looks active. Stale registrations (uninstalled trials) can still cause confusing exclusion/behaviour issues.`, {
+  } else if (staleAvs.length) {
+    // Microsoft Defender is always registered, and reads as "off" whenever another
+    // product is in charge. That is normal, so only third-party products count here.
+    add('info', 'Security', 'Leftover antivirus registration', `${staleAvs.map((a) => a.name).join(', ')} ${staleAvs.length === 1 ? 'is' : 'are'} registered with Windows Security but not running. Stale registrations (uninstalled or expired trials) can still cause confusing exclusion/behaviour issues.`, {
       recommendation: 'Remove any antivirus the customer no longer uses with the vendor’s official removal tool.',
       detail: avs.map((a) => `${a.name} — state 0x${num(a.state).toString(16)} (${(num(a.state) & 0x1000) ? 'active' : 'off'})`).join('\n'),
     });
@@ -254,8 +328,11 @@ function evaluate(d) {
     add('ok', 'Security', 'Real-time protection active', 'Microsoft Defender real-time protection is enabled.');
   }
 
+  // Only when Defender is the antivirus in use: with another product in charge its
+  // definitions stop updating (or read as a huge number), and that is not a fault.
   const sigAge = num(sec.defenderSigAgeDays, -1);
-  if (sigAge >= 7) {
+  const defenderInUse = sec.defenderAV !== false && sec.defenderRTP !== false && !activeAvs.some((a) => !isDefender(a));
+  if (sigAge >= 7 && sigAge <= 3650 && defenderInUse) {
     add('warning', 'Security', 'Antivirus definitions out of date', `Defender signatures are ${sigAge} days old.`, { recommendation: 'Update definitions (Windows Security → Virus & threat protection → Check for updates).' });
   }
 
@@ -327,11 +404,13 @@ function evaluate(d) {
     add('info', 'Stability', 'Unexpected shutdown detected', `${kp} Kernel-Power 41 event(s) in the last 14 days.`);
   }
 
+  // Critical only for blue screens logged in the last 14 days. Dump files on
+  // their own can be years old, so they are just a note.
   const bugs = arr(ev.bugchecks);
   const dumps = num(d.minidumps);
-  if (bugs.length || dumps) {
-    const n = Math.max(bugs.length, dumps);
-    add('critical', 'Stability', 'Blue-screen crashes (BSOD)', `${n} bugcheck/crash dump${n === 1 ? '' : 's'} recorded. Repeated BSODs point to a driver, memory or storage fault.`, {
+  if (bugs.length) {
+    const n = bugs.length;
+    add('critical', 'Stability', 'Blue-screen crashes (BSOD)', `${n} blue-screen crash${n === 1 ? '' : 'es'} recorded in the last 14 days. ${n === 1 ? 'A blue screen points' : 'Repeated blue screens point'} to a driver, memory or storage fault.`, {
       recommendation: 'Check the crash pattern, note the bugcheck code, and test RAM; suspect recently changed drivers/hardware.',
       explain:
         'Reliability Monitor shows the timeline — line up the first crash with a recent driver update, Windows update or new hardware. Event Viewer gives the bugcheck (STOP) code, which usually names the culprit. If crashes are random, run Windows Memory Diagnostic to rule out bad RAM. The dump files are in C:\\Windows\\Minidump.',
@@ -340,6 +419,11 @@ function evaluate(d) {
         { label: 'Event Viewer', token: 'event-viewer' },
       ],
       detail: bugs.map((b) => `${b.time} — ${b.msg}`).join('\n'),
+    });
+  } else if (dumps > 0) {
+    add('info', 'Stability', `${dumps} old crash dump file${dumps === 1 ? '' : 's'} on disk`, 'No blue screens were logged in the last 14 days, but Windows still holds dump files from earlier crashes. They can be months or years old.', {
+      recommendation: 'Open Crash Analysis in TM Toolset to see when each crash happened and what caused it.',
+      actions: [{ label: 'Reliability Monitor', token: 'reliability' }],
     });
   }
 
@@ -453,8 +537,12 @@ function evaluate(d) {
 
   const lastHotfix = d.lastHotfix ? new Date(d.lastHotfix) : null;
   if (lastHotfix && !Number.isNaN(lastHotfix.getTime())) {
-    const days = Math.round((Date.now() - lastHotfix.getTime()) / 86400000);
-    if (days >= 60) {
+    const days = Math.round((now - lastHotfix.getTime()) / 86400000);
+    if (outOfSupport && lifecycleFinding) {
+      // Nothing is stalled: Microsoft has stopped publishing updates for this release.
+      // Say how old the last one is on the end-of-support finding instead.
+      if (days >= 0) lifecycleFinding.detail = [lifecycleFinding.detail, `Last update installed ${days} day${days === 1 ? '' : 's'} ago.`].filter(Boolean).join('\n');
+    } else if (days >= 60) {
       add('warning', 'Maintenance', 'Windows updates look stalled', `The last update was installed ${days} days ago.`, {
         recommendation: 'Run Windows Update; if it keeps failing, reset the update components.',
         actions: [{ label: 'Open Windows Update', token: 'windows-update' }],
@@ -462,7 +550,10 @@ function evaluate(d) {
     }
   }
 
-  const stopped = arr(d.stoppedAutoServices);
+  // Delayed-start and trigger-start services are listed as "Auto" by Windows but
+  // are normally stopped, so the usual ones are left out (as are per-user services).
+  const QUIET_SERVICES = /^(gupdate|gupdatem|edgeupdate|edgeupdatem|googleupdater.*|sppsvc|mapsbroker|remoteregistry|wbiosrvc|trustedinstaller|tiledatamodelsvc|cdpsvc|bits|dosvc|dbupdate|dbupdatem|clr_optimization_.*)$/i;
+  const stopped = arr(d.stoppedAutoServices).filter((s) => s && !QUIET_SERVICES.test(String(s.name || '')) && !/_[0-9a-f]{4,}$/i.test(String(s.name || '')));
   if (stopped.length >= 1) {
     const names = stopped.slice(0, 15).map((s) => `${s.display || s.name}`);
     add('info', 'Maintenance', `${stopped.length} automatic service(s) not running`, 'Services set to start automatically are currently stopped. Usually harmless, occasionally a symptom.', {
@@ -489,7 +580,8 @@ function evaluate(d) {
   // ---------- WHEA hardware errors ----------
   const whea = num(d.wheaErrors);
   if (whea >= 1) {
-    add(whea >= 5 ? 'critical' : 'warning', 'Hardware', 'Hardware errors logged (WHEA)', `${whea} Windows Hardware Error Architecture event(s) in the last 60 days — these come from the CPU, memory or PCIe bus, not software.`, {
+    // Corrected errors (often harmless PCIe ones) are counted too, so only a lot of them is critical.
+    add(whea >= 20 ? 'critical' : 'warning', 'Hardware', 'Hardware errors logged (WHEA)', `${whea} Windows Hardware Error Architecture event(s) in the last 60 days — these come from the CPU, memory or PCIe bus, not software.`, {
       recommendation: 'Test RAM (MemTest), check temperatures, and update firmware/BIOS. Recurring WHEA errors usually mean failing hardware.',
     });
   }
@@ -512,14 +604,34 @@ function evaluate(d) {
       detail: pol.join('\n'),
     });
   }
-  const defs = arr(d.defaults);
-  if (defs.length) {
+  // The collector flags the plain cases itself. Newer collectors also send the raw
+  // values (defaultsRaw), compared here with the Windows defaults so that a second
+  // program appended after the genuine one is caught too.
+  const defs = arr(d.defaults).map((x) => String(x));
+  const assoc = arr(d.assocHijack).map((x) => String(x));
+  const raw = d.defaultsRaw && typeof d.defaultsRaw === 'object' ? d.defaultsRaw : null;
+  if (raw) {
+    if (userinitAltered(raw.userinit, raw.systemRoot) && !defs.some((l) => /^Userinit\s*=/i.test(l))) defs.push(`Userinit = ${String(raw.userinit).trim()}`);
+    const bootLines = bootExecuteLines(raw.bootExecute);
+    if (bootLines.some((l) => !/^autocheck\s+autochk(\s|$)/i.test(l)) && !defs.some((l) => /^BootExecute\s*=/i.test(l))) defs.push(`BootExecute = ${bootLines.join(' | ')}`);
+    const exeCmd = String(raw.exefile == null ? '' : raw.exefile).trim();
+    if (exeCmd && exeCmd !== '"%1" %*' && !assoc.some((l) => /^exefile open command/i.test(l))) assoc.push(`exefile open command = ${exeCmd}`);
+  }
+  const startupDefs = defs.filter((l) => !/^BootExecute\s*=/i.test(l));
+  const bootDefs = defs.filter((l) => /^BootExecute\s*=/i.test(l));
+  if (startupDefs.length) {
     add('critical', 'Security', 'Core Windows startup values have been altered', 'Winlogon / boot values were changed from their defaults — a classic persistence trick for malware that loads itself at logon or boot.', {
       recommendation: 'Investigate for infection and restore these values to Windows defaults.',
-      detail: defs.join('\n'),
+      detail: startupDefs.join('\n'),
     });
   }
-  const assoc = arr(d.assocHijack);
+  if (bootDefs.length) {
+    // A warning, not critical: a few genuine disk and defrag tools add an entry here.
+    add('warning', 'Security', 'Extra program set to run before Windows starts', 'The BootExecute value holds something other than the normal Windows disk check. A few disk and defrag tools add an entry here; so does some malware.', {
+      recommendation: 'If the entry is not a disk tool the customer installed, treat it as a sign of malware and restore the value to "autocheck autochk *".',
+      detail: bootDefs.join('\n'),
+    });
+  }
   if (assoc.length) {
     add('critical', 'Security', 'Executable file association hijacked', 'The handler that runs .exe files has been redirected — malware does this so it launches whenever any program is opened.', {
       recommendation: 'Restore the .exe association to the Windows default (exefile) and run a full malware scan.',
@@ -539,12 +651,20 @@ function evaluate(d) {
   const nd = d.net || {};
   const internet = (nd.internet || '').toLowerCase();
   const apipa = arr(nd.apipa).filter(Boolean);
-  if (apipa.length) {
+  // nd.ipv4 comes from the adapter that is up and has a default gateway. Windows
+  // keeps a 169.254 address on unplugged and virtual adapters, so one of those only
+  // matters when the adapter in use has no proper address either.
+  const liveIps = arr(nd.ipv4).map((x) => String(x || '').trim()).filter(Boolean);
+  const hasRealIp = liveIps.some((ip) => !/^169\.254\./.test(ip));
+  if (apipa.length && !hasRealIp) {
     add('warning', 'Network', 'No IP from DHCP (APIPA address)', `The adapter has a self-assigned 169.254.x.x address — it is not getting an IP from the router.`, {
       recommendation: 'Check the cable/Wi-Fi, run ipconfig /renew, and confirm the router/DHCP is working.',
       explain: 'A 169.254 "APIPA" address is Windows giving up on DHCP. It is the classic "connected but no internet" cause.',
     });
-  } else if (internet && internet !== 'internet') {
+  }
+  // Windows' own status comes from the first network profile, which can be a virtual
+  // adapter. If the PC has just resolved a public name, it is online.
+  if (internet && internet !== 'internet' && nd.dnsResolves !== true) {
     add('warning', 'Network', 'No internet connectivity', `Windows reports this connection as "${nd.internet}".`, { recommendation: 'If it is local-only, the gateway or DNS is the likely culprit.' });
   }
   if (nd.dnsResolves === false) {
@@ -587,20 +707,52 @@ function evaluate(d) {
   }
 
   // ---------- Suspicious persistence ----------
-  const tasks = arr(d.suspiciousTasks);
-  if (tasks.length) {
-    add('warning', 'Security', `${tasks.length} scheduled task(s) running from Temp/AppData`, 'Scheduled tasks launching from temp or user folders are a common malware persistence trick.', {
+  // A warning only for Temp and Public folders. AppData and ProgramData are where
+  // per-user apps (Teams, Discord, Spotify, OneDrive) and many updaters live, so
+  // those are listed once as a note. Files in the Startup folders are not
+  // path-tested (that folder is itself under AppData or ProgramData, so every one
+  // of them would match); they are named in the same note.
+  // Anything that runs from Temp or Public warns, wherever the task is filed: a
+  // task tucked under \Microsoft\Windows\ is a known hiding place. Only Defender's
+  // own tasks are left out, and only when the program itself (not an argument) is
+  // in Defender's folder.
+  const RISKY_PATH = /\\Temp\\|%TEMP%|\\Users\\Public/i;
+  const DEFENDER_EXE = /^\s*"?(?:[a-z]:\\ProgramData|%ProgramData%|%ALLUSERSPROFILE%)\\Microsoft\\Windows Defender\\/i;
+  const tasks = arr(d.suspiciousTasks).filter(Boolean);
+  const riskyTasks = tasks.filter((t) => RISKY_PATH.test(String(t.run || '')));
+  const userTasks = tasks.filter((t) => !RISKY_PATH.test(String(t.run || '')) && !DEFENDER_EXE.test(String(t.run || '')));
+  if (riskyTasks.length) {
+    add('warning', 'Security', `${riskyTasks.length} scheduled task(s) running from a temporary or public folder`, 'Scheduled tasks that launch from a Temp or Public folder are a common malware persistence trick.', {
       recommendation: 'Review these in Task Scheduler and delete anything you do not recognise.',
       actions: [{ label: 'Open Task Scheduler', token: 'task-scheduler' }],
-      detail: tasks.slice(0, 15).map((t) => `${t.path || ''}${t.name}  →  ${t.run}`).join('\n'),
+      detail: riskyTasks.slice(0, 15).map((t) => `${t.path || ''}${t.name}  →  ${t.run}`).join('\n'),
     });
   }
-  const suspStartup = arr(d.startup).filter((s) => /\\Temp\\|\\AppData\\|\\ProgramData\\|\\Users\\Public|%TEMP%|%APPDATA%/i.test(s.command || ''));
-  if (suspStartup.length) {
-    add('warning', 'Security', `${suspStartup.length} startup item(s) running from Temp/AppData`, 'Auto-start entries pointing at temp or user folders are a common malware persistence location.', {
+  const pathStartup = arr(d.startup).filter((s) => s && s.source !== 'StartupFolder');
+  const riskyStartup = pathStartup.filter((s) => RISKY_PATH.test(String(s.command || '')));
+  const userStartup = pathStartup.filter((s) => !RISKY_PATH.test(String(s.command || '')) && /\\AppData\\|\\ProgramData\\|%APPDATA%|%LOCALAPPDATA%|%PROGRAMDATA%/i.test(String(s.command || '')));
+  if (riskyStartup.length) {
+    add('warning', 'Security', `${riskyStartup.length} startup item(s) running from a temporary or public folder`, 'Auto-start entries that point at a Temp or Public folder are a common malware persistence location.', {
       recommendation: 'Review these startup entries and remove anything unexpected.',
       actions: [{ label: 'Open Startup settings', token: 'startup-apps' }],
-      detail: suspStartup.slice(0, 15).map((s) => `${s.name}  →  ${s.command}`).join('\n'),
+      detail: riskyStartup.slice(0, 15).map((s) => `${s.name}  →  ${s.command}`).join('\n'),
+    });
+  }
+  const folderStartup = arr(d.startup).filter((s) => s && s.source === 'StartupFolder' && !/^desktop\.ini$/i.test(String(s.name || '')));
+  const userItems = userTasks.length + userStartup.length + folderStartup.length;
+  if (userItems) {
+    add('info', 'Security', `${userItems} item${userItems === 1 ? ' starts' : 's start'} from a user folder`, 'These start by themselves from AppData or ProgramData. That is normal for apps such as Teams, Discord, Spotify and OneDrive, and for many updaters. Malware uses the same folders, so look down the list for anything you do not recognise.', {
+      recommendation: 'No action needed unless something on the list is unexpected.',
+      actions: [
+        { label: 'Open Startup settings', token: 'startup-apps' },
+        { label: 'Open Task Scheduler', token: 'task-scheduler' },
+      ],
+      detail: userStartup
+        .slice(0, 15)
+        .map((s) => `Startup: ${s.name}  →  ${s.command}`)
+        .concat(folderStartup.slice(0, 15).map((s) => `Startup folder: ${s.name}`))
+        .concat(userTasks.slice(0, 15).map((t) => `Task: ${t.path || ''}${t.name}  →  ${t.run}`))
+        .join('\n'),
     });
   }
 
@@ -629,10 +781,11 @@ function evaluate(d) {
   }
 
   // ---------- Time sync ----------
+  // On a PC that is not on a domain the Windows Time service starts on demand and is
+  // normally stopped, so a stopped service is not reported. What matters is where
+  // the time comes from.
   const ts = d.timeSync || {};
-  if (ts.service && String(ts.service).toLowerCase() !== 'running') {
-    add('info', 'Maintenance', 'Clock-sync service not running', `The Windows Time service is "${ts.service}". A drifting clock breaks Windows Update and secure (HTTPS) sites.`, { recommendation: 'Start and enable the Windows Time (w32time) service.' });
-  } else if (ts.source && /local cmos/i.test(String(ts.source))) {
+  if (ts.source && /local cmos|free-running/i.test(String(ts.source))) {
     add('info', 'Maintenance', 'Clock not syncing to the internet', 'The time source is the local hardware clock, not an internet time server — it can drift and break updates/secure sites.', { recommendation: 'Point w32time at an NTP server and resync (w32tm /resync).' });
   }
 
@@ -654,16 +807,116 @@ function evaluate(d) {
   return { findings, counts, score, summary };
 }
 
+// The drive's name from its WMI instance path, e.g.
+// "SCSI\Disk&Ven_WDC&Prod_WD10EZEX-08WN4A0\4&1a2b&0&000000_0" -> "WDC WD10EZEX-08WN4A0".
+function smartDriveName(instance) {
+  const s = String(instance || '');
+  const tidy = (x) => String(x || '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
+  let m = /Prod_([^\\]+)/i.exec(s);
+  if (m) {
+    const ven = /Ven_([^&\\]+)/i.exec(s);
+    return tidy((ven ? ven[1] + ' ' : '') + m[1]);
+  }
+  m = /\\Disk([^\\]+)/i.exec(s);
+  return m ? tidy(m[1]) : '';
+}
+
 function smartDetail(s) {
   const bits = [];
+  const drive = smartDriveName(s.instance);
+  if (drive) bits.push(`Drive: ${drive}`);
   if (s.reallocatedSectors != null) bits.push(`Reallocated sectors (5): ${s.reallocatedSectors}`);
   if (s.pendingSectors != null) bits.push(`Pending sectors (197): ${s.pendingSectors}`);
   if (s.offlineUncorrectable != null) bits.push(`Uncorrectable (198): ${s.offlineUncorrectable}`);
   if (s.reportedUncorrectable != null) bits.push(`Reported uncorrectable (187): ${s.reportedUncorrectable}`);
   if (s.reallocationEvents != null) bits.push(`Reallocation events (196): ${s.reallocationEvents}`);
   if (s.powerOnHours != null) bits.push(`Power-on hours: ${s.powerOnHours}`);
-  if (s.temperatureC != null) bits.push(`Temperature: ${s.temperatureC} °C`);
+  // Many drives pack the lowest and highest temperatures into the same raw value;
+  // the current one is the low byte. Anything outside 1-100 is not a temperature.
+  const t = num(s.temperatureC, -1) >= 0 ? num(s.temperatureC, -1) % 256 : -1;
+  if (t >= 1 && t <= 100) bits.push(`Temperature: ${t} °C`);
   return bits.join('\n');
+}
+
+// ---- Windows 11 releases and upgrade requirements ----
+// Last day of security updates for each Windows 11 release: Home/Pro, then
+// Enterprise/Education (which run a year longer). From Microsoft's lifecycle pages.
+const WIN11_RELEASES = [
+  { build: 22000, name: '21H2', end: '2023-10-10', endLong: '2024-10-08' },
+  { build: 22621, name: '22H2', end: '2024-10-08', endLong: '2025-10-14' },
+  { build: 22631, name: '23H2', end: '2025-11-11', endLong: '2026-11-10' },
+  { build: 26100, name: '24H2', end: '2026-10-13', endLong: '2027-10-12' },
+  { build: 26200, name: '25H2', end: '2027-10-12', endLong: '2028-10-10' },
+];
+
+// The release a build number belongs to, or null for one newer than the table.
+function win11Release(build) {
+  if (build >= 27000) return null;
+  let hit = null;
+  for (const r of WIN11_RELEASES) if (build >= r.build) hit = r;
+  return hit;
+}
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+// '2026-10-13' -> '13 October 2026'
+function ukDate(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso));
+  return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : String(iso);
+}
+
+// Is the processor one Windows 11 supports? true / false, or null when it cannot be
+// settled. The rules live in win11.js (one set, taken from Microsoft’s published lists).
+function win11Cpu(name) {
+  const c = win11.classifyCpu(name);
+  return c.state === 'pass' ? true : c.state === 'fail' ? false : null;
+}
+
+// Words the Windows 11 advice for the out-of-support finding from win11.assess().
+// data is the whole scan (system, volumes, physicalDisks).
+function win11Readiness(data) {
+  const r = win11.assess(data);
+  const line = (x) => x.label + (x.found ? ': ' + x.found : '') + (x.state !== 'pass' && x.fix ? '. ' + x.fix : '');
+  const ok = r.rows.filter((x) => x.state === 'pass').map(line);
+  const fails = r.rows.filter((x) => x.state === 'fail').map(line);
+  const unknown = r.rows.filter((x) => x.state === 'unsure').map(line);
+  let advice;
+  if (r.verdict === 'no') {
+    advice = 'This PC does not meet the Windows 11 requirements. ' + r.summary + ' The details list each requirement and what was found.';
+  } else if (r.verdict === 'unsure') {
+    advice = 'No Windows 11 blockers were found, but some requirements could not be checked (see the details). ' + r.summary + ' Run Microsoft’s PC Health Check to confirm before planning the upgrade.';
+  } else if (r.verdict === 'firmware') {
+    advice = 'This PC can run Windows 11 once a BIOS setting is changed. ' + r.summary + ' Then run Microsoft’s PC Health Check to confirm, back up, and plan the free in-place upgrade.';
+  } else {
+    advice = 'This PC passes the Windows 11 checks this scan can make (64-bit, processor, memory, storage, TPM 2.0 and Secure Boot), so plan the free in-place upgrade. Back up first, and run Microsoft’s PC Health Check to confirm.';
+  }
+  const detail = ['Windows 11 requirements:']
+    .concat(ok.map((x) => '  OK: ' + x))
+    .concat(fails.map((x) => '  Not met: ' + x))
+    .concat(unknown.map((x) => '  Not checked: ' + x))
+    .join('\n');
+  return { verdict: r.verdict, ok, fails, unknown, advice, detail };
+}
+
+// Winlogon "Userinit" should hold only Windows' own userinit.exe. True when it
+// holds anything else, including a second program added after the genuine one.
+function userinitAltered(value, systemRoot) {
+  const v = String(value == null ? '' : value).trim();
+  if (!v) return false;
+  const parts = v.split(',').map((p) => p.trim().replace(/^"|"$/g, '').toLowerCase()).filter(Boolean);
+  if (parts.length !== 1) return true;
+  const root = String(systemRoot || 'C:\\Windows').toLowerCase().replace(/\\+$/, '');
+  const genuine = [root + '\\system32\\userinit.exe', 'c:\\windows\\system32\\userinit.exe', '%systemroot%\\system32\\userinit.exe', '%windir%\\system32\\userinit.exe', 'userinit.exe', 'userinit'];
+  return !genuine.includes(parts[0]);
+}
+
+// BootExecute is a list of lines; the collector may send an array or one string.
+function bootExecuteLines(value) {
+  return arr(value)
+    .map((x) => String(x == null ? '' : x))
+    .join('\n')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
 }
 
 function diskDetail(p) {
@@ -691,4 +944,4 @@ function buildSummary(sys, counts) {
   return line;
 }
 
-module.exports = { evaluate };
+module.exports = { evaluate, win11Cpu, win11Readiness, win11Release, smartDriveName, userinitAltered };

@@ -431,6 +431,18 @@ $out.assocHijack = Safe {
   $issues
 }
 
+# ---------- Raw values behind the two checks above ----------
+# rules.js compares these with the Windows defaults, which also catches a second
+# program added after the genuine one (the checks above only see a missing original).
+$out.defaultsRaw = Safe {
+  [ordered]@{
+    systemRoot  = "$env:SystemRoot"
+    userinit    = "$((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name Userinit -ErrorAction SilentlyContinue).Userinit)"
+    bootExecute = @((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name BootExecute -ErrorAction SilentlyContinue).BootExecute | ForEach-Object { "$_" })
+    exefile     = "$((Get-ItemProperty 'Registry::HKEY_CLASSES_ROOT\exefile\shell\open\command' -ErrorAction SilentlyContinue).'(default)')"
+  }
+}
+
 # ---------- Stuck print jobs (Win32_PrintJob is non-blocking, unlike Get-PrintJob) ----------
 $out.printJobs = Safe {
   $jobs = @(Get-CimInstance Win32_PrintJob -OperationTimeoutSec 10)

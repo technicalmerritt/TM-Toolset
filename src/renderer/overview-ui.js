@@ -167,13 +167,18 @@
 
     // Crashes
     if (crRes && crRes.ok && crRes.data) {
-      const dumps = arr(crRes.data.dumps).length;
+      // Only dumps written in the last 30 days are "recent blue screens"; older files
+      // still on disk are mentioned, not counted (the same rule as the Crash tab).
+      const tl = crashTally(crRes.data);
+      const dumps = tl.recent;
+      const olderTxt = tl.older ? tl.older + ' older dump' + (tl.older === 1 ? '' : 's') + ' on file' : '';
       const cls = dumps > 0 ? 'warn' : 'good';
       bump(cls);
-      if (dumps > 0) attention.push(dumps + ' crash dump' + (dumps === 1 ? '' : 's'));
-      els.grid.appendChild(tile('crash', 'Crashes', String(dumps), dumps ? 'recent blue screens' : 'no recent crashes', cls));
+      if (dumps > 0) attention.push(dumps + ' recent crash dump' + (dumps === 1 ? '' : 's'));
+      els.grid.appendChild(tile('crash', 'Crashes', String(dumps), dumps ? 'recent blue screens' : olderTxt ? 'no recent crashes · ' + olderTxt : 'no recent crashes', cls));
       // The same rule as the Crash tab: crash events count even with no dump file.
       const evs = arr(crRes.data.events).length;
+      // (The wording stays within the words the saved job notes allow: see jobs-store.js.)
       jobNote('crash', dumps ? dumps + ' crash' + (dumps === 1 ? '' : 'es') + ' on record' : evs ? evs + ' crash event' + (evs === 1 ? '' : 's') + ' on record' : 'No crashes on record', dumps || evs ? 'warn' : 'ok');
     } else {
       failed++;
@@ -233,10 +238,17 @@
     }
   }
 
+  // Recent and older crash dumps (see TMCrash.tally in crash-ui.js).
+  function crashTally(data) {
+    if (window.TMCrash && window.TMCrash.tally) return window.TMCrash.tally(data);
+    return { recent: arr(data && data.dumps).length, older: 0, days: 30 };
+  }
+
   function esc(s) { return ('' + (s == null ? '' : s)).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
   function passportHtml(d) {
     const now = new Date().toLocaleString();
-    const row = (k, v) => v ? ('<tr><td>' + esc(k) + '</td><td>' + esc(v) + '</td></tr>') : '';
+    // Only a missing value leaves a row out. A count of 0 is good news and is printed.
+    const row = (k, v) => (v == null || v === '') ? '' : ('<tr><td>' + esc(k) + '</td><td>' + esc(v) + '</td></tr>');
     let drives = '';
     if (d.dr && d.dr.ok && d.dr.data) {
       for (const dv of arr(d.dr.data.drives)) {
@@ -249,18 +261,33 @@
       if (st === 'ok') { const b = TB.primary(d.bat.data); const w = TB.wearOf(b); const g = TB.band(w); batt = row('Battery', w != null ? (g.health + '% health (' + w + '% worn) · ' + g.short) : 'wear could not be read'); }
       else if (st === 'error' || st === 'unreadable') batt = row('Battery', 'could not be read');
       else if (TB && TB.isLaptopRole(d.bat.data)) batt = row('Battery', 'laptop, but no battery reporting (dead or disconnected?)'); }
-    const bios = (d.bios && d.bios.ok && d.bios.data) ? d.bios.data : {};
+    const biosRead = !!(d.bios && d.bios.ok && d.bios.data);
+    const bios = biosRead ? d.bios.data : {};
+    // "Not detected" is only claimed when the BIOS details were actually read.
+    const tpmRow = biosRead ? row('TPM', bios.tpmPresent ? (bios.tpmVersion || 'present') : 'not detected') : row('TPM', 'could not be read');
     const net = (d.net && d.net.ok && d.net.data) ? d.net.data : {};
     const warns = arr(net.warnings).map((w) => '<li>' + esc(w.title) + '</li>').join('');
-    const crashes = (d.cr && d.cr.ok && d.cr.data) ? arr(d.cr.data.dumps).length : '—';
-    const devProblems = (d.dev && d.dev.ok && d.dev.data) ? num(d.dev.data.problemCount) : '—';
+    let crashes = '—';
+    if (d.cr && d.cr.ok && d.cr.data) {
+      const tl = crashTally(d.cr.data);
+      const olderTxt = tl.older ? tl.older + ' older dump' + (tl.older === 1 ? '' : 's') + ' on file' : '';
+      // A blue screen can be logged with no dump file (dumps switched off, or cleaned
+      // up), so "none on record" is only said when the event log agrees.
+      const cut = Date.now() - tl.days * 86400000;
+      const logged = tl.recent ? 0 : arr(d.cr.data.events).filter((e) => e && e.kind === 'bugcheck' && Date.parse(e.time) >= cut).length;
+      crashes = tl.recent ? tl.recent + ' in the last ' + tl.days + ' days' + (olderTxt ? ' (' + olderTxt + ')' : '')
+        : logged ? logged + ' logged in the last ' + tl.days + ' days, no dump file' + (olderTxt ? ' (' + olderTxt + ')' : '')
+        : olderTxt ? '0 in the last ' + tl.days + ' days (' + olderTxt + ')' : '0 - none on record';
+    }
+    let devProblems = '—';
+    if (d.dev && d.dev.ok && d.dev.data) { const pc = num(d.dev.data.problemCount); devProblems = pc ? String(pc) : '0 - none found'; }
     return '<!doctype html><html><head><meta charset="utf-8"><title>Health Passport</title><style>'
       + 'body{font-family:Segoe UI,Arial,sans-serif;color:#1b2430;max-width:800px;margin:24px auto;padding:0 16px}'
       + 'h1{color:#f26419;margin:0 0 4px}h2{color:#15294a;border-bottom:2px solid #f26419;padding-bottom:4px;margin-top:26px}'
       + 'table{width:100%;border-collapse:collapse;margin-top:6px}td{padding:6px 8px;border-bottom:1px solid #e3e7ee;font-size:14px}'
       + 'td:first-child{color:#5a6475;width:38%}.muted{color:#8a93a3;font-size:12px}ul{font-size:14px}</style></head><body>'
       + '<h1>Machine Health Passport</h1><p class="muted">' + esc(now) + ' · Technical Merritt Computer Services</p>'
-      + '<h2>System</h2><table>' + row('Make / model', [bios.sysVendor, bios.sysModel].filter(Boolean).join(' ')) + row('BIOS', [bios.biosVendor, bios.biosVersion, bios.biosDate].filter(Boolean).join(' ')) + row('Firmware', bios.firmwareType) + row('Secure Boot', bios.secureBoot) + row('TPM', bios.tpmPresent ? (bios.tpmVersion || 'present') : 'not detected') + '</table>'
+      + '<h2>System</h2><table>' + row('Make / model', [bios.sysVendor, bios.sysModel].filter(Boolean).join(' ')) + row('BIOS', [bios.biosVendor, bios.biosVersion, bios.biosDate].filter(Boolean).join(' ')) + row('Firmware', bios.firmwareType) + row('Secure Boot', bios.secureBoot) + tpmRow + '</table>'
       + '<h2>Storage</h2><table>' + (drives || '<tr><td>Drives</td><td>—</td></tr>') + '</table>'
       + '<h2>Power & Stability</h2><table>' + (batt || row('Battery', 'N/A (desktop)')) + row('Recent crashes', crashes) + row('Device problems', devProblems) + '</table>'
       + '<h2>Network</h2><table>' + row('IPv4', net.ipv4) + row('Gateway', net.gateway) + '</table>' + (warns ? ('<ul>' + warns + '</ul>') : '<p class="muted">No network gotchas.</p>')
@@ -287,7 +314,9 @@
       if (t && msg) { t.textContent = msg; t.classList.add('toast--show'); setTimeout(() => t.classList.remove('toast--show'), 3000); }
     };
     try {
-      const res = await window.report.saveHtml({ name: 'TM-Health-Passport-' + new Date().toISOString().slice(0, 10), html });
+      // Main adds the date, the time and the ticket number (when one is loaded) to the name.
+      const tk = window.activeTicket && window.activeTicket.get();
+      const res = await window.report.saveHtml({ name: 'TM-Health-Passport', ticket: tk && tk.number != null ? String(tk.number) : '', html });
       toast((res && res.ok) ? 'Health passport saved.' : ((res && res.cancelled) ? '' : 'Save failed.'));
     } catch {
       // A thrown save (not just a falsy result) must still be reported, or the button

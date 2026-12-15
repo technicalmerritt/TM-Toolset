@@ -39,10 +39,8 @@ $out.os = [ordered]@{
   lastBoot       = Safe { $os.LastBootUpTime.ToString('yyyy-MM-dd HH:mm') }
   uptimeHours    = Safe { [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalHours, 1) }
   bootMode       = $cs.BootupState
-  registeredUser = $os.RegisteredUser
   loggedInUser   = Safe { "$env:USERDOMAIN\$env:USERNAME" }
-  activation     = Safe { if ($lic.LicenseStatus -eq 1) { 'Activated' } else { 'Not activated' } }
-  productId      = $os.SerialNumber
+  activation     = Safe { if ($null -eq $lic) { $null } elseif ($lic.LicenseStatus -eq 1) { 'Activated' } else { 'Not activated' } }
 }
 
 Step 'Hardware'
