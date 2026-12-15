@@ -97,7 +97,8 @@
 
   // Guided jobs: show each quick result beside its step. These are notes only
   // (done: false); the step is ticked when its own tool is opened and read.
-  function jobNote(key, text, kind) { if (window.TMJobs) window.TMJobs.signal(key, { text, kind, done: false }); }
+  // hint: a tool's own result is never replaced by one of these.
+  function jobNote(key, text, kind) { if (window.TMJobs) window.TMJobs.signal(key, { text, kind, done: false, hint: true }); }
 
   function render(drRes, batRes, crRes, devRes, netRes) {
     const attention = [];
@@ -129,7 +130,8 @@
         if (unknown > 0) attention.push(unknown + ' drive' + (unknown === 1 ? '' : 's') + ' whose SMART can’t be read');
         const sub = ds.length + ' drive' + (ds.length === 1 ? '' : 's') + ' · worst health' + (unknown ? ' · ' + unknown + ' unreadable' : '');
         els.grid.appendChild(tile('drives', 'Drive Health', worst + '%', sub, cls));
-        jobNote('drives', 'Worst drive ' + worst + '%', cls === 'good' ? 'ok' : cls);
+        // A drive that cannot be read is never part of a green result.
+        jobNote('drives', 'Worst drive ' + worst + '%' + (unknown ? ', ' + unknown + ' not readable' : ''), cls === 'good' ? (unknown ? 'warn' : 'ok') : cls);
       }
     } else {
       failed++;
@@ -141,7 +143,8 @@
     const bState = batRes && batRes.ok && batRes.data && TB ? TB.outcome(batRes.data) : 'error';
     if (bState === 'none' || bState === 'ups-only') {
       const laptop = TB.isLaptopRole(batRes.data);
-      if (window.TMJobs) window.TMJobs.fact('laptop', !!laptop);
+      // true, false, or "could not tell" (null), which leaves the Battery step in.
+      if (window.TMJobs) window.TMJobs.fact('laptop', laptop);
       if (laptop) { bump('warn'); attention.push('laptop battery not reporting'); els.grid.appendChild(tile('battery', 'Battery', '?', 'laptop, but no battery reporting', 'warn')); }
       else els.grid.appendChild(tile('battery', 'Battery', 'N/A', 'no battery reported', ''));
     } else if (bState === 'ok') {
@@ -169,7 +172,9 @@
       bump(cls);
       if (dumps > 0) attention.push(dumps + ' crash dump' + (dumps === 1 ? '' : 's'));
       els.grid.appendChild(tile('crash', 'Crashes', String(dumps), dumps ? 'recent blue screens' : 'no recent crashes', cls));
-      jobNote('crash', dumps ? dumps + ' crash' + (dumps === 1 ? '' : 'es') + ' on record' : 'No crashes on record', dumps ? 'warn' : 'ok');
+      // The same rule as the Crash tab: crash events count even with no dump file.
+      const evs = arr(crRes.data.events).length;
+      jobNote('crash', dumps ? dumps + ' crash' + (dumps === 1 ? '' : 'es') + ' on record' : evs ? evs + ' crash event' + (evs === 1 ? '' : 's') + ' on record' : 'No crashes on record', dumps || evs ? 'warn' : 'ok');
     } else {
       failed++;
       els.grid.appendChild(tile('crash', 'Crashes', '—', 'could not read', ''));

@@ -18,7 +18,11 @@
   let ready = false;       // first load finished
   let saveTimer = null;
   let pickerOpen = false;
+  let stale = 0;           // when an old job was last touched; set until the technician says "carry on"
+  let target = '';         // the step last opened from the list or the bar
+  let barSig = '';         // what the bar is showing, so it is only rebuilt when that changes
   const seen = {};         // results tools have reported since the app opened on this PC
+  const STALE_MS = 12 * 3600 * 1000;
 
   function $(s) { return document.querySelector(s); }
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
@@ -39,6 +43,12 @@
   }
   function ticket() { return (window.activeTicket && window.activeTicket.get && window.activeTicket.get()) || null; }
   function hhmm(ms) { try { return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); } catch { return ''; } }
+  function sameDay(a, b) { const x = new Date(a), y = new Date(b); return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate(); }
+  // Always day-then-month ("3 Dec"), whatever the PC's region is set to.
+  function dayStr(ms) { try { return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); } catch { return ''; } }
+  // "14:05" for today, "3 Dec 14:05" for any other day, so an old tick is never
+  // mistaken for today's work.
+  function whenStr(ms) { return sameDay(ms, Date.now()) ? hhmm(ms) : (dayStr(ms) + ' ' + hhmm(ms)).trim(); }
 
   // ---------- state ----------
   function answers() {
@@ -85,7 +95,11 @@
     const open = planned.steps.filter(isOpen);
     if (!open.length) return null;
     const vis = visibleTabs();
-    return open.find((s) => stepTab(s) && vis.has(stepTab(s))) || open[0];
+    const on = (s) => stepTab(s) && vis.has(stepTab(s));
+    // Two open steps can share a tool (Intake and Final checks): the one that
+    // was opened wins, so the bar never ticks a different step.
+    const asked = target && open.find((s) => s.id === target && on(s));
+    return asked || open.find(on) || open[0];
   }
   function nextAfter(step) {
     if (!planned || !step) return null;
@@ -109,6 +123,7 @@
   function setStep(step, st, extra) {
     if (!entry || !entry.job) return;
     if (step.live && st === 'done') return;
+    stale = 0;
     entry.steps = entry.steps || {};
     const cur = entry.steps[step.id] || {};
     const next = { st: st, at: Date.now() };
@@ -134,8 +149,11 @@
       return;
     }
     if (STORAGE_SUB[tab] && window.tmStorage) {
-      const s = document.querySelector('.tab[data-tab="storage"]'); if (s) s.click();
+      // Choose the part of Storage BEFORE opening it. The other way round,
+      // Storage first shows whatever was open last (usually Drive Health),
+      // which would load and tick the Drive health step unseen.
       window.tmStorage.show(STORAGE_SUB[tab]);
+      const s = document.querySelector('.tab[data-tab="storage"]'); if (s) s.click();
       clickSub(tab, sub);
       return;
     }
@@ -150,6 +168,7 @@
   function go(step) {
     const g = step.go;
     if (!g) return;
+    target = step.id;
     if (g.focus === 'ticket') {
       if (ticket()) toast('Ticket #' + ticket().number + ' is already chosen. Clear it in the top bar to pick another.');
       else if (!focusTicket()) toast('Type the ticket number in the box at the top.');
@@ -182,12 +201,14 @@
   async function start(jobId) {
     const job = D.JOBS.find((j) => j.id === jobId);
     if (!job) return;
-    if (entry && entry.job && entry.job !== jobId && counts().closed > 0) {
+    // The job already running: keep its ticks and just close the picker.
+    if (entry && entry.job === jobId && !stale) { pickerOpen = false; render(); const t = document.getElementById('jobPlanTitle'); if (t) t.focus(); return; }
+    if (entry && entry.job && entry.job !== jobId && !stale && counts().closed > 0) {
       const ok = window.tmConfirm ? await window.tmConfirm('Start “' + job.name + '” instead?\n\nThe ticks on the current job will be cleared.') : true;
       if (!ok) return;
     }
     entry = { job: jobId, opts: {}, steps: {}, startedAt: Date.now() };
-    pickerOpen = false;
+    pickerOpen = false; stale = 0; target = '';
     replan();
     // Checks that already ran since the app opened here show their result
     // straight away. Only the Overview's quick checks count as done; every
@@ -199,9 +220,24 @@
   }
   async function noJob() {
     entry = { job: null, dismissed: true, opts: {}, steps: {} };
-    planned = null; pickerOpen = false;
+    planned = null; pickerOpen = false; stale = 0; target = '';
     await saveNow();
     render();
+  }
+  // An old job found on this PC: forget it and ask what the job is today.
+  async function startAgain() {
+    clearTimeout(saveTimer); saveTimer = null;
+    entry = null; planned = null; pickerOpen = false; stale = 0; target = '';
+    let ok = false;
+    try { const res = (window.jobs && window.jobs.clear) ? await window.jobs.clear() : null; ok = !!(res && res.ok); } catch { ok = false; }
+    render();
+    if (!ok) toast('The old step list could not be removed from the USB stick.', 'error');
+    const t = document.getElementById('jobPickTitle'); if (t) t.focus();
+  }
+  function carryOn() {
+    stale = 0;
+    render();
+    const t = document.getElementById('jobPlanTitle'); if (t) t.focus();
   }
   async function finish() {
     if (!entry || !entry.job) return;
@@ -215,7 +251,7 @@
     // until the app is next opened here, when it is most likely a new job.
     clearTimeout(saveTimer); saveTimer = null;
     entry = { job: null, dismissed: true, opts: {}, steps: {} };
-    planned = null; pickerOpen = false;
+    planned = null; pickerOpen = false; stale = 0; target = '';
     let ok = false;
     try { const res = (window.jobs && window.jobs.clear) ? await window.jobs.clear() : null; ok = !!(res && res.ok); } catch { ok = false; }
     render();
@@ -232,12 +268,16 @@
   function summaryHtml() {
     const e = window.tmEsc || ((s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
     const c = counts();
-    const out = ['<p><strong>TM Toolset &mdash; ' + e(planned.job.name) + '</strong><br>' + e(new Date().toLocaleString()) + ' &middot; ' + c.done + ' of ' + c.total + ' steps done</p>'];
+    // Say when the job was started if that was not today, and date any tick
+    // from an earlier day, so old work is never read as today's.
+    const began = entry && entry.startedAt && !sameDay(entry.startedAt, Date.now()) ? ' &middot; job started ' + e(dayStr(entry.startedAt)) : '';
+    const out = ['<p><strong>TM Toolset &mdash; ' + e(planned.job.name) + '</strong><br>' + e(new Date().toLocaleString()) + ' &middot; ' + c.done + ' of ' + c.total + ' steps done' + began + '</p>'];
     for (const g of planned.groups) {
       out.push('<p><strong>' + e(g.title) + '</strong></p><ul>');
       for (const s of g.steps) {
         const st = stepState(s);
-        const word = st.st === 'done' ? 'Done' : st.st === 'skip' ? 'Skipped' : 'Not done';
+        const old = st.st === 'done' && st.at && !sameDay(st.at, Date.now()) ? ' on ' + dayStr(st.at) : '';
+        const word = st.st === 'done' ? 'Done' + old : st.st === 'skip' ? 'Skipped' : 'Not done';
         // The ticket step's own text ("Ticket #123") adds nothing on that ticket.
         const note = s.live ? '' : st.note;
         out.push('<li>' + e(s.title) + ': ' + word + (note ? ' (' + e(note) + ')' : '') + '</li>');
@@ -249,6 +289,7 @@
   }
   async function postSummary(b) {
     if (!planned) return;
+    if (stale) { toast('This job was started on ' + dayStr(stale) + '. Choose “Carry on” or “Start again” first.', 'error'); return; }
     const t = ticket();
     if (!t) { toast('Pick the ticket first, in the box at the top.', 'error'); focusTicket(); return; }
     if (!(window.syncro && window.syncro.lookup && window.tmSyncroPost)) { toast('Syncro is not set up. Add it in Settings.', 'error'); return; }
@@ -264,7 +305,8 @@
         toast('Ticket #' + t.number + ' could not be confirmed in Syncro, so nothing was posted. Pick the ticket again.', 'error');
         return;
       }
-      const ok = window.tmConfirm ? await window.tmConfirm('Post the “' + planned.job.name + '” summary to ticket #' + t.number + ' as a private note?') : true;
+      const began = entry && entry.startedAt && !sameDay(entry.startedAt, Date.now()) ? ' (job started ' + dayStr(entry.startedAt) + ')' : '';
+      const ok = window.tmConfirm ? await window.tmConfirm('Post the “' + planned.job.name + '” summary' + began + ' to ticket #' + t.number + ' as a private note?') : true;
       if (!ok) return;
       b.textContent = label;
       await window.tmSyncroPost(b, 'TM Toolset — ' + planned.job.name, summaryHtml());
@@ -276,26 +318,29 @@
   // ---------- rendering: picker ----------
   function cardMeta(job) {
     const n = D.plan(job.id, { laptop: true, managed: true, data: true }).steps.length;
-    return n + ' steps' + (job.mins ? ' · about ' + job.mins + ' min' : '');
+    // The most the job can have; a desktop or a one-off customer gets fewer.
+    return 'Up to ' + n + ' steps' + (job.mins ? ' · about ' + job.mins + ' min' : '');
   }
   function renderPicker(host) {
     const head = el('div', 'job-pick__head');
     const h = el('h2', 'job-pick__title', 'What’s the job?'); h.id = 'jobPickTitle'; h.tabIndex = -1;
     head.appendChild(h);
     const skip = btn('job-link', (entry && entry.job) ? 'Keep the current job' : 'No job, just show me the tools');
-    skip.addEventListener('click', () => { if (entry && entry.job) { pickerOpen = false; render(); } else noJob(); });
+    skip.dataset.fkey = 'pick:skip';
+    skip.addEventListener('click', () => { if (entry && entry.job) { pickerOpen = false; render(); const t = document.getElementById('jobPlanTitle'); if (t) t.focus(); } else noJob(); });
     head.appendChild(skip);
     host.appendChild(head);
     host.appendChild(el('p', 'muted job-pick__sub', 'Pick one and the app lines up the right tools in the right order for this PC. You can skip any step.'));
     const grid = el('div', 'job-cards');
-    grid.setAttribute('role', 'list');
     for (const job of D.JOBS) {
-      const c = btn('job-card' + (entry && entry.job === job.id ? ' job-card--on' : ''));
-      c.setAttribute('role', 'listitem');
+      const on = !!(entry && entry.job === job.id && !stale);
+      const c = btn('job-card' + (on ? ' job-card--on' : ''));
+      c.dataset.fkey = 'card:' + job.id;
+      if (on) c.setAttribute('aria-current', 'true');
       c.appendChild(icon(job.ico, 'job-card__ico'));
       c.appendChild(el('span', 'job-card__name', job.name));
       c.appendChild(el('span', 'job-card__blurb', job.blurb));
-      c.appendChild(el('span', 'job-card__meta', cardMeta(job)));
+      c.appendChild(el('span', 'job-card__meta', (on ? 'Current job · ' : '') + cardMeta(job)));
       c.addEventListener('click', () => start(job.id));
       grid.appendChild(c);
     }
@@ -304,9 +349,10 @@
 
   // ---------- rendering: step list ----------
   function answerChip(key) {
-    const a = answers();
     const def = D.ASKS[key];
-    const val = a[key];
+    // The plan's own answers, which include the ones a job fixes (a
+    // Maintenance visit is always a managed client).
+    const val = planned.answers[key];
     const fixed = planned.job.fixed && typeof planned.job.fixed[key] === 'boolean';
     const text = typeof val === 'boolean' ? (val ? def.yes : def.no) : 'Not sure';
     const chip = fixed ? el('span', 'job-opt') : btn('job-opt job-opt--btn');
@@ -314,6 +360,7 @@
     chip.appendChild(el('strong', null, text));
     if (key === 'laptop' && typeof facts.laptop === 'boolean' && !(entry.opts && typeof entry.opts.laptop === 'boolean')) chip.appendChild(document.createTextNode(' (detected)'));
     if (!fixed) {
+      chip.dataset.fkey = 'opt:' + key;
       chip.title = 'Change';
       chip.setAttribute('aria-label', def.label + ': ' + text + '. Press to change.');
       chip.addEventListener('click', () => setAnswer(key, !(val === true)));
@@ -333,6 +380,7 @@
     dot.setAttribute('aria-label', step.title + (st.st === 'done' ? ': done. Press to untick.' : ': not done. Press to tick.'));
     if (step.live) { dot.disabled = true; dot.removeAttribute('aria-pressed'); dot.setAttribute('aria-label', step.title + (st.st === 'done' ? ': done' : st.st === 'skip' ? ': skipped' : ': not done')); }
     else dot.addEventListener('click', () => setStep(step, st.st === 'done' ? '' : 'done'));
+    dot.dataset.fkey = step.id + ':dot';
     li.appendChild(dot);
 
     const text = el('div', 'job-step__text');
@@ -344,19 +392,22 @@
     li.appendChild(text);
 
     const res = el('div', 'job-step__res' + (st.kind ? ' job-step__res--' + st.kind : ''));
-    res.textContent = st.note || (st.st === 'done' ? (st.at ? 'Done ' + hhmm(st.at) : 'Done') : st.st === 'skip' ? 'Skipped' : '');
+    const oldTick = st.st === 'done' && st.at && !sameDay(st.at, Date.now());
+    res.textContent = st.note ? st.note + (oldTick ? ' · ' + dayStr(st.at) : '') : (st.st === 'done' ? (st.at ? 'Done ' + whenStr(st.at) : 'Done') : st.st === 'skip' ? 'Skipped' : '');
     li.appendChild(res);
 
     const acts = el('div', 'job-step__acts');
     if (st.st !== 'done') {
       const sk = btn('job-link', st.st === 'skip' ? 'Undo skip' : 'Skip');
       sk.setAttribute('aria-label', (st.st === 'skip' ? 'Undo skip: ' : 'Skip: ') + step.title);
+      sk.dataset.fkey = step.id + ':skip';
       sk.addEventListener('click', () => setStep(step, st.st === 'skip' ? '' : 'skip'));
       acts.appendChild(sk);
     }
     if (step.go) {
       const o = btn('btn btn--sm ' + (step === cur ? 'btn--primary' : 'btn--ghost'), openLabel(step));
       o.setAttribute('aria-label', openLabel(step) + ': ' + step.title);
+      o.dataset.fkey = step.id + ':open';
       o.addEventListener('click', () => go(step));
       acts.appendChild(o);
     }
@@ -378,12 +429,26 @@
     }
     head.appendChild(opts);
     const change = btn('btn btn--sm btn--ghost', 'Change job');
+    change.dataset.fkey = 'plan:change';
     change.addEventListener('click', () => { pickerOpen = true; render(); const t = document.getElementById('jobPickTitle'); if (t) t.focus(); });
     head.appendChild(change);
     host.appendChild(head);
 
+    if (stale) {
+      // An unfinished job from an earlier visit. Nothing is posted and no
+      // choices are pre-ticked until the technician says which it is.
+      const note = el('div', 'db-preset'); note.setAttribute('role', 'status'); note.id = 'jobStale';
+      const t = el('span', 'db-preset__text');
+      t.appendChild(el('strong', null, 'This PC has a “' + planned.job.name + '” job from ' + dayStr(stale) + ' that was not finished.'));
+      t.appendChild(document.createTextNode(' Carry on with it, or start again if this is a new job?'));
+      const a = btn('btn btn--sm btn--primary', 'Carry on'); a.dataset.fkey = 'stale:carry'; a.addEventListener('click', carryOn);
+      const b = btn('btn btn--sm btn--ghost', 'Start again'); b.dataset.fkey = 'stale:again'; b.addEventListener('click', startAgain);
+      note.append(t, a, b);
+      host.appendChild(note);
+    }
+
     const prog = el('div', 'job-prog');
-    prog.appendChild(el('span', 'job-prog__text', c.closed + ' of ' + c.total + ' done' + (c.closed > c.done ? ' (' + (c.closed - c.done) + ' skipped)' : '')));
+    prog.appendChild(el('span', 'job-prog__text', c.done + ' of ' + c.total + ' done' + (c.closed > c.done ? ', ' + (c.closed - c.done) + ' skipped' : '')));
     const bar = el('span', 'job-prog__bar'); const fill = el('i'); fill.style.width = (c.total ? Math.round((c.closed / c.total) * 100) : 0) + '%'; bar.appendChild(fill); bar.setAttribute('aria-hidden', 'true');
     prog.appendChild(bar);
     host.appendChild(prog);
@@ -399,8 +464,10 @@
     const fin = el('div', 'job-finish');
     if (c.closed === c.total) fin.appendChild(el('span', 'job-finish__msg', 'Every step is done or skipped.'));
     const post = btn('btn btn--ghost', 'Post summary to ticket');
+    post.dataset.fkey = 'plan:post';
     post.addEventListener('click', () => postSummary(post));
     const done = btn('btn ' + (c.closed === c.total ? 'btn--primary' : 'btn--ghost'), 'Finish job');
+    done.dataset.fkey = 'plan:finish';
     done.addEventListener('click', finish);
     fin.append(post, done);
     host.appendChild(fin);
@@ -411,56 +478,92 @@
     const bar = els.bar;
     if (!bar) return;
     const vis = visibleTabs();
-    const show = !!(planned && entry && entry.job) && !vis.has('overview');
+    // Not while an old job is waiting for "carry on or start again".
+    const show = !!(planned && entry && entry.job) && !stale && !vis.has('overview');
+    const c = show ? counts() : null;
+    const cur = show ? currentStep() : null;
+    const nxt = cur ? nextAfter(cur) : null;
+    // Tools show and hide things all the time. Only rebuild the bar when what
+    // it says would change, so a button is never pulled from under the cursor
+    // or the keyboard.
+    const sig = !show ? 'off' : [planned.job.id, c.total, cur ? cur.id : '', nxt ? nxt.id : '', cur && stepTab(cur) && vis.has(stepTab(cur)) ? 1 : 0, cur && cur.live ? stepState(cur).st : ''].join('|');
+    if (sig === barSig) return;
+    barSig = sig;
+    const had = focusKey(bar);
     bar.hidden = !show;
-    if (!show) { bar.textContent = ''; return; }
     bar.textContent = '';
-    const c = counts();
-    const cur = currentStep();
+    if (!show) { if (had) focusFirst(['#jobPlanTitle', '#jobPickTitle']); return; }
     bar.appendChild(icon(planned.job.ico, 'jobbar__ico'));
     bar.appendChild(el('span', 'jobbar__job', planned.job.name));
     if (!cur) {
       bar.appendChild(el('span', 'jobbar__step', 'Every step is done or skipped.'));
-      const all = btn('btn btn--sm btn--primary', 'Finish up'); all.addEventListener('click', () => openTab('overview'));
+      const all = btn('btn btn--sm btn--primary', 'Finish up'); all.dataset.fkey = 'bar:all'; all.addEventListener('click', () => openTab('overview'));
       bar.appendChild(all);
+      if (had) refocus(bar, had, ['.btn--primary']);
       return;
     }
     const idx = planned.steps.indexOf(cur) + 1;
     bar.appendChild(el('span', 'jobbar__n', 'Step ' + idx + ' of ' + c.total));
     const step = el('span', 'jobbar__step');
     step.appendChild(el('strong', null, cur.title + '.'));
-    const nx = nextAfter(cur);
+    const nx = nxt;
     step.appendChild(el('span', 'jobbar__next', nx ? ' Next: ' + nx.title : ' Last step'));
     bar.appendChild(step);
     const here = stepTab(cur) && vis.has(stepTab(cur));
     if (!here && cur.go) {
-      const o = btn('btn btn--sm btn--ghost', openLabel(cur)); o.addEventListener('click', () => go(cur)); bar.appendChild(o);
+      const o = btn('btn btn--sm btn--ghost', openLabel(cur)); o.dataset.fkey = 'bar:open'; o.addEventListener('click', () => go(cur)); bar.appendChild(o);
     }
-    const all = btn('btn btn--sm btn--ghost', 'All steps'); all.addEventListener('click', () => openTab('overview'));
+    const all = btn('btn btn--sm btn--ghost', 'All steps'); all.dataset.fkey = 'bar:all'; all.addEventListener('click', () => openTab('overview'));
     bar.appendChild(all);
     {
       const sk = btn('btn btn--sm btn--ghost', 'Skip');
       sk.setAttribute('aria-label', 'Skip: ' + cur.title);
+      sk.dataset.fkey = 'bar:skip';
       sk.addEventListener('click', () => { const next = nextAfter(cur); setStep(cur, 'skip'); advance(next); });
       bar.appendChild(sk);
     }
     if (!cur.live) {
       const dn = btn('btn btn--sm btn--primary', nx ? 'Done, next step' : 'Done');
-      dn.setAttribute('aria-label', 'Mark done: ' + cur.title + (nx ? '. Then open: ' + nx.title : ''));
+      // Starts with the words on the button, and only promises to open the
+      // next step when that step is a tool the app can open.
+      dn.setAttribute('aria-label', (nx ? 'Done, next step' : 'Done') + ': mark ' + cur.title + ' done' + (nx && nx.go && nx.go.tab ? ', then open ' + nx.title : ''));
+      dn.dataset.fkey = 'bar:done';
       dn.addEventListener('click', () => { const next = nextAfter(cur); setStep(cur, 'done'); advance(next); });
       bar.appendChild(dn);
     }
+    if (had) refocus(bar, had, ['.btn--primary', 'button']);
+  }
+
+  // Rebuilding a list throws away the button that had the keyboard. These put
+  // focus back on the same control (or the nearest thing to it).
+  function focusKey(root) {
+    const a = document.activeElement;
+    return (a && root && root.contains(a) && a.dataset && a.dataset.fkey) || '';
+  }
+  function focusFirst(sels) {
+    for (const sel of sels) { const n = document.querySelector(sel); if (n && !n.disabled && !n.closest('[hidden]')) { n.focus(); return true; } }
+    return false;
+  }
+  function refocus(root, key, fallbacks) {
+    const all = root.querySelectorAll('[data-fkey]');
+    for (const n of all) if (n.dataset.fkey === key && !n.disabled) { n.focus(); return; }
+    // The same step's tick button, if the control itself has gone.
+    const stepId = key.indexOf(':') > 0 ? key.slice(0, key.indexOf(':')) : '';
+    for (const n of all) if (stepId && n.dataset.fkey === stepId + ':dot' && !n.disabled) { n.focus(); return; }
+    for (const sel of fallbacks || []) { const n = root.querySelector(sel); if (n && !n.disabled) { n.focus(); return; } }
   }
 
   function render() {
     const host = els.host;
     if (host) {
+      const had = focusKey(host);
       host.textContent = '';
       const showPicker = ready && (pickerOpen || !entry);
       const showPlan = ready && !showPicker && planned;
       host.hidden = !(showPicker || showPlan);
       host.className = 'job-host' + (showPicker ? ' job-host--pick' : '');
       if (showPicker) renderPicker(host); else if (showPlan) renderPlan(host);
+      if (had && !host.hidden) refocus(host, had, ['#jobPlanTitle', '#jobPickTitle']);
     }
     if (els.startBtn) {
       // Only offered when this PC has no job and the question is not on screen.
@@ -477,15 +580,18 @@
     const keep = { done: i.done !== false };
     if (i.text != null) keep.text = cleanNote(i.text);
     if (i.kind != null) keep.kind = KINDS.has(i.kind) ? i.kind : '';
-    seen[key] = keep;
+    // hint: a quick look from another screen (the Overview tiles). It may fill
+    // in an empty step, but never replaces what the step's own tool reported.
+    if (i.hint === true) { keep.hint = true; keep.done = false; }
+    if (!(keep.hint && seen[key] && !seen[key].hint)) seen[key] = keep;
     // A tool calls this from inside its own success path: it must never throw
     // there, or the tool would report a failure that did not happen.
     try { if (apply(key, keep)) { scheduleSave(); render(); } } catch { /* ignore */ }
   }
-  // The same small alphabet the stick accepts, so what is shown, saved and
-  // posted to the ticket is always the same text.
+  // The same rule the stick uses (known words and small numbers only), so what
+  // is shown, saved and posted to the ticket is always the same text.
   const KINDS = new Set(['', 'ok', 'warn', 'bad']);
-  function cleanNote(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').replace(/[^A-Za-z0-9 %.,:+()/-]/g, '').replace(/ {2,}/g, ' ').trim().slice(0, 48); }
+  function cleanNote(v) { return D.cleanNote(v); }
   function apply(key, info) {
     if (!planned || !entry || !entry.job) return false;
     const i = info || {};
@@ -494,6 +600,7 @@
       if (s.auto !== key || s.live) continue;
       entry.steps = entry.steps || {};
       const cur = entry.steps[s.id] || { st: '', at: Date.now() };
+      if (i.hint && cur.st === 'done') continue;
       const next = { st: cur.st, at: cur.at };
       if (i.done !== false) { next.st = 'done'; if (cur.st !== 'done') next.at = Date.now(); }
       const note = i.text != null ? String(i.text) : (cur.note || '');
@@ -511,12 +618,17 @@
     if (entry && entry.job) { replan(); render(); }
   }
   // Does the active job want this tool's safe choices pre-ticked?
-  function presetFor(tool) {
-    if (!planned) return '';
+  // By default only while that step is still open, so a finished step never
+  // re-ticks anything. { anyState: true } answers for the whole job.
+  function presetFor(tool, opts) {
+    if (!planned || stale) return '';
     const s = planned.steps.find((x) => stepTab(x) === tool && x.preset);
-    return (s && isOpen(s)) ? s.preset : '';
+    if (!s) return '';
+    return ((opts && opts.anyState) || isOpen(s)) ? s.preset : '';
   }
-  function active() { return planned ? { id: planned.job.id, name: planned.job.name } : null; }
+  // `run` changes every time a job is started, so a tool can tell "the same
+  // job" from "another New PC setup".
+  function active() { return planned && !stale ? { id: planned.job.id, name: planned.job.name, run: planned.job.id + ':' + ((entry && entry.startedAt) || 0) } : null; }
 
   window.TMJobs = { signal, fact, presetFor, active };
 
@@ -528,12 +640,22 @@
     if (data && data.job && D.JOBS.some((j) => j.id === data.job)) entry = { job: data.job, opts: data.opts || {}, steps: data.steps || {}, startedAt: data.startedAt };
     else if (data && data.dismissed) entry = { job: null, dismissed: true, opts: {}, steps: {} };
     else entry = null;
+    stale = 0;
+    if (entry && entry.job) {
+      // When was this job last touched? If that was a while ago it may be a
+      // different visit (or a different customer's PC by now), so ask before
+      // treating its ticks as today's work.
+      let last = Math.max(Number(data.startedAt) || 0, Number(data.updatedAt) || 0);
+      for (const k of Object.keys(entry.steps)) last = Math.max(last, Number(entry.steps[k] && entry.steps[k].at) || 0);
+      if (last > 0 && Date.now() - last > STALE_MS) stale = last;
+    }
     replan();
     ready = true;
     render();
-    // A PC the stick has not seen: open on the Overview so the question is the
-    // first thing shown. Otherwise leave the technician where they were.
-    if (!entry) { const o = document.querySelector('.tab[data-tab="overview"]'); if (o && !o.classList.contains('tab--active')) o.click(); }
+    // A PC the stick has not seen, or an old job to ask about: open on the
+    // Overview so the question is the first thing shown. Otherwise leave the
+    // technician where they were.
+    if (!entry || stale) { const o = document.querySelector('.tab[data-tab="overview"]'); if (o && !o.classList.contains('tab--active')) o.click(); }
   }
 
   window.addEventListener('DOMContentLoaded', () => {

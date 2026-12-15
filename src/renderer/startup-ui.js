@@ -195,7 +195,7 @@
           it.enabled = want;
           el.classList.toggle('su-row--off', !want);
           toast((want ? 'Enabled ' : 'Disabled ') + it.name);
-          if (window.TMJobs) window.TMJobs.signal('startup', { text: allItems.filter((x) => x && !x.enabled).length + ' disabled' });
+          if (window.TMJobs) window.TMJobs.signal('startup', { text: allItems.filter((x) => x && !x.enabled).length + ' of ' + allItems.length + ' switched off' });
         } else {
           cb.checked = !want;
           toast((res && res.message) || 'Could not change that item.', 'error');

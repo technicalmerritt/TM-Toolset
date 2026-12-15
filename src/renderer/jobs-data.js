@@ -16,7 +16,7 @@
 (function () {
   const STEPS = {
     ticket: { title: 'Pick the ticket', why: 'So everything is recorded against the right customer.', go: { focus: 'ticket' }, open: 'Choose ticket', live: 'ticket' },
-    intake: { title: 'Intake checklist', why: 'Condition, accessories, passwords and whether their files matter.', go: { tab: 'checklist' }, auto: 'intake' },
+    intake: { title: 'Intake checklist', why: 'Condition, accessories, passwords and whether their files matter.', go: { tab: 'checklist', sub: ['data-cksub', 'intake'] }, auto: 'intake' },
     asset: { title: 'Save this PC to Syncro', why: 'Adds make, model, serial and specification as an asset.', go: { tab: 'information' }, auto: 'asset' },
     spec: { title: 'Check the specification', why: 'Is the processor, memory and storage what was ordered?', go: { tab: 'information' } },
     updates: { title: 'Windows updates', why: 'Install everything waiting, then restart.', go: { token: 'windows-update' }, open: 'Open Windows Update' },
@@ -42,7 +42,7 @@
     fix: { title: 'Do the repair', why: 'Tick this when the fault is fixed and tested.', go: { tab: 'repairs' }, open: 'Open Repairs' },
     cleanup: { title: 'Clean up junk files', why: 'Free space taken by temporary files.', go: { tab: 'disktools', sub: ['data-sub', 'cleanup'] }, auto: 'cleanup' },
     backups: { title: 'Check their backups ran', why: 'Ask to see the last backup, or check their backup software.', go: null },
-    qc: { title: 'Final checks', why: 'Sound, Wi-Fi, USB ports, keyboard, cleaned.', go: { tab: 'checklist' }, auto: 'qc' },
+    qc: { title: 'Final checks', why: 'Sound, Wi-Fi, USB ports, keyboard, cleaned.', go: { tab: 'checklist', sub: ['data-cksub', 'qc'] }, auto: 'qc' },
     report: { title: 'Customer report', why: 'A one-page summary to print or send.', go: { tab: 'report' }, auto: 'report' },
     power: { title: 'Power and picture guide', why: 'Step-by-step for a PC that will not start.', go: { tab: 'diagnose', sub: ['data-dgsub', 'post'] } },
     boottools: { title: 'Boot tools', why: 'Memory test and rescue systems from a boot stick.', go: { tab: 'bootdrive' } },
@@ -173,6 +173,24 @@
 
   function stepCount(job) { return job.groups.reduce((n, g) => n + g[1].length, 0); }
 
-  window.TMJobsData = { STEPS, JOBS, ASKS, ICONS, plan, stepCount };
+  // Result text beside a step ("3 problems found"). The stick only keeps a
+  // note when every word is a small number or one of these, so a name or a
+  // serial can never be saved by mistake. main/jobs-store.js has the same list
+  // and the same rule; keep them in step when a tool gains a new result.
+  const NOTE_WORDS = new Set(('all applied as at backup bloat check checks clean cleaned clear could crash crashes device disabled drive drivers estimate event events ' +
+    'failed finished flagged found freed gb health install installed item items links look made major mb no not nothing of off ok on private problem problems ' +
+    'readable ready record removed report run saved sent startup switched syncro ticked to wear worst yet').split(' '));
+  const NOTE_NUM = /^\d{1,4}(\.\d)?%?$/;
+  function cleanNote(v) {
+    const t = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+    if (!t || t.length > 48) return '';
+    for (const raw of t.split(' ')) {
+      const w = raw.replace(/,$/, '');
+      if (!w || !(NOTE_NUM.test(w) || NOTE_WORDS.has(w.toLowerCase()))) return '';
+    }
+    return t;
+  }
+
+  window.TMJobsData = { STEPS, JOBS, ASKS, ICONS, plan, stepCount, cleanNote, NOTE_WORDS };
   if (typeof module !== 'undefined' && module.exports) module.exports = window.TMJobsData;
 })();

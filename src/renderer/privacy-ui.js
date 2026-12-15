@@ -7,20 +7,19 @@
   let items = [];
   let busy = false, loadedOnce = false;
   let lastApplied = [], lastRestore = false;
-  let presetSticky = false;   // a New PC job is steering what is pre-ticked
+  let presetShown = false;    // the list on screen was drawn with the New PC choices
   let skipScanNote = false;   // the rescan after applying must not replace its result
 
-  // New PC setup pre-ticks ONLY these: adverts, suggestions and tips. Each is an
-  // ordinary per-user Windows setting (no policies, no services), so nothing
-  // shows as "managed by your organisation", nothing the customer relies on
-  // stops working, and each can be switched back on in Windows Settings.
+  // New PC setup pre-ticks ONLY these: adverts, suggestions and tips. Each is a
+  // per-user Windows setting (no policies, no services), so nothing shows as
+  // "managed by your organisation" and nothing the customer relies on stops
+  // working. A restore point is made first so they can be put back.
   const SAFE_NEWPC = new Set(['advertisingid', 'tailored', 'feedback', 'startsuggestions', 'lockscreen', 'settingssuggest', 'tips', 'silentapps', 'explorerads']);
+  // On for the whole New PC job, whether its Privacy step is open, done or
+  // skipped, so the wider "recommended" set is never pre-ticked on a new PC.
   function presetOn() {
     const J = window.TMJobs;
-    if (!J || !J.presetFor) return false;
-    if (J.presetFor('privacy') === 'newpc') presetSticky = true;
-    else { const a = J.active && J.active(); if (!a || a.id !== 'newpc') presetSticky = false; }
-    return presetSticky;
+    return !!(J && J.presetFor && J.presetFor('privacy', { anyState: true }) === 'newpc');
   }
   function wantTick(it, preset) { return it.state === 'exposed' && (preset ? SAFE_NEWPC.has(it.id) : !!it.rec); }
 
@@ -69,15 +68,11 @@
     const exposedOnly = els.exposedOnly.checked;
     const exposed = items.filter((i) => i.state === 'exposed').length;
     const preset = presetOn();
+    presetShown = preset;
     const safeN = preset ? items.filter((i) => wantTick(i, true)).length : 0;
     if (els.preset) {
       els.preset.hidden = !preset;
-      els.preset.textContent = '';
-      if (preset) {
-        els.preset.appendChild(el('strong', null, 'New PC setup: ' + (safeN ? 'only the ' + safeN + ' safe choice' + (safeN === 1 ? ' is' : 's are') + ' ticked.' : 'the safe choices are already applied.')));
-        els.preset.appendChild(document.createTextNode(' They turn off adverts, suggestions and tips. Each is an ordinary Windows setting the customer can switch back on in Settings, and a restore point is made first. Anything else is yours to tick.'));
-        if (els.restore) els.restore.checked = true;
-      }
+      if (preset && els.restore) els.restore.checked = true;
     }
     els.summary.hidden = false;
     els.summary.textContent = '';
@@ -94,7 +89,7 @@
       els.summary.appendChild(el('span', 'pv-score ' + badge, sc.pct + '%'));
       const lbl = el('span', 'pv-score__lbl');
       lbl.appendChild(el('strong', null, 'Privacy rating: ' + sc.rating));
-      lbl.appendChild(el('span', 'muted', '  ·  ' + sc.priv + ' of ' + sc.total + ' settings private' + (exposed ? '  ·  ' + exposed + ' to review (' + (preset ? 'safe choices' : 'recommended') + ' pre-ticked)' : ' — all done')));
+      lbl.appendChild(el('span', 'muted', '  ·  ' + sc.priv + ' of ' + sc.total + ' settings private' + (exposed ? '  ·  ' + exposed + ' to review (' + (!preset ? 'recommended pre-ticked' : safeN ? 'safe choices pre-ticked' : 'nothing pre-ticked') + ')' : ' — all done')));
       if (!exposed && window.TMIcon) { const ok = el('span', 'pv-done'); ok.appendChild(window.TMIcon('checkCircle', 'tm-ico--sm')); lbl.appendChild(ok); }
       els.summary.appendChild(lbl);
       // Count applicable settings (matching the summary denominator), not raw item
@@ -133,7 +128,26 @@
   }
 
   function selected() { return Array.from(els.list.querySelectorAll('input[type=checkbox]:checked')).map((c) => c.dataset.id); }
-  function updateApply() { const n = selected().length; els.apply.disabled = n === 0; els.apply.textContent = n ? ('Apply selected (' + n + ')') : 'Apply selected'; }
+  function updateApply() {
+    const ids = selected();
+    const n = ids.length;
+    els.apply.disabled = n === 0; els.apply.textContent = n ? ('Apply selected (' + n + ')') : 'Apply selected';
+    presetNote(ids);
+  }
+  // The New PC notice always describes the ticks as they are now.
+  function presetNote(ids) {
+    if (!els.preset || els.preset.hidden) return;
+    const safeLeft = items.filter((i) => wantTick(i, true)).length;
+    const outside = ids.filter((id) => !SAFE_NEWPC.has(id)).length;
+    const n = ids.length;
+    let lead;
+    if (!n) lead = safeLeft ? 'nothing is ticked.' : 'the safe choices are already applied.';
+    else if (outside) lead = n + ' ticked, ' + outside + ' of them outside the safe choices.';
+    else lead = 'only safe choices are ticked (' + n + ').';
+    els.preset.textContent = '';
+    els.preset.appendChild(el('strong', null, 'New PC setup: ' + lead));
+    els.preset.appendChild(document.createTextNode(' The safe choices turn off adverts, suggestions and tips for this Windows user. None is a policy or a service, and a restore point is made first so they can be put back. Anything else is yours to tick.'));
+  }
 
   async function apply() {
     if (busy) return;
@@ -203,8 +217,7 @@
     if (tab) tab.addEventListener('click', () => {
       if (!loadedOnce) { loadedOnce = true; scan(); return; }
       // Scanned before the job was chosen (or the job changed): show the right ticks.
-      const was = presetSticky;
-      if (!busy && items.length && was !== presetOn()) render();
+      if (!busy && items.length && presetShown !== presetOn()) render();
     });
   });
 })();

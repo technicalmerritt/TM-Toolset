@@ -8,7 +8,7 @@
   let busy = false;
   let loadedOnce = false;
   let presetKeys = new Set();   // rows a job pre-ticked (New PC setup only)
-  let presetTried = false;      // the preset has been offered for this list
+  let presetRun = '';           // the job the preset was last offered to (offered once per job)
   let skipScanNote = false;     // the rescan after an uninstall must not replace its result
 
   // New PC setup pre-ticks ONLY these: promotional games and social apps that
@@ -20,15 +20,27 @@
   const SAFE_PROMO = /^king\.com\.|CandyCrush|BubbleWitch|FarmHeroes|MarchofEmpires|HiddenCity|RoyalRevolt|Asphalt\d|AsphaltLegends|Booking\.com|TikTok|Instagram|^Facebook\.Facebook$|^FACEBOOK\.FACEBOOK$|LinkedInforWindows/i;
   function isSafePromo(a) { return !!a && a.kind === 'appx' && typeof a.name === 'string' && SAFE_PROMO.test(a.name); }
   function jobPreset() { return (window.TMJobs && window.TMJobs.presetFor) ? window.TMJobs.presetFor('debloat') : ''; }
-  // Tick the safe choices once per list, and only when a job asks for it and
-  // the technician has not already chosen something themselves.
+  function jobRun() { const a = window.TMJobs && window.TMJobs.active && window.TMJobs.active(); return a ? (a.run || a.id) : ''; }
+  // Tick the safe choices ONCE per job, and only when a job asks for it and the
+  // technician has not already chosen something themselves. A rescan never
+  // ticks them again, so an app the technician unticked stays unticked.
   function applyPreset() {
-    if (presetTried || !apps.length) return false;
+    if (!apps.length) return false;
     if (jobPreset() !== 'newpc') return false;
-    presetTried = true;
+    const run = jobRun();
+    if (presetRun === run) return false;
+    presetRun = run;
     if (selKeys.size) return false;
     for (const a of apps) if (isSafePromo(a)) { selKeys.add(a.key); presetKeys.add(a.key); }
     return presetKeys.size > 0;
+  }
+  // The job was changed or finished: its suggested ticks no longer apply (on a
+  // used PC those apps may hold the customer's data). Returns true if any went.
+  function dropStalePreset() {
+    if (!presetKeys.size || jobRun() === presetRun) return false;
+    for (const k of presetKeys) selKeys.delete(k);
+    presetKeys = new Set();
+    return true;
   }
   function renderPresetNote() {
     if (!els.preset) return;
@@ -49,6 +61,9 @@
   function toast(msg) { const t = $('#toast'); if (!t) return; t.textContent = msg; t.classList.add('toast--show'); setTimeout(() => t.classList.remove('toast--show'), 3200); }
 
   function showScanError(detail) {
+    // Nothing from the previous scan may stay on screen above the error.
+    apps = []; selKeys.clear(); presetKeys = new Set();
+    if (els.preset) els.preset.hidden = true;
     els.status.hidden = true; els.total.textContent = ''; els.uninstall.hidden = true;
     els.list.hidden = true; els.list.innerHTML = '';
     const msg = 'Could not read the installed software' + (detail ? ' (' + detail + ')' : '') + '. Run as administrator and try again.';
@@ -59,6 +74,7 @@
   function scan() {
     if (busy) { toast('Busy — wait for the current job.'); return; }
     if (els.error) els.error.hidden = true;
+    if (els.preset) els.preset.hidden = true;
     els.status.hidden = false; els.list.hidden = true; els.total.textContent = ''; els.uninstall.hidden = true;
     // Guard the bridge: without preload, window.debloat.list() would throw a
     // synchronous TypeError before .catch() is attached, leaving the spinner up
@@ -71,8 +87,8 @@
       if (!res || !res.ok || d.ok !== true) { showScanError((d && d.error) || (res && res.error)); return; }
       apps = d.apps || [];
       selKeys.clear(); // a fresh scan starts with nothing selected...
-      presetKeys = new Set(); presetTried = false;
-      applyPreset();   // ...unless a New PC job suggests its safe choices
+      presetKeys = new Set();
+      applyPreset();   // ...unless a New PC job suggests its safe choices (once per job)
       render();
       if (window.TMJobs && !skipScanNote) {
         const flagged = apps.filter((a) => a.bloat).length;
@@ -133,6 +149,7 @@
 
   async function uninstall() {
     if (busy) return;
+    if (dropStalePreset()) { render(); toast('The job has changed, so its suggested ticks were cleared. Tick what you want to remove.'); return; }
     const sel = selected();
     if (!sel.length) return;
     const nStore = sel.filter((x) => x.kind === 'appx').length;
@@ -181,8 +198,11 @@
     const tab = document.querySelector('.tab[data-tab="debloat"]');
     if (tab) tab.addEventListener('click', () => {
       if (!loadedOnce) { loadedOnce = true; scan(); return; }
+      if (busy) return;
+      // The job changed or finished: take its suggested ticks away again.
+      const dropped = dropStalePreset();
       // Scanned before the job was chosen: offer the job's safe choices now.
-      if (!busy && applyPreset()) render();
+      if (applyPreset() || dropped) render();
     });
   });
 })();

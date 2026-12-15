@@ -8,7 +8,8 @@
 // steps are done or skipped, with a time and a short result such as
 // "3 problems". No customer name, ticket, serial, file name or free text can
 // be stored: everything the renderer sends is rebuilt here from a strict
-// shape, and result text is cut down to a small safe alphabet.
+// shape. Job and step names must be ones the app knows, and result text is
+// kept only when every word is a number or comes from the fixed list below.
 //
 // Entries are deleted when the job is finished and otherwise expire after
 // MAX_AGE_DAYS, so the stick does not build up a history of PCs it has seen.
@@ -20,8 +21,17 @@ const path = require('node:path');
 const MAX_AGE_DAYS = 30;
 const MAX_MACHINES = 60;
 const MAX_STEPS = 60;
-const JOB_RE = /^[a-z][a-z0-9-]{1,23}$/;
-const STEP_RE = /^[a-z][a-z0-9-]{1,31}$/;
+// The jobs and steps in renderer/jobs-data.js. Anything else is dropped, so a
+// name can never be smuggled in as a job or step id.
+const JOB_IDS = new Set(['newpc', 'repair', 'tuneup', 'health', 'visit', 'data', 'dead', 'used']);
+const STEP_IDS = new Set(['ticket', 'intake', 'asset', 'spec', 'updates', 'debloat', 'debloatask', 'privacy', 'startup', 'drivers', 'agent', 'emsisoft',
+  'drives', 'battery', 'scan', 'quick', 'symptom', 'crash', 'thermals', 'backup', 'copy', 'verify', 'restore', 'quote', 'fix', 'cleanup', 'backups', 'qc',
+  'report', 'power', 'boottools', 'firmware', 'board', 'auth', 'capacity', 'gpu', 'activation']);
+// Every word a tool uses in a result ("3 problems found", "Worst drive 98%").
+const NOTE_WORDS = new Set(('all applied as at backup bloat check checks clean cleaned clear could crash crashes device disabled drive drivers estimate event events ' +
+  'failed finished flagged found freed gb health install installed item items links look made major mb no not nothing of off ok on private problem problems ' +
+  'readable ready record removed report run saved sent startup switched syncro ticked to wear worst yet').split(' '));
+const NOTE_NUM = /^\d{1,4}(\.\d)?%?$/;
 const MACHINE_RE = /^[A-Z0-9-]{4,40}$/;
 const STATES = new Set(['done', 'skip']);
 const KINDS = new Set(['', 'ok', 'warn', 'bad']);
@@ -29,11 +39,18 @@ const OPT_KEYS = ['laptop', 'managed', 'data'];
 
 function emptyDb() { return { version: 1, machines: {} }; }
 
-// Result text shown beside a step ("14 apps found", "Up to date"). It is made
-// by the app from counts, never typed by anyone, but treat it as untrusted:
-// letters, digits and light punctuation only, and short.
+// Result text shown beside a step ("3 problems found", "All private"). It is
+// made by the app from counts, never typed by anyone, but treat it as
+// untrusted: short, and every word must be a small number or a known word. A
+// note with anything else in it (a name, a serial, an address) is dropped whole.
 function cleanNote(v) {
-  return String(v == null ? '' : v).replace(/\s+/g, ' ').replace(/[^A-Za-z0-9 %.,:+()/-]/g, '').replace(/ {2,}/g, ' ').trim().slice(0, 48);
+  const t = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  if (!t || t.length > 48) return '';
+  for (const raw of t.split(' ')) {
+    const w = raw.replace(/,$/, '');
+    if (!w || !(NOTE_NUM.test(w) || NOTE_WORDS.has(w.toLowerCase()))) return '';
+  }
+  return t;
 }
 
 function cleanTime(v, now) {
@@ -46,7 +63,7 @@ function cleanTime(v, now) {
 function sanitize(input, now = Date.now()) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   const out = { job: null, dismissed: false, opts: {}, steps: {}, startedAt: 0, updatedAt: now };
-  if (typeof input.job === 'string' && JOB_RE.test(input.job)) out.job = input.job;
+  if (typeof input.job === 'string' && JOB_IDS.has(input.job)) out.job = input.job;
   out.dismissed = input.dismissed === true && !out.job;
   if (!out.job && !out.dismissed) return null;
   const opts = (input.opts && typeof input.opts === 'object' && !Array.isArray(input.opts)) ? input.opts : {};
@@ -56,7 +73,7 @@ function sanitize(input, now = Date.now()) {
   let n = 0;
   for (const id of Object.keys(steps)) {
     if (n >= MAX_STEPS) break;
-    if (!STEP_RE.test(id)) continue;
+    if (!STEP_IDS.has(id)) continue;
     const s = steps[id];
     if (!s || typeof s !== 'object') continue;
     const st = STATES.has(s.st) ? s.st : '';
@@ -72,13 +89,25 @@ function sanitize(input, now = Date.now()) {
   return out;
 }
 
+// A PC's clock can be badly wrong (flat CMOS battery, never set). Entries are
+// stamped by the PC that saved them and read by another, so the age test is
+// only trusted when this PC's clock is believable: not before the app was
+// built, and not before the newest entry already in the file.
+const CLOCK_FLOOR = Date.UTC(2026, 0, 1);
+function clockOk(db, now) {
+  if (!(now >= CLOCK_FLOOR)) return false;
+  for (const e of Object.values((db && db.machines) || {})) if (e && Number(e.updatedAt) > now + 86400000) return false;
+  return true;
+}
+function expired(e, now) { return !(Number(e && e.updatedAt) > now - MAX_AGE_DAYS * 86400000); }
+
 function prune(db, now = Date.now()) {
-  const cutoff = now - MAX_AGE_DAYS * 86400000;
   const m = db.machines || {};
+  const byAge = clockOk(db, now);
   let removed = 0;
   for (const id of Object.keys(m)) {
     const e = m[id];
-    if (!MACHINE_RE.test(id) || !e || !(Number(e.updatedAt) > cutoff)) { delete m[id]; removed++; }
+    if (!MACHINE_RE.test(id) || !e || typeof e !== 'object' || (byAge && expired(e, now))) { delete m[id]; removed++; }
   }
   const ids = Object.keys(m);
   if (ids.length > MAX_MACHINES) {
@@ -130,12 +159,19 @@ function create({ file, onError }) {
 
   async function get(machineId) {
     if (!MACHINE_RE.test(String(machineId || ''))) return null;
+    // Reading never deletes anything from the stick: a PC with a wrong clock
+    // must not be able to wipe other PCs' jobs just by opening the app.
+    // Expired entries are removed the next time something is saved.
     const db = await read();
     const now = Date.now();
-    const removed = prune(db, now);
-    if (removed) queued(() => write(db));
     const e = db.machines[machineId];
-    return e ? sanitize(e, now) : null;
+    if (!e || typeof e !== 'object') return null;
+    if (clockOk(db, now) && expired(e, now)) return null;
+    const clean = sanitize(e, now);
+    // sanitize() stamps "now"; keep the real last-saved time so the app can
+    // tell how old the job is.
+    if (clean) clean.updatedAt = cleanTime(e.updatedAt, now);
+    return clean;
   }
 
   function save(machineId, entry) {
@@ -169,4 +205,4 @@ function create({ file, onError }) {
   return { get, save, clear, count, clearAll };
 }
 
-module.exports = { create, sanitize, prune, cleanNote, MAX_AGE_DAYS };
+module.exports = { create, sanitize, prune, cleanNote, clockOk, JOB_IDS, STEP_IDS, NOTE_WORDS, MAX_AGE_DAYS };
