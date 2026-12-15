@@ -7,6 +7,10 @@
   let current = null; // { id, number, subject, customerId, customerName }
   const subs = [];
   const els = {};
+  // Every load and every clear takes the next number. A slow reply from Syncro is used
+  // only if nothing newer has happened since it was asked for, so it can never replace
+  // a ticket the technician chose afterwards.
+  let loadSeq = 0;
 
   function $(s) {
     return document.querySelector(s);
@@ -43,8 +47,10 @@
   async function lookup(num) {
     if (!(window.syncro && window.syncro.lookup)) return;
     els.input.disabled = true;
+    const seq = ++loadSeq;
     try {
       const res = await window.syncro.lookup({ number: num });
+      if (seq !== loadSeq) return; // overtaken by a newer choice or a clear
       if (res && res.ok) {
         current = res.ticket;
         render();
@@ -54,13 +60,14 @@
         toast((res && res.message) || 'Ticket not found.', 'error');
       }
     } catch (e) {
-      toast('Lookup failed: ' + ((e && e.message) || e), 'error');
+      if (seq === loadSeq) toast('Lookup failed: ' + ((e && e.message) || e), 'error');
     } finally {
       els.input.disabled = false;
     }
   }
 
   function setTicket(t) {
+    loadSeq++;
     current = t;
     render();
     notify();
@@ -69,6 +76,7 @@
   }
 
   function clear() {
+    loadSeq++;
     current = null;
     if (els.input) els.input.value = '';
     render();

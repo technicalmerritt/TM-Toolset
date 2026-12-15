@@ -20,13 +20,17 @@
   const MAX_LOOKUPS = 3;       // per run. The page cannot make main ask Syncro in a loop.
   const RETRY_GAP_MS = 30000;
   const MAX_TICKETS = 10;
+  const GUARD_WAIT_MS = 8000;  // longest an action is held for a lookup that is still on its way
 
   let answer = null;   // { assets: [{ id, customerId }], openTickets: [...], via }
   let settled = false; // main gave a final answer; no more lookups this run
   let lookups = 0;
   let lastAt = 0;
   let busy = false;
-  let asking = false;  // a guard question is on screen
+  let inFlight = null; // the lookup on its way, so the guard can wait for it
+  let retryTimer = null;
+  let waitedOut = null; // a lookup the guard already gave up waiting for (it is not waited for twice)
+  let asking = false;  // a guard question is on screen, or the guard is waiting for a lookup
   let started = false; // the start-up delay has passed
   const cleared = new Set(); // ticket ids marked "This ticket is right"
   const els = {};
@@ -86,25 +90,43 @@
     }
   }
 
-  async function lookup() {
-    if (busy || settled || lookups >= MAX_LOOKUPS) return;
-    if (!(window.syncro && typeof window.syncro.thisPc === 'function')) return;
-    if (customerView()) return;
+  // Returns the lookup on its way (a promise that never rejects), or null when none
+  // was started: already answered, used up, too soon, or not allowed right now.
+  function lookup() {
+    if (busy) return inFlight;
+    if (settled || lookups >= MAX_LOOKUPS) return null;
+    if (!(window.syncro && typeof window.syncro.thisPc === 'function')) return null;
+    if (customerView()) return null;
     const now = Date.now();
-    if (lookups && now - lastAt < RETRY_GAP_MS) return;
+    if (lookups && now - lastAt < RETRY_GAP_MS) { retryLater(); return null; }
     busy = true; lookups++; lastAt = now;
-    let res = null;
-    try { res = await window.syncro.thisPc(); } catch { res = null; }
-    busy = false;
-    if (res && res.ok && res.data && res.data.configured !== false && res.data.serialKnown === true) {
-      settled = true;
-      take(res.data);
-    } else if (res && res.ok === false && res.authError) {
-      settled = true; // the token cannot read assets; asking again will not help
-    }
-    // Anything else (Syncro not set up, offline, no usable serial): no chip, no warning.
-    // It is tried again when a ticket is loaded, up to MAX_LOOKUPS times in all.
-    evaluate();
+    inFlight = (async () => {
+      let res = null;
+      try { res = await window.syncro.thisPc(); } catch { res = null; }
+      busy = false; inFlight = null;
+      if (res && res.ok && res.data && res.data.configured !== false && res.data.serialKnown === true) {
+        settled = true;
+        take(res.data);
+      } else if (res && res.ok === false && res.authError) {
+        settled = true; // the token cannot read assets; asking again will not help
+      }
+      // Anything else (Syncro not set up, offline, no usable serial): no chip, no warning.
+      // It is tried again while a ticket is loaded, up to MAX_LOOKUPS times in all.
+      evaluate();
+      if (!settled) retryLater();
+    })().catch(() => { busy = false; inFlight = null; });
+    return inFlight;
+  }
+
+  // No answer yet and a ticket is loaded: the fail-safe is off for that ticket, so try
+  // once more when main will allow it. One timer at a time; MAX_LOOKUPS still applies,
+  // and nothing is retried with no ticket loaded (there is nothing to protect yet).
+  function retryLater() {
+    if (retryTimer || settled || lookups >= MAX_LOOKUPS || !ticket()) return;
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (ticket()) lookup();
+    }, Math.max(0, lastAt + RETRY_GAP_MS - Date.now()) + 500);
   }
 
   // ---- Screen ----
@@ -191,15 +213,67 @@
     return true;
   }
 
+  // While the guard waits for a lookup, the rest of the window cannot be used (the same
+  // as while its question is open), so the dialog an action came from cannot be closed
+  // or pressed again underneath it. Returns the function that lets go.
+  function hold() {
+    const prev = document.activeElement;
+    const veil = document.createElement('div');
+    veil.className = 'ticketwait';
+    veil.tabIndex = -1;
+    const block = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
+    window.addEventListener('keydown', block, true);
+    window.addEventListener('keyup', block, true);
+    document.body.appendChild(veil);
+    try { veil.focus(); } catch { /* ignore */ }
+    return () => {
+      window.removeEventListener('keydown', block, true);
+      window.removeEventListener('keyup', block, true);
+      veil.remove();
+      if (prev && typeof prev.focus === 'function' && document.contains(prev)) { try { prev.focus(); } catch { /* ignore */ } }
+    };
+  }
+
   // ---- The guard ----
   // Call at the start of anything that writes to the loaded ticket or installs for its
   // customer:  if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Send this note'))) return;
   // No warning: resolves true at once, no dialog. Warning showing: asks, and resolves
-  // false unless the technician says yes.
+  // false unless the technician says yes. If the lookup is still on its way, the action
+  // is held (a few seconds at most) until the answer is in, then decided the same way.
   async function confirmAction(actionLabel) {
-    if (!warning()) return true;
     if (asking) return false; // one question at a time; the first click decides
     const t = ticket();
+    // A lookup that is still on its way (or due) may be about to raise the warning, so
+    // the action waits for it, but not for ever: no answer in time means no warning.
+    if (t && !settled) {
+      const coming = lookup();
+      if (coming && coming !== waitedOut) {
+        asking = true;
+        const release = hold();
+        // Said only if the wait is long enough to notice, and it stays up until the wait ends.
+        const waitText = customerView() ? 'One moment…' : 'Checking this PC in Syncro first…';
+        // (Another tab's timer may hide the shared toast early, so it is shown again while
+        // waiting. A different message that arrives meanwhile is left alone.)
+        const tEl = document.getElementById('toast');
+        const reshow = () => { if (tEl && tEl.textContent === waitText && tEl.className !== 'toast toast--show') tEl.className = 'toast toast--show'; };
+        let keep = null;
+        const note = setTimeout(() => { toast(waitText); clearTimeout(toast._t); keep = setInterval(reshow, 500); }, 400);
+        let limit = null;
+        try {
+          const gaveUp = await Promise.race([coming.then(() => false), new Promise((r) => { limit = setTimeout(() => r(true), GUARD_WAIT_MS); })]);
+          if (gaveUp) waitedOut = coming;
+        } finally {
+          clearTimeout(note); clearInterval(keep); clearTimeout(limit); release(); asking = false;
+          if (tEl && tEl.textContent === waitText) tEl.className = 'toast';
+        }
+        const after = ticket();
+        if (!after || String(after.id) !== String(t.id)) {
+          toast('The ticket changed while TM Toolset was checking, so nothing was done. Check the ticket and try again.', 'error');
+          return false;
+        }
+      }
+    }
+    if (!warning()) return true;
     const action = String(actionLabel == null ? '' : actionLabel).replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[?.!]+$/, '').slice(0, 80) || 'Carry on';
     // With a customer watching (Customer view) the question says nothing about tickets or customers.
     const quiet = customerView();
@@ -227,7 +301,8 @@
     if (!build()) return;
     if (window.activeTicket && window.activeTicket.onChange) {
       // A ticket change re-checks against the answer already held. A new lookup is
-      // made only if there is still no answer (for example the PC was offline at start).
+      // made only if there is still no answer (for example the PC was offline at start);
+      // if it is too soon after the last try, it is made a little later (retryLater).
       window.activeTicket.onChange((t) => { evaluate(); if (t && started) lookup(); });
     }
     // Look this PC up once, after the window has painted and start-up work has settled.
@@ -239,7 +314,7 @@
     // Started in Customer view: the lookup waits until the technician is back in the tech view.
     const pcb = document.getElementById('panel-pcbuilder');
     if (pcb && typeof MutationObserver === 'function') {
-      new MutationObserver(() => { if (started && !lookups) lookup(); }).observe(pcb, { attributes: true, attributeFilter: ['hidden', 'data-view'] });
+      new MutationObserver(() => { if (started && (!lookups || ticket())) lookup(); }).observe(pcb, { attributes: true, attributeFilter: ['hidden', 'data-view'] });
     }
   });
 })();

@@ -3739,3 +3739,6 @@ body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .jobbar { display
 body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .ticket__found,
 body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .ticketwarn { display: none !important; }
 @media print { .ticketwarn { display: none !important; } }
+/* Nothing to see: it only stops clicks for the few seconds an action waits for the
+   "this PC" lookup, so the dialog the action came from cannot be closed underneath it. */
+.ticketwait { position: fixed; inset: 0; z-index: 3000; cursor: progress; outline: none; }
