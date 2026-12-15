@@ -26,6 +26,7 @@ const bootTools = require('./bootdrive/tools');
 const news = require('./news/news');
 const driverpacks = require('./drivers/driverpacks');
 const licensing = require('./license/verify');
+const themeClean = require('./theme-clean');
 const idevice = require('./idevice/idevice');
 const netspeed = require('./net/speed');
 const biosparse = require('./bios/parse');
@@ -1000,6 +1001,21 @@ function applyAppIcon(value) {
   if (img && !img.isEmpty()) { try { mainWindow.setIcon(img); } catch { /* ignore */ } }
 }
 
+// What the page may be granted. 'media' covers both the microphone and the
+// camera, so look at which one is being asked for: only a microphone-only
+// request from the main window is allowed (voice memos in Feedback). 'serial'
+// is the USB-C power meter in Board Repair.
+function permissionAllowed(permission, details, fromMainWindow) {
+  if (permission === 'serial') return true;
+  if (permission !== 'media' || !fromMainWindow) return false;
+  const types = details && Array.isArray(details.mediaTypes) ? details.mediaTypes : [];
+  return types.length === 1 && types[0] === 'audio';
+}
+function permissionCheckAllowed(permission, details) {
+  if (permission === 'serial') return true;
+  return permission === 'media' && !!details && details.mediaType === 'audio';
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1240,
@@ -1026,7 +1042,7 @@ function createWindow() {
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   mainWindow.once('ready-to-show', () => mainWindow.show());
   // Apply the saved per-theme app icon (window + taskbar) once we have a window.
-  readConfig().then((cfg) => { const t = cfg.theme || {}; if (t.appIcon) applyAppIcon(t.appIcon); }).catch(() => {});
+  readConfig().then((cfg) => { const icon = themeClean.cleanAppIcon(cfg.theme && cfg.theme.appIcon); if (icon) applyAppIcon(icon); }).catch(() => {});
   mainWindow.on('closed', () => {
     try { gpu.stopGpuLive(); } catch { /* ignore */ }
     stopIdeviceWatch();
@@ -1060,18 +1076,18 @@ function createWindow() {
   mainWindow.webContents.on('will-navigate', guardNavigation);
   mainWindow.webContents.on('will-redirect', guardNavigation);
 
-  // Allow the microphone (for the Feedback tab's dictation / voice memos) but
-  // deny everything else by default.
+  // Allow the microphone only (for the Feedback tab's voice memos), and only
+  // for the main window. The camera and everything else are refused.
   try {
-    mainWindow.webContents.session.setPermissionRequestHandler((_wc, permission, cb) => {
-      cb(permission === 'media' || permission === 'audioCapture' || permission === 'serial');
+    mainWindow.webContents.session.setPermissionRequestHandler((wc, permission, cb, details) => {
+      cb(permissionAllowed(permission, details, !!mainWindow && !mainWindow.isDestroyed() && wc === mainWindow.webContents));
     });
   } catch { /* ignore */ }
 
   // Web Serial for the PLD USB-C power meter (Board Repair > Power Signatures).
   try {
     const ses = mainWindow.webContents.session;
-    ses.setPermissionCheckHandler((_wc, permission) => permission === 'serial' || permission === 'media');
+    ses.setPermissionCheckHandler((_wc, permission, _origin, details) => permissionCheckAllowed(permission, details));
     ses.setDevicePermissionHandler((d) => d.deviceType === 'serial');
     ses.on('select-serial-port', (event, portList, _wc, callback) => {
       event.preventDefault();
@@ -1285,10 +1301,18 @@ function registerIpc() {
     return { ok: true };
   });
   // ---- White-label theme (brand + colours + logo) ----
-  ipcMain.handle('theme:get', async () => { const cfg = await readConfig(); return { theme: cfg.theme || null }; });
-  ipcMain.handle('theme:set', async (_evt, args) => { const cfg = await readConfig(); cfg.theme = (args && args.theme) || null; await writeConfig(cfg); return { ok: true }; });
+  // The theme is checked field by field on the way in and on the way out
+  // (theme-clean.js): the logo is later placed in the customer report, so a
+  // value the app could not have made itself is dropped, not stored.
+  ipcMain.handle('theme:get', async () => { const cfg = await readConfig(); return { theme: themeClean.cleanTheme(cfg.theme) }; });
+  ipcMain.handle('theme:set', async (_evt, args) => {
+    try {
+      const cfg = await readConfig(); cfg.theme = themeClean.cleanTheme(args && args.theme); await writeConfig(cfg);
+      return { ok: true };
+    } catch { return { ok: false, error: 'The branding could not be saved to tools.json. Check the USB stick is not full or write-protected.' }; }
+  });
   // Apply an app icon (window + taskbar) live when the theme changes.
-  ipcMain.handle('theme:appIcon', async (_evt, args) => { applyAppIcon(String((args && args.value) || '')); return { ok: true }; });
+  ipcMain.handle('theme:appIcon', async (_evt, args) => { applyAppIcon(themeClean.cleanAppIcon(args && args.value)); return { ok: true }; });
   // Let the user choose a custom app icon image; returned as a PNG data URL.
   ipcMain.handle('theme:pickAppIcon', async () => {
     const r = await dialog.showOpenDialog(mainWindow, { title: 'Choose an app icon', properties: ['openFile'], filters: [{ name: 'Image', extensions: ['png', 'jpg', 'jpeg', 'ico', 'bmp', 'gif', 'webp'] }] });
@@ -2941,8 +2965,10 @@ function registerIpc() {
     try {
       const cfg = await readConfig();
       const logo = (cfg.theme && cfg.theme.logo) || '';
-      if (typeof logo === 'string' && logo.indexOf('data:') === 0) return { ok: true, dataUrl: logo };
-      if (logo && !/[\\/]/.test(logo)) {
+      // Only an image data URL made by the logo picker, or a bundled logo file.
+      // Anything else in tools.json falls through to the standard logo.
+      if (themeClean.isLogoData(logo)) return { ok: true, dataUrl: logo };
+      if (themeClean.isLogoFile(logo)) {
         try { return await readBundled(logo); } catch { /* fall through to default */ }
       }
       return await readBundled('logo-light.svg');

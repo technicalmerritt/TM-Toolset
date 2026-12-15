@@ -928,6 +928,8 @@
     }
     els.modalCancel.addEventListener('click', closeModal);
     els.modal.addEventListener('click', (e) => { if (e.target === els.modal) closeModal(); });
+    // Escape closes it and Tab stays inside it (shared rules in ui-prompt.js).
+    if (window.tmModal) window.tmModal.attach(els.modal, closeModal);
 
     // One-click NAS backup
     if (els.nasTest) els.nasTest.addEventListener('click', testNasTarget);

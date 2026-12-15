@@ -1,17 +1,17 @@
 'use strict';
 
 // Feedback & fixes: jot bugs/ideas, keep them, batch them up later.
-// Mic support: live dictation via the Web Speech API when the runtime provides
-// it; otherwise fall back to recording a voice memo (saved + replayable) so a
-// spoken note is never lost even without transcription.
+// Mic support: records a voice memo (saved in the app's data folder, which is
+// on the USB stick when the app runs from one, and replayable). Live dictation
+// through the Web Speech API is deliberately not used: where it works it sends
+// the audio to an online speech service straight from the page, and nothing
+// spoken at the bench should be sent anywhere.
 (function () {
   const els = {};
   let ITEMS = [];
   let filter = 'open';
   let adding = false;                         // guards against a double-click adding the note twice
-  let recog = null, listening = false;       // speech-to-text
-  let mediaRec = null, recording = false, chunks = []; // voice-memo fallback
-  const speechSupported = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  let mediaRec = null, recording = false, chunks = []; // voice memo
 
   function $(s) { return document.querySelector(s); }
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
@@ -102,37 +102,7 @@
     }).catch(() => { toast('Could not add that.'); return { ok: false }; }).finally(() => { adding = false; if (addBtn) addBtn.disabled = false; });
   }
 
-  // ---------- mic: dictation ----------
-  function startDictation() {
-    const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
-    recog = new Ctor();
-    recog.lang = 'en-GB'; recog.continuous = true; recog.interimResults = true;
-    let base = els.text.value ? (els.text.value.replace(/\s+$/, '') + ' ') : '';
-    recog.onresult = (e) => {
-      let interim = '', finalAdd = '';
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const t = e.results[i][0].transcript;
-        if (e.results[i].isFinal) finalAdd += t + ' '; else interim += t;
-      }
-      if (finalAdd) base += finalAdd;
-      els.text.value = base + interim;
-    };
-    recog.onerror = (e) => {
-      stopMic();
-      // In plain Electron the online speech service often isn't available.
-      if (e && (e.error === 'network' || e.error === 'service-not-allowed' || e.error === 'not-allowed')) {
-        micMsg('Live dictation isn’t available in this build - recording a voice memo instead. Tap the mic to stop.');
-        startRecording();
-      } else {
-        micMsg('Dictation stopped (' + ((e && e.error) || 'error') + ').');
-      }
-    };
-    recog.onend = () => { if (listening) { try { recog.start(); } catch { /* ignore */ } } };
-    try { recog.start(); listening = true; setMic(true, 'Listening… tap to stop'); micMsg('Speak now - your words appear in the box. Tap the mic again to stop.'); }
-    catch { listening = false; startRecording(); }
-  }
-
-  // ---------- mic: voice-memo fallback ----------
+  // ---------- mic: voice memo ----------
   async function startRecording() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -161,17 +131,16 @@
   }
   function blobToDataUrl(blob) { return new Promise((res) => { const fr = new FileReader(); fr.onloadend = () => res(fr.result); fr.readAsDataURL(blob); }); }
 
-  function setMic(active, label) { els.mic.classList.toggle('fb-mic--on', !!active); const txt = active ? (label || 'Stop') : 'Dictate'; if (window.TMIcon) window.TMIcon.set(els.mic, active ? 'stop' : 'mic', txt, 'tm-ico--sm'); else els.mic.textContent = txt; }
+  function setMic(active, label) { els.mic.classList.toggle('fb-mic--on', !!active); const txt = active ? (label || 'Stop') : 'Voice memo'; if (window.TMIcon) window.TMIcon.set(els.mic, active ? 'stop' : 'mic', txt, 'tm-ico--sm'); else els.mic.textContent = txt; }
   function micMsg(m) { if (!els.micMsg) return; els.micMsg.hidden = !m; els.micMsg.textContent = m || ''; }
 
   function stopMic() {
-    if (recog) { listening = false; try { recog.stop(); } catch { /* ignore */ } recog = null; }
     if (mediaRec && recording) { recording = false; try { mediaRec.stop(); } catch { /* ignore */ } mediaRec = null; }
     setMic(false);
   }
   function toggleMic() {
-    if (listening || recording) { stopMic(); micMsg(''); return; }
-    if (speechSupported) startDictation(); else startRecording();
+    if (recording) { stopMic(); micMsg(''); return; }
+    startRecording();
   }
 
   // ---------- batch out ----------
@@ -194,7 +163,6 @@
 
     $('#fbAdd').addEventListener('click', () => addItem());
     els.mic.addEventListener('click', toggleMic);
-    if (!speechSupported) els.mic.title = 'Record a voice memo (live dictation not available in this build)';
 
     Array.from(document.querySelectorAll('.fb-f')).forEach((b) => {
       b.setAttribute('aria-pressed', String(b.classList.contains('fb-f--active')));

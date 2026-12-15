@@ -23,7 +23,6 @@
       if (v == null || v === false) return;
       if (k === 'class') n.className = v;
       else if (k === 'text') n.textContent = v;
-      else if (k === 'html') n.innerHTML = v;
       else if (k.slice(0, 2) === 'on' && typeof v === 'function') n.addEventListener(k.slice(2), v);
       else n.setAttribute(k, v === true ? '' : v);
     });
@@ -606,6 +605,8 @@
     var close = $('#emsClose'); if (close) close.addEventListener('click', closeModal);
     if (modal) modal.addEventListener('click', function (e) { if (e.target === modal) closeModal(); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && modal && !modal.hidden) closeModal(); });
+    // Tab stays inside the dialog (shared rules in ui-prompt.js; Escape is handled above).
+    if (modal && window.tmModal) window.tmModal.attach(modal);
     var btn = $('#ticketDeployEms'); if (btn) btn.addEventListener('click', open);
   });
 })();

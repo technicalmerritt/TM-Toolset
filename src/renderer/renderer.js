@@ -239,6 +239,8 @@ function init() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !els.modal.hidden) closeModal();
   });
+  // Tab stays inside the dialog (shared rules in ui-prompt.js; Escape is handled above).
+  if (window.tmModal) window.tmModal.attach(els.modal);
 
   els.search.addEventListener('input', () => {
     state.search = els.search.value;

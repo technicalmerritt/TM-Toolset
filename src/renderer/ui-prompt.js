@@ -7,7 +7,18 @@
 //   const v = await window.tmPrompt({ title, message, value, placeholder, password });
 //     → resolves the entered string, or null if cancelled.
 //   const ok = await window.tmConfirm({ title, message, danger });
-//     → resolves true / false.
+//     → resolves true / false. Cancel has the focus when it opens, so a held
+//       or repeated Enter can never confirm by accident.
+//
+// The app's other modal dialogs (the ones written into index.html) share the
+// same keyboard rules through window.tmModal: Tab stays inside the dialog,
+// Escape closes it, focus starts on the first field or Cancel and goes back to
+// where it was afterwards.
+//   window.tmModal.attach(overlayEl, onClose)   once, for a dialog shown and
+//     hidden with its `hidden` attribute. Leave onClose out when the dialog
+//     already handles Escape itself.
+//   const release = window.tmModal.trap(overlayEl, onClose)   for a dialog that
+//     is built and removed each time; call release() just before removing it.
 (function () {
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -15,6 +26,94 @@
     if (text != null) n.textContent = text;
     return n;
   }
+
+  // ---------- shared keyboard rules for modal dialogs ----------
+  const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
+  const openModals = [];   // { overlay, onClose, prevFocus }, the one on top last
+  let lastOutside = null;  // the last thing focused that was not inside a dialog
+
+  const panelOf = (overlay) => overlay.querySelector('.modal__panel') || overlay;
+  const onScreen = (n) => !!n && n.isConnected && !n.disabled && n.getClientRects().length > 0;
+  // Only what Tab can actually land on (a control with tabindex="-1" is skipped by Tab).
+  const focusables = (overlay) => Array.from(panelOf(overlay).querySelectorAll(FOCUSABLE)).filter((n) => onScreen(n) && n.tabIndex >= 0);
+  const dialogOf = (n) => (n && n.closest ? n.closest('.modal, [aria-modal="true"]') : null);
+  // True while a dialog other than `closing` is on screen.
+  const dialogShowing = (closing) => Array.from(document.querySelectorAll('.modal, [aria-modal="true"]'))
+    .some((d) => d !== closing && !(closing && closing.contains(d)) && d.getClientRects().length > 0);
+  // Where focus should go back to: the given element if it can still take it.
+  // If it cannot (removed, hidden or disabled while the dialog was open), focus
+  // goes into the dialog that is still open underneath, or, when no dialog is
+  // open, to the last control used on the page. It is never dropped onto the
+  // page behind an open dialog: Enter or Space there would press a button the
+  // user cannot see.
+  function focusBack(target, closing) {
+    let t = onScreen(target) ? target : null;
+    if (!t) {
+      const top = openModals[openModals.length - 1];
+      if (top && top.overlay !== closing && !top.overlay.hidden && top.overlay.isConnected) t = focusables(top.overlay)[0] || null;
+      else if (!dialogShowing(closing) && onScreen(lastOutside)) t = lastOutside;
+    }
+    if (t && typeof t.focus === 'function') { try { t.focus(); } catch { /* ignore */ } }
+  }
+  document.addEventListener('focusin', (e) => { if (!dialogOf(e.target)) lastOutside = e.target; }, true);
+
+  function modalShown(overlay, onClose) {
+    if (openModals.some((m) => m.overlay === overlay)) return;
+    const ae = document.activeElement;
+    // Opened from inside another dialog: focus goes back into that dialog afterwards.
+    openModals.push({ overlay, onClose, prevFocus: ae && ae !== document.body && !overlay.contains(ae) ? ae : lastOutside });
+    if (panelOf(overlay).contains(ae)) return;   // the dialog's own code already chose a field
+    if (document.getElementById('tmPromptModal')) return;   // a question is open on top: leave the focus in it
+    const nodes = focusables(overlay);
+    const field = nodes.find((n) => /^(INPUT|SELECT|TEXTAREA)$/.test(n.tagName));
+    const cancel = nodes.find((n) => n.tagName === 'BUTTON' && n.classList.contains('btn--ghost') && n.closest('.modal__actions'));
+    const first = field || cancel || nodes[0];
+    if (first) { try { first.focus(); } catch { /* ignore */ } }
+  }
+  function modalHidden(overlay) {
+    const i = openModals.findIndex((m) => m.overlay === overlay);
+    if (i < 0) return;
+    const m = openModals.splice(i, 1)[0];
+    const ae = document.activeElement;
+    // Leave focus alone if the page has already moved it somewhere else on purpose.
+    if (ae && ae !== document.body && !overlay.contains(ae)) return;
+    focusBack(m.prevFocus, overlay);
+  }
+  document.addEventListener('keydown', (e) => {
+    if ((e.key !== 'Escape' && e.key !== 'Tab') || !openModals.length) return;
+    if (document.getElementById('tmPromptModal')) return;   // a prompt on top handles its own keys
+    const m = openModals[openModals.length - 1];
+    if (m.overlay.hidden || !m.overlay.isConnected) { modalHidden(m.overlay); return; }
+    const ae = document.activeElement;
+    const host = dialogOf(ae);
+    if (host && !m.overlay.contains(host) && !host.contains(m.overlay)) return;   // another dialog is in front
+    if (e.key === 'Escape') {
+      if (!m.onClose) return;
+      e.preventDefault(); e.stopPropagation(); m.onClose();
+      return;
+    }
+    const nodes = focusables(m.overlay);
+    if (!nodes.length) { e.preventDefault(); return; }
+    const first = nodes[0], last = nodes[nodes.length - 1];
+    const inside = panelOf(m.overlay).contains(ae);
+    if (e.shiftKey && (ae === first || !inside)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (ae === last || !inside)) { e.preventDefault(); first.focus(); }
+  }, true);
+
+  window.tmModal = {
+    attach(overlay, onClose) {
+      if (!overlay || overlay.tmModalAttached) return;
+      overlay.tmModalAttached = true;
+      const sync = () => { if (overlay.hidden) modalHidden(overlay); else modalShown(overlay, onClose); };
+      new MutationObserver(sync).observe(overlay, { attributes: true, attributeFilter: ['hidden'] });
+      if (!overlay.hidden) sync();
+    },
+    trap(overlay, onClose) {
+      if (!overlay) return () => {};
+      modalShown(overlay, onClose);
+      return () => modalHidden(overlay);
+    },
+  };
 
   function openModal(opts) {
     const o = opts || {};
@@ -56,7 +155,7 @@
       function close(result) {
         if (keydown) document.removeEventListener('keydown', keydown, true);
         overlay.remove();
-        if (prevFocus && typeof prevFocus.focus === 'function') { try { prevFocus.focus(); } catch { /* ignore */ } }
+        focusBack(prevFocus);
         resolve(result);
       }
       const cancelVal = isConfirm ? false : null;
@@ -65,8 +164,10 @@
       overlay.addEventListener('click', (e) => { if (e.target === overlay) close(cancelVal); });
 
       keydown = (e) => {
-        if (e.key === 'Escape') { e.preventDefault(); close(cancelVal); return; }
-        if (e.key === 'Enter' && input && document.activeElement === input) { e.preventDefault(); close(input.value); return; }
+        // Escape closes this prompt only, not a dialog that is open underneath it.
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(cancelVal); return; }
+        // A held Enter (key repeat from the button that opened the prompt) does not submit it.
+        if (e.key === 'Enter' && input && document.activeElement === input) { e.preventDefault(); if (!e.repeat) close(input.value); return; }
         if (e.key !== 'Tab') return;
         const nodes = Array.from(panel.querySelectorAll('button, input, [tabindex]:not([tabindex="-1"])'))
           .filter((n) => !n.disabled && n.offsetParent !== null);
@@ -78,7 +179,9 @@
       document.addEventListener('keydown', keydown, true);
 
       document.body.appendChild(overlay);
-      setTimeout(() => { try { (input || ok).focus(); if (input) input.select(); } catch { /* ignore */ } }, 20);
+      // A question starts on Cancel: Enter on a focused button presses it, so
+      // starting on OK would let a held or repeated Enter confirm the action.
+      setTimeout(() => { try { (input || (isConfirm ? cancel : ok)).focus(); if (input) input.select(); } catch { /* ignore */ } }, 20);
     });
   }
 

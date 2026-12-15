@@ -8,12 +8,28 @@
 (function () {
   const els = {};
   let blocking = false; // true only when the app may not be used without a key
+  let behind = [];      // everything behind the gate that was made inert while it is open
+  let returnTo = null;  // what had the focus when the gate was opened by hand
   function $(s) { return document.querySelector(s); }
   function toast(msg) { const t = $('#toast'); if (!t) return; t.textContent = msg; t.classList.add('toast--show'); setTimeout(() => t.classList.remove('toast--show'), 3200); }
 
+  // While the gate is open nothing behind it may be reached: `inert` takes the
+  // rest of the window out of the Tab order, away from clicks and away from
+  // screen readers, so a blocked app cannot be driven from the keyboard.
+  function lockBehind() {
+    if (behind.length) return;
+    for (const n of Array.from(document.body.children)) {
+      if (n === els.gate || n.id === 'toast' || n.tagName === 'SCRIPT' || n.inert) continue;
+      n.inert = true; behind.push(n);
+    }
+  }
+  function unlockBehind() { for (const n of behind) n.inert = false; behind = []; }
+
   function showGate(msg, isBlocking) {
     blocking = !!isBlocking;
+    if (els.gate.hidden) returnTo = blocking ? null : document.activeElement;
     els.gate.hidden = false;
+    lockBehind();
     els.gateMsg.textContent = msg || 'Enter your licence key to activate.';
     els.gateErr.textContent = '';
     // Dismiss controls appear only when the app is still usable.
@@ -22,7 +38,13 @@
     els.gate.classList.toggle('lic-gate--blocking', blocking);
     setTimeout(() => { try { (els.email.value ? els.key : els.email).focus(); } catch { /* ignore */ } }, 50);
   }
-  function hideGate() { els.gate.hidden = true; blocking = false; }
+  function hideGate() {
+    const wasOpen = !els.gate.hidden;
+    els.gate.hidden = true; blocking = false;
+    unlockBehind();
+    if (wasOpen && returnTo && returnTo.isConnected && typeof returnTo.focus === 'function') { try { returnTo.focus(); } catch { /* ignore */ } }
+    returnTo = null;
+  }
   // Only let the user close the gate when it isn't blocking.
   function tryClose() { if (!blocking) hideGate(); }
 
@@ -78,6 +100,10 @@
     els.back && els.back.addEventListener('click', tryClose);
     els.gate.addEventListener('click', (e) => { if (e.target === els.gate) tryClose(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !els.gate.hidden) tryClose(); });
+    // No app shortcuts while the gate is open: Ctrl+K would open Search behind it.
+    window.addEventListener('keydown', (e) => {
+      if (!els.gate.hidden && (e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
 
     els.banner && $('#licBannerBtn').addEventListener('click', () => showGate('Enter a licence key, or close this to carry on with your trial.', false));
     $('#licSetActivate') && $('#licSetActivate').addEventListener('click', () => activate(els.setKey.value, els.setEmail.value, els.setStatus, () => { els.setKey.value = ''; }));

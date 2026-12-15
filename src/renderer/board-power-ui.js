@@ -307,6 +307,7 @@
   }
   // Tiny inline prompt (Electron blocks window.prompt).
   function showPrompt(title, placeholder, cb) {
+    if (document.querySelector('.pw-prompt')) return;   // one prompt at a time
     const host = el('div', 'pw-prompt');
     host.setAttribute('role', 'dialog'); host.setAttribute('aria-modal', 'true'); host.setAttribute('aria-label', title);
     const box = el('div', 'pw-prompt__box');
@@ -318,12 +319,22 @@
     const ok = el('button', 'btn btn--primary btn--sm', 'OK'); ok.type = 'button';
     btns.append(cancel, ok); box.appendChild(btns); host.appendChild(box);
     document.body.appendChild(host);
-    setTimeout(() => input.focus(), 30);
-    const done = (val) => { host.remove(); cb(val); };
+    // Shared modal rules (ui-prompt.js): Tab stays inside the prompt, Escape
+    // cancels from any control, and focus goes back to the Marker button after.
+    let release = null; let closed = false;
+    const done = (val) => { if (closed) return; closed = true; if (release) release(); host.remove(); cb(val); };
+    release = window.tmModal ? window.tmModal.trap(host, () => done(null)) : null;
+    setTimeout(() => { if (!closed) input.focus(); }, 30);
     ok.addEventListener('click', () => done(input.value));
     cancel.addEventListener('click', () => done(null));
     host.addEventListener('click', (e) => { if (e.target === host) done(null); });
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(input.value); else if (e.key === 'Escape') done(null); });
+    // A held Enter (key repeat from pressing the Marker button) must not confirm.
+    // preventDefault: focus goes back to the Marker button, and without it the
+    // same key press would carry on to that button and open the prompt again.
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) done(input.value); }
+      else if (e.key === 'Escape') done(null);
+    });
   }
 
   function clearCapture() { samples = []; markers.length = 0; els.recInfo.textContent = ''; els.verdict.hidden = true; if (els.matchOut) { els.matchOut.hidden = true; els.matchOut.innerHTML = ''; } draw(); updatePanels(true); }

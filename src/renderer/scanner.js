@@ -491,6 +491,8 @@
       els.syncroModal.addEventListener('click', (e) => {
         if (e.target === els.syncroModal) closeSyncro();
       });
+    // Escape closes it and Tab stays inside it (shared rules in ui-prompt.js).
+    if (els.syncroModal && window.tmModal) window.tmModal.attach(els.syncroModal, closeSyncro);
 
     els.surfaceRun && els.surfaceRun.addEventListener('click', runSurface);
 

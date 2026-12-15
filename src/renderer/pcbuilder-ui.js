@@ -176,7 +176,8 @@
     if (!els.status) return;
     const slots = E().SLOTS; const done = slots.filter((s) => st.cat[s] && !st.loading[s]).length;
     const loading = slots.some((s) => st.loading[s]);
-    els.status.hidden = !loading; els.status.textContent = loading ? 'Loading Target stock… ' + done + ' of ' + slots.length + ' part types' : '';
+    // Customer view never names the supplier.
+    els.status.hidden = !loading; els.status.textContent = loading ? (st.view === 'customer' ? 'Loading parts… ' : 'Loading Target stock… ') + done + ' of ' + slots.length + ' part types' : '';
   }
 
   function render() {
@@ -207,6 +208,7 @@
   }
   function renderBody() {
     els.panel.setAttribute('data-view', st.view);
+    if (st.view === 'customer') dropBuildMsg();   // never show "Opened <saved build name>" to a customer
     syncViewButtons();
     if (st.settings && !st.settings.hasKeys) {
       if (st.showSettings && st.view === 'tech') els.root.appendChild(settingsPanel());
@@ -217,7 +219,10 @@
       const allFailed = E().SLOTS.every((s) => st.errors[s]);
       const box = el('div', 'pcb-error');
       box.appendChild(ico('alert'));
-      box.appendChild(el('span', null, allFailed ? (errs[0][1] + (/maintenance/i.test(errs[0][1]) ? '' : ' Check your Target keys in Settings → Supplier accounts, or try again.')) : ('Some part types didn’t load (' + errs.map(([k]) => SLOT_META[k].name).join(', ') + '). ' + errs[0][1])));
+      const names = errs.map(([k]) => SLOT_META[k].name).join(', ');
+      // Customer view: say what happened without the supplier's name or the Settings hint.
+      if (st.view === 'customer') box.appendChild(el('span', null, allFailed ? 'The parts could not be loaded. Press Try again.' : 'Some parts could not be loaded (' + names + '). Press Try again.'));
+      else box.appendChild(el('span', null, allFailed ? (errs[0][1] + (/maintenance/i.test(errs[0][1]) ? '' : ' Check your Target keys in Settings → Supplier accounts, or try again.')) : ('Some part types didn’t load (' + errs.map(([k]) => SLOT_META[k].name).join(', ') + '). ' + errs[0][1])));
       box.appendChild(btn('btn btn--sm', 'Try again', 'refresh', () => loadCatalog(true)));
       els.root.appendChild(box);
       if (allFailed) return;
@@ -513,7 +518,7 @@
       const vf = E().fit(k, virtual, st.sel); const vChosen = isSel(k, virtual);
       if (vf[0] !== 'no' || st.showAll || vChosen) rows.splice(vChosen ? 0 : (rows[0] && isSel(k, rows[0].p) ? 1 : 0), 0, { p: virtual, f: vf });
     }
-    if (st.loading[k] && !shown.length) list.appendChild(el('div', 'muted pcb-pad', 'Loading Target stock…'));
+    if (st.loading[k] && !shown.length) list.appendChild(el('div', 'muted pcb-pad', st.view === 'customer' ? 'Loading parts…' : 'Loading Target stock…'));
     else if (!rows.length) list.appendChild(el('div', 'muted pcb-pad', words.length || Object.values(st.filt).some(Boolean) ? 'Nothing matches. Try fewer filters or another search.' : 'Nothing in stock for this part type right now.'));
     const groups = groupRows(k, rows);
     const zlist = rows.filter((x) => !x.p.virtual).map((x) => ({ k, p: x.p }));
@@ -756,7 +761,8 @@
     sec.appendChild(acts);
     if (!complete) sec.appendChild(el('div', 'pcb-hint pcb-why-blocked', missing.length ? 'To save or order, choose: ' + missing.map((k) => SLOT_META[k].name.toLowerCase()).join(', ') + '.' : 'To save or order, fix what won’t fit: ' + blocked.map(([k, f]) => SLOT_META[k].name + ' (' + f[1] + ')').join('; ') + '.'));
     const when = st.ts ? new Date(st.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-    sec.appendChild(el('div', 'pcb-hint', (when ? 'Target stock and prices as of ' + when + (st.stale ? ' (saved copy, Target unreachable)' : '') + '. ' : '') + 'Prices and stock are re-checked with Target when the quote is saved.'));
+    if (st.view === 'customer') sec.appendChild(el('div', 'pcb-hint', (when ? 'Stock and prices as of ' + when + (st.stale ? ' (saved copy)' : '') + '. ' : '') + 'Prices and stock are re-checked when the quote is saved.'));
+    else sec.appendChild(el('div', 'pcb-hint', (when ? 'Target stock and prices as of ' + when + (st.stale ? ' (saved copy, Target unreachable)' : '') + '. ' : '') + 'Prices and stock are re-checked with Target when the quote is saved.'));
     return sec;
   }
   // Profit check: what the shop keeps after costs. Trade view only.
@@ -987,6 +993,9 @@
   }
 
   // ---------- view switch + boot ----------
+  // True while the message on screen is the one written when a saved build was opened.
+  const isBuildMsg = () => !!st.msg && st.msg === st.buildMsg;
+  function dropBuildMsg() { if (isBuildMsg()) st.msg = ''; st.buildMsg = ''; }
   function syncViewButtons() {
     if (els.vTech) els.vTech.setAttribute('aria-pressed', String(st.view === 'tech'));
     if (els.vCust) els.vCust.setAttribute('aria-pressed', String(st.view === 'customer'));
@@ -1002,9 +1011,16 @@
     els.panel = $('#panel-pcbuilder'); els.root = $('#pcbRoot'); els.status = $('#pcbStatus');
     els.vTech = $('#pcbViewTech'); els.vCust = $('#pcbViewCust'); els.settingsBtn = $('#pcbSettingsBtn'); els.refresh = $('#pcbRefresh');
     if (!els.panel || !els.root || !window.pcb) return;
-    els.vTech && els.vTech.addEventListener('click', () => { st.view = 'tech'; render(); });
-    // Customer view never shows other customers' saved builds or the settings.
-    els.vCust && els.vCust.addEventListener('click', () => { st.view = 'customer'; st.showSettings = false; st.showBuilds = false; render(); });
+    els.vTech && els.vTech.addEventListener('click', () => { st.view = 'tech'; render(); drawStatus(); });
+    // Customer view never shows other customers' saved builds or the settings,
+    // and drops the "Opened <saved build name>" message: saved builds are named
+    // after customers, and the message also names the supplier.
+    els.vCust && els.vCust.addEventListener('click', () => {
+      st.view = 'customer'; st.showSettings = false; st.showBuilds = false; dropBuildMsg();
+      // A pop-up message from a moment ago (such as "Saved as <name>") goes too.
+      const t = $('#toast'); if (t) { clearTimeout(toast._t); t.textContent = ''; t.className = 'toast'; }
+      render(); drawStatus();
+    });
     els.settingsBtn && els.settingsBtn.addEventListener('click', () => { st.showSettings = !st.showSettings; render(); });
     els.refresh && els.refresh.addEventListener('click', async () => { if (!st.settings) await loadSettings(); if (st.settings.hasKeys) loadCatalog(true); else { await loadSettings(); render(); if (st.settings.hasKeys) loadCatalog(true); } });
     const tab = $('.tab[data-tab="pcbuilder"]'); if (tab) tab.addEventListener('click', open);

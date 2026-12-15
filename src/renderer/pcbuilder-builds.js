@@ -6,7 +6,7 @@
 // All text from saved builds is shown with textContent.
 (function () {
   const U = () => window.TMPcbUi; const E = () => window.TMPcbEngine; const D = () => window.TMPcbData;
-  const bs = { list: null, tab: 'saved', q: '', form: null, busy: false, openedId: null, openedName: '', menu: null, err: '' };
+  const bs = { list: null, tab: 'saved', q: '', form: null, busy: false, openedId: null, openedName: '', openedSig: '', menu: null, err: '' };
   let timer = null;
 
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
@@ -96,12 +96,16 @@
     }
     Object.assign(s.tgt, b.tgt); s.locks = {}; s.manual = {};
     bs.openedId = b.kind === 'saved' ? b.id : null; bs.openedName = b.kind === 'saved' ? b.name : '';
+    // The parts as saved: once the build on screen differs, it may be for someone else.
+    bs.openedSig = sigOf(b.parts);
     const label = b.kind === 'saved' ? '“' + b.name + '”' : 'the build from ' + when(b.updated).toLowerCase();
     let msg = 'Opened ' + label + '. Prices are today’s Target prices.';
     if (missing.length) msg += ' No longer sold: ' + missing.join(', ') + '. Choose a replacement.';
     if (unloaded.length) msg += ' Couldn’t load ' + unloaded.join(', ') + ' from Target: use Try again.';
     else if (Math.abs(now - was) >= 0.5) msg += ' Parts are ' + U().gbp(Math.abs(now - was)) + (now > was ? ' dearer' : ' cheaper') + ' than when it was saved.';
-    s.msg = msg; s.msgOk = !missing.length && !unloaded.length; s.purposeOpen = false; s.showBuilds = false;
+    // The message names the saved build (usually a customer) and the supplier,
+    // so the builder drops it when the screen is turned to Customer view.
+    s.msg = msg; s.buildMsg = msg; s.msgOk = !missing.length && !unloaded.length; s.purposeOpen = false; s.showBuilds = false;
     s.cur = missing.length ? (E().SLOTS.find((k) => b.parts[k] && !s.sel[k] && !s.pending[k]) || 'cpu') : 'cpu';
     U().render(); focusAfterPanel();
     return missing.length ? 'missing' : unloaded.length ? 'unloaded' : true;
@@ -136,7 +140,7 @@
     bs.busy = true; U().render();
     try {
       const r = await window.pcb.builds.save(b);
-      if (r && r.ok) { bs.openedId = r.data.id; bs.openedName = r.data.name; bs.form = null; U().toast('Saved as “' + r.data.name + '”.'); record(); await refresh(); bs.busy = false; U().render(); const t = document.querySelector('#pcbBuildsTitle'); if (t) t.focus(); return; }
+      if (r && r.ok) { bs.openedId = r.data.id; bs.openedName = r.data.name; bs.openedSig = sigOf(b.parts); bs.form = null; U().toast(s.view === 'customer' ? 'Build saved.' : 'Saved as “' + r.data.name + '”.'); record(); await refresh(); bs.busy = false; U().render(); const t = document.querySelector('#pcbBuildsTitle'); if (t) t.focus(); return; }
       else { f.msg = (r && r.error) || 'Could not save the build.'; }
     } catch (e) { f.msg = 'Could not save the build.'; }
     bs.busy = false; U().render();
@@ -154,7 +158,11 @@
     const s = st();
     const missing = Object.keys(E().REQUIRED).filter((k) => !s.sel[k]); const blocked = E().checks(s.sel).filter(([, f]) => f[0] === 'no');
     if (missing.length || blocked.length) { U().toast(missing.length ? 'Choose ' + missing.map((k) => U().SLOT_META[k].name.toLowerCase()).join(', ') + ' before making a handout.' : 'Fix the parts that won’t fit before making a handout.'); return; }
-    let name = bs.openedName;
+    // Saved builds are named after customers. Only offer that name again when
+    // the owner alone is looking and the build is still the one that was opened:
+    // never in Customer view, and not once the parts have been changed (it may
+    // now be for somebody else).
+    let name = (s.view === 'customer' || sigOf(snapshot().parts) !== bs.openedSig) ? '' : bs.openedName;
     if (window.tmPrompt) {
       const v = await window.tmPrompt({ title: 'Customer handout', message: 'Customer’s name for the handout (optional). It isn’t sent anywhere.', value: name, placeholder: 'e.g. Mrs Patel' });
       if (v === null || v === undefined) return;

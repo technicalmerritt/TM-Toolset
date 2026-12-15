@@ -56,14 +56,20 @@
   const GLYPH = { good: '✓', warn: '!', bad: '✕', '': '•' };
 
   function esc(s) {
-    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
   function populateCats() {
     const cats = Array.from(new Set(rows.map((r) => r.cat).filter(Boolean))).sort();
     const cur = els.cat.value;
-    els.cat.innerHTML = '<option value="">All categories</option>' +
-      cats.map((c) => '<option value="' + esc(c) + '">' + esc(c) + '</option>').join('');
+    // Built with DOM calls, not an HTML string: a category name is text from
+    // the log file and must never be read as markup.
+    els.cat.textContent = '';
+    for (const c of [''].concat(cats)) {
+      const o = document.createElement('option');
+      o.value = c; o.textContent = c || 'All categories';
+      els.cat.appendChild(o);
+    }
     if (cats.indexOf(cur) >= 0) els.cat.value = cur;
   }
 

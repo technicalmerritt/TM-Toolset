@@ -38,7 +38,12 @@
     '.report__foot{margin-top:26px;border-top:1px solid #e5e7eb;padding-top:12px;color:#6b7280;font-size:11px;display:flex;justify-content:space-between;gap:12px;}',
   ].join('');
 
-  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  // The saved report is opened in the customer's own browser, outside the app's
+  // content security policy, so it carries its own: no scripts, no network,
+  // only its inline styles and embedded images.
+  const REPORT_CSP = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'">';
+  const LOGO_DATA_RE = /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
   function arr(v) { return Array.isArray(v) ? v : v == null ? [] : [v]; }
   function num(v, d = 0) { return typeof v === 'number' && Number.isFinite(v) ? v : d; }
   function safe(p) { return Promise.resolve(p).then((r) => r).catch(() => null); }
@@ -196,7 +201,7 @@
       '<div class="report__foot"><span>Technical Merritt Computer Services</span><span>Prepared with TM Toolset &middot; ' + esc(dateStr) + '</span></div>' +
       '</div>';
 
-    const standalone = '<!doctype html><html><head><meta charset="utf-8"><title>Service Report' + (customer ? ' - ' + esc(customer) : '') + '</title><style>body{background:#eef1f5;margin:0;padding:24px;}' + REPORT_CSS + '</style></head><body>' + body + '</body></html>';
+    const standalone = '<!doctype html><html><head><meta charset="utf-8">' + REPORT_CSP + '<title>Service Report' + (customer ? ' - ' + esc(customer) : '') + '</title><style>body{background:#eef1f5;margin:0;padding:24px;}' + REPORT_CSS + '</style></head><body>' + body + '</body></html>';
     return { body, standalone, customer };
   }
 
@@ -306,7 +311,7 @@
       window.report.logo().then((r) => {
         if (!r || !r.ok) return;
         if (r.svg && r.svg.indexOf('<svg') >= 0) logoSvg = r.svg;
-        else if (r.dataUrl) logoSvg = '<img src="' + r.dataUrl + '" alt="">';
+        else if (typeof r.dataUrl === 'string' && LOGO_DATA_RE.test(r.dataUrl)) logoSvg = '<img src="' + esc(r.dataUrl) + '" alt="">';
       }).catch(() => {});
     }
 

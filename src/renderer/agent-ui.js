@@ -119,6 +119,8 @@
     els.go.addEventListener('click', go);
     els.cancel.addEventListener('click', close);
     els.modal.addEventListener('click', (e) => { if (e.target === els.modal) close(); });
+    // Escape closes it (not while an install is running) and Tab stays inside it.
+    if (window.tmModal) window.tmModal.attach(els.modal, close);
     if (window.agent.onProgress) window.agent.onProgress((msg) => { if (busy) status(String(msg || '')); });
 
     if (els.setSave) {

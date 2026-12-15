@@ -480,6 +480,8 @@
     if (window.activeTicket && window.activeTicket.onChange) {
       window.activeTicket.onChange(() => { if (els.assetModal && !els.assetModal.hidden) closeAssetModal(); });
     }
+    // Escape closes it and Tab stays inside it (shared rules in ui-prompt.js).
+    if (els.assetModal && window.tmModal) window.tmModal.attach(els.assetModal, closeAssetModal);
 
     // Defer the device-status check and USB connect-watcher until the Apple
     // Devices tab is first opened. The panel is hidden at boot, so probing for

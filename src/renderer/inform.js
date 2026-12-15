@@ -849,6 +849,8 @@
       els.assetModal.addEventListener('click', (e) => {
         if (e.target === els.assetModal) closeAssetModal();
       });
+    // Escape closes it and Tab stays inside it (shared rules in ui-prompt.js).
+    if (els.assetModal && window.tmModal) window.tmModal.attach(els.assetModal, closeAssetModal);
 
     if (window.inform && window.inform.onProgress) {
       window.inform.onProgress((msg) => {
