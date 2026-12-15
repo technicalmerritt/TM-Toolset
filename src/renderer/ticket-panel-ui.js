@@ -24,6 +24,7 @@
   let statuses = null; // status names from Syncro
   let seq = 0;         // bumps on every open/close, so late replies are dropped
   let busy = false;    // a status change is in flight
+  let openedAt = 0;    // when the panel opened, so the second click of a double click does not close it
 
   const $ = (id) => document.getElementById(id);
   function el(tag, cls, text) {
@@ -80,6 +81,7 @@
     if (!t || t.id == null) return;
     if (!api()) { toast('Set up Syncro in Settings first.', true); return; }
     open = true;
+    openedAt = Date.now();
     opener = from || document.activeElement;
     ticket = { id: t.id, number: t.number, customerName: t.customerName || 'Customer' };
     els.title.textContent = '#' + ticket.number + ' · ' + ticket.customerName;
@@ -106,6 +108,10 @@
     detail = null;
     statuses = null;
     ticket = null;
+    // The pieces that were inside the panel held Syncro text too: let go of them.
+    els.hist = null;
+    els.status = null;
+    els.statusMsg = null;
     const back = opener;
     opener = null;
     if (returnFocus && back && document.contains(back) && back.offsetParent !== null) {
@@ -115,6 +121,12 @@
 
   function onKey(e) {
     if (!open) return;
+    // A key that is being held down (Enter from picking a status in the list, for
+    // example) must not go on to answer the confirm box or press a button here.
+    if (e.key === 'Enter' && e.repeat) { e.preventDefault(); return; }
+    // The search box (Ctrl+K) would open on top and could jump to another tab
+    // with this customer's details still showing. Not while the panel is open.
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); e.stopPropagation(); return; }
     if ($('tmPromptModal')) return; // a confirm box is open: it has the keyboard
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePanel(true); return; }
     if (e.key !== 'Tab') return;
@@ -329,13 +341,17 @@
         if (my !== seq) return;
         if (!go) { back(); return; }
       }
-      const yes = await window.tmConfirm({
-        title: 'Change the status?',
-        message: 'Change ticket #' + number + ' from “' + (prev || 'no status') + '” to “' + next + '”?\n\n' +
-          'Syncro may email the customer if you have an automation on that status.',
-        okLabel: 'Change status',
-        cancelLabel: 'Keep “' + (prev || 'as it is') + '”',
-      });
+      // No question, no change: if the confirm box cannot be shown the old status goes back.
+      let yes = false;
+      try {
+        yes = (await window.tmConfirm({
+          title: 'Change the status?',
+          message: 'Change ticket #' + number + ' from “' + (prev || 'no status') + '” to “' + next + '”?\n\n' +
+            'Syncro may email the customer if you have an automation on that status.',
+          okLabel: 'Change status',
+          cancelLabel: 'Keep “' + (prev || 'as it is') + '”',
+        })) === true;
+      } catch { yes = false; }
       if (my !== seq) return; // the panel closed or the ticket changed while the question was up: do nothing
       if (!yes) { back(); return; }
       sel.disabled = true;
@@ -348,8 +364,10 @@
         if (!customerView()) toast('Ticket #' + number + ' is now “' + next + '”.');
       } else {
         const why = (r && r.error) || 'Syncro did not answer.';
-        if (here) { back(); els.statusMsg.textContent = 'The status was not changed. ' + why; }
-        else if (!customerView()) toast('The status of ticket #' + number + ' was not changed. ' + why, true);
+        // Main starts its message with "The status ..." when it cannot be sure what Syncro did.
+        const sure = !/^The status /.test(why);
+        if (here) { back(); els.statusMsg.textContent = sure ? 'The status was not changed. ' + why : why; }
+        else if (!customerView()) toast(sure ? 'The status of ticket #' + number + ' was not changed. ' + why : 'Ticket #' + number + ': ' + why, true);
       }
       if (here) { setState(''); sel.disabled = false; try { sel.focus(); } catch { /* ignore */ } }
     } finally {
@@ -379,7 +397,7 @@
     });
 
     $('tkpClose').addEventListener('click', () => closePanel(true));
-    $('ticketPanelBackdrop').addEventListener('click', () => closePanel(true));
+    $('ticketPanelBackdrop').addEventListener('click', () => { if (Date.now() - openedAt > 400) closePanel(true); });
 
     // A different ticket, or no ticket: close and forget.
     if (window.activeTicket && window.activeTicket.onChange) {

@@ -3799,7 +3799,13 @@ button.tk-timer__ico:hover:not(:disabled) { background: color-mix(in srgb, curre
 button.tk-timer__ico:disabled { opacity: 0.5; cursor: default; }
 /* "Started N hours ago" sits on its own line under the ticket text. */
 .tk-timer__warn { flex: 1 0 100%; order: 20; font-size: 11.5px; font-weight: 600; color: var(--warn-text, #f6c871); }
-.ticket__info:has(.tk-timer__warn:not([hidden])) { flex-wrap: wrap; row-gap: 3px; }
+/* With the timer in it, the ticket box can be wider than a narrow window allows. It then wraps
+   onto a second row instead of pushing Deploy Emsisoft and the clear button off the screen.
+   The 130px starting width for the text only decides where the row breaks: the text still
+   grows to fill the row, so a wide window looks the same as before. */
+.ticket:has(.tk-timer-wrap) { min-width: 0; }
+.ticket__info:has(.tk-timer-wrap) { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; min-width: 0; }
+.ticket__info:has(.tk-timer-wrap) .ticket__text { flex-basis: 130px; }
 
 /* "Stop the timer" dialog */
 .tmr-modal { z-index: 900; }
@@ -3835,4 +3841,6 @@ body:has(#timerModal:not([hidden])) .toast { z-index: 960; }
 /* The customer must never see the ticket panel or the timer dialog. */
 body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #ticketPanelWrap,
 body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #timerModal { display: none !important; }
+/* Nor does a printed report: the panel and the dialog are never part of a printout. */
+@media print { #ticketPanelWrap, #timerModal { display: none !important; } }
 /* ================= end of ticket panel and labour timer ================= */

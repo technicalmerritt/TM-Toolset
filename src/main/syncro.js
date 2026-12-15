@@ -823,10 +823,23 @@ async function setTicketStatus({ subdomain, token, ticketId, status, allowed }) 
   if (typeof status !== 'string' || !Array.isArray(allowed) || !allowed.includes(status)) {
     return { ok: false, error: 'That status is not in your Syncro status list. Close the ticket panel, open it again and pick a status from the list.' };
   }
+  const UNSURE = 'The status may or may not have changed: ';
   const r = await call(conn.base, token, '/tickets/' + id, { method: 'PUT', body: { status }, perm: 'Tickets - Edit' });
-  if (!r.ok) return fail(r);
-  const t = r.json && r.json.ticket;
-  if (t && typeof t === 'object' && typeof t.status === 'string' && t.status !== status) {
+  if (!r.ok) {
+    // The request may have reached Syncro before the connection dropped.
+    if (r.offline) return { ok: false, error: UNSURE + 'the app lost its connection to Syncro. Check the internet connection, then open the ticket panel again to see the status.' };
+    return fail(r);
+  }
+  // Syncro answers with the ticket. If that cannot be read, read the ticket again rather than assume.
+  let t = r.json && r.json.ticket;
+  if (!t || typeof t !== 'object' || typeof t.status !== 'string') {
+    const again = await readTicket(conn, token, id);
+    t = again.ok ? again.ticket : null;
+    if (!t || typeof t.status !== 'string') {
+      return { ok: false, error: UNSURE + 'Syncro accepted the request but the app could not read its answer. Open the ticket panel again to see the status.' };
+    }
+  }
+  if (t.status !== status) {
     return { ok: false, error: 'Syncro did not change the status. It is still “' + oneLine(t.status, 60) + '”. Check the ticket in Syncro.' };
   }
   return { ok: true, data: { status } };
@@ -1000,7 +1013,11 @@ async function timerStop({ subdomain, token, ticketId, minutes, notes, billable,
     if (stop.offline) return { ok: false, error: 'Could not reach Syncro to stop the timer. It may still be running. Check the internet connection and try again.' };
     return { ok: false, code: stop.status === 422 || stop.status === 404 ? 'not-running' : undefined, error: 'The timer was not stopped. ' + stop.error };
   }
-  let final = stop.json && (stop.json.ticket_timer || stop.json);
+  const stopped = stop.json && (stop.json.ticket_timer || stop.json);
+  let final = stopped;
+  const ownMinutes = recordedMinutes(stopped);
+  // A charge line made as the timer stopped is for the timer's own time, not the corrected time.
+  const charged = !!(stopped && typeof stopped === 'object' && stopped.ticket_line_item_id != null && stopped.ticket_line_item_id !== '');
 
   let warning = '';
   if (corrected || note) {
@@ -1017,6 +1034,13 @@ async function timerStop({ subdomain, token, ticketId, minutes, notes, billable,
   if (corrected && !warning && (recorded == null || Math.abs(recorded - minutes) > 1)) {
     warning = 'The timer was stopped, but the app could not confirm that Syncro saved the corrected time' +
       (recorded == null ? '' : ' (Syncro reports ' + recorded + ' minutes, not ' + minutes + ')') + '. Check the time on the ticket in Syncro.';
+  }
+  // Only a note was sent, yet the time Syncro holds is no longer what the timer recorded.
+  if (!corrected && !warning && note && ownMinutes != null && recorded != null && Math.abs(recorded - ownMinutes) > 1) {
+    warning = 'The timer was stopped, but saving the note changed the time on it from ' + ownMinutes + ' to ' + recorded + ' minutes. Correct the time on the ticket in Syncro.';
+  }
+  if (corrected && charged) {
+    warning = 'The timer was stopped, but Syncro added a charge to the ticket for the timer’s own time, not the corrected ' + minutes + ' minutes. Check the charge on the ticket in Syncro.';
   }
   return { ok: true, data: { stopped: true, minutes: recorded, asked: minutes, warning } };
 }

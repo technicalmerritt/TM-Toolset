@@ -26,7 +26,9 @@
   let checking = false;  // the first question for this ticket has not been answered yet
   let lastAsk = 0;
   let tick = null;
-  let dlg = null;        // { ticketId, number, edited, locked } while the stop dialog is open
+  let dlg = null;        // { ticketId, number, edited, locked, openedAt } while the stop dialog is open
+  let asking = false;    // the wrong-customer guard's question is on screen
+  const SETTLE_MS = 400; // the stop dialog ignores Enter and stray clicks for this long after it opens
 
   const $ = (id) => document.getElementById(id);
   function el(tag, cls, text) {
@@ -123,6 +125,7 @@
     stop.id = 'ticketTimerStop';
     stop.setAttribute('aria-label', 'Stop the timer');
     stop.setAttribute('title', 'Stop the timer and log the time');
+    stop.setAttribute('aria-describedby', 'ticketTimerWarn'); // a screen reader hears the "started N hours ago" warning on this button
     stop.appendChild(icon('stop'));
     run.append(els.pausedText, time, stop);
 
@@ -152,6 +155,7 @@
     els.start.disabled = busy || checking;
     els.stop.disabled = busy;
     if (!live) {
+      els.warn.textContent = '';
       els.startText.textContent = busy ? 'Starting…' : 'Start timer';
       els.start.setAttribute('title', 'Start a labour timer on this ticket. It runs in Syncro, so it keeps going if you close the app.');
       els.warn.hidden = true;
@@ -234,15 +238,25 @@
   }
 
   // ---- start ----
+  // Enter held down from pressing "Start timer" must not also answer the
+  // wrong-customer question that opens on top of it.
+  function heldEnter(e) {
+    if (e.key === 'Enter' && e.repeat) e.preventDefault();
+  }
+
   async function onStart() {
-    if (busy || !ticket || customerView()) return;
+    if (busy || asking || !ticket || customerView()) return;
     if (!api() || !api().timerStart) { toast('Set up Syncro in Settings first.', true); return; }
     const my = seq, id = ticket.id, number = ticket.number;
     // The wrong-customer guard (if this build has it) asks first.
     const guard = window.tmTicketGuard;
     if (guard && typeof guard.confirm === 'function') {
+      if (asking) return; // the question is already on screen
       let go = false;
+      asking = true;
+      document.addEventListener('keydown', heldEnter, true);
       try { go = await guard.confirm('Start a timer on this ticket'); } catch { go = false; }
+      finally { asking = false; document.removeEventListener('keydown', heldEnter, true); }
       if (!go || my !== seq || busy) return;
     }
     const before = state;
@@ -261,13 +275,22 @@
       if (!customerView()) toast('The timer was not started. ' + ((r && r.error) || 'Syncro did not answer.'), true, 8000);
     }
     if (here) { render(); if (state && state.running && document.activeElement === document.body) { try { els.stop.focus(); } catch { /* ignore */ } } }
+    else if (ticket && ticket.id === id) refresh(); // left this ticket and came back while Syncro was answering: ask again
   }
 
   // ---- stop dialog ----
   function dialogKey(e) {
     if (!dlg) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!busy) closeDialog(true); return; }
-    if (e.key === 'Enter' && (document.activeElement === els.min || document.activeElement === els.notes)) { e.preventDefault(); confirmStop(); return; }
+    // The search box (Ctrl+K) would open on top of this dialog: not while it is asking.
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); e.stopPropagation(); return; }
+    if (e.key === 'Enter') {
+      // Enter held down from pressing Stop (or pressed again straight away) must
+      // never log the time: the technician has not seen the dialog yet.
+      if (e.repeat || !settled()) { e.preventDefault(); return; }
+      if (document.activeElement === els.min || document.activeElement === els.notes) { e.preventDefault(); confirmStop(); }
+      return;
+    }
     if (e.key !== 'Tab') return;
     const nodes = Array.from(els.dialog.querySelectorAll('button, input')).filter((n) => !n.disabled && n.offsetParent !== null);
     if (!nodes.length) return;
@@ -276,6 +299,9 @@
     else if (e.shiftKey && at === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
   }
+
+  // False for a moment after the dialog opens, so a double press or double click on Stop does nothing more.
+  function settled() { return !!dlg && Date.now() - dlg.openedAt >= SETTLE_MS; }
 
   function minutesTyped() {
     const raw = String(els.min.value || '').trim();
@@ -305,7 +331,7 @@
   function openDialog() {
     if (dlg || busy || !ticket || !state || !(state.running || state.paused) || customerView()) return;
     const locked = state.chargesOnStop !== false;
-    dlg = { ticketId: ticket.id, number: ticket.number, edited: false, locked, opener: document.activeElement };
+    dlg = { ticketId: ticket.id, number: ticket.number, edited: false, locked, opener: document.activeElement, openedAt: Date.now() };
     const started = startedText(state.startedAt);
     els.sub.textContent = 'Ticket #' + ticket.number + (started ? ' · ' + started : '') + (state.paused ? ' · paused in Syncro' : '');
     els.min.value = String(minutesNow());
@@ -387,10 +413,11 @@
         else if (logged == null || !Number.isFinite(logged)) toast('Timer stopped on ticket #' + number + '.');
         else toast('Logged ' + logged + (logged === 1 ? ' minute' : ' minutes') + ' on ticket #' + number + '.');
       }
+      if (!here && ticket && ticket.id === id) refresh(); // back on this ticket: show what Syncro now holds
       return;
     }
     const why = (r && r.error) || 'Syncro did not answer.';
-    if (!here) { if (!customerView()) toast('Ticket #' + number + ': ' + why, true, 8000); return; }
+    if (!here) { if (!customerView()) toast('Ticket #' + number + ': ' + why, true, 8000); if (ticket && ticket.id === id) refresh(); return; }
     setDialogBusy(false);
     paintDialog();
     render();
@@ -412,7 +439,7 @@
       els.keep.addEventListener('click', () => { if (!busy) closeDialog(true); });
       els.x.addEventListener('click', () => { if (!busy) closeDialog(true); });
       els.go.addEventListener('click', confirmStop);
-      els.modal.addEventListener('click', (e) => { if (e.target === els.modal && !busy) closeDialog(true); });
+      els.modal.addEventListener('click', (e) => { if (e.target === els.modal && !busy && settled()) closeDialog(true); });
       els.min.addEventListener('input', () => { if (dlg) { dlg.edited = true; els.err.textContent = ''; paintDialog(); } });
     } else {
       els.stop.hidden = true; // no dialog in this page: never offer a stop that cannot ask first
