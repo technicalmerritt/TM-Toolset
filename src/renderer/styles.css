@@ -3914,4 +3914,6 @@ body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #timerModal { dis
 /* The customer never sees these dialogs. */
 body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #assetModal,
 body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #idevAssetModal { display: none !important; }
+/* Nor are they part of a printout. */
+@media print { #assetModal, #idevAssetModal { display: none !important; } }
 /* ================= end of Save this PC to Syncro ================= */

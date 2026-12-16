@@ -32,15 +32,29 @@
     try { return d.toLocaleDateString('en-GB', o); } catch { return d.toDateString(); }
   }
 
+  // What the dialog (or, once it is closed, a toast) says after a save. The ticket is
+  // the one the save was made for, never whatever is in the top bar now.
+  function resultText(d, ticket) {
+    const tk = ticket || {};
+    const r = d || {};
+    const num = tk.number != null && tk.number !== '' ? '#' + tk.number : 'the loaded ticket';
+    let t = r.updated ? 'Updated in Syncro' : 'Created in Syncro';
+    if (!r.updated && tk.customerName) t += ' under ' + tk.customerName;
+    if (r.linked) t += r.updated ? '. It is on ticket ' + num + '.' : ' and linked to ticket ' + num + '.';
+    else t += '. It is not on ticket ' + num + ' yet.';
+    return t;
+  }
+
   let uid = 0;
 
-  // opts: { overlay, primary, cancel, typeSelect, kind: 'pc' | 'device' }
+  // opts: { overlay, primary, cancel, typeSelect, nameInput, kind: 'pc' | 'device' }
   function attach(opts) {
     const o = opts || {};
     const overlay = o.overlay;
     const primary = o.primary;
     const cancel = o.cancel;
     const typeSelect = o.typeSelect;
+    const nameInput = o.nameInput || null;
     if (!overlay || !primary) return null;
     const panel = overlay.querySelector('.modal__panel') || overlay;
     const kind = o.kind === 'device' ? 'device' : 'pc';
@@ -98,6 +112,12 @@
     }
 
     const fields = Array.from(panel.querySelectorAll('.field'));
+    // The asset name: when an existing asset will be updated, its own name in Syncro is
+    // offered (so a name the shop chose is not replaced by the make and model), unless
+    // the technician has typed a name of their own.
+    let nameDefault = '';
+    let nameTouched = false;
+    if (nameInput) nameInput.addEventListener('input', () => { nameTouched = true; });
     let seq = 0;
     let cur = { state: 'checking', same: [], other: 0, picked: '', ticket: null, done: false, saving: false };
 
@@ -116,6 +136,9 @@
       if (cur.done) return; // showResult() owns the text
       const s = cur.state;
       const pick = sel();
+      if (nameInput && !nameTouched) {
+        nameInput.value = ((s === 'same' || s === 'other') && pick && pick.name) ? pick.name : nameDefault;
+      }
       const linkTail = (a) => (a && a.linked ? 'It is already on ticket ' + num + '.' : 'It will be linked to ticket ' + num + '.');
       const sameText = (a) => {
         const when = niceDate(a && a.updatedAt);
@@ -220,6 +243,8 @@
         const my = ++seq;
         cur = { state: 'checking', same: [], other: 0, picked: '', ticket: ticket ? Object.assign({}, ticket) : null, done: false, saving: false, why: '' };
         tick.checked = false;
+        nameDefault = nameInput ? nameInput.value : '';
+        nameTouched = false;
         list.textContent = '';
         err.textContent = '';
         render();
@@ -246,6 +271,9 @@
         });
       },
       close() { seq++; cur.saving = false; },
+      // Which opening of the dialog this is. A save that finishes after the dialog was
+      // closed (or closed and opened again) must not write its result into it.
+      session: () => seq,
       plan,
       // Fill the asset type list, or switch to a typed name when the list could not be read.
       setTypes(types) {
@@ -278,18 +306,13 @@
       showError(t) { err.textContent = String(t || ''); },
       // After a save: say whether it was created or updated, and whether it is on the ticket.
       showResult(d) {
-        const tk = cur.ticket || {};
-        const num = tk.number != null && tk.number !== '' ? '#' + tk.number : 'the loaded ticket';
         const r = d || {};
         cur.done = true;
         cur.saving = false;
         render();
         state.className = 'asv__state ' + (r.linked && !r.warning ? 'asv__state--ok' : 'asv__state--warn');
         cap.textContent = r.updated ? 'Updated in Syncro' : 'Saved to Syncro';
-        let t = r.updated ? 'Updated in Syncro' : 'Created in Syncro';
-        if (!r.updated && tk.customerName) t += ' under ' + tk.customerName;
-        if (r.linked) t += r.updated ? '. It is on ticket ' + num + '.' : ' and linked to ticket ' + num + '.';
-        else t += '. It is not on ticket ' + num + ' yet.';
+        const t = resultText(r, cur.ticket);
         text.textContent = t;
         if (r.warning) { note.hidden = false; note.textContent = String(r.warning); }
         err.textContent = '';
@@ -301,5 +324,12 @@
     };
   }
 
-  window.tmAssetSave = Object.freeze({ attach, niceDate });
+  // PC Builder's Customer view: the customer is looking, so no result toast names a
+  // customer or a ticket (the dialogs themselves are hidden there by styles.css).
+  function quiet() {
+    const p = document.getElementById('panel-pcbuilder');
+    return !!(p && !p.hidden && p.getAttribute('data-view') === 'customer');
+  }
+
+  window.tmAssetSave = Object.freeze({ attach, niceDate, resultText, quiet });
 })();

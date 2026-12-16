@@ -203,7 +203,7 @@ contextBridge.exposeInMainWorld('syncro', {
   // Only a ticket id is sent for the customer: main reads it from Syncro.
   findAssets: (args) => ipcRenderer.invoke('syncro:findAssets', { ticketId: args && args.ticketId, serial: args && args.serial }),
   saveAsset: (args) => ipcRenderer.invoke('syncro:saveAsset', {
-    ticketId: args && args.ticketId, assetId: args && args.assetId, name: args && args.name,
+    ticketId: args && args.ticketId, expectCustomerId: args && args.expectCustomerId, assetId: args && args.assetId, name: args && args.name,
     assetTypeId: args && args.assetTypeId, assetTypeName: args && args.assetTypeName, serial: args && args.serial,
     properties: args && args.properties, checkedOther: args && args.checkedOther, createUnchecked: args && args.createUnchecked,
     confirmedManaged: args && args.confirmedManaged, kind: args && args.kind,

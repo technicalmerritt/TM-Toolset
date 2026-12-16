@@ -390,8 +390,15 @@
       String(tk.customerId) === String(modalCustomerId) && String(tk.id) === String(modalTicketId);
   }
 
+  // One save at a time: a double click or a held Enter starts one save, not several.
+  let assetBusy = false;
   async function doCreateAsset() {
-    if (!assetCtl) return;
+    if (!assetCtl || assetBusy) return;
+    assetBusy = true;
+    try { await saveAssetNow(); } finally { assetBusy = false; }
+  }
+
+  async function saveAssetNow() {
     const tk = window.activeTicket && window.activeTicket.get();
     if (!tk || !tk.customerId) { toast('No customer. Set a ticket first.'); return; }
     if (!assetTicketSame(tk)) {
@@ -410,6 +417,9 @@
     if (!plan) return;
     const type = plan.update ? {} : assetCtl.typeChoice();
     if (!type) { assetCtl.showError('Choose or type an asset type, then try again.'); assetCtl.focusType(); return; }
+    // This opening of the dialog: a result that comes back after it was closed is not written into it.
+    const my = assetCtl.session();
+    const stale = () => assetCtl.session() !== my;
     const r = current;
     const name = (els.assetName.value || '').trim() || (r.model || 'Apple device');
     const bat = r.battery || {};
@@ -441,7 +451,7 @@
 
     if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Save this device to Syncro'))) return;
     // The question may have taken a while: check the ticket and the device again.
-    if (!assetTicketSame(window.activeTicket && window.activeTicket.get()) || current !== r) {
+    if (stale() || !assetTicketSame(window.activeTicket && window.activeTicket.get()) || current !== r) {
       toast('The ticket or the device changed. Nothing was saved. Open “Register in Syncro” again.');
       closeAssetModal();
       return;
@@ -450,32 +460,46 @@
     let confirmedManaged = false;
     if (plan.managed) {
       confirmedManaged = await window.tmConfirm(managedQ);
+      if (stale()) return;
       if (!confirmedManaged) { assetCtl.showError('Nothing was saved.'); return; }
       if (!assetTicketSame(window.activeTicket && window.activeTicket.get())) { toast('The ticket changed. Nothing was saved.'); closeAssetModal(); return; }
     }
     assetCtl.saving(true);
+    const say = (m, k) => { if (!window.tmAssetSave.quiet()) toast(m, k); };
+    // A save that finished after the dialog was closed: say what happened, for the ticket it was made for.
+    const lateResult = (res) => {
+      if (res && res.ok) say(window.tmAssetSave.resultText(res.data, tk));
+      else say('Saving to Syncro' + (tk.number != null && tk.number !== '' ? ' for ticket #' + tk.number : '') + ' did not work. ' + ((res && (res.error || res.message)) || ''));
+    };
     try {
-      const payload = Object.assign({ ticketId: tk.id, assetId: plan.assetId, name, serial: r.serial, properties, checkedOther: plan.checkedOther, createUnchecked: plan.createUnchecked, confirmedManaged, kind: 'device' }, type);
+      // expectCustomerId is only a check: main still takes the customer from the ticket in Syncro,
+      // and refuses if it is not the customer this dialog named.
+      const payload = Object.assign({ ticketId: tk.id, expectCustomerId: tk.customerId, assetId: plan.assetId, name, serial: r.serial, properties, checkedOther: plan.checkedOther, createUnchecked: plan.createUnchecked, confirmedManaged, kind: 'device' }, type);
       let res = await window.syncro.saveAsset(payload);
+      if (stale()) { lateResult(res); return; }
       if (res && !res.ok && res.managed && !confirmedManaged) {
         assetCtl.saving(false);
         const go = await window.tmConfirm(managedQ);
+        if (stale()) return;
         if (!go || !assetTicketSame(window.activeTicket && window.activeTicket.get())) { assetCtl.showError('Nothing was saved.'); return; }
         assetCtl.saving(true);
         res = await window.syncro.saveAsset(Object.assign({}, payload, { confirmedManaged: true }));
+        if (stale()) { lateResult(res); return; }
       }
       if (res && res.ok) {
-        toast(assetCtl.showResult(res.data));
+        say(assetCtl.showResult(res.data));
       } else {
         const why = (res && (res.error || res.message)) || 'Could not save to Syncro. Try again.';
         assetCtl.saving(false);
         assetCtl.showError(why);
-        toast(why);
+        say(why);
       }
     } catch (err) {
-      assetCtl.saving(false);
-      assetCtl.showError('Something went wrong in the app. Try again.');
-      toast('Asset error: ' + ((err && err.message) || err));
+      if (!stale()) {
+        assetCtl.saving(false);
+        assetCtl.showError('Something went wrong in the app. Try again.');
+      }
+      say('Asset error: ' + ((err && err.message) || err));
     }
   }
 
@@ -539,7 +563,7 @@
     // Escape closes it and Tab stays inside it (shared rules in ui-prompt.js).
     if (els.assetModal && window.tmModal) window.tmModal.attach(els.assetModal, closeAssetModal);
     if (els.assetModal && window.tmAssetSave) {
-      assetCtl = window.tmAssetSave.attach({ overlay: els.assetModal, primary: els.assetCreate, cancel: els.assetCancel, typeSelect: els.assetType, kind: 'device' });
+      assetCtl = window.tmAssetSave.attach({ overlay: els.assetModal, primary: els.assetCreate, cancel: els.assetCancel, typeSelect: els.assetType, nameInput: els.assetName, kind: 'device' });
     }
 
     // Defer the device-status check and USB connect-watcher until the Apple

@@ -769,8 +769,15 @@
       String(tk.customerId) === els.assetModal.dataset.customerId && String(tk.id) === els.assetModal.dataset.ticketId;
   }
 
+  // One save at a time: a double click or a held Enter starts one save, not several.
+  let assetBusy = false;
   async function doCreateAsset() {
-    if (!assetCtl) return;
+    if (!assetCtl || assetBusy) return;
+    assetBusy = true;
+    try { await saveAssetNow(); } finally { assetBusy = false; }
+  }
+
+  async function saveAssetNow() {
     const tk = window.activeTicket && window.activeTicket.get();
     if (!tk || !tk.customerId) {
       toast('No customer. Set a ticket first.', 'error');
@@ -792,6 +799,9 @@
       assetCtl.focusType();
       return;
     }
+    // This opening of the dialog: a result that comes back after it was closed is not written into it.
+    const my = assetCtl.session();
+    const stale = () => assetCtl.session() !== my;
     const name = (els.assetName.value || '').trim() || 'PC';
     const os = data.os || {};
     const c = data.computer || {};
@@ -830,7 +840,7 @@
 
     if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Save this PC to Syncro'))) return;
     // The question may have taken a while: check the ticket again.
-    if (!assetTicketSame(window.activeTicket && window.activeTicket.get())) {
+    if (stale() || !assetTicketSame(window.activeTicket && window.activeTicket.get())) {
       toast('The ticket in the top bar changed. Nothing was saved. Open “Save this PC to Syncro” again for the current ticket.', 'error');
       closeAssetModal();
       return;
@@ -838,35 +848,53 @@
     let confirmedManaged = false;
     if (plan.managed) {
       confirmedManaged = await window.tmConfirm({ title: 'Your Syncro agent looks after this PC', message: 'The Syncro agent keeps this asset up to date itself. Updating it here replaces the name, serial number and the details this app sends. Update it anyway?', okLabel: 'Update it', cancelLabel: 'Leave it' });
+      if (stale()) return;
       if (!confirmedManaged) { assetCtl.showError('Nothing was saved.'); return; }
       if (!assetTicketSame(window.activeTicket && window.activeTicket.get())) { toast('The ticket in the top bar changed. Nothing was saved.', 'error'); closeAssetModal(); return; }
     }
     assetCtl.saving(true);
+    const say = (m, k) => { if (!window.tmAssetSave.quiet()) toast(m, k); };
+    // A save that finished after the dialog was closed: say what happened, for the ticket it was made for.
+    const lateResult = (res) => {
+      if (res && res.ok) {
+        say(window.tmAssetSave.resultText(res.data, tk), res.data && res.data.linked && !res.data.warning ? undefined : 'error');
+        if (window.TMJobs) window.TMJobs.signal('asset', { text: 'Saved to Syncro', kind: 'ok' });
+      } else {
+        say('Saving to Syncro' + (tk.number != null && tk.number !== '' ? ' for ticket #' + tk.number : '') + ' did not work. ' + ((res && (res.error || res.message)) || ''), 'error');
+      }
+    };
     try {
-      const payload = Object.assign({ ticketId: tk.id, assetId: plan.assetId, name, serial: c.serial, properties, checkedOther: plan.checkedOther, createUnchecked: plan.createUnchecked, confirmedManaged, kind: 'pc' }, type);
+      // expectCustomerId is only a check: main still takes the customer from the ticket in Syncro,
+      // and refuses if it is not the customer this dialog named.
+      const payload = Object.assign({ ticketId: tk.id, expectCustomerId: tk.customerId, assetId: plan.assetId, name, serial: c.serial, properties, checkedOther: plan.checkedOther, createUnchecked: plan.createUnchecked, confirmedManaged, kind: 'pc' }, type);
       let res = await window.syncro.saveAsset(payload);
+      if (stale()) { lateResult(res); return; }
       // Syncro says the agent looks after it, which the first check did not show: ask, then try once more.
       if (res && !res.ok && res.managed && !confirmedManaged) {
         assetCtl.saving(false);
         const go = await window.tmConfirm({ title: 'Your Syncro agent looks after this PC', message: 'The Syncro agent keeps this asset up to date itself. Updating it here replaces the name, serial number and the details this app sends. Update it anyway?', okLabel: 'Update it', cancelLabel: 'Leave it' });
+        if (stale()) return;
         if (!go || !assetTicketSame(window.activeTicket && window.activeTicket.get())) { assetCtl.showError('Nothing was saved.'); return; }
         assetCtl.saving(true);
         res = await window.syncro.saveAsset(Object.assign({}, payload, { confirmedManaged: true }));
+        if (stale()) { lateResult(res); return; }
       }
       if (res && res.ok) {
         const said = assetCtl.showResult(res.data);
-        toast(said, res.data && res.data.linked && !res.data.warning ? undefined : 'error');
+        say(said, res.data && res.data.linked && !res.data.warning ? undefined : 'error');
         if (window.TMJobs) window.TMJobs.signal('asset', { text: 'Saved to Syncro', kind: 'ok' });
       } else {
         const why = (res && (res.error || res.message)) || 'Could not save to Syncro. Try again.';
         assetCtl.saving(false);
         assetCtl.showError(why);
-        toast(why, 'error');
+        say(why, 'error');
       }
     } catch (err) {
-      assetCtl.saving(false);
-      assetCtl.showError('Something went wrong in the app. Try again.');
-      toast('Asset error: ' + ((err && err.message) || err), 'error');
+      if (!stale()) {
+        assetCtl.saving(false);
+        assetCtl.showError('Something went wrong in the app. Try again.');
+      }
+      say('Asset error: ' + ((err && err.message) || err), 'error');
     }
   }
 
@@ -903,7 +931,7 @@
     // Escape closes it and Tab stays inside it (shared rules in ui-prompt.js).
     if (els.assetModal && window.tmModal) window.tmModal.attach(els.assetModal, closeAssetModal);
     if (els.assetModal && window.tmAssetSave) {
-      assetCtl = window.tmAssetSave.attach({ overlay: els.assetModal, primary: els.assetCreate, cancel: els.assetCancel, typeSelect: els.assetType, kind: 'pc' });
+      assetCtl = window.tmAssetSave.attach({ overlay: els.assetModal, primary: els.assetCreate, cancel: els.assetCancel, typeSelect: els.assetType, nameInput: els.assetName, kind: 'pc' });
     }
     // A different ticket means a different customer (or a different ticket to link to):
     // close the dialog so the technician reopens it and sees what will be saved where.

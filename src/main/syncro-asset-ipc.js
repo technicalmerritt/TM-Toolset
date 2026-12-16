@@ -3,7 +3,7 @@
 //
 //   syncro:findAssets  { ticketId, serial }
 //       -> { serialKnown, sameCustomer: [{ id, name, updatedAt, linked, managed }], otherCustomerCount, ticketCustomerId }
-//   syncro:saveAsset   { ticketId, assetId?, name, assetTypeId | assetTypeName, serial, properties,
+//   syncro:saveAsset   { ticketId, expectCustomerId?, assetId?, name, assetTypeId | assetTypeName, serial, properties,
 //                        checkedOther, createUnchecked, confirmedManaged, kind }
 //       -> { assetId, created, updated, linked, linkSkipped, warning }
 //
@@ -105,8 +105,20 @@ function register(ipcMain, deps) {
     }
     const name = line(a.name, 200);
     if (!name) return { ok: false, error: 'Enter a name for the asset, then try again.' };
-    const rawSerial = typeof a.serial === 'string' ? line(a.serial, 100) : '';
     const serial = serialOf(a.serial);
+    // A serial that cannot be searched on is still sent when it is a placeholder
+    // ("Default string", "To be filled by O.E.M."), as before. One that looks real but
+    // could not be searched (too long, or with control characters) is left out, so an
+    // asset is never created with a real serial number that was not checked first.
+    const cleaned = typeof a.serial === 'string' ? line(a.serial, 101) : '';
+    const rawSerial = !serial && cleaned && cleaned.length <= 100 && !syncroAgent.meaningfulSerial(cleaned) ? cleaned : '';
+    // The customer the dialog named. Only a check: the customer still comes from the
+    // ticket in Syncro, and the save is refused when the two differ.
+    let expectCustomerId = '';
+    if (a.expectCustomerId != null && a.expectCustomerId !== '') {
+      expectCustomerId = (typeof a.expectCustomerId === 'string' || typeof a.expectCustomerId === 'number') ? syncro.cleanId(a.expectCustomerId) : '';
+      if (!expectCustomerId) return { ok: false, error: 'The customer in the top bar is not valid. Load the ticket again, then try again. Nothing was saved.' };
+    }
     let assetTypeId = '';
     let assetTypeName = '';
     if (!assetId) {
@@ -126,7 +138,7 @@ function register(ipcMain, deps) {
     busy.add(id);
     try {
       const r = await syncro.saveTicketAsset({
-        subdomain: c.subdomain, token: c.token, ticketId: id,
+        subdomain: c.subdomain, token: c.token, ticketId: id, expectCustomerId,
         assetId, name, assetTypeId, assetTypeName,
         // A placeholder serial is sent as before (create only); it is never searched on.
         serial: serial || rawSerial, serialKnown: !!serial,

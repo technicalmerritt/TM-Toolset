@@ -1256,6 +1256,12 @@ async function saveTicketAsset(o) {
   const wantId = o.assetId == null || o.assetId === '' ? '' : cleanId(o.assetId);
   const tk = await ticketAssets(conn, token, id);
   if (!tk.ok) return fail(tk);
+  // The dialog named a customer (the one in the top bar). If Syncro now has the ticket
+  // under someone else, stop: the technician was shown the wrong name.
+  const expect = o.expectCustomerId == null || o.expectCustomerId === '' ? '' : cleanId(o.expectCustomerId);
+  if ((o.expectCustomerId != null && o.expectCustomerId !== '' && !expect) || (expect && expect !== tk.customerId)) {
+    return { ok: false, error: 'In Syncro this ticket is now under a different customer from the one in the top bar. Load the ticket again in the top bar, then try again.' + ASSET_NOT_SAVED };
+  }
 
   // The same exact-serial search the dialog ran, run again here.
   let same = [];
