@@ -66,6 +66,8 @@
   function toast(msg) {
     const t = document.getElementById('toast');
     if (!t) return;
+    // Never while PC Builder's Customer view is on screen (it names a ticket).
+    try { const p = document.getElementById('panel-pcbuilder'); if (p && !p.hidden && p.getAttribute('data-view') === 'customer') return; } catch { /* show it */ }
     t.textContent = msg;
     t.className = 'toast toast--show toast--error';
     clearTimeout(toast._t);
