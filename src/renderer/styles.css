@@ -3742,7 +3742,6 @@ body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .ticketwarn { dis
 /* Nothing to see: it only stops clicks for the few seconds an action waits for the
    "this PC" lookup, so the dialog the action came from cannot be closed underneath it. */
 .ticketwait { position: fixed; inset: 0; z-index: 3000; cursor: progress; outline: none; }
-=======
 /* ================= Ticket panel and labour timer (feat/ticket) =================
    Layout: the customer name in the top bar is a button. It opens a slide-over
    panel on the right (.tkp) over a click-to-close backdrop. The labour timer is
