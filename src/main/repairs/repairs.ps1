@@ -37,12 +37,14 @@ if ((-not $isAdmin) -and ($needsAdmin -contains $Action)) {
   ($out | ConvertTo-Json -Depth 4 -Compress); exit 0
 }
 
+# Every line a tool printed, kept so Get-Outcome can read what it found.
+$script:cliLines = New-Object System.Collections.Generic.List[string]
 function Run-Cli {
   param([string]$exe, [string[]]$cliArgs)
   Step ("> $exe " + ($cliArgs -join ' '))
   $code = 0
   try {
-    & $exe @cliArgs 2>&1 | ForEach-Object { $line = "$_"; if ($line.Trim().Length -gt 0) { Step $line } }
+    & $exe @cliArgs 2>&1 | ForEach-Object { $line = "$_"; if ($line.Trim().Length -gt 0) { Step $line; [void]$script:cliLines.Add((Asc $line)) } }
     $code = $LASTEXITCODE
   } catch {
     Step ("Error: " + $_.Exception.Message); $code = -1
@@ -77,6 +79,49 @@ function New-RestorePoint {
     $made = $false
   }
   $script:restorePointMade = $made
+}
+
+# What SFC, DISM or CHKDSK found, read from what it printed (English Windows)
+# and its exit code:
+#   clean   - nothing wrong found
+#   fixed   - found damage and repaired it
+#   unfixed - found damage it could not repair
+#   pending - SFC could not run: a repair is waiting for a restart
+#   failed  - the tool could not finish
+#   unknown - not recognised (for example a non-English Windows)
+# SFC writes UTF-16, which arrives with a space between every letter, so the
+# text is compared with everything but letters taken out.
+function Get-Outcome {
+  param([string]$action, [int]$exitCode, [string[]]$lines)
+  $t = ((@($lines) -join ' ').ToLowerInvariant() -replace '[^a-z]', '')
+  switch ($action) {
+    'sfc' {
+      if ($t -match 'systemrepairpending') { return 'pending' }
+      if ($t -match 'foundcorruptfilesbutwasunabletofix') { return 'unfixed' }
+      if ($t -match 'foundcorruptfilesandsuccessfullyrepaired') { return 'fixed' }
+      if ($t -match 'didnotfindanyintegrityviolations') { return 'clean' }
+      if ($t -match 'couldnotperformtherequestedoperation|couldnotstarttherepairservice') { return 'failed' }
+      return 'unknown'
+    }
+    'dism' {
+      if ($exitCode -ne 0) {
+        if ($t -match 'sourcefilescouldnotbefound|sourcefilescouldnotbedownloaded') { return 'unfixed' }
+        return 'failed'
+      }
+      if ($t -match 'componentstorecorruptionwasrepaired') { return 'fixed' }
+      if ($t -match 'restoreoperationcompletedsuccessfully|nocomponentstorecorruptiondetected') { return 'clean' }
+      return 'unknown'
+    }
+    'chkdsk' {
+      if ($t -match 'foundnoproblems') { return 'clean' }
+      if ($t -match 'spotfix|mustbefixedoffline|foundproblems|errorsfound|foundcorruption') { return 'unfixed' }
+      if ($exitCode -eq 0) { return 'clean' }
+      if ($exitCode -eq 1) { return 'fixed' }
+      if ($exitCode -eq 3) { return 'unfixed' }
+      return 'unknown'
+    }
+  }
+  return $null
 }
 
 # Empty a temp folder without ever following a link. A junction or symbolic
@@ -230,6 +275,7 @@ switch ($Action) {
 
 $out.exitCode = $code
 $out.ok = ($code -eq 0)
+if (@('sfc', 'dism', 'chkdsk') -contains $Action) { $out.outcome = (Get-Outcome $Action ([int]$code) @($script:cliLines)) }
 $out.restartRecommended = (@('wureset', 'netreset', 'clearpending') -contains $Action)
 # Report whether a rollback point actually exists for actions that attempt one,
 # so the UI can be honest about it rather than implying one was always made.

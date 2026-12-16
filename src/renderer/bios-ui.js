@@ -487,13 +487,13 @@
   function bitlockerText() {
     if (!blData) return '';
     const id = pcIdentityLines();
-    let t = 'TM Toolset - BitLocker recovery keys\n' + (new Date().toLocaleString()) + '\n' + (id.length ? id.join('\n') + '\n' : '') + '\n';
+    let t = 'TM Toolset - BitLocker recovery keys\n' + (new Date().toLocaleString('en-GB')) + '\n' + (id.length ? id.join('\n') + '\n' : '') + '\n';
     for (const vv of (blData.volumes || [])) { t += (vv.mount || '?') + '  [' + vv.protection + ']\n'; for (const k of (vv.keys || [])) { t += '  ID  ' + k.id + '\n  KEY ' + k.password + '\n'; } t += '\n'; }
     return t;
   }
   function bitlockerHtml() {
     const e = window.tmEsc || ((s) => ('' + s));
-    let h = '<p><strong>TM Toolset - BitLocker recovery keys</strong><br>' + e(new Date().toLocaleString()) + pcIdentityLines().map((l) => '<br>' + e(l)).join('') + '</p>';
+    let h = '<p><strong>TM Toolset - BitLocker recovery keys</strong><br>' + e(new Date().toLocaleString('en-GB')) + pcIdentityLines().map((l) => '<br>' + e(l)).join('') + '</p>';
     for (const vv of ((blData && blData.volumes) || [])) {
       h += '<p><strong>' + e(vv.mount || '?') + '</strong> [' + e(vv.protection) + ']</p><ul>';
       for (const k of (vv.keys || [])) h += '<li>ID ' + e(k.id) + '<br>KEY ' + e(k.password) + '</li>';

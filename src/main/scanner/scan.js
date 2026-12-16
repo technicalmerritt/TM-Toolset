@@ -146,7 +146,7 @@ function buildHtmlReport(result, brand) {
     <div><strong>RAM:</strong> ${esc(sys.ramGB || '?')} GB</div>
   </div>
   ${findingsHtml || '<p class="muted">No findings.</p>'}
-  <footer>TM Toolset · ${esc(shop)} — PC Health Report · ${esc(when.toLocaleString())}</footer>
+  <footer>TM Toolset · ${esc(shop)} — PC Health Report · ${esc(when.toLocaleString('en-GB'))}</footer>
 </div></body></html>`;
 }
 

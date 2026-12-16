@@ -109,7 +109,9 @@
 
     // Drive health
     if (drRes && drRes.ok && drRes.data) {
-      const ds = arr(drRes.data.drives);
+      // The customer's own drives only: the stick TM Toolset runs from and other
+      // USB drives are not part of their PC (same rule as the customer report).
+      const ds = arr(drRes.data.drives).filter((d) => !(window.tmDriveExternal && window.tmDriveExternal(d)));
       let worst = 100, known = 0, unknown = 0;
       for (const d of ds) {
         const h = window.tmDriveHealth ? window.tmDriveHealth(d) : 100;
@@ -246,14 +248,16 @@
 
   function esc(s) { return ('' + (s == null ? '' : s)).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
   function passportHtml(d) {
-    const now = new Date().toLocaleString();
+    const now = new Date().toLocaleString('en-GB');
     // Only a missing value leaves a row out. A count of 0 is good news and is printed.
     const row = (k, v) => (v == null || v === '') ? '' : ('<tr><td>' + esc(k) + '</td><td>' + esc(v) + '</td></tr>');
     let drives = '';
     if (d.dr && d.dr.ok && d.dr.data) {
       for (const dv of arr(d.dr.data.drives)) {
+        if (dv && dv.appStick) continue; // the shop's own USB stick
         const h = window.tmDriveHealth ? window.tmDriveHealth(dv) : null;
-        drives += row((dv.model || 'Drive'), 'Health ' + (h == null ? 'unknown (SMART not readable)' : h + '%') + (dv.sizeGB ? ' · ' + dv.sizeGB + ' GB' : '') + (dv.temperatureC != null ? ' · ' + dv.temperatureC + '°C' : ''));
+        const ext = window.tmDriveExternal && window.tmDriveExternal(dv);
+        drives += row((dv.model || 'Drive') + (ext ? ' (USB drive)' : ''), 'Health ' + (h == null ? 'unknown (SMART not readable)' : h + '%') + (dv.sizeGB ? ' · ' + dv.sizeGB + ' GB' : '') + (dv.temperatureC != null ? ' · ' + dv.temperatureC + '°C' : ''));
       }
     }
     let batt = '';

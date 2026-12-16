@@ -3015,6 +3015,15 @@ function registerIpc() {
   ipcMain.handle('drives:list', async () => {
     try {
       const data = await drives.runDrives();
+      // Mark the drive TM Toolset runs from (the shop's own USB stick), so the
+      // customer report and the Overview leave it out of the customer's drives.
+      try {
+        const own = ownLetters();
+        for (const d of (data && Array.isArray(data.drives) ? data.drives : [])) {
+          const vols = Array.isArray(d && d.volumes) ? d.volumes : (d && d.volumes ? [d.volumes] : []);
+          if (vols.some((v) => own.has(rootLetter(v && v.drive)))) d.appStick = true;
+        }
+      } catch { /* the list is still returned unmarked */ }
       return { ok: true, data };
     } catch (err) {
       return { ok: false, error: (err && err.message) || String(err) };

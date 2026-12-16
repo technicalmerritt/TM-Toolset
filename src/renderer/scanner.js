@@ -111,6 +111,13 @@
       const jc = (lastResult && lastResult.counts) || {}, jn = (Number(jc.critical) || 0) + (Number(jc.warning) || 0);
       const job = { text: jn ? jn + ' problem' + (jn === 1 ? '' : 's') + ' found' : 'No major problems', kind: Number(jc.critical) > 0 ? 'bad' : jn ? 'warn' : 'ok' };
       if (window.TMJobs) window.TMJobs.signal('scan', job);
+      // The antivirus reading ticks the protection step for every customer, and
+      // the managed "Install Emsisoft" step once Emsisoft is running and current.
+      const av = protection(lastResult);
+      if (window.TMJobs && av) {
+        window.TMJobs.signal('av', { text: av.text, kind: av.kind, done: av.ok });
+        if (av.ok && av.product === 'Emsisoft') window.TMJobs.signal('emsisoft', { text: av.text, kind: 'ok' });
+      }
       if (window.tmScanCards) window.tmScanCards.load(job);
     } catch (err) {
       window.TMEta && window.TMEta.abort('scan');
@@ -156,7 +163,7 @@
 
     els.score.textContent = result.score;
     els.scoreRing.className = 'score-ring ' + scoreClass(result.score);
-    els.summary.textContent = result.summary || '';
+    els.summary.textContent = (result.summary || '') + accountsLine(result);
 
     els.counts.innerHTML = '';
     for (const sev of ['critical', 'warning', 'info', 'ok']) {
@@ -392,13 +399,13 @@
     els.surfaceBox.hidden = false;
     els.surfaceResults.innerHTML = '';
     els.surfaceStatus.hidden = false;
-    els.surfaceStatusText.textContent = 'Starting surface scan… this can take several minutes on large drives.';
+    els.surfaceStatusText.textContent = 'Starting the file-system check… this can take several minutes on large drives.';
     els.surfaceRun.disabled = true;
     try {
       const res = await window.surface.run();
       els.surfaceStatus.hidden = true;
       if (!res || res.ok !== true) {
-        surfaceError(res ? res.error : 'Surface scan failed.');
+        surfaceError(res ? res.error : 'The file-system check did not finish. Try again; if it fails again, run chkdsk /scan from an administrator Command Prompt.');
         return;
       }
       renderSurface(res.data);
@@ -421,13 +428,13 @@
   function renderSurface(data) {
     els.surfaceResults.innerHTML = '';
     if (data && data.isAdmin === false) {
-      surfaceError('A surface scan needs administrator rights — use “Run as administrator” at the top, then try again.');
+      surfaceError('The file-system check needs administrator rights. Use “Run as administrator” at the top, then try again.');
       return;
     }
     let vols = (data && data.volumes) || [];
     if (!Array.isArray(vols)) vols = vols ? [vols] : [];
     if (!vols.length) {
-      surfaceError('No fixed volumes were found to scan.');
+      surfaceError('No fixed volumes were found to check.');
       return;
     }
     for (const v of vols) {
@@ -457,7 +464,47 @@
     const list = (lastResult && Array.isArray(lastResult.findings)) ? lastResult.findings : [];
     return list.filter((f) => f && MALWARE_SIGNS.indexOf(String(f.title || '')) >= 0).length;
   }
-  window.tmScanSigns = { malware: malwareSigns };
+
+  // The per-user checks (startup, proxy, policy and .exe hijacks, browser
+  // extensions) read every Windows account, not just the admin running the app.
+  // Names are shown on screen only; the ticket note and saved report do not
+  // carry this line.
+  function accountsLine(result) {
+    const a = result && result.data && result.data.accountsChecked;
+    const names = a && Array.isArray(a.names) ? a.names.map(String).filter(Boolean) : [];
+    if (!names.length) return '';
+    const off = Array.isArray(a.notLoaded) ? a.notLoaded.map(String).filter(Boolean) : [];
+    return ' Per-user checks covered ' + names.length + ' Windows account' + (names.length === 1 ? '' : 's') + ': ' + names.join(', ') + '.'
+      + (off.length ? ' ' + off.join(', ') + (off.length === 1 ? ' is' : ' are') + ' not signed in, so only ' + (off.length === 1 ? 'its' : 'their') + ' files were checked, not ' + (off.length === 1 ? 'its' : 'their') + ' registry settings.' : '');
+  }
+
+  // Is this PC protected? Emsisoft or Microsoft Defender switched on and up to
+  // date, read from Windows Security Center and Defender's own status. Another
+  // working antivirus is reported, but does not tick the step: the shop fits
+  // Emsisoft or relies on Defender.
+  // SecurityCenter2 productState: 0x1000 = real-time protection on;
+  // 0x10 = definitions out of date.
+  function protection(result) {
+    const sec = result && result.data && result.data.security;
+    if (!sec) return null;
+    const avs = (Array.isArray(sec.avProducts) ? sec.avProducts : sec.avProducts ? [sec.avProducts] : []).filter((a) => a && a.name);
+    const st = (a) => Number(a.state) || 0;
+    const on = (a) => (st(a) & 0x1000) !== 0;
+    const current = (a) => (st(a) & 0xF0) === 0;
+    const isDef = (a) => /windows defender|microsoft defender/i.test(String(a.name));
+    const ems = avs.find((a) => /emsisoft/i.test(String(a.name)) && on(a));
+    if (ems) return current(ems) ? { product: 'Emsisoft', ok: true, text: 'Emsisoft active, up to date', kind: 'ok' } : { product: 'Emsisoft', ok: false, text: 'Antivirus out of date', kind: 'warn' };
+    const other = avs.find((a) => !isDef(a) && on(a));
+    if (other) return { product: 'other', ok: false, text: current(other) ? 'Check antivirus' : 'Antivirus out of date', kind: 'warn' };
+    const age = typeof sec.defenderSigAgeDays === 'number' && Number.isFinite(sec.defenderSigAgeDays) ? sec.defenderSigAgeDays : -1;
+    if (sec.defenderRTP === true && sec.defenderAV !== false) {
+      if (age < 0) return { product: 'Defender', ok: false, text: 'Check antivirus', kind: 'warn' };
+      return age < 7 ? { product: 'Defender', ok: true, text: 'Defender active, up to date', kind: 'ok' } : { product: 'Defender', ok: false, text: 'Antivirus out of date', kind: 'warn' };
+    }
+    if (sec.defenderRTP === false) return { product: '', ok: false, text: 'No antivirus active', kind: 'bad' };
+    return { product: '', ok: false, text: 'Antivirus not readable', kind: 'warn' };
+  }
+  window.tmScanSigns = { malware: malwareSigns, protection: () => protection(lastResult) };
 
   window.addEventListener('DOMContentLoaded', () => {
     els.runBtn = $('#scanRun');

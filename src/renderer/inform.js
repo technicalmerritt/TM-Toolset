@@ -209,9 +209,12 @@
       // substring, or "Unhealthy" (which contains "health") slips through as OK.
       return { level: /(fail|bad|unhealth|pred)/.test(wl) ? 'crit' : 'warn', why: 'drive status: ' + h };
     }
-    if (x.wearPct != null) {
-      if (x.wearPct >= 90) return { level: 'crit', why: 'wear ' + x.wearPct + '%' };
-      if (x.wearPct >= 80) return { level: 'warn', why: 'wear ' + x.wearPct + '%' };
+    // The same bands as Drive Health: health is 100 minus wear, below 85% is
+    // Caution and below 55% is Failing (drives-ui.js; rules.js uses them too).
+    if (x.wearPct != null && Number.isFinite(Number(x.wearPct))) {
+      const w = Number(x.wearPct);
+      if (w >= 46) return { level: 'crit', why: 'wear ' + w + '% (Drive Health: Failing)' };
+      if (w >= 16) return { level: 'warn', why: 'wear ' + w + '% (Drive Health: Caution)' };
     }
     return { level: null };
   }
@@ -224,8 +227,13 @@
     const gpus = arr(d.graphics);
     const disks = arr(d.disks);
 
-    // 1. Failing / worn storage (direct from SMART) — most important.
+    // 1. Failing / worn storage (direct from SMART) — most important. When Drive
+    // Health has read the drives, its verdict (SMART and any surface read test)
+    // is the one that counts, so the two tabs never disagree.
     const bad = disks.map((x) => ({ x, s: driveSignal(x) })).filter((r) => r.s.level);
+    const dh = window.tmDriveWorst ? window.tmDriveWorst() : null;
+    if (dh && dh.label === 'Failing' && !bad.some((r) => r.s.level === 'crit')) bad.push({ x: { model: dh.model }, s: { level: 'crit', why: 'Drive Health ' + dh.pct + '% (Failing, based on ' + dh.basis + ')' } });
+    else if (dh && dh.label === 'Caution' && !bad.length) bad.push({ x: { model: dh.model }, s: { level: 'warn', why: 'Drive Health ' + dh.pct + '% (Caution, based on ' + dh.basis + ')' } });
     const crit = bad.filter((r) => r.s.level === 'crit');
     const worn = bad.filter((r) => r.s.level === 'warn');
     if (crit.length) {
@@ -330,7 +338,7 @@
   const SEV_RANK = { crit: 0, warn: 1, info: 2, ok: 3 };
   function insightsSyncroHtml(list) {
     const e = window.tmEsc || ((s) => ('' + s));
-    const out = ['<p><strong>TM Toolset — System insights</strong><br>' + e(new Date().toLocaleString()) + '</p>'];
+    const out = ['<p><strong>TM Toolset — System insights</strong><br>' + e(new Date().toLocaleString('en-GB')) + '</p>'];
     if (!list.length) { out.push('<p>No issues flagged — the system looks healthy.</p>'); }
     else {
       out.push('<ul>');
@@ -358,7 +366,11 @@
     panel.appendChild(head);
 
     if (!list.length) {
-      panel.appendChild(el('p', 'insights__lead', 'Nothing needs attention — RAM, drives, memory speed and Secure Boot all look healthy.'));
+      // "Drives look healthy" only when Drive Health has read them and agrees.
+      const dh = window.tmDriveWorst ? window.tmDriveWorst() : null;
+      panel.appendChild(el('p', 'insights__lead', dh && dh.label === 'Healthy' && !dh.unknown
+        ? 'Nothing needs attention — RAM, drives, memory speed and Secure Boot all look healthy.'
+        : 'Nothing needs attention in RAM, memory speed and Secure Boot, and Windows reports no drive faults. ' + (dh && dh.unknown ? 'Drive Health could not read the health of ' + dh.unknown + ' drive' + (dh.unknown === 1 ? '' : 's') + '.' : 'Open Drive Health for the full drive check.')));
       return panel;
     }
     panel.appendChild(el('p', 'insights__lead', 'We looked past the spec sheet and found a few things worth acting on — most important first.'));
@@ -655,7 +667,7 @@
     const cpu = d.cpu || {};
     const mem = d.memory || {};
     const sec = d.security || {};
-    const out = ['<p><strong>TM Toolset — System Information</strong><br>' + e(new Date().toLocaleString()) + '</p>', '<ul>'];
+    const out = ['<p><strong>TM Toolset — System Information</strong><br>' + e(new Date().toLocaleString('en-GB')) + '</p>', '<ul>'];
     const li = (k, v) => { if (v != null && v !== '') out.push('<li><strong>' + e(k) + ':</strong> ' + e(v) + '</li>'); };
     li('Windows', [os.name, os.displayVersion, os.build ? '(build ' + os.build + ')' : ''].filter(Boolean).join(' '));
     li('Activation', os.activation);

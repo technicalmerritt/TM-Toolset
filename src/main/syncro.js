@@ -584,7 +584,7 @@ function buildFindingsComment(result, brand) {
   const shop = String(brand || '').trim().slice(0, 80) || 'Technical Merritt Computer Services';
   const sys = (r.data && r.data.system) || {};
   const counts = r.counts || {};
-  const when = new Date(r.generatedAt || Date.now()).toLocaleString();
+  const when = new Date(r.generatedAt || Date.now()).toLocaleString('en-GB');
   const out = [];
   out.push(`<p><strong>TM Toolset &mdash; Issue Scan</strong><br>${esc(when)}</p>`);
   out.push(`<p><strong>Health score: ${esc(r.score)}/100</strong> &mdash; ${esc(counts.critical || 0)} critical, ${esc(counts.warning || 0)} warning, ${esc(counts.info || 0)} info</p>`);
