@@ -5863,9 +5863,16 @@ function registerIpc() {
     // 4b. Syncro's installer failed, or finished without a running agent: say so
     //     now rather than wait minutes for a PC that cannot appear. One quick
     //     look at Syncro first (no waiting): if this PC has turned up anyway, the
-    //     full after-check below decides, exactly as before.
-    let failedButSeen = false;
-    if (run.installerFailed) {
+    //     full after-check below decides, exactly as before. An installer error
+    //     with an agent running (or a state that could not be read) always gets
+    //     the full after-check: that agent can still report this PC to Syncro.
+    let failedButSeen = false, failedButRunning = false;
+    // An installer error while a Syncro agent is (or may be) running on this PC:
+    // that agent can still report this PC to Syncro, possibly under another
+    // customer, and Syncro lists a new asset only a few minutes after install.
+    // One quick look is not enough then, so the full after-check runs.
+    if (run.installerFailed === 'exit' && (run.agentState === 'running' || !run.agentState || run.agentState === 'unknown')) failedButRunning = true;
+    if (run.installerFailed && !failedButRunning) {
       const look = await agentAssetSearch({ subdomain, token, ident });
       const pick = look.ok ? syncroAgent.pickAsset({ before, after: look.assets, serial: ident.serial, hostnames: ident.hostnames, expectedCustomerId: custId }) : null;
       if (pick && (pick.status === 'mismatch' || pick.status === 'confirmed')) {
@@ -5892,11 +5899,12 @@ function registerIpc() {
         }
         if (others.length) msg += ' Syncro also still holds this PC under another customer (' + others.map((x) => 'asset #' + x.id).join(', ') + '): check it in Syncro before handing the PC back.';
         if (!look.ok) msg += ' Syncro could not be searched just now, so check this PC’s asset in Syncro before handing it back.';
+        else msg += ' If this PC does turn up in Syncro later, check which customer it is under before handing it back.';
         return Object.assign({}, base, saidField, { ok: false, verdict: 'failed', exitCode: run.exitCode == null ? null : run.exitCode, agentState: st, message: msg });
       }
     }
 
-    if (!run.ok && run.verdict !== 'stopped' && !failedButSeen) {
+    if (!run.ok && run.verdict !== 'stopped' && !failedButSeen && !failedButRunning) {
       tmLog('syncro-agent', 'install agent', 'not installed (ticket customer #' + custId + ')', run.verdict === 'refused' ? 'refused by a safety check' : '');
       return Object.assign({}, base, run, { ok: false, verdict: run.verdict || 'failed' });
     }
@@ -5906,8 +5914,10 @@ function registerIpc() {
       ? 'The installer was stopped. Checking whether Syncro filed this PC under any customer anyway.'
       : failedButSeen
         ? 'Syncro’s installer reported a problem, but this PC has shown up in Syncro. Checking which customer Syncro filed it under.'
+        : failedButRunning
+          ? 'Syncro’s installer stopped with an error (' + exitText + '), but ' + (run.agentState === 'running' ? 'a Syncro agent is running on this PC' : 'TM Toolset could not check whether a Syncro agent is running on this PC') + ', so it may still report this PC to Syncro. Waiting for this PC to show up in Syncro so TM Toolset can confirm the customer.'
         : (run.installedLocally ? 'The agent is installed. ' : 'The installer has finished. ') + 'Waiting for this PC to show up in Syncro so TM Toolset can confirm the customer.';
-    const failNote = failedButSeen ? (run.installerFailed === 'exit' ? 'Syncro’s installer stopped with an error (' + exitText + '). ' : 'The Syncro agent was not running on this PC when TM Toolset checked. ') : '';
+    const failNote = (failedButSeen || failedButRunning) ? (run.installerFailed === 'exit' ? 'Syncro’s installer stopped with an error (' + exitText + '). ' : 'The Syncro agent was not running on this PC when TM Toolset checked. ') : '';
     const v = await confirmAgentCustomer({ subdomain, token, ident, before, custId, onProgress, waitMessage });
     let otherName = '';
     if (v.status === 'mismatch') {
@@ -5954,7 +5964,7 @@ function registerIpc() {
         message: 'Wrong customer. Syncro filed this PC (asset #' + v.asset.id + ') under ' + otherName + ', not ' + expectedName + ' from ticket #' + ticketNo + '. Do not hand this PC back yet. In Syncro, open asset #' + v.asset.id + ', move it to the right customer (or delete it) and check its policy, then check the installer link in Settings.',
       });
     }
-    tmLog('syncro-agent', 'install agent', 'UNCONFIRMED (ticket customer #' + custId + ')', run.timedOut ? 'installer timed out' : (failedButSeen ? 'installer ' + (run.installerFailed === 'exit' ? exitText : 'agent not running') : ''));
+    tmLog('syncro-agent', 'install agent', 'UNCONFIRMED (ticket customer #' + custId + ')', run.timedOut ? 'installer timed out' : ((failedButSeen || failedButRunning) ? 'installer ' + (run.installerFailed === 'exit' ? exitText : 'agent not running') : ''));
     // How to find this PC's asset in Syncro: by its name (findBy, above), and by
     // its serial when the BIOS has a real one.
     return Object.assign({}, base, saidField, {

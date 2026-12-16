@@ -322,6 +322,8 @@ function parseAgentState(stdout, filesPresent) {
   if (!j || j.ok !== true) return { state: 'unknown', services: [] };
   let list = j.services;
   if (list == null) list = [];
+  // Windows PowerShell 5.1 can wrap an array as { value: [...], Count: n }.
+  if (!Array.isArray(list) && typeof list === 'object' && Array.isArray(list.value)) list = list.value;
   if (!Array.isArray(list)) list = [list];
   const services = list.filter(isSyncroService).map((s) => ({ name: String(s.name || '').slice(0, 80), state: String(s.state || '').slice(0, 40) }));
   const core = list.filter((s) => isSyncroService(s) && !isLiveOnly(s));
