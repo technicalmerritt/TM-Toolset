@@ -172,10 +172,9 @@ const TOOL_DL = {
   // zip from a mirror, not a program, so they are added from the official site.
 };
 
-// A request given a time limit with AbortSignal.timeout() fails with this
-// name when the limit runs out.
-const isTimeout = (e) => !!(e && (e.name === 'TimeoutError' || e.name === 'AbortError'));
-const RELEASE_LOOKUP_MS = 20000;
+// The network helpers below each carry their own time limit (written out in
+// each, so every function stands on its own). A request given a limit with
+// AbortSignal.timeout() fails with the name TimeoutError when it runs out.
 async function resolveDownload(id) {
   const t = TOOL_DL[id];
   if (!t) throw new Error('No direct download configured for this tool.');
@@ -185,12 +184,12 @@ async function resolveDownload(id) {
     try {
       const res = await fetch('https://api.github.com/repos/' + t.gh + '/releases/latest', {
         headers: { 'User-Agent': 'TM-Toolset', 'Accept': 'application/vnd.github+json' },
-        signal: AbortSignal.timeout(RELEASE_LOOKUP_MS),
+        signal: AbortSignal.timeout(20000),
       });
       if (!res.ok) throw new Error('GitHub API returned ' + res.status);
       j = await res.json();
     } catch (e) {
-      if (isTimeout(e)) throw new Error('GitHub did not answer within ' + (RELEASE_LOOKUP_MS / 1000) + ' seconds, so the download did not start. Check the internet connection and try again.');
+      if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw new Error('GitHub did not answer within 20 seconds, so the download did not start. Check the internet connection and try again.');
       throw e;
     }
     const re = new RegExp(t.match, 'i');
@@ -915,7 +914,7 @@ async function fetchM365Roadmap() {
     if (!res.ok) throw new Error('Roadmap API returned HTTP ' + res.status);
     items = await res.json();
   } catch (e) {
-    if (isTimeout(e)) throw new Error('Microsoft did not send the 365 roadmap within 20 seconds. Check the internet connection and try again.');
+    if (e && e.name === 'AbortError') throw new Error('Microsoft did not send the 365 roadmap within 20 seconds. Check the internet connection and try again.');
     throw e;
   } finally { clearTimeout(to); }
   if (!Array.isArray(items)) throw new Error('Unexpected roadmap response.');
@@ -1014,18 +1013,16 @@ function freeFileLabel(dir, label, ext) {
 // Best-effort HTML scrape of the public catalog (no official API exists). The
 // layout can change; failures are reported, never fatal.
 // The catalogue is often slow, so it gets 30 seconds (getting and reading the page).
-const CATALOG_MS = 30000;
-const CATALOG_SLOW = 'The Microsoft Update Catalog did not answer within 30 seconds. Check the internet connection and try again; the catalogue is sometimes slow, so try again in a few minutes if it keeps happening.';
 async function catalogSearch(query) {
   if (!query) return [];
   const url = 'https://www.catalog.update.microsoft.com/Search.aspx?q=' + encodeURIComponent(query);
   let html;
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': 'TM-Toolset' }, signal: AbortSignal.timeout(CATALOG_MS) });
+    const res = await fetch(url, { headers: { 'User-Agent': 'TM-Toolset' }, signal: AbortSignal.timeout(30000) });
     if (!res.ok) throw new Error('Catalog returned HTTP ' + res.status);
     html = await res.text();
   } catch (e) {
-    if (isTimeout(e)) throw new Error(CATALOG_SLOW);
+    if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw new Error('The Microsoft Update Catalog did not answer within 30 seconds. Check the internet connection and try again; the catalogue is sometimes slow, so try again in a few minutes if it keeps happening.');
     throw e;
   }
   const out = [];
@@ -1069,12 +1066,12 @@ async function catalogDownload(id, title, lib, onProgress) {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'TM-Toolset' },
       body,
-      signal: AbortSignal.timeout(CATALOG_MS),
+      signal: AbortSignal.timeout(30000),
     });
     if (!res.ok) throw new Error('Download dialog HTTP ' + res.status);
     txt = await res.text();
   } catch (e) {
-    if (isTimeout(e)) throw new Error(CATALOG_SLOW);
+    if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw new Error('The Microsoft Update Catalog did not answer within 30 seconds. Check the internet connection and try again; the catalogue is sometimes slow, so try again in a few minutes if it keeps happening.');
     throw e;
   }
   const urls = [];
