@@ -834,14 +834,22 @@
     let carry = '';
     const checks = [];
     let freshCheck = null;
+    let carryCheck = null;
     let gentleCheck = null;
     if (!isImage) {
-      if (prev) {
-        carry = '\n\nA backup of this PC for this ' + (hasTicketNo ? 'ticket' : 'job') + ' is already on the NAS (started ' + stampWhen(prev.stamp)
-          + (Number(prev.runCount) > 1 ? ', ' + Number(prev.runCount) + ' runs so far' : '') + '). This run carries on from it: files already copied are skipped, so only what’s missing is copied. Nothing already on the NAS is deleted.'
-          + (hasTicketNo ? '' : ' No ticket is loaded, so check it is the same PC.');
+      const started = prev ? stampWhen(prev.stamp) + (Number(prev.runCount) > 1 ? ', ' + Number(prev.runCount) + ' runs so far' : '') : '';
+      if (prev && hasTicketNo) {
+        carry = '\n\nA backup of this PC for this ticket is already on the NAS (started ' + started + '). This run carries on from it: files already copied are skipped, so only what’s missing is copied. Nothing already on the NAS is deleted. A file that has changed on this PC since then replaces its earlier copy.';
         freshCheck = { label: 'Start a separate new backup instead (copies everything again)', checked: false };
         checks.push(freshCheck);
+      } else if (prev) {
+        // Without a ticket the folder is only "job <date>", and another
+        // customer's PC with the same name may have been backed up there
+        // today. Carrying on would put this PC's files in with theirs, so the
+        // technician has to say it is the same PC.
+        carry = '\n\nA backup of a PC with this name is already in today’s job folder on the NAS (started ' + started + '). No ticket is loaded, so it may be another customer’s PC with the same name. A new backup is started unless you tick the box to carry on from it.';
+        carryCheck = { label: 'It is this same PC: carry on from that backup (only what’s missing is copied)', checked: false };
+        checks.push(carryCheck);
       }
       gentleCheck = { label: 'Gentle mode for a failing drive: copy one file at a time and skip unreadable files straight away', checked: !!risk };
       checks.push(gentleCheck);
@@ -854,11 +862,12 @@
     if (busy) { toast('Another operation is running.'); return; }
     const startLines = [];
     if (!isImage) {
-      const fresh = !!(freshCheck && freshCheck.checked);
+      // Without a ticket, carrying on has to be ticked.
+      const fresh = !!(freshCheck && freshCheck.checked) || !!(carryCheck && !carryCheck.checked);
       // No earlier backup was found: a new one. The NAS could not be checked:
       // the script looks for itself (only with a ticket number).
       job.continueFrom = fresh ? '' : (prev ? prev.stamp : ((probeFailed && hasTicketNo) ? 'auto' : ''));
-      if (fresh) startLines.push('Starting a separate new backup, as asked. The earlier one stays on the NAS.');
+      if (fresh) startLines.push(carryCheck ? 'Starting a new backup, because carrying on was not ticked. The earlier one stays on the NAS.' : 'Starting a separate new backup, as asked. The earlier one stays on the NAS.');
       if (gentleCheck && gentleCheck.checked) {
         job.gentle = true;
         startLines.push('Gentle mode is on (' + (risk ? risk : 'ticked by you') + '): one file at a time, and a file that cannot be read is skipped at once instead of retried. Run the backup again later to try those files again.');

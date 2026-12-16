@@ -230,15 +230,25 @@ $out.runCount = @($runs).Count + 1
 $prevDeleteAfter = $null
 if ($prevMan) { $prevDeleteAfter = DayText $prevMan.deleteAfter }
 
-# Every folder ever copied into this backup: earlier runs' figures, replaced by
-# this run's for the folders it has copied (robocopy never removes anything,
-# so a folder copied again holds at least what it held).
+# Every folder ever copied into this backup: earlier runs' figures, updated by
+# this run's for the folders it has copied. Robocopy never removes anything, so
+# a folder copied again holds at least what it held: a lower figure only means
+# the NAS could not be counted this time (it dropped, say), and the earlier
+# figure is kept rather than the backup being reported as smaller or empty.
 function MergedItems {
   $m = [ordered]@{}
   foreach ($it in @($prevItems)) {
     if ($it -and $it.item) { $m['' + $it.item] = [ordered]@{ item = ('' + $it.item); bytes = [int64](Num $it.bytes); files = [int64](Num $it.files); ok = [bool]$it.ok } }
   }
-  foreach ($it in @($out.copied)) { $m['' + $it.item] = [ordered]@{ item = ('' + $it.item); bytes = [int64]$it.bytes; files = [int64]$it.files; ok = [bool]$it.ok } }
+  foreach ($it in @($out.copied)) {
+    $k = '' + $it.item
+    $b = [int64]$it.bytes; $n = [int64]$it.files
+    if ($m.Contains($k)) {
+      if ([int64]$m[$k].bytes -gt $b) { $b = [int64]$m[$k].bytes }
+      if ([int64]$m[$k].files -gt $n) { $n = [int64]$m[$k].files }
+    }
+    $m[$k] = [ordered]@{ item = $k; bytes = $b; files = $n; ok = [bool]$it.ok }
+  }
   return ,@($m.Values)
 }
 function WriteManifest {
@@ -378,8 +388,13 @@ function DoCopy {
   # failing hard disk seek between them) and gives up on an unreadable file at
   # once instead of retrying it; the next run tries it again.
   # The job summary is kept (no /NJS) to count what was already there.
+  # /XC: a file already in the backup with the same time but a different size
+  # is left as it is. Nothing a person does changes a file without changing its
+  # time; disk damage (or chkdsk cutting a file short) does, and must not
+  # replace the good copy taken before. A copy left unfinished by a stopped run
+  # does not have the source's time, so it is still copied again.
   if ($gentleOn) { $speed = @('/MT:1', '/R:0', '/W:0') } else { $speed = @('/MT:16', '/R:1', '/W:1') }
-  $rcArgs = @($src, $dst, '/E', '/ZB') + $speed + @('/NP', '/NFL', '/NDL', '/NJH', '/BYTES')
+  $rcArgs = @($src, $dst, '/E', '/ZB', '/XC') + $speed + @('/NP', '/NFL', '/NDL', '/NJH', '/BYTES')
   if ($CloudFolder) {
     # A OneDrive folder. Its files and folders are reparse points, which /XJ
     # would skip, so /XJ is left off here. Files kept online only carry the
