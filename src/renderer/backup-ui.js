@@ -845,7 +845,9 @@
       + '<li>Taken: ' + esc(ukDate(d.takenAt)) + '</li>'
       + '<li>Delete by: ' + esc(ukDate(d.deleteAfter)) + '</li>'
       + '<li>Backup reference: ' + esc((isImage ? 'Image ' : 'Files ') + String(d.stamp || '')) + '</li></ul>';
-    const quiet = !!document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]');
+    // Customer view is checked when the toast is shown: it can be turned on
+    // while the question is open or Syncro answers.
+    const quiet = () => !!document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]');
     let posted = false;
     try {
       // Wrong-customer fail-safe (thispc-ui.js): asks first while the amber warning is showing.
@@ -858,10 +860,10 @@
     } catch (e) { posted = false; }
     if (posted) {
       appendLog(logEl, 'A private note with the delete-by date was added to ticket #' + t.number + '.');
-      if (!quiet) toast('Posted to ticket #' + t.number + ' as a private note.');
+      if (!quiet()) toast('Posted to ticket #' + t.number + ' as a private note.');
     } else {
       appendLog(logEl, 'No note was added to ticket #' + t.number + '.' + byHand);
-      if (!quiet) toast('The delete-by note was not added to the ticket. See the backup log.');
+      if (!quiet()) toast('The delete-by note was not added to the ticket. See the backup log.');
     }
   }
 

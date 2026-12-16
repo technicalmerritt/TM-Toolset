@@ -346,7 +346,10 @@
   // Asked at the moment of deploying (or fetching links), not only when the
   // dialog opened: the top-bar ticket must still be the one this dialog is
   // for, and the wrong-customer guard may have a warning to ask about now.
-  async function readyToSend(mine) {
+  // backToForm: on "No, stop", go back to the form (Deploy now). Fetching
+  // links for a workspace that already exists stays where it is instead: the
+  // form would offer to deploy (and spend a licence) a second time.
+  async function readyToSend(mine, backToForm) {
     if (!mine || mine.asking || mine.busy) return false;
     var now = window.activeTicket && window.activeTicket.get ? window.activeTicket.get() : null;
     if (!now || !mine.ticket || String(now.id) !== String(mine.ticket.id)) {
@@ -359,12 +362,12 @@
     try { ok = await window.tmTicketGuard.confirm('Deploy Emsisoft'); } catch (e) { ok = false; }
     finally { mine.asking = false; }
     if (ctx !== mine) return false; // closed while the question was open
-    if (!ok) { stepForm(); return false; }
+    if (!ok) { if (backToForm) stepForm(); return false; }
     return true;
   }
 
   async function runDeploy() {
-    if (!(await readyToSend(ctx))) return;
+    if (!(await readyToSend(ctx, true))) return;
     titleEl.textContent = 'Deploying…';
     fill(body, [el('p', { class: 'muted', text: 'Creating the workspace and fetching installer links… This can take a couple of minutes. Please leave this window open.' })]);
     var mine = ctx; // the result belongs to THIS dialog only
@@ -703,7 +706,7 @@
   }
 
   async function runGetLinks(guid, name, pgGuid) {
-    if (!(await readyToSend(ctx))) return;
+    if (!(await readyToSend(ctx, false))) return;
     titleEl.textContent = 'Fetching install links…';
     fill(body, [el('p', { class: 'muted', text: 'Creating the install token and fetching the download links… Please leave this window open.' })]);
     var mine = ctx; // the links belong to THIS dialog only
