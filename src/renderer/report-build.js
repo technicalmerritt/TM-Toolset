@@ -144,9 +144,12 @@
     'single-channel': {
       tag: 'Easy win', cls: 'info', sev: 1,
       title: (f) => 'Memory: one stick fitted, ' + (f.free === 1 || !isNum(f.free) ? 'one slot' : f.free + ' slots') + ' free',
+      // Built-in graphics are only named when the PC has them and no graphics card.
       body: (f) => (f.dgpu
         ? 'Adding a matching second stick would let the memory work in pairs ("dual channel"), which makes this PC quicker, especially in games and with lots of programs open. Ask us for a price.'
-        : 'Adding a matching second stick would let the memory work in pairs ("dual channel"), which makes this PC noticeably quicker, most of all for its built-in graphics. Ask us for a price.'),
+        : f.igpu
+          ? 'Adding a matching second stick would let the memory work in pairs ("dual channel"), which makes this PC noticeably quicker, most of all for its built-in graphics. Ask us for a price.'
+          : 'Adding a matching second stick would let the memory work in pairs ("dual channel"), which makes this PC quicker with lots of programs open. Ask us for a price.'),
     },
     'ram-low': {
       tag: 'Worth doing', cls: 'warn', sev: 2,
@@ -216,7 +219,8 @@
     },
     'scan-critical': {
       tag: 'Needs attention', cls: 'bad', sev: 3,
-      title: (f) => 'Our final scan found ' + (f.critical === 1 ? 'a serious problem' : f.critical + ' serious problems'),
+      // "Final" only when the scan was re-run at Finish; otherwise it is the last scan run.
+      title: (f) => 'Our ' + (f.scanFinal ? 'final' : 'last') + ' scan found ' + (f.critical === 1 ? 'a serious problem' : f.critical + ' serious problems'),
       body: () => 'Your technician has noted the details on your job.',
       tech: (f) => 'Issue Scan: ' + plural(f.critical, 'critical finding') + '. See the Issue Scan tab for the detail.',
     },
@@ -265,6 +269,9 @@
     newdrive: (word, media) => 'Replaced the ' + (word ? word + ' ' : '') + (media === 'hdd' ? 'hard drive' : media ? 'solid-state drive' : 'drive') + ' with a new one.',
     newbattery: () => 'Fitted a new battery.',
     emsisoft: (agent) => 'Set up Emsisoft Anti-Malware' + (agent ? ' and connected the PC to our support service.' : '.'),
+    // Emsisoft was already protecting the PC when the job started (the step is
+    // also ticked when the Issue Scan finds it running): checked, not set up.
+    emsisoftHad: (agent) => 'Checked that Emsisoft Anti-Malware is running' + (agent ? ', and connected the PC to our support service.' : '.'),
     agent: () => 'Connected the PC to our support service.',
     cleanup: (mb) => 'Cleared ' + (mb >= 1000 ? Math.round(mb / 100) / 10 + ' GB' : Math.round(mb) + ' MB') + ' of temporary files.',
     backup: (until) => 'Backed up your files to our secure storage.' + (until ? ' A secure copy is held until ' + until + ', then deleted.' : ''),
@@ -308,6 +315,14 @@
     // reads filling any gap. Health now uses today's reads first.
     const cmp = Object.assign({}, nowSnap, rec && isObj(rec.after) ? rec.after : {});
     const cur = Object.assign({}, rec && isObj(rec.after) ? rec.after : {}, nowSnap);
+    // A rebuild later on reads updates without asking Windows Update what is
+    // waiting (pending: null): keep what the checks at Finish found, so a QC
+    // tick is still weighed against it.
+    if (rec && isObj(rec.after) && isObj(rec.after.updates) && isObj(nowSnap.updates)) {
+      const u = Object.assign({}, rec.after.updates);
+      for (const k of Object.keys(nowSnap.updates)) if (nowSnap.updates[k] != null) u[k] = nowSnap.updates[k];
+      cur.updates = u;
+    }
     const ch = rec && isObj(rec.changes) ? rec.changes : {};
     const deb = isObj(ch.debloat) ? ch.debloat : { n: 0, failed: 0, names: [] };
     const priv = isObj(ch.privacy) ? ch.privacy : { items: [], failed: 0, restorePoint: false };
@@ -361,7 +376,7 @@
       free: isNum(ram.slots) && isNum(ram.used) ? ram.slots - ram.used : null, ramGB: isNum(ram.gb) ? ram.gb : null, dgpu, igpu,
       batHealth: bat && isNum(bat.health) ? bat.health : null, batCycles: bat && isNum(bat.cycles) ? bat.cycles : null,
       win11: scanNow && scanNow.win11 ? scanNow.win11 : '', build, freeGB: freeC ? freeC.gb : null, freePct: freeC ? freeC.pct : null,
-      critical: scanNow ? scanNow.critical || 0 : 0,
+      critical: scanNow ? scanNow.critical || 0 : 0, scanFinal: !!scanAfter,
     };
 
     // ---- advisories ----
@@ -423,7 +438,8 @@
     if (done('newdrive')) did.push(SENTENCES.newdrive(bD && isNum(bD.health) ? driveWord(bD.health) || 'old' : 'old', bD ? (bD.media === 'hdd' ? 'hdd' : bD.media ? 'ssd' : '') : ''));
     if (done('newbattery')) did.push(SENTENCES.newbattery());
     const agentDone = !!flags.agent || done('agent');
-    if (done('emsisoft')) did.push(SENTENCES.emsisoft(agentDone));
+    const emsiHad = !!(before && isObj(before.av) && before.av.state === 'on' && /emsisoft/i.test(String(before.av.name || ''))) && !flags.emsisoft;
+    if (done('emsisoft')) did.push(emsiHad ? SENTENCES.emsisoftHad(agentDone) : SENTENCES.emsisoft(agentDone));
     else if (agentDone) did.push(SENTENCES.agent());
     if (cleanupMb >= 100) did.push(SENTENCES.cleanup(cleanupMb));
     const repairOk = [...new Set(repairs.filter((r) => r.ok).map((r) => r.a))];
@@ -459,7 +475,9 @@
     const B = before || {};
     {
       const pb = privacyPct(B.privacy), pn = privacyPct(cmp.privacy);
-      addRow('privacy', 'Privacy rating', pb == null ? '' : pb + '% · ' + privacyBand(pb), pn == null ? '' : pn + '% · ' + privacyBand(pn), pb != null && pn != null && (pb !== pn || privN > 0));
+      // Only comparable when both were rated on the same number of settings.
+      const sameBasis = pb != null && pn != null && B.privacy.total === cmp.privacy.total;
+      addRow('privacy', 'Privacy rating', pb == null ? '' : pb + '% · ' + privacyBand(pb), pn == null ? '' : pn + '% · ' + privacyBand(pn), sameBasis && (pb !== pn || privN > 0));
     }
     {
       const b = B.bloat && isNum(B.bloat.flagged) ? B.bloat.flagged : null, n = cmp.bloat && isNum(cmp.bloat.flagged) ? cmp.bloat.flagged : null;
@@ -480,8 +498,11 @@
       if (bD) b = healthStr(bD.health);
       if (aD) n = healthStr(aD.health);
       if (bD && aD) {
+        // Only a replaced drive is a before-and-after for the customer. The same
+        // drive's health does not change because of the work: a different
+        // figure comes from a fuller test (Drive Health's surface read) or SMART
+        // drift, so it stays on the technician copy and in Health now.
         if (driveReplaced) { n = 'New drive' + (isNum(aD.health) ? ', ' + aD.health + '% health' : ''); show = true; }
-        else show = isNum(bD.health) && isNum(aD.health) && bD.health !== aD.health;
       }
       if (bD && !isNum(bD.health)) b = 'health unknown';
       addRow('drives', 'Storage', b, n, show);
@@ -512,8 +533,11 @@
     }
     {
       const b = scanBefore ? scanBefore.score + '/100' : '', n = scanAfter ? scanAfter.score + '/100' : '';
-      allRows.push({ key: 'scan', label: 'Health score (our scan)', before: b, now: n, srcB: scanBefore && scanBefore.at ? 'scan ' + whenStr(scanBefore.at) : '', srcN: scanAfter && scanAfter.at ? 'scan ' + whenStr(scanAfter.at) : '' });
-      if (b && n) rows.push({ key: 'scan', label: 'Health score (our scan)', before: b, now: n });
+      const late = !!(scanBefore && scanBefore.late);
+      allRows.push({ key: 'scan', label: 'Health score (our scan)', before: b, now: n, srcB: scanBefore && scanBefore.at ? 'scan ' + whenStr(scanBefore.at) + (late ? ', after work had started' : '') : '', srcN: scanAfter && scanAfter.at ? 'scan ' + whenStr(scanAfter.at) : '' });
+      // The customer's column says "When it came in": a first scan run after
+      // work had started is not that, so it is left off their copy.
+      if (b && n && !late) rows.push({ key: 'scan', label: 'Health score (our scan)', before: b, now: n });
     }
     {
       const fc = (c) => (isObj(c) ? (isNum(c.recent) && c.recent ? c.recent : c.events || 0) + ' in 30 days' : '');
@@ -564,7 +588,10 @@
     const warn = anyBad || qcIssue || !!critical;
     const custAdvice = advice.slice(0, 6);
     let verdict = base;
-    if (warn) verdict += ' There is something that needs attention; see Advisories.';
+    // Point at the section that says what: a quality-check issue is listed
+    // under Quality checks, not Advisories.
+    if (anyBad || critical) verdict += ' There is something that needs attention; see Advisories.';
+    else if (qcIssue) verdict += ' There is something that needs attention; see Quality checks.';
     else if (custAdvice.length === 1) verdict += ' We found one thing worth doing in future; see Advisories.';
     else if (custAdvice.length > 1) verdict += ' We found ' + custAdvice.length + ' things worth knowing about; see Advisories.';
 
@@ -616,7 +643,7 @@
       if (sb != null) parts.push('Secure Boot ' + (sb ? 'on' : 'off'));
       if (tpm != null) parts.push(tpm ? 'TPM ' + (text(bios.tpmVersion, 10) || 'present') : 'TPM not found');
       let avTxt = '';
-      if (done('emsisoft')) avTxt = 'Emsisoft set up';
+      if (done('emsisoft')) avTxt = emsiHad ? 'Emsisoft running' : 'Emsisoft set up';
       else if (avNow && avNow.state === 'on') avTxt = text(avNow.name, 60) || 'Antivirus on';
       else if (avNow && avNow.state === 'off') avTxt = 'No antivirus running';
       if (avTxt) parts.push(avTxt);
@@ -739,7 +766,7 @@
     if (scanBefore || scanAfter) {
       const sf = (x) => x.score + '/100, ' + plural(x.critical || 0, 'critical') + ', ' + plural(x.warning || 0, 'warning');
       const cats = scanNow && isObj(scanNow.cats) ? Object.keys(scanNow.cats).map((k) => k + ' ' + scanNow.cats[k]).join(', ') : '';
-      extra.push({ k: 'Issue Scan', v: (scanBefore ? sf(scanBefore) : 'not run at the start') + (scanAfter ? ' → ' + sf(scanAfter) : '') + (cats ? ' · ' + cats : '') });
+      extra.push({ k: 'Issue Scan', v: (scanBefore ? sf(scanBefore) + (scanBefore.late ? ' (run after work had started)' : '') : 'not run at the start') + (scanAfter ? ' → ' + sf(scanAfter) : '') + (cats ? ' · ' + cats : '') });
     } else if (isObj(live.scan)) extra.push({ k: 'Issue Scan', v: live.scan.score + '/100, ' + plural(live.scan.critical || 0, 'critical') + ', ' + plural(live.scan.warning || 0, 'warning') + ' (last scan, not part of a job)' });
     if (rec) extra.push({ k: 'Restore point', v: priv.restorePoint || repairs.some((r) => r.a === 'restorepoint' && r.ok) ? 'made' : 'not made by the app' });
     {
@@ -885,7 +912,7 @@
     if (c) h += '<p>' + esc(m.brand.name) + ' · ' + esc(c) + '</p>';
     return h;
   }
-  function syncroTechHtml(m) {
+  function syncroTechHtml(m, opts) {
     let h = '<p><strong>TM Toolset — ' + esc(m.subtitle) + ' (technician copy)</strong><br>' + esc(m.dates) + (m.technician ? ' · ' + esc(m.technician) : '') + '</p><p>' + esc(m.verdict) + '</p>';
     if (m.techSteps.length) h += '<p><strong>Job steps</strong></p>' + ul(m.techSteps.map((s) => esc(s.title) + ': ' + esc(s.st === 'done' ? 'Done' : s.st === 'skip' ? 'Skipped' : s.st === 'fail' ? 'Problem' : 'Not done') + (s.detail ? ' — ' + esc(s.detail) : '') + (s.when ? ' (' + esc(s.when) + ')' : '')));
     const shown = m.allRows.filter((r) => r.before || r.now);
@@ -895,7 +922,7 @@
     if (qcBad.length) h += '<p><strong>Quality checks to look at</strong></p>' + ul(qcBad.map((q) => esc(q.label) + ': ' + esc(q.contra ? 'Ticked, but the check found: ' + q.contra : 'Issue' + (q.note ? ' — ' + q.note : ''))));
     const extra = m.extra.filter((r) => !r.screenOnly);
     if (extra.length) h += '<p><strong>Extra detail</strong></p>' + ul(extra.map((r) => esc(r.k) + ': ' + esc(r.v)));
-    h += '<p>The customer’s summary is posted as a separate public comment.</p>';
+    h += (opts && opts.privateOnly) ? '<p>Only this private note was posted; the customer’s summary was not.</p>' : '<p>The customer’s summary is posted as a separate public comment.</p>';
     return h;
   }
 
