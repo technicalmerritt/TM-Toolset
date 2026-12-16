@@ -5765,9 +5765,20 @@ function registerIpc() {
   // ~3.5 minutes for the PC to appear, then keeps watching 30 seconds more
   // (4 matching rounds in a row) so a second, wrong-customer asset cannot slip
   // in behind a matching one.
-  async function confirmAgentCustomer({ subdomain, token, ident, before, custId, onProgress }) {
+  // Progress goes out as { phase: 'check', message, deadline, totalMs } so the
+  // window can show a countdown. The deadline is re-worked every round from the
+  // rounds still to go, so slow Syncro replies push it back rather than leave
+  // the countdown at zero.
+  const AGENT_CHECK_ROUNDS = 24, AGENT_CHECK_GAP_MS = 10000;
+  async function confirmAgentCustomer({ subdomain, token, ident, before, custId, onProgress, waitMessage }) {
     let lastErr = '', confirmed = null, settleRounds = 0, everSeen = false;
-    for (let i = 0; i < 24; i++) {
+    const totalMs = AGENT_CHECK_ROUNDS * AGENT_CHECK_GAP_MS;
+    const tell = (message, roundsLeft, withTotal) => {
+      if (onProgress) onProgress({ phase: 'check', message, deadline: Date.now() + Math.max(0, roundsLeft) * AGENT_CHECK_GAP_MS, totalMs: withTotal ? totalMs : 0 });
+    };
+    const waitMsg = waitMessage || 'Waiting for this PC to show up in Syncro so TM Toolset can confirm the customer.';
+    tell(waitMsg, AGENT_CHECK_ROUNDS, true);
+    for (let i = 0; i < AGENT_CHECK_ROUNDS; i++) {
       const r = await agentAssetSearch({ subdomain, token, ident });
       if (!r.ok) {
         if (r.authError) return { status: 'unknown', reason: noDot(r.message) };
@@ -5780,14 +5791,14 @@ function registerIpc() {
           everSeen = true;
           confirmed = pick;
           if (++settleRounds >= 4) return confirmed;
-          if (onProgress && settleRounds === 1) onProgress('Found this PC in Syncro. Double-checking for 30 seconds…');
+          tell('Found this PC in Syncro under the customer on the ticket. Double-checking for 30 seconds that nothing else turns up.', Math.min(AGENT_CHECK_ROUNDS - i, 4 - settleRounds), false);
         } else if (confirmed) {
           // It matched before and now nothing matches: not a stable answer.
           confirmed = null; settleRounds = 0;
         }
       }
-      if (onProgress && i === 0 && !confirmed) onProgress('Waiting for this PC to appear in Syncro…');
-      await new Promise((res) => setTimeout(res, 10000));
+      if (!confirmed) tell(waitMsg, AGENT_CHECK_ROUNDS - i, true);
+      await new Promise((res) => setTimeout(res, AGENT_CHECK_GAP_MS));
     }
     if (everSeen) return { status: 'unknown', reason: 'this PC appeared in Syncro, but the result did not stay the same long enough to confirm' };
     return { status: 'unknown', reason: lastErr ? ('Syncro could not be searched: ' + lastErr) : 'no new asset for this PC has appeared in Syncro yet' };
@@ -5821,7 +5832,11 @@ function registerIpc() {
     if (!snap.ok) return fail('Could not check Syncro’s existing assets for this PC (' + noDot(snap.message) + '), so the result could not be confirmed afterwards. Nothing was installed. Check the Syncro token has the Assets permission and the internet connection, then try again.');
     const before = syncroAgent.snapshotAssets(snap.assets, ident);
 
-    const onProgress = (msg) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('agent:progress', msg); };
+    // Structured progress: { phase, message, deadline?, totalMs? }. 'install'
+    // covers download, signature check and the installer (the window cannot be
+    // closed then); 'check' is the Syncro after-check (it can).
+    const sendProgress = (p) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('agent:progress', p); };
+    const onProgress = (msg) => sendProgress(msg && typeof msg === 'object' ? msg : { phase: 'install', message: String(msg || '') });
     const destDir = path.join(app.getPath('temp'), 'tm-syncro-agent');
     const run = await syncroAgent.installForCustomer({ url, customerId: custId, expectedNames, destDir, onProgress });
     const base = { ticketNumber: ticketNo, customerId: custId, expectedName };
@@ -5837,8 +5852,10 @@ function registerIpc() {
     }
 
     // 5. Ask Syncro which customer it actually filed this PC under.
-    onProgress('Asking Syncro which customer this PC was filed under…');
-    const v = await confirmAgentCustomer({ subdomain, token, ident, before, custId, onProgress });
+    const waitMessage = run.verdict === 'stopped'
+      ? 'The installer was stopped. Checking whether Syncro filed this PC under any customer anyway.'
+      : (run.installedLocally ? 'The agent is installed. ' : 'The installer has finished. ') + 'Waiting for this PC to show up in Syncro so TM Toolset can confirm the customer.';
+    const v = await confirmAgentCustomer({ subdomain, token, ident, before, custId, onProgress, waitMessage });
     let otherName = '';
     if (v.status === 'mismatch') {
       otherName = v.asset.customerName;
@@ -5884,11 +5901,20 @@ function registerIpc() {
       });
     }
     tmLog('syncro-agent', 'install agent', 'UNCONFIRMED (ticket customer #' + custId + ')', run.timedOut ? 'installer timed out' : '');
+    // How to find this PC's asset in Syncro: by its name, and by its serial when
+    // the BIOS has a real one.
+    const pcName = (ident.hostnames && ident.hostnames[0]) || '';
+    const findBy = [pcName ? 'name ' + pcName : '', syncroAgent.meaningfulSerial(ident.serial) ? 'serial number ' + String(ident.serial).trim() : ''].filter(Boolean).join(', ');
     return Object.assign({}, base, {
       ok: false, verdict: 'unconfirmed', installedLocally: !!run.installedLocally,
-      message: (run.timedOut ? 'The installer took more than 8 minutes and was closed. ' : 'The installer ran, but ') +
-        'TM Toolset could not confirm which customer Syncro filed this PC under (' + v.reason + '). Check the asset’s customer and policy in Syncro before handing the PC back.' +
-        (run.installedLocally ? '' : ' The Syncro service has not started yet; on a PC without .NET 4.6.2 or later it needs a reboot to finish.'),
+      message: (run.timedOut ? 'The installer took more than 8 minutes and was closed. ' : '') +
+        (run.installedLocally
+          ? 'The Syncro agent is installed on this PC, but '
+          : 'The installer ran, but the Syncro service has not started yet (on a PC without .NET 4.6.2 or later it needs a reboot to finish), and ') +
+        'TM Toolset could not confirm which customer Syncro filed this PC under (' + v.reason + '). Nothing is confirmed. ' +
+        'Check the asset in Syncro before handing the PC back: open Assets & RMM, find this PC' + (findBy ? ' (' + findBy + ')' : '') +
+        ' and check its customer is ' + expectedName + ', the customer on ticket #' + ticketNo + ', then check its policy. ' +
+        'If it is not listed, look under Pending Approval in Assets & RMM: Syncro holds new PCs there when asset approval is turned on.',
     });
   }));
 

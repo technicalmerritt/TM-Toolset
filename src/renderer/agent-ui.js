@@ -13,12 +13,22 @@
   let busy = false;
   let state = { hasLink: false, installed: false };
   let pending = null;   // ticket snapshot taken when the modal opened
+  // What the running install is doing. Only 'check' (Syncro is being asked which
+  // customer this PC was filed under) may be closed: the installer itself is
+  // never left running behind a closed window.
+  let phase = null;     // null | 'install' | 'check'
+  let progress = null;  // last structured progress from main: { phase, message, deadline, totalMs }
+  let tick = null;      // countdown timer
+  let showLater = null; // timer waiting for Customer view to end before showing a result
 
   function $(s) { return document.querySelector(s); }
   // Shared toast (writes to the global #toast). Needed because the no-ticket guard
   // in open() fires before the modal — and its els.status — exists; without this,
   // that guard threw ReferenceError and silently did nothing.
-  function toast(msg, err) { const t = $('#toast'); if (!t) return; t.textContent = msg; t.className = 'toast toast--show' + (err ? ' toast--error' : ''); clearTimeout(toast._t); toast._t = setTimeout(() => (t.className = 'toast'), 3600); }
+  function toast(msg, err, ms) { const t = $('#toast'); if (!t) return; t.textContent = msg; t.className = 'toast toast--show' + (err ? ' toast--error' : ''); clearTimeout(toast._t); toast._t = setTimeout(() => (t.className = 'toast'), ms || 3600); }
+  // PC Builder's Customer view is on screen: never show customer names then.
+  function customerView() { return !!document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]'); }
+  function closable() { return !busy || phase === 'check'; }
   function status(msg, kind) {
     els.status.textContent = msg || '';
     els.status.style.color = kind === 'error' ? 'var(--danger)' : kind === 'ok' ? 'var(--ok-text, #7fd6a0)' : kind === 'warn' ? 'var(--warn-text, #f3b23c)' : 'var(--text-dim)';
@@ -27,6 +37,12 @@
   function show(el, on) { if (el) el.hidden = !on; }
 
   async function open() {
+    // An install is still running (closed during the Syncro check): show it as
+    // it is now. Install stays disabled, and the ticket it was started for stays.
+    if (busy) { els.modal.hidden = false; return; }
+    // A wrong-customer or stopped result is waiting for Customer view to close:
+    // the technician asked for the window, so show that result first.
+    if (showLater) { clearInterval(showLater); showLater = null; els.modal.hidden = false; return; }
     const t = window.activeTicket && window.activeTicket.get();
     if (!t || !t.customerId) { toast('Pick a ticket first so the agent enrols the right customer.'); return; }
     // Snapshot the ticket now; go() refuses if the active ticket has changed.
@@ -46,7 +62,66 @@
     }
     els.modal.hidden = false;
   }
-  function close() { if (!busy) els.modal.hidden = true; }
+  // Not while downloading, checking the signature or running the installer. During
+  // the Syncro check the window can be closed; the check carries on in the
+  // background and the result is shown when it arrives.
+  function close() { if (!busy) { els.modal.hidden = true; return; } if (phase === 'check') els.modal.hidden = true; }
+
+  // "about 3 minutes left", "about 40 seconds left", "nearly done"
+  function leftText(deadline) {
+    const ms = Number(deadline) - Date.now();
+    if (!isFinite(ms) || ms <= 5000) return 'nearly done';
+    if (ms >= 90000) return 'about ' + Math.round(ms / 60000) + ' minutes left';
+    const s = Math.max(10, Math.round(ms / 10000) * 10);
+    return 'about ' + s + ' seconds left';
+  }
+  function minutes(ms) { const m = Math.round(Number(ms) / 60000); return m === 1 ? '1 minute' : m + ' minutes'; }
+  function showProgress() {
+    if (!busy || !progress) return;
+    let msg = String(progress.message || '');
+    if (progress.deadline) {
+      const left = leftText(progress.deadline);
+      msg += progress.totalMs ? ' This can take up to ' + minutes(progress.totalMs) + ' (' + left + ').' : ' ' + left.charAt(0).toUpperCase() + left.slice(1) + '.';
+    }
+    status(msg);
+  }
+  function stopTick() { if (tick) { clearInterval(tick); tick = null; } }
+  // Progress from main: a plain string (older form) or { phase, message, deadline, totalMs }.
+  function onProgress(p) {
+    if (!busy) return;
+    if (p && typeof p === 'object') {
+      if (p.phase === 'install' || p.phase === 'check') phase = p.phase;
+      progress = p;
+      els.cancel.disabled = !closable();
+      stopTick();
+      showProgress();
+      if (p.deadline) tick = setInterval(showProgress, 1000);
+    } else {
+      stopTick(); progress = null;
+      status(String(p || ''));
+    }
+  }
+
+  // The result arrived while the window was closed.
+  function resultWhileClosed(res, verdict, ticketNo) {
+    if (verdict === 'confirmed') {
+      const name = res && res.syncroCustomerName;
+      toast('Ticket #' + ticketNo + ': Syncro agent confirmed' + (!customerView() && name ? '. Syncro filed this PC under ' + name + ', the customer on the ticket.' : '.'), false, 6000);
+      return;
+    }
+    if (verdict === 'unconfirmed') {
+      toast('Ticket #' + ticketNo + ': the Syncro agent install has finished, but the customer is not confirmed. Open this PC’s asset in Syncro and check its customer before handing the PC back.', false, 12000);
+      return;
+    }
+    // Wrong customer, stopped, or anything unexpected: this must not be missed,
+    // so the window opens again with the full message. Never with customer names
+    // on screen while Customer view is showing: wait until it is closed.
+    toast(customerView() ? 'The Syncro agent install needs the technician. Close Customer view to see why.' : 'Ticket #' + ticketNo + ': the Syncro agent install needs attention. Read the message in the installer window before handing the PC back.', true, 12000);
+    const reopen = () => { els.modal.hidden = false; };
+    if (!customerView()) { reopen(); return; }
+    if (showLater) clearInterval(showLater);
+    showLater = setInterval(() => { if (!customerView()) { clearInterval(showLater); showLater = null; reopen(); } }, 1000);
+  }
 
   const KIND = { confirmed: 'ok', mismatch: 'error', stopped: 'error', unconfirmed: 'warn', refused: 'error', failed: 'error' };
 
@@ -58,8 +133,10 @@
       return;
     }
     if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Install the agent'))) return;
-    busy = true; els.go.disabled = true; els.cancel.disabled = true;
+    busy = true; phase = null; progress = null; els.go.disabled = true; els.cancel.disabled = true;
     const key = 'syncro-agent';
+    const ticketNo = pending.number;
+    let res = null, verdict = 'failed';
     try {
       if (!state.hasLink) {
         const saved = await window.agent.setLink({ link: els.link.value });
@@ -68,20 +145,26 @@
       }
       status('Checking the ticket and customer with Syncro…');
       window.TMActivity && window.TMActivity.start(key, 'Installing Syncro agent');
-      const res = await window.agent.install({ customerId: pending.customerId, ticketNumber: pending.number });
-      const verdict = (res && res.verdict) || (res && res.ok ? 'confirmed' : 'failed');
+      phase = 'install';
+      res = await window.agent.install({ customerId: pending.customerId, ticketNumber: pending.number });
+      verdict = (res && res.verdict) || (res && res.ok ? 'confirmed' : 'failed');
+      stopTick();
       if (res && res.needsLink) { state.hasLink = false; show(els.setup, true); els.go.textContent = 'Save link and install'; }
       status((res && res.message) || 'Install failed. Nothing was confirmed in Syncro.', KIND[verdict] || 'error');
       if (verdict === 'confirmed') els.go.textContent = 'Install again';
       if (res && res.ok === true && res.verdict === 'confirmed' && window.TMJobs) window.TMJobs.signal('agent', { text: 'Installed', kind: 'ok' });
       els.go.disabled = false;
     } catch (e) {
+      stopTick();
+      verdict = 'failed';
       status('Failed: ' + ((e && e.message) || e) + '. Check the asset in Syncro before handing the PC back.', 'error');
       els.go.disabled = false;
     } finally {
       window.TMActivity && window.TMActivity.end(key);
-      busy = false; els.cancel.disabled = false;
+      stopTick();
+      busy = false; phase = null; progress = null; els.cancel.disabled = false;
     }
+    if (els.modal.hidden) resultWhileClosed(res, verdict, ticketNo);
   }
 
   async function refreshSettings() {
@@ -120,9 +203,10 @@
     els.go.addEventListener('click', go);
     els.cancel.addEventListener('click', close);
     els.modal.addEventListener('click', (e) => { if (e.target === els.modal) close(); });
-    // Escape closes it (not while an install is running) and Tab stays inside it.
+    // Escape closes it (not while the installer is downloading or running; during
+    // the Syncro after-check it may) and Tab stays inside it.
     if (window.tmModal) window.tmModal.attach(els.modal, close);
-    if (window.agent.onProgress) window.agent.onProgress((msg) => { if (busy) status(String(msg || '')); });
+    if (window.agent.onProgress) window.agent.onProgress(onProgress);
 
     if (els.setSave) {
       els.setSave.addEventListener('click', async () => {

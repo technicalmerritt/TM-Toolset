@@ -536,10 +536,10 @@ async function installForCustomer({ url, customerId, expectedNames, destDir, onP
   let same = false;
   try { same = sha256(prep.path) === prep.hash; } catch { same = false; }
   if (!same) { rmDir(prep.dir); return { ok: false, message: 'The installer file changed after it was checked, so it was not run and nothing was installed. Try again; if it keeps happening, check whether antivirus is changing the file.' }; }
-  if (onProgress) onProgress('Running the Syncro installer with customer #' + customerId + '… this can take a minute.');
+  if (onProgress) onProgress('Running Syncro’s installer for customer #' + customerId + '. This can take a few minutes.');
   let reported = null;
   const run = await runInstaller(prep.path, args, (line) => {
-    if (onProgress) onProgress('Syncro installer: ' + line);
+    if (onProgress) onProgress('Running Syncro’s installer. This can take a few minutes. It says: ' + line);
     const c = installerLineCustomer(line);
     if (!c) return null;
     if (!c.name) return { stop: true, reportedName: '' };
@@ -551,7 +551,7 @@ async function installForCustomer({ url, customerId, expectedNames, destDir, onP
   const installedLocally = isInstalled();
   if (run.stopped) return { ok: false, verdict: 'stopped', reportedName: run.stopped.reportedName, signer: prep.signer, installedLocally };
   if (run.timedOut) return { ok: true, timedOut: true, signer: prep.signer, installedLocally, reportedName: reported };
-  if (onProgress) onProgress('Waiting for the Syncro service to start…');
+  if (onProgress) onProgress('The installer has finished. Waiting for the Syncro service to start (up to 90 seconds).');
   const ok = installedLocally || await waitInstalled(90000);
   return { ok: true, signer: prep.signer, installedLocally: ok, reportedName: reported, exitCode: run.code };
 }
