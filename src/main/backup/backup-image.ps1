@@ -63,18 +63,27 @@ $wbArgs = @('start', 'backup', "-backupTarget:$target", '-allCritical', '-quiet'
 if ($u) { $wbArgs += "-user:$u"; $wbArgs += "-password:$p" }
 
 $lastPct = -1
+$maxPct = -1
 & $wb @wbArgs 2>&1 | ForEach-Object {
   $line = [string]$_
   $m = [regex]::Match($line, '(\d{1,3})%')
   if ($m.Success) {
     $pct = [int]$m.Groups[1].Value
     if ($pct -ne $lastPct) { $lastPct = $pct; Step ('Imaging ' + $pct + '%') }
+    if ($pct -gt $maxPct) { $maxPct = $pct }
   } elseif ($line -match 'Overall progress|Creating a backup|successfully|completed') {
     Step ($line.Trim())
   }
 }
 $out.exitCode = $LASTEXITCODE
 $out.ok = ($LASTEXITCODE -eq 0)
+# How far wbadmin got (-1 = it never reported any progress). Once wbadmin has
+# reported any progress it has started writing an image to the NAS, so a failed
+# run is registered with a delete-by date like any other backup. wbadmin counts
+# from 0% again for each volume, so the furthest it got on any volume is kept:
+# a run that finished the EFI volume and stopped at 0% of C: has written to the NAS.
+$out.progress = $lastPct
+if ($maxPct -gt $out.progress) { $out.progress = $maxPct }
 if (-not $out.ok) {
   $out.error = 'wbadmin exited with code ' + $LASTEXITCODE + '. Check the destination has space and the NAS account can write to it; see Windows Event Viewer > Applications and Services Logs > Microsoft > Windows > Backup for detail.'
 }

@@ -110,7 +110,7 @@
     </div>
 
     <div id="elevBanner" class="elev-banner" hidden>
-      <span>Running <strong>without administrator rights</strong> — some checks (BitLocker, TPM, Secure Boot, full event log, SMART sectors, surface scan) are limited.</span>
+      <span>Running <strong>without administrator rights</strong> — some checks (BitLocker, TPM, Secure Boot, full event log, SMART sectors, file-system check) are limited.</span>
       <button id="elevBtn" class="btn btn--sm btn--action" type="button">Run as administrator</button>
     </div>
 
@@ -225,12 +225,12 @@
         </div>
         <div class="info-top__actions">
           <button id="scanRun" class="btn btn--primary btn--lg">Run scan</button>
-          <button id="surfaceRun" class="btn btn--ghost" title="Online surface / file-system scan — can take several minutes">Surface scan</button>
+          <button id="surfaceRun" class="btn btn--ghost" title="Checks each drive’s file system for errors (the online version of chkdsk /scan). Makes no repairs. Can take several minutes.">File-system check</button>
         </div>
       </div>
 
       <div id="surfaceBox" class="surface-box" hidden>
-        <h3>Surface / file-system scan</h3>
+        <h3>File-system check</h3>
         <div id="surfaceStatus" class="scan-status" role="status" aria-live="polite" hidden>
           <div class="spinner" aria-hidden="true"></div>
           <p id="surfaceStatusText" class="muted"></p>

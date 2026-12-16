@@ -611,7 +611,7 @@
   // nothing was deployed and no licence was used here, so it says only that
   // the install links were issued again.
   function noteBody(res) {
-    var e = esc, when = new Date().toLocaleString();
+    var e = esc, when = new Date().toLocaleString('en-GB');
     var out;
     if (res.reused) {
       out = ['<p><strong>Emsisoft install links re-issued for existing workspace</strong> &mdash; ' + e(when) + '</p>'];

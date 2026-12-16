@@ -48,13 +48,29 @@
     }).catch((e) => { items = []; els.status.hidden = true; els.summary.hidden = false; els.summary.className = 'info-line'; els.summary.textContent = 'Scan failed: ' + ((e && e.message) || e); });
   }
 
-  function scoreOf(list) {
-    const appl = list.filter((i) => i.state !== 'na');
-    const priv = appl.filter((i) => i.state === 'private').length;
-    const pct = appl.length ? Math.round((priv / appl.length) * 100) : 100;
-    const rating = pct >= 90 ? 'Excellent' : pct >= 75 ? 'Good' : pct >= 50 ? 'Fair' : 'Needs attention';
-    return { pct, rating, priv, total: appl.length };
+  // The one privacy rating, shared with the customer report. It is scored
+  // against the settings the shop recommends for this job: on a New PC job the
+  // safe set it pre-ticks, otherwise the scan's recommended items. Settings it
+  // deliberately leaves alone (rec: false) do not count against the PC, so a
+  // correctly set-up PC is not marked down. pct is null when nothing
+  // recommended could be read: there is nothing to rate.
+  //   90+ Excellent, 75+ Good, 50+ Fair, below that Needs attention.
+  function rate(list, opts) {
+    const all = (Array.isArray(list) ? list : []).filter((i) => i && i.state !== 'na');
+    const newpc = opts && typeof opts.newpc === 'boolean' ? opts.newpc : presetOn();
+    // A list with no recommendation marks at all (older scan output) is rated
+    // on every applicable setting, as before.
+    const marked = all.some((i) => typeof i.rec === 'boolean');
+    const recd = !marked ? all : all.filter((i) => (newpc ? SAFE_NEWPC.has(i.id) : !!i.rec));
+    const priv = recd.filter((i) => i.state === 'private').length;
+    const pct = recd.length ? Math.round((priv / recd.length) * 100) : null;
+    const rating = pct == null ? 'Could not be read' : pct >= 90 ? 'Excellent' : pct >= 75 ? 'Good' : pct >= 50 ? 'Fair' : 'Needs attention';
+    const cls = pct == null ? 'warn' : pct >= 90 ? 'good' : pct >= 50 ? 'warn' : 'bad';
+    return { pct, rating, cls, priv, total: recd.length, allPriv: all.filter((i) => i.state === 'private').length, allTotal: all.length, basis: newpc ? 'newpc' : 'recommended' };
   }
+  function scoreOf(list) { return rate(list); }
+  // Settings applied from this tab in this session (counts only).
+  window.TMPrivacy = { rate, appliedCount: () => lastApplied.length };
 
   function stateChip(state) {
     if (state === 'private') return el('span', 'db-tag pv-chip--ok', 'Private');
@@ -77,11 +93,11 @@
     els.summary.hidden = false;
     els.summary.textContent = '';
     const sc = scoreOf(items);
-    if (sc.total === 0) {
+    if (sc.pct == null) {
       // Nothing applicable was read — don't paint a green 100% "Excellent / all
       // done", which would imply a perfect privacy posture when nothing was measured.
       els.summary.className = 'info-line';
-      els.summary.appendChild(el('span', 'muted', 'No applicable privacy settings were read on this PC — nothing to rate. Re-run as administrator if this looks wrong.'));
+      els.summary.appendChild(el('span', 'muted', 'No recommended privacy settings were read on this PC — nothing to rate. Re-run as administrator if this looks wrong.'));
       els.count.textContent = items.length ? items.length + ' settings (none applicable)' : '';
     } else {
       els.summary.className = 'info-line pv-scoreline';
@@ -89,12 +105,12 @@
       els.summary.appendChild(el('span', 'pv-score ' + badge, sc.pct + '%'));
       const lbl = el('span', 'pv-score__lbl');
       lbl.appendChild(el('strong', null, 'Privacy rating: ' + sc.rating));
-      lbl.appendChild(el('span', 'muted', '  ·  ' + sc.priv + ' of ' + sc.total + ' settings private' + (exposed ? '  ·  ' + exposed + ' to review (' + (!preset ? 'recommended pre-ticked' : safeN ? 'safe choices pre-ticked' : 'nothing pre-ticked') + ')' : ' — all done')));
+      lbl.appendChild(el('span', 'muted', '  ·  ' + sc.priv + ' of ' + sc.total + ' recommended settings private' + (sc.allTotal !== sc.total ? ' (' + sc.allPriv + ' of ' + sc.allTotal + ' in all)' : '') + (exposed ? '  ·  ' + exposed + ' to review (' + (!preset ? 'recommended pre-ticked' : safeN ? 'safe choices pre-ticked' : 'nothing pre-ticked') + ')' : ' — all done')));
       if (!exposed && window.TMIcon) { const ok = el('span', 'pv-done'); ok.appendChild(window.TMIcon('checkCircle', 'tm-ico--sm')); lbl.appendChild(ok); }
       els.summary.appendChild(lbl);
       // Count applicable settings (matching the summary denominator), not raw item
       // count — otherwise the header and the rating line disagree on the total.
-      els.count.textContent = sc.total + ' settings · ' + exposed + ' not private';
+      els.count.textContent = sc.allTotal + ' settings · ' + exposed + ' not private';
     }
 
     const cats = [], byCat = {};
@@ -190,7 +206,7 @@
   function postSyncro() {
     const e = window.tmEsc || ((s) => s);
     const names = lastApplied.map((id) => { const it = items.find((x) => x.id === id); return it ? it.name : id; });
-    const out = ['<p><strong>TM Toolset &mdash; Privacy &amp; telemetry hardening</strong><br>' + e(new Date().toLocaleString()) + '</p>'];
+    const out = ['<p><strong>TM Toolset &mdash; Privacy &amp; telemetry hardening</strong><br>' + e(new Date().toLocaleString('en-GB')) + '</p>'];
     if (lastRestore) out.push('<p>A System Restore point was created first.</p>');
     out.push('<p>' + names.length + ' setting(s) hardened:</p><ul>');
     for (const n of names) out.push('<li>' + e(n) + '</li>');

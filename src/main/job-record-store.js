@@ -45,6 +45,7 @@ const TECH_RE = /^[\p{L}\p{M} .'\-]{1,60}$/u;
 const MAX_NOTES = 2000;
 const MAX_NAME = 80;
 const REPAIRS = new Set(['restorepoint', 'sfc', 'clearpending', 'dism', 'chkdsk', 'wureset', 'netreset', 'flushdns', 'cleartemp']);
+const REPAIR_OUTCOMES = new Set(['clean', 'fixed', 'unfixed', 'pending', 'failed']);
 const INSIGHTS = new Set(['drive-failing', 'drive-wearing', 'ram-bottleneck', 'ram-low', 'single-channel', 'xmp-off', 'secureboot-off', 'no-disk-data', 'no-mem-data']);
 // The categories the Issue Scanner files its findings under (scanner/rules.js).
 const SCAN_CATS = new Set(['Hardware', 'Maintenance', 'Network', 'Performance', 'Security', 'Stability', 'Storage', 'System']);
@@ -355,7 +356,11 @@ function cleanRepair(r, limit) {
   const a = own(r, 'a');
   if (!REPAIRS.has(a)) return null;
   const x = own(r, 'x');
-  return { a, ok: own(r, 'ok') === true, x: Number.isInteger(x) && Math.abs(x) <= 0x7fffffff ? x : null, at: time(own(r, 'at'), limit) };
+  const rec = { a, ok: own(r, 'ok') === true, x: Number.isInteger(x) && Math.abs(x) <= 0x7fffffff ? x : null, at: time(own(r, 'at'), limit) };
+  // What SFC, DISM or Check Disk found (repairs.ps1's outcome), a fixed word.
+  const o = own(r, 'o');
+  if (typeof o === 'string' && REPAIR_OUTCOMES.has(o)) rec.o = o;
+  return rec;
 }
 function cleanChanges(raw, limit) {
   const c = emptyChanges();
@@ -544,7 +549,7 @@ function applyChange(rec, kind, data, ctx) {
       break;
     }
     case 'repairs': {
-      const r = cleanRepair({ a: own(data, 'action'), ok: own(data, 'ok'), x: own(data, 'exit'), at: own(data, 'at') || ctx.now }, ctx.limit);
+      const r = cleanRepair({ a: own(data, 'action'), ok: own(data, 'ok'), x: own(data, 'exit'), o: own(data, 'outcome'), at: own(data, 'at') || ctx.now }, ctx.limit);
       if (r) { c.repairs.push(r); if (c.repairs.length > 30) c.repairs = c.repairs.slice(-30); }
       break;
     }

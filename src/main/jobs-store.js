@@ -26,18 +26,45 @@ const MAX_STEPS = 60;
 const JOB_IDS = new Set(['newpc', 'repair', 'tuneup', 'health', 'visit', 'data', 'dead', 'used']);
 const STEP_IDS = new Set(['ticket', 'intake', 'asset', 'spec', 'updates', 'debloat', 'debloatask', 'privacy', 'startup', 'drivers', 'agent', 'emsisoft',
   'drives', 'battery', 'scan', 'quick', 'symptom', 'crash', 'thermals', 'backup', 'copy', 'verify', 'restore', 'quote', 'fix', 'cleanup', 'backups', 'qc',
-  'report', 'power', 'boottools', 'firmware', 'board', 'auth', 'capacity', 'gpu', 'activation',
+  'report', 'power', 'boottools', 'firmware', 'board', 'auth', 'capacity', 'gpu', 'activation', 'av',
   'unbox', 'lookover', 'inside', 'dust', 'fans', 'paste', 'charger', 'screenkeys', 'drivenoise', 'basics', 'drain', 'reseat', 'cables',
   'newdrive', 'newbattery']);
 // Every word a tool uses in a result ("3 problems found", "Worst drive 98%").
 const NOTE_WORDS = new Set(('all applied as at backup bloat check checks clean cleaned clear could crash crashes device disabled drive drivers estimate event events ' +
   'failed finished flagged found freed gb health install installed item items links look made major mb no not nothing of off ok on private problem problems ' +
-  'readable ready record removed report run saved sent startup switched syncro ticked to wear worst yet').split(' '));
+  'readable ready record removed report run saved sent startup switched syncro ticked to wear worst yet ' +
+  'active antivirus chkdsk date defender dism emsisoft fix needs out repaired restart sfc up').split(' '));
 const NOTE_NUM = /^\d{1,4}(\.\d)?%?$/;
 const MACHINE_RE = /^[A-Z0-9-]{4,40}$/;
 const STATES = new Set(['done', 'skip']);
 const KINDS = new Set(['', 'ok', 'warn', 'bad']);
 const OPT_KEYS = ['laptop', 'managed', 'data'];
+// Drive Health's surface read tests, kept for the rest of the job so a restart
+// does not lose them: numbers only (disk number, its size, and the counts and
+// timings the test measured, and a hash standing for the drive). No model,
+// serial or file name.
+const SURFACE_KEYS = ['disk', 'sizeGB', 'readErrors', 'slow', 'maxMs', 'avgMs', 'tested', 'at'];
+const MAX_SURFACE = 16;
+function cleanSurface(list, now) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const r of list.slice(0, MAX_SURFACE)) {
+    if (!r || typeof r !== 'object' || Array.isArray(r)) continue;
+    const rec = {};
+    for (const k of SURFACE_KEYS) {
+      const n = r[k];
+      if (typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1e7) rec[k] = Math.round(n * 10) / 10;
+    }
+    // sig: a 32-bit hash standing for the drive (not its serial), so a result
+    // is never applied to another drive given the same disk number.
+    if (Number.isInteger(r.sig) && r.sig >= 0 && r.sig <= 4294967295) rec.sig = r.sig;
+    if (!Number.isInteger(rec.disk) || rec.disk > 255) continue;
+    rec.at = cleanTime(r.at, now);
+    if (out.some((x) => x.disk === rec.disk)) continue;
+    out.push(rec);
+  }
+  return out;
+}
 
 function emptyDb() { return { version: 1, machines: {} }; }
 
@@ -87,6 +114,10 @@ function sanitize(input, now = Date.now()) {
     if (kind) rec.kind = kind;
     out.steps[id] = rec;
     n++;
+  }
+  if (out.job) {
+    const surf = cleanSurface(input.surface, now);
+    if (surf.length) out.surface = surf;
   }
   return out;
 }
@@ -251,4 +282,4 @@ function create({ file, onError }) {
   return { get, save, clear, count, clearAll, ages, countOlder, removeOlder };
 }
 
-module.exports = { create, sanitize, prune, cleanNote, clockOk, JOB_IDS, STEP_IDS, NOTE_WORDS, MAX_AGE_DAYS };
+module.exports = { cleanSurface, create, sanitize, prune, cleanNote, clockOk, JOB_IDS, STEP_IDS, NOTE_WORDS, MAX_AGE_DAYS };

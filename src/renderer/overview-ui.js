@@ -109,7 +109,9 @@
 
     // Drive health
     if (drRes && drRes.ok && drRes.data) {
-      const ds = arr(drRes.data.drives);
+      // The customer's own drives only: the stick TM Toolset runs from and other
+      // USB drives are not part of their PC (same rule as the customer report).
+      const ds = arr(drRes.data.drives).filter((d) => !(window.tmDriveExternal && window.tmDriveExternal(d)));
       let worst = 100, known = 0, unknown = 0;
       for (const d of ds) {
         const h = window.tmDriveHealth ? window.tmDriveHealth(d) : 100;

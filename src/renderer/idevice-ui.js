@@ -305,7 +305,7 @@
 
   function buildReportText(r) {
     const L = [];
-    L.push('APPLE DEVICE REPORT — ' + new Date().toLocaleString());
+    L.push('APPLE DEVICE REPORT — ' + new Date().toLocaleString('en-GB'));
     L.push('='.repeat(48));
     L.push('Model:            ' + (r.model || ''));
     L.push('Name:             ' + (r.name || ''));

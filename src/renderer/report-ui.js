@@ -77,10 +77,15 @@
     }
     const dr = okData(r.dr);
     if (dr && Array.isArray(dr.drives)) {
-      live.drives = dr.drives.filter(Boolean).map((x) => {
+      // Drive Health's one verdict (tmDriveHealth = tmDriveAssess, with any
+      // surface read test). The shop's stick is left out; other USB drives are
+      // listed after the customer's own and never count against the PC.
+      const isExt = (x) => { try { return !!(window.tmDriveExternal && window.tmDriveExternal(x)); } catch { return false; } };
+      const own = dr.drives.filter((x) => x && x.appStick !== true);
+      live.drives = own.filter((x) => !isExt(x)).concat(own.filter(isExt)).map((x) => {
         let h = null;
         try { h = window.tmDriveHealth ? window.tmDriveHealth(x) : null; } catch { h = null; }
-        return { model: x.model || '', sizeGB: num(x.sizeGB), health: h == null ? null : h, temp: num(x.temperatureC), sys: arr(x.volumes).some((v) => v && /^c:?$/i.test(String(v.drive || ''))) };
+        return { model: x.model || '', sizeGB: num(x.sizeGB), health: h == null ? null : h, temp: num(x.temperatureC), sys: arr(x.volumes).some((v) => v && /^c:?$/i.test(String(v.drive || ''))), ext: isExt(x) };
       });
       take('drives', r.dr);
       // Today's read has the raw serial; the builder never needs it.
@@ -110,8 +115,9 @@
     if (dev && num(dev.problemCount) != null) { live.devices = { problems: dev.problemCount }; take('devices', r.dev); }
     const priv = okData(r.priv);
     if (priv && Array.isArray(priv.items) && priv.items.length) {
-      const appl = priv.items.filter((i) => i && i.state !== 'na');
-      if (appl.length) live.privacy = { priv: appl.filter((i) => i.state === 'private').length, total: appl.length };
+      // Rated the Privacy tab's way (TMPrivacy.rate, via the job record's reader).
+      const p = window.TMJobRecord && window.TMJobRecord.readingsOf ? (window.TMJobRecord.readingsOf('privacy', r.priv, false) || {}).privacy : null;
+      if (p && p.total > 0) live.privacy = { priv: p.priv, total: p.total };
       take('privacy', r.priv);
     }
     const bios = okData(r.bios);
@@ -243,7 +249,8 @@
         seq, ticket: t ? { id: t.id, number: t.number, customerId: t.customerId, customerName: t.customerName } : null,
         ticketNumber, customerField: (els.customer.value || '').trim(),
         customerBody, technicianBody: B.technicianHtml(m),
-        standalone: B.standalone(customerBody, 'Service Report' + (ticketNumber ? ' – Ticket #' + ticketNumber : '')),
+        title: m.title || 'Service Report',
+        standalone: B.standalone(customerBody, (m.title || 'Service Report') + (ticketNumber ? ' – Ticket #' + ticketNumber : '')),
         syncroCustomer: B.syncroCustomerHtml(m), syncroTech: B.syncroTechHtml(m),
         storedRecord: !!(rec && !rec.memoryOnly),
         timerNote: timerNote(job, steps, rec),
@@ -499,12 +506,12 @@
         toast('The ticket or the report changed, so nothing was posted. Build the report again.', 'error');
         return;
       }
-      const a = await window.syncro.postNote({ ticketId: tk.id, subject: 'Service Report (technician copy)', body: mine.syncroTech, hidden: true });
+      const a = await window.syncro.postNote({ ticketId: tk.id, subject: (mine.title || 'Service Report') + ' (technician copy)', body: mine.syncroTech, hidden: true });
       if (!a || !a.ok) {
         toast('Nothing was posted to ticket #' + tk.number + ': ' + ((a && (a.message || a.error)) || 'Syncro did not answer') + '. Check Syncro in Settings, then try again.', 'error');
         return;
       }
-      const b = await window.syncro.postNote({ ticketId: tk.id, subject: 'Service Report', body: mine.syncroCustomer, hidden: false });
+      const b = await window.syncro.postNote({ ticketId: tk.id, subject: mine.title || 'Service Report', body: mine.syncroCustomer, hidden: false });
       if (!b || !b.ok) {
         const why = 'Your technician copy was posted as a private note, but the customer’s summary was not: ' + ((b && (b.message || b.error)) || 'Syncro did not answer') + '. Add the summary in Syncro yourself, so the private note is not posted twice.';
         if (built === mine) setSent('warn', 'Only your copy was sent to ticket #' + tk.number, why);

@@ -1,6 +1,6 @@
 {
-  "version": "0.85.4",
-  "notes": "Drive Health: Send to Syncro now includes each drive's serial number and firmware, for warranty claims.",
-  "zip": "tmtoolset-app-0.85.4.zip",
-  "sha256": "bf1a2e755aae9b0104fc6bba11b0459ab8ed2fd4c1c1958188b2c89a8dabd8d3"
+  "version": "0.85.5",
+  "notes": "Journey-audit fixes: part-finished NAS backups are registered and listed; the file backup carries on from an earlier run for the same ticket and PC, copies the most important folders first and has a gentle mode for failing drives; BitLocker and possibly-infected PC prompts before backups; restore point before Debloat; more accurate drive health, privacy score, crash count, repairs outcomes and report wording; en-GB dates.",
+  "zip": "tmtoolset-app-0.85.5.zip",
+  "sha256": "b3f827fca4fd50300093ca1e7f17cec319d483f72b86d096cfe9c2fe874f9324"
 }

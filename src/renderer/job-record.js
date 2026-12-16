@@ -76,6 +76,16 @@
   function privacyOf(res) {
     const d = ok(res) ? res.data : null;
     if (!d || d.ok === false || !Array.isArray(d.items) || !d.items.length) return undefined;
+    // The Privacy tab's own rating (TMPrivacy.rate): only the settings the shop
+    // recommends for this job count, so the report and the tab always agree.
+    if (window.TMPrivacy && window.TMPrivacy.rate) {
+      let jid = job && job.id;
+      if (!jid) { try { const a = window.TMJobs && window.TMJobs.active ? window.TMJobs.active() : null; jid = a && a.id; } catch { jid = null; } }
+      try {
+        const sc = window.TMPrivacy.rate(d.items, { newpc: jid === 'newpc' });
+        return sc && sc.total > 0 ? { priv: sc.priv, total: sc.total } : undefined;
+      } catch { /* fall back to every applicable setting */ }
+    }
     const appl = d.items.filter((i) => i && i.state !== 'na');
     return { priv: appl.filter((i) => i.state === 'private').length, total: appl.length };
   }
@@ -121,6 +131,10 @@
     const out = { drives: [] };
     for (const x of d.drives) {
       if (!x) continue;
+      // The shop's own stick and other USB drives are not part of the
+      // customer's PC (the drive Windows runs from always is: tmDriveExternal).
+      if (x.appStick === true) continue;
+      try { if (window.tmDriveExternal && window.tmDriveExternal(x)) continue; } catch { /* keep it */ }
       const vols = arr(x.volumes);
       const c = vols.find((v) => v && /^c:?$/i.test(String(v.drive || '')));
       let health = null;
@@ -271,7 +285,7 @@
             if (d.off) { c.startup.on = c.startup.on.filter((x) => lc(x) !== lc(n)); if (!inOn && !inOff) c.startup.off.push(n); }
             else if (inOff) c.startup.off = c.startup.off.filter((x) => lc(x) !== lc(n)); else if (!inOn) c.startup.on.push(n);
           } else if (op.kind === 'drivers') { c.drivers.n += Number(d.n) || 0; if (d.restart) c.drivers.restart = true; }
-          else if (op.kind === 'repairs') c.repairs.push({ a: d.action, ok: !!d.ok, x: Number.isInteger(d.exit) ? d.exit : null, at: Date.now() });
+          else if (op.kind === 'repairs') c.repairs.push(Object.assign({ a: d.action, ok: !!d.ok, x: Number.isInteger(d.exit) ? d.exit : null, at: Date.now() }, ['clean', 'fixed', 'unfixed', 'pending', 'failed'].includes(d.outcome) ? { o: d.outcome } : {}));
           else if (op.kind === 'cleanup') c.cleanup.mb += Number(d.mb) || 0;
           else if (op.kind === 'flags') for (const k of Object.keys(c.flags)) if (d[k] === true) c.flags[k] = true;
           return;

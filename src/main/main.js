@@ -786,8 +786,13 @@ function backupLogWhere(p) {
 function nasLogDetail(job, data) {
   const tk = String((job && job.ticketNumber) || '').replace(/[^0-9A-Za-z-]/g, '').slice(0, 20);
   const bits = ['ticket ' + (tk || 'none')];
+  if (data && data.resumed === true) bits.push('continued (run ' + (Number(data.runCount) || 2) + ')');
   if (data && data.totalFiles != null) bits.push(Number(data.totalFiles) + ' files');
+  if (data && data.resumed === true && data.summaryKnown === true) bits.push(Number(data.runCopied) + ' copied this run');
+  if (data && data.gentle === true) bits.push('gentle mode');
   if (data && Array.isArray(data.errors) && data.errors.length) bits.push(data.errors.length + ' folder error(s)');
+  // How many files failed, never which: the names stay on the technician's screen.
+  if (data && Number(data.failedCount) > 0) bits.push(Number(data.failedCount) + ' file(s) not copied');
   return bits.join(', ');
 }
 
@@ -3014,6 +3019,21 @@ function registerIpc() {
   ipcMain.handle('drives:list', async () => {
     try {
       const data = await drives.runDrives();
+      // Mark the drive TM Toolset runs from (the shop's own USB stick), so the
+      // customer report and the Overview leave it out of the customer's drives.
+      // The drive holding Windows is always the customer's own (systemDisk), even
+      // when TM Toolset is run from it (a copy on C:, or a build run from the
+      // repository): it is never marked as the stick and left out.
+      try {
+        const own = ownLetters();
+        const sys = sysLetter();
+        for (const d of (data && Array.isArray(data.drives) ? data.drives : [])) {
+          const vols = Array.isArray(d && d.volumes) ? d.volumes : (d && d.volumes ? [d.volumes] : []);
+          const letters = vols.map((v) => rootLetter(v && v.drive)).filter(Boolean);
+          if (sys && letters.includes(sys)) d.systemDisk = true;
+          else if (letters.some((l) => own.has(l))) d.appStick = true;
+        }
+      } catch { /* the list is still returned unmarked */ }
       return { ok: true, data };
     } catch (err) {
       return { ok: false, error: (err && err.message) || String(err) };
@@ -3656,11 +3676,18 @@ function registerIpc() {
     } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
 
-  // Every finished backup goes in the register on the stick with the date it
-  // should be deleted by (ticket number only, never a name), and the page is
-  // told that date so it can show it and note it on the ticket.
+  // Every backup that wrote anything to the NAS goes in the register on the
+  // stick with the date it should be deleted by (ticket number only, never a
+  // name), and the page is told that date so it can show it and note it on the
+  // ticket. That includes a run that failed or was stopped part-way: the files
+  // it did copy are still on the NAS and must not be forgotten there.
   async function recordNasBackup(stage, job, data) {
-    if (!data || data.ok !== true) return;
+    if (!data) return;
+    const wroteSomething = data.ok === true || data.timedOut === true
+      || (stage === 'image' ? (data.progress != null && Number(data.progress) >= 0) : (Number(data.totalFiles) > 0 || Number(data.totalBytes) > 0));
+    if (!wroteSomething) return;
+    data.partial = data.ok !== true;
+    const infected = !!(job && job.infected === true);
     // The dates are worked out first, so the screen and the ticket note still
     // get the delete-by date when the register cannot be written (stick full
     // or write-protected).
@@ -3671,10 +3698,16 @@ function registerIpc() {
     data.deleteAfter = backupRegister.deleteAfter(now, keepDays);
     data.keepDays = keepDays;
     const report = {};
+    // A run that carried on from an earlier backup updates that backup's
+    // entry (one entry per backup folder) and its delete-by date runs from
+    // this run.
+    const resumed = stage === 'files' && data.resumed === true;
     try {
-      backupRegister.add(path.join(getDataDir(), 'backup-register.json'), {
+      const entry = backupRegister.add(path.join(getDataDir(), 'backup-register.json'), {
         ticket: job && job.ticketNumber, stage, stamp: data.stamp, bytes: data.totalBytes, keepDays,
+        partial: data.partial, infected, resumed, runs: Number(data.runCount),
       }, now, report);
+      if (resumed && entry && typeof entry.deleteAfter === 'string') data.deleteAfter = entry.deleteAfter;
       if (report.copiedUnreadable) {
         tmLog('backup', 'register', 'unreadable, copy kept', 'new register started');
         data.registerNote = 'The backup register on the USB stick could not be read. A copy of it was kept on the stick and a new register was started. Check the copy before you delete old backups from the NAS.';
@@ -3686,11 +3719,36 @@ function registerIpc() {
       data.registerNote = 'This backup could not be added to the backup register on the USB stick. Note its delete-by date somewhere else.';
     }
   }
-  const nasFailed = (stage, job, err) => {
+  const nasFailed = async (stage, job, err) => {
     const timedOut = !!(err && err.timedOut);
-    tmLog('backup', 'nas-' + stage, timedOut ? 'timed out' : 'failed', nasLogDetail(job, null));
-    return { ok: false, timedOut, error: (err && err.message) || String(err) };
+    // stopped: the script started but ended with no answer (killed or crashed),
+    // so part of a backup may be on the NAS.
+    const stopped = !timedOut && !!(err && err.mayHaveWritten);
+    tmLog('backup', 'nas-' + stage, timedOut ? 'timed out' : (stopped ? 'stopped' : 'failed'), nasLogDetail(job, null));
+    const res = { ok: false, timedOut, error: (err && err.message) || String(err) };
+    if (timedOut || stopped) {
+      // A stage stopped after a day, or one that stopped part-way, may have
+      // written to the NAS, so it is registered too (the page notes the
+      // delete-by date on the ticket), under the folder the script said it was
+      // writing to when it said so, so the next run can carry on from it.
+      const stamp = /^\d{4}-\d{2}-\d{2}_\d{6}$/.test(String((err && err.stamp) || '')) ? err.stamp : '';
+      const part = { ok: false, timedOut: true, stamp, resumed: !!(stamp && err.resumed === true) };
+      await recordNasBackup(stage, job, part);
+      Object.assign(res, { partial: true, stopped, stamp, resumed: part.resumed, takenAt: part.takenAt, deleteAfter: part.deleteAfter, keepDays: part.keepDays });
+      if (part.registerNote) res.registerNote = part.registerNote;
+    }
+    return res;
   };
+
+  // Before a file backup: is there already one of this PC for this job on the
+  // NAS to carry on from? Copies nothing.
+  ipcMain.handle('backup:navFindPrevious', async (_evt, args) => {
+    const job = (args && args.job) || {};
+    try {
+      const data = await backupNas.findPrevious(job);
+      return { ok: true, data };
+    } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
+  });
 
   ipcMain.handle('backup:navFiles', async (_evt, args) => {
     const job = (args && args.job) || {};
@@ -3699,7 +3757,7 @@ function registerIpc() {
       tmLog('backup', 'nas-files', (data && data.ok) ? 'ok' : 'error', nasLogDetail(job, data));
       await recordNasBackup('files', job, data);
       return { ok: true, data };
-    } catch (err) { return nasFailed('files', job, err); }
+    } catch (err) { return await nasFailed('files', job, err); }
   });
 
   ipcMain.handle('backup:navImage', async (_evt, args) => {
@@ -3709,7 +3767,7 @@ function registerIpc() {
       tmLog('backup', 'nas-image', (data && data.ok) ? 'ok' : ('error' + ((data && data.exitCode) ? ' exit ' + Number(data.exitCode) : '')), nasLogDetail(job, data));
       await recordNasBackup('image', job, data);
       return { ok: true, data };
-    } catch (err) { return nasFailed('image', job, err); }
+    } catch (err) { return await nasFailed('image', job, err); }
   });
 
   // ---- Drivers (offline library, scan/match/fix, Windows Update, catalog) ----

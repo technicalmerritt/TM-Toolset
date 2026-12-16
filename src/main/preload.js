@@ -368,6 +368,7 @@ contextBridge.exposeInMainWorld('backup', {
   navSaveTarget: (args) => ipcRenderer.invoke('backup:navSaveTarget', args),
   navTest: (args) => ipcRenderer.invoke('backup:navTest', args),
   navFiles: (args) => ipcRenderer.invoke('backup:navFiles', args),
+  navFindPrevious: (args) => ipcRenderer.invoke('backup:navFindPrevious', args),
   navImage: (args) => ipcRenderer.invoke('backup:navImage', args),
   onProgress: (cb) => {
     const handler = (_e, msg) => cb(msg);

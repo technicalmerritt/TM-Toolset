@@ -31,11 +31,58 @@ function Get-ApprovedState {
   } catch { return $true }
 }
 
+# Every Windows account on this PC, not only the admin account running the
+# app. A customer with a standard account is often elevated with a separate
+# admin, and then HKCU and $env:APPDATA are the admin's, not the customer's.
+# Registry checks read each loaded user hive under HKEY_USERS (as privacy.ps1
+# does); file checks read each profile folder. The running account comes first.
+# Local and Microsoft accounts have S-1-5-21 SIDs; work accounts on a PC joined
+# to Microsoft Entra ID (Azure AD) have S-1-12-1 SIDs.
+function Get-UserAccounts {
+  $me = ''
+  try { $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value } catch { $me = '' }
+  $loaded = @{}
+  foreach ($k in @(Get-ChildItem 'Registry::HKEY_USERS' -ErrorAction SilentlyContinue)) {
+    $sid = "$($k.PSChildName)"
+    if ($sid -match '^S-1-(5-21|12-1)-[0-9-]+$') { $loaded[$sid] = $true }
+  }
+  $list = @()
+  foreach ($p in @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' -ErrorAction SilentlyContinue)) {
+    $sid = "$($p.PSChildName)"
+    if ($sid -notmatch '^S-1-(5-21|12-1)-[0-9-]+$') { continue }
+    $dir = "$((Get-ItemProperty -LiteralPath $p.PSPath -Name ProfileImagePath -ErrorAction SilentlyContinue).ProfileImagePath)"
+    if (-not $dir) { continue }
+    $dir = [Environment]::ExpandEnvironmentVariables($dir)
+    $hive = $null
+    if ($sid -eq $me) { $hive = 'HKCU:' } elseif ($loaded.ContainsKey($sid)) { $hive = "Registry::HKEY_USERS\$sid" }
+    $list += New-Object PSObject -Property @{ sid = $sid; name = (Split-Path -Path $dir -Leaf); home = $dir; hive = $hive; me = ($sid -eq $me) }
+  }
+  $mine = @($list | Where-Object { $_.me })
+  if (-not $mine.Count) {
+    $myName = "$env:USERNAME"; if (-not $myName) { $myName = 'this account' }
+    $mine = @(New-Object PSObject -Property @{ sid = $me; name = $myName; home = "$env:USERPROFILE"; hive = 'HKCU:'; me = $true })
+  }
+  return @($mine + @($list | Where-Object { -not $_.me }))
+}
+
+$accounts = @(Safe { Get-UserAccounts })
+if (-not $accounts.Count) { $accounts = @(New-Object PSObject -Property @{ sid = ''; name = "$env:USERNAME"; home = "$env:USERPROFILE"; hive = 'HKCU:'; me = $true }) }
+
 $items = @()
 
 # ---------- Registry Run keys ----------
-$runKeys = @(
-  @{ hive = 'HKCU'; bit = '64'; path = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run';                 approved = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';   scope = 'User' },
+# One Run key per Windows account with a loaded hive. Another account's entries
+# carry its SID so toggle.ps1 switches them in that account's own hive.
+$runKeys = @()
+foreach ($a in $accounts) {
+  if (-not $a.hive) { continue }
+  if ($a.me) {
+    $runKeys += @{ hive = 'HKCU'; bit = '64'; path = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'; approved = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'; scope = 'User'; sid = ''; account = "$($a.name)" }
+  } else {
+    $runKeys += @{ hive = 'HKU'; bit = '64'; path = "$($a.hive)\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; approved = "$($a.hive)\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; scope = 'User'; sid = "$($a.sid)"; account = "$($a.name)" }
+  }
+}
+$runKeys += @(
   @{ hive = 'HKLM'; bit = '64'; path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run';                 approved = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';   scope = 'Machine' },
   @{ hive = 'HKLM'; bit = '32'; path = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run';     approved = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32'; scope = 'Machine' }
 )
@@ -47,40 +94,61 @@ foreach ($rk in $runKeys) {
     $p.PSObject.Properties | Where-Object { @('PSPath', 'PSParentPath', 'PSChildName', 'PSDrive', 'PSProvider') -notcontains $_.Name } | ForEach-Object {
       $suffix = ''
       if ($rk.bit -eq '32') { $suffix = ' (32-bit)' }
-      $items += [ordered]@{
-        id       = "reg|$($rk.hive)|$($rk.bit)|$($_.Name)"
+      $hiveId = $rk.hive
+      $where = "$($rk.hive)\...\Run$suffix"
+      if ($rk.hive -eq 'HKU') { $hiveId = "HKU:$($rk.sid)"; $where = "Account $($rk.account)\...\Run" }
+      elseif ($rk.hive -eq 'HKCU') { $where = "HKCU (account $($rk.account))\...\Run" }
+      $e = [ordered]@{
+        id       = "reg|$hiveId|$($rk.bit)|$($_.Name)"
         name     = "$($_.Name)"
         type     = 'Registry'
         command  = "$($_.Value)"
-        location = "$($rk.hive)\...\Run$suffix"
+        location = $where
         scope    = $rk.scope
         enabled  = (Get-ApprovedState $rk.approved "$($_.Name)")
         regHive  = $rk.hive
         regBit   = $rk.bit
         regValue = "$($_.Name)"
       }
+      if ($rk.hive -eq 'HKU') { $e.regSid = $rk.sid }
+      $items += $e
     }
   }
 }
 
 # ---------- Startup folders ----------
-$folders = @(
-  @{ scope = 'User';    path = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup";     approved = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' },
-  @{ scope = 'Machine'; path = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Startup"; approved = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' }
-)
+# Every account's own Startup folder. Its on/off state lives in that account's
+# hive, so an account whose hive is not loaded is listed as on and cannot be
+# switched here (sign in as that account, or use Task Manager there).
+$folders = @()
+foreach ($a in $accounts) {
+  if (-not $a.home) { continue }
+  $fp = Join-Path $a.home 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup'
+  if ($a.me) { $folders += @{ scope = 'User'; key = 'User'; path = $fp; approved = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder'; sid = ''; account = "$($a.name)" } }
+  elseif ($a.hive) { $folders += @{ scope = 'User'; key = "User:$($a.sid)"; path = $fp; approved = "$($a.hive)\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder"; sid = "$($a.sid)"; account = "$($a.name)" } }
+  else { $folders += @{ scope = 'User'; key = "User:$($a.sid)"; path = $fp; approved = $null; sid = "$($a.sid)"; account = "$($a.name)" } }
+}
+$folders += @{ scope = 'Machine'; key = 'Machine'; path = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Startup"; approved = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder'; sid = ''; account = '' }
 foreach ($f in $folders) {
-  Get-ChildItem -Path $f.path -File -ErrorAction SilentlyContinue | ForEach-Object {
-    $items += [ordered]@{
-      id          = "folder|$($f.scope)|$($_.Name)"
+  Get-ChildItem -LiteralPath $f.path -File -ErrorAction SilentlyContinue | ForEach-Object {
+    $where = "$($f.scope) Startup folder"
+    if ($f.account) { $where = "Startup folder (account $($f.account))" }
+    $on = $true
+    if ($f.approved) { $on = (Get-ApprovedState $f.approved "$($_.Name)") }
+    $e = [ordered]@{
+      id          = "folder|$($f.key)|$($_.Name)"
       name        = "$($_.Name)"
       type        = 'Startup folder'
       command     = "$($_.FullName)"
-      location    = "$($f.scope) Startup folder"
+      location    = $where
       scope       = $f.scope
-      enabled     = (Get-ApprovedState $f.approved "$($_.Name)")
+      enabled     = $on
       folderScope = $f.scope
       folderFile  = "$($_.Name)"
     }
+    if ($f.sid) { $e.folderSid = $f.sid }
+    if ($f.scope -eq 'User' -and -not $f.approved) { $e.locked = $true }
+    $items += $e
   }
 }
 
@@ -132,4 +200,5 @@ foreach ($it in @($items)) {
 }
 $items = $enriched
 
-[ordered]@{ items = @($items) } | ConvertTo-Json -Depth 6 -Compress
+# accounts: the Windows accounts whose own start-up items were read (screen only).
+[ordered]@{ items = @($items); accounts = @($accounts | ForEach-Object { "$($_.name)" }); notLoaded = @($accounts | Where-Object { -not $_.hive } | ForEach-Object { "$($_.name)" }) } | ConvertTo-Json -Depth 6 -Compress

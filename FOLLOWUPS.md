@@ -1202,7 +1202,104 @@ earlier attempt fooled it.
 - **Check on Windows:** send one internal drive and one in a USB caddy to a
   test ticket and compare the serial with the drive's label.
 
-## 28. Customer report filled in by the job (feat/report-rework, stages A, B and C)
+## 28. Journey-audit fixes and backup carry-on (0.85.5)
+
+The whole-journey audit (44 findings) was split into three groups. Group A (19
+findings, no new layout) is in this release. Group B goes into the customer
+report rework. Group C needs mock-ups first.
+
+### Customer-data safety (findings 8, 10, 34, 36, 37, 38)
+- A NAS backup that fails or stops part-way is now registered with a delete-by
+  date (`partial: true`) and noted on the ticket as NOT COMPLETE. The screen
+  lists the files robocopy could not copy (screen only, never logs, the
+  manifest or Syncro).
+- The "CHECK BEFORE WIPING" warning about missing folders now goes into the
+  ticket note, with counts per account (account numbers, never names).
+- BitLocker on: before a NAS file backup or image, a prompt explains that the
+  NAS copy is not encrypted and offers to save the recovery key first.
+- Intake's "Customer data present" / "Backup required" answers feed the guided
+  job; a skipped backup that intake required is flagged in the job summary.
+- Debloat makes a restore point before removing anything (asks if one cannot
+  be made). Repairs > Clear Temp Files ticks the job's clean-up step.
+- A PC that may be infected (ticket subject or Issue Scan signs) gets a prompt
+  to leave browser extension folders out of the backup; the backup is marked
+  on the register and ticket note, with "scan before restoring".
+- Partial: no "save recovery key" job step, no BitLocker prompt on part swaps,
+  no "scan before restoring" job step, and the Repairs restore point does not
+  get round Windows' 24-hour limit.
+
+### Accuracy (findings 2, 3, 7, 12, 18, 19, 20, 24, 31, 32, 33, 39, 42)
+- Report wording follows the job type and no longer claims work that was not
+  recorded. One privacy scorer and one set of bands (90/75/50) for the report
+  and the Privacy tab.
+- One drive-health verdict (`tmDriveAssess`, includes the surface read test)
+  for Drive Health, report, Overview and job. Scanner and Information use Drive
+  Health's wear bands. The app's own stick is left out (`appStick`); the drive
+  holding %SystemDrive% is always the customer's (`systemDisk`).
+- Crash count uses the Crash tab's 30-day tally. Issue Scan and Startup check
+  every Windows account (signed-out accounts named, their registry not loaded).
+- SFC/DISM/CHKDSK outcomes read (English output only). New "Antivirus working"
+  step. en-GB dates everywhere. Tool names: "File-system check", "Surface read
+  test". "Diagnose by symptom" step is now "Recent problems".
+
+### File backup carries on from the earlier one
+- Running Back up files again for the same ticket and PC continues the newest
+  `Files\<stamp>` folder: robocopy skips what is already there and copies what
+  is missing. Nothing on the NAS is ever deleted (no /PURGE, /MIR or /MOV).
+  /XC keeps a good copy if a damaged file on a failing drive has the same time
+  but a different size. A file changed since (new time) replaces its copy.
+- The confirm dialog says it is carrying on, with "Start a separate new backup
+  instead". Without a ticket, carrying on must be ticked (generic PC names).
+- `_manifest.json` holds totals for the whole backup and a list of runs (counts
+  and times only). The register entry is updated in place (`runs`), and the
+  delete-by date is counted from the latest run.
+- Important folders first: Desktop, Documents, Pictures for every account,
+  then OneDrive, Outlook, Public, Downloads and the rest, browsers last.
+- Gentle mode (`/MT:1 /R:0 /W:0`) for failing drives: pre-ticked when the
+  drive holding C: is under 55% on the Drives tab or Windows reports it
+  Warning/Unhealthy. Bad files are skipped fast; the next run retries them.
+- A run that stops part-way (killed, NAS dropped, 24-hour limit) is registered
+  under the folder it was writing to, so the next run carries on from it.
+
+### Check on Windows (none of this has run on a real PC yet)
+1. Real robocopy with a locked file (open Outlook .pst): the failed-file list
+   is right and no names appear in progress lines, the manifest or the log.
+2. Pull the NAS cable mid-copy: "Not complete", registered with a delete-by
+   date, ticket note NOT COMPLETE. Reconnect and run again: no new folder, the
+   result says "carried on (run 2)" with copied/skipped counts, one register
+   entry with `runs: 2`, the half-copied file is complete afterwards.
+3. Run a finished backup again straight away: nearly everything is skipped. If
+   it copies everything again, the NAS is rounding file times (needs /FFT).
+4. /XC: shorten a test file, put its old time back, carry on: the NAS copy
+   stays the old one.
+5. Gentle mode: one robocopy thread in Task Manager; pre-ticked on an At-risk
+   drive after opening the Drives tab.
+6. No ticket, two runs the same day: the "same PC" box is unticked by default.
+7. -SkipExtensions leaves out only browser extension folders.
+8. BitLocker: the disk map reads an encrypted volume as on; "Save the key
+   first" opens Safeguards and finds the key.
+9. Debloat restore point with System Restore on, off, and within 24 hours of
+   an earlier point (ask before running on the owner's own PC).
+10. SFC, DISM /RestoreHealth and chkdsk /scan on Windows 10 and 11, including
+    pending-reboot and corrupt-store cases: Repairs shows the right outcome.
+11. Two profiles (one signed out), and an Entra ID joined PC: Issue Scan and
+    Startup find every account; toggling another account's Run item works.
+12. Emsisoft current / out of date / Defender only / Defender off: the
+    "Antivirus working" step ticks only when it should.
+13. Run from the stick and from a copy on C:, and on an eMMC laptop: the stick
+    is left out, the system disk never is.
+14. Surface read test on a bad drive, restart the app: the capped health
+    survives; swapping two same-size drives in one dock never mixes results.
+15. wbadmin failing part-way across several volumes is registered.
+
+### Owner's systems (context for later work, no addresses here)
+- The shop has Microsoft 365 (OneDrive), a self-hosted Nextcloud and a TrueNAS
+  server. TrueNAS is LAN-only (backups). Nextcloud is the preferred way to get
+  the customer report PDF onto a Syncro ticket (upload, expiring share link,
+  Syncro `attach_file_url`); still to confirm whether it is reachable from the
+  internet. OneDrive Graph download URLs are the fallback.
+
+## 29. Customer report filled in by the job (feat/report-rework, stages A, B and C)
 
 Stage A records what a guided job did, so the customer report (stages B and
 C) can say it. Nothing on screen changes yet apart from two new optional job
@@ -1294,7 +1391,7 @@ steps and the Data on this stick listing.
 - Stage C adds Finish and make report (the progress panel), the timer and
   ticket status, and extends this section.
 
-### 28b. The report itself (stage B)
+### 29b. The report itself (stage B)
 
 - **One builder, two copies** (`src/renderer/report-build.js`, a pure module
   also loaded by Node tests): `buildReport(data, { audience })` gives the
@@ -1360,7 +1457,7 @@ steps and the Data on this stick listing.
   - Should "Condition when received" be on the customer copy at all, or only
     on the technician copy?
 
-### 28c. Finish and make report (stage C)
+### 29c. Finish and make report (stage C)
 
 - **Finish and make report** replaces "Finish job" in the step list and
   "Finish up" in the job bar. When only the Customer report step is left, the

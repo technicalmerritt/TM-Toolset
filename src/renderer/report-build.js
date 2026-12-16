@@ -121,6 +121,10 @@
   }
 
   // Same bands as the Privacy tab.
+  // The report's title follows the job type (0.85.5): a set-up is a handover,
+  // a health check or a visit is not a "service".
+  const JOB_TITLES = { newpc: 'New PC Handover', health: 'Health Check Report', visit: 'Maintenance Report', used: 'Condition Report' };
+  function titleFor(job) { return (job && JOB_TITLES[job.id]) || 'Service Report'; }
   function privacyBand(pct) { return pct >= 90 ? 'Excellent' : pct >= 75 ? 'Good' : pct >= 50 ? 'Fair' : 'Needs attention'; }
   function privacyPct(p) { return p && isNum(p.priv) && isNum(p.total) && p.total > 0 ? Math.round((p.priv / p.total) * 100) : null; }
   // Drive health words, as the Drives tab and the old report used them.
@@ -231,6 +235,14 @@
     cleartemp: 'Cleared temporary files.',
     clearpending: 'Cleared a stuck Windows repair.',
   };
+  // By outcome, when the tool's result was read. Anything else falls back to the
+  // sentences above (older records, or output TM Toolset could not read).
+  const REPAIR_FOUND = {
+    sfc: { clean: 'Checked Windows system files: no damage found.', fixed: 'Found and repaired damaged Windows system files.' },
+    dism: { clean: 'Checked Windows’ own repair files: no damage found.', fixed: 'Found and repaired damage in Windows’ own repair files.' },
+    chkdsk: { clean: 'Checked the drive for file system errors: none found.', fixed: 'Found and fixed file system errors on the drive.' },
+  };
+  const REPAIR_OUTCOME_WORDS = { clean: 'Nothing found', fixed: 'Found and fixed', unfixed: 'Found, not fixed', pending: 'Restart needed', failed: 'Did not finish' };
   const REPAIR_NAMES = { restorepoint: 'Restore point', sfc: 'SFC', clearpending: 'Clear pending repair', dism: 'DISM', chkdsk: 'Check disk', wureset: 'Windows Update reset', netreset: 'Network reset', flushdns: 'Flush DNS', cleartemp: 'Clear temp files' };
   const HANDS_CHECKED = [['drives', 'the drive'], ['battery', 'the battery'], ['thermals', 'temperatures'], ['fans', 'the fans'], ['charger', 'the charger'], ['screenkeys', 'the screen and keyboard'], ['inside', 'inside the case'], ['lookover', 'the outside of the case'], ['unbox', 'that it arrived undamaged'], ['spec', 'the specification']];
   const HANDS_DONE = [['dust', 'cleaned out the dust'], ['paste', 'renewed the thermal paste'], ['reseat', 'reseated the memory and cables']];
@@ -333,7 +345,9 @@
     const os = isObj(live.os) ? live.os : {};
     const build = parseInt(os.build, 10) || 0;
     const isWin10 = build >= 10240 && build < 22000 && !/server|ltsc|ltsb/i.test(String(os.name || ''));
-    const liveDrives = arr(live.drives).filter(isObj);
+    const allDrives = arr(live.drives).filter(isObj);
+    // USB drives plugged in for the job are listed, but never count against the PC.
+    const liveDrives = allDrives.filter((x) => !x.ext);
     const bat = isObj(live.battery) ? live.battery : null;
     const updatesNow = isObj(cur.updates) ? cur.updates : {};
     const avNow = isObj(cur.av) ? cur.av : (scanNow && scanNow.avOff === true ? { state: 'off' } : null);
@@ -401,7 +415,12 @@
     const repairOk = [...new Set(repairs.filter((r) => r.ok).map((r) => r.a))];
     for (const a of repairOk) {
       if (a === 'cleartemp' && cleanupMb >= 100) continue;
-      if (REPAIR_SENTENCES[a]) did.push(REPAIR_SENTENCES[a]);
+      // SFC, DISM and Check Disk: say "repaired" only when they found and fixed
+      // something (repairs.ps1's outcome); "found nothing" is a check, not a repair.
+      const last = repairs.filter((r) => r.ok && r.a === a).pop();
+      const found = last && REPAIR_FOUND[a] ? REPAIR_FOUND[a][last.o] : '';
+      if (found) did.push(found);
+      else if (REPAIR_SENTENCES[a]) did.push(REPAIR_SENTENCES[a]);
     }
     const held = isObj(d.backupHeld) && isoDay(d.backupHeld.deleteAfter) ? d.backupHeld : null;
     if (held) did.push(SENTENCES.backup(isoDay(held.deleteAfter)));
@@ -556,8 +575,8 @@
       if (parts.length) health.push({ k: 'Computer', v: parts.join(' · ') });
     }
     { const w = text([os.name, os.displayVersion].filter(Boolean).join(' '), 80); if (w) health.push({ k: 'Windows', v: w }); }
-    liveDrives.slice(0, 6).forEach((x, i) => {
-      const v = [text([x.model, sizeStr(x.sizeGB)].filter(Boolean).join(' '), 80) || 'Drive', isNum(x.health) ? x.health + '% health' : '', isNum(x.temp) && x.temp > 0 ? x.temp + ' °C' : ''].filter(Boolean).join(' · ');
+    allDrives.slice(0, 6).forEach((x, i) => {
+      const v = [(text([x.model, sizeStr(x.sizeGB)].filter(Boolean).join(' '), 80) || 'Drive') + (x.ext ? ' (USB drive)' : ''), isNum(x.health) ? x.health + '% health' : '', isNum(x.temp) && x.temp > 0 ? x.temp + ' °C' : ''].filter(Boolean).join(' · ');
       health.push({ k: i === 0 ? 'Storage' : '', v, pill: drivePill(x.health) });
     });
     if (bat) {
@@ -658,7 +677,8 @@
       techSteps.push({ title: s.title || s.id, st: s.st, detail, when: s.at ? whenStr(s.at) : '' });
     }
     for (const r of repairs) {
-      techSteps.push({ title: 'Repair: ' + (REPAIR_NAMES[r.a] || String(r.a)), st: r.ok ? 'done' : 'fail', detail: r.ok ? 'Completed' : 'Finished' + (Number.isInteger(r.x) ? ' (exit ' + r.x + ')' : ''), when: r.at ? whenStr(r.at) : '' });
+      const ow = REPAIR_OUTCOME_WORDS[r.o];
+      techSteps.push({ title: 'Repair: ' + (REPAIR_NAMES[r.a] || String(r.a)), st: r.ok ? 'done' : 'fail', detail: ow || (r.ok ? 'Completed' : 'Finished' + (Number.isInteger(r.x) ? ' (exit ' + r.x + ')' : '')), when: r.at ? whenStr(r.at) : '' });
     }
 
     // ---- technician: extra detail ----
@@ -715,7 +735,7 @@
     };
 
     return {
-      now, brand, job, subtitle: job ? job.name : 'PC health summary',
+      now, brand, job, title: titleFor(job), subtitle: job ? job.name : 'PC health summary',
       customer: text(d.customer, 80), ticketNumber: /^\d{1,12}$/.test(String(d.ticketNumber || '')) ? String(d.ticketNumber) : '',
       technician, dates: dateRange(startedAt, finishedAt || now),
       verdict, warn, partial, did, note, rows, allRows, advice, custAdvice, techNotes, health, qc, techSteps, extra,
@@ -734,7 +754,7 @@
     if (m.ticketNumber) meta.push(['Ticket', '#' + m.ticketNumber]);
     meta.push(['Work carried out', m.dates]);
     if (m.technician) meta.push(['Technician', m.technician]);
-    return '<div class="rep-head">' + brand + '<div class="rep-title"><h2>Service Report</h2><span>' + esc(m.subtitle) + '</span></div></div>'
+    return '<div class="rep-head">' + brand + '<div class="rep-title"><h2>' + esc(m.title || 'Service Report') + '</h2><span>' + esc(m.subtitle) + '</span></div></div>'
       + '<div class="rep-meta">' + meta.map(([k, v]) => '<div><span>' + esc(k) + '</span><b>' + esc(v) + '</b></div>').join('') + '</div>'
       + '<p class="rep-verdict' + (m.warn ? ' rep-verdict--warn' : '') + '">' + esc(m.verdict) + '</p>'
       + (m.partial.any ? '<p class="rep-partial">Some readings could not be taken today, so they are left out of this report.</p>' : '');
@@ -818,7 +838,7 @@
   // Plain HTML for Syncro, which strips classes, styles and images. No customer name.
   function ul(list) { return '<ul>' + list.map((s) => '<li>' + s + '</li>').join('') + '</ul>'; }
   function syncroCustomerHtml(m) {
-    let h = '<p><strong>' + esc(m.brand.name) + ' — Service Report</strong><br>' + esc(m.subtitle) + ' · ' + esc(m.dates) + '</p><p>' + esc(m.verdict) + '</p>';
+    let h = '<p><strong>' + esc(m.brand.name) + ' — ' + esc(m.title || 'Service Report') + '</strong><br>' + esc(m.subtitle) + ' · ' + esc(m.dates) + '</p><p>' + esc(m.verdict) + '</p>';
     if (m.partial.any) h += '<p>Some readings could not be taken today, so they are left out of this report.</p>';
     if (m.did.length) h += '<p><strong>What we did</strong></p>' + ul(m.did.map(esc));
     if (m.note) h += '<p>Note from your technician: ' + esc(m.note) + '</p>';
@@ -844,7 +864,7 @@
 
   const api = {
     model, buildReport, customerHtml, technicianHtml, standalone, syncroCustomerHtml, syncroTechHtml,
-    REPORT_CSS, REPORT_CSP, LOGO_DATA_RE, ADVICE, SENTENCES, QC_CUSTOMER, privacyBand, esc, dateRange, isoDay,
+    titleFor, REPORT_CSS, REPORT_CSP, LOGO_DATA_RE, ADVICE, SENTENCES, QC_CUSTOMER, privacyBand, esc, dateRange, isoDay,
   };
   if (typeof module === 'object' && module && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.TMReportBuild = Object.freeze(api);
