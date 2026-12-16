@@ -1605,3 +1605,63 @@ steps and the Data on this stick listing.
     `tm-report-*.html` is left in `%TEMP%` afterwards.
   - Close the app while "Making the PDF…" is showing, start it again: no
     `tm-report-*.html` is left in `%TEMP%`.
+
+### 29f. Correctness review (whole branch)
+
+What was fixed so the report never claims more than was measured:
+
+- **Before and after (customer copy):**
+  - The Storage row only appears for a replaced drive. The same drive's
+    health can read differently at Finish because Drive Health's surface
+    read test ran, or SMART drifted by a point; neither is the work's doing.
+    The technician copy still shows both readings.
+  - The Privacy row only appears when both readings were rated on the same
+    number of settings.
+  - A "before" reading that came back after the job (or work adopted from
+    earlier in the session) had changed it is left out and listed under
+    "Not read" on the technician copy. The start-up list, which is always
+    read fresh at the start, is the usual case.
+  - The job's first Issue Scan is marked as run after work started when
+    something had already been changed (or a step that changes the PC was
+    ticked, or the app was restarted part-way). It is then not shown under
+    "When it came in". New PC setup runs its scan late in the job, so its
+    scores are on the technician copy only.
+- **Wording:** "Our final scan" only when the scan was re-run at Finish
+  (otherwise "Our last scan"). Emsisoft that was already running when the job
+  started reads "Checked that Emsisoft Anti-Malware is running", not "Set up".
+  Built-in graphics are only mentioned when the PC's graphics were read. A
+  quality-check issue on its own points the verdict at Quality checks.
+- **Windows updates installed:** only updates with a KB number count. Microsoft
+  Defender's definition and platform updates (Windows installs them several
+  times a day) and Windows Update drivers (counted by the Drivers tab) are
+  left out.
+- **Rebuild later:** the updates found waiting at Finish are kept, so a ticked
+  "Windows updates applied" is still left off the customer copy when updates
+  were waiting.
+- **Send to Syncro:** pressing it again after a full send posts nothing and
+  says the report is already on the ticket. After the public summary failed,
+  pressing it again posts only the summary. The private-note-only post no
+  longer says a public comment was posted.
+- **Finish with no ticket:** when the ticket is loaded afterwards to send the
+  report and it has no job record of its own, the report still uses this
+  job's record instead of an empty one.
+
+**Check on Windows:**
+- On a PC with Defender running, start a job, leave it an hour or more, install
+  one cumulative update, Finish: the report says 1 Windows update (not the
+  definition updates Windows installed meanwhile). Also check the count after
+  a feature update (it has no KB number, so it is not counted).
+- Start a Tune-up, switch off a start-up item straight away (within a few
+  seconds), Finish: no "Programs starting with Windows" row; the technician
+  copy lists startup under "Not read".
+- New PC setup: the Issue Scan step near the end, then Finish: no health score
+  row on the customer copy; the technician copy shows both scores.
+- Finish a job with no ticket loaded, then load the ticket and build: the
+  report still shows what the job did.
+- Send to Syncro twice on a test ticket: only one private note and one public
+  comment.
+
+**Owner question:** the Data and Won't start jobs now end with the report. When
+TM Toolset runs on a bench PC rather than the customer's (for example, copying
+files from a customer's drive on a USB caddy), "Health now" describes the bench
+PC. Should those jobs' reports leave out Health now and the advisories?
