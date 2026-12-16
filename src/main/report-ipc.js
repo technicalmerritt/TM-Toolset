@@ -24,7 +24,7 @@ const crypto = require('node:crypto');
 const { fileURLToPath } = require('node:url');
 const store = require('./job-record-store');
 // The page builder is shared with the renderer; main only needs its CSP line.
-const { REPORT_CSP } = require('../renderer/report-build');
+const { PAGE_HEAD } = require('../renderer/report-build');
 const MAX_PDF_HTML = 8 * 1024 * 1024;
 const PDF_BAD = 'The report could not be turned into a PDF. Build the report again, then try once more.';
 
@@ -303,7 +303,9 @@ function register(ipcMain, deps) {
   ipcMain.handle('report:savePdf', async (_evt, args) => {
     if (pdfBusy) return { ok: false, error: 'A PDF is already being made. Wait for it to finish, then try again.' };
     const html = own(args, 'html');
-    if (typeof html !== 'string' || html.length > MAX_PDF_HTML || !/^<!doctype html>/i.test(html) || !html.includes(REPORT_CSP)) return { ok: false, error: PDF_BAD };
+    // The report's own CSP must be the first thing in <head>: a CSP <meta>
+    // only covers what comes after it, and one in the body is ignored.
+    if (typeof html !== 'string' || html.length > MAX_PDF_HTML || !html.startsWith(PAGE_HEAD)) return { ok: false, error: PDF_BAD };
     const rawTicket = own(args, 'ticket');
     const ticket = /^\d{1,10}$/.test(String(rawTicket == null ? '' : rawTicket)) ? String(rawTicket) : '';
     if (typeof d.BrowserWindow !== 'function' || !d.dialog || typeof d.exportDefaultPath !== 'function') return { ok: false, error: 'The PDF could not be made. Restart TM Toolset and try again.' };

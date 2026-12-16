@@ -2,7 +2,7 @@
 
 // The customer report, built from the job record and the readings taken now
 // (window.TMReportBuild; module.exports when loaded in node for tests and by
-// main, which checks a PDF's page carries REPORT_CSP).
+// main, which checks a PDF's page starts with PAGE_HEAD and its CSP).
 //
 // Pure functions: no DOM, no window globals, no network. report-ui.js gathers
 // the readings and passes them in already digested (drive health %, battery
@@ -26,6 +26,9 @@
   const KEEP_DAYS = 90;
 
   const REPORT_CSP = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'">';
+  // How every whole page starts: the CSP comes first in <head>, so it covers
+  // everything after it (main refuses a PDF page that does not start so).
+  const PAGE_HEAD = '<!doctype html><html lang="en-GB"><head><meta charset="utf-8">' + REPORT_CSP;
   const LOGO_DATA_RE = /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
 
   const REPORT_CSS = [
@@ -864,7 +867,7 @@
     return (opts && opts.audience === 'technician') ? technicianHtml(m) : customerHtml(m);
   }
   function standalone(bodyHtml, title) {
-    return '<!doctype html><html lang="en-GB"><head><meta charset="utf-8">' + REPORT_CSP
+    return PAGE_HEAD
       + '<meta name="viewport" content="width=device-width, initial-scale=1"><title>' + esc(title || 'Service Report') + '</title><style>body{background:#eef1f5;margin:0;padding:24px;}@media print{body{background:#fff;padding:0;}}' + REPORT_CSS
       + '</style></head><body>' + String(bodyHtml || '') + '</body></html>';
   }
@@ -898,7 +901,7 @@
 
   const api = {
     model, buildReport, customerHtml, technicianHtml, standalone, syncroCustomerHtml, syncroTechHtml,
-    titleFor, REPORT_CSS, REPORT_CSP, LOGO_DATA_RE, ADVICE, SENTENCES, QC_CUSTOMER, privacyBand, esc, dateRange, isoDay,
+    titleFor, REPORT_CSS, REPORT_CSP, PAGE_HEAD, LOGO_DATA_RE, ADVICE, SENTENCES, QC_CUSTOMER, privacyBand, esc, dateRange, isoDay,
   };
   if (typeof module === 'object' && module && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.TMReportBuild = Object.freeze(api);
