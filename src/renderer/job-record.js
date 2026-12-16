@@ -49,6 +49,15 @@
   let session = [];       // changes made since the app opened with no job running
   const touched = new Set(); // readings changed by an earlier job in this app session
   let lastScanAt = 0;
+  let scanSent = false;   // this job has reported its first Issue Scan
+  // When this job's work began, and when each reading was first changed by it
+  // (adopted changes from before the job count, at the time they were made).
+  // A "before" reading that arrives after a change to it is not how the PC
+  // came in, and a first scan run after work began is not either.
+  let workAt = 0;
+  let changedAt = {};
+  // Steps whose tick means the PC was changed (the tools above report their own changes).
+  const WORK_STEPS = new Set(['updates', 'debloat', 'debloatask', 'privacy', 'startup', 'drivers', 'cleanup', 'fix', 'newdrive', 'newbattery', 'dust', 'paste', 'reseat', 'restore']);
   let stepsTimer = null;
   let techName = '';
   let techLoaded = null;
@@ -347,11 +356,24 @@
   }
 
   // ---------- the job's "before" ----------
-  function sendBefore(readings, src, at) {
+  function noteChange(metrics, t) {
+    if (!workAt || t < workAt) workAt = t;
+    for (const m of metrics || []) if (!changedAt[m] || t < changedAt[m]) changedAt[m] = t;
+  }
+  // arrived: when the reading came back. A reading that came back after this
+  // job (or adopted work) had changed it is left out and marked as not taken.
+  function sendBefore(readings, src, at, arrived) {
     const snap = { at, src };
+    const late = [];
+    const when = Number.isFinite(arrived) && arrived > 0 ? arrived : Date.now();
     let n = 0;
-    for (const k of Object.keys(readings)) if (readings[k] !== undefined) { snap[k] = readings[k]; n++; }
+    for (const k of Object.keys(readings)) {
+      if (readings[k] === undefined) continue;
+      if (changedAt[k] && changedAt[k] <= when) { late.push(k); continue; }
+      snap[k] = readings[k]; n++;
+    }
     if (n) push({ op: 'before', snap });
+    if (late.length) push({ op: 'partial', phase: 'before', keys: late });
   }
   function captureBefore(startedAt, launchFresh) {
     const myRun = job && job.run;
@@ -366,13 +388,16 @@
       const at = pf ? pf.at : Date.now();
       withTimeout(pf ? pf.p : fresh(key), WAIT_MS).then((res) => {
         if (!still()) return;
-        sendBefore(readingsOf(key, res, true), src, at);
+        // A launch read may have come back long before now (prefetch notes when).
+        const arrived = pf && Number(pf.doneAt) > 0 ? Number(pf.doneAt) : Date.now();
+        sendBefore(readingsOf(key, res, true), src, at, arrived);
       });
     }
     // Never prefetched, so always read now (the Windows Update search runs in
     // the background and can take a couple of minutes).
-    withTimeout(fresh('startup'), WAIT_MS).then((res) => { if (still()) sendBefore(readingsOf('startup', res, true), 'start', Date.now()); });
-    withTimeout(fresh('snapshot', startedAt), WAIT_MS + 10000).then((res) => { if (still()) sendBefore(readingsOf('snapshot', res, true), 'start', Date.now()); });
+    const t0 = Date.now();
+    withTimeout(fresh('startup'), WAIT_MS).then((res) => { if (still()) sendBefore(readingsOf('startup', res, true), 'start', t0, Date.now()); });
+    withTimeout(fresh('snapshot', startedAt), WAIT_MS + 10000).then((res) => { if (still()) sendBefore(readingsOf('snapshot', res, true), 'start', t0, Date.now()); });
   }
 
   // ---------- entry points ----------
@@ -389,6 +414,9 @@
     const startedAt = Number(String(active.run).split(':')[1]) || Date.now();
     job = { id: active.id, name: active.name, run: active.run, startedAt, finished: false, hasReport: false };
     bound = null; queue = []; refused = ''; local = null; lastScanAt = 0;
+    scanSent = false; changedAt = {};
+    // After a restart part-way through, work has already been done.
+    workAt = fromResume ? startedAt : 0;
     clearTimeout(stepsTimer); stepsTimer = null;
     return startedAt;
   }
@@ -418,7 +446,7 @@
       loadTech().then((name) => { if (name && job && job.run === active.run && name !== startOp.tech) push({ op: 'tech', name }); });
       if (pre.length) {
         if (launchFresh) {
-          for (const c of pre) push({ op: 'change', kind: c.kind, data: c.data });
+          for (const c of pre) { noteChange(AFFECTS[c.kind], Number(c.at) || Date.now()); push({ op: 'change', kind: c.kind, data: c.data }); }
           push({ op: 'adopted' });
         } else {
           const keys = new Set();
@@ -463,6 +491,7 @@
       const clean = JSON.parse(JSON.stringify(data));
       if (running()) {
         for (const m of AFFECTS[kind]) touched.add(m);
+        noteChange(AFFECTS[kind], Date.now());
         push({ op: 'change', kind, data: clean });
       } else {
         session.push({ kind, data: clean, at: Date.now() });
@@ -481,6 +510,10 @@
           // The scan tab and its cards both report the same scan: keep it once.
           if (!f || !running() || f.at === lastScanAt) return;
           lastScanAt = f.at;
+          // The job's first scan becomes its "before": say so when work had
+          // already started (a change, or a ticked step that changes the PC).
+          if (!scanSent && workBefore(Number(f.at) || Date.now())) f.late = true;
+          scanSent = true;
           push({ op: 'scan', facts: f });
         }).catch(() => {});
         return;
@@ -496,6 +529,14 @@
       else if (key === 'quote' && k.done !== false) change('flags', { quote: true });
       else if (key === 'backup' && k.done !== false) change('flags', { backup: true });
     } catch { /* never break a tool */ }
+  }
+  function workBefore(t) {
+    if (workAt && workAt <= t) return true;
+    try {
+      const s = stepsSnapshot();
+      if (s) for (const id of Object.keys(s.steps)) { const x = s.steps[id]; if (WORK_STEPS.has(id) && x.st === 'done' && (!x.at || x.at <= t)) return true; }
+    } catch { /* treat as before the work */ }
+    return false;
   }
   function stepsSnapshot() {
     try {
@@ -586,7 +627,12 @@
       if (bound && String(t.id) === bound.ticketId && refused && local) return JSON.parse(JSON.stringify(Object.assign({}, local, { memoryOnly: true })));
       const r = window.jobRecord && window.jobRecord.get ? await window.jobRecord.get({ ticketId: String(t.id) }) : null;
       const rec = r && r.ok ? r.data : null;
-      return rec && rec.samePc ? rec : null;
+      if (rec && rec.samePc) return rec;
+      // This job was finished with no ticket loaded, so its record is only in
+      // memory. The ticket loaded afterwards (to send the report) has no
+      // record of its own: the report is still this job's, not an empty one.
+      if (!rec && job && job.finished && !bound && local) return JSON.parse(JSON.stringify(local));
+      return null;
     } catch { return null; }
   }
 

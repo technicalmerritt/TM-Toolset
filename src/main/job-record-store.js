@@ -294,12 +294,16 @@ function cleanScan(raw, limit) {
   const score = int(own(raw, 'score'), 0, 100);
   if (score == null) return null;
   const w = own(raw, 'win11');
-  return {
+  const out = {
     at: time(own(raw, 'at'), limit), score,
     critical: int(own(raw, 'critical'), 0, 1000) || 0, warning: int(own(raw, 'warning'), 0, 1000) || 0, info: int(own(raw, 'info'), 0, 1000) || 0,
     cats, eos: own(raw, 'eos') === true, win11: WIN11.has(w) ? w : '',
     reboot: bool(own(raw, 'reboot')), activated: bool(own(raw, 'activated')), avOff: bool(own(raw, 'avOff')),
   };
+  // The job's first scan was run after work had started (job-record.js), so
+  // the report never shows it as how the PC came in.
+  if (own(raw, 'late') === true) out.late = true;
+  return out;
 }
 
 function cleanSteps(raw, limit) {

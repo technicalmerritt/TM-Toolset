@@ -35,14 +35,22 @@
       // to the tab, whose Retry button then does a fresh fetch.
       p.catch(() => {});
       cache.set(key, p);
-      if (!first.has(key)) first.set(key, { p, at: Date.now() });
+      if (!first.has(key)) {
+        // doneAt: when the read came back, so the job can tell whether a change
+        // was made before or after it (job-record.js).
+        const f = { p, at: Date.now(), doneAt: 0 };
+        const fin = () => { f.doneAt = Date.now(); };
+        p.then(fin, fin);
+        first.set(key, f);
+      }
       return p;
     },
-    // The first read of `key` in this app session and when it started, or
-    // null. Never removes anything (take() is unaffected).
+    // The first read of `key` in this app session, when it started and when it
+    // came back (0 while it is still running), or null. Never removes anything
+    // (take() is unaffected).
     peekFirst(key) {
       const f = first.get(key);
-      return f ? { p: f.p, at: f.at } : null;
+      return f ? { p: f.p, at: f.at, get doneAt() { return f.doneAt; } } : null;
     },
     // When this window was opened (the app's launch, for the job's "before").
     sessionStart: Date.now(),
