@@ -84,6 +84,9 @@
     tick.id = 'asvTick' + n;
     check.append(tick, el('span', null, 'I have checked, and it belongs to this ticket’s customer'));
     state.append(msg, choices, note, check);
+    // Nothing to choose or tick until the first check has drawn a state.
+    choices.hidden = true;
+    check.hidden = true;
     const err = el('p', 'asv__err');
     err.setAttribute('role', 'alert');
     box.append(state, err);
