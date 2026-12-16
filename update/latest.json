@@ -1,6 +1,6 @@
 {
-  "version": "0.84.0",
-  "notes": "Guided jobs: pick the job on the Overview page and the app lines up the right tools in order for this PC. Plus a full security and privacy pass over every tab: questions now open on Cancel, erase and key-copy actions are confirmed in a Windows box, settings saves no longer overwrite each other, cancelled scripts stop everything they started, and supplier names no longer appear on customer invoices.",
-  "zip": "tmtoolset-app-0.84.0.zip",
-  "sha256": "191cb56d3ade49bdde57eabed2fdcd25ecf5c880c0e331c95b4e7be46d137c22"
+  "version": "0.85.0",
+  "notes": "Eight new features: see whose PC this is in Syncro with a warning when the ticket is for a different customer, a ticket panel and labour timer in the top bar, Save this PC to Syncro without making duplicates, Settings > Data on this stick, Windows 11 and security check cards in the Issue Scanner, and diagnosis and quote in one pass from the job bar. Includes everything in 0.84.0.",
+  "zip": "tmtoolset-app-0.85.0.zip",
+  "sha256": "adf90830edb8251a0214bab160dbce56dc4bcd094c1834899c9d9230bc54b8b9"
 }
