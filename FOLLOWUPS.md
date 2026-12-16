@@ -1201,3 +1201,86 @@ earlier attempt fooled it.
   the drive directly.
 - **Check on Windows:** send one internal drive and one in a USB caddy to a
   test ticket and compare the serial with the drive's label.
+
+## 28. Customer report filled in by the job (feat/report-rework, stage A: data layer)
+
+Stage A records what a guided job did, so the customer report (stages B and
+C) can say it. Nothing on screen changes yet apart from two new optional job
+steps and the Data on this stick listing.
+
+- **Job record store** (`src/main/job-record-store.js`, IPC in
+  `src/main/report-ipc.js`, channels `jobrec:get/update/findRun/clear`):
+  `job-records.json` in the data folder, one record per Syncro ticket id,
+  rebuilt from a strict shape on every read and write (like
+  `checklist-store.js`). Removed after 90 days, newest 300 kept, listed in
+  Settings > Data on this stick as "Job records for customer reports"
+  (included in "delete everything about jobs"). A corrupt file is kept as a
+  `.corrupt-<time>.bak` copy and read as empty.
+- **What a record holds:** the job and its run id, the three yes/no answers,
+  step ticks with their short results (the jobs.json word rules), the
+  technician's name, a note for the customer, readings before and after
+  (counts, health percentages, on/off values), the Issue Scan as counts only,
+  the **names** of removed programs, start-up items switched off or on and
+  privacy settings applied, numbers of drivers installed and junk cleared, the
+  repairs run, and flags for agent, Emsisoft, asset, quote and backup.
+- **What it never holds:** the customer's name, any path, file name or
+  command line (a name that looks like one is dropped whole), volume labels,
+  finding titles from the Issue Scan, or a raw serial. Drives and batteries
+  are kept as a salted hash of the serial (model and size when there is no
+  usable serial), so the report can tell a replaced part. The record also
+  holds a salted hash of this PC's id: a record made on another PC is never
+  changed or used.
+- **One job per ticket:** while a record is unfinished and was touched in the
+  last 12 hours, a different job on the same ticket is refused with "Ticket #N
+  already has a job in progress on this stick…". Picking another job on this
+  PC (Back to jobs) deletes the first job's record, since its ticks are
+  cleared too.
+- **Before readings** are taken when a job starts: from the reads made when
+  the app opened (Overview and background reads, kept by
+  `TMPrefetch.peekFirst`, which a tab cannot use up) if the app opened less
+  than 12 hours ago, otherwise read fresh. Start-up items and
+  `report/snapshot.ps1` (updates installed since the start, updates waiting,
+  restart pending, antivirus, activation) are always read fresh. Each reading
+  is kept once and never replaced. None are taken after a restart part-way
+  through a job. Work done before the job was picked is included when the app
+  opened less than 12 hours ago.
+- **Ticket:** the record goes to the ticket loaded when the job starts (or the
+  first one loaded after), and stays there if another ticket is looked at.
+  With no ticket it is kept in memory only, until the app closes.
+- `jobs.json` and §21's promise are unchanged: Finish still clears the step
+  list. Finish now also marks the job record finished.
+- New optional steps: "Fit a new drive" (repair, tune-up) and "Fit a new
+  battery" (repair, laptops). New PC gains the Issue Scan and the report;
+  Data recovery and Dead PC end with the report.
+- `report:snapshot`, `report:scanFacts`, `report:backupHeld`,
+  `report:branding` and `report:setTechnician` are in place for stages B and
+  C. Logs record counts only.
+- **Check on Windows:**
+  - Run `src/main/report/snapshot.ps1` as administrator with and without
+    `-Pending`, and with `-Since` set to an hour ago: compare installedSince
+    with Settings > Windows Update > Update history, pending with what Windows
+    Update offers (try it offline too), and reboot with a PC waiting to
+    restart. Check antivirus with Defender alone and with Emsisoft installed,
+    and activation on an activated and an unactivated PC. Time it.
+  - Start a New PC job with a ticket loaded and check `job-records.json`:
+    before readings present, no serial, no customer name, no path.
+  - Restart the app part-way through a job: the record should carry on
+    against the same ticket with no new before readings.
+  - Swap a drive (and a laptop battery) between start and Finish: the
+    hashes should differ. A drive in a USB caddy with no serial should fall
+    back to the model hash.
+  - Switch a start-up item off and on again: it should net out.
+  - Two PCs, one stick, same ticket: the second PC's job should be refused
+    while the first is unfinished, and never use the first PC's record.
+- **Open questions for the owner:**
+  - Picking another job part-way deletes the first job's record. Is that
+    right, or should it be kept as an unfinished job?
+  - The note for the customer is free text and is kept on the stick for 90
+    days with the record. A technician could type the customer's name in it.
+    Should the report warn, or should the note not be kept after the report
+    is made?
+  - A second job on the same ticket is blocked for 12 hours after the first
+    one's last change, unless the first is finished or its record deleted.
+    Is 12 hours right?
+- Stages B and C add the report itself, the PDF and the Syncro posts, and
+  extend this section.

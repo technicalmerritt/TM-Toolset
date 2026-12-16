@@ -476,6 +476,9 @@
   const KEPT_MSG = 'Windows added the driver but kept the one it was already using, because it ranks that one as a better match for this device. Nothing was changed for the device.';
   const KEPT_PROBLEM_MSG = 'Windows added the driver but did not use it for this device, so the device still has a problem. Try Windows Update or the maker’s own driver.';
 
+  // The customer report's job record: a count only.
+  function recordDrivers(n, restart) { try { if (window.TMJobRecord && n > 0) window.TMJobRecord.change('drivers', { n, restart: !!restart }); } catch { /* ignore */ } }
+
   function fixOne(dev) {
     if (busy) { toast('Something is already running.'); return; }
     startRun(els.runnerLog, els.runnerState, 'Installing: ' + (dev.name || 'driver') + '…', els.runnerTitle);
@@ -485,6 +488,7 @@
       if (r.error) { endRun(false, 'Error: ' + explain(r.error)); return; }
       if (!r.ok) { endRun(false, 'Finished (exit ' + r.exitCode + ').'); return; }
       const restart = r.restartRecommended ? ' A restart is recommended.' : '';
+      recordDrivers(1, r.restartRecommended);
       // Rescan before saying it worked, so the message matches what Windows is using now.
       appendLog('Checking which driver Windows is using now…');
       return loadScan().then(() => {
@@ -544,6 +548,7 @@
     if (failed) msg += ' ' + failed + ' failed (see above).';
     if (kept) msg += ' For ' + kept + ' device' + (kept === 1 ? '' : 's') + ' Windows added the driver but carried on using the one it already had.';
     if (restart) msg += ' A restart is recommended.';
+    recordDrivers(n - failed, restart);
     endRun(failed === 0, msg);
   }
 
@@ -580,6 +585,7 @@
       // 4 = failed, 5 = stopped. No code = there was nothing to install.
       const code = (r.resultCode === undefined || r.resultCode === null) ? null : Number(r.resultCode);
       const reboot = r.rebootRequired ? ' A restart is required.' : '';
+      if (code === null || code === 2 || code === 3) recordDrivers(Number(r.installed) || 0, r.rebootRequired);
       if (code === null || code === 2) endRun(true, (r.installed || 0) + ' driver(s) processed.' + reboot);
       else if (code === 3) endRun(true, (r.installed || 0) + ' driver(s) processed, but Windows Update reported errors for some of them. Open Windows Update in Settings to see which.' + reboot);
       else endRun(false, 'Windows Update could not install these drivers' + (code === 5 ? ' (the install was stopped)' : '') + '. Try again, or use Windows Update in Settings.' + reboot);

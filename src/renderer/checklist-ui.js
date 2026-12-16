@@ -334,21 +334,25 @@
     return sectionTable('Intake', 'intake', state.intake.note) + sectionTable('QC / handback', 'qc', state.qc.note);
   }
 
-  // Guarded hook the Customer Report uses. Returns QC rows worth showing, or
-  // null if there's nothing set — the report renders exactly as before then.
-  function getForReport() {
+  // Guarded hook the Customer Report uses. section: 'qc' (the default) or
+  // 'intake' (condition on arrival). Returns the rows worth showing, or null if
+  // nothing is set — the report renders exactly as before then. The notes on
+  // the password items are never passed on.
+  function getForReport(section) {
     try {
+      const sec = section === 'intake' ? 'intake' : 'qc';
       // Only surface the checklist that belongs to the ticket currently loaded,
-      // so a previous job's QC can never bleed into another customer's report.
+      // so a previous job's checks can never bleed into another customer's report.
       if (ticketId() !== currentKey) return null;
-      const items = state.qc.items || {};
+      const items = state[sec].items || {};
       const list = [];
-      for (const def of DEFS.qc) {
+      for (const def of DEFS[sec]) {
         const v = items[def.id];
-        if (v && (v.state === 'ok' || v.state === 'issue')) list.push({ label: def.label, state: v.state, note: v.note || '' });
+        if (v && (v.state === 'ok' || v.state === 'issue')) list.push({ id: def.id, label: def.label, state: v.state, note: NO_SECRET[def.id] ? '' : (v.note || '') });
       }
-      if (!list.length && !(state.qc.note || '').trim()) return null;
-      return { items: list, note: (state.qc.note || '').trim() };
+      const note = (state[sec].note || '').trim();
+      if (!list.length && !note) return null;
+      return { items: list, note };
     } catch (e) { return null; }
   }
 

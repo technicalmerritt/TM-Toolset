@@ -230,14 +230,14 @@
     const worn = bad.filter((r) => r.s.level === 'warn');
     if (crit.length) {
       out.push({
-        sev: 'crit', icon: 'drive', tag: 'Back up now',
+        id: 'drive-failing', sev: 'crit', icon: 'drive', tag: 'Back up now',
         title: crit.length === 1 ? 'A drive is failing' : crit.length + ' drives are failing',
         found: crit.map((r) => (r.x.model || 'Drive') + ' — ' + r.s.why).join('; ') + '. This can fail with little warning.',
         doText: "Back up the user's files before any other work, then image if time allows, and quote a replacement.",
       });
     } else if (worn.length) {
       out.push({
-        sev: 'warn', icon: 'drive', tag: 'Watch',
+        id: 'drive-wearing', sev: 'warn', icon: 'drive', tag: 'Watch',
         title: 'A drive is wearing out',
         found: worn.map((r) => (r.x.model || 'Drive') + ' — ' + r.s.why).join('; ') + '.',
         doText: 'Back up and plan a replacement soon; keep an eye on SMART health.',
@@ -250,14 +250,14 @@
       const dgpu = gpus.find((g) => isDiscreteGpu(g.name));
       if (dgpu) {
         out.push({
-          sev: 'warn', icon: 'memory', tag: 'Upgrade',
+          id: 'ram-bottleneck', sev: 'warn', icon: 'memory', tag: 'Upgrade',
           title: 'RAM is the likely bottleneck',
           found: 'A ' + (cpu.name ? cpu.name.replace(/\(R\)|\(TM\)/g, '').trim() : 'capable CPU') + ' paired with ' + (dgpu.name || 'a discrete GPU') + ' is held back by only ' + Math.round(totalGB) + ' GB of RAM — modern games and heavy multitasking will stutter and swap to disk.',
           doText: 'Fit 16 GB as 2 × 8 GB (dual-channel) — the biggest real-world gain for the money on this build.',
         });
       } else {
         out.push({
-          sev: 'warn', icon: 'memory', tag: 'Upgrade',
+          id: 'ram-low', sev: 'warn', icon: 'memory', tag: 'Upgrade',
           title: 'Low memory for modern Windows',
           found: 'Only ' + Math.round(totalGB) + ' GB of RAM — tight for Windows 11 with a browser and apps open.',
           doText: 'Recommend 16 GB (ideally 2 × 8 GB dual-channel) for a smoother everyday experience.',
@@ -270,7 +270,7 @@
     const total = mem.totalSlots;
     if (used === 1 && total && total > 1) {
       out.push({
-        sev: 'warn', icon: 'puzzle', tag: 'Easy win',
+        id: 'single-channel', sev: 'warn', icon: 'puzzle', tag: 'Easy win',
         title: 'Memory is running single-channel',
         found: 'One stick is populated with ' + (total - used) + ' slot' + (total - used === 1 ? '' : 's') + ' free. Single-channel can cost 10–30% in games and on any integrated graphics.',
         doText: 'Add a matched second stick to run dual-channel. A kit of two matched sticks is the safest way to guarantee it.',
@@ -286,7 +286,7 @@
     }
     if (xmp) {
       out.push({
-        sev: 'warn', icon: 'chip', tag: 'BIOS',
+        id: 'xmp-off', sev: 'warn', icon: 'chip', tag: 'BIOS',
         title: 'Memory profile (XMP/EXPO) looks off',
         found: 'The RAM is rated ' + xmp.speedMHz + ' MHz but running at ' + xmp.configuredMHz + ' MHz — the stock speed, so the XMP/DOCP/EXPO profile is almost certainly disabled.',
         doText: 'Enable the memory profile in BIOS to get the speed the customer paid for. (Confirm stability afterwards.)',
@@ -296,7 +296,7 @@
     // 5. Secure Boot off (direct read).
     if (b.secureBoot === false) {
       out.push({
-        sev: 'info', icon: 'lock', tag: 'Note',
+        id: 'secureboot-off', sev: 'info', icon: 'lock', tag: 'Note',
         title: 'Secure Boot is off',
         found: 'Secure Boot is disabled — it’s required for some Windows 11 security features and a few anti-cheat games.',
         doText: 'Enable it in BIOS if the customer wants it, only after confirming Windows is installed in UEFI mode.',
@@ -309,7 +309,7 @@
     // "all look healthy" lead and the Syncro note can't imply a drive was checked.
     if (!disks.length) {
       out.push({
-        sev: 'info', icon: 'drive', tag: 'Incomplete',
+        id: 'no-disk-data', sev: 'info', icon: 'drive', tag: 'Incomplete',
         title: 'Drive health could not be read',
         found: 'No physical-disk / SMART data came back — usually because the scan ran without administrator rights, or the Storage service was unavailable.',
         doText: 'Re-run TM Toolset as administrator and re-check before giving the drive a clean bill of health.',
@@ -317,7 +317,7 @@
     }
     if (mem.totalGB == null && !mods.length) {
       out.push({
-        sev: 'info', icon: 'memory', tag: 'Incomplete',
+        id: 'no-mem-data', sev: 'info', icon: 'memory', tag: 'Incomplete',
         title: 'Memory details could not be read',
         found: 'No RAM module information came back, so the capacity, channel and speed checks could not run.',
         doText: 'Re-run as administrator for a full memory assessment.',
@@ -701,7 +701,9 @@
     const pick = live.find((a) => !isVirtual(a)) || live[0];
     return pick ? String(pick.ipv4) : '';
   }
-  window.TMInform = { summarySyncroHtml: summarySyncroHtml, assetIp: assetIp };
+  // computeInsights and isDiscreteGpu are shared with the customer report (each
+  // insight has a fixed id the report words for the customer).
+  window.TMInform = { summarySyncroHtml: summarySyncroHtml, assetIp: assetIp, computeInsights: computeInsights, isDiscreteGpu: isDiscreteGpu };
 
   // ---- Save this PC to Syncro: find it, then update it or create it, and link it to the ticket ----
   // The state part of the dialog (Checking Syncro, Not in Syncro yet, Already saved,

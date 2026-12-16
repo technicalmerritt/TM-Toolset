@@ -118,6 +118,12 @@
       const res = await window.jobs.save({ data: entry });
       if (!res || !res.ok) toast((res && res.error) || 'The job could not be saved on the USB stick.', 'error');
     } catch (e) { toast('The job could not be saved: ' + ((e && e.message) || e), 'error'); }
+    jobRecord('onSave');
+  }
+  // The customer report's job record (job-record.js). Never lets it throw here.
+  function jobRecord(fn, ...args) {
+    try { const R = window.TMJobRecord; if (R && typeof R[fn] === 'function') return R[fn](...args); } catch { /* ignore */ }
+    return undefined;
   }
 
   function setStep(step, st, extra) {
@@ -215,6 +221,7 @@
     // other step still has to be opened and looked at.
     for (const k of Object.keys(seen)) apply(k, Object.assign({}, seen[k], { done: k === 'overview' && seen[k].done !== false }));
     await saveNow();
+    jobRecord('onStart', active());
     render();
     const h = document.getElementById('jobPlanTitle'); if (h) h.focus();
   }
@@ -236,6 +243,7 @@
   }
   function carryOn() {
     stale = 0;
+    jobRecord('onResume', active());
     render();
     const t = document.getElementById('jobPlanTitle'); if (t) t.focus();
   }
@@ -247,6 +255,8 @@
       const ok = window.tmConfirm ? await window.tmConfirm('Finish this job with ' + left + ' step' + (left === 1 ? '' : 's') + ' not done?\n\nThe step list for this PC will be cleared.') : true;
       if (!ok) return;
     }
+    // The job record takes its final ticks before they are cleared.
+    jobRecord('finalise', forReport());
     // Finished: forget this PC on the stick. The question is not asked again
     // until the app is next opened here, when it is most likely a new job.
     clearTimeout(saveTimer); saveTimer = null;
@@ -612,6 +622,7 @@
     // A tool calls this from inside its own success path: it must never throw
     // there, or the tool would report a failure that did not happen.
     try { if (apply(key, keep)) { scheduleSave(); render(); } } catch { /* ignore */ }
+    jobRecord('onSignal', key, keep);
   }
   // The same rule the stick uses (known words and small numbers only), so what
   // is shown, saved and posted to the ticket is always the same text.
@@ -676,7 +687,25 @@
     return out;
   }
 
-  window.TMJobs = { signal, fact, presetFor, active, results };
+  // The running job's steps and ticks, for the customer report and its job
+  // record. A fresh copy every time. null when no job is running.
+  function forReport() {
+    const a = active();
+    if (!a || !entry) return null;
+    return {
+      id: a.id, name: a.name, run: a.run, startedAt: Number(entry.startedAt) || 0,
+      answers: Object.assign({}, planned.answers || {}),
+      groups: planned.groups.map((g) => ({
+        title: g.title,
+        steps: g.steps.map((s) => {
+          const st = stepState(s);
+          return { id: s.id, title: s.title, st: st.st || '', at: Number(st.at) || 0, note: st.note || '', kind: st.kind || '', optional: !!s.optional, live: !!st.live };
+        }),
+      })),
+    };
+  }
+
+  window.TMJobs = { signal, fact, presetFor, active, results, forReport };
 
   // ---------- start-up ----------
   async function load() {
@@ -697,6 +726,7 @@
     }
     replan();
     ready = true;
+    if (entry && entry.job && !stale) jobRecord('onResume', active());
     render();
     // A PC the stick has not seen, or an old job to ask about: open on the
     // Overview so the question is the first thing shown. Otherwise leave the

@@ -69,6 +69,7 @@
         els.state.className = 'repairs-state repairs-state--bad';
         return;
       }
+      try { if (window.TMJobRecord) window.TMJobRecord.change('repairs', { action, ok: !!d.ok, exit: Number.isInteger(d.exitCode) ? d.exitCode : null }); } catch { /* ignore */ }
       els.state.textContent = d.ok ? 'Completed' : ('Finished (exit ' + (d.exitCode != null ? d.exitCode : '?') + ')');
       els.state.className = 'repairs-state ' + (d.ok ? 'repairs-state--good' : 'repairs-state--warn');
       // The script reports restorePoint only for repairs that try to make one.
