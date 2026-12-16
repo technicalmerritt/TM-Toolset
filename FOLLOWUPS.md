@@ -1192,3 +1192,12 @@ earlier attempt fooled it.
     docs could not be reached), hence the admin check in the `.cmd`.
   - Not checked: `app.getPath('downloads')` when UAC was approved with a
     different admin account (the files then go to that account's Downloads).
+
+## 27. Drive serial in the Syncro note (0.85.4)
+
+- Drive Health's Send to Syncro (per drive and all drives) now includes each
+  drive's serial and firmware, for warranty claims. A serial that a USB
+  adapter hides (all zeros) is posted as "not readable" with a hint to connect
+  the drive directly.
+- **Check on Windows:** send one internal drive and one in a USB caddy to a
+  test ticket and compare the serial with the drive's label.
