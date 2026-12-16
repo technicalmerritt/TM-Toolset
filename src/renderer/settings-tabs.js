@@ -1,12 +1,12 @@
 'use strict';
 
 // Settings sub-tabs: General, Syncro & Emsisoft, Supplier accounts, Branding,
-// Feeds. Each card carries data-sgroup; only the chosen group is shown. The
+// Feeds, Data on this stick. Each card carries data-sgroup; only the chosen group is shown. The
 // last sub-tab is remembered (per machine, convenience only). Other tabs jump
 // here with window.tmSettingsGo(group, focusSelector).
 (function () {
   const KEY = 'tmSettingsSub';
-  const GROUPS = ['general', 'connections', 'suppliers', 'branding', 'feeds'];
+  const GROUPS = ['general', 'connections', 'suppliers', 'branding', 'feeds', 'stick'];
   let nav = null;
 
   function show(group) {

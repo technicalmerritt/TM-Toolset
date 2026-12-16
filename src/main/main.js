@@ -5537,6 +5537,8 @@ function registerIpc() {
   require('./syncro-ticket-ipc').register(ipcMain, { settings, syncro, tmLog });
   // ---- Save this PC to Syncro without duplicates (syncro:findAssets, syncro:saveAsset) ----
   require('./syncro-asset-ipc').register(ipcMain, { settings, syncro, syncroAgent, tmLog });
+  // ---- Settings > Data on this stick (stickdata:summary, stickdata:delete) ----
+  require('./stickdata-ipc').register(ipcMain, { getDataDir, askDestructive, tmLog, settings, pcbStore, jobsStore, checklistSerial, historySerial });
 
   // ---- Look up a ticket by its human number (→ id + customer) ----
   ipcMain.handle('syncro:lookup', async (_evt, args) => {
@@ -5922,6 +5924,8 @@ if (_elevating) {
     pruneActivityLog();
     try { tmLog('app', 'session start', 'ok', 'pc ' + String(getMachineId()).slice(0, 5)); } catch { /* ignore */ }
     pruneCorruptConfigs();
+    // Data on this stick: age out old job and customer data once the window is on screen (never throws).
+    try { require('./stickdata-ipc').pruneAfterShow(() => mainWindow); } catch { /* never block start-up */ }
     // Give Windows a stable identity so the taskbar shows our icon/title and
     // groups windows under "TM Toolset" rather than the generic Electron id.
     try { app.setAppUserModelId('com.technicalmerit.tmtoolset'); } catch { /* ignore */ }

@@ -150,6 +150,30 @@ function createStore(dataDir) {
       if (db.saved.length + db.history.length === n) return false;
       await write(db); return true;
     }),
+    // For the "Data on this stick" page: when each saved build and history
+    // entry was last changed, and roughly how much room each list takes.
+    // Read-only: nothing is written, pruned or swept here.
+    ages: () => serial(async () => {
+      const db = await read();
+      const one = (list) => ({ times: list.map((b) => b.updated), bytes: list.length ? Buffer.byteLength(JSON.stringify(list)) : 0 });
+      return { saved: one(db.saved), history: one(db.history) };
+    }),
+    // Remove saved builds ('saved') or history entries ('history') not changed
+    // for longer than olderThanMs (0 = all of that kind). Deleting every saved
+    // build also removes the recovery copies, which hold the same names.
+    clear: (kind, olderThanMs) => serial(async () => {
+      if (kind !== 'saved' && kind !== 'history') throw new Error('Unknown list.');
+      const age = Number(olderThanMs);
+      if (!(Number.isFinite(age) && age >= 0)) throw new Error('Choose which builds to delete.');
+      const db = await read();
+      const cutoff = Date.now() - age;
+      const before = db[kind].length;
+      db[kind] = age === 0 ? [] : db[kind].filter((b) => b.updated >= cutoff);
+      const removed = before - db[kind].length;
+      if (removed) await write(db);
+      if (kind === 'saved' && age === 0) { try { await staleFiles.sweep(file, { all: true }); } catch { /* best effort */ } }
+      return { removed };
+    }),
     // History: one entry per distinct set of parts; the same build again just
     // moves to the top with the latest time.
     record: (b) => serial(async () => {

@@ -157,6 +157,13 @@ contextBridge.exposeInMainWorld('jobs', {
   clear: () => ipcRenderer.invoke('jobs:clear'),
 });
 
+// Settings > Data on this stick. Counts, dates and sizes only; a delete names
+// a store id and a number of days, never a path. Main asks before deleting.
+contextBridge.exposeInMainWorld('stickData', {
+  summary: () => ipcRenderer.invoke('stickdata:summary'),
+  delete: (id, olderThanDays) => ipcRenderer.invoke('stickdata:delete', { id: String(id == null ? '' : id), olderThanDays: Number(olderThanDays) }),
+});
+
 contextBridge.exposeInMainWorld('battery', {
   list: () => ipcRenderer.invoke('battery:list'),
   openReport: () => ipcRenderer.invoke('battery:openReport'),
