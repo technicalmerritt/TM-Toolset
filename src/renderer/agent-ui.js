@@ -20,6 +20,12 @@
   let progress = null;  // last structured progress from main: { phase, message, deadline, totalMs }
   let tick = null;      // countdown timer
   let showLater = null; // timer waiting for Customer view to end before showing a result
+  // A wrong-customer, stopped or failed result reopened the window by itself.
+  // If it is closed again within a few seconds (a stray click or key press), the
+  // next Install agent click shows that result again instead of starting afresh,
+  // so the message cannot be lost by accident.
+  let mustSee = false, mustSeeAt = 0;
+  const MUST_SEE_MS = 3000;
 
   function $(s) { return document.querySelector(s); }
   // Shared toast (writes to the global #toast). Needed because the no-ticket guard
@@ -42,7 +48,14 @@
     if (busy) { els.modal.hidden = false; return; }
     // A wrong-customer or stopped result is waiting for Customer view to close:
     // the technician asked for the window, so show that result first.
-    if (showLater) { clearInterval(showLater); showLater = null; els.modal.hidden = false; return; }
+    // Never while Customer view is showing (a job bar click can still get here).
+    if (showLater || mustSee) {
+      if (customerView()) { toast('The Syncro agent install needs the technician. Close Customer view to see why.', true, 12000); return; }
+      if (showLater) { clearInterval(showLater); showLater = null; }
+      mustSee = false;
+      els.modal.hidden = false;
+      return;
+    }
     const t = window.activeTicket && window.activeTicket.get();
     if (!t || !t.customerId) { toast('Pick a ticket first so the agent enrols the right customer.'); return; }
     // Snapshot the ticket now; go() refuses if the active ticket has changed.
@@ -65,7 +78,11 @@
   // Not while downloading, checking the signature or running the installer. During
   // the Syncro check the window can be closed; the check carries on in the
   // background and the result is shown when it arrives.
-  function close() { if (!busy) { els.modal.hidden = true; return; } if (phase === 'check') els.modal.hidden = true; }
+  function hide() {
+    if (mustSee && Date.now() - mustSeeAt >= MUST_SEE_MS) mustSee = false;   // shown long enough to read
+    els.modal.hidden = true;
+  }
+  function close() { if (!busy) { hide(); return; } if (phase === 'check') hide(); }
 
   // "about 3 minutes left", "about 40 seconds left", "nearly done"
   function leftText(deadline) {
@@ -117,7 +134,15 @@
     // so the window opens again with the full message. Never with customer names
     // on screen while Customer view is showing: wait until it is closed.
     toast(customerView() ? 'The Syncro agent install needs the technician. Close Customer view to see why.' : 'Ticket #' + ticketNo + ': the Syncro agent install needs attention. Read the message in the installer window before handing the PC back.', true, 12000);
-    const reopen = () => { els.modal.hidden = false; };
+    // Focus goes to the window's title, not to Close: a key press meant for
+    // whatever the technician was typing in must not dismiss it unread. An open
+    // question (tmPrompt) keeps its focus.
+    const reopen = () => {
+      mustSee = true; mustSeeAt = Date.now();
+      els.modal.hidden = false;
+      const title = document.getElementById('agentTitle');
+      if (title && !document.getElementById('tmPromptModal')) { title.tabIndex = -1; try { title.focus(); } catch { /* ignore */ } }
+    };
     if (!customerView()) { reopen(); return; }
     if (showLater) clearInterval(showLater);
     showLater = setInterval(() => { if (!customerView()) { clearInterval(showLater); showLater = null; reopen(); } }, 1000);
@@ -133,7 +158,7 @@
       return;
     }
     if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Install the agent'))) return;
-    busy = true; phase = null; progress = null; els.go.disabled = true; els.cancel.disabled = true;
+    busy = true; phase = null; progress = null; mustSee = false; els.go.disabled = true; els.cancel.disabled = true;
     const key = 'syncro-agent';
     const ticketNo = pending.number;
     let res = null, verdict = 'failed';
