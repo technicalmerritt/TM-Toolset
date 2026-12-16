@@ -13,7 +13,7 @@
 
   // tab, optional [subAttr, subVal], keywords
   const INDEX = [
-    ['Overview', 'overview', null, 'home dashboard health passport'],
+    ['Overview', 'overview', null, 'home dashboard health'],
     ['Industry News', 'news', null, 'news headlines'],
     ['Issue Scanner', 'scanner', null, 'scan health problems check'],
     ['Diagnose', 'diagnose', null, 'troubleshoot guided'],
@@ -45,7 +45,7 @@
     // tasks -> tab (+ subtab)
     ['Fake / counterfeit drive capacity test', 'drives', null, 'fake counterfeit capacity usb sd card h2testw'],
     ['Surface / speed test a drive', 'drives', null, 'surface speed read write'],
-    ['Build Health Passport', 'overview', null, 'passport report summary customer'],
+    ['Build customer report', 'report', null, 'passport report summary customer service health handover pdf'],
     ['Analyze a BIOS dump', 'bios', ['data-bbsub', 'dump'], 'analyze dump read bin'],
     ['Clean the Intel ME region', 'bios', ['data-bbsub', 'dump'], 'me intel clean cleaner'],
     ['Find a clean BIOS file', 'bios', ['data-bbsub', 'get'], 'download bios badcaps oem'],

@@ -1202,7 +1202,7 @@ earlier attempt fooled it.
 - **Check on Windows:** send one internal drive and one in a USB caddy to a
   test ticket and compare the serial with the drive's label.
 
-## 28. Customer report filled in by the job (feat/report-rework, stage A: data layer)
+## 28. Customer report filled in by the job (feat/report-rework, stages A and B)
 
 Stage A records what a guided job did, so the customer report (stages B and
 C) can say it. Nothing on screen changes yet apart from two new optional job
@@ -1282,5 +1282,71 @@ steps and the Data on this stick listing.
   - A second job on the same ticket is blocked for 12 hours after the first
     one's last change, unless the first is finished or its record deleted.
     Is 12 hours right?
-- Stages B and C add the report itself, the PDF and the Syncro posts, and
-  extend this section.
+- Stage C adds Finish and make report (the progress panel), the timer and
+  ticket status, and extends this section.
+
+### 28b. The report itself (stage B)
+
+- **One builder, two copies** (`src/renderer/report-build.js`, a pure module
+  also loaded by Node tests): `buildReport(data, { audience })` gives the
+  customer copy (the approved sample: verdict, What we did, Before and after,
+  Advisories, Health now, Quality checks, footer) or the technician copy (job
+  steps with their detail, everything read before and after with where it
+  came from, all advisories, BIOS, network, graphics, time on job, record
+  status). The Report tab shows a switch between them. Print, Save as PDF and
+  Save as HTML always use the customer copy.
+- **Wording rules:** a line in What we did only when the record shows the work
+  (Emsisoft only when its step is ticked; repairs only when they worked;
+  junk only from 100 MB). Before and after only shows a row when both
+  readings exist and something changed; crashes are never a row. A replaced
+  drive or battery reads "New drive, N% health". Privacy uses the Privacy
+  tab's bands. The words "Passed" and "full health check" are never used. A
+  ticked quality check that a measurement contradicts (drive At risk,
+  updates waiting, device problems, antivirus off) is left off the customer
+  copy and shown on the technician copy as "Ticked, but the check found: …".
+- **Advisories** come from Information's insights (single-channel wording
+  depends on built-in or separate graphics), plus worn battery, Windows 10 end
+  of support (worded by the Windows 11 check), antivirus off, not activated,
+  low disk space and a serious Issue Scan finding. At most six on the
+  customer copy, most serious first. Drive warnings are dropped when the
+  drive was replaced (noted on the technician copy).
+- **Health now** adds Secure Boot, TPM and antivirus (Security), and the
+  condition and items when the PC came in. The free-text intake note goes on
+  the technician copy only, since its box invites things like passwords.
+- **Branding:** shop name and logo from Settings > Branding (bundled logos
+  inlined by main as images; `report:logo` is gone), contact line in the
+  footer from the PC Builder handout settings.
+- **PDF:** `report:savePdf` renders the customer copy in a hidden sandboxed
+  window with scripts off, its own partition, only the page itself and data:
+  images allowed, navigation and new windows blocked. The page must carry the
+  report's own CSP. The temporary file (which holds the customer's name) is
+  deleted before the save dialog opens. Default name
+  `Service-Report-Ticket-<number>-<date>.pdf`, never the customer's name.
+  `report:revealPdf` shows the saved file in its folder.
+- **Send to Syncro** asks once, then posts the technician copy as a private
+  note and a short customer summary as a public comment (plain HTML, no
+  customer name, no styles or images). The question warns that Syncro may
+  email the public comment. If the public post fails, a warning says only the
+  private note went on, so it is not posted twice. After sending, the folder
+  opens with the saved PDF selected (attach it by hand).
+- Building the report no longer ticks the Report step; saving, printing or
+  sending does, and is recorded on the ticket's job record.
+- The Health Passport is gone: the Overview button and Quick Find now say
+  "Build customer report".
+- **Check on Windows:**
+  - Save as PDF: open the PDF; check fonts, the logo, page breaks with many
+    advisories, A4 margins, and that nothing is left in `%TEMP%`
+    (`tm-report-*.html`).
+  - Send to Syncro on a test ticket: both posts appear, the public comment
+    reads well in the customer portal and in Syncro's email (if your settings
+    send one); the private note stays private.
+  - Show the PDF in its folder: Explorer opens with the file selected.
+  - Print to a real printer from the Report tab: customer copy only.
+  - A custom logo (PNG and SVG) and each bundled logo on the PDF.
+- **Open questions for the owner:**
+  - Should the public Syncro comment be optional (a tick box), for customers
+    who should not get an email?
+  - Print counts as "report made" even if the print dialog is cancelled
+    (the browser does not say). Is that acceptable?
+  - Should "Condition when received" be on the customer copy at all, or only
+    on the technician copy?
