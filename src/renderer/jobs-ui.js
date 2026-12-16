@@ -497,6 +497,7 @@
     bar.appendChild(el('span', 'jobbar__job', planned.job.name));
     if (!cur) {
       bar.appendChild(el('span', 'jobbar__step', 'Every step is done or skipped.'));
+      quoteOpener(bar);
       const all = btn('btn btn--sm btn--primary', 'Finish up'); all.dataset.fkey = 'bar:all'; all.addEventListener('click', () => openTab('overview'));
       bar.appendChild(all);
       if (had) refocus(bar, had, ['.btn--primary']);
@@ -515,6 +516,7 @@
     }
     const all = btn('btn btn--sm btn--ghost', 'All steps'); all.dataset.fkey = 'bar:all'; all.addEventListener('click', () => openTab('overview'));
     bar.appendChild(all);
+    quoteOpener(bar);
     {
       const sk = btn('btn btn--sm btn--ghost', 'Skip');
       sk.setAttribute('aria-label', 'Skip: ' + cur.title);
@@ -532,6 +534,15 @@
       bar.appendChild(dn);
     }
     if (had) refocus(bar, had, ['.btn--primary', 'button']);
+  }
+
+  // "Diagnosis and quote" (diagnosis-ui.js), when this build has it.
+  function quoteOpener(bar) {
+    if (!(window.tmDiagnosis && window.tmDiagnosis.open)) return;
+    const q = btn('btn btn--sm btn--ghost jobbar__quote', 'Diagnosis and quote');
+    q.dataset.fkey = 'bar:quote';
+    q.addEventListener('click', () => window.tmDiagnosis.open(q));
+    bar.appendChild(q);
   }
 
   // Rebuilding a list throws away the button that had the keyboard. These put
@@ -630,7 +641,28 @@
   // job" from "another New PC setup".
   function active() { return planned && !stale ? { id: planned.job.id, name: planned.job.name, run: planned.job.id + ':' + ((entry && entry.startedAt) || 0) } : null; }
 
-  window.TMJobs = { signal, fact, presetFor, active };
+  // The short results the tools have reported in this run, for "Diagnosis and
+  // quote": [{ key, label, text, kind }]. Each text has already been through
+  // cleanNote. A fresh copy every time, so a caller cannot change what is kept here.
+  const RESULT_LABELS = { drives: 'Drive health', scan: 'Issue scan', battery: 'Battery', crash: 'Crash history', devices: 'Device problems', overview: 'Quick checks', startup: 'Startup items', debloat: 'Bloatware', privacy: 'Privacy settings', cleanup: 'Junk files', backup: 'Backup' };
+  function resultLabel(key) {
+    if (Object.prototype.hasOwnProperty.call(RESULT_LABELS, key)) return RESULT_LABELS[key];
+    const ids = Object.keys(D.STEPS || {});
+    for (const id of ids) if (D.STEPS[id].auto === key) return D.STEPS[id].title;
+    return 'Check';
+  }
+  function results() {
+    const out = [];
+    for (const key of Object.keys(seen)) {
+      const r = seen[key];
+      const text = r && typeof r.text === 'string' ? cleanNote(r.text) : '';
+      if (!text) continue;
+      out.push({ key, label: resultLabel(key), text, kind: KINDS.has(r.kind) ? r.kind : '' });
+    }
+    return out;
+  }
+
+  window.TMJobs = { signal, fact, presetFor, active, results };
 
   // ---------- start-up ----------
   async function load() {

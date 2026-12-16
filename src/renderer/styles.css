@@ -4018,3 +4018,74 @@ body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #stickCard { disp
 body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #scanCards { display: none !important; }
 @media print { #scanCards .scard__actions, #scanCards .scard__link, #scanCards .scard__toggle { display: none !important; } }
 /* ================= end of Issue Scanner cards ================= */
+/* ================= Diagnosis and quote (feat/quote) =================
+   Layout: a .modal dialog (.dxq) with the sample's two columns: what we found
+   and the recommended line on the left; labour and services, the part and the
+   totals on the right. The columns stack in a narrow window. The Labour and
+   services list on the Parts & Quotes tab (.parts-svc) is rows in an
+   .info-card. Colours come from the theme tokens, so light tones need no extra rules. */
+.dxq-modal { z-index: 900; }
+.modal__panel.dxq { max-width: 860px; display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; }
+.modal__panel.dxq h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.dxq__head { display: flex; align-items: flex-start; gap: 10px; }
+.dxq__head > div { flex: 1; min-width: 0; }
+.dxq__note { margin: 0; font-size: 12.5px; color: var(--text-dim); overflow-wrap: anywhere; }
+.dxq__empty { margin: 0; font-size: 13px; }
+.dxq__dim { margin: 0; font-size: 12.5px; color: var(--text-dim); }
+.dxq__cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.dxq__col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.dxq__group { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.dxq__grp { display: block; margin: 4px 0 0; padding: 0; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-dim); }
+.dxq__check { display: flex; gap: 8px; align-items: flex-start; flex: 1 1 auto; min-width: 0; font-size: 13px; cursor: pointer; }
+.dxq__check input { flex: 0 0 auto; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); }
+.dxq__ctext { min-width: 0; overflow-wrap: anywhere; }
+.dxq__line { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.dxq__x { color: var(--text-dim); font-size: 12px; line-height: 22px; }
+.dxq__qty { width: 52px; flex: 0 0 auto; padding: 2px 6px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+.dxq__qty:focus, .dxq__field:focus { border-color: var(--accent); }
+.dxq__price { flex: 0 0 auto; min-width: 70px; text-align: right; font-size: 13px; line-height: 22px; font-variant-numeric: tabular-nums; }
+.dxq__field { width: 100%; padding: 6px 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }
+.dxq__field::placeholder { color: var(--text-dim); opacity: 1; }
+.dxq__totals { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px solid var(--border); }
+.dxq__total { display: flex; justify-content: space-between; gap: 10px; font-weight: 600; font-size: 13.5px; }
+.dxq__total--ex { font-weight: 500; color: var(--text-dim); }
+.dxq__amt { font-variant-numeric: tabular-nums; }
+.dxq__status { font-size: 13px; }
+.dxq__status:empty { display: none; }
+.dxq__status p { margin: 0; }
+.dxq__status--bad { padding: 8px 10px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--bad-text, #ff9aa5) 55%, var(--border)); background: color-mix(in srgb, var(--bad-text, #ff9aa5) 8%, var(--bg)); }
+.dxq__status--bad > p:first-child { color: var(--bad-text, #ff9aa5); font-weight: 600; }
+.dxq__rhead { margin-top: 6px !important; font-weight: 600; }
+.dxq__rlist { margin: 2px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+.dxq__rlist + p { margin-top: 6px !important; }
+.modal__panel.dxq .modal__actions { margin-top: 2px; flex-wrap: wrap; }
+/* Light tones: a darker dim text, so it keeps 4.5:1 on the dialog and the list. */
+:root[data-tone="light"] #dxqModal,
+:root[data-tone="light"] #panel-parts .parts-svc,
+:root[data-tone="light"] #panel-parts .parts-svc__intro { --text-dim: color-mix(in srgb, var(--text) 74%, var(--bg)); }
+/* The confirm box and the toast stay on top of the dialog. */
+body:has(#dxqModal) #tmPromptModal { z-index: 950; }
+body:has(#dxqModal) .toast { z-index: 960; }
+
+/* Labour and services list (Parts & Quotes) */
+.parts-svc__intro { margin: -4px 0 10px; font-size: 12.5px; }
+.parts-svc { display: flex; flex-direction: column; gap: 0; padding: 6px 18px; }
+.parts-svc__row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.parts-svc__row:last-child, .parts-svc__edit:last-child { border-bottom: 0; }
+.parts-svc__rname { flex: 1 1 200px; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.parts-svc__rprice { flex: 0 0 auto; min-width: 80px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.parts-svc__rvat { flex: 0 0 auto; min-width: 72px; font-size: 12px; }
+.parts-svc__acts { display: flex; gap: 6px; flex: 0 0 auto; margin-left: auto; }
+.parts-svc__edit { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.parts-svc__edit .parts-field:first-child { flex: 1 1 220px; }
+.parts-svc__name { width: 100%; }
+.parts-svc__price { width: 120px; min-width: 0 !important; }
+.parts-svc__acts .btn { white-space: nowrap; }
+.parts-svc__err { flex: 1 0 100%; margin: 0; font-size: 12.5px; font-weight: 500; color: var(--bad-text, #ff9aa5); }
+.parts-svc__err:empty { display: none; }
+
+/* The customer must never see the dialog or its opener, and neither is printed. */
+body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #dxqModal,
+body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .jobbar__quote { display: none !important; }
+@media print { #dxqModal { display: none !important; } }
+/* ================= end of Diagnosis and quote ================= */
