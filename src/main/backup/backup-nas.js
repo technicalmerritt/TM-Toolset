@@ -174,7 +174,13 @@ async function runStage(stage, job, onProgress) {
       env: credEnv(t.username, t.password),
     });
   } catch (err) {
-    if (!stopped && !/^Timed out/.test((err && err.message) || '')) throw err;
+    if (!stopped && !/^Timed out/.test((err && err.message) || '')) {
+      // PowerShell started but gave no answer that could be read (it was ended,
+      // or crashed). It may already have copied files to the NAS, so main
+      // registers the run with a delete-by date to be safe.
+      if (err && typeof err === 'object' && !/^(Script not found|Could not start PowerShell)/.test(err.message || '')) err.mayHaveWritten = true;
+      throw err;
+    }
     // The script never reached its own clean-up, so the share is still
     // connected with the NAS account. The connection test removes any mapping
     // to the share on its way in and again on its way out.

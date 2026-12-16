@@ -171,10 +171,21 @@
     }
     return false;
   }
+  // A number standing for this particular drive (its serial and model run
+  // through a short hash), so a result never moves to another drive that is
+  // given the same disk number and size, such as the next one put in a dock.
+  // The serial itself is never kept.
+  function driveSig(dr) {
+    const s = String((dr && dr.serial) || '').trim() + '|' + String((dr && dr.model) || '').trim();
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    return h >>> 0;
+  }
   function summariseSurface(d, dr) {
     return {
       disk: num(dr && dr.number),
       sizeGB: num(dr && dr.sizeGB),
+      sig: driveSig(dr),
       readErrors: num(d.readErrors),
       slow: arr(d.slowRegions).length,
       maxMs: num(d.maxMsPerBlock),
@@ -187,7 +198,10 @@
   // the guided job (so a restart in the middle of a job does not lose it). A
   // result only counts for a disk of the same number AND size, so a swapped
   // drive never inherits another drive's result.
-  function sameDisk(s, dr) { return !!s && num(s.disk, -1) === num(dr && dr.number, -2) && (!num(s.sizeGB) || !num(dr && dr.sizeGB) || num(s.sizeGB) === num(dr.sizeGB)); }
+  function sameDisk(s, dr) {
+    return !!s && num(s.disk, -1) === num(dr && dr.number, -2) && (!num(s.sizeGB) || !num(dr && dr.sizeGB) || num(s.sizeGB) === num(dr.sizeGB))
+      && (typeof s.sig !== 'number' || s.sig === driveSig(dr));
+  }
   function surfaceFor(dr) {
     if (!dr) return null;
     const mem = surfaceByDisk[dr.number];
@@ -201,7 +215,7 @@
     const list = [];
     for (const k of Object.keys(surfaceByDisk)) {
       const s = surfaceByDisk[k];
-      list.push({ disk: num(s.disk), sizeGB: num(s.sizeGB), readErrors: num(s.readErrors), slow: num(s.slow), maxMs: num(s.maxMs), avgMs: num(s.avgMs), tested: num(s.tested), at: num(s.at) });
+      list.push({ disk: num(s.disk), sizeGB: num(s.sizeGB), sig: s.sig, readErrors: num(s.readErrors), slow: num(s.slow), maxMs: num(s.maxMs), avgMs: num(s.avgMs), tested: num(s.tested), at: num(s.at) });
     }
     // Results kept earlier in the job for disks not tested again this session.
     for (const s of window.TMJobs.kept('surface')) if (!list.some((x) => x.disk === s.disk)) list.push(s);
@@ -330,10 +344,12 @@
   }
 
   // The guided job's "Drive health" step, from the same verdict as the cards
-  // (surface read tests included). The app's own stick and other USB drives
-  // are not the customer's PC and are left out.
+  // (surface read tests included). The app's own stick is left out, and so are
+  // other USB drives whose health cannot be read.
   function signalJob() {
-    const ds = lastDrives.filter((d) => !isExternal(d));
+    // A USB drive whose health can be read still counts: on a data job the
+    // customer's drive is often in a USB dock, and a failing one must show here.
+    const ds = lastDrives.filter((d) => d && !d.appStick && (!isExternal(d) || window.tmDriveHealth(d) != null));
     if (!window.TMJobs || !ds.length) return;
     const jh = ds.map((d) => window.tmDriveHealth(d)).filter((h) => h != null), jw = jh.length ? Math.min.apply(null, jh) : null;
     window.TMJobs.signal('drives', jw == null ? { text: 'Health not readable', kind: 'warn', done: false } : { text: 'Worst drive ' + jw + '%' + (jh.length < ds.length ? ', ' + (ds.length - jh.length) + ' not readable' : ''), kind: jw < 55 ? 'bad' : (jw < 85 || jh.length < ds.length) ? 'warn' : 'ok' });
@@ -912,6 +928,9 @@
   function isExternal(dr) {
     if (!dr) return false;
     if (dr.appStick === true) return true;
+    // The disk Windows runs from is the customer's own, whatever its bus (eMMC
+    // laptops report SD or MMC).
+    if (dr.systemDisk === true) return false;
     const bus = String(dr.busType || '').toLowerCase();
     return bus === 'usb' || bus === 'sd' || bus === 'mmc';
   }

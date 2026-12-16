@@ -36,18 +36,20 @@ function Get-ApprovedState {
 # admin, and then HKCU and $env:APPDATA are the admin's, not the customer's.
 # Registry checks read each loaded user hive under HKEY_USERS (as privacy.ps1
 # does); file checks read each profile folder. The running account comes first.
+# Local and Microsoft accounts have S-1-5-21 SIDs; work accounts on a PC joined
+# to Microsoft Entra ID (Azure AD) have S-1-12-1 SIDs.
 function Get-UserAccounts {
   $me = ''
   try { $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value } catch { $me = '' }
   $loaded = @{}
   foreach ($k in @(Get-ChildItem 'Registry::HKEY_USERS' -ErrorAction SilentlyContinue)) {
     $sid = "$($k.PSChildName)"
-    if ($sid -match '^S-1-5-21-[0-9-]+$') { $loaded[$sid] = $true }
+    if ($sid -match '^S-1-(5-21|12-1)-[0-9-]+$') { $loaded[$sid] = $true }
   }
   $list = @()
   foreach ($p in @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' -ErrorAction SilentlyContinue)) {
     $sid = "$($p.PSChildName)"
-    if ($sid -notmatch '^S-1-5-21-[0-9-]+$') { continue }
+    if ($sid -notmatch '^S-1-(5-21|12-1)-[0-9-]+$') { continue }
     $dir = "$((Get-ItemProperty -LiteralPath $p.PSPath -Name ProfileImagePath -ErrorAction SilentlyContinue).ProfileImagePath)"
     if (-not $dir) { continue }
     $dir = [Environment]::ExpandEnvironmentVariables($dir)

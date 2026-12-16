@@ -40,7 +40,8 @@ const KINDS = new Set(['', 'ok', 'warn', 'bad']);
 const OPT_KEYS = ['laptop', 'managed', 'data'];
 // Drive Health's surface read tests, kept for the rest of the job so a restart
 // does not lose them: numbers only (disk number, its size, and the counts and
-// timings the test measured). No model, serial or file name.
+// timings the test measured, and a hash standing for the drive). No model,
+// serial or file name.
 const SURFACE_KEYS = ['disk', 'sizeGB', 'readErrors', 'slow', 'maxMs', 'avgMs', 'tested', 'at'];
 const MAX_SURFACE = 16;
 function cleanSurface(list, now) {
@@ -53,6 +54,9 @@ function cleanSurface(list, now) {
       const n = r[k];
       if (typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1e7) rec[k] = Math.round(n * 10) / 10;
     }
+    // sig: a 32-bit hash standing for the drive (not its serial), so a result
+    // is never applied to another drive given the same disk number.
+    if (Number.isInteger(r.sig) && r.sig >= 0 && r.sig <= 4294967295) rec.sig = r.sig;
     if (!Number.isInteger(rec.disk) || rec.disk > 255) continue;
     rec.at = cleanTime(r.at, now);
     if (out.some((x) => x.disk === rec.disk)) continue;

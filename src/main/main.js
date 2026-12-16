@@ -3017,11 +3017,17 @@ function registerIpc() {
       const data = await drives.runDrives();
       // Mark the drive TM Toolset runs from (the shop's own USB stick), so the
       // customer report and the Overview leave it out of the customer's drives.
+      // The drive holding Windows is always the customer's own (systemDisk), even
+      // when TM Toolset is run from it (a copy on C:, or a build run from the
+      // repository): it is never marked as the stick and left out.
       try {
         const own = ownLetters();
+        const sys = sysLetter();
         for (const d of (data && Array.isArray(data.drives) ? data.drives : [])) {
           const vols = Array.isArray(d && d.volumes) ? d.volumes : (d && d.volumes ? [d.volumes] : []);
-          if (vols.some((v) => own.has(rootLetter(v && v.drive)))) d.appStick = true;
+          const letters = vols.map((v) => rootLetter(v && v.drive)).filter(Boolean);
+          if (sys && letters.includes(sys)) d.systemDisk = true;
+          else if (letters.some((l) => own.has(l))) d.appStick = true;
         }
       } catch { /* the list is still returned unmarked */ }
       return { ok: true, data };
@@ -3703,7 +3709,7 @@ function registerIpc() {
   async function recordNasBackup(stage, job, data) {
     if (!data) return;
     const wroteSomething = data.ok === true || data.timedOut === true
-      || (stage === 'image' ? Number(data.progress) > 0 : Number(data.totalFiles) > 0);
+      || (stage === 'image' ? (data.progress != null && Number(data.progress) >= 0) : (Number(data.totalFiles) > 0 || Number(data.totalBytes) > 0));
     if (!wroteSomething) return;
     data.partial = data.ok !== true;
     const infected = !!(job && job.infected === true);
@@ -3735,14 +3741,18 @@ function registerIpc() {
   }
   const nasFailed = async (stage, job, err) => {
     const timedOut = !!(err && err.timedOut);
-    tmLog('backup', 'nas-' + stage, timedOut ? 'timed out' : 'failed', nasLogDetail(job, null));
+    // stopped: the script started but ended with no answer (killed or crashed),
+    // so part of a backup may be on the NAS.
+    const stopped = !timedOut && !!(err && err.mayHaveWritten);
+    tmLog('backup', 'nas-' + stage, timedOut ? 'timed out' : (stopped ? 'stopped' : 'failed'), nasLogDetail(job, null));
     const res = { ok: false, timedOut, error: (err && err.message) || String(err) };
-    if (timedOut) {
-      // A stage stopped after a day has written to the NAS, so it is registered
-      // too (the page notes the delete-by date on the ticket).
+    if (timedOut || stopped) {
+      // A stage stopped after a day, or one that stopped part-way, may have
+      // written to the NAS, so it is registered too (the page notes the
+      // delete-by date on the ticket).
       const part = { ok: false, timedOut: true, stamp: '' };
       await recordNasBackup(stage, job, part);
-      Object.assign(res, { partial: true, takenAt: part.takenAt, deleteAfter: part.deleteAfter, keepDays: part.keepDays });
+      Object.assign(res, { partial: true, stopped, takenAt: part.takenAt, deleteAfter: part.deleteAfter, keepDays: part.keepDays });
       if (part.registerNote) res.registerNote = part.registerNote;
     }
     return res;

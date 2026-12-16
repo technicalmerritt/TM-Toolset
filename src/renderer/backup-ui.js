@@ -690,9 +690,11 @@
   }
 
   // Drive letters BitLocker is switched on for, from the disk map (read now if
-  // the map has not loaded yet). Empty when it is off or could not be read.
+  // the map has not loaded yet). Empty when it is off; null when the disk map
+  // could not be read, so nobody can tell.
   async function bitlockerVolumes() {
     if (!mapData) { try { await loadMap(); } catch { /* treated as unknown */ } }
+    if (!mapData || !Array.isArray(mapData.disks)) return null;
     const out = [];
     for (const d of ((mapData && mapData.disks) || [])) {
       for (const p of (d.partitions || [])) {
@@ -723,7 +725,22 @@
     // else happens, and the copy on the NAS is not encrypted.
     const locked = await bitlockerVolumes();
     if (busy) { toast('Another operation is running.'); return; }
-    if (locked.length) {
+    if (locked === null) {
+      // The disk map could not be read, so BitLocker was not checked. Say so
+      // rather than carry on as if it were off.
+      const goOn = await window.tmConfirm({
+        title: 'BitLocker not checked',
+        message: 'TM Toolset could not read the disk map, so it could not check whether BitLocker is on.\n\n'
+          + 'If it is, save the recovery key to the ticket before you go on, and remember the ' + (isImage ? 'image' : 'backup') + ' on the NAS is not encrypted.',
+        okLabel: 'Carry on',
+        cancelLabel: 'Check BitLocker first',
+      });
+      if (!goOn) {
+        if (window.tmBitlockerKeys && window.tmBitlockerKeys.open) window.tmBitlockerKeys.open();
+        else toast('Open BIOS / UEFI, then Safeguards, and check BitLocker.');
+        return;
+      }
+    } else if (locked.length) {
       const goOn = await window.tmConfirm({
         title: 'BitLocker is on',
         message: 'BitLocker is switched on for ' + locked.join(', ') + '. Save the recovery key to the ticket before you go on. If the drive, the board or the firmware settings change, Windows asks for it, and without it the customer’s files cannot be opened.\n\n'
@@ -793,14 +810,15 @@
     const marks = { infected: infected.slice(), skipExtensions };
     call.then((res) => {
       const d = (res && res.data) || {};
-      if (res && res.timedOut) {
-        // Stopped after a day: what it wrote is on the NAS and in the register.
-        let msg = res.error;
+      if (res && (res.timedOut || (res.stopped && res.deleteAfter))) {
+        // Stopped after a day, or stopped part-way with no answer: what it wrote
+        // is on the NAS and in the register.
+        let msg = res.stopped ? 'The ' + (isImage ? 'image' : 'backup') + ' stopped before it finished, so do not rely on it. Part of it may be on the NAS.\n' + res.error : res.error;
         if (res.deleteAfter) msg += '\nDelete what it left on the NAS by ' + ukDate(res.deleteAfter) + (res.keepDays ? ' (kept for ' + res.keepDays + ' days).' : '.');
         finishRun(stateEl, false, msg, 'Not finished');
         if (res.registerNote) appendLog(activeLog, String(res.registerNote));
         if (window.TMJobs) window.TMJobs.signal('backup', { text: 'Backup not finished', kind: 'bad', done: false });
-        if (res.deleteAfter) noteBackupOnTicket(isImage, { partial: true, timedOut: true, takenAt: res.takenAt, deleteAfter: res.deleteAfter, stamp: '' }, job, marks);
+        if (res.deleteAfter) noteBackupOnTicket(isImage, { partial: true, timedOut: !res.stopped, stopped: !!res.stopped, takenAt: res.takenAt, deleteAfter: res.deleteAfter, stamp: '' }, job, marks);
         return;
       }
       if (!res || !res.ok) { finishRun(stateEl, false, 'Failed: ' + ((res && res.error) || 'error')); return; }
@@ -832,7 +850,7 @@
         const gaps = isImage ? [] : profileGaps(d);
         let msg;
         if (isImage) {
-          msg = 'The image did not finish' + (d.exitCode != null ? ' (Windows Backup exit code ' + d.exitCode + ')' : '') + ', so do not rely on it. Part of an image was written to the NAS.';
+          msg = 'The image did not finish' + (d.exitCode != null ? ' (Windows Backup exit code ' + d.exitCode + ')' : '') + ', so do not rely on it. Part of an image may have been written to the NAS.';
           if (d.error) msg += '\n' + d.error;
         } else {
           const f = folderCounts(d);
@@ -982,11 +1000,12 @@
     }
     const esc = window.tmEsc || ((x) => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
     const m = marks || {};
-    const what = isImage ? 'Full system image' : (d.timedOut ? 'Customer files' : ('Customer files, ' + fmt(d.totalBytes || 0) + ' in ' + (Number(d.totalFiles) || 0) + ' files'));
+    const what = isImage ? 'Full system image' : ((d.timedOut || d.stopped) ? 'Customer files' : ('Customer files, ' + fmt(d.totalBytes || 0) + ' in ' + (Number(d.totalFiles) || 0) + ' files'));
     const extra = [];
     if (d.partial) {
       // Counts only: folder and file names stay on the technician's screen.
       if (d.timedOut) extra.push('NOT COMPLETE: stopped after 24 hours. Do not rely on it.');
+      else if (d.stopped) extra.push('NOT COMPLETE: it stopped before it finished, and part of it may be on the NAS. Do not rely on it.');
       else if (isImage) extra.push('NOT COMPLETE: the image did not finish. Do not rely on it.');
       else {
         const f = folderCounts(d);

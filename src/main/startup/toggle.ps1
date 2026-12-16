@@ -33,7 +33,7 @@ function Set-Approved {
 # Only a real user SID is accepted, and only while that account's hive is loaded.
 function UserHive {
   param([string]$sid)
-  if ("$sid" -notmatch '^S-1-5-21-[0-9-]+$') { throw 'Unknown Windows account.' }
+  if ("$sid" -notmatch '^S-1-(5-21|12-1)-[0-9-]+$') { throw 'Unknown Windows account.' }
   $root = "Registry::HKEY_USERS\$sid"
   if (-not (Test-Path -LiteralPath $root)) { throw 'That Windows account is not signed in, so its start-up items cannot be changed from here. Sign in as that account and switch the item off there, or use Task Manager.' }
   return $root

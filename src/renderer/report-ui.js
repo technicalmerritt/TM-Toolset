@@ -107,7 +107,9 @@
     const cl = rec('cleanup');
     if (cl && cl.done && /freed$/.test(cl.text || '')) out.push('cleared ' + cl.text.replace(/ freed$/, '') + ' of junk files');
     const rp = rec('repair');
-    if (rp && /repaired$/.test(rp.text || '')) out.push('repaired damaged Windows files');
+    // SFC and DISM repair Windows files; Check Disk fixes the drive's file system.
+    if (rp && /^(SFC|DISM) repaired$/i.test(rp.text || '')) out.push('repaired damaged Windows files');
+    else if (rp && /^CHKDSK repaired$/i.test(rp.text || '')) out.push('fixed file-system errors on the drive');
     const bk = rec('backup');
     if (bk && bk.done && bk.text === 'Backup finished') out.push('backed up your files');
     return out;
