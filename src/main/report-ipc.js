@@ -10,6 +10,8 @@
 //   report:backupHeld    { ticketNumber }                 the newest NAS backup register entry for that ticket
 //   report:branding      (no arguments)                   shop name, logo, public contact details, technician name
 //   report:setTechnician { name }                         remember the technician's name on this stick
+//   report:savePdf       { html, ticket }                 turn the customer copy into a PDF and save it
+//   report:revealPdf     (no arguments)                   show the PDF just saved in its folder
 //
 // Every handler returns { ok: true, data } or { ok: false, error }, with the
 // error in plain words saying what to do. The log gets counts only: never a
@@ -17,7 +19,14 @@
 
 const path = require('node:path');
 const fsp = require('node:fs/promises');
+const os = require('node:os');
+const crypto = require('node:crypto');
+const { pathToFileURL } = require('node:url');
 const store = require('./job-record-store');
+// The page builder is shared with the renderer; main only needs its CSP line.
+const { REPORT_CSP } = require('../renderer/report-build');
+const MAX_PDF_HTML = 8 * 1024 * 1024;
+const PDF_BAD = 'The report could not be turned into a PDF. Build the report again, then try once more.';
 
 const DEFAULT_BRAND = 'Technical Merritt Computer Services';
 const MAX_UPDATE_BYTES = 256 * 1024;
@@ -245,6 +254,75 @@ function register(ipcMain, deps) {
       return { ok: true, data: { name } };
     } catch {
       return { ok: false, error: 'The name could not be saved on the USB stick. Check the stick is plugged in and not full.' };
+    }
+  });
+
+  // ---- the customer copy as a PDF ----
+  // Rendered in a hidden, sandboxed window with scripts off, no navigation, no
+  // new windows and no network: only the temporary page itself and data: images
+  // load. The temporary page holds the customer's name, so it is deleted before
+  // the save dialog waits on the user. The file is named after the ticket
+  // (exportDefaultPath), never the customer.
+  let pdfBusy = false;
+  let lastPdfPath = '';
+  ipcMain.handle('report:savePdf', async (_evt, args) => {
+    if (pdfBusy) return { ok: false, error: 'A PDF is already being made. Wait for it to finish, then try again.' };
+    const html = own(args, 'html');
+    if (typeof html !== 'string' || html.length > MAX_PDF_HTML || !/^<!doctype html>/i.test(html) || !html.includes(REPORT_CSP)) return { ok: false, error: PDF_BAD };
+    const rawTicket = own(args, 'ticket');
+    const ticket = /^\d{1,10}$/.test(String(rawTicket == null ? '' : rawTicket)) ? String(rawTicket) : '';
+    if (typeof d.BrowserWindow !== 'function' || !d.dialog || typeof d.exportDefaultPath !== 'function') return { ok: false, error: 'The PDF could not be made. Restart TM Toolset and try again.' };
+    pdfBusy = true;
+    const tmp = path.join(os.tmpdir(), 'tm-report-' + crypto.randomBytes(6).toString('hex') + '.html');
+    const tmpUrl = pathToFileURL(tmp).href;
+    let win = null;
+    const drop = async () => {
+      if (win) { try { win.destroy(); } catch { /* ignore */ } win = null; }
+      await fsp.rm(tmp, { force: true }).catch(() => {});
+    };
+    try {
+      await fsp.writeFile(tmp, html, 'utf8');
+      win = new d.BrowserWindow({ show: false, width: 800, height: 1130, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false, spellcheck: false, partition: 'tm-report-pdf' } });
+      const wc = win.webContents;
+      try {
+        wc.session.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, cb) => {
+          const u = String((details && details.url) || '');
+          cb({ cancel: !(u === tmpUrl || u.startsWith('data:')) });
+        });
+      } catch { /* the page has no scripts and only data: images; the block above is a second guard */ }
+      wc.on('will-navigate', (e) => e.preventDefault());
+      wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+      let timer = null;
+      try {
+        await Promise.race([win.loadFile(tmp), new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('timeout')), 20000); })]);
+      } finally { clearTimeout(timer); }
+      const pdf = await wc.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true });
+      await drop();
+      const parent = typeof d.getWindow === 'function' ? d.getWindow() : undefined;
+      const opts = { title: 'Save the customer report as a PDF', defaultPath: d.exportDefaultPath('Service-Report', 'pdf', ticket), filters: [{ name: 'PDF', extensions: ['pdf'] }] };
+      const picked = parent ? await d.dialog.showSaveDialog(parent, opts) : await d.dialog.showSaveDialog(opts);
+      if (!picked || picked.canceled || !picked.filePath) return { ok: false, cancelled: true, error: 'The PDF was not saved.' };
+      await fsp.writeFile(picked.filePath, pdf);
+      lastPdfPath = picked.filePath;
+      log('report', 'pdf', 'saved', '1 file');
+      return { ok: true, data: { name: path.basename(picked.filePath) } };
+    } catch (e) {
+      log('report', 'pdf', 'failed', '0 files');
+      return { ok: false, error: e && e.message === 'timeout' ? 'Making the PDF took too long. Try again.' : 'The PDF could not be made or saved. Check the folder you chose can be written to, then try again.' };
+    } finally {
+      await drop();
+      pdfBusy = false;
+    }
+  });
+
+  ipcMain.handle('report:revealPdf', async () => {
+    if (!lastPdfPath) return { ok: false, error: 'Save the report as a PDF first.' };
+    try {
+      await fsp.access(lastPdfPath);
+      if (d.shell && typeof d.shell.showItemInFolder === 'function') d.shell.showItemInFolder(lastPdfPath);
+      return { ok: true, data: { name: path.basename(lastPdfPath) } };
+    } catch {
+      return { ok: false, error: 'The saved PDF could not be found. It may have been moved or deleted. Save it again.' };
     }
   });
 

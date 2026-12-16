@@ -134,13 +134,15 @@ contextBridge.exposeInMainWorld('news', {
 
 contextBridge.exposeInMainWorld('report', {
   saveHtml: (args) => ipcRenderer.invoke('report:saveHtml', args),
-  logo: () => ipcRenderer.invoke('report:logo'),
   // Readings for the customer report: updates, restart, antivirus, activation.
   snapshot: (a) => ipcRenderer.invoke('report:snapshot', { since: Number(a && a.since) || 0, pending: !!(a && a.pending) }),
   scanFacts: () => ipcRenderer.invoke('report:scanFacts'),
   backupHeld: (a) => ipcRenderer.invoke('report:backupHeld', { ticketNumber: String((a && a.ticketNumber) == null ? '' : a.ticketNumber) }),
   branding: () => ipcRenderer.invoke('report:branding'),
   setTechnician: (a) => ipcRenderer.invoke('report:setTechnician', { name: String((a && a.name) == null ? '' : a.name) }),
+  // The customer copy as a PDF (main names it after the ticket), then show it in its folder.
+  savePdf: (a) => ipcRenderer.invoke('report:savePdf', { html: String((a && a.html) == null ? '' : a.html), ticket: String((a && a.ticket) == null ? '' : a.ticket) }),
+  revealPdf: () => ipcRenderer.invoke('report:revealPdf'),
 });
 
 // The job record behind the customer report, kept per Syncro ticket on the
