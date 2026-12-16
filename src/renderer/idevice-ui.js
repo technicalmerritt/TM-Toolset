@@ -331,46 +331,71 @@
     window.tmCopy(buildReportText(current)).then((ok) => toast(ok ? 'Report copied to clipboard' : 'Could not copy report'));
   }
 
-  // ---- Syncro asset registration (create-only; mirrors the PC flow in inform.js) ----
+  // ---- Save this device to Syncro: find it, then update it or create it, and link it to the ticket ----
+  // Mirrors the PC flow in inform.js; the state part of the dialog is asset-save-ui.js.
+  let assetCtl = null;
+  let assetOpening = false;
+  let modalTicketId = null;
+
   async function openAssetModal() {
     if (!current) { toast('Read a device first.'); return; }
     const tk = window.activeTicket && window.activeTicket.get();
-    if (!tk || !tk.customerId) {
+    if (!tk || !tk.customerId || !tk.id) {
       toast('Load a ticket in the top bar first (so we know the customer).');
       const input = document.getElementById('ticketInput'); if (input) input.focus();
       return;
     }
-    if (!window.syncro || !window.syncro.assetTypes) { toast('Update the app to use Syncro asset registration.'); return; }
+    if (!window.syncro || !window.syncro.saveAsset || !assetCtl) { toast('Update the app to save devices to Syncro.'); return; }
+    if (assetOpening) return;
+    assetOpening = true;
     els.assetCreate.disabled = true;
     try {
-      const res = await window.syncro.assetTypes();
-      if (!res || !res.ok) { toast((res && res.message) || 'Could not load asset types.'); return; }
-      if (!res.types || !res.types.length) { toast('No asset types in Syncro yet — create one under Admin → Asset Types, then try again.'); return; }
+      let types = null;
+      try {
+        const res = await window.syncro.assetTypes();
+        if (res && res.ok && Array.isArray(res.types)) {
+          if (!res.types.length) { toast('No asset types in Syncro yet. Create one under Admin, then Asset Types, then try again.'); return; }
+          types = res.types;
+        }
+      } catch { types = null; }
       // The device may have been unplugged (and its reading dropped) while the list loaded.
       if (!current) { toast('That device is no longer connected. Reconnect the device and read it again.'); return; }
-      els.assetType.innerHTML = '';
-      for (const t of res.types) { const o = document.createElement('option'); o.value = String(t.id); o.textContent = t.name; els.assetType.appendChild(o); }
+      const now = window.activeTicket && window.activeTicket.get();
+      if (!now || String(now.id) !== String(tk.id)) { toast('The ticket in the top bar changed. Try again.'); return; }
+      assetCtl.setTypes(types); // no list: the technician types the asset type's name
       els.assetName.value = (current.model || current.name || 'Apple device').trim();
       modalCustomerId = tk.customerId;
       modalCustomerName = tk.customerName;
-      // Name the device as well as the customer, so it is plain what is being registered to whom.
+      modalTicketId = tk.id;
+      // Name the device as well as the customer, so it is plain what is being saved to whom.
       els.assetTarget.textContent = 'Customer: ' + tk.customerName + ' — '
         + (current.name || current.model || 'Apple device') + (current.serial ? ', serial ' + current.serial : '');
       els.assetModal.hidden = false;
+      assetCtl.open(tk, current.serial);
     } catch (err) {
       toast('Asset error: ' + ((err && err.message) || err));
     } finally {
+      assetOpening = false;
       els.assetCreate.disabled = false;
     }
   }
 
-  function closeAssetModal() { if (els.assetModal) els.assetModal.hidden = true; }
+  function closeAssetModal() {
+    if (assetCtl) assetCtl.close();
+    if (els.assetModal) els.assetModal.hidden = true;
+  }
+
+  function assetTicketSame(tk) {
+    return !!tk && !!tk.customerId && !!els.assetModal && !els.assetModal.hidden &&
+      String(tk.customerId) === String(modalCustomerId) && String(tk.id) === String(modalTicketId);
+  }
 
   async function doCreateAsset() {
+    if (!assetCtl) return;
     const tk = window.activeTicket && window.activeTicket.get();
-    if (!tk || !tk.customerId) { toast('No customer — set a ticket first.'); return; }
-    if (modalCustomerId != null && String(tk.customerId) !== String(modalCustomerId)) {
-      toast('Ticket changed to ' + (tk.customerName || 'another customer') + ' — reopen “Register in Syncro” to confirm the customer.');
+    if (!tk || !tk.customerId) { toast('No customer. Set a ticket first.'); return; }
+    if (!assetTicketSame(tk)) {
+      toast('Ticket changed to ' + (tk.customerName || 'another customer') + '. Open “Register in Syncro” again to confirm the customer.');
       closeAssetModal();
       return;
     }
@@ -381,8 +406,11 @@
       clearReading();
       return;
     }
+    const plan = assetCtl.plan();
+    if (!plan) return;
+    const type = plan.update ? {} : assetCtl.typeChoice();
+    if (!type) { assetCtl.showError('Choose or type an asset type, then try again.'); assetCtl.focusType(); return; }
     const r = current;
-    const assetTypeId = parseInt(els.assetType.value, 10);
     const name = (els.assetName.value || '').trim() || (r.model || 'Apple device');
     const bat = r.battery || {};
     const batStr = bat.healthPct != null
@@ -412,23 +440,42 @@
     Object.keys(properties).forEach((k) => (properties[k] == null || properties[k] === '') && delete properties[k]);
 
     if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Save this device to Syncro'))) return;
-    els.assetCreate.disabled = true;
+    // The question may have taken a while: check the ticket and the device again.
+    if (!assetTicketSame(window.activeTicket && window.activeTicket.get()) || current !== r) {
+      toast('The ticket or the device changed. Nothing was saved. Open “Register in Syncro” again.');
+      closeAssetModal();
+      return;
+    }
+    const managedQ = { title: 'Your Syncro agent looks after this device', message: 'This asset is kept up to date by an agent in Syncro. Updating it here replaces the name, serial number and the details this app sends. Update it anyway?', okLabel: 'Update it', cancelLabel: 'Leave it' };
+    let confirmedManaged = false;
+    if (plan.managed) {
+      confirmedManaged = await window.tmConfirm(managedQ);
+      if (!confirmedManaged) { assetCtl.showError('Nothing was saved.'); return; }
+      if (!assetTicketSame(window.activeTicket && window.activeTicket.get())) { toast('The ticket changed. Nothing was saved.'); closeAssetModal(); return; }
+    }
+    assetCtl.saving(true);
     try {
-      const payload = { customerId: tk.customerId, name, assetTypeId, serial: r.serial, properties };
-      let res = await window.syncro.createAsset(payload);
-      // Syncro already has this serial number (or could not be checked): say so
-      // and only create a second asset if the technician chooses to.
-      if (res && !res.ok && res.canForce) {
-        const go = await window.tmConfirm({ title: 'This device may already be in Syncro', message: (res.message || '') + '\n\nCreate another asset anyway?', okLabel: 'Create anyway', cancelLabel: 'Do not create' });
-        if (!go) { toast('No asset was created.'); return; }
-        res = await window.syncro.createAsset(Object.assign({ force: true }, payload));
+      const payload = Object.assign({ ticketId: tk.id, assetId: plan.assetId, name, serial: r.serial, properties, checkedOther: plan.checkedOther, createUnchecked: plan.createUnchecked, confirmedManaged, kind: 'device' }, type);
+      let res = await window.syncro.saveAsset(payload);
+      if (res && !res.ok && res.managed && !confirmedManaged) {
+        assetCtl.saving(false);
+        const go = await window.tmConfirm(managedQ);
+        if (!go || !assetTicketSame(window.activeTicket && window.activeTicket.get())) { assetCtl.showError('Nothing was saved.'); return; }
+        assetCtl.saving(true);
+        res = await window.syncro.saveAsset(Object.assign({}, payload, { confirmedManaged: true }));
       }
-      if (res && res.ok) { closeAssetModal(); toast(res.message || 'Asset created.'); }
-      else { toast((res && res.message) || 'Could not create asset.'); }
+      if (res && res.ok) {
+        toast(assetCtl.showResult(res.data));
+      } else {
+        const why = (res && (res.error || res.message)) || 'Could not save to Syncro. Try again.';
+        assetCtl.saving(false);
+        assetCtl.showError(why);
+        toast(why);
+      }
     } catch (err) {
+      assetCtl.saving(false);
+      assetCtl.showError('Something went wrong in the app. Try again.');
       toast('Asset error: ' + ((err && err.message) || err));
-    } finally {
-      els.assetCreate.disabled = false;
     }
   }
 
@@ -478,7 +525,7 @@
     els.readBtn.addEventListener('click', readDevice);
     els.reportBtn.addEventListener('click', exportReport);
     if (els.syncroBtn) {
-      els.syncroBtn.title = 'Register this device as a Syncro asset on the current ticket’s customer';
+      els.syncroBtn.title = 'Save this device to Syncro for the current ticket’s customer and link it to the ticket';
       els.syncroBtn.addEventListener('click', openAssetModal);
     }
     if (els.assetCreate) els.assetCreate.addEventListener('click', doCreateAsset);
@@ -491,6 +538,9 @@
     }
     // Escape closes it and Tab stays inside it (shared rules in ui-prompt.js).
     if (els.assetModal && window.tmModal) window.tmModal.attach(els.assetModal, closeAssetModal);
+    if (els.assetModal && window.tmAssetSave) {
+      assetCtl = window.tmAssetSave.attach({ overlay: els.assetModal, primary: els.assetCreate, cancel: els.assetCancel, typeSelect: els.assetType, kind: 'device' });
+    }
 
     // Defer the device-status check and USB connect-watcher until the Apple
     // Devices tab is first opened. The panel is hidden at boot, so probing for

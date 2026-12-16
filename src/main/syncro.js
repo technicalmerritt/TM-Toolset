@@ -273,17 +273,21 @@ async function listAssetTypes({ subdomain, token }) {
 }
 
 // Create a customer asset from this machine's details.
-async function createAsset({ subdomain, token, customerId, name, assetTypeId, serial, properties }) {
+// assetTypeName (a typed type name, which POST /customer_assets accepts in place of
+// asset_type_id) is used only when no asset type id is given.
+async function createAsset({ subdomain, token, customerId, name, assetTypeId, assetTypeName, serial, properties }) {
   const base = normalizeBase(subdomain);
   if (!base) return { ok: false, message: subdomainProblem(subdomain) };
   if (!token) return { ok: false, message: 'Syncro API token is not set.' };
   const cid = cleanId(customerId);
   const tid = cleanId(assetTypeId);
+  const typeName = tid ? '' : oneLine(assetTypeName, 100);
   if (!cid) return { ok: false, message: 'No customer selected — set a ticket first so the asset attaches to the right customer.' };
-  if (!tid) return { ok: false, message: 'Choose an asset type.' };
+  if (!tid && !typeName) return { ok: false, message: 'Choose an asset type.' };
   try {
     const props = (properties && typeof properties === 'object' && !Array.isArray(properties)) ? properties : {};
-    const body = { name: String(name || 'PC').slice(0, 200), customer_id: Number(cid), asset_type_id: Number(tid), properties: props };
+    const body = { name: String(name || 'PC').slice(0, 200), customer_id: Number(cid), properties: props };
+    if (tid) body.asset_type_id = Number(tid); else body.asset_type_name = typeName;
     if (serial) body.asset_serial = String(serial).slice(0, 100); // native "Serial Number" field
     const res = await apiRequest(base, token, '/customer_assets', { method: 'POST', body });
     if (res.status >= 200 && res.status < 300) {
@@ -624,6 +628,7 @@ async function searchAssets({ subdomain, token, query, maxPages }) {
           customerName,
           createdAt: a.created_at || '',
           updatedAt: a.updated_at || '',
+          managed: assetManaged(a),
         });
       }
       const meta = (j && j.meta) || {};
@@ -1124,6 +1129,196 @@ async function timerStop({ subdomain, token, ticketId, minutes, notes, billable,
   return { ok: true, data: { stopped: true, minutes: recorded, asked: minutes, warning } };
 }
 
+// ===========================================================================
+// Save this PC to Syncro without making duplicates (used by syncro-asset-ipc.js).
+//
+// Both functions return { ok: true, data } or { ok: false, error }. Rules:
+//   - The customer is always the one Syncro holds for the ticket (GET /tickets/{id}).
+//     A customer id from the renderer is never used.
+//   - Another customer's asset is only ever counted: its name, id and customer
+//     never leave this file.
+//   - An existing asset is updated only when a fresh exact-serial search, run
+//     here, shows it belongs to the ticket's customer. An id the renderer made up
+//     is refused.
+//   - PUT /customer_assets/{id} gets only name, asset_serial and properties (the
+//     fields the app sets on create). The asset's other properties are read first
+//     and sent back unchanged, so none is blanked whether Syncro replaces or merges.
+//   - The ticket is linked with the FULL list of its asset ids, and only when that
+//     list could be read, so another device on the ticket can never be unlinked.
+// Field names are from Syncro's OpenAPI file: ticket asset_ids, asset customer_id,
+// asset_serial, properties, rmm_links and external_rmm_link.
+// ===========================================================================
+const ASSET_PERM_SEARCH = 'Assets - List/Search';
+const ASSET_NOT_SAVED = ' Nothing was saved.';
+
+// Does the Syncro agent (or another RMM) look after this asset? The OpenAPI file
+// shows two link fields on an asset: rmm_links (a list) and external_rmm_link.
+function assetManaged(a) {
+  if (!a || typeof a !== 'object') return false;
+  if (Array.isArray(a.rmm_links) && a.rmm_links.length > 0) return true;
+  const ext = a.external_rmm_link;
+  if (typeof ext === 'string') return ext.trim() !== '';
+  return !!(ext && typeof ext === 'object');
+}
+
+// The ticket's customer and the asset ids already on it. assetIds is null when
+// the reply does not hold a readable list (then the ticket is never linked).
+async function ticketAssets(conn, token, id) {
+  const r = await readTicket(conn, token, id);
+  if (!r.ok) return r;
+  const t = r.ticket;
+  const customerId = cleanId(t.customer_id);
+  if (!customerId) return { ok: false, error: 'Syncro did not say which customer this ticket belongs to. Check the ticket in Syncro, then try again.' };
+  let assetIds = null;
+  if (Array.isArray(t.asset_ids)) {
+    const ids = t.asset_ids.map((x) => (typeof x === 'number' || typeof x === 'string') ? cleanId(x) : '');
+    assetIds = ids.every(Boolean) ? [...new Set(ids)] : null;
+  }
+  return { ok: true, customerId, assetIds };
+}
+
+// Exact serial matches from the existing asset search (trimmed, any case).
+async function exactSerialAssets(subdomain, token, serial) {
+  const want = String(serial || '').trim().toLowerCase();
+  let found;
+  try { found = await searchAssets({ subdomain, token, query: String(serial || '').trim() }); } catch { found = null; }
+  if (!found || !found.ok) {
+    const msg = String((found && found.message) || '');
+    if (found && found.authError) return { ok: false, auth: true, error: 'Syncro refused to search its assets. The API token probably needs the “' + ASSET_PERM_SEARCH + '” permission.' + PERM_HELP };
+    if (!found || /^Could not reach Syncro/.test(msg)) return { ok: false, offline: true, error: 'Could not reach Syncro. Check the internet connection and try again.' };
+    return { ok: false, error: 'Syncro could not be searched for this serial number (' + oneLine(msg, 160) + '). Try again in a moment.' };
+  }
+  const list = (found.assets || []).filter((a) => a && String(a.serial || '').trim().toLowerCase() === want && cleanId(a.id));
+  return { ok: true, assets: list };
+}
+
+function splitByCustomer(assets, customerId, assetIds) {
+  const same = [];
+  let other = 0;
+  for (const a of assets) {
+    if (String(a.customerId || '') === customerId) {
+      const id = cleanId(a.id);
+      same.push({ id: Number(id), name: oneLine(a.name, 200), updatedAt: isoDate(a.updatedAt), linked: !!(assetIds && assetIds.includes(id)), managed: !!a.managed });
+    } else {
+      other++; // counted only: never named, never identified
+    }
+  }
+  same.sort((x, y) => (Date.parse(y.updatedAt) || 0) - (Date.parse(x.updatedAt) || 0));
+  return { same, other };
+}
+
+// syncro:findAssets. The caller has already checked that the serial is a real one.
+async function findTicketAssets({ subdomain, token, ticketId, serial }) {
+  const conn = connect(subdomain, token);
+  if (conn.error) return { ok: false, error: conn.error };
+  const id = cleanId(ticketId);
+  if (!id) return { ok: false, error: NO_TICKET };
+  const tk = await ticketAssets(conn, token, id);
+  if (!tk.ok) return fail(tk);
+  const found = await exactSerialAssets(subdomain, token, serial);
+  if (!found.ok) return fail(found);
+  const split = splitByCustomer(found.assets, tk.customerId, tk.assetIds);
+  return { ok: true, data: { serialKnown: true, sameCustomer: split.same, otherCustomerCount: split.other, ticketCustomerId: Number(tk.customerId) } };
+}
+
+// Link one asset to the ticket: PUT /tickets/{id} with the existing ids plus this one.
+async function linkAssetToTicket(conn, token, id, assetId, assetIds) {
+  if (!assetIds) {
+    return { linked: false, linkSkipped: true, warning: 'It was not linked to the ticket: the app could not read which devices are already on it, and linking now could have removed them. Add it to the ticket in Syncro.' };
+  }
+  if (assetIds.includes(assetId)) return { linked: true, linkSkipped: false, warning: '' };
+  const merged = assetIds.concat([assetId]).map(Number);
+  const put = await call(conn.base, token, '/tickets/' + id, { method: 'PUT', body: { asset_ids: merged }, perm: 'Tickets - Edit' });
+  if (!put.ok) return { linked: false, linkSkipped: false, warning: 'It could not be linked to the ticket. ' + put.error };
+  // Check it really is there now: the reply's own list, or a fresh read of the ticket.
+  let after = null;
+  const t = put.json && put.json.ticket;
+  if (t && String(t.id) === id && Array.isArray(t.asset_ids)) after = t.asset_ids.map((x) => cleanId(x));
+  if (!after) {
+    const again = await ticketAssets(conn, token, id);
+    if (again.ok && again.assetIds) after = again.assetIds;
+  }
+  if (!after) return { linked: false, linkSkipped: false, warning: 'Syncro took the request to link it to the ticket, but the app could not check that it worked. Check the ticket in Syncro.' };
+  if (!after.includes(assetId)) return { linked: false, linkSkipped: false, warning: 'Syncro did not link it to the ticket. Add it to the ticket in Syncro.' };
+  const lost = assetIds.filter((x) => !after.includes(x)).length;
+  if (lost) return { linked: true, linkSkipped: false, warning: 'It is now on the ticket, but ' + lost + ' other device' + (lost === 1 ? ' is' : 's are') + ' no longer listed on it. Check the ticket in Syncro.' };
+  return { linked: true, linkSkipped: false, warning: '' };
+}
+
+// syncro:saveAsset. Arguments are already validated by the caller (syncro-asset-ipc.js):
+// serialKnown says whether serial is a real one, properties is a clean object of strings.
+async function saveTicketAsset(o) {
+  const { subdomain, token } = o;
+  const conn = connect(subdomain, token);
+  if (conn.error) return { ok: false, error: conn.error };
+  const id = cleanId(o.ticketId);
+  if (!id) return { ok: false, error: NO_TICKET };
+  const wantId = o.assetId == null || o.assetId === '' ? '' : cleanId(o.assetId);
+  const tk = await ticketAssets(conn, token, id);
+  if (!tk.ok) return fail(tk);
+
+  // The same exact-serial search the dialog ran, run again here.
+  let same = [];
+  if (o.serialKnown) {
+    const found = await exactSerialAssets(subdomain, token, o.serial);
+    if (!found.ok) {
+      if (wantId || !o.createUnchecked) return { ok: false, error: found.error + ASSET_NOT_SAVED };
+    } else {
+      const split = splitByCustomer(found.assets, tk.customerId, tk.assetIds);
+      same = split.same;
+      if (split.other > 0 && o.checkedOther !== true) {
+        return { ok: false, error: 'Syncro has this serial number under a different customer. Check it in Syncro, tick “I have checked” and try again.' + ASSET_NOT_SAVED };
+      }
+      if (!wantId && same.length) {
+        return { ok: false, error: 'Syncro already has this ' + (o.kind === 'device' ? 'device' : 'PC') + ' for this customer (asset #' + same[0].id + '). Close this window and open it again to update it instead.' + ASSET_NOT_SAVED };
+      }
+    }
+  }
+
+  let assetId = '';
+  let created = false;
+  let updated = false;
+  if (wantId) {
+    const pick = o.serialKnown ? same.find((a) => String(a.id) === wantId) : null;
+    if (!pick) return { ok: false, error: 'That asset is not one of this customer’s assets with this serial number in Syncro. Close this window, open it again and choose again.' + ASSET_NOT_SAVED };
+    // Read the asset itself: it must still be this customer's, and its other properties are kept.
+    const cur = await call(conn.base, token, '/customer_assets/' + wantId, { perm: 'Assets - View Details', notFound: 'Syncro could not find that asset any more. Close this window and open it again.' + ASSET_NOT_SAVED });
+    if (!cur.ok) return fail(cur);
+    const a = cur.json && (cur.json.asset || cur.json.customer_asset);
+    if (!a || typeof a !== 'object' || String(a.id) !== wantId) return { ok: false, error: UNREADABLE + ASSET_NOT_SAVED };
+    if (String(a.customer_id) !== tk.customerId) return { ok: false, error: 'That asset is not under this ticket’s customer in Syncro. Check it in Syncro.' + ASSET_NOT_SAVED };
+    if (assetManaged(a) && o.confirmedManaged !== true) {
+      return { ok: false, managed: true, error: 'Your Syncro agent looks after this asset. Confirm that you want to update it, then try again.' + ASSET_NOT_SAVED };
+    }
+    const had = a.properties;
+    if (had != null && (typeof had !== 'object' || Array.isArray(had))) return { ok: false, error: UNREADABLE + ASSET_NOT_SAVED };
+    const props = Object.assign({}, had || {}, o.properties || {});
+    const body = { name: o.name, properties: props };
+    if (o.serial) body.asset_serial = o.serial;
+    const put = await call(conn.base, token, '/customer_assets/' + wantId, { method: 'PUT', body, perm: 'Assets - Edit', notFound: 'Syncro could not find that asset any more. Close this window and open it again.' + ASSET_NOT_SAVED });
+    if (!put.ok) return fail(put);
+    assetId = wantId;
+    updated = true;
+  } else {
+    const made = await createAsset({ subdomain, token, customerId: tk.customerId, name: o.name, assetTypeId: o.assetTypeId, assetTypeName: o.assetTypeName, serial: o.serial, properties: o.properties || {} });
+    if (!made || !made.ok) {
+      const msg = String((made && made.message) || '');
+      if (/^Could not reach Syncro/.test(msg)) return { ok: false, error: 'Could not reach Syncro. Check the internet connection and try again. The asset may or may not have been created: check Syncro before you try again.' };
+      return { ok: false, error: (oneLine(msg, 300) || 'Syncro did not create the asset.') + (/[.!?]$/.test(msg) ? '' : '.') + ASSET_NOT_SAVED };
+    }
+    created = true;
+    assetId = cleanId(made.assetId);
+    if (!assetId) {
+      return { ok: true, data: { assetId: null, created, updated, linked: false, linkSkipped: true, warning: 'The asset was created, but Syncro did not say its number, so it was not linked to the ticket. Add it to the ticket in Syncro.' } };
+    }
+  }
+
+  const link = await linkAssetToTicket(conn, token, id, assetId, tk.assetIds);
+  return { ok: true, data: { assetId: Number(assetId), created, updated, linked: link.linked, linkSkipped: link.linkSkipped, warning: link.warning } };
+}
+
 module.exports = { searchAssets, testConnection, lookupTicket, listActiveTickets, listOpenTickets, getCustomer, postComment, listAssetTypes, createAsset, upsertProduct, addTicketLineItem, createEstimate, buildFindingsComment, normalizeBase, syncroHost, subdomainProblem, cleanId };
 // Ticket panel and labour timer (see the block above).
 Object.assign(module.exports, { ticketDetail, ticketHistory, ticketSettings, setTicketStatus, currentUserId, timerState, timerStart, timerStop, plainText });
+// Save this PC to Syncro without duplicates (see the block above).
+Object.assign(module.exports, { assetManaged, findTicketAssets, saveTicketAsset });

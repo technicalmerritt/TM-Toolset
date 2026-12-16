@@ -3871,3 +3871,47 @@ body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #timerModal { dis
 /* Nor does a printed report: the panel and the dialog are never part of a printout. */
 @media print { #ticketPanelWrap, #timerModal { display: none !important; } }
 /* ================= end of ticket panel and labour timer ================= */
+
+/* ================= Save this PC to Syncro (asset-save-ui.js) =================
+   The state block in the "Save this PC / device to Syncro" dialogs: not in Syncro yet,
+   already saved for this customer, or under a different customer. */
+.asv { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; min-width: 0; }
+.asv__state {
+  display: flex; flex-direction: column; gap: 8px; min-width: 0;
+  padding: 10px 12px; border-radius: 9px; font-size: 13px;
+  border: 1px solid var(--border); background: var(--bg);
+}
+.asv__state--ok { border-color: color-mix(in srgb, var(--ok-text, #7fe0ad) 55%, var(--border)); }
+.asv__state--warn {
+  border-color: color-mix(in srgb, var(--warn-text, #f6c871) 60%, var(--border));
+  background: color-mix(in srgb, var(--warn-text, #f6c871) 9%, var(--bg));
+}
+.asv__msg { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.asv__cap { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
+.asv__text { margin: 0; overflow-wrap: anywhere; }
+.asv__text b { font-weight: 600; }
+.asv__note { margin: 0; font-size: 12.5px; color: var(--text-dim); overflow-wrap: anywhere; }
+.asv__choices { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.asv__legend { padding: 0; margin: 0 0 6px; font-size: 12px; color: var(--text-dim); }
+.asv__list { display: flex; flex-direction: column; gap: 4px; }
+.asv__choice {
+  display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer;
+  padding: 6px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-elev);
+}
+.asv__choice span { min-width: 0; overflow-wrap: anywhere; }
+.asv__choice input, .asv__check input { flex: 0 0 auto; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.asv__choice:has(input:checked) { border-color: var(--accent); }
+.asv__check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; cursor: pointer; }
+.asv__check input { margin-top: 2px; }
+.asv__err { margin: 0; font-size: 12.5px; font-weight: 500; color: var(--bad-text, #ff9aa5); }
+.asv__err:empty { display: none; }
+.asv__hint { font-size: 12px; color: var(--text-dim); }
+.field input[hidden], .field select[hidden], .field small[hidden] { display: none !important; }
+/* Light tones: the dim text needs to be a little darker to stay readable at this size. */
+:root[data-tone="light"] .asv__cap, :root[data-tone="light"] .asv__legend,
+:root[data-tone="light"] .asv__note, :root[data-tone="light"] .asv__hint { color: color-mix(in srgb, var(--text) 74%, var(--bg)); }
+
+/* The customer never sees these dialogs. */
+body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #assetModal,
+body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #idevAssetModal { display: none !important; }
+/* ================= end of Save this PC to Syncro ================= */

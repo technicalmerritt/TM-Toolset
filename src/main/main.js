@@ -5535,6 +5535,8 @@ function registerIpc() {
   require('./syncro-thispc-ipc').register(ipcMain, { syncro, syncroAgent, settings, tmLog });
   // ---- Ticket panel and labour timer (syncro:ticket*, syncro:timer*) ----
   require('./syncro-ticket-ipc').register(ipcMain, { settings, syncro, tmLog });
+  // ---- Save this PC to Syncro without duplicates (syncro:findAssets, syncro:saveAsset) ----
+  require('./syncro-asset-ipc').register(ipcMain, { settings, syncro, syncroAgent, tmLog });
 
   // ---- Look up a ticket by its human number (→ id + customer) ----
   ipcMain.handle('syncro:lookup', async (_evt, args) => {
