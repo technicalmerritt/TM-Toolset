@@ -8,7 +8,15 @@
 (function () {
   const D = window.TM_PARTS || {};
   const els = {};
-  let store = { settings: { shopFee: 35, markupValue: 15, markupType: 'amount', includeVat: true }, prices: {}, urls: {}, laptopCost: {}, laptopSuppliers: {} };
+  let store = { settings: { shopFee: 35, markupValue: 15, markupType: 'amount', includeVat: true }, prices: {}, urls: {}, laptopCost: {}, laptopSuppliers: {}, services: [] };
+  // The part last priced on this tab (its trade price edited, or added to a
+  // ticket), for "Diagnosis and quote". Memory only, for this run of the app.
+  let lastPriced = null; // { name, description, trade }
+  function notePriced(name, description, trade) {
+    const t = Number(trade);
+    if (!name || !Number.isFinite(t) || t < 0) return;
+    lastPriced = { name: String(name), description: String(description || name), trade: t };
+  }
   let sub = 'phone', tier = 'preferred', lq = '', lkind = 'screen', ptype = 'screen';
   function ptDef() { return (D.partTypes || []).find((t) => t.id === ptype) || { id: ptype, label: ptype, short: 'Part', search: ptype, gotchas: '' }; }
   function isDb() { return ptype === 'screen' || ptype === 'battery'; }
@@ -76,7 +84,10 @@
   }
   // Round the ex-VAT figure to pence FIRST, then add VAT: Syncro is sent the
   // rounded ex-VAT price and adds 20% itself, so this is what it will bill.
-  function quote(trade) { const ex = Math.round(basePrice(trade) * 100) / 100; return store.settings.includeVat ? Math.round(ex * 120) / 100 : ex; }
+  function quote(trade) { return addVat(Math.round(basePrice(trade) * 100) / 100); }
+  // VAT on an ex-VAT amount that is already in pence, when VAT is switched on.
+  // Shared with "Diagnosis and quote" (window.TMPartsPricing) so both add it the same way.
+  function addVat(ex) { const e = Math.round((Number(ex) || 0) * 100) / 100; return store.settings.includeVat ? Math.round(e * 120) / 100 : e; }
   // Profit badge. Margin is gross margin on the EX-VAT customer price:
   // profit = (part + shop fee + markup) - part cost; margin% = profit / ex-VAT price.
   // VAT is HMRC's, not profit, so it is excluded; card fees are not modelled.
@@ -116,6 +127,7 @@
     if (v === null) return;
     const k = kind + ':' + id + '_' + sup.supplier;
     if (!v.trim()) delete store.prices[k]; else store.prices[k] = parseFloat(v) || 0;
+    { const dev = deviceById(id) || {}; const lbl = kind === 's' ? 'Screen replacement' : 'Battery replacement'; notePriced((dev.name || 'Device') + ' — ' + lbl, lbl + (kind === 's' && sup.type ? (' — ' + sup.type) : '') + ' (fitting included)', kind === 's' ? sTrade(id, sup) : bTrade(id, sup)); }
     persist({ prices: store.prices }); redraw();
   }
   async function editUrl(kind, id, supplier, curr, redraw) {
@@ -148,6 +160,7 @@
     // from goes on the ticket as a private note instead (below).
     const desc = partLabel + (sup.type ? (' — ' + sup.type) : '') + ' (fitting included)';
     const source = ((sup.supplier || '') + (sup.product ? (' ' + sup.product) : '')).trim();
+    notePriced(name, desc, trade);
     if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Add this part to the ticket'))) return;
     syncroBusy = true;
     toast('Adding to ticket…');
@@ -1038,6 +1051,7 @@
       });
       if (v === null) return;
       if (!v.trim()) delete store.laptopCost[key]; else store.laptopCost[key] = parseFloat(v) || 0;
+      { const lbl = ptDef().short + ' replacement'; notePriced(lp.brand + ' ' + lp.model + ' — ' + lbl, lbl + ' (fitting included)', lkind === 'screen' ? lScreenCost(lp) : lBattCost(lp)); }
       persist({ laptopCost: store.laptopCost }); drawLaptopResults(container);
     });
     tradeLine.appendChild(editP);
@@ -1176,19 +1190,137 @@
     return card;
   }
 
+  // ---- Labour and services price list ----
+  // Rows of { id, name, price (ex VAT), taxable }. Saved with the other Parts
+  // settings; main checks the list again before it is written to the stick.
+  const SVC_MAX = 40, SVC_NAME_MAX = 80, SVC_PRICE_MAX = 5000;
+  let svcEdit = null;  // id being edited, or 'new'
+  let svcMsg = '';     // problem with the row being edited
+  function svcId() { return 'svc-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+  function saveServices() { persist({ services: store.services.map((s) => ({ id: s.id, name: s.name, price: s.price, taxable: s.taxable })) }); }
+  function svcFocus(sel) { setTimeout(() => { const n = els.body && els.body.querySelector(sel); if (n) { try { n.focus(); } catch (e) { /* ignore */ } } }, 0); }
+
+  function serviceEditor(row) {
+    const isNew = !row;
+    const f = el('form', 'parts-svc__edit');
+    f.noValidate = true;
+    const fid = isNew ? 'new' : row.id;
+    const nameIn = el('input', 'parts-input parts-svc__name'); nameIn.type = 'text'; nameIn.maxLength = SVC_NAME_MAX; nameIn.id = 'svcName-' + fid; nameIn.value = row ? row.name : ''; nameIn.autocomplete = 'off';
+    const priceIn = el('input', 'parts-input parts-svc__price'); priceIn.type = 'number'; priceIn.min = '0'; priceIn.max = String(SVC_PRICE_MAX); priceIn.step = '0.01'; priceIn.id = 'svcPrice-' + fid; priceIn.value = row ? row.price.toFixed(2) : '';
+    const tax = el('input'); tax.type = 'checkbox'; tax.checked = row ? row.taxable !== false : true; tax.id = 'svcTax-' + fid;
+    const lab = (forId, text, cls) => { const l = el('label', 'parts-field' + (cls ? ' ' + cls : '')); l.htmlFor = forId; l.appendChild(el('span', null, text)); return l; };
+    const ln = lab(nameIn.id, 'Name'); ln.appendChild(nameIn);
+    const lp = lab(priceIn.id, 'Price ex VAT (£)'); lp.appendChild(priceIn);
+    const lt = el('label', 'parts-field parts-field--check'); lt.appendChild(tax); lt.appendChild(el('span', null, 'Charge VAT'));
+    const err = el('p', 'parts-svc__err', svcMsg); err.setAttribute('role', 'alert'); err.id = 'svcErr-' + fid;
+    nameIn.setAttribute('aria-describedby', err.id); priceIn.setAttribute('aria-describedby', err.id);
+    const save = el('button', 'btn btn--primary btn--sm', isNew ? 'Add' : 'Save'); save.type = 'submit';
+    const cancel = el('button', 'btn btn--ghost btn--sm', 'Cancel'); cancel.type = 'button';
+    const acts = el('div', 'parts-svc__acts'); acts.append(cancel, save);
+    f.append(ln, lp, lt, acts, err);
+    cancel.addEventListener('click', () => { svcEdit = null; svcMsg = ''; renderBody(); svcFocus(isNew ? '.parts-svc__add' : '[data-svc-edit="' + fid + '"]'); });
+    f.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel.click(); } });
+    f.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = nameIn.value.replace(/\s+/g, ' ').trim();
+      const raw = priceIn.value.trim();
+      const price = raw === '' ? NaN : Number(raw);
+      let problem = '';
+      if (!name) problem = 'Type a name for this service.';
+      else if (name.length > SVC_NAME_MAX) problem = 'The name is too long. Use ' + SVC_NAME_MAX + ' characters or fewer.';
+      else if (!Number.isFinite(price) || price < 0 || price > SVC_PRICE_MAX) problem = 'Type a price from £0 to £5,000, without the £ sign.';
+      if (problem) { svcMsg = problem; err.textContent = problem; (name ? priceIn : nameIn).focus(); return; }
+      const clean = { name, price: Math.round(price * 100) / 100, taxable: tax.checked };
+      let focusId;
+      if (isNew) { if (store.services.length >= SVC_MAX) return; const id = svcId(); store.services.push(Object.assign({ id }, clean)); focusId = id; }
+      else { const r = store.services.find((x) => x.id === row.id); if (r) Object.assign(r, clean); focusId = row.id; }
+      svcEdit = null; svcMsg = '';
+      saveServices(); renderBody();
+      toast(isNew ? 'Added to your price list.' : 'Price list updated.');
+      svcFocus('[data-svc-edit="' + focusId + '"]');
+    });
+    if (!svcMsg) svcFocus('#' + nameIn.id);
+    return f;
+  }
+
+  function renderServices() {
+    const wrap = el('div', 'parts-view');
+    const top = el('div', 'parts-toolbar');
+    top.appendChild(el('h3', 'parts-h3', 'Labour and services'));
+    const add = el('button', 'btn btn--primary btn--sm parts-svc__add', 'Add a service'); add.type = 'button';
+    const full = store.services.length >= SVC_MAX;
+    add.disabled = full || svcEdit === 'new';
+    add.addEventListener('click', () => { svcEdit = 'new'; svcMsg = ''; renderBody(); });
+    top.appendChild(add);
+    wrap.appendChild(top);
+    wrap.appendChild(el('p', 'muted parts-svc__intro', 'Your prices for labour. Prices are ex VAT: VAT is added in quotes when “Add 20% VAT” is ticked above. Tick these in “Diagnosis and quote” to put them on a ticket or an estimate. Up to ' + SVC_MAX + ' items.' + (full ? ' The list is full, so remove one to add another.' : '')));
+    const list = el('div', 'info-card parts-svc');
+    if (svcEdit === 'new') list.appendChild(serviceEditor(null));
+    if (!store.services.length && svcEdit !== 'new') list.appendChild(el('p', 'muted parts-note', 'No services yet. Use “Add a service” to start your price list.'));
+    store.services.forEach((s) => {
+      if (svcEdit === s.id) { list.appendChild(serviceEditor(s)); return; }
+      const r = el('div', 'parts-svc__row');
+      r.appendChild(el('span', 'parts-svc__rname', s.name));
+      r.appendChild(el('span', 'parts-svc__rprice', money(s.price)));
+      r.appendChild(el('span', 'parts-svc__rvat muted', s.taxable ? 'VAT added' : 'No VAT'));
+      const ed = el('button', 'btn btn--ghost btn--sm', 'Edit'); ed.type = 'button'; ed.dataset.svcEdit = s.id; ed.setAttribute('aria-label', 'Edit ' + s.name);
+      ed.addEventListener('click', () => { svcEdit = s.id; svcMsg = ''; renderBody(); });
+      const rm = el('button', 'btn btn--ghost btn--sm', 'Remove'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove ' + s.name);
+      rm.addEventListener('click', async () => {
+        if (!(await window.tmConfirm({ title: 'Remove this service?', message: 'Remove “' + s.name + '” from your price list?', okLabel: 'Remove' }))) return;
+        const i = store.services.findIndex((x) => x.id === s.id);
+        if (i >= 0) store.services.splice(i, 1);
+        saveServices(); renderBody(); toast('Removed from your price list.');
+        svcFocus('.parts-svc__add');
+      });
+      const acts = el('div', 'parts-svc__acts'); acts.append(ed, rm);
+      r.appendChild(acts);
+      list.appendChild(r);
+    });
+    wrap.appendChild(list);
+    els.body.innerHTML = ''; els.body.appendChild(wrap);
+  }
+
+  // For "Diagnosis and quote" (diagnosis-ui.js): the same price rules this tab
+  // uses, the price list and the part last priced. Copies only: changing what
+  // comes back changes nothing here. The trade cost is passed on only so the
+  // Syncro line carries it, as "Add to ticket" does; it is never shown.
+  window.TMPartsPricing = {
+    ready: () => fetchStore(),
+    includeVat: () => !!store.settings.includeVat,
+    addVat: (ex) => addVat(ex),
+    services: () => (Array.isArray(store.services) ? store.services : []).map((s) => ({ id: s.id, name: s.name, price: s.price, taxable: s.taxable !== false })),
+    lastPart: () => (lastPriced ? { name: lastPriced.name, description: lastPriced.description, price: Math.round(basePrice(lastPriced.trade) * 100) / 100, cost: Math.round(lastPriced.trade * 100) / 100 } : null),
+  };
+
   function syncSubtabs() { if (els.sub) els.sub.querySelectorAll('[data-sub]').forEach((x) => { const on = x.dataset.sub === sub; x.classList.toggle('subtab--active', on); x.setAttribute('aria-pressed', String(on)); }); }
 
   function renderBody() {
     renderPricing();
     if (sub === 'laptops') renderLaptops();
+    else if (sub === 'services') renderServices();
     else if (sub === 'history') renderHistory();
     else if (sub === 'suppliers') renderSuppliers();
     else renderMobile();
   }
 
+  // Read the saved settings once. The Parts tab and "Diagnosis and quote" share it.
+  let fetching = null;
+  function fetchStore() {
+    if (!fetching) {
+      fetching = (async () => {
+        try {
+          const p = await window.parts.get();
+          if (p && typeof p === 'object' && p.ok !== false) store = Object.assign(store, p);
+        } catch (e) { /* defaults */ }
+        if (!Array.isArray(store.services)) store.services = [];
+      })();
+    }
+    return fetching;
+  }
   async function load() {
     if (loaded) { renderBody(); return; }
-    try { const p = await window.parts.get(); if (p) store = Object.assign(store, p); } catch (e) { /* defaults */ }
+    await fetchStore();
     loadPartsDb();
     loaded = true;
     renderBody();

@@ -19,6 +19,7 @@ const settings = require('./settings');
 const backupNas = require('./backup/backup-nas');
 const backupRegister = require('./backup/backup-register');
 const syncro = require('./syncro');
+const quoteCheck = require('./quote-check');
 const syncroAgent = require('./syncro-agent');
 const emsisoft = require('./emsisoft');
 const startup = require('./startup/startup');
@@ -4995,6 +4996,8 @@ function registerIpc() {
       laptopCost: (p.laptopCost && typeof p.laptopCost === 'object') ? p.laptopCost : {},
       // Supplier toggles: only the ones the tech has turned OFF are stored (default on).
       laptopSuppliers: (p.laptopSuppliers && typeof p.laptopSuppliers === 'object') ? p.laptopSuppliers : {},
+      // Labour and services price list (prices only); the starter list until one is saved.
+      services: quoteCheck.partsGetServices(p),
     };
   });
   // In-app live supplier price comparison for the Parts tab.
@@ -5440,13 +5443,14 @@ function registerIpc() {
   // The saved block is rebuilt from known fields only (numbers within range,
   // http/https links, short keys); see cleanPartsSave in parts/parts-db.js.
   // A map that is sent replaces the stored one (that is how deletes work).
+  // The services list is checked and saved with them (quote-check.js), so a
+  // save of one can never overwrite the other.
   ipcMain.handle('parts:save', async (_evt, args) => {
     try {
-      const cfg = await readConfig();
-      cfg.parts = partsStore.cleanPartsSave(args, cfg.parts);
-      await writeConfig(cfg);
+      await updateConfig((cfg) => { cfg.parts = quoteCheck.mergePartsSave(partsStore, args, cfg.parts); });
       return { ok: true };
     } catch (e) {
+      if (e && e.code === 'BAD_SERVICES') return { ok: false, error: 'The labour and services list was not in the right shape, so nothing was saved. Open the Parts & Quotes tab again and retry.' };
       tmLog('parts', 'save', 'failed', (e && e.code) || '');
       return { ok: false, error: 'The Parts settings could not be saved on the USB stick. Check the stick is plugged in and not full, then try again.' };
     }
@@ -5605,30 +5609,12 @@ function registerIpc() {
   // Add a part to a ticket as a billable line item, keeping the catalogue
   // product in sync (upsert first for a product_id + current price; the line
   // item still goes on even if the token can't manage products).
-  ipcMain.handle('syncro:addTicketPart', async (_evt, args) => {
-    const { subdomain, token } = await settings.getForApi();
-    if (!subdomain || !token) return { ok: false, message: 'Configure Syncro in the Settings tab first.' };
-    const a = args || {};
-    let productId = null;
-    let productMsg = '';
-    try {
-      const up = await syncro.upsertProduct({ subdomain, token, name: a.name, priceRetail: a.price, priceCost: a.cost, description: a.description });
-      if (up && up.ok) { productId = up.productId || null; productMsg = up.action || ''; }
-    } catch { /* product sync is best-effort */ }
-    const li = await syncro.addTicketLineItem({
-      subdomain, token,
-      ticketId: a.ticketId, name: a.name, description: a.description,
-      quantity: 1, price: a.price, cost: a.cost, taxable: a.taxable, productId,
-    });
-    if (li && li.ok) return { ok: true, productId, productAction: productMsg };
-    return li;
-  });
-  ipcMain.handle('syncro:createEstimate', async (_evt, args) => {
-    const { subdomain, token } = await settings.getForApi();
-    if (!subdomain || !token) return { ok: false, message: 'Configure Syncro in the Settings tab first.' };
-    const a = args || {};
-    return syncro.createEstimate({ subdomain, token, customerId: a.customerId, ticketId: a.ticketId, name: a.name, note: a.note, lines: a.lines });
-  });
+  // Every argument is checked before any request (quote-check.js): ticket id
+  // digits only, at most 30 lines, names 1 to 200 characters, quantity 1 to 99,
+  // price and cost 0 to 100,000, taxable true or false. The estimate's customer
+  // is read from Syncro's own copy of the ticket, never taken from the page.
+  ipcMain.handle('syncro:addTicketPart', safe(quoteCheck.ticketPartHandler({ settings, syncro })));
+  ipcMain.handle('syncro:createEstimate', safe(quoteCheck.estimateHandler({ settings, syncro })));
 
   // ---- Install the Syncro RMM agent on this PC for the active ticket's customer ----
   // Nothing here trusts a customer NAME from the renderer. The customer is
