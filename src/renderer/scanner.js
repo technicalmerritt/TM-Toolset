@@ -78,6 +78,7 @@
     scanning = true;
     window.TMActivity && window.TMActivity.start('scan', 'Issue scan', 'scanner');
     lastResult = null;
+    if (window.tmScanCards) window.tmScanCards.clear(); // the Windows 11 and security cards (scanner-cards-ui.js)
     els.results.hidden = true;
     els.error.hidden = true;
     els.status.hidden = false;
@@ -108,7 +109,9 @@
       lastResult = res.result;
       render(lastResult);
       const jc = (lastResult && lastResult.counts) || {}, jn = (Number(jc.critical) || 0) + (Number(jc.warning) || 0);
-      if (window.TMJobs) window.TMJobs.signal('scan', { text: jn ? jn + ' problem' + (jn === 1 ? '' : 's') + ' found' : 'No major problems', kind: Number(jc.critical) > 0 ? 'bad' : jn ? 'warn' : 'ok' });
+      const job = { text: jn ? jn + ' problem' + (jn === 1 ? '' : 's') + ' found' : 'No major problems', kind: Number(jc.critical) > 0 ? 'bad' : jn ? 'warn' : 'ok' };
+      if (window.TMJobs) window.TMJobs.signal('scan', job);
+      if (window.tmScanCards) window.tmScanCards.load(job);
     } catch (err) {
       window.TMEta && window.TMEta.abort('scan');
       showError((err && err.message) || String(err), '');

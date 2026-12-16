@@ -33,6 +33,9 @@ contextBridge.exposeInMainWorld('scanner', {
   run: () => ipcRenderer.invoke('scan:run'),
   cancel: () => ipcRenderer.invoke('scan:cancel'),
   exportReport: (opts) => ipcRenderer.invoke('scan:export', opts),
+  cards: () => ipcRenderer.invoke('scan:cards'),
+  cardNote: (which, ticketId) => ipcRenderer.invoke('scan:cardNote', { which: String(which || ''), ticketId: String(ticketId == null ? '' : ticketId) }),
+  cardHandout: () => ipcRenderer.invoke('scan:cardHandout', { which: 'baseline' }),
   onProgress: (cb) => {
     const handler = (_e, msg) => cb(msg);
     ipcRenderer.on('scan:progress', handler);

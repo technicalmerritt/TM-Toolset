@@ -5539,6 +5539,8 @@ function registerIpc() {
   require('./syncro-asset-ipc').register(ipcMain, { settings, syncro, syncroAgent, tmLog });
   // ---- Settings > Data on this stick (stickdata:summary, stickdata:delete) ----
   require('./stickdata-ipc').register(ipcMain, { getDataDir, askDestructive, tmLog, settings, pcbStore, jobsStore, checklistSerial, historySerial });
+  // ---- Issue Scanner cards: Windows 11 readiness and the security check (scan:card*) ----
+  require('./scanner/cards-ipc').register(ipcMain, { settings, syncro, tmLog, scanner, dialog, readConfig, brandName, exportDefaultPath, getWindow: () => mainWindow });
 
   // ---- Look up a ticket by its human number (→ id + customer) ----
   ipcMain.handle('syncro:lookup', async (_evt, args) => {

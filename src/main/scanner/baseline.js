@@ -44,9 +44,11 @@ function evaluate(data, opts) {
   const add = (group, key, label, state, found, fix) => rows.push({ group, key, label, state, found: found || '', fix: state === 'pass' ? '' : (fix || '') });
 
   // ---- Firewall ----
-  if (Array.isArray(sec.firewallDisabled)) {
-    const off = sec.firewallDisabled.map((x) => clean(x, 12)).filter((x) => /^(Domain|Private|Public)$/i.test(x));
-    if (!sec.firewallDisabled.length) add('firewall', 'firewall', 'Windows Firewall', 'pass', 'On for every network type');
+  // PowerShell sends a one-item list as a bare string.
+  const fwOff = typeof sec.firewallDisabled === 'string' && sec.firewallDisabled.trim() ? [sec.firewallDisabled] : sec.firewallDisabled;
+  if (Array.isArray(fwOff)) {
+    const off = fwOff.map((x) => clean(x, 12)).filter((x) => /^(Domain|Private|Public)$/i.test(x));
+    if (!fwOff.length) add('firewall', 'firewall', 'Windows Firewall', 'pass', 'On for every network type');
     else add('firewall', 'firewall', 'Windows Firewall', 'fail', `Off for: ${off.length ? off.join(', ') : 'at least one network type'}`, 'Switch it back on in Windows Security, unless another firewall product has taken over.');
   } else add('firewall', 'firewall', 'Windows Firewall', 'unchecked', 'Could not be read', 'Check Windows Security, Firewall and network protection.');
 
@@ -67,9 +69,14 @@ function evaluate(data, opts) {
   if (Number.isFinite(supportEnd)) {
     if (supportEnd > now) add('updates', 'supported', 'Windows still supported', 'pass', `${osName}${sys.displayVersion ? ' ' + clean(sys.displayVersion, 8) : ''}, supported until ${ukDate(supportEnd)}`);
     else add('updates', 'supported', 'Windows still supported', 'fail', `Support for this version ended on ${ukDate(supportEnd)}`, 'Install the latest Windows feature update, or upgrade or replace the PC.');
+  } else if (/server|LTS[CB]/i.test(str(sys.caption))) {
+    // Server and long-term servicing editions keep their own, longer dates.
+    add('updates', 'supported', 'Windows still supported', 'unchecked', `${osName}. This edition has its own support dates`, 'Check Microsoft\'s support dates for this exact edition.');
+  } else if (build !== null && build > 0 && build < 10240) {
+    add('updates', 'supported', 'Windows still supported', 'fail', `${osName}. Support ended years ago`, 'Replace the PC, or do a clean install of a supported Windows if the hardware is good enough.');
   } else if (build !== null && build > 0 && build < 22000) {
     add('updates', 'supported', 'Windows still supported', 'fail', `${osName}. Support ended on ${ukDate(WIN10_END)}`, 'Upgrade to Windows 11 if the PC is eligible, replace it, or confirm it is enrolled in Extended Security Updates.');
-  } else add('updates', 'supported', 'Windows still supported', 'unchecked', 'Support dates not known yet', 'Open the Boot drive tab once while online, then scan again.');
+  } else add('updates', 'supported', 'Windows still supported', 'unchecked', 'Support dates not known yet', clean(o.unknownFix, 200) || 'Open the Boot drive tab once while online, then scan again.');
 
   const hot = d.lastHotfix ? Date.parse(d.lastHotfix) : NaN;
   if (Number.isFinite(hot) && hot <= now + DAY) {
