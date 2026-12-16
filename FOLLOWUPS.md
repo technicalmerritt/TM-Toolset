@@ -1157,3 +1157,38 @@ earlier attempt fooled it.
 - **Check on Windows 10 and 11:** run from the stick, wait about 10 seconds,
   replug, and look at the drive in File Explorer. Check Defender and Emsisoft
   don't complain.
+
+## 26. Download installer button (0.85.3)
+
+- The owner confirmed "Require Asset Approval" is **off** in Syncro, so the
+  4-minute check in §25.1 should end Confirmed or a clear failure, not "not
+  confirmed".
+- Install agent has a new **Download installer** button. It re-checks the
+  ticket's customer with Syncro, downloads the account-wide installer through
+  the same checks as Install agent (allowed hosts, one-customer link refused,
+  valid Syncro signature, hash checked again when saving), and saves two files
+  to Downloads > TM Toolset - Syncro agent:
+  - `SyncroSetup-account.exe`
+  - `Install Syncro agent for customer <id>.cmd`: fixed text plus the numeric
+    customer id. It checks for administrator rights (`fltmc`); if not
+    elevated it says "Right-click this file and choose Run as administrator".
+    Otherwise it runs the installer with `--customerid <id> --console` and
+    pauses.
+  Then File Explorer opens with the `.cmd` selected. Older scripts for other
+  customers in that folder are deleted first. A link or file in place of the
+  folder is refused. The app never runs either file.
+- The "leftovers" and "stopped" warnings now read the Windows uninstall list
+  (read-only, 15 s limit). If there is no Syncro entry they no longer say to
+  uninstall from Settings > Apps; they say to use Install agent or Download
+  installer. If the list can't be read, the old advice stays.
+- **Check on Windows:**
+  - Press Download installer with a ticket loaded. Explorer should open with
+    the `.cmd` selected. Double-click it: expect the Run as administrator
+    message. Right-click > Run as administrator: the installer should name
+    the ticket's customer. Then check the asset in Syncro.
+  - On the laptop with leftovers and no Apps entry: the warning should say
+    there is nothing to uninstall.
+  - Not known: whether Syncro's installer asks for elevation by itself (its
+    docs could not be reached), hence the admin check in the `.cmd`.
+  - Not checked: `app.getPath('downloads')` when UAC was approved with a
+    different admin account (the files then go to that account's Downloads).
