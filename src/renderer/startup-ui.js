@@ -5,6 +5,7 @@
   let loaded = false;
   let loading = false;
   let allItems = [];
+  let accounts = { names: [], notLoaded: [] }; // the Windows accounts list.ps1 read
 
   function $(s) {
     return document.querySelector(s);
@@ -37,6 +38,7 @@
         return;
       }
       allItems = arr(res.data && res.data.items);
+      accounts = { names: arr(res.data && res.data.accounts).map(String), notLoaded: arr(res.data && res.data.notLoaded).map(String) };
       render();
       // Only mark loaded once a load actually succeeded, so a failed first
       // attempt retries the next time the tab is opened (rather than showing a
@@ -88,6 +90,12 @@
       '<span class="su-advice su-advice--keep">Keep</span> leave on · ' +
       '<span class="su-advice su-advice--optional">Safe to disable</span> optional · ' +
       '<span class="su-advice su-advice--review">Review</span> check it first.';
+    // Which accounts' own items were read (each account has its own Run key and
+    // Startup folder). Names are shown here only.
+    if (accounts.names.length) {
+      legend.prepend(document.createTextNode('Start-up items read for ' + accounts.names.length + ' Windows account' + (accounts.names.length === 1 ? '' : 's') + ': ' + accounts.names.join(', ') + '.'
+        + (accounts.notLoaded.length ? ' ' + accounts.notLoaded.join(', ') + (accounts.notLoaded.length === 1 ? ' is' : ' are') + ' not signed in, so only ' + (accounts.notLoaded.length === 1 ? 'its' : 'their') + ' Startup folder was read.' : '') + ' '));
+    }
     els.list.appendChild(legend);
 
     const groups = {};
@@ -155,6 +163,9 @@
     // The visible name sits in a sibling element, so the toggle itself has no
     // accessible name. Give it one describing exactly what it switches.
     cb.setAttribute('aria-label', 'Run "' + (it.name || 'this item') + '" at startup');
+    // Another account that is not signed in: its on/off setting is in a hive
+    // Windows has not loaded, so it cannot be switched from here.
+    if (it.locked) { cb.disabled = true; lab.title = 'This account is not signed in. Sign in as that account to switch this off, or use Task Manager there.'; }
     const sl = document.createElement('span');
     sl.className = 'slider';
     lab.append(cb, sl);
@@ -204,7 +215,7 @@
         cb.checked = !want;
         toast('Error: ' + ((e && e.message) || e), 'error');
       } finally {
-        cb.disabled = false;
+        cb.disabled = !!it.locked;
       }
     });
 

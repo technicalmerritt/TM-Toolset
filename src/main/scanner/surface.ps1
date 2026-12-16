@@ -1,4 +1,5 @@
-# TM Toolset - online surface / file-system scan (read-only). Needs admin.
+# TM Toolset - File-system check (read-only; shown as "File-system check" on
+# the Issue Scanner tab, not to be confused with Drive Health's Surface read test). Needs admin.
 # Runs Repair-Volume -Scan on each fixed volume (the online equivalent of
 # chkdsk /scan) and reports whether errors were found. Makes no repairs.
 

@@ -16,6 +16,40 @@ $script:StepTotal = 11
 function Step { param($m) $script:StepN++; try { [Console]::Error.WriteLine('@@STEP@@' + [string]$script:StepN + '/' + [string]$script:StepTotal + ' ' + $m) } catch { } }
 function Safe { param([scriptblock]$b) try { & $b } catch { $null } }
 
+# Every Windows account on this PC, not only the admin account running the
+# app. A customer with a standard account is often elevated with a separate
+# admin, and then HKCU and $env:APPDATA are the admin's, not the customer's.
+# Registry checks read each loaded user hive under HKEY_USERS (as privacy.ps1
+# does); file checks read each profile folder. The running account comes first.
+# Local and Microsoft accounts have S-1-5-21 SIDs; work accounts on a PC joined
+# to Microsoft Entra ID (Azure AD) have S-1-12-1 SIDs.
+function Get-UserAccounts {
+  $me = ''
+  try { $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value } catch { $me = '' }
+  $loaded = @{}
+  foreach ($k in @(Get-ChildItem 'Registry::HKEY_USERS' -ErrorAction SilentlyContinue)) {
+    $sid = "$($k.PSChildName)"
+    if ($sid -match '^S-1-(5-21|12-1)-[0-9-]+$') { $loaded[$sid] = $true }
+  }
+  $list = @()
+  foreach ($p in @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' -ErrorAction SilentlyContinue)) {
+    $sid = "$($p.PSChildName)"
+    if ($sid -notmatch '^S-1-(5-21|12-1)-[0-9-]+$') { continue }
+    $dir = "$((Get-ItemProperty -LiteralPath $p.PSPath -Name ProfileImagePath -ErrorAction SilentlyContinue).ProfileImagePath)"
+    if (-not $dir) { continue }
+    $dir = [Environment]::ExpandEnvironmentVariables($dir)
+    $hive = $null
+    if ($sid -eq $me) { $hive = 'HKCU:' } elseif ($loaded.ContainsKey($sid)) { $hive = "Registry::HKEY_USERS\$sid" }
+    $list += New-Object PSObject -Property @{ sid = $sid; name = (Split-Path -Path $dir -Leaf); home = $dir; hive = $hive; me = ($sid -eq $me) }
+  }
+  $mine = @($list | Where-Object { $_.me })
+  if (-not $mine.Count) {
+    $myName = "$env:USERNAME"; if (-not $myName) { $myName = 'this account' }
+    $mine = @(New-Object PSObject -Property @{ sid = $me; name = $myName; home = "$env:USERPROFILE"; hive = 'HKCU:'; me = $true })
+  }
+  return @($mine + @($list | Where-Object { -not $_.me }))
+}
+
 # Any terminating error is reported to stderr with a FATAL marker; nothing goes to stdout.
 trap { try { [Console]::Error.WriteLine('@@FATAL@@' + $_.Exception.Message) } catch { }; exit 1 }
 
@@ -24,6 +58,19 @@ Step 'Reading system information'
 $out = [ordered]@{}
 $out.generatedAt      = (Get-Date).ToString('o')
 $out.collectorVersion = '1.0.0'
+
+# The accounts the per-user checks below read (startup, proxy, policy and .exe
+# hijacks, browser extensions). Names are for the screen only.
+$accounts = @(Safe { Get-UserAccounts })
+if (-not $accounts.Count) { $accounts = @(New-Object PSObject -Property @{ sid = ''; name = "$env:USERNAME"; home = "$env:USERPROFILE"; hive = 'HKCU:'; me = $true }) }
+$hives = @($accounts | Where-Object { $_.hive })
+$homes = @($accounts | Where-Object { $_.home -and (Test-Path -LiteralPath $_.home) })
+$out.accountsChecked = [ordered]@{
+  names    = @($accounts | ForEach-Object { "$($_.name)" })
+  registry = $hives.Count
+  folders  = $homes.Count
+  notLoaded = @($accounts | Where-Object { -not $_.hive } | ForEach-Object { "$($_.name)" })
+}
 
 # ---------- System / OS ----------
 $os   = Safe { Get-CimInstance Win32_OperatingSystem }
@@ -241,25 +288,37 @@ $out.problemDevices = Safe {
 # ---------- Startup items ----------
 $out.startup = Safe {
   $items = @()
+  # account: which Windows account (its place in accountsChecked.names) an entry
+  # belongs to; none for machine-wide entries.
   $runKeys = @(
-    'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run',
-    'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run',
-    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'
+    @{ path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'; account = $null },
+    @{ path = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'; account = $null }
   )
+  for ($i = 0; $i -lt $accounts.Count; $i++) {
+    if ($accounts[$i].hive) { $runKeys += @{ path = ($accounts[$i].hive + '\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'); account = $i } }
+  }
   foreach ($k in $runKeys) {
-    $p = Get-ItemProperty $k
+    $p = Get-ItemProperty -Path $k.path -ErrorAction SilentlyContinue
     if ($p) {
-      $p.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' } | ForEach-Object {
-        $items += [ordered]@{ name = $_.Name; command = "$($_.Value)"; source = 'Registry' }
+      $acct = $k.account
+      $p.PSObject.Properties | Where-Object { @('PSPath', 'PSParentPath', 'PSChildName', 'PSDrive', 'PSProvider') -notcontains $_.Name } | ForEach-Object {
+        $e = [ordered]@{ name = $_.Name; command = "$($_.Value)"; source = 'Registry' }
+        if ($null -ne $acct) { $e.account = $acct }
+        $items += $e
       }
     }
   }
-  $folders = @(
-    "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup",
-    "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Startup"
-  )
+  $folders = @(@{ path = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Startup"; account = $null })
+  for ($i = 0; $i -lt $accounts.Count; $i++) {
+    if ($accounts[$i].home) { $folders += @{ path = (Join-Path $accounts[$i].home 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup'); account = $i } }
+  }
   foreach ($f in $folders) {
-    Get-ChildItem $f -File | ForEach-Object { $items += [ordered]@{ name = $_.Name; command = $_.FullName; source = 'StartupFolder' } }
+    $acct = $f.account
+    Get-ChildItem -LiteralPath $f.path -File -Force -ErrorAction SilentlyContinue | ForEach-Object {
+      $e = [ordered]@{ name = $_.Name; command = $_.FullName; source = 'StartupFolder' }
+      if ($null -ne $acct) { $e.account = $acct }
+      $items += $e
+    }
   }
   $items
 }
@@ -367,8 +426,9 @@ $out.powerPlan = Safe {
 # ---------- Network tamper indicators ----------
 $out.network = [ordered]@{
   hostsEntries = Safe { @(Get-Content "$env:SystemRoot\System32\drivers\etc\hosts" | ForEach-Object { $_.Trim([char]0xFEFF).Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') }) }
-  proxyServer  = Safe { (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings').ProxyServer }
-  autoConfig   = Safe { (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings').AutoConfigURL }
+  # The first account that has one set (the running account is read first).
+  proxyServer  = Safe { foreach ($a in $hives) { $v = "$((Get-ItemProperty -Path ($a.hive + '\Software\Microsoft\Windows\CurrentVersion\Internet Settings') -ErrorAction SilentlyContinue).ProxyServer)"; if ($v) { $v; break } } }
+  autoConfig   = Safe { foreach ($a in $hives) { $v = "$((Get-ItemProperty -Path ($a.hive + '\Software\Microsoft\Windows\CurrentVersion\Internet Settings') -ErrorAction SilentlyContinue).AutoConfigURL)"; if ($v) { $v; break } } }
 }
 
 # ---------- System protection (fast registry check; VSS enumeration can hang) ----------
@@ -409,10 +469,13 @@ $out.policyHijacks = Safe {
     @{ name = 'Control Panel blocked';      path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer'; val = 'NoControlPanel' },
     @{ name = 'Folder Options removed';     path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer'; val = 'NoFolderOptions' }
   )
+  # Read in every account's hive; each restriction is listed once.
   $hits = @()
   foreach ($c in $checks) {
-    $v = (Get-ItemProperty $c.path -Name $c.val -ErrorAction SilentlyContinue).($c.val)
-    if ($v -eq 1) { $hits += $c.name }
+    foreach ($a in $hives) {
+      $v = (Get-ItemProperty -Path ($a.hive + $c.path.Substring(5)) -Name $c.val -ErrorAction SilentlyContinue).($c.val)
+      if ($v -eq 1 -and ($hits -notcontains $c.name)) { $hits += $c.name }
+    }
   }
   $hits
 }
@@ -434,8 +497,10 @@ $out.defaults = Safe {
 # ---------- File association hijack (.exe) ----------
 $out.assocHijack = Safe {
   $issues = @()
-  $uc = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.exe\UserChoice' -ErrorAction SilentlyContinue).ProgId
-  if ($uc -and ($uc -ne 'exefile')) { $issues += ".exe UserChoice = $uc" }
+  foreach ($a in $hives) {
+    $uc = (Get-ItemProperty -Path ($a.hive + '\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.exe\UserChoice') -ErrorAction SilentlyContinue).ProgId
+    if ($uc -and ($uc -ne 'exefile') -and ($issues -notcontains ".exe UserChoice = $uc")) { $issues += ".exe UserChoice = $uc" }
+  }
   $cmd = (Get-ItemProperty 'Registry::HKEY_CLASSES_ROOT\exefile\shell\open\command' -ErrorAction SilentlyContinue).'(default)'
   if ($cmd -and ($cmd -notmatch '"%1"')) { $issues += "exefile open command = $cmd" }
   $issues
@@ -508,12 +573,18 @@ $out.suspiciousTasks = Safe {
 
 Step 'Checking browsers'
 # ---------- Browser extension counts ----------
+# The highest count in any one account, so each figure is one person's browser.
 $out.browserExt = Safe {
-  [ordered]@{
-    chrome  = @(Get-ChildItem "$env:LOCALAPPDATA\Google\Chrome\User Data\Default\Extensions" -Directory -ErrorAction SilentlyContinue).Count
-    edge    = @(Get-ChildItem "$env:LOCALAPPDATA\Microsoft\Edge\User Data\Default\Extensions" -Directory -ErrorAction SilentlyContinue).Count
-    firefox = @(Get-ChildItem "$env:APPDATA\Mozilla\Firefox\Profiles\*\extensions\*" -ErrorAction SilentlyContinue).Count
+  $ext = [ordered]@{ chrome = 0; edge = 0; firefox = 0 }
+  foreach ($a in $homes) {
+    $c = @(Get-ChildItem -LiteralPath (Join-Path $a.home 'AppData\Local\Google\Chrome\User Data\Default\Extensions') -Directory -ErrorAction SilentlyContinue).Count
+    $e = @(Get-ChildItem -LiteralPath (Join-Path $a.home 'AppData\Local\Microsoft\Edge\User Data\Default\Extensions') -Directory -ErrorAction SilentlyContinue).Count
+    $f = @(Get-ChildItem -Path (Join-Path $a.home 'AppData\Roaming\Mozilla\Firefox\Profiles\*\extensions\*') -ErrorAction SilentlyContinue).Count
+    if ($c -gt $ext.chrome) { $ext.chrome = $c }
+    if ($e -gt $ext.edge) { $ext.edge = $e }
+    if ($f -gt $ext.firefox) { $ext.firefox = $f }
   }
+  $ext
 }
 
 Step 'Checking system integrity and clock'

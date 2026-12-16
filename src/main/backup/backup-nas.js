@@ -167,11 +167,20 @@ async function runStage(stage, job, onProgress) {
       onChild: (c) => { child = c; },
       // Our own stop comes first; this later limit is only the fallback.
       timeoutMs: limits.stageMs + limits.graceMs,
-      scriptArgs: namedArgs([['NasHost', t.host], ['Share', t.share], ['Base', t.base], ['Sub', sub], ['KeepDays', def.keepDays ? t.keepDays : '']]),
+      // SkipExtensions: the technician chose to leave browser extension folders
+      // out because the PC may be infected (files stage only).
+      scriptArgs: namedArgs([['NasHost', t.host], ['Share', t.share], ['Base', t.base], ['Sub', sub], ['KeepDays', def.keepDays ? t.keepDays : ''],
+        ['SkipExtensions', (stage === 'files' && job && job.skipExtensions === true) ? '1' : '']]),
       env: credEnv(t.username, t.password),
     });
   } catch (err) {
-    if (!stopped && !/^Timed out/.test((err && err.message) || '')) throw err;
+    if (!stopped && !/^Timed out/.test((err && err.message) || '')) {
+      // PowerShell started but gave no answer that could be read (it was ended,
+      // or crashed). It may already have copied files to the NAS, so main
+      // registers the run with a delete-by date to be safe.
+      if (err && typeof err === 'object' && !/^(Script not found|Could not start PowerShell)/.test(err.message || '')) err.mayHaveWritten = true;
+      throw err;
+    }
     // The script never reached its own clean-up, so the share is still
     // connected with the NAS account. The connection test removes any mapping
     // to the share on its way in and again on its way out.

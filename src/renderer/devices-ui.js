@@ -106,7 +106,7 @@
     const e = window.tmEsc || ((s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
     const data = lastDevices || {};
     const problems = arr(data.problems);
-    const out = ['<p><strong>TM Toolset — Drivers &amp; Devices</strong><br>' + e(new Date().toLocaleString()) + '</p>'];
+    const out = ['<p><strong>TM Toolset — Drivers &amp; Devices</strong><br>' + e(new Date().toLocaleString('en-GB')) + '</p>'];
     if (!problems.length) {
       out.push('<p>No driver problems — all ' + e(data.totalDevices != null ? data.totalDevices : '') + ' devices reporting OK.</p>');
     } else {

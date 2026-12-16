@@ -14,7 +14,8 @@
   const els = {};
   let entry = null;        // what main has stored for this PC (or null)
   let planned = null;      // D.plan(...) for the active job
-  let facts = {};          // things the app worked out itself, e.g. { laptop: true }
+  let facts = {};          // things the app worked out itself, e.g. { laptop: true }, or the intake checklist said ({ data: true })
+  let intakeBackup = false; // the intake checklist says a backup is required before work
   let ready = false;       // first load finished
   let saveTimer = null;
   let pickerOpen = false;
@@ -42,7 +43,7 @@
     toast._t = setTimeout(() => { t.className = 'toast'; }, 3600);
   }
   function ticket() { return (window.activeTicket && window.activeTicket.get && window.activeTicket.get()) || null; }
-  function hhmm(ms) { try { return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); } catch { return ''; } }
+  function hhmm(ms) { try { return new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); } catch { return ''; } }
   function sameDay(a, b) { const x = new Date(a), y = new Date(b); return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate(); }
   // Always day-then-month ("3 Dec"), whatever the PC's region is set to.
   function dayStr(ms) { try { return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); } catch { return ''; } }
@@ -265,13 +266,30 @@
   }
 
   // ---------- summary for the ticket ----------
+  // The intake checklist said a backup is required, but this job's backup step
+  // was skipped, is not done, or was left out by answering No to "Customer's
+  // files on it". Only for jobs that have a backup step.
+  function backupWarning() {
+    if (!intakeBackup || !planned) return '';
+    const inJob = planned.job.groups.some((g) => g[1].some((it) => { const d = D.STEPS[typeof it === 'string' ? it : it.id]; return d && d.auto === 'backup'; }));
+    if (!inJob) return '';
+    const step = planned.steps.find((x) => x.auto === 'backup');
+    const lead = 'The intake checklist says a backup was required before work, but ';
+    if (!step) return lead + 'the backup step was left out (Customer’s files on it: No).';
+    const st = stepState(step).st;
+    if (st === 'skip') return lead + 'the backup step was skipped.';
+    if (st !== 'done') return lead + 'the backup step is not done.';
+    return '';
+  }
   function summaryHtml() {
     const e = window.tmEsc || ((s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
     const c = counts();
     // Say when the job was started if that was not today, and date any tick
     // from an earlier day, so old work is never read as today's.
     const began = entry && entry.startedAt && !sameDay(entry.startedAt, Date.now()) ? ' &middot; job started ' + e(dayStr(entry.startedAt)) : '';
-    const out = ['<p><strong>TM Toolset &mdash; ' + e(planned.job.name) + '</strong><br>' + e(new Date().toLocaleString()) + ' &middot; ' + c.done + ' of ' + c.total + ' steps done' + began + '</p>'];
+    const out = ['<p><strong>TM Toolset &mdash; ' + e(planned.job.name) + '</strong><br>' + e(new Date().toLocaleString('en-GB')) + ' &middot; ' + c.done + ' of ' + c.total + ' steps done' + began + '</p>'];
+    const bw = backupWarning();
+    if (bw) out.push('<p><strong>Warning:</strong> ' + e(bw) + '</p>');
     for (const g of planned.groups) {
       out.push('<p><strong>' + e(g.title) + '</strong></p><ul>');
       for (const s of g.steps) {
@@ -373,6 +391,7 @@
     chip.appendChild(document.createTextNode(def.label + ': '));
     chip.appendChild(el('strong', null, text));
     if (key === 'laptop' && typeof facts.laptop === 'boolean' && !(entry.opts && typeof entry.opts.laptop === 'boolean')) chip.appendChild(document.createTextNode(' (detected)'));
+    if (key === 'data' && !fixed && typeof facts.data === 'boolean' && !(entry.opts && typeof entry.opts.data === 'boolean')) chip.appendChild(document.createTextNode(' (from intake)'));
     if (!fixed) {
       chip.dataset.fkey = 'opt:' + key;
       chip.title = 'Change';
@@ -637,7 +656,26 @@
     }
     return changed;
   }
-  function fact(key, val) {
+  // fact('laptop', bool) from the hardware; fact('data', bool|undefined, opts)
+  // and fact('backupRequired', bool) from the intake checklist. opts.changed
+  // means the technician has just ticked the intake item, so it replaces an
+  // answer chosen by hand on the job (which can still be changed afterwards).
+  function fact(key, val, opts) {
+    if (key === 'backupRequired') {
+      const v = val === true;
+      if (intakeBackup !== v) { intakeBackup = v; if (entry && entry.job) render(); }
+      return;
+    }
+    if (key === 'data') {
+      const v = typeof val === 'boolean' ? val : undefined;
+      let dirty = false;
+      if (facts.data !== v) { if (v === undefined) delete facts.data; else facts.data = v; dirty = true; }
+      if (opts && opts.changed && typeof v === 'boolean' && entry && entry.opts && typeof entry.opts.data === 'boolean') {
+        delete entry.opts.data; scheduleSave(); dirty = true;
+      }
+      if (dirty && entry && entry.job) { replan(); render(); }
+      return;
+    }
     if (key !== 'laptop' || typeof val !== 'boolean' || facts.laptop === val) return;
     facts.laptop = val;
     if (entry && entry.job) { replan(); render(); }
@@ -658,7 +696,7 @@
   // The short results the tools have reported in this run, for "Diagnosis and
   // quote": [{ key, label, text, kind }]. Each text has already been through
   // cleanNote. A fresh copy every time, so a caller cannot change what is kept here.
-  const RESULT_LABELS = { drives: 'Drive health', scan: 'Issue scan', battery: 'Battery', crash: 'Crash history', devices: 'Device problems', overview: 'Quick checks', startup: 'Startup items', debloat: 'Bloatware', privacy: 'Privacy settings', cleanup: 'Junk files', backup: 'Backup' };
+  const RESULT_LABELS = { drives: 'Drive health', scan: 'Issue scan', battery: 'Battery', crash: 'Crash history', devices: 'Device problems', overview: 'Quick checks', startup: 'Startup items', debloat: 'Bloatware', privacy: 'Privacy settings', cleanup: 'Junk files', backup: 'Backup', av: 'Antivirus', repair: 'Windows repairs' };
   function resultLabel(key) {
     if (Object.prototype.hasOwnProperty.call(RESULT_LABELS, key)) return RESULT_LABELS[key];
     const ids = Object.keys(D.STEPS || {});
@@ -676,14 +714,45 @@
     return out;
   }
 
-  window.TMJobs = { signal, fact, presetFor, active, results };
+  // Small measured results a tool keeps for the rest of this job, so restarting
+  // the app does not lose them. Only Drive Health's surface read tests today,
+  // numbers only (jobs-store.js rebuilds them). Nothing is kept without a job,
+  // or for an old job nobody has said to carry on with.
+  function keep(key, list) {
+    if (key !== 'surface' || !entry || !entry.job || stale) return false;
+    entry.surface = (Array.isArray(list) ? list : []).slice(0, 16);
+    scheduleSave();
+    return true;
+  }
+  function kept(key) {
+    if (key !== 'surface' || !entry || !entry.job || stale || !Array.isArray(entry.surface)) return [];
+    return entry.surface.map((x) => Object.assign({}, x));
+  }
+
+  // What a tool recorded in this visit, for the customer report: the result it
+  // reported since the app opened, or else the note kept on this job's step
+  // (which survives a restart). { text, kind, done } or null. Never an old job
+  // nobody has said to carry on with.
+  function recorded(key) {
+    const r = seen[key];
+    if (r && !r.hint && typeof r.text === 'string') return { text: cleanNote(r.text), kind: KINDS.has(r.kind) ? r.kind : '', done: r.done !== false };
+    if (!planned || stale || !entry || !entry.job) return null;
+    for (const s of planned.steps) {
+      if (s.auto !== key) continue;
+      const st = entry.steps && entry.steps[s.id];
+      if (st && st.note) return { text: cleanNote(st.note), kind: KINDS.has(st.kind) ? st.kind : '', done: st.st === 'done' };
+    }
+    return null;
+  }
+
+  window.TMJobs = { signal, fact, presetFor, active, results, keep, kept, recorded };
 
   // ---------- start-up ----------
   async function load() {
     let res = null;
     try { res = (window.jobs && window.jobs.get) ? await window.jobs.get() : null; } catch { res = null; }
     const data = res && res.ok ? res.data : null;
-    if (data && data.job && D.JOBS.some((j) => j.id === data.job)) entry = { job: data.job, opts: data.opts || {}, steps: data.steps || {}, startedAt: data.startedAt };
+    if (data && data.job && D.JOBS.some((j) => j.id === data.job)) entry = { job: data.job, opts: data.opts || {}, steps: data.steps || {}, startedAt: data.startedAt, surface: Array.isArray(data.surface) ? data.surface : [] };
     else if (data && data.dismissed) entry = { job: null, dismissed: true, opts: {}, steps: {} };
     else entry = null;
     stale = 0;
@@ -698,6 +767,8 @@
     replan();
     ready = true;
     render();
+    // Tools that keep results for the job (Drive Health) can pick them up now.
+    try { window.dispatchEvent(new CustomEvent('tm-job-ready')); } catch { /* ignore */ }
     // A PC the stick has not seen, or an old job to ask about: open on the
     // Overview so the question is the first thing shown. Otherwise leave the
     // technician where they were.

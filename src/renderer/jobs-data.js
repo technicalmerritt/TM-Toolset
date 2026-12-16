@@ -26,12 +26,13 @@
     startup: { title: 'Startup items', why: 'Stop things that slow down every start.', go: { tab: 'startup' }, auto: 'startup' },
     drivers: { title: 'Drivers', why: 'Nothing missing or broken in Device Manager.', go: { tab: 'devices' }, auto: 'devices' },
     agent: { title: 'Install the Syncro agent', why: 'Checked against the customer on the ticket.', go: { click: '#ticketAgent', needs: 'ticket' }, open: 'Install agent', auto: 'agent', when: 'managed' },
-    emsisoft: { title: 'Install Emsisoft', why: 'Antivirus for this customer.', go: { click: '#ticketDeployEms', needs: 'ticket' }, open: 'Deploy Emsisoft', auto: 'emsisoft', when: 'managed' },
+    emsisoft: { title: 'Install Emsisoft', why: 'Antivirus for this customer. Ticked when the Issue scan finds Emsisoft running and up to date.', go: { click: '#ticketDeployEms', needs: 'ticket' }, open: 'Deploy Emsisoft', auto: 'emsisoft', when: 'managed' },
+    av: { title: 'Antivirus working', why: 'Emsisoft or Microsoft Defender switched on and up to date. Ticked by the Issue scan.', go: { tab: 'scanner' }, auto: 'av' },
     drives: { title: 'Drive health', why: 'Wear, errors and temperature of every drive.', go: { tab: 'drives' }, auto: 'drives' },
     battery: { title: 'Battery health', why: 'Capacity left, and any swelling: a lifting trackpad, a bulging case or a gap at the seams.', go: { tab: 'battery' }, auto: 'battery', when: 'laptop' },
     scan: { title: 'Issue scan', why: 'Security, stability, storage and maintenance problems in one pass.', go: { tab: 'scanner' }, auto: 'scan' },
     quick: { title: 'Quick checks', why: 'Drives, battery, crashes, devices and network at a glance.', go: { tab: 'overview' }, auto: 'overview' },
-    symptom: { title: 'Diagnose by symptom', why: 'Follow the guide for what the customer reported.', go: { tab: 'diagnose' } },
+    symptom: { title: 'Recent problems', why: 'What Windows logged in the last 7 days: shutdowns, disk and hardware errors, app crashes. Compare it with what the customer reported.', go: { tab: 'diagnose', sub: ['data-dgsub', 'events'] } },
     crash: { title: 'Crash history', why: 'Blue screens and sudden restarts, in plain English.', go: { tab: 'crash' }, auto: 'crash' },
     thermals: { title: 'Temperatures', why: 'Overheating, blocked vents or a failing fan.', go: { tab: 'thermal' } },
     backup: { title: 'Back up first', why: 'Copy their files before any risky work.', go: { tab: 'backup', sub: ['data-bsub', 'nas'] }, auto: 'backup', when: 'data' },
@@ -39,7 +40,7 @@
     verify: { title: 'Check the copy opens', why: 'Open the backup and look for their files.', go: { tab: 'backup', sub: ['data-bsub', 'mount'] } },
     restore: { title: 'Restore on the new PC', why: 'Run the app on the new PC and put the files back.', go: { tab: 'backup', sub: ['data-bsub', 'restore'] } },
     quote: { title: 'Quote parts and labour', why: 'Price the parts and send the estimate to Syncro.', go: { tab: 'parts' }, auto: 'quote' },
-    fix: { title: 'Do the repair', why: 'Tick this when the fault is fixed and tested.', go: { tab: 'repairs' }, open: 'Open Repairs' },
+    fix: { title: 'Do the repair', why: 'Tick this when the fault is fixed and tested. DISM, SFC and Check Disk results show here.', go: { tab: 'repairs' }, open: 'Open Repairs', auto: 'repair' },
     cleanup: { title: 'Clean up junk files', why: 'Free space taken by temporary files.', go: { tab: 'disktools', sub: ['data-sub', 'cleanup'] }, auto: 'cleanup' },
     backups: { title: 'Check their backups ran', why: 'Ask to see the last backup, or check their backup software.', go: null },
     qc: { title: 'Final checks', why: 'Sound, Wi-Fi, USB ports, keyboard, cleaned.', go: { tab: 'checklist', sub: ['data-cksub', 'qc'] }, auto: 'qc' },
@@ -76,7 +77,7 @@
       groups: [
         ['Record it', ['ticket', 'unbox', 'asset', 'spec']],
         ['Clean it up', ['updates', { id: 'debloat', preset: 'newpc' }, { id: 'privacy', preset: 'newpc' }, 'startup', 'drivers']],
-        ['Protect it', ['agent', 'emsisoft', 'drives', 'battery']],
+        ['Protect it', ['agent', 'emsisoft', 'av', 'drives', 'battery']],
         ['Hand it over', ['qc']],
       ],
     },
@@ -87,7 +88,7 @@
         ['Book it in', ['ticket', 'intake', 'backup']],
         ['Find the fault', ['scan', 'symptom', 'crash', 'drives', 'battery', 'inside']],
         ['Quote and fix', ['quote', 'fix']],
-        ['Hand it over', ['qc', 'report']],
+        ['Hand it over', ['av', 'qc', 'report']],
       ],
     },
     {
@@ -97,7 +98,7 @@
         ['Look first', ['ticket', 'lookover', 'scan', 'drives', 'battery']],
         ['Clean it inside', ['dust', 'fans', 'thermals', 'paste']],
         ['Speed it up', ['cleanup', 'startup', 'debloatask', 'updates', 'drivers']],
-        ['Hand it over', ['qc', 'report']],
+        ['Hand it over', ['av', 'qc', 'report']],
       ],
     },
     {
@@ -114,7 +115,7 @@
       groups: [
         ['Look', ['ticket', 'lookover', 'scan', 'updates', 'drives', 'battery']],
         ['Clean it', ['dust', 'fans']],
-        ['Protection', ['agent', 'emsisoft', 'backups', 'cables']],
+        ['Protection', ['agent', 'emsisoft', 'av', 'backups', 'cables']],
         ['Record it', ['report']],
       ],
     },
@@ -196,7 +197,8 @@
   // and the same rule; keep them in step when a tool gains a new result.
   const NOTE_WORDS = new Set(('all applied as at backup bloat check checks clean cleaned clear could crash crashes device disabled drive drivers estimate event events ' +
     'failed finished flagged found freed gb health install installed item items links look made major mb no not nothing of off ok on private problem problems ' +
-    'readable ready record removed report run saved sent startup switched syncro ticked to wear worst yet').split(' '));
+    'readable ready record removed report run saved sent startup switched syncro ticked to wear worst yet ' +
+    'active antivirus chkdsk date defender dism emsisoft fix needs out repaired restart sfc up').split(' '));
   const NOTE_NUM = /^\d{1,4}(\.\d)?%?$/;
   function cleanNote(v) {
     const t = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();

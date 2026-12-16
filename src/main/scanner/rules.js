@@ -6,6 +6,11 @@
 const win11 = require('./win11');
 
 const SEVERITY_WEIGHT = { critical: 22, warning: 9, info: 0, ok: 0 };
+// SSD wear, in the same bands as Drive Health (renderer/drives-ui.js): health is
+// 100 minus wear, below 85% is "Caution" and below 55% is "Failing". So more
+// than 15% worn is Caution and more than 45% worn is Failing.
+const WEAR_CAUTION = 16;
+const WEAR_FAILING = 46;
 
 function num(v, fallback = 0) {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
@@ -235,13 +240,13 @@ function evaluate(d, now) {
         });
       }
       const wear = num(p.wearPct, -1);
-      if (wear >= 80) {
-        add('warning', 'Storage', `SSD heavily worn: ${p.friendlyName}`, `Estimated wear is ${wear}% of rated endurance.`, {
+      if (wear >= WEAR_FAILING) {
+        add('warning', 'Storage', `SSD heavily worn: ${p.friendlyName}`, `Estimated wear is ${wear}% of rated endurance. Drive Health rates this drive as Failing.`, {
           recommendation: 'Plan a replacement; back up important data.',
           detail: diskDetail(p),
         });
-      } else if (wear >= 50) {
-        add('info', 'Storage', `SSD wear: ${p.friendlyName}`, `Estimated wear is ${wear}% of rated endurance — monitor over time.`, { detail: diskDetail(p) });
+      } else if (wear >= WEAR_CAUTION) {
+        add('info', 'Storage', `SSD wear: ${p.friendlyName}`, `Estimated wear is ${wear}% of rated endurance. Drive Health rates this drive as Caution — monitor over time.`, { detail: diskDetail(p) });
       }
       const temp = num(p.temperatureC, 0);
       if (temp >= 70) {
@@ -436,7 +441,7 @@ function evaluate(d, now) {
       .map((x) => `Disk ${x.harddisk} — ${x.model}${x.serial ? ' (S/N ' + x.serial + ')' : ''}`);
     const where = named.length ? named.join('; ') : 'an attached drive (disk number not recorded in the events)';
     add('critical', 'Storage', 'Disk I/O errors in the event log', `${diskErrTotal} disk-controller error event(s) in the last 14 days on: ${where}. Often a failing drive or a bad cable/port.`, {
-      recommendation: 'Check the identified drive(s) below — the Drive Health tab (SMART) and a surface scan will show whether it is a failing drive or just a bad cable/port.',
+      recommendation: 'Check the identified drive(s) below — the Drive Health tab (SMART and a Surface read test) will show whether it is a failing drive or just a bad cable/port.',
       explain: '"Disk" controller errors mean Windows retried or failed an I/O to a specific physical disk. The disk number below (Disk 0, 1, 2…) matches Disk Management / the physical drive, so you can tell which drive it was.',
       detail: byDisk.map((x) => `Disk ${x.harddisk}: ${x.count}× — ${x.model}${x.serial ? ' (S/N ' + x.serial + ')' : ''}`).join('\n'),
     });
@@ -470,9 +475,14 @@ function evaluate(d, now) {
   }
 
   // ---------- Performance / maintenance ----------
-  const startup = arr(d.startup);
-  if (startup.length >= 12) {
-    add('warning', 'Performance', `${startup.length} startup programs`, 'A high number of auto-start programs slows boot and steals memory.', {
+  // Every account's entries are listed, but one person only meets the
+  // machine-wide ones plus their own, so the count is for the busiest account.
+  const startupAll = arr(d.startup);
+  const perAcct = {};
+  for (const s of startupAll) if (s && s.account != null) perAcct[s.account] = (perAcct[s.account] || 0) + 1;
+  const startupN = startupAll.filter((s) => s && s.account == null).length + Math.max(0, ...Object.values(perAcct));
+  if (startupN >= 12) {
+    add('warning', 'Performance', `${startupN} startup programs`, 'A high number of auto-start programs slows boot and steals memory.', {
       recommendation: 'Disable non-essential startup items, then restart to feel the difference.',
       explain:
         'Usually safe to disable: software updaters and "helpers" (Adobe, Java, iTunes, Spotify, Steam, printer/vendor updaters), chat and cloud apps you do not need the moment you log in, and pre-installed bloatware. Keep enabled: antivirus/security, touchpad / audio / graphics utilities, and any backup or sync tool you rely on. Disabling only stops it launching at startup — you can still open it manually any time.',
@@ -480,10 +490,10 @@ function evaluate(d, now) {
         { label: 'Open Startup settings', token: 'startup-apps' },
         { label: 'Open Task Manager', token: 'task-manager' },
       ],
-      detail: startup.slice(0, 25).map((s) => `${s.name}  —  ${s.command}`).join('\n'),
+      detail: startupAll.slice(0, 25).map((s) => `${s.name}  —  ${s.command}`).join('\n'),
     });
-  } else if (startup.length >= 7) {
-    add('info', 'Performance', `${startup.length} startup programs`, 'Worth a quick trim if boot feels slow.', { detail: startup.map((s) => `${s.name}  —  ${s.command}`).join('\n') });
+  } else if (startupN >= 7) {
+    add('info', 'Performance', `${startupN} startup programs`, 'Worth a quick trim if boot feels slow.', { detail: startupAll.map((s) => `${s.name}  —  ${s.command}`).join('\n') });
   }
 
   const mem = d.memory || {};
@@ -944,4 +954,4 @@ function buildSummary(sys, counts) {
   return line;
 }
 
-module.exports = { evaluate, win11Cpu, win11Readiness, win11Release, smartDriveName, userinitAltered };
+module.exports = { WEAR_CAUTION, WEAR_FAILING, evaluate, win11Cpu, win11Readiness, win11Release, smartDriveName, userinitAltered };

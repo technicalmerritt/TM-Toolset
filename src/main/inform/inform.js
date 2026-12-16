@@ -47,7 +47,7 @@ function buildTextReport(d, opts) {
     L.push('    ' + (k + ':').padEnd(20) + ' ' + v);
   };
 
-  L.push('TM Toolset — System Information', 'Generated ' + new Date().toLocaleString());
+  L.push('TM Toolset — System Information', 'Generated ' + new Date().toLocaleString('en-GB'));
 
   const os = d.os || {};
   section('Operating System');

@@ -19,7 +19,7 @@
     return n;
   }
   function fmtTime(iso) {
-    try { return new Date(iso).toLocaleString(); } catch { return iso || ''; }
+    try { return new Date(iso).toLocaleString('en-GB'); } catch { return iso || ''; }
   }
 
   // Splits the crash dumps into recent ones (written in the last 30 days) and old
@@ -48,7 +48,7 @@
   const COMMON_DRIVER = 'A device driver (graphics, network, storage, chipset or a third-party filter such as antivirus) is the usual culprit.';
   const FIX_DRIVERS = 'Update — or if it started recently, roll back — graphics, chipset, network and storage drivers. Note any driver named on the blue screen.';
   const FIX_RAM = 'Test the memory (Windows Memory Diagnostic, or MemTest86 for a thorough pass); reseat the sticks.';
-  const FIX_DISK = 'Check the drive — SMART/Drive Health tab, a surface scan, and the SATA/NVMe cable or slot; run chkdsk.';
+  const FIX_DISK = 'Check the drive — SMART and a Surface read test on the Drive Health tab, and the SATA/NVMe cable or slot; run chkdsk.';
   const FIX_SFC = 'Repair Windows files: DISM /Online /Cleanup-Image /RestoreHealth then sfc /scannow.';
 
   const CODES = {
@@ -184,7 +184,7 @@
     const e = window.tmEsc || ((s) => s);
     const data = lastCrash || {};
     const dumps = arr(data.dumps), events = arr(data.events);
-    const out = ['<p><strong>TM Toolset — Crash Analysis</strong><br>' + e(new Date().toLocaleString()) + '</p>'];
+    const out = ['<p><strong>TM Toolset — Crash Analysis</strong><br>' + e(new Date().toLocaleString('en-GB')) + '</p>'];
     if (!dumps.length && !events.length) {
       out.push('<p>No crash dumps or bug-check / unexpected-restart events on record. Clean recent history.</p>');
     } else {

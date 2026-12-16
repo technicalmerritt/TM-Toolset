@@ -487,13 +487,13 @@
   function bitlockerText() {
     if (!blData) return '';
     const id = pcIdentityLines();
-    let t = 'TM Toolset - BitLocker recovery keys\n' + (new Date().toLocaleString()) + '\n' + (id.length ? id.join('\n') + '\n' : '') + '\n';
+    let t = 'TM Toolset - BitLocker recovery keys\n' + (new Date().toLocaleString('en-GB')) + '\n' + (id.length ? id.join('\n') + '\n' : '') + '\n';
     for (const vv of (blData.volumes || [])) { t += (vv.mount || '?') + '  [' + vv.protection + ']\n'; for (const k of (vv.keys || [])) { t += '  ID  ' + k.id + '\n  KEY ' + k.password + '\n'; } t += '\n'; }
     return t;
   }
   function bitlockerHtml() {
     const e = window.tmEsc || ((s) => ('' + s));
-    let h = '<p><strong>TM Toolset - BitLocker recovery keys</strong><br>' + e(new Date().toLocaleString()) + pcIdentityLines().map((l) => '<br>' + e(l)).join('') + '</p>';
+    let h = '<p><strong>TM Toolset - BitLocker recovery keys</strong><br>' + e(new Date().toLocaleString('en-GB')) + pcIdentityLines().map((l) => '<br>' + e(l)).join('') + '</p>';
     for (const vv of ((blData && blData.volumes) || [])) {
       h += '<p><strong>' + e(vv.mount || '?') + '</strong> [' + e(vv.protection) + ']</p><ul>';
       for (const k of (vv.keys || [])) h += '<li>ID ' + e(k.id) + '<br>KEY ' + e(k.password) + '</li>';
@@ -571,6 +571,17 @@
     $('#pfPickC').addEventListener('click', () => window.bios.pickDump().then((p) => { if (p) { pfC = p; els.pfCand.value = p; } }));
     $('#pfGo').addEventListener('click', runPreflight);
     $('#blGo').addEventListener('click', runBitlocker);
+    // Other tools (the NAS backup) send the technician here to save the
+    // recovery key: open Safeguards and read the keys, ready to save or post.
+    window.tmBitlockerKeys = {
+      open() {
+        const tab = document.querySelector('.tab[data-tab="bios"]');
+        if (tab) tab.click();
+        showSub('safeguards');
+        runBitlocker();
+        const b = $('#blGo'); if (b) b.focus();
+      },
+    };
     $('#blSave').addEventListener('click', () => { saveBitlockerKeys().catch((e) => toast('The file could not be saved: ' + ((e && e.message) || e))); });
     $('#blSyncro').addEventListener('click', async () => {
       if (!window.tmSyncroPost) { toast('Syncro not available.'); return; }

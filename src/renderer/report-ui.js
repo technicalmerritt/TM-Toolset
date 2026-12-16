@@ -76,6 +76,44 @@
   }
   function healthWord(p) { return p >= 85 ? 'Good' : p >= 55 ? 'Fair' : 'Needs attention'; }
   function pillCls(p) { return p >= 85 ? 'good' : p >= 55 ? 'warn' : 'bad'; }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
+  // What a tool recorded during this visit (TMJobs.recorded in jobs-ui.js), or null.
+  function rec(key) { try { return (window.TMJobs && window.TMJobs.recorded) ? window.TMJobs.recorded(key) : null; } catch { return null; } }
+  function recCount(key, re) { const r = rec(key); const m = r && re.exec(r.text || ''); return m ? Number(m[1]) || 0 : 0; }
+
+  // The report's wording follows the guided job, when one is running.
+  const JOB_WORDS = {
+    newpc: { title: 'New PC Handover', did: 'We set up this new computer and checked it over' },
+    repair: { title: 'Service Report', did: 'We worked on this computer and checked it over' },
+    tuneup: { title: 'Service Report', did: 'We tuned up this computer and checked it over' },
+    health: { title: 'Health Check Report', did: 'We carried out a health check on this computer' },
+    visit: { title: 'Maintenance Report', did: 'We carried out a maintenance check on this computer' },
+    used: { title: 'Condition Report', did: 'We checked this computer over' },
+  };
+  function jobWords() {
+    let j = null;
+    try { j = window.TMJobs && window.TMJobs.active ? window.TMJobs.active() : null; } catch { j = null; }
+    return (j && JOB_WORDS[j.id]) || { title: 'Service Report', did: 'We checked this computer over' };
+  }
+  // Work this visit actually recorded (never assumed), in plain words.
+  function workDone() {
+    const out = [];
+    const priv = Math.max(recCount('privacy', /^(\d+) applied/), (window.TMPrivacy && window.TMPrivacy.appliedCount) ? window.TMPrivacy.appliedCount() : 0);
+    if (priv) out.push('turned off ' + plural(priv, 'privacy or advertising setting'));
+    const rm = recCount('debloat', /^(\d+) removed/);
+    if (rm) out.push('removed ' + plural(rm, 'unwanted program'));
+    const off = recCount('startup', /^(\d+) of \d+ switched off/);
+    if (off) out.push('stopped ' + plural(off, 'program') + ' starting with Windows');
+    const cl = rec('cleanup');
+    if (cl && cl.done && /freed$/.test(cl.text || '')) out.push('cleared ' + cl.text.replace(/ freed$/, '') + ' of junk files');
+    const rp = rec('repair');
+    // SFC and DISM repair Windows files; Check Disk fixes the drive's file system.
+    if (rp && /^(SFC|DISM) repaired$/i.test(rp.text || '')) out.push('repaired damaged Windows files');
+    else if (rp && /^CHKDSK repaired$/i.test(rp.text || '')) out.push('fixed file-system errors on the drive');
+    const bk = rec('backup');
+    if (bk && bk.done && bk.text === 'Backup finished') out.push('backed up your files');
+    return out;
+  }
 
   function buildReport(data) {
     const inf = (data.inf && data.inf.ok && data.inf.data) || {};
@@ -89,26 +127,32 @@
     const ticket = (els.ticket.value || '').trim();
     const tech = (els.tech.value || '').trim();
     const notes = (els.notes.value || '').trim();
-    const dateStr = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+    const dateStr = new Date().toLocaleDateString('en-GB', { year: 'numeric', month: 'long', day: 'numeric' });
 
     const issues = [];
 
-    // Storage
+    // Storage. Health is Drive Health's own verdict (SMART plus any surface read
+    // test), so a drive that failed its read test can never print as healthy.
+    // The shop's USB stick is left out; other USB drives are listed after the
+    // customer's own and never change the verdict.
     let storageRows = '';
-    let worst = 100;
-    for (const d of drives) {
+    const ownDrives = drives.filter((d) => d && !d.appStick);
+    const isExt = (d) => !!(window.tmDriveExternal && window.tmDriveExternal(d));
+    const ordered = ownDrives.filter((d) => !isExt(d)).concat(ownDrives.filter(isExt));
+    for (const d of ordered) {
+      const ext = isExt(d);
       const h = window.tmDriveHealth ? window.tmDriveHealth(d) : 100;
       const temp = num(d.temperatureC) ? num(d.temperatureC) + ' °C' : '-';
+      const name = esc(d.model || ('Disk ' + d.number)) + (ext ? ' (USB drive)' : '');
       if (h == null) {
-        issues.push('storage');
-        storageRows += '<tr><td>' + esc(d.model || ('Disk ' + d.number)) + '</td><td>Unknown</td><td>' + temp + '</td><td><span class="rep-pill rep-pill--warn">SMART not readable</span></td></tr>';
+        if (!ext) issues.push('storage');
+        storageRows += '<tr><td>' + name + '</td><td>Unknown</td><td>' + temp + '</td><td><span class="rep-pill rep-pill--warn">SMART not readable</span></td></tr>';
         continue;
       }
-      if (h < worst) worst = h;
-      if (h < 85) issues.push('storage');
-      storageRows += '<tr><td>' + esc(d.model || ('Disk ' + d.number)) + '</td><td>' + h + '% (' + healthWord(h) + ')</td><td>' + temp + '</td><td><span class="rep-pill rep-pill--' + pillCls(h) + '">' + (h >= 85 ? 'Healthy' : h >= 55 ? 'Monitor' : 'At risk') + '</span></td></tr>';
+      if (h < 85 && !ext) issues.push('storage');
+      storageRows += '<tr><td>' + name + '</td><td>' + h + '% (' + healthWord(h) + ')</td><td>' + temp + '</td><td><span class="rep-pill rep-pill--' + pillCls(h) + '">' + (h >= 85 ? 'Healthy' : h >= 55 ? 'Monitor' : 'At risk') + '</span></td></tr>';
     }
-    if (!drives.length) storageRows = '<tr><td colspan="4" class="rep-muted">No drive details available.</td></tr>';
+    if (!ordered.length) storageRows = '<tr><td colspan="4" class="rep-muted">No drive details available.</td></tr>';
 
     // Battery
     let batterySec = '';
@@ -126,33 +170,51 @@
         '</div></div>';
     }
 
-    // Stability
-    const dumps = arr(crD.dumps).length;
-    if (dumps > 0) issues.push('crashes');
-    const stabilityLine = dumps > 0
-      ? 'The records show ' + dumps + ' recent crash' + (dumps === 1 ? '' : 'es') + ' (blue screens). We reviewed these as part of the service.'
-      : 'No recent crashes or blue screens were found - the system has been stable.';
+    // Stability: the same 30-day count as the Crash tab, the Overview and the
+    // Passport (TMCrash.tally), plus blue screens logged with no dump file.
+    let stabilityLine;
+    if (data.cr && data.cr.ok && data.cr.data) {
+      const tl = (window.TMCrash && window.TMCrash.tally) ? window.TMCrash.tally(crD) : { recent: arr(crD.dumps).length, older: 0, days: 30 };
+      const cut = Date.now() - tl.days * 86400000;
+      const logged = tl.recent ? 0 : arr(crD.events).filter((e) => e && e.kind === 'bugcheck' && Date.parse(e.time) >= cut).length;
+      const n = tl.recent || logged;
+      if (n > 0) issues.push('crashes');
+      stabilityLine = n > 0
+        ? 'The records show ' + plural(n, 'crash', 'crashes') + ' (blue screens) in the last ' + tl.days + ' days.' + (rec('crash') ? ' We looked at the crash records during this visit.' : '')
+        : 'No crashes or blue screens were recorded in the last ' + tl.days + ' days.';
+    } else stabilityLine = 'The crash records could not be read on this visit.';
 
-    // Devices
-    const probs = num(devD.problemCount);
-    if (probs > 0) issues.push('devices');
-    const deviceLine = probs > 0
-      ? probs + ' device' + (probs === 1 ? '' : 's') + ' had a driver problem that we looked at.'
-      : 'All hardware is installed correctly with no driver problems.';
+    // Devices: what Device Manager shows now. A problem still showing is
+    // outstanding, whatever was tried.
+    let deviceLine;
+    if (data.dev && data.dev.ok && data.dev.data) {
+      const probs = num(devD.problemCount);
+      if (probs > 0) issues.push('devices');
+      deviceLine = probs > 0
+        ? 'Outstanding: ' + plural(probs, 'device') + ' still ' + (probs === 1 ? 'shows' : 'show') + ' a driver problem in Windows Device Manager.'
+        : 'All hardware is installed correctly with no driver problems.';
+    } else deviceLine = 'The device details could not be read on this visit.';
 
     // Privacy & telemetry
     const privD = (data.priv && data.priv.ok && data.priv.data) || {};
     const privItems = arr(privD.items);
     let privacySec = '';
-    if (privItems.length) {
-      const appl = privItems.filter((i) => i.state !== 'na');
-      const privCnt = appl.filter((i) => i.state === 'private').length;
-      const pct = appl.length ? Math.round((privCnt / appl.length) * 100) : 100;
-      if (pct < 55) issues.push('privacy');
+    if (privItems.length && window.TMPrivacy && window.TMPrivacy.rate) {
+      // The Privacy tab's own rating: scored against the settings the shop
+      // recommends for this job (so a correctly set-up PC is not marked down),
+      // with the same words and bands as the tab.
+      let job = null;
+      try { job = window.TMJobs && window.TMJobs.active ? window.TMJobs.active() : null; } catch { job = null; }
+      const sc = window.TMPrivacy.rate(privItems, { newpc: !!(job && job.id === 'newpc') });
+      if (sc.pct != null && sc.pct < 50) issues.push('privacy');
+      const applied = Math.max(recCount('privacy', /^(\d+) applied/), window.TMPrivacy.appliedCount ? window.TMPrivacy.appliedCount() : 0);
+      const said = applied
+        ? 'During this visit we turned off ' + plural(applied, 'Windows tracking, advertising or suggestion setting') + '.'
+        : 'This is how this PC&rsquo;s Windows privacy and telemetry settings are set at the moment.';
       privacySec = '<div class="rep-sec"><h2>Privacy &amp; telemetry</h2><div class="rep-kv">' +
-        '<div class="k">Privacy rating</div><div class="v">' + pct + '% <span class="rep-pill rep-pill--' + pillCls(pct) + '">' + healthWord(pct) + '</span></div>' +
-        '<div class="k">Settings private</div><div class="v">' + privCnt + ' of ' + appl.length + '</div>' +
-        '</div><p class="rep-line rep-gap-top">We reviewed this PC&rsquo;s Windows privacy and telemetry settings &mdash; turning off usage tracking, advertising IDs and unnecessary background data collection where appropriate.</p></div>';
+        '<div class="k">Privacy rating</div><div class="v">' + (sc.pct == null ? 'Could not be read' : sc.pct + '% <span class="rep-pill rep-pill--' + sc.cls + '">' + esc(sc.rating) + '</span>') + '</div>' +
+        (sc.pct == null ? '' : '<div class="k">Settings private</div><div class="v">' + sc.priv + ' of the ' + sc.total + ' we recommend' + (sc.allTotal !== sc.total ? ' (' + sc.allPriv + ' of ' + sc.allTotal + ' in all)' : '') + '</div>') +
+        '</div><p class="rep-line rep-gap-top">' + said + ' The rating counts only the settings we recommend for this computer; the others are left as Windows set them.</p></div>';
     }
 
     // Intake / QC checklist (optional). Only renders if the Checklists tab has
@@ -176,11 +238,15 @@
       }
     } catch (e) { checklistSec = ''; }
 
-    // Verdict
+    // Verdict: what this visit was (from the guided job), the work it recorded,
+    // and the state the checks found. Nothing is claimed that was not recorded.
+    const jw = jobWords();
+    const work = workDone();
     const verdictLevel = issues.length ? 'warn' : 'good';
-    const verdict = issues.length
-      ? 'We carried out a full health check and addressed the points below. A few areas are worth keeping an eye on (see the relevant sections).'
-      : 'We carried out a full health check and this computer is in good working order.';
+    const verdict = jw.did + '.' + (work.length ? ' During this visit we ' + (work.length > 1 ? work.slice(0, -1).join(', ') + ' and ' + work[work.length - 1] : work[0]) + '.' : '') + (issues.length
+      ? ' A few areas are worth keeping an eye on (see the relevant sections below).'
+      : ' In the checks below, this computer is in good working order.');
+    const subTitle = (work.length || notes) ? 'PC health &amp; work summary' : 'PC health summary';
 
     const metaBits = [];
     if (customer) metaBits.push('<div><span>Customer</span><br><b>' + esc(customer) + '</b></div>');
@@ -193,7 +259,7 @@
       '<div class="report">' +
       '<div class="report__head">' +
         '<div class="report__brand">' + (logoSvg || '<strong>Technical Merritt<br>Computer Services</strong>') + '</div>' +
-        '<div class="report__title"><h1>Service Report</h1><div class="sub">PC health &amp; work summary</div></div>' +
+        '<div class="report__title"><h1>' + esc(jw.title) + '</h1><div class="sub">' + subTitle + '</div></div>' +
       '</div>' +
       '<div class="report__meta">' + metaBits.join('') + '</div>' +
       '<div class="report__verdict report__verdict--' + verdictLevel + '">' + esc(verdict) + '</div>' +
@@ -222,7 +288,7 @@
       '<div class="report__foot"><span>Technical Merritt Computer Services</span><span>Prepared with TM Toolset &middot; ' + esc(dateStr) + '</span></div>' +
       '</div>';
 
-    const standalone = '<!doctype html><html><head><meta charset="utf-8">' + REPORT_CSP + '<title>Service Report' + (customer ? ' - ' + esc(customer) : '') + '</title><style>body{background:#eef1f5;margin:0;padding:24px;}' + REPORT_CSS + '</style></head><body>' + inlineStyles(body) + '</body></html>';
+    const standalone = '<!doctype html><html><head><meta charset="utf-8">' + REPORT_CSP + '<title>' + esc(jw.title) + (customer ? ' - ' + esc(customer) : '') + '</title><style>body{background:#eef1f5;margin:0;padding:24px;}' + REPORT_CSS + '</style></head><body>' + inlineStyles(body) + '</body></html>';
     return { body, standalone, customer };
   }
 

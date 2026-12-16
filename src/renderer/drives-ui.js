@@ -6,7 +6,7 @@
   let loading = false;
   let lastDrives = [];
   const progressNodes = {}; // `${disk}:${kind}` -> text node for live test progress
-  const surfaceByDisk = {}; // disk number -> last surface-scan summary, feeds the health verdict
+  const surfaceByDisk = {}; // disk number -> last surface read test summary, feeds the health verdict
   const cardRefreshers = {}; // disk number -> () => re-evaluate that card's health ring
 
   function $(s) { return document.querySelector(s); }
@@ -171,20 +171,61 @@
     }
     return false;
   }
-  function summariseSurface(d) {
+  // A number standing for this particular drive (its serial and model run
+  // through a short hash), so a result never moves to another drive that is
+  // given the same disk number and size, such as the next one put in a dock.
+  // The serial itself is never kept.
+  function driveSig(dr) {
+    const s = String((dr && dr.serial) || '').trim() + '|' + String((dr && dr.model) || '').trim();
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    return h >>> 0;
+  }
+  function summariseSurface(d, dr) {
     return {
+      disk: num(dr && dr.number),
+      sizeGB: num(dr && dr.sizeGB),
+      sig: driveSig(dr),
       readErrors: num(d.readErrors),
       slow: arr(d.slowRegions).length,
       maxMs: num(d.maxMsPerBlock),
       avgMs: num(d.avgMsPerBlock),
       tested: num(d.regionsTested),
+      at: Date.now(),
     };
+  }
+  // The last surface read test of this drive: from this session, or kept on
+  // the guided job (so a restart in the middle of a job does not lose it). A
+  // result only counts for a disk of the same number AND size, so a swapped
+  // drive never inherits another drive's result.
+  function sameDisk(s, dr) {
+    return !!s && num(s.disk, -1) === num(dr && dr.number, -2) && (!num(s.sizeGB) || !num(dr && dr.sizeGB) || num(s.sizeGB) === num(dr.sizeGB))
+      && (typeof s.sig !== 'number' || s.sig === driveSig(dr));
+  }
+  function surfaceFor(dr) {
+    if (!dr) return null;
+    const mem = surfaceByDisk[dr.number];
+    if (sameDisk(mem, dr)) return mem;
+    const keptList = (window.TMJobs && window.TMJobs.kept) ? window.TMJobs.kept('surface') : [];
+    for (const s of keptList) if (sameDisk(s, dr)) return s;
+    return null;
+  }
+  function keepSurface() {
+    if (!(window.TMJobs && window.TMJobs.keep)) return;
+    const list = [];
+    for (const k of Object.keys(surfaceByDisk)) {
+      const s = surfaceByDisk[k];
+      list.push({ disk: num(s.disk), sizeGB: num(s.sizeGB), sig: s.sig, readErrors: num(s.readErrors), slow: num(s.slow), maxMs: num(s.maxMs), avgMs: num(s.avgMs), tested: num(s.tested), at: num(s.at) });
+    }
+    // Results kept earlier in the job for disks not tested again this session.
+    for (const s of window.TMJobs.kept('surface')) if (!list.some((x) => x.disk === s.disk)) list.push(s);
+    window.TMJobs.keep('surface', list);
   }
   // The single source of truth for a drive's health. Combines SMART (when the
   // drive actually reports it) with any surface scan that's been run, so slow or
   // unreadable regions can't sit behind a green "100%".
   function assess(dr, m) {
-    const surf = surfaceByDisk[dr.number];
+    const surf = surfaceFor(dr);
     const placeholder = smartIsPlaceholder(dr);
     const known = !placeholder && smartIsKnown(dr);
     let pct = known ? healthPct(dr, m) : null;
@@ -194,25 +235,25 @@
     if (surf) {
       const base = known ? pct : 100;
       if (surf.readErrors > 0) {
-        pct = Math.min(base, 10); basis = known ? 'SMART + surface scan' : 'surface scan';
-        reasons.push(surf.readErrors + ' unreadable region(s) in the surface scan — the drive is failing.');
+        pct = Math.min(base, 10); basis = known ? 'SMART + surface read test' : 'surface read test';
+        reasons.push(surf.readErrors + ' unreadable region(s) in the surface read test — the drive is failing.');
       } else if (surf.maxMs >= 1200 || surf.slow >= 10) {
-        pct = Math.min(base, 42); basis = known ? 'SMART + surface scan' : 'surface scan';
-        reasons.push('Slow/failing regions in the surface scan (slowest ' + Math.round(surf.maxMs) + ' ms, ' + surf.slow + ' slow spot' + (surf.slow === 1 ? '' : 's') + ') — a classic sign of a weak or dying drive.');
+        pct = Math.min(base, 42); basis = known ? 'SMART + surface read test' : 'surface read test';
+        reasons.push('Slow/failing regions in the surface read test (slowest ' + Math.round(surf.maxMs) + ' ms, ' + surf.slow + ' slow spot' + (surf.slow === 1 ? '' : 's') + ') — a classic sign of a weak or dying drive.');
       } else if (surf.maxMs >= 600 || surf.slow >= 3) {
-        pct = Math.min(base, 66); basis = known ? 'SMART + surface scan' : 'surface scan';
-        reasons.push(surf.slow + ' slow region' + (surf.slow === 1 ? '' : 's') + ' in the surface scan (slowest ' + Math.round(surf.maxMs) + ' ms) — worth watching / backing up.');
+        pct = Math.min(base, 66); basis = known ? 'SMART + surface read test' : 'surface read test';
+        reasons.push(surf.slow + ' slow region' + (surf.slow === 1 ? '' : 's') + ' in the surface read test (slowest ' + Math.round(surf.maxMs) + ' ms) — worth watching / backing up.');
       } else if (surf.slow >= 1) {
-        pct = Math.min(base, 82); basis = known ? 'SMART + surface scan' : 'surface scan';
-        reasons.push('A couple of mildly slow spots in the surface scan (slowest ' + Math.round(surf.maxMs) + ' ms) — minor, keep an eye on it.');
+        pct = Math.min(base, 82); basis = known ? 'SMART + surface read test' : 'surface read test';
+        reasons.push('A couple of mildly slow spots in the surface read test (slowest ' + Math.round(surf.maxMs) + ' ms) — minor, keep an eye on it.');
       } else {
         // Clean surface scan. With real SMART, keep the SMART %. With no SMART at
         // all (but not a bridge placeholder), the surface read is our only signal.
         // With a bridge PLACEHOLDER, a clean read only proves the media is
         // readable — not how worn the SSD is — so health must stay Unknown.
-        if (known) basis = 'SMART + surface scan';
-        else if (!placeholder) { pct = 90; basis = 'surface scan'; }
-        reasons.push('Surface scan found no read errors or slow regions.' + (placeholder ? ' (This only confirms the media reads — it can’t reveal the drive’s true wear through the enclosure.)' : ''));
+        if (known) basis = 'SMART + surface read test';
+        else if (!placeholder) { pct = 90; basis = 'surface read test'; }
+        reasons.push('The surface read test found no read errors or slow regions.' + (placeholder ? ' (This only confirms the media reads — it can’t reveal the drive’s true wear through the enclosure.)' : ''));
       }
     }
 
@@ -225,12 +266,12 @@
       }
       return {
         pct: null, cls: 'warn', label: 'Unknown', basis,
-        reasons: ['This drive doesn’t report SMART data (common for USB enclosures and some adapters), so its condition can’t be read electronically. Run a Surface test below to actually check the media.'],
+        reasons: ['This drive doesn’t report SMART data (common for USB enclosures and some adapters), so its condition can’t be read electronically. Run a Surface read test below to actually check the media.'],
       };
     }
     pct = Math.max(1, Math.min(100, Math.round(pct)));
     const label = pct >= 85 ? 'Healthy' : pct >= 55 ? 'Caution' : 'Failing';
-    if (known && !surf) reasons.push('Based on SMART only. Run a Surface test to confirm the physical media is actually reading well.');
+    if (known && !surf) reasons.push('Based on SMART only. Run a Surface read test to confirm the physical media is actually reading well.');
     return { pct, cls: healthClass(pct), label, basis, reasons };
   }
 
@@ -294,13 +335,24 @@
       const res = await ((window.TMPrefetch && window.TMPrefetch.take('drives')) || window.drives.list());
       if (!res || res.ok !== true) { showError(res ? res.error : 'Unknown error'); return; }
       render(arr(res.data && res.data.drives));
-      const jh = lastDrives.map((d) => window.tmDriveHealth(d)).filter((h) => h != null), jw = jh.length ? Math.min.apply(null, jh) : null;
-      if (window.TMJobs && lastDrives.length) window.TMJobs.signal('drives', jw == null ? { text: 'Health not readable', kind: 'warn', done: false } : { text: 'Worst drive ' + jw + '%' + (jh.length < lastDrives.length ? ', ' + (lastDrives.length - jh.length) + ' not readable' : ''), kind: jw < 55 ? 'bad' : (jw < 85 || jh.length < lastDrives.length) ? 'warn' : 'ok' });
+      signalJob();
     } catch (e) {
       showError((e && e.message) || String(e));
     } finally {
       loading = false;
     }
+  }
+
+  // The guided job's "Drive health" step, from the same verdict as the cards
+  // (surface read tests included). The app's own stick is left out, and so are
+  // other USB drives whose health cannot be read.
+  function signalJob() {
+    // A USB drive whose health can be read still counts: on a data job the
+    // customer's drive is often in a USB dock, and a failing one must show here.
+    const ds = lastDrives.filter((d) => d && !d.appStick && (!isExternal(d) || window.tmDriveHealth(d) != null));
+    if (!window.TMJobs || !ds.length) return;
+    const jh = ds.map((d) => window.tmDriveHealth(d)).filter((h) => h != null), jw = jh.length ? Math.min.apply(null, jh) : null;
+    window.TMJobs.signal('drives', jw == null ? { text: 'Health not readable', kind: 'warn', done: false } : { text: 'Worst drive ' + jw + '%' + (jh.length < ds.length ? ', ' + (ds.length - jh.length) + ' not readable' : ''), kind: jw < 55 ? 'bad' : (jw < 85 || jh.length < ds.length) ? 'warn' : 'ok' });
   }
 
   function showError(msg) {
@@ -405,14 +457,14 @@
     box.hidden = false;
     const prog = el('div', 'test-prog');
     prog.appendChild(el('div', 'spinner spinner--sm', ''));
-    const txt = el('span', 'test-prog__txt', kind === 'surface' ? 'Starting surface scan…' : 'Starting speed test…');
+    const txt = el('span', 'test-prog__txt', kind === 'surface' ? 'Starting surface read test…' : 'Starting speed test…');
     prog.appendChild(txt);
     box.appendChild(prog);
     progressNodes[key] = txt;
     btn.disabled = true;
     const other = btn.parentNode.querySelectorAll('button');
     other.forEach((b) => (b.disabled = true));
-    window.TMActivity && window.TMActivity.start(key, (kind === 'surface' ? 'Surface scan' : 'Drive speed test') + ' (disk ' + disk + ')');
+    window.TMActivity && window.TMActivity.start(key, (kind === 'surface' ? 'Surface read test' : 'Drive speed test') + ' (disk ' + disk + ')');
 
     const call = kind === 'surface' ? window.drives.surfaceTest(disk) : window.drives.speedTest(disk);
     call.then((res) => {
@@ -427,8 +479,10 @@
         renderSurface(box, d);
         // Feed the result back into the health verdict so slow/unreadable
         // regions can't sit behind a green percentage.
-        surfaceByDisk[dr.number] = summariseSurface(d);
+        surfaceByDisk[dr.number] = summariseSurface(d, dr);
+        keepSurface();
         if (cardRefreshers[dr.number]) cardRefreshers[dr.number]();
+        signalJob();
         box.appendChild(el('p', 'muted test-note', 'Health re-evaluated using this scan — see the Health ring above.'));
       } else renderSpeed(box, d);
     }).catch((e) => {
@@ -455,7 +509,7 @@
     if (slow) {
       box.appendChild(el('p', 'test-detail', 'Slow spots: ' + arr(d.slowRegions).slice(0, 12).map((s) => `${s.atGB} GB (${s.ms} ms)`).join(', ')));
     }
-    box.appendChild(el('p', 'muted test-note', 'Sampled surface scan (reads 1 MB blocks spread edge-to-edge). For a full sector-by-sector pass use the Surface scan on the Issue Scanner tab or chkdsk /r.'));
+    box.appendChild(el('p', 'muted test-note', 'Sampled surface read test (reads 1 MB blocks spread edge-to-edge). For a full sector-by-sector pass use chkdsk /r. The File-system check on the Issue Scanner tab checks the file system, not the drive’s surface.'));
   }
 
   function renderSpeed(box, d) {
@@ -680,7 +734,7 @@
       // Slow regions also drag performance down, so it can't read 100% next to a failing drive.
       // A surface scan is a direct measurement, so it gives a real performance figure even
       // when SMART is unreadable; without SMART and without a scan we have nothing, so 'Unknown'.
-      const surf = surfaceByDisk[dr.number];
+      const surf = surfaceFor(dr);
       if (!perfKnown && !surf) {
         perfMetric.className = 'metric metric--warn';
         perfMetricVal.textContent = 'Unknown';
@@ -736,7 +790,7 @@
     const btnRow = el('div', 'drive-tests__btns');
     const resBox = el('div', 'drive-tests__box');
     resBox.hidden = true;
-    const bSurface = el('button', 'btn btn--ghost btn--sm', 'Surface test');
+    const bSurface = el('button', 'btn btn--ghost btn--sm', 'Surface read test');
     const bCap = el('button', 'btn btn--ghost btn--sm', 'Capacity test');
     bSurface.type = 'button'; bCap.type = 'button';
     bSurface.addEventListener('click', () => runTest(dr, 'surface', bSurface, resBox));
@@ -847,7 +901,7 @@
   }
   function syncroWrap(rowsHtml, pcText) {
     const e = window.tmEsc || ((s) => s);
-    return ['<p><strong>TM Toolset — Drive Health</strong><br>' + e(new Date().toLocaleString()) + '</p>', rowsHtml, pcText ? '<p>' + e(pcText) + '</p>' : '',
+    return ['<p><strong>TM Toolset — Drive Health</strong><br>' + e(new Date().toLocaleString('en-GB')) + '</p>', rowsHtml, pcText ? '<p>' + e(pcText) + '</p>' : '',
       '<p><em>Generated by TM Toolset · Technical Merritt Computer Services</em></p>'].join('\n');
   }
   // All drives (the tab-level "Send to Syncro" button).
@@ -880,10 +934,43 @@
     if (window.TMDriveOpt) window.TMDriveOpt.refresh();
   }
 
-  // Expose the health calc so the Overview tab can reuse it. Returns null when
-  // the drive's SMART can't be trusted (USB bridge placeholder / no data), so
-  // callers show "unknown" instead of a fabricated percentage.
-  window.tmDriveHealth = (dr) => (smartIsKnown(dr) ? healthPct(dr, attrMap(dr)) : null);
+  // A drive that is not part of the customer's PC: the USB stick TM Toolset
+  // runs from (main marks it appStick), or any USB or SD/MMC drive plugged in.
+  // These are never scored as the customer's storage.
+  function isExternal(dr) {
+    if (!dr) return false;
+    if (dr.appStick === true) return true;
+    // The disk Windows runs from is the customer's own, whatever its bus (eMMC
+    // laptops report SD or MMC).
+    if (dr.systemDisk === true) return false;
+    const bus = String(dr.busType || '').toLowerCase();
+    return bus === 'usb' || bus === 'sd' || bus === 'mmc';
+  }
+
+  // The one drive-health verdict, shared by Drive Health, the customer report,
+  // the Overview, the Health Passport and the guided job: SMART plus any surface
+  // read test of this drive (from this session or kept on the job). pct is null
+  // when nothing trustworthy could be read, so callers show "unknown" instead
+  // of a made-up percentage.
+  window.tmDriveAssess = (dr) => {
+    const a = assess(dr, attrMap(dr));
+    return { pct: a.pct, label: a.label, cls: a.cls, basis: a.basis, surfaceTested: !!surfaceFor(dr), external: isExternal(dr), appStick: !!(dr && dr.appStick) };
+  };
+  window.tmDriveHealth = (dr) => window.tmDriveAssess(dr).pct;
+  // The worst of the customer's drives as Drive Health last read them, for the
+  // Information tab. null until Drive Health has loaded the drives.
+  window.tmDriveWorst = () => {
+    const ds = lastDrives.filter((d) => !isExternal(d));
+    if (!ds.length) return null;
+    let worst = null, unknown = 0;
+    for (const d of ds) {
+      const a = window.tmDriveAssess(d);
+      if (a.pct == null) { unknown++; continue; }
+      if (!worst || a.pct < worst.pct) worst = { pct: a.pct, label: a.label, basis: a.basis, model: d.model || ('Disk ' + d.number) };
+    }
+    return worst ? Object.assign(worst, { unknown }) : { pct: null, label: 'Unknown', basis: '', model: '', unknown };
+  };
+  window.tmDriveExternal = isExternal;
 
   window.addEventListener('DOMContentLoaded', () => {
     els.status = $('#drivesStatus');
@@ -920,6 +1007,8 @@
         window.TMActivity && window.TMActivity.update(key, p.msg);
       });
     }
+    // Surface read tests kept on the guided job arrive once the job has loaded.
+    window.addEventListener('tm-job-ready', () => { for (const k of Object.keys(cardRefreshers)) cardRefreshers[k](); });
     // Loaded lazily when the Storage hub shows the Drive Health sub-tab.
     window.addEventListener('tm-storage-show', (e) => { if (e.detail === 'health' && !loaded) load(); });
   });
