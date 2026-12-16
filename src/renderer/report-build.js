@@ -382,6 +382,17 @@
       if (TECH_ONLY[id]) { techNotes.push(TECH_ONLY[id]); continue; }
       if (ADVICE[id]) addAdvice(id, t);
     }
+    // Drive Health's shared verdict (SMART plus any surface read test) for
+    // the PC's own drives today, even when Information's quick look missed it
+    // (0.85.5: one drive verdict everywhere).
+    {
+      const worst = liveDrives.filter((x) => isNum(x.health)).reduce((w, x) => (!w || x.health < w.health ? x : w), null);
+      const why = worst ? (text(worst.model, 80) || 'Drive') + ' at ' + worst.health + '% health in Drive Health.' : '';
+      if (worst && worst.health < 55) {
+        for (let i = advice.length - 1; i >= 0; i--) if (advice[i].key === 'drive-wearing') advice.splice(i, 1);
+        addAdvice('drive-failing', why);
+      } else if (worst && worst.health < 85 && !seen.has('drive-failing')) addAdvice('drive-wearing', why);
+    }
     if (bat && bat.band === 'replace' && !batReplaced) addAdvice('battery-worn');
     if (isWin10) addAdvice('win10');
     if (avNow && avNow.state === 'off') addAdvice('av-off');
@@ -587,6 +598,14 @@
       const n = isNum(live.crash.recent) && live.crash.recent ? live.crash.recent : (isNum(live.crash.events) ? live.crash.events : 0);
       health.push(n ? { k: 'Stability', v: plural(n, 'crash', 'crashes') + ' in the last 30 days', pill: { cls: 'warn', text: 'Monitor' } } : { k: 'Stability', v: 'No crashes in the last 30 days', pill: { cls: 'good', text: 'Good' } });
     }
+    // What Device Manager shows now (0.85.5): a problem still showing is
+    // outstanding, whatever was tried.
+    if (devicesNow && isNum(devicesNow.problems)) {
+      const n = devicesNow.problems;
+      health.push(n > 0
+        ? { k: 'Devices', v: 'Outstanding: ' + plural(n, 'device') + ' still ' + (n === 1 ? 'shows' : 'show') + ' a driver problem in Windows Device Manager', pill: { cls: 'warn', text: 'Check' } }
+        : { k: 'Devices', v: 'All hardware is installed correctly with no driver problems', pill: { cls: 'good', text: 'Good' } });
+    }
     {
       const parts = [];
       const sb = typeof bios.secureBoot === 'boolean' ? bios.secureBoot : null;
@@ -606,7 +625,8 @@
     if (!rows.some((r) => r.key === 'privacy')) {
       const p = isObj(live.privacy) ? live.privacy : cur.privacy;
       const pct = privacyPct(p);
-      if (pct != null) health.push({ k: 'Privacy', v: pct + '% · ' + privacyBand(pct) + ' (' + p.priv + ' of ' + p.total + ' settings private)' });
+      // Rated on the settings recommended for this job (TMPrivacy.rate), so say so.
+      if (pct != null) health.push({ k: 'Privacy', v: pct + '% · ' + privacyBand(pct) + ' (' + p.priv + ' of the ' + p.total + ' settings we recommend are private)' });
     }
     const intake = isObj(d.intake) ? d.intake : null;
     let intakeNote = '';
