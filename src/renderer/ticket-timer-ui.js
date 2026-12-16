@@ -329,7 +329,8 @@
     els.old.hidden = !old;
   }
 
-  function openDialog() {
+  // note: optional text for the Notes box (the customer report offers one).
+  function openDialog(note) {
     if (dlg || busy || !ticket || !state || !(state.running || state.paused) || customerView()) return;
     const locked = state.chargesOnStop !== false;
     dlg = { ticketId: ticket.id, number: ticket.number, edited: false, locked, opener: document.activeElement, openedAt: Date.now() };
@@ -338,7 +339,7 @@
     els.min.value = String(minutesNow());
     els.min.readOnly = locked;
     const job = window.TMJobs && typeof window.TMJobs.active === 'function' ? window.TMJobs.active() : null;
-    els.notes.value = job && typeof job.name === 'string' ? job.name.slice(0, 200) : '';
+    els.notes.value = typeof note === 'string' && note ? note.slice(0, 200) : (job && typeof job.name === 'string' ? job.name.slice(0, 200) : '');
     els.bill.checked = state.billable !== false;
     els.err.textContent = '';
     els.help.textContent = locked
@@ -481,6 +482,14 @@
         .observe(pcb, { attributes: true, attributeFilter: ['data-view', 'hidden'] });
     }
   }
+
+  // For the customer report's "Stop the labour timer…" button. It only opens
+  // the usual Stop dialog (with its own checks and question); nothing stops
+  // until the technician presses the dialog's button.
+  window.tmTicketTimer = Object.freeze({
+    isRunning: (id) => !!(ticket && id != null && String(ticket.id) === String(id) && state && (state.running || state.paused)),
+    openStop: (note) => { if (els.modal) openDialog(typeof note === 'string' ? note.slice(0, 200) : ''); return !!dlg; },
+  });
 
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', init);
   else init();

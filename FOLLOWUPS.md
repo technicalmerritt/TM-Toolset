@@ -1202,7 +1202,7 @@ earlier attempt fooled it.
 - **Check on Windows:** send one internal drive and one in a USB caddy to a
   test ticket and compare the serial with the drive's label.
 
-## 28. Customer report filled in by the job (feat/report-rework, stages A and B)
+## 28. Customer report filled in by the job (feat/report-rework, stages A, B and C)
 
 Stage A records what a guided job did, so the customer report (stages B and
 C) can say it. Nothing on screen changes yet apart from two new optional job
@@ -1350,3 +1350,62 @@ steps and the Data on this stick listing.
     (the browser does not say). Is that acceptable?
   - Should "Condition when received" be on the customer copy at all, or only
     on the technician copy?
+
+### 28c. Finish and make report (stage C)
+
+- **Finish and make report** replaces "Finish job" in the step list and
+  "Finish up" in the job bar. When only the Customer report step is left, the
+  bar reads "<job> · ticket #N · X of Y steps done" (the report step is not
+  counted) with "Back to steps" and "Finish and make report".
+- Finish asks first only when steps other than the report are still open
+  ("…checks the PC again (about a minute) and opens the customer report… the
+  job record stays with the ticket"). It writes the final ticks and the finish
+  time to the job record **before** clearing jobs.json. If the record cannot
+  be saved, jobs.json is kept and the toast says to check the stick and press
+  Finish again. If another job already holds the ticket's record, Finish goes
+  ahead and the report uses this session's record (kept in memory).
+- The Report tab then opens with "Checking the PC again for the report": privacy
+  settings, installed programs, drives and battery, start-up programs and
+  Windows updates, devices and drivers, and the Issue Scan only when one was
+  run during the job (it has a "Skip the Issue Scan" button). Each line shows
+  a tick and its seconds, "could not check", or "skipped". These are the
+  "after" readings in the record, and the report is built from the same reads
+  (nothing is read twice). If anything failed or was skipped, the report
+  carries "Some readings could not be taken today…" and the list stays on
+  screen; otherwise the list goes once the report is built.
+- If the ticket loaded at Finish is not the job's ticket, no report is built
+  and the panel says which ticket to load.
+- While PC Builder's Customer view is showing, Finish shows no toast and the
+  report waits until Customer view is closed before it opens.
+- After Send to Syncro, the Sent box also offers (each only on a click):
+  "Stop the labour timer…" when a timer is running on that ticket (opens the
+  usual Stop dialog with "<job>: N tasks done. Report sent." as the note;
+  nothing is logged until its Stop button is pressed), and "Set the ticket
+  status" with Syncro's own statuses, "Ready for collection" (or any status
+  with "ready"/"collect") chosen, through the wrong-customer guard and a
+  question that warns Syncro may email the customer.
+- The Report step is ticked only by saving, printing or sending the report
+  (after Finish, as `reported` on the ticket's record). A restart part-way
+  through a job keeps the record and never takes new "before" readings.
+- **Check on Windows:**
+  - A full New PC job with a ticket, including a restart for updates, then
+    Finish: time each after-check line (the sample says "about a minute"; the
+    Windows Update line with the online search may take longer), and check the
+    report's before/after rows against what was done.
+  - Finish with the Issue Scan run during the job: the scan runs again from
+    the Report tab, and Skip stops it cleanly. The Issue Scan tab keeps
+    showing the scan from during the job (the new result is on the report
+    only). If the Issue Scan tab is still scanning at Finish, the report waits
+    for that scan and uses it instead of starting a second one.
+  - Finish with the Startup tab open, then use the Startup tab: toggles still
+    work after the after-check's `startup:list` (main's `startupKnown` reset).
+  - Stop the labour timer from the Sent box on a real ticket: the minutes and
+    note arrive in Syncro.
+  - Set status from the Sent box on a test ticket: the status changes, and any
+    Syncro automation on that status behaves as expected.
+- **Open questions for the owner:**
+  - Should the after-checks list stay on screen even when everything was read
+    (it disappears now once the report is built)?
+  - Should Finish offer the timer and status right away, before the report is
+    sent? (Now they only appear in the Sent box after Send to Syncro.)
+

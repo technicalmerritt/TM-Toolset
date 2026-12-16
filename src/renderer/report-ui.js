@@ -29,6 +29,7 @@
   let recordTicket = null; // { id, exists } for the note box
   let techLoaded = false;
   let sentOk = false;     // both posts went on for THIS build
+  let finishing = false;  // the checks after Finish are running
 
   function arr(v) { return Array.isArray(v) ? v : v == null ? [] : [v]; }
   function num(v) { return typeof v === 'number' && Number.isFinite(v) ? v : null; }
@@ -149,6 +150,18 @@
     return p ? p.steps.map((s) => ({ id: s.id, title: s.title, optional: !!s.optional })) : [];
   }
 
+  // The Notes text offered when the labour timer is stopped from the Sent box.
+  function timerNote(job, steps, rec) {
+    // After Finish the ticks are in the job record; mid-job, in the step list.
+    const recSteps = rec && rec.steps && typeof rec.steps === 'object' ? rec.steps : {};
+    const live = arr(steps).filter((x) => x && x.st);
+    const n = live.length
+      ? live.filter((x) => x.st === 'done' && x.id !== 'report').length
+      : Object.keys(recSteps).filter((k) => k !== 'report' && recSteps[k] && recSteps[k].st === 'done').length;
+    const head = job && job.name ? job.name + ': ' + n + (n === 1 ? ' task' : ' tasks') + ' done. ' : '';
+    return (head + 'Report sent.').slice(0, 200);
+  }
+
   // ---------- build ----------
   function invalidate() {
     built = null; builtTicket = null; pdfSaved = false; sentOk = false; buildSeq++;
@@ -161,11 +174,12 @@
   }
 
   async function build(opts) {
-    if (loading) return;
+    if (loading || (finishing && !(opts && opts.fromFinish))) return;
     const B = window.TMReportBuild;
     if (!B) { toast('The report could not be built. Restart TM Toolset and try again.', 'error'); return; }
     loading = true;
     invalidate();
+    if (!(opts && opts.fromFinish)) showProg(false);
     const seq = buildSeq;
     els.status.hidden = false;
     els.build.disabled = true;
@@ -173,19 +187,23 @@
       const t = ticketNow();
       const rec = window.TMJobRecord && window.TMJobRecord.forTicket ? await safe(window.TMJobRecord.forTicket(t), 20000) : null;
       const since = rec && rec.startedAt ? rec.startedAt : 0;
-      const infP = window.inform && window.inform.runFast ? window.inform.runFast() : null;
+      // Right after Finish, the checks have just read all of this: use those
+      // reads rather than running everything a second time.
+      const raw = (opts && opts.raw) || {};
+      const read = (key, fn) => (raw[key] ? raw[key] : fn());
+      const infP = read('informFast', () => (window.inform && window.inform.runFast ? window.inform.runFast() : null));
       const [inf, dr, bat, cr, dev, priv, bios, net, brand, held, snap, scan] = await Promise.all([
         safe(infP, 90000),
-        safe(window.drives && window.drives.list(), 90000),
-        safe(window.battery && window.battery.list(), 90000),
-        safe(window.crash && window.crash.list(), 90000),
-        safe(window.devices && window.devices.list(), 90000),
-        safe(window.privacy && window.privacy.scan(), 90000),
+        safe(read('drives', () => window.drives && window.drives.list()), 90000),
+        safe(read('battery', () => window.battery && window.battery.list()), 90000),
+        safe(read('crash', () => window.crash && window.crash.list()), 90000),
+        safe(read('devices', () => window.devices && window.devices.list()), 90000),
+        safe(read('privacy', () => window.privacy && window.privacy.scan()), 90000),
         safe(window.bios && window.bios.info && window.bios.info(), 60000),
         safe(window.net && window.net.info && window.net.info(), 60000),
         safe(window.report && window.report.branding && window.report.branding(), 10000),
         safe(window.report && window.report.backupHeld && window.report.backupHeld({ ticketNumber: t ? t.number : '' }), 10000),
-        safe(window.report && window.report.snapshot && window.report.snapshot({ since, pending: false }), 35000),
+        safe(read('snapshot', () => window.report && window.report.snapshot && window.report.snapshot({ since, pending: false })), 35000),
         safe(window.report && window.report.scanFacts && window.report.scanFacts(), 10000),
       ]);
       let infRes = inf;
@@ -228,6 +246,7 @@
         standalone: B.standalone(customerBody, 'Service Report' + (ticketNumber ? ' – Ticket #' + ticketNumber : '')),
         syncroCustomer: B.syncroCustomerHtml(m), syncroTech: B.syncroTechHtml(m),
         storedRecord: !!(rec && !rec.memoryOnly),
+        timerNote: timerNote(job, steps, rec),
       };
       builtTicket = built.ticket;
       show('customer');
@@ -239,7 +258,7 @@
     } catch (e) {
       toast('The report could not be built: ' + ((e && e.message) || e) + '. Try again.', 'error');
     } finally {
-      loading = false; els.build.disabled = false; els.status.hidden = true;
+      loading = false; els.build.disabled = finishing; els.status.hidden = true;
     }
   }
 
@@ -336,9 +355,93 @@
       b.id = 'reportSentPdf';
       b.addEventListener('click', () => (pdfSaved ? reveal() : doPdf()));
       row.appendChild(b);
+      timerButton(row);
       box.appendChild(row);
+      statusPicker(box);
     }
     box.hidden = false;
+  }
+
+  // ---------- after sending: stop the timer, set the status (each only on a click) ----------
+  function sameTicket(tk) {
+    const now = ticketNow();
+    return !!(tk && now && String(now.id) === String(tk.id) && built && builtTicket === tk);
+  }
+  function timerButton(row) {
+    const T = window.tmTicketTimer;
+    const tk = builtTicket;
+    if (!T || !tk || !T.isRunning(tk.id)) return;
+    const b = el('button', 'btn btn--ghost btn--sm', 'Stop the labour timer…');
+    b.type = 'button';
+    b.id = 'reportSentTimer';
+    b.addEventListener('click', () => {
+      if (!sameTicket(tk)) { toast('Ticket #' + tk.number + ' is no longer loaded. Stop the timer from the ticket bar.', 'error'); return; }
+      if (!T.isRunning(tk.id)) { toast('The labour timer on ticket #' + tk.number + ' is not running any more.'); b.remove(); return; }
+      // Opens the usual Stop dialog with the note filled in; it asks before anything is logged.
+      T.openStop(built.timerNote || 'Report sent.');
+    });
+    row.appendChild(b);
+  }
+  async function statusPicker(box) {
+    const api = window.syncroTicket;
+    const tk = builtTicket;
+    const mine = built;
+    if (!api || !api.statuses || !api.setStatus || !tk) return;
+    let names = null;
+    try { const r = await api.statuses(); names = r && r.ok && r.data && Array.isArray(r.data.statuses) ? r.data.statuses.filter((x) => typeof x === 'string' && x) : null; } catch { names = null; }
+    if (!names || !names.length || built !== mine || els.sent !== box || box.hidden) return;
+    const wrap = el('div', 'rep-sent__status');
+    const lab = el('label', 'rep-sent__label');
+    lab.appendChild(el('span', null, 'Set the ticket status'));
+    const sel = el('select', 'select');
+    sel.id = 'reportSentStatus';
+    const none = el('option', null, 'Choose a status'); none.value = '';
+    sel.appendChild(none);
+    for (const n of names) { const o = el('option', null, n); o.value = n; sel.appendChild(o); }
+    const pick = names.find((n) => /ready|collect/i.test(n));
+    sel.value = pick || '';
+    lab.appendChild(sel);
+    const go = el('button', 'btn btn--ghost btn--sm', 'Set status');
+    go.type = 'button';
+    go.id = 'reportSentSetStatus';
+    go.addEventListener('click', () => setTicketStatus(tk, sel, go, names));
+    wrap.append(lab, go);
+    box.appendChild(wrap);
+  }
+  let statusBusy = false;
+  async function setTicketStatus(tk, sel, go, names) {
+    if (statusBusy) return;
+    const next = sel.value;
+    if (!next || !names.includes(next)) { toast('Choose a status first.', 'error'); try { sel.focus(); } catch { /* ignore */ } return; }
+    if (!sameTicket(tk)) { toast('Ticket #' + tk.number + ' is no longer loaded, so the status was not changed. Load it again first.', 'error'); return; }
+    statusBusy = true; go.disabled = true; sel.disabled = true;
+    try {
+      const guard = window.tmTicketGuard;
+      if (guard && typeof guard.confirm === 'function') {
+        let ok = false;
+        try { ok = await guard.confirm('Change the status of this ticket'); } catch { ok = false; }
+        if (!ok) return;
+      }
+      let yes = false;
+      try {
+        yes = !!window.tmConfirm && (await window.tmConfirm({
+          title: 'Change the status?',
+          message: 'Set ticket #' + tk.number + ' to “' + next + '”?\n\nSyncro may email the customer if you have an automation on that status.',
+          okLabel: 'Change status', cancelLabel: 'Cancel',
+        })) === true;
+      } catch { yes = false; }
+      if (!yes) return;
+      if (!sameTicket(tk)) { toast('The ticket changed, so the status was not changed.', 'error'); return; }
+      let r;
+      try { r = await window.syncroTicket.setStatus(tk.id, next); } catch { r = { ok: false, error: 'The app could not ask Syncro. Check the ticket in Syncro before trying again.' }; }
+      if (r && r.ok) toast('Ticket #' + tk.number + ' set to “' + next + '”.');
+      else {
+        const why = (r && r.error) || 'Syncro did not answer.';
+        toast(/^The status /.test(why) ? why : 'The status of ticket #' + tk.number + ' was not changed. ' + why, 'error');
+      }
+    } finally {
+      statusBusy = false; go.disabled = false; sel.disabled = false;
+    }
   }
   function refreshSentPdf() {
     const b = document.getElementById('reportSentPdf');
@@ -476,11 +579,132 @@
     if (o && o.build) build();
   }
 
+  // ---------- Finish and make report ----------
+  // PC Builder's Customer view is on screen: the report waits until it is
+  // closed before it switches tab (the customer must never see it pop up).
+  function customerView() {
+    const p = document.getElementById('panel-pcbuilder');
+    return !!(p && !p.hidden && p.getAttribute('data-view') === 'customer');
+  }
+  function whenTechView(fn) {
+    if (!customerView()) { fn(); return; }
+    const p = document.getElementById('panel-pcbuilder');
+    let done = false;
+    let mo = null, iv = null;
+    const check = () => {
+      if (done || customerView()) return;
+      done = true;
+      if (mo) mo.disconnect();
+      clearInterval(iv);
+      fn();
+    };
+    if (p && window.MutationObserver) { mo = new MutationObserver(check); mo.observe(p, { attributes: true, attributeFilter: ['data-view', 'hidden'] }); }
+    iv = setInterval(check, 1000);
+  }
+  const STATE_WORD = { wait: 'waiting', now: 'checking now', done: 'done', failed: 'could not check', skipped: 'skipped' };
+  const STATE_GLYPH = { done: '✓', failed: '!', skipped: '–' };
+  function progItem(id, label) {
+    const li = el('li', 'rep-prog__item');
+    li.dataset.step = id;
+    const dot = el('span', 'rep-st rep-st--wait');
+    dot.setAttribute('aria-hidden', 'true');
+    const name = el('span', 'rep-prog__label', label);
+    const word = el('span', 'tm-sr-only', ': ' + STATE_WORD.wait);
+    const secs = el('small', 'rep-prog__secs');
+    li.append(dot, name, word, secs);
+    if (id === 'scan') {
+      const sk = el('button', 'job-link rep-prog__skip', 'Skip the Issue Scan');
+      sk.type = 'button';
+      sk.addEventListener('click', () => {
+        try { if (window.TMJobRecord && window.TMJobRecord.skipScan) window.TMJobRecord.skipScan(); } catch { /* ignore */ }
+        sk.disabled = true;
+        sk.textContent = 'Skipping…';
+      });
+      li.appendChild(sk);
+    }
+    return li;
+  }
+  function progStep(o) {
+    if (!o || !o.id) return;
+    let li = els.progList.querySelector('li[data-step="' + String(o.id).replace(/[^a-z]/g, '') + '"]');
+    if (!li) { li = progItem(String(o.id).replace(/[^a-z]/g, ''), String(o.label || '')); els.progList.appendChild(li); }
+    const st = STATE_WORD[o.state] ? o.state : 'wait';
+    const dot = li.querySelector('.rep-st');
+    dot.className = 'rep-st rep-st--' + st;
+    dot.textContent = STATE_GLYPH[st] || '';
+    li.querySelector('.rep-prog__label').textContent = String(o.label || '') + (st === 'now' ? '…' : '');
+    li.querySelector('.tm-sr-only').textContent = ': ' + STATE_WORD[st];
+    li.querySelector('.rep-prog__secs').textContent = (st === 'done' || st === 'failed' || (st === 'skipped' && o.secs)) ? (Number(o.secs) || 0) + ' s' : (st === 'failed' ? '' : '');
+    li.classList.toggle('rep-prog__item--failed', st === 'failed');
+    const sk = li.querySelector('.rep-prog__skip');
+    if (sk && st !== 'wait' && st !== 'now') sk.remove();
+  }
+  function showProg(on) {
+    if (!els.prog) return;
+    els.prog.hidden = !on;
+    if (on) { els.progList.textContent = ''; els.progMsg.hidden = true; els.progMsg.textContent = ''; }
+  }
+
+  // Called by the job's Finish (jobs-ui.js) once the job record is saved.
+  // Checks the PC again (the "after" readings), then builds the report from the
+  // job record. Nothing is posted, saved or changed in Syncro from here.
+  async function finishJob(o) {
+    if (finishing || !els.prog) return;
+    const R = window.TMJobRecord;
+    const jobTicket = o && o.ticket && o.ticket.id != null ? { id: String(o.ticket.id), number: String(o.ticket.number || '') } : null;
+    finishing = true;
+    clearTimeout(noteTimer);
+    invalidate();
+    els.build.disabled = true;
+    showProg(true);
+    whenTechView(() => open());
+    let res = null;
+    try {
+      let rec = null;
+      try { rec = R && R.forTicket ? await safe(R.forTicket(jobTicket), 20000) : null; } catch { rec = null; }
+      res = R && R.runAfterChecks ? await R.runAfterChecks(progStep, rec ? { record: rec } : {}) : null;
+    } catch { res = null; }
+    try {
+      const t = ticketNow();
+      if (jobTicket && (!t || String(t.id) !== jobTicket.id)) {
+        // The job's record is kept with its own ticket: build the report there,
+        // never on another customer's ticket.
+        els.progMsg.textContent = 'This job’s record is kept with ticket #' + jobTicket.number + '. Load ticket #' + jobTicket.number + ' in the top bar, then press Build report.';
+        els.progMsg.hidden = false;
+        return;
+      }
+      if (!res) {
+        els.progMsg.textContent = 'The PC could not be checked again. Press Build report to make the report from what was recorded.';
+        els.progMsg.hidden = false;
+        return;
+      }
+      if (t) {
+        if (!els.customer.value && t.customerName) els.customer.value = t.customerName;
+        if (!els.ticket.value && t.number) els.ticket.value = t.number;
+      }
+      // What could not be read goes on the report as well as in the record, so
+      // the partial line shows even if the record on the stick lags behind.
+      const keys = [];
+      try {
+        const list = R.afterSteps ? R.afterSteps(true) : [];
+        for (const id of arr(res.failed)) { const st = list.find((x) => x.id === id); if (st) keys.push(...(st.scan ? ['scan'] : st.metrics)); }
+      } catch { /* the record has them */ }
+      finishing = false;
+      await build({ fromFinish: true, raw: res.raw || {}, partial: { failed: keys, skipped: arr(res.skipped) } });
+      // Keep the list on screen only when something could not be checked.
+      if (built && !(res.failed && res.failed.length) && !(res.skipped && res.skipped.length)) showProg(false);
+    } finally {
+      finishing = false;
+      if (!loading) els.build.disabled = false;
+    }
+  }
+
   window.addEventListener('DOMContentLoaded', () => {
     els.customer = $('#repCustomer'); els.ticket = $('#repTicket'); els.tech = $('#repTech'); els.notes = $('#repNotes');
     els.build = $('#repBuild'); els.pdf = $('#repPdf'); els.print = $('#repPrint'); els.save = $('#repSave'); els.syncro = $('#repSyncro'); els.reveal = $('#repReveal');
     els.status = $('#reportStatus'); els.preview = $('#reportPreview');
     els.seg = $('#reportSeg'); els.sent = $('#reportSent'); els.unsent = $('#reportUnsent');
+    els.prog = $('#reportProg'); els.progList = $('#reportProgList'); els.progMsg = $('#reportProgMsg');
     if (!els.preview || !els.pdf) return;
     els.segBtns = Array.from(els.seg.querySelectorAll('button[data-copy]'));
 
@@ -519,6 +743,7 @@
         els.ticket.value = (t && t.number) || '';
         els.notes.value = '';
         invalidate();
+        if (!finishing) showProg(false);
         loadNote(t);
       });
     }
@@ -536,5 +761,5 @@
     });
   });
 
-  window.TMReport = { open, build: (o) => build(o) };
+  window.TMReport = Object.freeze({ open, build: (o) => build(o), finishJob });
 })();

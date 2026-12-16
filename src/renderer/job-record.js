@@ -514,7 +514,9 @@
       const r = await flush();
       const ticket = bound ? { id: bound.ticketId, number: bound.number } : null;
       if (!bound) return { ok: true, kept: false, ticket: null };
-      if (refused) return { ok: false, kept: false, ticket, error: refused };
+      // Another job already holds this ticket's record (or another PC made it):
+      // the record stays in memory for the report, and Finish can go ahead.
+      if (refused) return { ok: false, refused: true, kept: false, ticket, error: refused };
       return r && r.ok ? { ok: true, kept: true, ticket } : { ok: false, kept: false, ticket, error: (r && r.error) || 'The job record could not be saved on the USB stick.' };
     } catch (e) {
       return { ok: false, kept: false, error: (e && e.message) || 'The job record could not be saved.' };
@@ -559,9 +561,11 @@
   }
 
   // ---------- the checks after Finish ----------
-  // onStep({ id, label, state: 'now'|'done'|'failed'|'skipped', secs }).
-  // Resolves { snap, scanFacts, failed: [ids], skipped: [ids] } and writes
-  // the after readings to the record.
+  // onStep({ id, label, state: 'wait'|'now'|'done'|'failed'|'skipped', secs }).
+  // Resolves { snap, scanFacts, failed: [ids], skipped: [ids], raw } and
+  // writes the after readings to the record. raw holds each tool's own result
+  // (by launch key), so the report can be built from these reads instead of
+  // running them all a second time.
   let skipScanFlag = false;
   let scanRunning = false;
   function skipScan() {
@@ -589,6 +593,7 @@
     const beforePending = rec && rec.before && rec.before.updates ? rec.before.updates.pending != null : true;
     const snap = { at: Date.now(), src: 'finish' };
     const failed = [], skipped = [];
+    const raw = {};
     let scanFacts = null;
     const steps = afterSteps(withScan);
     for (const s of steps) say({ id: s.id, label: s.label, state: 'wait', secs: 0 });
@@ -597,10 +602,20 @@
       say({ id: s.id, label: s.label, state: 'now', secs: 0 });
       if (s.scan) {
         if (skipScanFlag) { skipped.push('scan'); say({ id: s.id, label: s.label, state: 'skipped', secs: 0 }); continue; }
-        scanRunning = true;
         let r = null;
-        try { r = window.scanner && window.scanner.run ? await window.scanner.run() : null; } catch { r = null; }
-        scanRunning = false;
+        // The Issue Scan tab is already scanning: main runs one scan at a
+        // time, so wait for that one and use its result instead.
+        const busy = () => { try { return !!(window.TMActivity && window.TMActivity.has && window.TMActivity.has('scan')); } catch { return false; } };
+        if (busy()) {
+          const until = Date.now() + WAIT_MS;
+          while (busy() && !skipScanFlag && Date.now() < until) await new Promise((res) => setTimeout(res, 500));
+          if (!busy() && !skipScanFlag) r = { ok: true, waited: true };
+        }
+        if (!r && !skipScanFlag && !busy()) {
+          scanRunning = true;
+          try { r = window.scanner && window.scanner.run ? await window.scanner.run() : null; } catch { r = null; }
+          scanRunning = false;
+        }
         if (skipScanFlag || (r && r.cancelled)) { skipped.push('scan'); say({ id: s.id, label: s.label, state: 'skipped', secs: Math.round((Date.now() - t0) / 1000) }); continue; }
         let f = null;
         if (r && r.ok) { try { const x = await window.report.scanFacts(); f = x && x.ok ? x.data : null; } catch { f = null; } }
@@ -613,6 +628,7 @@
         : fresh(k), WAIT_MS).then((res) => ({ k, res }))));
       let got = 0;
       for (const { k, res } of results) {
+        if (res && res.ok) raw[k] = res;
         const r = readingsOf(k, res, false);
         for (const m of Object.keys(r)) if (r[m] !== undefined) { snap[m] = r[m]; got++; }
       }
@@ -630,7 +646,7 @@
       if (skipped.length) push({ op: 'partial', phase: 'skipped', keys: skipped });
       await flush();
     }
-    return { snap, scanFacts, failed, skipped };
+    return { snap, scanFacts, failed, skipped, raw };
   }
 
   function current() {

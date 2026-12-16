@@ -2403,6 +2403,13 @@
         <button type="button" class="rep-seg__btn" data-copy="technician" aria-pressed="false">Technician copy</button>
       </div>
 
+      <div id="reportProg" class="rep-progbox" hidden>
+        <h2 id="reportProgTitle" class="rep-progbox__title">Checking the PC again for the report</h2>
+        <ul id="reportProgList" class="rep-prog" aria-labelledby="reportProgTitle" aria-live="polite"></ul>
+        <p class="muted rep-progbox__note">The "before" readings were taken when you started the job, so nothing has to be run twice by hand.</p>
+        <p id="reportProgMsg" class="rep-progbox__msg" role="status" hidden></p>
+      </div>
+
       <div id="reportStatus" class="scan-status" hidden>
         <div class="spinner" aria-hidden="true"></div>
         <p id="reportStatusText" class="muted" role="status" aria-live="polite">Gathering this PC's details…</p>

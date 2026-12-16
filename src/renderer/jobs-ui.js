@@ -247,25 +247,50 @@
     render();
     const t = document.getElementById('jobPlanTitle'); if (t) t.focus();
   }
+  // Steps other than the report itself: the report is made after Finish.
+  function workSteps() { return planned ? planned.steps.filter((s) => s.id !== 'report') : []; }
+  function customerView() { const p = document.getElementById('panel-pcbuilder'); return !!(p && !p.hidden && p.getAttribute('data-view') === 'customer'); }
+  let finishing = false;
   async function finish() {
-    if (!entry || !entry.job) return;
-    const c = counts();
-    if (c.closed < c.total) {
-      const left = c.total - c.closed;
-      const ok = window.tmConfirm ? await window.tmConfirm('Finish this job with ' + left + ' step' + (left === 1 ? '' : 's') + ' not done?\n\nThe step list for this PC will be cleared.') : true;
+    if (!entry || !entry.job || finishing) return;
+    const left = workSteps().filter(isOpen).length;
+    if (left > 0) {
+      const ok = window.tmConfirm ? await window.tmConfirm('Finish this job with ' + left + ' step' + (left === 1 ? '' : 's') + ' not done?\n\nThe app checks the PC again (about a minute) and opens the customer report. The step list for this PC is then cleared; the job record stays with the ticket.') : true;
       if (!ok) return;
     }
-    // The job record takes its final ticks before they are cleared.
-    jobRecord('finalise', forReport());
-    // Finished: forget this PC on the stick. The question is not asked again
-    // until the app is next opened here, when it is most likely a new job.
-    clearTimeout(saveTimer); saveTimer = null;
-    entry = { job: null, dismissed: true, opts: {}, steps: {} };
-    planned = null; pickerOpen = false; stale = 0; target = '';
-    let ok = false;
-    try { const res = (window.jobs && window.jobs.clear) ? await window.jobs.clear() : null; ok = !!(res && res.ok); } catch { ok = false; }
-    render();
-    toast(ok ? 'Job finished. The step list for this PC has been cleared.' : 'Job finished, but the step list could not be removed from the USB stick.', ok ? '' : 'error');
+    if (!entry || !entry.job || finishing) return;
+    finishing = true;
+    try {
+      // The job record takes its final ticks before they are cleared. If it
+      // cannot be saved, the step list stays so nothing is lost.
+      let r = { ok: true, kept: false, ticket: null };
+      if (window.TMJobRecord && window.TMJobRecord.finalise) {
+        r = await Promise.race([
+          Promise.resolve(jobRecord('finalise', forReport())).catch(() => null),
+          new Promise((res) => setTimeout(() => res(null), 20000)),
+        ]) || { ok: false, error: '' };
+      }
+      if (r.ok === false && !r.refused) {
+        toast('The job record could not be saved on the USB stick, so the step list was kept. Check the stick is plugged in, then press Finish again.', 'error');
+        return;
+      }
+      // Finished: forget this PC on the stick. The question is not asked again
+      // until the app is next opened here, when it is most likely a new job.
+      clearTimeout(saveTimer); saveTimer = null;
+      entry = { job: null, dismissed: true, opts: {}, steps: {} };
+      planned = null; pickerOpen = false; stale = 0; target = '';
+      let ok = false;
+      try { const res = (window.jobs && window.jobs.clear) ? await window.jobs.clear() : null; ok = !!(res && res.ok); } catch { ok = false; }
+      render();
+      if (!customerView()) {
+        if (!ok) toast('Job finished, but the step list could not be removed from the USB stick.', 'error');
+        else if (r.kept) toast('Job finished. Checking the PC again for the report…');
+        else if (r.refused) toast('Job finished. ' + (r.error || '') + ' The report uses this session’s record instead.', 'error');
+        else toast('Job finished. No ticket was loaded, so the job record is kept only until the app closes. Checking the PC again for the report…');
+      }
+      // The report checks the PC again and opens itself (after Customer view is closed).
+      try { if (window.TMReport && window.TMReport.finishJob) window.TMReport.finishJob({ ticket: r.ticket || null }); } catch { /* the report can still be built by hand */ }
+    } finally { finishing = false; }
   }
   function setAnswer(key, val) {
     if (!entry || !entry.job) return;
@@ -487,10 +512,11 @@
 
     const fin = el('div', 'job-finish');
     if (c.closed === c.total) fin.appendChild(el('span', 'job-finish__msg', 'Every step is done or skipped.'));
+    else if (!workSteps().some(isOpen)) fin.appendChild(el('span', 'job-finish__msg', 'Every step is done or skipped. Finish to check the PC again and make the report.'));
     const post = btn('btn btn--ghost', 'Post summary to ticket');
     post.dataset.fkey = 'plan:post';
     post.addEventListener('click', () => postSummary(post));
-    const done = btn('btn ' + (c.closed === c.total ? 'btn--primary' : 'btn--ghost'), 'Finish job');
+    const done = btn('btn ' + (!workSteps().some(isOpen) ? 'btn--primary' : 'btn--ghost'), 'Finish and make report');
     done.dataset.fkey = 'plan:finish';
     done.addEventListener('click', finish);
     fin.append(post, done);
@@ -510,7 +536,12 @@
     // Tools show and hide things all the time. Only rebuild the bar when what
     // it says would change, so a button is never pulled from under the cursor
     // or the keyboard.
-    const sig = !show ? 'off' : [planned.job.id, c.total, cur ? cur.id : '', nxt ? nxt.id : '', cur && stepTab(cur) && vis.has(stepTab(cur)) ? 1 : 0, cur && cur.live ? stepState(cur).st : ''].join('|');
+    // The finishing bar: no step left but the report (or none at all).
+    const ending = show && (!cur || cur.id === 'report');
+    const tk = ending ? ticket() : null;
+    const work = ending ? workSteps() : [];
+    const workDone = work.filter((s) => stepState(s).st === 'done').length;
+    const sig = !show ? 'off' : [planned.job.id, c.total, cur ? cur.id : '', nxt ? nxt.id : '', cur && stepTab(cur) && vis.has(stepTab(cur)) ? 1 : 0, cur && cur.live ? stepState(cur).st : '', ending ? workDone + '/' + work.length + '#' + (tk ? tk.number : '') : ''].join('|');
     if (sig === barSig) return;
     barSig = sig;
     const had = focusKey(bar);
@@ -519,11 +550,15 @@
     if (!show) { if (had) focusFirst(['#jobPlanTitle', '#jobPickTitle']); return; }
     bar.appendChild(icon(planned.job.ico, 'jobbar__ico'));
     bar.appendChild(el('span', 'jobbar__job', planned.job.name));
-    if (!cur) {
-      bar.appendChild(el('span', 'jobbar__step', 'Every step is done or skipped.'));
+    if (ending) {
+      // "New PC setup · ticket #4567 · 14 of 14 steps done" (the report step
+      // is not counted: it is made after Finish).
+      bar.appendChild(el('span', 'jobbar__step', (tk ? '· ticket #' + tk.number + ' ' : '') + '· ' + workDone + ' of ' + work.length + ' steps done'));
       quoteOpener(bar);
-      const all = btn('btn btn--sm btn--primary', 'Finish up'); all.dataset.fkey = 'bar:all'; all.addEventListener('click', () => openTab('overview'));
+      const all = btn('btn btn--sm btn--ghost', 'Back to steps'); all.dataset.fkey = 'bar:all'; all.addEventListener('click', () => openTab('overview'));
       bar.appendChild(all);
+      const fin = btn('btn btn--sm btn--primary', 'Finish and make report'); fin.dataset.fkey = 'bar:finish'; fin.addEventListener('click', finish);
+      bar.appendChild(fin);
       if (had) refocus(bar, had, ['.btn--primary']);
       return;
     }
