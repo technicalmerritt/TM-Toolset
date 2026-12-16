@@ -4,6 +4,7 @@
 
 param([Parameter(Mandatory = $true)][string]$Payload)
 $ErrorActionPreference = 'Stop'
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
 
 # Always export a .reg backup of a key before we change it.
 function Backup-RegKey {

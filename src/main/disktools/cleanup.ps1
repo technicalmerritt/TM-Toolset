@@ -7,6 +7,7 @@ param([string]$Mode = 'scan', [string]$Ids = '')
 
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference    = 'SilentlyContinue'
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
 function Step { param($m) try { [Console]::Error.WriteLine('@@STEP@@' + $m) } catch { } }
 function Safe { param([scriptblock]$b) try { & $b } catch { $null } }
 trap {

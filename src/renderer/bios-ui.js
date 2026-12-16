@@ -511,7 +511,7 @@
     const map = { sys: 'bios-sys', dump: 'bios-dump', compare: 'bios-compare', get: 'bios-get', tools: 'bios-tools', vault: 'bios-vault', safeguards: 'bios-safeguards', guide: 'bios-guide' };
     for (const k of Object.keys(map)) { const s = document.getElementById(map[k]); if (s) s.hidden = k !== name; }
     if (name === 'get' && !sysInfo) loadSys();
-    if (name === 'tools' && !els.xgproPath.dataset.loaded) { els.xgproPath.dataset.loaded = '1'; window.bios.getXgpro().then((r) => { if (r && r.exe) els.xgproPath.value = r.exe; }); }
+    if (name === 'tools' && !els.xgproPath.dataset.loaded) { els.xgproPath.dataset.loaded = '1'; window.bios.getXgpro().then((r) => { if (r && r.ok === false) { els.xgproPath.dataset.loaded = ''; toast(r.error || 'The Xgpro setting could not be read.'); return; } if (r && r.exe) els.xgproPath.value = r.exe; }); }
     if (name === 'vault' && !els.vaultList.dataset.loaded) { els.vaultList.dataset.loaded = '1'; loadVault(); }
   }
 

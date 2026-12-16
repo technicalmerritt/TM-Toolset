@@ -7,6 +7,7 @@ param([int]$Disk = 0)
 
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference    = 'SilentlyContinue'
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
 function Step { param($m) try { [Console]::Error.WriteLine('@@STEP@@' + $m) } catch { } }
 trap { try { [Console]::Error.WriteLine('@@FATAL@@' + $_.Exception.Message) } catch { }; exit 1 }
 

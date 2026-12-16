@@ -101,7 +101,7 @@ window.addEventListener('DOMContentLoaded', () => {
       a.available ? 'So the stick runs the toolkit as well as booting.' : 'Not available. ' + (a.why || ''),
       a.available ? gb(a.bytes) : '', (on) => { wantApp = on; }));
     els.items.appendChild(checkRow(wantKeys, false, 'Your saved keys and settings',
-      "Your API keys and settings from this PC, so you don't type them in again. Replaces the copy already on the stick each time it is ticked.", '', (on) => { wantKeys = on; }));
+      "Your API keys and settings from this PC, so you don't type them in again. Replaces the copy already on the stick each time it is ticked. Only tick this for a stick you keep yourself.", '', (on) => { wantKeys = on; }));
     if (!items.length) els.items.appendChild(el('p', 'muted bd-empty', 'There are no Windows installers in the library yet. Press Back to installers and add one first, or make the stick now and add them later.'));
     items.forEach((it) => {
       els.items.appendChild(checkRow(picked.has(it.file), false, it.title, it.meta, it.sizeGB != null ? it.sizeGB + ' GB' : '', (on) => { if (on) picked.add(it.file); else picked.delete(it.file); }));
@@ -258,7 +258,7 @@ window.addEventListener('DOMContentLoaded', () => {
     bits.push(d.mode === 'erase' ? 'It was erased and made bootable with Ventoy ' + d.ventoy + '.' : d.upgraded ? 'Its boot loader was updated to Ventoy ' + d.ventoy + '.' : 'Its boot loader was left as it is.');
     bits.push(plural(d.copied, 'file was', 'files were') + ' copied and checked' + (d.skipped ? ', ' + d.skipped + ' already there' : '') + '; ' + plural(d.onStick, 'Windows installer', 'Windows installers') + (d.toolsOnStick ? ' and ' + plural(d.toolsOnStick, 'boot tool', 'boot tools') : '') + ' on it now.');
     if (d.app) bits.push('TM Toolset was copied to the TM-Toolset folder.');
-    if (d.keys) bits.push('Your saved keys and settings were copied across, so you won\'t need to type them in on this stick.');
+    if (d.keys) bits.push('Your saved keys and settings were copied across, so you won\'t need to type them in on this stick. This stick now holds your API keys. Keep it with you.');
     if (!d.menu) bits.push('Its own boot menu settings were left alone.');
     els.done.appendChild(el('p', null, bits.join(' ')));
     const ul = el('ul');

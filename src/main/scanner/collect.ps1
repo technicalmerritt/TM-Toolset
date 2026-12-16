@@ -5,6 +5,7 @@
 
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference    = 'SilentlyContinue'
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
 
 # Progress markers go to stderr (never stdout) so they can't corrupt the JSON.
 # Each marker carries a step index and the fixed total so the UI can show a real

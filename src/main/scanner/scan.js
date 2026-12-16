@@ -2,7 +2,7 @@
 
 const path = require('node:path');
 const rules = require('./rules');
-const { runPowerShellScript } = require('../ps-runner');
+const { runPowerShellScript, killTree } = require('../ps-runner');
 
 let active = null; // current child process
 let cancelledFlag = false;
@@ -54,7 +54,7 @@ function getLastResult() {
 function cancel() {
   if (active) {
     cancelledFlag = true;
-    try { active.kill(); } catch { /* ignore */ }
+    killTree(active);   // PowerShell and anything it started
     return true;
   }
   return false;

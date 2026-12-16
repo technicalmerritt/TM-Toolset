@@ -3,7 +3,7 @@
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
-const { runPowerShellScript } = require('../ps-runner');
+const { runPowerShellScript, killTree } = require('../ps-runner');
 
 function psExe() {
   const root = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
@@ -52,8 +52,8 @@ function toggle(item, enable) {
     let out = '';
     let err = '';
     const timer = setTimeout(() => {
-      try { child.kill(); } catch { /* ignore */ }
-      resolve({ ok: false, message: 'Timed out changing that item.' });
+      killTree(child);
+      resolve({ ok: false, message: 'Changing that item took too long and was stopped. Try again.' });
     }, 30000);
 
     child.stdout.on('data', (d) => (out += d.toString()));

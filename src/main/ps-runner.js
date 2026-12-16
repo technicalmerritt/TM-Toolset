@@ -49,6 +49,27 @@ function unpackedScript(p) {
   return fs.existsSync(u) ? u : p;
 }
 
+// How many scripts are running right now. Main asks before the window is closed
+// or an update is installed while this is above zero.
+let _active = 0;
+function activeCount() { return _active; }
+
+// Stop a child and every program it started. child.kill() on Windows ends only
+// that one process, so anything it launched (DISM, chkdsk, an installer) would
+// carry on unseen. taskkill /T walks the tree, and it has to run while the
+// parent is still alive, so child.kill() only follows once taskkill is done.
+function killTree(child) {
+  if (!child) return;
+  const plain = () => { try { child.kill(); } catch { /* already gone */ } };
+  if (process.platform !== 'win32' || !child.pid || child.exitCode !== null) { plain(); return; }
+  try {
+    const root = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
+    const tk = spawn(path.join(root, 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    tk.on('error', plain);
+    tk.on('exit', plain);
+  } catch { plain(); }
+}
+
 function runPowerShellScript(opts) {
   const { onProgress, onChild, timeoutMs = 120000, scriptArgs, env } = opts || {};
   const scriptPath = unpackedScript(opts && opts.scriptPath);
@@ -78,6 +99,7 @@ function runPowerShellScript(opts) {
       reject(new Error('Could not start PowerShell: ' + e.message));
       return;
     }
+    _active++;
     if (onChild) {
       try { onChild(child); } catch { /* ignore */ }
     }
@@ -90,13 +112,14 @@ function runPowerShellScript(opts) {
     let graceTimer = null;
 
     const timer = setTimeout(() => {
-      try { child.kill(); } catch { /* ignore */ }
+      killTree(child);
       settle(() => reject(new Error(`Timed out after ${Math.round(timeoutMs / 1000)}s` + (lastStep ? ` (stalled while: ${lastStep})` : '') + '.')));
     }, timeoutMs);
 
     function settle(fn) {
       if (done) return;
       done = true;
+      _active = Math.max(0, _active - 1);
       clearTimeout(timer);
       if (graceTimer) clearTimeout(graceTimer);
       fn();
@@ -142,9 +165,13 @@ function runPowerShellScript(opts) {
       settle(() => resolve(data));
     }
 
-    child.stdout.on('data', (d) => (out += d.toString()));
+    // Decode as a stream, so a character whose bytes arrive in two chunks (an
+    // accented file or folder name, say) is put back together, not garbled.
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (d) => (out += d));
     child.stderr.on('data', (d) => {
-      stderrBuf += d.toString();
+      stderrBuf += d;
       let i;
       while ((i = stderrBuf.indexOf('\n')) >= 0) {
         handleLine(stderrBuf.slice(0, i).replace(/\r$/, ''));
@@ -161,4 +188,4 @@ function runPowerShellScript(opts) {
   });
 }
 
-module.exports = { runPowerShellScript, powershellPath, systemFolder };
+module.exports = { runPowerShellScript, powershellPath, systemFolder, activeCount, killTree };

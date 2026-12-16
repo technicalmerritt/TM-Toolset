@@ -52,6 +52,12 @@
     if (!window.license) return;
     window.license.status().then((s) => {
       if (!s) return;
+      // The settings file could not be read (not "no licence"): say so, and
+      // leave the app usable rather than putting the licence screen up.
+      if (s.ok === false && !s.state) {
+        if (els.setLine) els.setLine.textContent = s.reason || s.error || 'The licence could not be checked. Check the drive TM Toolset runs from is still plugged in.';
+        return;
+      }
       const mid = s.machineId || '';
       if (els.mid) els.mid.textContent = mid;
       if (els.setMid) els.setMid.textContent = mid;
@@ -109,7 +115,10 @@
     $('#licSetActivate') && $('#licSetActivate').addEventListener('click', () => activate(els.setKey.value, els.setEmail.value, els.setStatus, () => { els.setKey.value = ''; }));
     $('#licSetDeactivate') && $('#licSetDeactivate').addEventListener('click', async () => {
       if (!await window.tmConfirm('Deactivate the licence on this machine? The app will fall back to trial/locked.')) return;
-      window.license.deactivate().then(() => { toast('Deactivated.'); refresh(); });
+      window.license.deactivate().then((r) => {
+        if (r && r.ok === false) { toast(r.reason || 'The licence could not be removed. Try again.'); return; }
+        toast('Deactivated.'); refresh();
+      }).catch(() => toast('The licence could not be removed. Try again.'));
     });
     refresh();
   });

@@ -1,6 +1,7 @@
 # TM Toolset - list fixed volumes for the disk-usage drive picker (read-only).
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference    = 'SilentlyContinue'
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
 trap { try { [Console]::Out.WriteLine('{"volumes":[]}') } catch { }; exit 0 }
 
 $v = @()

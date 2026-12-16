@@ -24,10 +24,16 @@ const fsp = require('node:fs/promises');
 // tools.json (and its serialized atomic writer) as the rest of the app.
 let _readConfig = null;
 let _writeConfig = null;
-function configure({ readConfig, writeConfig } = {}) {
+// `exclusive(fn)` runs fn with nothing else reading-then-writing tools.json at
+// the same time. Every save below reads the whole file, changes one block and
+// writes it back, so two saves that overlapped could drop one of the changes.
+let _exclusive = null;
+function configure({ readConfig, writeConfig, exclusive } = {}) {
   if (typeof readConfig === 'function') _readConfig = readConfig;
   if (typeof writeConfig === 'function') _writeConfig = writeConfig;
+  if (typeof exclusive === 'function') _exclusive = exclusive;
 }
+const oneAtATime = (fn) => (...a) => (_exclusive ? _exclusive(() => fn(...a)) : fn(...a));
 
 // ---- portable token obfuscation (travels across machines) ----
 function packToken(token) {
@@ -374,10 +380,10 @@ async function saveBackup({ host, share, base, username, password, keepDays } = 
 }
 
 module.exports = {
-  configure, getPublic, getForApi, save,
-  getEmsisoftPublic, getEmsisoftForApi, saveEmsisoft,
-  getEbayPublic, getEbayForApi, saveEbay,
-  getTargetPublic, getTargetForApi, saveTarget,
-  getGithubPublic, getGithubForApi, saveGithub,
-  getBackupPublic, getBackupForApi, saveBackup, backupTargetProblem, backupKeepDays,
+  configure, getPublic, getForApi, save: oneAtATime(save),
+  getEmsisoftPublic, getEmsisoftForApi, saveEmsisoft: oneAtATime(saveEmsisoft),
+  getEbayPublic, getEbayForApi, saveEbay: oneAtATime(saveEbay),
+  getTargetPublic, getTargetForApi, saveTarget: oneAtATime(saveTarget),
+  getGithubPublic, getGithubForApi, saveGithub: oneAtATime(saveGithub),
+  getBackupPublic, getBackupForApi, saveBackup: oneAtATime(saveBackup), backupTargetProblem, backupKeepDays,
 };

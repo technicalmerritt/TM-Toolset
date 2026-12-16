@@ -79,8 +79,8 @@
     $('#brIfixitQ').addEventListener('keydown', (e) => { if (e.key === 'Enter') ifixit(); });
     $('#brBoardGo').addEventListener('click', () => window.board.pick('board').then((p) => { if (p) window.board.openBoardview(p).then((r) => { if (!r || !r.ok) toast(r && r.error === 'tool-missing' ? 'Boardview viewer missing from the app.' : 'Could not open.'); }); }));
     $('#brPdfGo').addEventListener('click', () => window.board.pick('pdf').then((p) => { if (p) window.board.openPdf(p).then((r) => { if (!r || !r.ok) toast('Could not open.'); }); }));
-    $('#brImport').addEventListener('click', () => window.board.importRef(els.model.value.trim()).then((r) => { if (r && r.ok) { toast('Added ' + r.count + ' file(s).'); loadLib(); } else if (r && !r.cancelled) toast('Import failed.'); }));
-    $('#brImportFolder').addEventListener('click', () => window.board.importFolder(els.model.value.trim()).then((r) => { if (r && r.ok) { toast('Imported ' + r.count + ' file(s) into "' + r.group + '".'); loadLib(); } else if (r && !r.cancelled) toast('Import failed.'); }));
+    $('#brImport').addEventListener('click', () => window.board.importRef(els.model.value.trim()).then((r) => { if (r && r.ok) { toast('Added ' + r.count + ' file(s).'); loadLib(); } else if (r && !r.cancelled) toast(r.error || 'Import failed.'); }));
+    $('#brImportFolder').addEventListener('click', () => window.board.importFolder(els.model.value.trim()).then((r) => { if (r && r.ok) { toast('Imported ' + r.count + ' file(s) into "' + r.group + '".'); loadLib(); } else if (r && !r.cancelled) toast(r.error || 'Import failed.'); }));
     els.search.addEventListener('input', () => { if (libFiles.length) renderLib(); });
     $('#brRefresh').addEventListener('click', loadLib);
     $('#brOpenLib').addEventListener('click', () => window.board.openLibDir());

@@ -589,7 +589,7 @@
 
   // ================= OFFLINE LIBRARY =================
   function refreshLibPath() {
-    return window.drivers.getLibrary().then((r) => { if (r && r.path) els.libPath.value = r.path; });
+    return window.drivers.getLibrary().then((r) => { if (r && r.ok === false) { toast(r.error || 'The driver library setting could not be read.'); return; } if (r && r.path) els.libPath.value = r.path; });
   }
   function loadLib() {
     els.libStatus.hidden = false;
@@ -822,6 +822,8 @@
   function loadSdi() {
     return window.drivers.getSdi().then((r) => {
       if (!r) return;
+      // The settings file could not be read: say so, and leave the boxes as they are.
+      if (r.ok === false) { els.sdiHint.textContent = r.error || 'The Snappy Driver Installer settings could not be read. Try again.'; return; }
       els.sdiExe.value = r.exe || '';
       els.sdiPacks.value = r.packs || '';
       els.sdiHint.textContent = r.exists ? '' : 'Locate SDIO.exe (or Get SDI) to enable launching.';

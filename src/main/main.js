@@ -7,7 +7,10 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const { spawn, execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
-const { runPowerShellScript, powershellPath } = require('./ps-runner');
+const { AsyncLocalStorage } = require('node:async_hooks');
+const { Readable, Transform } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
+const { runPowerShellScript, powershellPath, activeCount: psActiveCount } = require('./ps-runner');
 const scanner = require('./scanner/scan');
 const inform = require('./inform/inform');
 const gpu = require('./gpu/gpu');
@@ -45,19 +48,53 @@ function sys32(file) {
   return path.join(process.env.SystemRoot || process.env.windir || 'C:\\Windows', 'System32', file);
 }
 
-// On Windows, `net session` succeeds only when running elevated. A process's
-// elevation never changes while it runs, so a "yes" is remembered. A "no" is
-// checked again next time, because `net session` also fails while the Server
-// service is stopped or still starting.
+// Is this process running as administrator? Asked of the process itself first:
+// `whoami /groups` lists its integrity level, and High (S-1-16-12288) or System
+// (S-1-16-16384) means elevated. That works in Safe Mode and while the Server
+// service is stopped, where `net session` (kept as the fallback: it succeeds
+// only when elevated) fails. A process's elevation never changes while it
+// runs, so a "yes" is remembered. A "no" is checked again next time.
 let _elevated = false;
 function isElevated() {
   if (process.platform !== 'win32') return true;
   if (_elevated) return true;
   try {
+    const out = execFileSync(sys32('whoami.exe'), ['/groups'], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 15000 });
+    if (/S-1-16-(12288|16384)(?!\d)/.test(String(out))) { _elevated = true; return true; }
+  } catch { /* whoami could not run: try the other check */ }
+  try {
     execFileSync(sys32('net.exe'), ['session'], { stdio: 'ignore', windowsHide: true, timeout: 15000 });
     _elevated = true;
   } catch { /* not elevated, or the check could not run */ }
   return _elevated;
+}
+
+// Is something running that closing the app or installing an update would cut
+// short? A PowerShell script, a driverpack download, or a boot-stick job.
+let isBootBusy = () => false;   // set once the boot drive handlers are registered
+let _updateBusy = false;        // an update is being downloaded or copied over the app
+function jobsRunning() {
+  try { return psActiveCount() > 0 || !!packChild || !!isBootBusy() || _updateBusy; } catch { return false; }
+}
+const JOB_RUNNING_MSG = 'A job is still running. Wait for it to finish, then try again.';
+
+// For handlers that would otherwise reject: a failure comes back as
+// { ok: false, error } (or as null for the few that answer with a bare path,
+// so a page that expects a path never shows an error object in a text box).
+function safeError(e) {
+  const code = e && typeof e.code === 'string' ? e.code : '';
+  if (/^E[A-Z]+$/.test(code)) return 'A file could not be read or saved (' + code + '). Check the drive TM Toolset runs from is still plugged in, then try again.';
+  return (e && e.message) || String(e);
+}
+function safe(fn, bare) {
+  return async (...a) => {
+    try { return await fn(...a); }
+    catch (e) {
+      if (!bare) return { ok: false, error: safeError(e) };
+      try { tmLog('app', 'file chooser', 'failed', (e && e.code) || 'error'); } catch { /* ignore */ }
+      return null;
+    }
+  };
 }
 
 // Relaunch this app elevated via UAC. SYNCHRONOUS: blocks until the user answers
@@ -165,12 +202,12 @@ function emsisoftFileName(pathname) {
 // Follow redirects by hand so every hop can be checked: https only, at most
 // five hops. Used where the file is saved to disk from a link the renderer
 // passed in.
-async function fetchHttpsOnly(url) {
+async function fetchHttpsOnly(url, signal) {
   let next = String(url);
   for (let hop = 0; hop < 6; hop++) {
     let u; try { u = new URL(next); } catch { throw new Error('The download link is not valid.'); }
     if (u.protocol !== 'https:') throw new Error('The download was refused because it is not a secure (https) link.');
-    const res = await fetch(u.href, { redirect: 'manual', headers: { 'User-Agent': 'TM-Toolset/1.0' } });
+    const res = await fetch(u.href, { redirect: 'manual', headers: { 'User-Agent': 'TM-Toolset/1.0' }, signal });
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get('location');
       if (!loc) throw new Error('Download failed (the server redirected nowhere).');
@@ -182,28 +219,66 @@ async function fetchHttpsOnly(url) {
   throw new Error('Download failed (too many redirects).');
 }
 
-async function downloadToFile(url, destPath, onProgress, opts) {
-  const res = (opts && opts.httpsOnly)
-    ? await fetchHttpsOnly(url)
-    : await fetch(url, { redirect: 'follow', headers: { 'User-Agent': 'TM-Toolset/1.0' } });
-  if (!res.ok) throw new Error('Download failed (HTTP ' + res.status + ').');
-  const total = Number(res.headers.get('content-length')) || 0;
-  await fsp.mkdir(path.dirname(destPath), { recursive: true });
-  const out = fs.createWriteStream(destPath);
-  const reader = res.body.getReader();
-  let received = 0;
+// Every file the app downloads is saved through here. The request is stopped
+// if nothing arrives for a minute. The file is written under a working name
+// and only moved into place once it is whole, so a failed download never
+// leaves half a file behind (or replaces a good older copy with one). A write
+// error (stick full or pulled out) comes back as a plain message rather than
+// crashing the app, and the size is checked against what the server promised.
+const DOWNLOAD_IDLE_MS = 60000;
+async function saveDownload(getResponse, destPath, onProgress) {
+  const ac = new AbortController();
+  const part = destPath + '.download';
+  let idle = null; let stalled = false; let received = 0;
+  let writing = false;   // the working file may exist
+  let drive = false;     // the failure came from the drive, not the connection
+  const kick = () => { clearTimeout(idle); idle = setTimeout(() => { stalled = true; ac.abort(); }, DOWNLOAD_IDLE_MS); };
+  const onDrive = async (work) => { try { return await work(); } catch (e) { drive = true; throw e; } };
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      received += value.length;
-      if (!out.write(Buffer.from(value))) await new Promise((r) => out.once('drain', r));
-      if (onProgress) onProgress(total ? Math.round((received / total) * 100) : -1, received, total);
-    }
+    kick();
+    const res = await getResponse(ac.signal);
+    if (!res.ok || !res.body) throw new Error('Download failed (HTTP ' + res.status + ').');
+    // A compressed reply is unpacked on the way in, so its length is not the file's.
+    const total = res.headers.get('content-encoding') ? 0 : (Number(res.headers.get('content-length')) || 0);
+    await onDrive(() => fsp.mkdir(path.dirname(destPath), { recursive: true }));
+    writing = true;
+    const count = new Transform({
+      transform(chunk, _enc, cb) {
+        kick();
+        received += chunk.length;
+        try { if (onProgress) onProgress(total ? Math.round((received / total) * 100) : -1, received, total); } catch { /* progress is best-effort */ }
+        cb(null, chunk);
+      },
+    });
+    // When the connection fails the write stream is closed with that same
+    // error, so only an error of its own counts as the drive's.
+    const body = Readable.fromWeb(res.body);
+    let netErr = null;
+    body.on('error', (e) => { netErr = e; });
+    const out = fs.createWriteStream(part);
+    out.on('error', (e) => { if (e !== netErr && !ac.signal.aborted) drive = true; });
+    await pipeline(body, count, out, { signal: ac.signal });
+    if (total && received !== total) { const e = new Error('short'); e.short = total; throw e; }
+    await onDrive(() => fsp.rename(part, destPath));
+    return { bytes: received };
+  } catch (e) {
+    if (writing) await fsp.rm(part, { force: true }).catch(() => {});
+    const code = (e && typeof e.code === 'string' && e.code) || (e && e.cause && typeof e.cause.code === 'string' && e.cause.code) || '';
+    if (stalled) throw new Error('The download stopped: nothing arrived for a minute. Check the internet connection and try again.');
+    if (e && e.short) throw new Error('The download was cut short (' + received + ' of ' + e.short + ' bytes arrived). Check the internet connection and try again.');
+    if (drive && code === 'ENOSPC') throw new Error('The download stopped because the drive is full. Free some space and try again.');
+    if (drive) throw new Error('The download could not be saved' + (code ? ' (' + code + ')' : '') + '. Check the drive is still plugged in and try again.');
+    if (code || e instanceof TypeError) throw new Error('The download could not be completed' + (code ? ' (' + code + ')' : '') + '. Check the internet connection and try again.');
+    throw e;
   } finally {
-    await new Promise((r) => out.end(r));
+    clearTimeout(idle);
   }
-  return { bytes: received };
+}
+
+async function downloadToFile(url, destPath, onProgress, opts) {
+  return saveDownload((signal) => ((opts && opts.httpsOnly)
+    ? fetchHttpsOnly(url, signal)
+    : fetch(url, { redirect: 'follow', headers: { 'User-Agent': 'TM-Toolset/1.0' }, signal })), destPath, onProgress);
 }
 
 // A downloaded tool is run as administrator later, so it is only kept when it
@@ -262,8 +337,10 @@ async function readConfig() {
   } catch {
     // Corrupted file (older build's concurrent-write race). Back it up, then
     // recover the first valid object so licence/settings survive if possible.
-    try { await fsp.writeFile(getConfigPath() + '.corrupt-' + Date.now(), raw); } catch { /* ignore */ }
-    // Keep only the newest recovery copy (it holds the same obfuscated tokens).
+    // The copy holds the same keys as tools.json, so there is only ever one
+    // (a new one replaces the last) and it is removed after CORRUPT_KEEP_DAYS.
+    try { await fsp.writeFile(getConfigPath() + '.corrupt', raw); } catch { /* ignore */ }
+    // Also tidy cut-off writes and any dated copies older versions left behind.
     require('./stale-files').sweep(getConfigPath()).catch(() => {});
     data = recoverFirstJson(raw);
     if (data && typeof data === 'object') { try { await writeConfig(data); } catch { /* ignore */ } }
@@ -309,23 +386,62 @@ function reportBaseName(asked) {
   return ['TM-Health-Passport', 'TM-Toolset-Report'].find((n) => s === n || s.startsWith(n + '-')) || 'TM-Toolset-Report';
 }
 
+// Damaged-settings copies (tools.json.corrupt, and the dated ones older
+// versions wrote) hold API keys, so they are not kept for ever.
+const CORRUPT_KEEP_DAYS = 30;
+function pruneCorruptConfigs() {
+  try {
+    const file = getConfigPath();
+    const dir = path.dirname(file); const base = path.basename(file) + '.corrupt';
+    for (const n of fs.readdirSync(dir)) {
+      if (!n.startsWith(base)) continue;
+      const f = path.join(dir, n);
+      try { const st = fs.lstatSync(f); if (st.isFile() && Date.now() - st.mtimeMs > CORRUPT_KEEP_DAYS * 86400000) fs.unlinkSync(f); } catch { /* try again next start */ }
+    }
+  } catch { /* nothing to tidy */ }
+}
+
 // Serialized atomic writes with a unique temp name, so concurrent callers can
 // never clobber each other's temp file (the bug that corrupted tools.json).
+// One piece of work on tools.json at a time. Work that is already inside the
+// queue (a write made from within updateConfig, say) runs straight away, so
+// it can never end up waiting for itself.
 let _cfgWriteChain = Promise.resolve();
+const _cfgHeld = new AsyncLocalStorage();
+function withConfigLock(fn) {
+  if (_cfgHeld.getStore()) return Promise.resolve().then(fn);
+  const run = () => _cfgHeld.run(true, fn);
+  const p = _cfgWriteChain.then(run, run);
+  _cfgWriteChain = p.then(() => {}, () => {});
+  return p;
+}
 async function writeConfig(config) {
-  const run = async () => {
+  return withConfigLock(async () => {
     const file = getConfigPath();
     const tmp = `${file}.${process.pid}.${Date.now().toString(36)}.${Math.random().toString(36).slice(2)}.tmp`;
     await fsp.writeFile(tmp, JSON.stringify(config, null, 2), 'utf8');
     await fsp.rename(tmp, file);
-  };
-  _cfgWriteChain = _cfgWriteChain.then(run, run);
-  return _cfgWriteChain;
+  });
+}
+// Change the settings file safely: the read, the change and the write happen
+// as one step, so two handlers saving at the same moment cannot drop each
+// other's change. `change(cfg)` edits cfg in place; what it returns is passed
+// back. Nothing is written when cfg comes out the same as it went in.
+async function updateConfig(change) {
+  return withConfigLock(async () => {
+    const cfg = await readConfig();
+    const before = JSON.stringify(cfg);
+    const out = await change(cfg);
+    if (JSON.stringify(cfg) !== before) await writeConfig(cfg);
+    return out;
+  });
 }
 
 // Let the Syncro settings store persist into the portable tools.json (so
 // credentials travel on the USB stick) using the serialized atomic writer.
-settings.configure({ readConfig, writeConfig });
+// Its save functions each read, change and write the file, so they run one at
+// a time through the same queue.
+settings.configure({ readConfig, writeConfig, exclusive: withConfigLock });
 
 // Syncro agent installer link. Only the ACCOUNT-WIDE installer link is ever
 // kept: a per-customer link bakes in its own customer and ignores --customerid,
@@ -437,7 +553,7 @@ async function licenseStatus() {
     return { state: 'licensed', name: lic.name || '', email: maskEmail(lic.email), expires: lic.expires || '', seats: lic.seats || 0, machineId: mid };
   }
   let first = cfg.firstRun;
-  if (!first) { first = new Date().toISOString(); cfg.firstRun = first; await writeConfig(cfg); }
+  if (!first) first = await updateConfig((c) => { if (!c.firstRun) c.firstRun = new Date().toISOString(); return c.firstRun; });
   const daysLeft = TRIAL_DAYS - Math.floor((Date.now() - Date.parse(first)) / 86400000);
   if (daysLeft > 0) return { state: 'trial', daysLeft, machineId: mid };
   return { state: 'unlicensed', reason: 'The ' + TRIAL_DAYS + '-day trial has ended.', machineId: mid };
@@ -494,20 +610,7 @@ async function checkForUpdate() {
   return { current, latest, newer: cmpVer(latest, current) > 0, notes: String(man.notes || '').slice(0, 4000), assetUrl, assetName: 'update', sha256: String(man.sha256 || '').trim().toLowerCase(), pageUrl: man.page || ('https://github.com/' + repo + '/commits/' + UPDATE_BRANCH) };
 }
 async function downloadTo(url, destPath, onProgress) {
-  const res = await fetch(url, { headers: { 'User-Agent': 'TM-Toolset', Accept: 'application/octet-stream' } });
-  if (!res.ok || !res.body) throw new Error('Download failed (HTTP ' + res.status + ').');
-  const total = Number(res.headers.get('content-length') || 0);
-  let got = 0;
-  const out = fs.createWriteStream(destPath);
-  const reader = res.body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    got += value.length;
-    out.write(Buffer.from(value));
-    if (onProgress) onProgress(total ? Math.round(got / total * 100) : -1, got, total);
-  }
-  await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())));
+  await saveDownload((signal) => fetch(url, { headers: { 'User-Agent': 'TM-Toolset', Accept: 'application/octet-stream' }, signal }), destPath, onProgress);
 }
 function run7z(args, onChild) {
   return new Promise((resolve, reject) => {
@@ -565,10 +668,12 @@ async function assertSafeArchive(zipPath) {
 }
 // Copy every file from srcDir into dstDir, but never a folder named "bin"
 // (those hold the bundled tool executables, which updates must not touch).
-async function copyTree(srcDir, dstDir) {
+// `skipTop` names files in srcDir itself (not in its sub-folders) to leave out.
+async function copyTree(srcDir, dstDir, skipTop) {
   const entries = await fsp.readdir(srcDir, { withFileTypes: true });
   for (const e of entries) {
     if (e.name === 'bin' || e.name === 'node_modules') continue;
+    if (skipTop && !e.isDirectory() && skipTop.includes(e.name)) continue;
     const s = path.join(srcDir, e.name), d = path.join(dstDir, e.name);
     if (e.isDirectory()) { await fsp.mkdir(d, { recursive: true }); await copyTree(s, d); }
     else { await fsp.copyFile(s, d); }
@@ -585,36 +690,56 @@ async function applyUpdate() {
   // Fail closed: an update with no published SHA-256 checksum is refused, so the
   // app never overlays its own code with bytes it could not verify.
   if (!/^[0-9a-f]{64}$/.test(info.sha256 || '')) return { ok: false, reason: 'This update has no integrity checksum published, so it was refused for safety. Use the full download from the Releases page.' };
+  // Not while something is running: the restart would cut it short.
+  if (jobsRunning()) return { ok: false, reason: 'A job is still running. Wait for it to finish, then update.' };
   const tmp = path.join(app.getPath('temp'), 'tmts-update-' + Date.now());
-  await fsp.mkdir(tmp, { recursive: true });
-  const zipPath = path.join(tmp, 'update.zip');
-  sendUpdateProgress({ phase: 'download', pct: 0 });
-  await downloadTo(info.assetUrl, zipPath, (pct, got, total) => sendUpdateProgress({ phase: 'download', pct, got, total }));
-  // Verify the download matches the published checksum BEFORE touching it.
-  const digest = await sha256File(zipPath);
-  if (digest !== info.sha256) {
-    try { await fsp.rm(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
-    tmLog('update', 'verify', 'hash-mismatch', info.latest + ' expected ' + info.sha256 + ' got ' + digest);
-    return { ok: false, reason: 'The downloaded update failed its integrity check (checksum mismatch) and was discarded. Try again, or use the full download.' };
-  }
-  // Refuse a zip-slip / absolute-path archive before extracting.
-  await assertSafeArchive(zipPath);
-  sendUpdateProgress({ phase: 'extract', pct: -1 });
-  const exDir = path.join(tmp, 'x');
-  await fsp.mkdir(exDir, { recursive: true });
-  await run7z(['x', zipPath, '-o' + exDir, '-y']);
-  // Locate the payload root (the folder holding package.json).
-  let root = exDir;
-  if (!fs.existsSync(path.join(root, 'package.json'))) {
-    if (fs.existsSync(path.join(exDir, 'app', 'package.json'))) root = path.join(exDir, 'app');
-    else {
-      const ds = (await fsp.readdir(exDir, { withFileTypes: true })).filter((d) => d.isDirectory());
-      for (const d of ds) { if (fs.existsSync(path.join(exDir, d.name, 'package.json'))) { root = path.join(exDir, d.name); break; } }
+  let installing = false;   // files are being copied over the app
+  _updateBusy = true;
+  try {
+    await fsp.mkdir(tmp, { recursive: true });
+    const zipPath = path.join(tmp, 'update.zip');
+    sendUpdateProgress({ phase: 'download', pct: 0 });
+    await downloadTo(info.assetUrl, zipPath, (pct, got, total) => sendUpdateProgress({ phase: 'download', pct, got, total }));
+    // Verify the download matches the published checksum BEFORE touching it.
+    const digest = await sha256File(zipPath);
+    if (digest !== info.sha256) {
+      tmLog('update', 'verify', 'hash-mismatch', info.latest + ' expected ' + info.sha256 + ' got ' + digest);
+      return { ok: false, reason: 'The downloaded update failed its integrity check (checksum mismatch) and was discarded. Try again, or use the full download.' };
     }
+    // Refuse a zip-slip / absolute-path archive before extracting.
+    await assertSafeArchive(zipPath);
+    sendUpdateProgress({ phase: 'extract', pct: -1 });
+    const exDir = path.join(tmp, 'x');
+    await fsp.mkdir(exDir, { recursive: true });
+    await run7z(['x', zipPath, '-o' + exDir, '-y']);
+    // Locate the payload root (the folder holding package.json).
+    let root = exDir;
+    if (!fs.existsSync(path.join(root, 'package.json'))) {
+      if (fs.existsSync(path.join(exDir, 'app', 'package.json'))) root = path.join(exDir, 'app');
+      else {
+        const ds = (await fsp.readdir(exDir, { withFileTypes: true })).filter((d) => d.isDirectory());
+        for (const d of ds) { if (fs.existsSync(path.join(exDir, d.name, 'package.json'))) { root = path.join(exDir, d.name); break; } }
+      }
+    }
+    _updateBusy = false;
+    if (jobsRunning()) return { ok: false, reason: 'A job is still running. Wait for it to finish, then update.' };
+    _updateBusy = true;
+    sendUpdateProgress({ phase: 'install', pct: -1 });
+    // package.json carries the version number, so it goes on last: if the copy
+    // stops part-way the app still reports the old version and offers the
+    // update again, rather than calling a half-updated install up to date.
+    installing = true;
+    await copyTree(root, appDir, ['package.json']);
+    if (fs.existsSync(path.join(root, 'package.json'))) await fsp.copyFile(path.join(root, 'package.json'), path.join(appDir, 'package.json'));
+  } catch (e) {
+    if (!installing) throw e;
+    tmLog('update', 'apply', 'failed', (e && e.code) || 'error');
+    return { ok: false, reason: 'The update could not be finished' + (e && e.code ? ' (' + e.code + ')' : '') + '. Check the drive has space and is still plugged in, then press Install again.' };
+  } finally {
+    _updateBusy = false;
+    // The download and the unpacked files are removed whatever happened.
+    try { await fsp.rm(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
   }
-  sendUpdateProgress({ phase: 'install', pct: -1 });
-  await copyTree(root, appDir);
-  try { await fsp.rm(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
   tmLog('update', 'applied', 'ok', info.current + ' -> ' + info.latest);
   sendUpdateProgress({ phase: 'done', pct: 100 });
   setTimeout(() => { try { app.relaunch(); } catch { /* ignore */ } app.exit(0); }, 700);
@@ -1045,6 +1170,21 @@ function createWindow() {
   mainWindow.once('ready-to-show', () => mainWindow.show());
   // Apply the saved per-theme app icon (window + taskbar) once we have a window.
   readConfig().then((cfg) => { const icon = themeClean.cleanAppIcon(cfg.theme && cfg.theme.appIcon); if (icon) applyAppIcon(icon); }).catch(() => {});
+  // Closing while a job runs (a backup, a format, a download) would leave it
+  // unfinished or carrying on unseen, so ask first, in a window of main's own.
+  mainWindow.on('close', (e) => {
+    if (!jobsRunning()) return;
+    let choice = 0;
+    try {
+      choice = dialog.showMessageBoxSync(mainWindow, {
+        type: 'warning', buttons: ['Keep TM Toolset open', 'Close anyway'], defaultId: 0, cancelId: 0, noLink: true,
+        title: 'TM Toolset', message: 'A job is still running. Close anyway?',
+        detail: 'If you close now the job may be left half done, or carry on in the background with nothing to show its progress or result. It is safer to wait for it to finish.',
+      });
+    } catch { choice = 1; }   // the question could not be shown: never trap the window open
+    if (choice !== 1) e.preventDefault();
+    else tmLog('app', 'closed while a job was running', 'confirmed', '');
+  });
   mainWindow.on('closed', () => {
     try { gpu.stopGpuLive(); } catch { /* ignore */ }
     stopIdeviceWatch();
@@ -1285,34 +1425,34 @@ function registerIpc() {
     try {
       const { feed, source } = await loadToolsFeed();
       const tools = Array.isArray(feed.tools) ? feed.tools : [];
-      const cfg = await readConfig();
-      const seen = Array.isArray(cfg.seenToolIds) ? cfg.seenToolIds : null;
       const allIds = tools.map((t) => String(t.id)).filter(Boolean);
-      let newIds = [];
-      if (seen === null) { cfg.seenToolIds = allIds; await writeConfig(cfg); } // first run: seed, nothing "new"
-      else { newIds = allIds.filter((id) => seen.indexOf(id) < 0); }
+      // first run: seed, nothing "new"
+      const newIds = await updateConfig((cfg) => {
+        if (!Array.isArray(cfg.seenToolIds)) { cfg.seenToolIds = allIds; return []; }
+        return allIds.filter((id) => cfg.seenToolIds.indexOf(id) < 0);
+      });
       return { ok: true, tools, updated: feed.updated || '', source, newIds };
     } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
   ipcMain.handle('tools:markSeen', async (_evt, args) => {
     const ids = Array.isArray(args && args.ids) ? args.ids.map(String) : [];
-    const cfg = await readConfig();
-    const seen = Array.isArray(cfg.seenToolIds) ? cfg.seenToolIds : [];
-    cfg.seenToolIds = Array.from(new Set(seen.concat(ids)));
-    await writeConfig(cfg);
+    await updateConfig((cfg) => {
+      const seen = Array.isArray(cfg.seenToolIds) ? cfg.seenToolIds : [];
+      cfg.seenToolIds = Array.from(new Set(seen.concat(ids)));
+    });
     return { ok: true };
   });
   // ---- White-label theme (brand + colours + logo) ----
   // The theme is checked field by field on the way in and on the way out
   // (theme-clean.js): the logo is later placed in the customer report, so a
   // value the app could not have made itself is dropped, not stored.
-  ipcMain.handle('theme:get', async () => { const cfg = await readConfig(); return { theme: themeClean.cleanTheme(cfg.theme) }; });
-  ipcMain.handle('theme:set', async (_evt, args) => {
+  ipcMain.handle('theme:get', safe(async () => { const cfg = await readConfig(); return { theme: themeClean.cleanTheme(cfg.theme) }; }));
+  ipcMain.handle('theme:set', safe(async (_evt, args) => {
     try {
-      const cfg = await readConfig(); cfg.theme = themeClean.cleanTheme(args && args.theme); await writeConfig(cfg);
+      await updateConfig((cfg) => { cfg.theme = themeClean.cleanTheme(args && args.theme); });
       return { ok: true };
     } catch { return { ok: false, error: 'The branding could not be saved to tools.json. Check the USB stick is not full or write-protected.' }; }
-  });
+  }));
   // Apply an app icon (window + taskbar) live when the theme changes.
   ipcMain.handle('theme:appIcon', async (_evt, args) => { applyAppIcon(themeClean.cleanAppIcon(args && args.value)); return { ok: true }; });
   // Let the user choose a custom app icon image; returned as a PNG data URL.
@@ -1352,21 +1492,20 @@ function registerIpc() {
     try {
       const { feed, source } = await loadM365Feed();
       const updates = Array.isArray(feed.updates) ? feed.updates : [];
-      const cfg = await readConfig();
-      const seen = Array.isArray(cfg.seenM365Ids) ? cfg.seenM365Ids : null;
       const allIds = updates.map((u) => String(u.id)).filter(Boolean);
-      let newIds = [];
-      if (seen === null) { cfg.seenM365Ids = allIds; await writeConfig(cfg); }
-      else { newIds = allIds.filter((id) => seen.indexOf(id) < 0); }
+      const newIds = await updateConfig((cfg) => {
+        if (!Array.isArray(cfg.seenM365Ids)) { cfg.seenM365Ids = allIds; return []; }
+        return allIds.filter((id) => cfg.seenM365Ids.indexOf(id) < 0);
+      });
       return { ok: true, updates, courses: Array.isArray(feed.courses) ? feed.courses : [], resources: Array.isArray(feed.resources) ? feed.resources : [], updated: feed.updated || '', note: feed.note || '', source, newIds };
     } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
   ipcMain.handle('m365:markSeen', async (_evt, args) => {
     const ids = Array.isArray(args && args.ids) ? args.ids.map(String) : [];
-    const cfg = await readConfig();
-    const seen = Array.isArray(cfg.seenM365Ids) ? cfg.seenM365Ids : [];
-    cfg.seenM365Ids = Array.from(new Set(seen.concat(ids)));
-    await writeConfig(cfg);
+    await updateConfig((cfg) => {
+      const seen = Array.isArray(cfg.seenM365Ids) ? cfg.seenM365Ids : [];
+      cfg.seenM365Ids = Array.from(new Set(seen.concat(ids)));
+    });
     return { ok: true };
   });
   ipcMain.handle('m365:roadmap', async () => {
@@ -1600,6 +1739,7 @@ function registerIpc() {
   const bootFail = (err) => ({ ok: false, error: String((err && err.message) || err).slice(0, 400) });
   const gbText = (n) => (Math.round((n / 1073741824) * 10) / 10) + ' GB';
   let bootJob = null;     // { cancelled, child, mounted, src } while an ISO is being checked or copied
+  isBootBusy = () => !!bootJob;
   let bootBase = null;    // memoised: where the app is running from (drive detection is slow)
   let bootLock = Promise.resolve();
   // One manifest change at a time, so two handlers can't overwrite each other's update.
@@ -1697,10 +1837,29 @@ function registerIpc() {
     } catch (err) { return bootFail(err); }
   });
 
+  // The files main itself has offered to the page: ones chosen in main's own file
+  // window, and the finished downloads it listed. Add and Add tool only open a path
+  // that is in this list (or, for a check in place, in the library's Windows folder),
+  // so the page cannot make the app open a file or network share of its own choosing.
+  const bootHanded = [];
+  const bootHandKey = (p) => path.resolve(String(p || '')).toLowerCase();
+  function bootHand(p) {
+    const k = bootHandKey(p);
+    const i = bootHanded.indexOf(k);
+    if (i >= 0) bootHanded.splice(i, 1);
+    bootHanded.push(k);
+    if (bootHanded.length > 200) bootHanded.shift();
+    return p;
+  }
+  // Newest first in the list, so they are handed out last and kept longest.
+  const bootHandAll = (list) => { for (const f of list.slice().reverse()) bootHand(f.path); return list; };
+  const bootWasHanded = (p) => bootHanded.includes(bootHandKey(p));
+  const BOOT_NOT_HANDED = 'That file was not chosen through TM Toolset, so it was not opened. Choose it again with the button on this tab.';
+
   ipcMain.handle('bootdrive:pick', async () => {
     try {
       const r = await dialog.showOpenDialog(mainWindow, { title: 'Choose a Windows ISO', defaultPath: app.getPath('downloads'), properties: ['openFile'], filters: [{ name: 'Disc image', extensions: ['iso'] }] });
-      return { ok: true, data: r.canceled ? null : r.filePaths[0] };
+      return { ok: true, data: r.canceled ? null : bootHand(r.filePaths[0]) };
     } catch (err) { return bootFail(err); }
   });
 
@@ -1795,6 +1954,7 @@ function registerIpc() {
         m.items[name] = { size: done.size, sha256: done.sha256, added: prev.added || new Date().toISOString(), info: sum, verified: bootdrive.matchChecksum(done.sha256, ms, rel.os), bench: prev.sha256 === done.sha256 ? (prev.bench || []) : [] };
         await bootdrive.writeManifest(ctx.dir, m);
       });
+      await bootRunningStickMenu(ctx);   // the new installer gets its friendly name in the boot menu
       tmLog('bootdrive', inPlace ? 'check' : move ? 'download' : 'add', 'ok', name + ' build ' + sum.build + '.' + sum.ubr);
       return { file: name, inPlace };
     } finally {
@@ -1808,7 +1968,13 @@ function registerIpc() {
     const job = bootNewJob();
     bootJob = job;
     try {
-      return { ok: true, data: await bootIngest(job, args && args.path, false) };
+      const want = path.resolve(String((args && args.path) || ''));
+      if (!bootWasHanded(want)) {
+        // "Check this ISO" and "Check again" name a file already in the library.
+        const ctx0 = await bootContext(false);
+        if (path.dirname(want).toLowerCase() !== bootdrive.isoDir(ctx0.dir).toLowerCase()) throw new Error(BOOT_NOT_HANDED);
+      }
+      return { ok: true, data: await bootIngest(job, want, false) };
     } catch (err) {
       if (!job.cancelled) tmLog('bootdrive', 'add', 'failed', (err && err.message) || String(err));
       return bootFail(job.cancelled ? new Error('Cancelled. Nothing was added.') : err);
@@ -1932,6 +2098,7 @@ function registerIpc() {
         delete m.items[path.basename(file)];
         await bootdrive.writeManifest(ctx.dir, m);
       });
+      await bootRunningStickMenu(ctx);   // and its name comes out of the boot menu
       tmLog('bootdrive', 'remove', 'ok', path.basename(file));
       return { ok: true };
     } catch (err) { return bootFail(err); }
@@ -1962,7 +2129,7 @@ function registerIpc() {
       const ctx = await bootContext(false);
       const known = ctx.dirError ? [] : await bootdrive.listEntries(ctx.dir);
       const found = await bootdrive.findDownloads(app.getPath('downloads'), known);
-      return { ok: true, data: found.filter((f) => !bootTools.identify(f.name)) };
+      return { ok: true, data: bootHandAll(found.filter((f) => !bootTools.identify(f.name))) };
     } catch (err) { return bootFail(err); }
   });
 
@@ -2038,6 +2205,7 @@ function registerIpc() {
       const marker = await bootStick.readMarker(L);
       if (!marker) return;
       const vdir = path.join(L + ':\\', 'ventoy');
+      await bootStick.plainOrMissing(vdir, true);
       await bootStick.plainOrMissing(path.join(vdir, 'ventoy.json'), false);
       const { menu } = await bootMenu(ctx.dir, await bootdrive.readManifest(ctx.dir), ctx);
       await fsp.writeFile(path.join(vdir, 'ventoy.json'), bootStick.ventoyJson(menu, { localAccount: !!marker.localAccount, skipChecks: !!marker.skipChecks }), 'utf8');
@@ -2057,7 +2225,7 @@ function registerIpc() {
     try {
       const ctx = await bootContext(false);
       const have = ctx.dirError ? [] : await bootTools.listTools(ctx.dir, await bootdrive.readManifest(ctx.dir));
-      const found = await bootTools.findDownloads(app.getPath('downloads'), have);
+      const found = bootHandAll(await bootTools.findDownloads(app.getPath('downloads'), have));
       return { ok: true, data: found.map((f) => ({ path: f.path, name: f.name, id: f.id, tool: bootTools.byId(f.id).name, zip: f.zip, sizeMB: Math.max(1, Math.round(f.size / 1048576)) })) };
     } catch (err) { return bootFail(err); }
   });
@@ -2065,7 +2233,7 @@ function registerIpc() {
   ipcMain.handle('bootdrive:toolPick', async () => {
     try {
       const r = await dialog.showOpenDialog(mainWindow, { title: 'Choose a bootable ISO', defaultPath: app.getPath('downloads'), properties: ['openFile'], filters: [{ name: 'Disc image, or a zip with one inside', extensions: ['iso', 'zip'] }] });
-      return { ok: true, data: r.canceled ? null : r.filePaths[0] };
+      return { ok: true, data: r.canceled ? null : bootHand(r.filePaths[0]) };
     } catch (err) { return bootFail(err); }
   });
 
@@ -2115,6 +2283,7 @@ function registerIpc() {
       const zip = /\.zip$/i.test(src0);
       if (!zip && !/\.iso$/i.test(src0)) throw new Error('Choose a file that ends in .iso, or the .zip a tool comes in.');
       if (!/^[A-Za-z]:\\/.test(src0)) throw new Error('Choose a file on one of this PC\'s drives.');
+      if (!bootWasHanded(src0)) throw new Error(BOOT_NOT_HANDED);
       // A link is never followed: only an ordinary file is read.
       const st0 = await fsp.lstat(src0).catch(() => null);
       if (!st0 || !st0.isFile()) throw new Error('The file was not found, or it is a shortcut or link rather than the file itself: ' + src0);
@@ -2228,6 +2397,8 @@ function registerIpc() {
     const reserved = {};
     const hold = (p, what) => { const m = /^([A-Za-z]):/.exec(path.resolve(String(p || ''))); if (m && !reserved[m[1].toUpperCase()]) reserved[m[1].toUpperCase()] = what; };
     hold(process.execPath, 'TM Toolset');
+    // The single-file portable build unpacks to a temporary folder; this is where it was started from.
+    if (process.env.PORTABLE_EXECUTABLE_DIR) hold(process.env.PORTABLE_EXECUTABLE_DIR, 'TM Toolset');
     hold(getDataDir(), "TM Toolset's data");
     hold(ctx.dir, 'your installer library');
     hold(require('node:os').tmpdir(), "Windows' temporary folder");
@@ -2278,6 +2449,17 @@ function registerIpc() {
       await fsp.rename(tmp, path.join(data, 'tools.json'));
     } finally { await fsp.rm(tmp, { force: true }).catch(() => {}); }
   }
+
+  // How main names a stick in its own questions: only from what it read itself.
+  const bootStickTitle = (i) => cleanShown(i.model || 'USB drive') + ', ' + gbText(i.sizeBytes || 0)
+    + (Array.isArray(i.letters) && i.letters.length ? ' (' + i.letters.map((l) => l + ':').join(', ') + ')' : ' (Disk ' + i.number + ')');
+  // Has this stick already got a copy of the saved keys? (A link there is refused elsewhere.)
+  const bootStickHasKeys = (L) => fsp.lstat(path.join(L + ':\\', bootStick.TOOLSET_DIR, 'TM-Toolset-Data', 'tools.json')).then((st) => st.isFile(), () => false);
+  // The first time the saved keys go onto a stick, main asks in a window of its own,
+  // so a page cannot put the API keys on a stick without the technician saying yes.
+  const bootAskKeys = (info) => askDestructive('Copy your saved API keys and settings to ' + bootStickTitle(info) + '?',
+    'This stick has none of your keys on it yet. Anyone who has the stick can use them, so only do this on a stick you keep yourself.',
+    'Copy my keys');
 
   // What a stick holds besides its boot loader: the copy of TM Toolset, whether its
   // saved settings match this PC's, and how many installers. Only states and a date
@@ -2429,7 +2611,7 @@ function registerIpc() {
       const toolNames = Array.isArray(a.tools) ? [...new Set(a.tools.map(String))] : [];
       if (toolNames.length > 40) throw new Error('Too many tools were chosen.');
       const wantApp = !!a.app;
-      const keys = a.keys !== false;   // on unless the technician unticks it
+      const keys = a.keys === true;    // only when the page says so outright: a missing value never copies keys
 
       // What is being copied, from the library as it is now.
       const first = await bootSticks();
@@ -2463,6 +2645,18 @@ function registerIpc() {
       if (mode === 'erase') {
         const typed = String(a.confirm || '').trim().replace(/\s+/g, ' ').toUpperCase();
         if (typed !== target.info.phrase) throw new Error('Type ' + target.info.phrase + ' exactly to confirm erasing the stick.');
+        // The typed phrase comes from the page, so it is not enough on its own: ask
+        // again here, in a window of main's own, naming the stick as main sees it.
+        const i = target.info;
+        const yes = await askDestructive('Erase ' + bootStickTitle(i) + '?',
+          (i.label ? 'Label: ' + cleanShown(i.label) + '\n' : '')
+          + (i.known ? (i.items === 1 ? '1 file or folder' : i.items + ' files or folders') + ' on it, ' + gbText(i.usedBytes || 0) + ' used.' : 'What is on it could not be read: it may be locked, or in a format Windows cannot open.')
+          + (keys ? '\n\nYour saved API keys and settings will be copied to it afterwards.' : '')
+          + '\n\nEverything on this stick will be erased. This cannot be undone.',
+          'Erase this stick');
+        if (!yes) { job.cancelled = true; throw new Error('Cancelled.'); }
+      } else if (keys && !(await bootStickHasKeys(target.info.letter))) {
+        if (!(await bootAskKeys(target.info))) { job.cancelled = true; throw new Error('Cancelled.'); }
       }
       const upgrade = mode === 'update' && target.info.ventoyVersion && bootStick.cmpVer(target.info.ventoyVersion, V.version) < 0;
       const runVentoy = mode === 'erase' || upgrade;
@@ -2533,6 +2727,9 @@ function registerIpc() {
         // stick TM Toolset recognises as its own.
         const v0 = bootStick.firstVolume(target.disk);
         if (v0) {
+          // Never through a link: on a stick someone else prepared it could point at this PC.
+          await bootStick.plainOrMissing(path.join(v0.letter + ':\\', 'ventoy'), true);
+          await bootStick.plainOrMissing(path.join(v0.letter + ':\\', 'ventoy', bootStick.MARKER), false);
           await fsp.mkdir(path.join(v0.letter + ':\\', 'ventoy'), { recursive: true });
           await fsp.writeFile(path.join(v0.letter + ':\\', 'ventoy', bootStick.MARKER), JSON.stringify({ ventoy: V.version, made: new Date().toISOString(), by: 'TM Toolset ' + app.getVersion() }, null, 2) + '\n', 'utf8');
         }
@@ -2548,6 +2745,15 @@ function registerIpc() {
       // Ventoy stick keeps its own ventoy.json untouched.
       const madeVer = (await bootMade())[target.info.key];
       const ours = !!(await bootStick.readMarker(L)) || typeof madeVer === 'string';
+      // A link (symlink or junction) in place of any folder or file written below is
+      // refused, never written through: on a stick someone else prepared it could
+      // point at a folder on this PC.
+      await bootStick.plainOrMissing(stickBoot, true);
+      await bootStick.plainOrMissing(stickIso, true);
+      await bootStick.plainOrMissing(stickTools, true);
+      await bootStick.plainOrMissing(path.join(L + ':\\', 'ventoy'), true);
+      await bootStick.plainOrMissing(path.join(L + ':\\', 'ventoy', 'ventoy.json'), false);
+      await bootStick.plainOrMissing(path.join(L + ':\\', 'ventoy', bootStick.MARKER), false);
       touched = true;
       await fsp.mkdir(stickIso, { recursive: true });
       await bootdrive.cleanParts(stickBoot);
@@ -2662,7 +2868,8 @@ function registerIpc() {
           : (bootable ? 'Stopped. The stick is bootable, but not everything was copied.' : 'Stopped. Not everything was copied to the stick.') + ' Choose it again to finish.' };
       }
       // A raw file error from the stick (pulled out, not ready yet): say what to do.
-      if (err && typeof err.code === 'string' && /^E[A-Z]+$/.test(err.code) && touched) msg = (bootable ? 'The stick is bootable, but it' : 'The stick') + ' could not be written to (' + err.code + '). Unplug it, plug it back in, press Look again and choose it again to finish.';
+      if (err && err.code === 'ELINK') msg = "There is a link on the stick where TM Toolset's folders or files should be, so it was not written to. Delete the link from the stick, or use another stick, then try again.";
+      else if (err && typeof err.code === 'string' && /^E[A-Z]+$/.test(err.code) && touched) msg = (bootable ? 'The stick is bootable, but it' : 'The stick') + ' could not be written to (' + err.code + '). Unplug it, plug it back in, press Look again and choose it again to finish.';
       tmLog('bootdrive', 'make', 'failed', msg);
       return { ok: false, error: msg.slice(0, 500), touched };
     } finally {
@@ -2697,6 +2904,10 @@ function registerIpc() {
       const cfg = getConfigPath();
       if (wantKeys && !(await fsp.stat(cfg).then((x) => x.isFile(), () => false))) {
         if (!wantApp) throw new Error('There are no saved keys or settings on this PC yet, so there is nothing to copy.');
+      }
+      // Asked before anything is copied, and only the first time keys go onto this stick.
+      if (wantKeys && await fsp.stat(cfg).then((x) => x.isFile(), () => false) && !(await bootStickHasKeys(L))) {
+        if (!(await bootAskKeys(s.info))) { job.cancelled = true; throw new Error('Cancelled.'); }
       }
       let version = null;
       if (wantApp) {
@@ -3352,16 +3563,16 @@ function registerIpc() {
     } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
 
-  ipcMain.handle('backup:pickImage', async () => {
+  ipcMain.handle('backup:pickImage', safe(async () => {
     const r = await dialog.showOpenDialog(mainWindow, {
       title: 'Choose an image to mount or restore',
       properties: ['openFile'],
       filters: [{ name: 'Disk images', extensions: ['wim', 'vhdx', 'vhd', 'iso'] }, { name: 'All files', extensions: ['*'] }],
     });
     return r.canceled ? null : r.filePaths[0];
-  });
+  }, true));
 
-  ipcMain.handle('backup:pickSaveWim', async (_evt, args) => {
+  ipcMain.handle('backup:pickSaveWim', safe(async (_evt, args) => {
     const suggested = (String((args && args.name) || 'TM-image').replace(/[^\w.() -]+/g, '_').trim() || 'TM-image') + '.wim';
     const r = await dialog.showSaveDialog(mainWindow, {
       title: 'Save captured image as',
@@ -3369,7 +3580,7 @@ function registerIpc() {
       filters: [{ name: 'Windows image', extensions: ['wim'] }],
     });
     return r.canceled ? null : r.filePath;
-  });
+  }, true));
 
   ipcMain.handle('backup:openPath', async (_evt, p) => {
     // Reveal in Explorer rather than shell.openPath (which would EXECUTE/open a
@@ -3485,8 +3696,8 @@ function registerIpc() {
   const isFolderAt = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
   let libFolders = null; // package folders shown by the last library list
 
-  ipcMain.handle('drivers:getLibrary', async () => ({ path: await getDriverLib() }));
-  ipcMain.handle('drivers:setLibrary', async (_evt, args) => {
+  ipcMain.handle('drivers:getLibrary', safe(async () => ({ path: await getDriverLib() })));
+  ipcMain.handle('drivers:setLibrary', safe(async (_evt, args) => {
     const p = String((args && args.path) || '').trim();
     if (!p) return { ok: false };
     if (!wasPicked(p) || !isFolderAt(p)) return { ok: false, error: 'Choose the library folder with the Change button.' };
@@ -3496,7 +3707,7 @@ function registerIpc() {
     await writeConfig(cfg);
     try { await fsp.mkdir(p, { recursive: true }); } catch { /* ignore */ }
     return { ok: true, path: p };
-  });
+  }));
 
   ipcMain.handle('drivers:scan', async () => {
     const lib = await getDriverLib();
@@ -3577,30 +3788,30 @@ function registerIpc() {
     } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
 
-  ipcMain.handle('drivers:openLibrary', async () => {
+  ipcMain.handle('drivers:openLibrary', safe(async () => {
     const lib = await getDriverLib();
     try { await fsp.mkdir(lib, { recursive: true }); } catch { /* ignore */ }
     // Only ever open a folder: Windows would run a file handed to openPath.
     if (!isFolderAt(lib)) return false;
     shell.openPath(lib);
     return true;
-  });
+  }));
 
-  ipcMain.handle('drivers:pickFolder', async () => {
+  ipcMain.handle('drivers:pickFolder', safe(async () => {
     const r = await dialog.showOpenDialog(mainWindow, { title: 'Choose a folder', properties: ['openDirectory'] });
     if (r.canceled || !r.filePaths[0]) return null;
     pickedFolders.add(pathKey(r.filePaths[0]));
     return r.filePaths[0];
-  });
+  }, true));
 
   // ---- Snappy Driver Installer integration (bundle + drive via CLI) ----
-  ipcMain.handle('drivers:getSdi', async () => {
+  ipcMain.handle('drivers:getSdi', safe(async () => {
     const cfg = await readConfig();
     const packs = (cfg.sdioPacks && typeof cfg.sdioPacks === 'string') ? cfg.sdioPacks : path.join(await getDriverLib(), 'SDI-DriverPacks');
     const exe = (cfg.sdioExe && typeof cfg.sdioExe === 'string') ? cfg.sdioExe : '';
     return { exe, packs, exists: !!(exe && fs.existsSync(exe)) };
-  });
-  ipcMain.handle('drivers:setSdi', async (_evt, args) => {
+  }));
+  ipcMain.handle('drivers:setSdi', safe(async (_evt, args) => {
     // Only the packs folder is set here, and only to a folder picked in main's
     // dialog. The program is saved by drivers:pickSdiExe.
     const a = args || {};
@@ -3609,7 +3820,7 @@ function registerIpc() {
     cfg.sdioPacks = path.resolve(a.packs);
     await writeConfig(cfg);
     return { ok: true };
-  });
+  }));
   ipcMain.handle('drivers:pickSdiExe', async () => {
     const r = await dialog.showOpenDialog(mainWindow, {
       title: 'Locate SDIO (Snappy Driver Installer) executable',
@@ -3622,7 +3833,7 @@ function registerIpc() {
     const cfg = await readConfig(); cfg.sdioExe = exe; await writeConfig(cfg);
     return exe;
   });
-  ipcMain.handle('drivers:launchSdi', async (_evt, args) => {
+  ipcMain.handle('drivers:launchSdi', safe(async (_evt, args) => {
     const a = args || {};
     const cfg = await readConfig();
     // The program and folder come from the saved settings only, never from the page.
@@ -3638,7 +3849,7 @@ function registerIpc() {
     } catch (e) {
       return { ok: false, error: e.message };
     }
-  });
+  }));
 
   // Built-in BitTorrent driverpack fetch (aria2 + 7za) -> extract -> re-index.
   // List the packs available in the torrent (idx / name / category / size).
@@ -4049,7 +4260,7 @@ function registerIpc() {
 
   // Extract an OEM BIOS package (HP/Dell/Lenovo self-extracting exe, zip, cab…)
   // recursively with the bundled 7za, and surface the firmware image(s) inside.
-  ipcMain.handle('bios:extractPackage', async () => {
+  ipcMain.handle('bios:extractPackage', safe(async () => {
     const picked = await dialog.showOpenDialog(mainWindow, {
       title: 'Choose the OEM BIOS package you downloaded',
       properties: ['openFile'],
@@ -4104,7 +4315,7 @@ function registerIpc() {
       biosProgress('Done — found ' + found.length + ' firmware image(s).');
       return { ok: true, root, files: found };
     } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
-  });
+  }));
 
   // ---- Board Identity Vault (serial / UUID / MAC / asset tag) ----
   function getIdentityDir() { const d = path.join(getDataDir(), 'Identity'); try { fs.mkdirSync(d, { recursive: true }); } catch { /* ignore */ } return d; }
@@ -4173,29 +4384,33 @@ function registerIpc() {
   });
 
   // Xgpro (XGecu programmer software) integration — locate + launch.
-  ipcMain.handle('bios:getXgpro', async () => {
+  ipcMain.handle('bios:getXgpro', safe(async () => {
     const cfg = await readConfig();
     const exe = (cfg.xgproExe && typeof cfg.xgproExe === 'string') ? cfg.xgproExe : '';
     return { exe, exists: !!(exe && fs.existsSync(exe)) };
-  });
-  ipcMain.handle('bios:pickXgpro', async () => {
+  }));
+  ipcMain.handle('bios:pickXgpro', safe(async () => {
     const r = await dialog.showOpenDialog(mainWindow, { title: 'Locate Xgpro.exe (XGecu programmer software)', properties: ['openFile'], filters: [{ name: 'Xgpro', extensions: ['exe'] }] });
     if (r.canceled || !r.filePaths[0]) return null;
     const cfg = await readConfig(); cfg.xgproExe = r.filePaths[0]; await writeConfig(cfg);
     return r.filePaths[0];
-  });
-  ipcMain.handle('bios:launchXgpro', async () => {
+  }, true));
+  ipcMain.handle('bios:launchXgpro', safe(async () => {
     const cfg = await readConfig();
     const exe = (cfg.xgproExe || '').trim();
     if (!exe || !fs.existsSync(exe)) return { ok: false, error: 'not-found' };
     try { spawn(exe, [], { cwd: path.dirname(exe), detached: true, stdio: 'ignore' }).unref(); return { ok: true }; }
     catch (e) { return { ok: false, error: e.message }; }
-  });
+  }));
 
   // ---- Licensing ----
-  ipcMain.handle('license:status', async () => licenseStatus());
-  ipcMain.handle('license:machineId', async () => ({ id: getMachineId() }));
+  // A settings file that cannot be read (a failing stick, say) is reported as
+  // such: it is never shown as "no licence".
+  const licFail = (e) => { const error = safeError(e); return { ok: false, error, reason: 'The licence could not be checked. ' + error }; };
+  ipcMain.handle('license:status', async () => { try { return await licenseStatus(); } catch (e) { return licFail(e); } });
+  ipcMain.handle('license:machineId', async () => { try { return { id: getMachineId() }; } catch (e) { return licFail(e); } });
   ipcMain.handle('license:activate', async (_evt, args) => {
+   try {
     const key = String((args && args.key) || '').trim();
     const email = String((args && args.email) || '').trim();
     const payload = licensing.verifyLicense(key);
@@ -4208,19 +4423,18 @@ function registerIpc() {
     const mid = getMachineId();
     if (payload.machine && payload.machine !== mid) return { ok: false, reason: 'This licence is locked to a different machine (ID ' + payload.machine + ').' };
     if (payload.expires && Date.now() > Date.parse(payload.expires)) return { ok: false, reason: 'That licence expired on ' + payload.expires + '.' };
-    const cfg = await readConfig();
-    cfg.license = key;
-    await writeConfig(cfg);
+    await updateConfig((cfg) => { cfg.license = key; });
     // Never log the licensee's email or name (privacy invariant). Record only
     // non-PII licence metadata so the activity log stays free of personal data.
     tmLog('license', 'activated', 'ok', (payload.expires ? 'exp ' + payload.expires : 'licensed'));
     return { ok: true, status: await licenseStatus() };
+   } catch (e) { const f = licFail(e); f.reason = 'The licence could not be saved. ' + f.error; return f; }
   });
   ipcMain.handle('license:deactivate', async () => {
-    const cfg = await readConfig();
-    delete cfg.license;
-    await writeConfig(cfg);
-    return { ok: true, status: await licenseStatus() };
+    try {
+      await updateConfig((cfg) => { delete cfg.license; });
+      return { ok: true, status: await licenseStatus() };
+    } catch (e) { const f = licFail(e); f.reason = 'The licence could not be removed. ' + f.error; return f; }
   });
 
   // ---- Power Signatures (PLD USB-C meter): port selection + signature library ----
@@ -4289,7 +4503,7 @@ function registerIpc() {
     try {
       const name = ((args && args.name) || 'power-capture').replace(/[^\w.-]+/g, '_');
       const r = await dialog.showSaveDialog(mainWindow, { title: 'Export capture as CSV', defaultPath: name + '.csv', filters: [{ name: 'CSV', extensions: ['csv'] }] });
-      if (r.canceled || !r.filePath) return { cancelled: true };
+      if (r.canceled || !r.filePath) return { ok: false, cancelled: true };
       const rows = (args && args.rows) || [];
       const n0 = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
       let csv = 'time_ms,volts,amps,marker\n';
@@ -4301,7 +4515,7 @@ function registerIpc() {
   ipcMain.handle('power:importCsv', async () => {
     try {
       const r = await dialog.showOpenDialog(mainWindow, { title: 'Import a capture CSV', properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv'] }] });
-      if (r.canceled || !r.filePaths[0]) return { cancelled: true };
+      if (r.canceled || !r.filePaths[0]) return { ok: false, cancelled: true };
       const txt = await fsp.readFile(r.filePaths[0], 'utf8');
       const rows = [];
       const lines = txt.split(/\r?\n/);
@@ -4368,11 +4582,27 @@ function registerIpc() {
     const r = await dialog.showOpenDialog(mainWindow, { title: 'Choose a file', properties: ['openFile'], filters });
     return r.canceled ? null : r.filePaths[0];
   });
+  // The folder inside the board library for a model name. The name is cleaned,
+  // and anything that would land outside the library ('..', a name starting or
+  // ending in a dot or space) is refused: null. An empty name is the library itself.
+  const BOARD_NAME_MSG = 'That model name cannot be used as a folder name. Use letters and numbers, and do not start or end it with a dot.';
+  function boardGroupDir(name) {
+    const base = path.resolve(getBoardLibDir());
+    const group = String(name == null ? '' : name).replace(/[^\w.() -]+/g, '_').trim();
+    if (!group) return { dir: base, group: '' };
+    if (group === '.' || group === '..' || /^[. ]|[. ]$/.test(group) || group.length > 100) return null;
+    const dir = path.resolve(base, group);
+    if (!dir.startsWith(base + path.sep) || path.dirname(dir) !== base) return null;
+    return { dir, group };
+  }
   ipcMain.handle('board:import', async (_evt, args) => {
-    const model = String((args && args.model) || '').replace(/[^\w.() -]+/g, '_').trim();
+   try {
+    const where = boardGroupDir(args && args.model);
+    if (!where) return { ok: false, error: BOARD_NAME_MSG };
+    const model = where.group;
     const r = await dialog.showOpenDialog(mainWindow, { title: 'Add reference file(s)', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Reference', extensions: ['pdf', 'brd', 'bdv', 'bvr', 'fz', 'cad', 'cst', 'asc', 'bv', 'obv'] }, { name: 'All files', extensions: ['*'] }] });
     if (r.canceled || !r.filePaths.length) return { ok: false, cancelled: true };
-    const dest = model ? path.join(getBoardLibDir(), model) : getBoardLibDir();
+    const dest = where.dir;
     try {
       await fsp.mkdir(dest, { recursive: true });
       let n = 0;
@@ -4380,14 +4610,19 @@ function registerIpc() {
       tmLog('board', 'import reference', 'ok', n + ' file(s)' + (model ? (' -> ' + model) : ''));
       return { ok: true, count: n };
     } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
+   } catch (err) { return { ok: false, error: safeError(err) }; }
   });
   ipcMain.handle('board:importFolder', async (_evt, args) => {
-    const model = String((args && args.model) || '').replace(/[^\w.() -]+/g, '_').trim();
+   try {
+    const named = boardGroupDir(args && args.model);
+    if (!named) return { ok: false, error: BOARD_NAME_MSG };
     const r = await dialog.showOpenDialog(mainWindow, { title: 'Choose a folder of schematics/boardviews to import', properties: ['openDirectory'] });
     if (r.canceled || !r.filePaths[0]) return { ok: false, cancelled: true };
     const src = r.filePaths[0];
-    const group = model || (path.basename(src).replace(/[^\w.() -]+/g, '_').trim()) || 'Imported';
-    const dest = path.join(getBoardLibDir(), group);
+    // No model typed: the picked folder's own name, or "Imported" if that cannot be used.
+    const where = named.group ? named : ((() => { const w = boardGroupDir(path.basename(src)); return w && w.group ? w : null; })() || boardGroupDir('Imported'));
+    const group = where.group;
+    const dest = where.dir;
     const exts = new Set(['.pdf', '.brd', '.brd2', '.bdv', '.bvr', '.fz', '.cad', '.cst', '.asc', '.bv', '.obv', '.gcad']);
     try {
       await fsp.mkdir(dest, { recursive: true });
@@ -4409,6 +4644,7 @@ function registerIpc() {
       tmLog('board', 'import folder', 'ok', n + ' file(s)');
       return { ok: true, count: n, group };
     } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
+   } catch (err) { return { ok: false, error: safeError(err) }; }
   });
   ipcMain.handle('board:list', async () => {
     const base = getBoardLibDir();
@@ -4452,6 +4688,8 @@ function registerIpc() {
   });
   ipcMain.handle('app:isElevated', async () => isElevated());
   ipcMain.handle('app:relaunchElevated', async () => {
+    // Restarting would cut a running job short.
+    if (jobsRunning()) return { ok: false, error: JOB_RUNNING_MSG, reason: JOB_RUNNING_MSG };
     try {
       // Launch a fully-detached helper via `cmd /c start`, so it is owned by the
       // shell (not this app) and survives our exit. It waits for us to close
@@ -5676,6 +5914,7 @@ if (_elevating) {
     // Log can show (and send) only what was done since the app was opened.
     pruneActivityLog();
     try { tmLog('app', 'session start', 'ok', 'pc ' + String(getMachineId()).slice(0, 5)); } catch { /* ignore */ }
+    pruneCorruptConfigs();
     // Give Windows a stable identity so the taskbar shows our icon/title and
     // groups windows under "TM Toolset" rather than the generic Electron id.
     try { app.setAppUserModelId('com.technicalmerit.tmtoolset'); } catch { /* ignore */ }
