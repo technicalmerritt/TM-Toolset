@@ -21,7 +21,7 @@ const path = require('node:path');
 const fsp = require('node:fs/promises');
 const os = require('node:os');
 const crypto = require('node:crypto');
-const { pathToFileURL } = require('node:url');
+const { fileURLToPath } = require('node:url');
 const store = require('./job-record-store');
 // The page builder is shared with the renderer; main only needs its CSP line.
 const { REPORT_CSP } = require('../renderer/report-build');
@@ -84,6 +84,32 @@ function cleanSnapshot(d) {
     av: { state, name: state === 'on' ? store.cleanName(av.name, 60) : '' },
     activated: o.activated === true ? true : o.activated === false ? false : null,
   };
+}
+
+// Is `u` the temporary page itself? Compared as a file path rather than as
+// text: Chromium and Node may spell the same file URL differently (escaping,
+// and on Windows the case of the drive letter or a short 8.3 folder name), and
+// the page must not be blocked from loading. Anything else is never the page.
+function isPageUrl(u, file) {
+  if (typeof u !== 'string' || !/^file:/i.test(u)) return false;
+  try {
+    const a = path.resolve(fileURLToPath(u));
+    const b = path.resolve(file);
+    return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+  } catch { return false; }
+}
+// Temporary report pages left behind if the app was closed while a PDF was
+// being made (each holds a customer's name). Removed once, at start-up.
+const TMP_PAGE_RE = /^tm-report-[0-9a-f]{12}\.html$/;
+async function sweepTmpPages(dir) {
+  let names = [];
+  try { names = await fsp.readdir(dir); } catch { return 0; }
+  let n = 0;
+  for (const name of names) {
+    if (!TMP_PAGE_RE.test(name)) continue;
+    try { await fsp.rm(path.join(dir, name), { force: true }); n++; } catch { /* in use: leave it */ }
+  }
+  return n;
 }
 
 function register(ipcMain, deps) {
@@ -271,6 +297,9 @@ function register(ipcMain, deps) {
   // (exportDefaultPath), never the customer.
   let pdfBusy = false;
   let lastPdfPath = '';
+  // Nothing is being made at start-up, so any page left in the temp folder is
+  // from a run that was cut off.
+  try { sweepTmpPages(os.tmpdir()).catch(() => {}); } catch { /* best effort */ }
   ipcMain.handle('report:savePdf', async (_evt, args) => {
     if (pdfBusy) return { ok: false, error: 'A PDF is already being made. Wait for it to finish, then try again.' };
     const html = own(args, 'html');
@@ -280,7 +309,6 @@ function register(ipcMain, deps) {
     if (typeof d.BrowserWindow !== 'function' || !d.dialog || typeof d.exportDefaultPath !== 'function') return { ok: false, error: 'The PDF could not be made. Restart TM Toolset and try again.' };
     pdfBusy = true;
     const tmp = path.join(os.tmpdir(), 'tm-report-' + crypto.randomBytes(6).toString('hex') + '.html');
-    const tmpUrl = pathToFileURL(tmp).href;
     let win = null;
     const drop = async () => {
       if (win) { try { win.destroy(); } catch { /* ignore */ } win = null; }
@@ -293,7 +321,7 @@ function register(ipcMain, deps) {
       try {
         wc.session.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, cb) => {
           const u = String((details && details.url) || '');
-          cb({ cancel: !(u === tmpUrl || u.startsWith('data:')) });
+          cb({ cancel: !(u.startsWith('data:') || isPageUrl(u, tmp)) });
         });
       } catch { /* the page has no scripts and only data: images; the block above is a second guard */ }
       wc.on('will-navigate', (e) => e.preventDefault());
@@ -335,4 +363,4 @@ function register(ipcMain, deps) {
   return { records };
 }
 
-module.exports = { register, scanFacts, cleanSnapshot, DEFAULT_BRAND };
+module.exports = { register, scanFacts, cleanSnapshot, isPageUrl, sweepTmpPages, DEFAULT_BRAND };
