@@ -76,7 +76,23 @@ function saveForTechnician({ prep, downloadsDir, customerId, ticketNumber }) {
     if (!prep || !prep.path || !prep.hash) throw new Error('There is no checked installer to save');
     const text = installCmd({ customerId, ticketNumber });
     const folder = path.join(downloadsDir, FOLDER_NAME);
+    // The app runs as administrator: never follow a link or junction someone
+    // put in place of this folder into somewhere else on the PC.
+    let st = null;
+    try { st = fs.lstatSync(folder); } catch (e) { if (!e || e.code !== 'ENOENT') throw e; }
+    if (st && (st.isSymbolicLink() || !st.isDirectory())) {
+      const err = new Error('the folder ' + FOLDER_NAME + ' in Downloads is a link or a file, not a normal folder. Delete or rename it');
+      err.code = 'CHANGED';
+      throw err;
+    }
     fs.mkdirSync(folder, { recursive: true });
+    const name = cmdName(customerId);
+    // Only one install script at a time: an older one for a different customer
+    // sitting next to the installer could be double-clicked by mistake. Removed
+    // first, so it cannot be left behind if saving fails part-way.
+    try {
+      for (const f of fs.readdirSync(folder)) if (CMD_RE.test(f) && f !== name) rmQuiet(path.join(folder, f));
+    } catch { /* ignore */ }
     const exe = path.join(folder, EXE_NAME);
     replaceWith(exe, (tmp) => {
       fs.copyFileSync(prep.path, tmp);
@@ -87,14 +103,8 @@ function saveForTechnician({ prep, downloadsDir, customerId, ticketNumber }) {
         throw err;
       }
     });
-    const name = cmdName(customerId);
     const cmd = path.join(folder, name);
     replaceWith(cmd, (tmp) => fs.writeFileSync(tmp, text, { encoding: 'ascii' }));
-    // Only one install script at a time: an older one for a different customer
-    // sitting next to the installer could be double-clicked by mistake.
-    try {
-      for (const f of fs.readdirSync(folder)) if (CMD_RE.test(f) && f !== name) rmQuiet(path.join(folder, f));
-    } catch { /* ignore */ }
     return { cmdPath: cmd, cmdName: name, exeName: EXE_NAME, folderName: FOLDER_NAME };
   } finally {
     if (prep && prep.dir) { try { fs.rmSync(prep.dir, { recursive: true, force: true }); } catch { /* ignore */ } }

@@ -6009,10 +6009,11 @@ function registerIpc() {
     const fail = (message, extra) => Object.assign({ ok: false, verdict: 'refused', message }, extra || {});
     if (!/^\d{1,12}$/.test(custId) || !/^\d{1,12}$/.test(ticketNo)) return fail('Pick a ticket first so the installer is for the right customer. Nothing was saved.');
     if (agentDownloading) return fail('The installer is already being downloaded. Wait for it to finish.');
-    const { subdomain, token } = await settings.getForApi();
-    if (!subdomain || !token) return fail('Set up the Syncro connection in Settings first. TM Toolset checks the customer with Syncro before saving the installer. Nothing was saved.');
+    // Set before the first await, so two clicks cannot both get past the check.
     agentDownloading = true;
     try {
+      const { subdomain, token } = await settings.getForApi();
+      if (!subdomain || !token) return fail('Set up the Syncro connection in Settings first. TM Toolset checks the customer with Syncro before saving the installer. Nothing was saved.');
       // 1. Re-confirm, with Syncro, that this ticket belongs to this customer.
       const t = await syncro.lookupTicket({ subdomain, token, number: ticketNo });
       if (!t.ok) return fail('Could not confirm ticket #' + ticketNo + ' with Syncro (' + noDot(t.message) + '). Nothing was saved. Check the internet connection and the Syncro settings, then try again.');

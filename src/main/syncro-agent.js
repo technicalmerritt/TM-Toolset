@@ -367,7 +367,11 @@ function agentState(opts) {
 const UNINSTALL_QUERY = [
   "$ErrorActionPreference = 'Stop'",
   "$keys = @('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*')",
-  "$list = @(foreach ($k in $keys) { Get-ItemProperty -Path $k -ErrorAction SilentlyContinue | Where-Object { ([string]$_.DisplayName + ' ' + [string]$_.Publisher) -match 'syncro|kabuto|repairtech|servably' } | ForEach-Object { @{ name = [string]$_.DisplayName; publisher = [string]$_.Publisher; system = [string]$_.SystemComponent; uninstall = [bool]([string]$_.UninstallString) } } })",
+  "$all = @(foreach ($k in $keys) { Get-ItemProperty -Path $k -ErrorAction SilentlyContinue })",
+  // Every Windows PC has some uninstall entries: none at all means the read
+  // failed, which must give 'unknown' (the usual advice), never 'none'.
+  "if ($all.Count -eq 0) { throw 'No uninstall entries could be read' }",
+  "$list = @($all | Where-Object { ([string]$_.DisplayName + ' ' + [string]$_.Publisher) -match 'syncro|kabuto|repairtech|servably' } | ForEach-Object { @{ name = [string]$_.DisplayName; publisher = [string]$_.Publisher; system = [string]$_.SystemComponent; uninstall = [bool]([string]$_.UninstallString) } })",
   "ConvertTo-Json -Compress -Depth 3 -InputObject @{ ok = $true; entries = $list }",
 ].join('; ');
 const UNINSTALL_NAME = /^(?:Syncro|Kabuto|RepairTech)\b/i;
