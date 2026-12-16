@@ -165,7 +165,7 @@
           <p class="muted">A full read-only inventory of this PC — system, hardware, disks, software, security, network and history.</p>
         </div>
         <div class="info-top__actions">
-          <button id="infoCreateAsset" class="btn btn--primary" type="button">Create asset in Syncro</button>
+          <button id="infoCreateAsset" class="btn btn--primary" type="button">Save this PC to Syncro</button>
           <button id="infoRefresh" class="btn btn--ghost" type="button">Refresh</button>
           <button id="infoExport" class="btn btn--ghost" type="button">Export (.txt)</button>
           <button id="infoSyncro" class="btn btn--primary" type="button">Send to Syncro</button>
@@ -2512,7 +2512,7 @@
 
     <div id="assetModal" class="modal" hidden>
       <div class="modal__panel" role="dialog" aria-modal="true" aria-labelledby="assetTitle">
-        <h2 id="assetTitle">Create asset in Syncro</h2>
+        <h2 id="assetTitle">Save this PC to Syncro</h2>
         <p class="muted" id="assetTarget"></p>
         <label class="field">
           <span>Asset type</span>
@@ -2524,7 +2524,7 @@
         </label>
         <div class="modal__actions">
           <button id="assetCancel" class="btn btn--ghost" type="button">Cancel</button>
-          <button id="assetCreate" class="btn btn--primary" type="button">Create asset</button>
+          <button id="assetCreate" class="btn btn--primary" type="button">Create and link</button>
         </div>
       </div>
     </div>
@@ -2532,7 +2532,7 @@
     <!-- Apple-device asset dialog (own ids so it never collides with #assetModal, which inform.js binds at load) -->
     <div id="idevAssetModal" class="modal" hidden>
       <div class="modal__panel" role="dialog" aria-modal="true" aria-labelledby="idevAssetTitle">
-        <h2 id="idevAssetTitle">Register Apple device in Syncro</h2>
+        <h2 id="idevAssetTitle">Save this device to Syncro</h2>
         <p class="muted" id="idevAssetTarget"></p>
         <label class="field">
           <span>Asset type</span>
@@ -2544,7 +2544,7 @@
         </label>
         <div class="modal__actions">
           <button id="idevAssetCancel" class="btn btn--ghost" type="button">Cancel</button>
-          <button id="idevAssetCreate" class="btn btn--primary" type="button">Create asset</button>
+          <button id="idevAssetCreate" class="btn btn--primary" type="button">Create and link</button>
         </div>
       </div>
     </div>
@@ -2618,6 +2618,7 @@
     <script defer src="thispc-ui.js"></script>
     <script defer src="ticket-panel-ui.js"></script>
     <script defer src="ticket-timer-ui.js"></script>
+    <script defer src="asset-save-ui.js"></script>
     <script defer src="agent-ui.js"></script>
     <script defer src="eta.js"></script>
     <script defer src="scanner.js"></script>
