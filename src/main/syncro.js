@@ -42,16 +42,34 @@ function cleanId(v) {
 const MAX_NOTE_SUBJECT = 200;
 const MAX_NOTE_BODY = 200 * 1024; // characters; a full scan report is far smaller
 
+// Every request gives up after a while, so a connection that hangs cannot hold
+// the per-ticket locks (and every lookup waiting on them) for minutes.
+const READ_TIMEOUT_MS = 20000;
+const WRITE_TIMEOUT_MS = 30000;
+function timedOut(e) { return !!e && (e.name === 'TimeoutError' || e.name === 'AbortError'); }
+
 async function apiRequest(base, token, pathname, options = {}) {
-  return fetch(base + pathname, {
-    method: options.method || 'GET',
-    headers: {
-      Authorization: 'Bearer ' + token,
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
-    body: options.body ? JSON.stringify(options.body) : undefined,
-  });
+  const method = options.method || 'GET';
+  const ms = method === 'GET' ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS;
+  try {
+    return await fetch(base + pathname, {
+      method,
+      headers: {
+        Authorization: 'Bearer ' + token,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      signal: AbortSignal.timeout(ms),
+    });
+  } catch (e) {
+    if (timedOut(e)) {
+      const err = new Error('Syncro did not answer within ' + Math.round(ms / 1000) + ' seconds');
+      err.name = 'TimeoutError';
+      throw err;
+    }
+    throw e;
+  }
 }
 
 // Read-only probes for the Settings "Test connection" button: which parts of

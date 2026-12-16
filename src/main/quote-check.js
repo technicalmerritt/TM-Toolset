@@ -144,7 +144,7 @@ async function ticketCustomer(syncro, subdomain, token, ticketId) {
   if (!base) return { ok: false, error: syncro.subdomainProblem(subdomain) };
   let res;
   try {
-    res = await fetch(base + '/tickets/' + ticketId, { method: 'GET', headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' } });
+    res = await fetch(base + '/tickets/' + ticketId, { method: 'GET', headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
   } catch {
     return { ok: false, error: 'Could not reach Syncro. Check the internet connection and try again.' };
   }

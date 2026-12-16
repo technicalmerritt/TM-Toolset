@@ -308,6 +308,10 @@
       const began = entry && entry.startedAt && !sameDay(entry.startedAt, Date.now()) ? ' (job started ' + dayStr(entry.startedAt) + ')' : '';
       const ok = window.tmConfirm ? await window.tmConfirm('Post the “' + planned.job.name + '” summary' + began + ' to ticket #' + t.number + ' as a private note?') : true;
       if (!ok) return;
+      // The question named ticket #t. If the top bar changed while it was open,
+      // tmSyncroPost would post to the new ticket instead.
+      const after = ticket();
+      if (!after || String(after.id) !== String(t.id)) { toast('The ticket changed, so nothing was posted. Post the summary again.', 'error'); return; }
       b.textContent = label;
       await window.tmSyncroPost(b, 'TM Toolset — ' + planned.job.name, summaryHtml());
     } catch (e) {

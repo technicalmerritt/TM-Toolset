@@ -33,8 +33,29 @@ function read(file) {
   } catch { return []; }
 }
 
+// Like read(), but tells a missing register apart from one that is there and
+// cannot be understood. A file that cannot be opened at all (locked, no
+// permission) throws, so it is never written over.
+function readForAdd(file) {
+  let raw;
+  try { raw = fs.readFileSync(file, 'utf8'); } catch (e) {
+    if (e && e.code === 'ENOENT') return { list: [], unreadable: false };
+    throw e;
+  }
+  try {
+    const list = JSON.parse(raw);
+    if (Array.isArray(list)) return { list, unreadable: false };
+  } catch { /* fall through */ }
+  return { list: [], unreadable: true };
+}
+
 // Adds one finished backup and returns the entry that was written.
-function add(file, info, nowMs) {
+// `report` (optional) is filled in with what else happened:
+//   copiedUnreadable: the old register could not be read, so it was kept as
+//     backup-register.json.corrupt-<ms>.bak and a new one started;
+//   dropped: how many entries past their delete-by date were removed to stay
+//     within MAX_ENTRIES. An entry that is not yet due is never removed.
+function add(file, info, nowMs, report) {
   const now = Number.isFinite(nowMs) ? nowMs : Date.now();
   const i = info || {};
   const bytes = Number(i.bytes);
@@ -46,12 +67,36 @@ function add(file, info, nowMs) {
     takenAt: isoDay(now),
     deleteAfter: deleteAfter(now, i.keepDays),
   };
-  const list = read(file);
+  const rep = (report && typeof report === 'object') ? report : {};
+  const got = readForAdd(file);
+  if (got.unreadable) {
+    // Keep the old register before starting again: it is the only record of
+    // which backups are on the NAS. If the copy fails, nothing is written.
+    fs.copyFileSync(file, file + '.corrupt-' + now + '.bak');
+    rep.copiedUnreadable = true;
+  }
+  const list = got.list;
   list.push(entry);
-  const keep = list.length > MAX_ENTRIES ? list.slice(list.length - MAX_ENTRIES) : list;
-  const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(keep, null, 1));
-  fs.renameSync(tmp, file);
+  // Over the limit: drop the oldest entries whose delete-by date has passed,
+  // and only those.
+  let over = list.length - MAX_ENTRIES;
+  let keep = list;
+  rep.dropped = 0;
+  if (over > 0) {
+    const today = isoDay(now);
+    keep = list.filter((e) => {
+      if (over > 0 && e !== entry && (!e || typeof e !== 'object' || (typeof e.deleteAfter === 'string' && e.deleteAfter < today))) { over--; rep.dropped++; return false; }
+      return true;
+    });
+  }
+  const tmp = file + '.tmp-' + process.pid + '-' + Math.random().toString(36).slice(2, 10);
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(keep, null, 1));
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }
+    throw e;
+  }
   return entry;
 }
 

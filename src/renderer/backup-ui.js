@@ -735,6 +735,7 @@
         if (d.deleteAfter) msg += '\nDelete this backup by ' + ukDate(d.deleteAfter) + (d.keepDays ? ' (kept for ' + d.keepDays + ' days).' : '.');
         const gaps = isImage ? [] : profileGaps(d);
         if (!isImage) for (const line of profileLines(d)) appendLog(activeLog, line);
+        if (d.registerNote) appendLog(activeLog, String(d.registerNote));
         if (gaps.length) {
           finishRun(stateEl, false, msg + '\n\n' + gapWarning(d, gaps), 'Check before wiping', 'repairs-state--warn');
         } else {
@@ -824,12 +825,17 @@
 
   // A private note on the ticket is the record of what is held and when it has
   // to go. No folder or account names: Syncro already knows whose ticket it is.
-  function noteBackupOnTicket(isImage, d, job) {
-    if (!d.deleteAfter || !window.tmSyncroPost) return;
+  // Posts the delete-by note itself (rather than through tmSyncroPost, which
+  // gives no answer back) so the backup log always says whether the note was
+  // added. A backup nobody is reminded to delete stays on the NAS for good.
+  async function noteBackupOnTicket(isImage, d, job) {
+    if (!d.deleteAfter || !(window.syncro && window.syncro.postNote)) return;
+    const logEl = activeLog; // the caller clears activeLog once this returns
     const t = currentTicket();
     if (!t || !t.id) return;
+    const byHand = ' Add one by hand: backup taken ' + ukDate(d.takenAt) + ', delete by ' + ukDate(d.deleteAfter) + '.';
     if (String(t.number || '') !== String((job && job.ticketNumber) || '')) {
-      appendLog(activeLog, 'The ticket was changed while the backup ran, so no note was added to it. Add one by hand: backup taken ' + ukDate(d.takenAt) + ', delete by ' + ukDate(d.deleteAfter) + '.');
+      appendLog(logEl, 'The ticket was changed while the backup ran, so no note was added to it.' + byHand);
       return;
     }
     const esc = window.tmEsc || ((x) => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
@@ -839,7 +845,24 @@
       + '<li>Taken: ' + esc(ukDate(d.takenAt)) + '</li>'
       + '<li>Delete by: ' + esc(ukDate(d.deleteAfter)) + '</li>'
       + '<li>Backup reference: ' + esc((isImage ? 'Image ' : 'Files ') + String(d.stamp || '')) + '</li></ul>';
-    window.tmSyncroPost(null, 'TM Toolset — Backup held on NAS', html);
+    const quiet = !!document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]');
+    let posted = false;
+    try {
+      // Wrong-customer fail-safe (thispc-ui.js): asks first while the amber warning is showing.
+      const go = window.tmTicketGuard ? await window.tmTicketGuard.confirm('Send this to the ticket') : true;
+      const now = currentTicket();
+      if (go && now && String(now.id) === String(t.id)) {
+        const res = await window.syncro.postNote({ ticketId: t.id, subject: 'TM Toolset — Backup held on NAS', body: html, hidden: true });
+        posted = !!(res && res.ok);
+      }
+    } catch (e) { posted = false; }
+    if (posted) {
+      appendLog(logEl, 'A private note with the delete-by date was added to ticket #' + t.number + '.');
+      if (!quiet) toast('Posted to ticket #' + t.number + ' as a private note.');
+    } else {
+      appendLog(logEl, 'No note was added to ticket #' + t.number + '.' + byHand);
+      if (!quiet) toast('The delete-by note was not added to the ticket. See the backup log.');
+    }
   }
 
   // ---------- sub-nav ----------

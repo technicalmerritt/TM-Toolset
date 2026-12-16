@@ -9,6 +9,9 @@
   // later "Post to Syncro" cannot silently attach it to whatever ticket happens to
   // be loaded in the top bar now (cross-customer leak).
   let builtTicket = null;
+  // True while a "Send to Syncro" post is running, so a double click or a held
+  // Enter cannot post the same report twice.
+  let posting = false;
 
   const REPORT_CSS = [
     '.report{background:#fff;color:#1a2230;max-width:820px;margin:0 auto;padding:34px 40px;border-radius:10px;box-shadow:0 6px 28px rgba(0,0,0,.28);font-family:"Poppins",system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.5;}',
@@ -228,7 +231,7 @@
       els.preview.innerHTML = r.body;
       standaloneHtml = r.standalone;
       builtTicket = (window.activeTicket && window.activeTicket.get()) || null;
-      els.print.disabled = false; els.save.disabled = false; els.syncro.disabled = false;
+      els.print.disabled = false; els.save.disabled = false; els.syncro.disabled = posting;
       // The customer's name never goes in the file name; main adds the ticket number and the time.
       els.save.dataset.name = 'TM-Toolset-Report';
       if (window.TMJobs) window.TMJobs.signal('report', { text: 'Report made', kind: 'ok' });
@@ -255,6 +258,7 @@
   }
 
   async function doSyncro() {
+    if (posting) return;
     if (!els.preview.firstChild) return;
     if (!builtTicket) {
       toast('Build the report with a ticket loaded before posting to Syncro.', 'error');
@@ -280,13 +284,29 @@
         '. Correct it and build the report again.', 'error');
       return;
     }
-    if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Post this report'))) return;
+    // Keep the ticket and the report as they are now: the top bar can change
+    // (and clear builtTicket) while Syncro answers.
+    const tk = builtTicket;
+    const body = els.preview.innerHTML;
+    const btn = els.syncro;
+    const label = btn.textContent;
+    posting = true;
+    btn.disabled = true;
+    btn.textContent = 'Sending…';
     try {
-      const res = await window.syncro.postNote({ ticketId: builtTicket.id, subject: 'Service Report', body: els.preview.innerHTML, hidden: true });
-      if (res && res.ok) toast('Report posted to ticket #' + builtTicket.number + ' (private note).');
+      if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Post this report'))) return;
+      const res = await window.syncro.postNote({ ticketId: tk.id, subject: 'Service Report', body, hidden: true });
+      if (res && res.ok) toast('Report posted to ticket #' + tk.number + ' (private note).');
       else toast('Syncro: ' + ((res && res.message) || 'failed'), 'error');
       if (res && res.ok && window.TMJobs) window.TMJobs.signal('report', { text: 'Report made', kind: 'ok' });
-    } catch (e) { toast('Syncro error: ' + ((e && e.message) || e), 'error'); }
+    } catch (e) {
+      toast('Syncro error: ' + ((e && e.message) || e), 'error');
+    } finally {
+      posting = false;
+      btn.textContent = label;
+      // Only offer the button again while a report is still built for a ticket.
+      btn.disabled = !(builtTicket && els.preview.firstChild);
+    }
   }
 
   window.addEventListener('DOMContentLoaded', () => {
@@ -320,6 +340,8 @@
     els.print.addEventListener('click', doPrint);
     els.save.addEventListener('click', doSave);
     els.syncro.addEventListener('click', doSyncro);
+    // A held Enter repeats the click: only the first press posts.
+    els.syncro.addEventListener('keydown', (e) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); });
 
     // When the ticket in the top bar changes (or is cleared), the report must
     // start again: otherwise the previous customer's name, ticket number, work

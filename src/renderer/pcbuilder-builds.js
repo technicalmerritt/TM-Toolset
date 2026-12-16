@@ -131,6 +131,7 @@
     const i = document.querySelector('#pcbSaveName'); if (i) { i.focus(); i.select(); }
   }
   async function doSave(asNew) {
+    if (bs.busy || !bs.form) return; // a save is already running (or the form has closed)
     const f = bs.form; const s = st();
     const name = (f.name || '').trim();
     if (!name) { f.msg = 'Give the build a name, such as the customer’s name.'; U().render(); const i = document.querySelector('#pcbSaveName'); if (i) i.focus(); return; }
@@ -247,7 +248,7 @@
     const f = bs.form; const box = el('div', 'pcb-builds__form'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Save this build');
     box.appendChild(el('b', null, bs.openedId ? 'Save changes to “' + bs.openedName + '”' : 'Save this build'));
     const g = el('div', 'pcb-builds__grid');
-    const field = (id, label, val, max, ph, key) => { const w = el('div', 'pcb-field'); const l = el('label', null, label); l.htmlFor = id; const i = el('input'); i.id = id; i.value = val || ''; i.maxLength = max; i.placeholder = ph; i.addEventListener('input', () => { f[key] = i.value; }); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doSave(false); } else if (e.key === 'Escape') { e.preventDefault(); cancelForm(); } }); w.append(l, i); g.appendChild(w); return i; };
+    const field = (id, label, val, max, ph, key) => { const w = el('div', 'pcb-field'); const l = el('label', null, label); l.htmlFor = id; const i = el('input'); i.id = id; i.value = val || ''; i.maxLength = max; i.placeholder = ph; i.addEventListener('input', () => { f[key] = i.value; }); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) doSave(false); } else if (e.key === 'Escape') { e.preventDefault(); cancelForm(); } }); w.append(l, i); g.appendChild(w); return i; };
     field('pcbSaveName', 'Name', f.name, 80, 'e.g. the customer’s name', 'name');
     field('pcbSaveNote', 'Note (optional)', f.note, 300, 'e.g. ring back Friday', 'note');
     box.appendChild(g);

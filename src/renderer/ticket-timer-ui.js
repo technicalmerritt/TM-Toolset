@@ -281,6 +281,7 @@
   // ---- stop dialog ----
   function dialogKey(e) {
     if (!dlg) return;
+    if (asking) return; // the wrong-customer question is on top and handles its own keys
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!busy) closeDialog(true); return; }
     // The search box (Ctrl+K) would open on top of this dialog: not while it is asking.
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); e.stopPropagation(); return; }
@@ -378,7 +379,7 @@
   }
 
   async function confirmStop() {
-    if (!dlg || busy) return;
+    if (!dlg || busy || asking) return;
     const minutes = minutesTyped();
     if (minutes == null) {
       els.err.textContent = 'Enter a whole number of minutes from 1 to ' + MAX_MIN + '.';
@@ -389,6 +390,22 @@
     const notes = String(els.notes.value || '').replace(/\s+/g, ' ').trim().slice(0, 200);
     const billable = !!els.bill.checked;
     els.err.textContent = '';
+    // Stopping writes time (and often a charge) to the ticket, so the
+    // wrong-customer guard asks first, as it does for Start.
+    const guard = window.tmTicketGuard;
+    if (guard && typeof guard.confirm === 'function') {
+      let go = false;
+      asking = true;
+      setDialogBusy(true);
+      try { go = await guard.confirm('Log this time on the ticket'); } catch { go = false; }
+      finally { asking = false; }
+      if (!dlg || my !== seq || dlg.ticketId !== id) return; // closed, or the ticket changed meanwhile
+      if (!go || busy) {
+        setDialogBusy(false);
+        try { els.go.focus(); } catch { /* ignore */ }
+        return;
+      }
+    }
     busy = true;
     setDialogBusy(true);
     els.go.textContent = 'Stopping…';
