@@ -45,6 +45,16 @@
   // replace a ticket picked from the list in the meantime.
   let seq = 0;
 
+  // PC Builder's Customer view is shown to a walk-in customer. The loaded
+  // ticket can belong to someone else, so its number and name are not shown.
+  function customerView() {
+    return !!document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]');
+  }
+  function foundToast() {
+    if (customerView()) return;
+    toast(`Ticket #${current.number} — ${current.customerName}`);
+  }
+
   async function lookup(num) {
     if (!(window.syncro && window.syncro.lookup)) return;
     const mine = ++seq;
@@ -58,7 +68,7 @@
         current = res.ticket;
         render();
         notify();
-        toast(`Ticket #${current.number} — ${current.customerName}`);
+        foundToast();
       } else {
         toast((res && res.message) || 'Ticket not found.', 'error');
       }
@@ -81,7 +91,7 @@
     render();
     notify();
     closePicker();
-    toast(`Ticket #${current.number} — ${current.customerName}`);
+    foundToast();
   }
 
   function clear() {

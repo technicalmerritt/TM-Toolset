@@ -61,10 +61,10 @@
 
     if (t.direct && t.id) {
       const bUsb = el('button', 'btn btn--primary', 'Download to USB toolkit');
-      bUsb.type = 'button';
+      bUsb.type = 'button'; bUsb.dataset.dl = '1';
       bUsb.addEventListener('click', () => doDownload(t, 'usb'));
       const bPc = el('button', 'btn btn--ghost', 'Download to this PC');
-      bPc.type = 'button';
+      bPc.type = 'button'; bPc.dataset.dl = '1';
       bPc.addEventListener('click', () => doDownload(t, 'pc'));
       btns.append(bUsb, bPc);
     } else {
@@ -74,7 +74,7 @@
     bSite.type = 'button';
     bSite.addEventListener('click', () => { openUrl(t.url); });
     const bImport = el('button', 'btn btn--ghost', 'Add a downloaded file…');
-    bImport.type = 'button';
+    bImport.type = 'button'; bImport.dataset.dl = '1';
     bImport.addEventListener('click', () => doImport(t));
     btns.append(bSite, bImport);
     panel.appendChild(btns);
@@ -104,6 +104,8 @@
     // Escape to close + focus trap within the dialog.
     modalKeydown = (e) => {
       if (e.key === 'Escape') { e.preventDefault(); closeModal(); return; }
+      // Enter held down from the card's "Get" button presses nothing in here.
+      if ((e.key === 'Enter' || e.key === ' ') && e.repeat) { e.preventDefault(); return; }
       if (e.key !== 'Tab') return;
       const nodes = panel.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
       const list = Array.from(nodes).filter((n) => !n.disabled && n.offsetParent !== null);
@@ -115,8 +117,9 @@
     document.addEventListener('keydown', modalKeydown, true);
 
     document.body.appendChild(overlay);
-    const firstBtn = panel.querySelector('button');
-    if (firstBtn) { try { firstBtn.focus(); } catch { /* ignore */ } }
+    // Focus Close, not the first action: a held Enter on the card's "Get"
+    // button must not go on to press "Download to USB toolkit".
+    try { bClose.focus(); } catch { /* ignore */ }
   }
 
   function setProgress(pct, text) {
@@ -133,7 +136,12 @@
   }
 
   async function doDownload(t, dest) {
-    activeDl = { id: t.id };
+    if (activeDl) return; // one download at a time from this dialog
+    const mine = activeDl = { id: t.id };
+    // Stop a double click or held Enter starting the same download again.
+    const modal = $('#recModal');
+    const actions = modal ? Array.from(modal.querySelectorAll('button[data-dl]')) : [];
+    for (const b of actions) b.disabled = true;
     setProgress(0, 'Starting download…');
     try {
       const res = await window.launcher.download({ id: t.id, name: t.name, dest });
@@ -150,7 +158,10 @@
       closeModal();
     } catch (e) {
       els.prog.hidden = true; toast('Download failed: ' + ((e && e.message) || e), 'error');
-    } finally { activeDl = null; }
+    } finally {
+      if (activeDl === mine) activeDl = null;
+      for (const b of actions) b.disabled = false;
+    }
   }
 
   async function doImport(t) {

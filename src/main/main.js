@@ -1358,6 +1358,9 @@ function registerIpc() {
 
   // Download a recommended tool directly. dest: 'usb' (into the toolkit + add to
   // My Tools) or 'pc' (into the Downloads folder).
+  // Files being downloaded now. Two downloads of the same file would write the
+  // same working file and race on the rename.
+  const toolDownloadsRunning = new Set();
   ipcMain.handle('tools:download', async (_evt, args) => {
     const id = String((args && args.id) || '');
     const name = String((args && args.name) || id);
@@ -1374,17 +1377,23 @@ function registerIpc() {
       } else {
         destPath = path.join(app.getPath('downloads'), file);
       }
-      const got = await downloadProgram(url, destPath, onProgress);
+      const runKey = destPath.toLowerCase();
+      if (toolDownloadsRunning.has(runKey)) return { ok: false, error: 'This tool is already downloading. Wait for it to finish.' };
+      toolDownloadsRunning.add(runKey);
+      let got;
+      try { got = await downloadProgram(url, destPath, onProgress); }
+      finally { toolDownloadsRunning.delete(runKey); }
       tmLog('tools', 'download', 'ok', file + ', ' + got.bytes + ' bytes, sha256 ' + got.sha256);
       let tool = null;
       if (dest === 'usb') {
-        const config = await readConfig();
         // replace an existing entry with the same name, else add
         tool = sanitizeTool({ name, path: destPath, category: 'Downloaded tools' });
         tool.approved = toolApproval(tool); // main fetched it from the built-in list
-        config.tools = config.tools.filter((t) => (t.path || '').toLowerCase() !== destPath.toLowerCase());
-        config.tools.push(tool);
-        await writeConfig(config);
+        await updateConfig((config) => {
+          if (!Array.isArray(config.tools)) config.tools = [];
+          config.tools = config.tools.filter((t) => (t.path || '').toLowerCase() !== destPath.toLowerCase());
+          config.tools.push(tool);
+        });
       }
       return { ok: true, dest, path: destPath, bytes: got.bytes, sha256: got.sha256, tool: tool ? toolForRenderer(tool) : null, portable: path.dirname(getDataDir()) === path.dirname(process.execPath) };
     } catch (err) {
@@ -1485,7 +1494,7 @@ function registerIpc() {
   ipcMain.handle('tools:setFeedUrl', async (_evt, args) => {
     const url = httpsFeedUrl(args && args.url);
     if (url === null) return { ok: false, error: FEED_HTTPS_MSG };
-    const cfg = await readConfig(); cfg.toolsFeedUrl = url; await writeConfig(cfg); return { ok: true };
+    await updateConfig((cfg) => { cfg.toolsFeedUrl = url; }); return { ok: true };
   });
 
   // ---- Microsoft 365: what's new (curated) + training + live roadmap ----
@@ -1517,7 +1526,7 @@ function registerIpc() {
   ipcMain.handle('m365:setFeedUrl', async (_evt, args) => {
     const url = httpsFeedUrl(args && args.url);
     if (url === null) return { ok: false, error: FEED_HTTPS_MSG };
-    const cfg = await readConfig(); cfg.m365FeedUrl = url; await writeConfig(cfg); return { ok: true };
+    await updateConfig((cfg) => { cfg.m365FeedUrl = url; }); return { ok: true };
   });
 
   // ---- Feedback log: bugs/ideas the tech jots down, batched for review later ----
@@ -2140,9 +2149,7 @@ function registerIpc() {
       if (problem) throw new Error(problem + ' TM Toolset keeps the installers in a TM-Boot-Library folder inside the one you choose.');
       try { await fsp.mkdir(bootdrive.isoDir(dir), { recursive: true }); }
       catch (e) { throw new Error("That folder couldn't be created" + (e && e.code ? ' (' + e.code + ')' : '') + '. Choose another.'); }
-      const cfg = await readConfig();
-      cfg.bootLibraryDir = dir;
-      await writeConfig(cfg);
+      await updateConfig((cfg) => { cfg.bootLibraryDir = dir; });
       return { ok: true, data: dir };
     } catch (err) { return bootFail(err); }
   });
@@ -3626,11 +3633,21 @@ function registerIpc() {
     data.takenAt = backupRegister.isoDay(now);
     data.deleteAfter = backupRegister.deleteAfter(now, keepDays);
     data.keepDays = keepDays;
+    const report = {};
     try {
       backupRegister.add(path.join(getDataDir(), 'backup-register.json'), {
         ticket: job && job.ticketNumber, stage, stamp: data.stamp, bytes: data.totalBytes, keepDays,
-      }, now);
-    } catch { /* the backup itself succeeded; never fail it over the register */ }
+      }, now, report);
+      if (report.copiedUnreadable) {
+        tmLog('backup', 'register', 'unreadable, copy kept', 'new register started');
+        data.registerNote = 'The backup register on the USB stick could not be read. A copy of it was kept on the stick and a new register was started. Check the copy before you delete old backups from the NAS.';
+      }
+      if (report.dropped) tmLog('backup', 'register', 'trimmed', report.dropped + ' past their delete-by date removed');
+    } catch {
+      // The backup itself succeeded; never fail it over the register.
+      tmLog('backup', 'register', 'failed', 'not updated');
+      data.registerNote = 'This backup could not be added to the backup register on the USB stick. Note its delete-by date somewhere else.';
+    }
   }
   const nasFailed = (stage, job, err) => {
     const timedOut = !!(err && err.timedOut);
@@ -3684,9 +3701,7 @@ function registerIpc() {
     if (!p) return { ok: false };
     if (!wasPicked(p) || !isFolderAt(p)) return { ok: false, error: 'Choose the library folder with the Change button.' };
     libFolders = null;
-    const cfg = await readConfig();
-    cfg.driverLibrary = p;
-    await writeConfig(cfg);
+    await updateConfig((cfg) => { cfg.driverLibrary = p; });
     try { await fsp.mkdir(p, { recursive: true }); } catch { /* ignore */ }
     return { ok: true, path: p };
   }));
@@ -3798,9 +3813,7 @@ function registerIpc() {
     // dialog. The program is saved by drivers:pickSdiExe.
     const a = args || {};
     if (!wasPicked(a.packs) || !isFolderAt(a.packs)) return { ok: false, error: 'Choose the packs folder with the Change button.' };
-    const cfg = await readConfig();
-    cfg.sdioPacks = path.resolve(a.packs);
-    await writeConfig(cfg);
+    await updateConfig((cfg) => { cfg.sdioPacks = path.resolve(a.packs); });
     return { ok: true };
   }));
   ipcMain.handle('drivers:pickSdiExe', async () => {
@@ -3812,7 +3825,7 @@ function registerIpc() {
     if (r.canceled || !r.filePaths[0]) return null;
     const exe = r.filePaths[0];
     if (!/\.exe$/i.test(exe) || !isFileAt(exe)) return { ok: false, error: 'That is not a program (.exe) file, so it was not saved. Choose the SDIO .exe file.' };
-    const cfg = await readConfig(); cfg.sdioExe = exe; await writeConfig(cfg);
+    await updateConfig((cfg) => { cfg.sdioExe = exe; });
     return exe;
   });
   ipcMain.handle('drivers:launchSdi', safe(async (_evt, args) => {
@@ -3903,10 +3916,9 @@ function registerIpc() {
     return { auto: !!cfg.packsAuto, scope: Array.isArray(cfg.packsScope) ? cfg.packsScope : [] };
   });
   ipcMain.handle('drivers:setPacksAuto', async (_evt, args) => {
-    const cfg = await readConfig();
-    cfg.packsAuto = !!(args && args.auto);
-    await writeConfig(cfg);
-    return { ok: true, auto: cfg.packsAuto };
+    const auto = !!(args && args.auto);
+    await updateConfig((cfg) => { cfg.packsAuto = auto; });
+    return { ok: true, auto };
   });
 
   ipcMain.handle('drivers:packsCancel', async () => {
@@ -4374,7 +4386,7 @@ function registerIpc() {
   ipcMain.handle('bios:pickXgpro', safe(async () => {
     const r = await dialog.showOpenDialog(mainWindow, { title: 'Locate Xgpro.exe (XGecu programmer software)', properties: ['openFile'], filters: [{ name: 'Xgpro', extensions: ['exe'] }] });
     if (r.canceled || !r.filePaths[0]) return null;
-    const cfg = await readConfig(); cfg.xgproExe = r.filePaths[0]; await writeConfig(cfg);
+    await updateConfig((cfg) => { cfg.xgproExe = r.filePaths[0]; });
     return r.filePaths[0];
   }, true));
   ipcMain.handle('bios:launchXgpro', safe(async () => {
@@ -4916,7 +4928,8 @@ function registerIpc() {
     if (!raw) return { ok: false, error: 'There was nothing to save.' };
     return checklistSerial(async () => {
       const db = await readCleanChecklists();
-      const entry = checklistStore.sanitizeEntry(Object.assign({}, raw, { updatedAt: Date.now() }), Date.now());
+      const stamp = checklistStore.saveStamp(db, Date.now());
+      const entry = checklistStore.sanitizeEntry(Object.assign({}, raw, { updatedAt: stamp }), stamp);
       if (checklistStore.isEmpty(entry)) delete db.tickets[key];
       else db.tickets[key] = entry;
       const ok = await writeChecklists(db);
@@ -5080,30 +5093,35 @@ function registerIpc() {
   });
   ipcMain.handle('pcb:saveSettings', async (_evt, a) => {
     try {
-      const cur = await readPcbSettings(); const x = a || {};
-      const n = (v, lo, hi, d) => { const f = parseFloat(v); return isFinite(f) ? Math.min(hi, Math.max(lo, f)) : d; };
-      const str = (v, max) => String(v == null ? '' : v).slice(0, max);
-      const next = {
-        markupPct: n(x.markupPct, 0, 200, cur.markupPct),
-        buildFee: n(x.buildFee, 0, 2000, cur.buildFee),
-        includeVat: x.includeVat === undefined ? cur.includeVat : !!x.includeVat,
-        markups: Object.assign({}, cur.markups),
-        whoBuilds: x.whoBuilds === 'target' ? 'target' : x.whoBuilds === 'us' ? 'us' : cur.whoBuilds,
-        cardFeePct: n(x.cardFeePct, 0, 10, cur.cardFeePct),
-        warrantyPct: n(x.warrantyPct, 0, 20, cur.warrantyPct),
-        targetBuildFee: n(x.targetBuildFee, 0, 500, cur.targetBuildFee),
-        targetCarriage: n(x.targetCarriage, 0, 100, cur.targetCarriage),
-        carriageFreeOver: n(x.carriageFreeOver, 0, 5000, cur.carriageFreeOver),
-        delivery: Object.assign({}, cur.delivery),
-        handout: Object.assign({}, cur.handout),
-      };
-      if (x.handout && typeof x.handout === 'object') {
-        for (const [k, max] of [['phone', 40], ['email', 80], ['address', 160], ['website', 80]]) if (x.handout[k] !== undefined) next.handout[k] = str(x.handout[k], max).replace(/[\u0000-\u001f]/g, ' ');
-        if (x.handout.validDays !== undefined) next.handout.validDays = Math.round(n(x.handout.validDays, 1, 60, cur.handout.validDays || 7));
-      }
-      if (x.markups && typeof x.markups === 'object') for (const k of Object.keys(PCB_MARKUPS)) if (x.markups[k] !== undefined) next.markups[k] = n(x.markups[k], 0, 200, next.markups[k]);
-      if (x.delivery && typeof x.delivery === 'object') for (const k of Object.keys(PCB_DEFAULTS.delivery)) if (x.delivery[k] !== undefined) next.delivery[k] = str(x.delivery[k], 60);
-      const cfg = await readConfig(); cfg.pcb = next; await writeConfig(cfg);
+      // Read, change and write inside the settings lock, so a key or other
+      // setting saved at the same moment is not written over.
+      const next = await updateConfig(async (cfg) => {
+        const cur = await readPcbSettings(); const x = a || {};
+        const n = (v, lo, hi, d) => { const f = parseFloat(v); return isFinite(f) ? Math.min(hi, Math.max(lo, f)) : d; };
+        const str = (v, max) => String(v == null ? '' : v).slice(0, max);
+        const next = {
+          markupPct: n(x.markupPct, 0, 200, cur.markupPct),
+          buildFee: n(x.buildFee, 0, 2000, cur.buildFee),
+          includeVat: x.includeVat === undefined ? cur.includeVat : !!x.includeVat,
+          markups: Object.assign({}, cur.markups),
+          whoBuilds: x.whoBuilds === 'target' ? 'target' : x.whoBuilds === 'us' ? 'us' : cur.whoBuilds,
+          cardFeePct: n(x.cardFeePct, 0, 10, cur.cardFeePct),
+          warrantyPct: n(x.warrantyPct, 0, 20, cur.warrantyPct),
+          targetBuildFee: n(x.targetBuildFee, 0, 500, cur.targetBuildFee),
+          targetCarriage: n(x.targetCarriage, 0, 100, cur.targetCarriage),
+          carriageFreeOver: n(x.carriageFreeOver, 0, 5000, cur.carriageFreeOver),
+          delivery: Object.assign({}, cur.delivery),
+          handout: Object.assign({}, cur.handout),
+        };
+        if (x.handout && typeof x.handout === 'object') {
+          for (const [k, max] of [['phone', 40], ['email', 80], ['address', 160], ['website', 80]]) if (x.handout[k] !== undefined) next.handout[k] = str(x.handout[k], max).replace(/[\u0000-\u001f]/g, ' ');
+          if (x.handout.validDays !== undefined) next.handout.validDays = Math.round(n(x.handout.validDays, 1, 60, cur.handout.validDays || 7));
+        }
+        if (x.markups && typeof x.markups === 'object') for (const k of Object.keys(PCB_MARKUPS)) if (x.markups[k] !== undefined) next.markups[k] = n(x.markups[k], 0, 200, next.markups[k]);
+        if (x.delivery && typeof x.delivery === 'object') for (const k of Object.keys(PCB_DEFAULTS.delivery)) if (x.delivery[k] !== undefined) next.delivery[k] = str(x.delivery[k], 60);
+        cfg.pcb = next;
+        return next;
+      });
       return { ok: true, data: next };
     } catch (e) { return { ok: false, error: (e && e.message) || 'Could not save settings.' }; }
   });
@@ -5376,12 +5394,15 @@ function registerIpc() {
     if (!token) return { ok: false, message: 'Enter a GitHub token first.' };
     const repo = await getUpdateRepo();
     try {
-      const r = await fetch('https://api.github.com/repos/' + repo, { headers: { Authorization: 'token ' + token, 'User-Agent': 'TMToolset', Accept: 'application/vnd.github+json' } });
+      const r = await fetch('https://api.github.com/repos/' + repo, { headers: { Authorization: 'token ' + token, 'User-Agent': 'TMToolset', Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(20000) });
       if (!r.ok) return { ok: false, message: 'Token rejected (HTTP ' + r.status + ').' };
       const j = await r.json();
       if (j && j.permissions && j.permissions.push) return { ok: true, message: 'Token verified — database sync is on.' };
       return { ok: false, message: 'Token works but has no write access to the repo — give it Contents: read & write.' };
-    } catch (e) { return { ok: false, message: (e && e.message) || 'test failed' }; }
+    } catch (e) {
+      if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) return { ok: false, message: 'GitHub did not answer within 20 seconds. Check the internet connection and try again.' };
+      return { ok: false, message: (e && e.message) || 'test failed' };
+    }
   });
   // Pin and remove: everything from the page is checked by cleanPin() before
   // it is stored or uploaded (the update repository is public).
@@ -5635,8 +5656,10 @@ function registerIpc() {
   // hard-codes one customer and ignores --customerid.
   ipcMain.handle('agent:setLink', agentSafe(async (_evt, args) => {
     const raw = String((args && args.link) || '').trim();
-    const { cfg, a } = await loadAgentStore();
-    if (args && args.clearAll) { a.links = {}; a.lastUrl = null; cfg.syncroAgent = a; await writeConfig(cfg); return { ok: true, cleared: true }; }
+    if (args && args.clearAll) {
+      await updateConfig((cfg) => { const a = getAgentStore(cfg); a.links = {}; a.lastUrl = null; cfg.syncroAgent = a; });
+      return { ok: true, cleared: true };
+    }
     if (!raw) return { ok: false, message: 'Paste the account-wide installer link from ' + syncroAgent.ACCOUNT_LINK_HELP + '.' };
     const link = syncroAgent.parseInstallerLink(raw);
     if (!link.ok) return link;
@@ -5647,9 +5670,14 @@ function registerIpc() {
         message: 'That link is for one customer only. It ignores the ticket and enrols every PC to that customer, so it was not saved. Paste the account-wide link from ' + syncroAgent.ACCOUNT_LINK_HELP + '.',
       };
     }
-    a.links = { generic: link.url };
-    a.lastUrl = link.url;
-    cfg.syncroAgent = a; await writeConfig(cfg);
+    const removed = await updateConfig((cfg) => {
+      const a = getAgentStore(cfg);
+      a.links = { generic: link.url };
+      a.lastUrl = link.url;
+      cfg.syncroAgent = a;
+      return a._removed;
+    });
+    if (removed) tmLog('syncro-agent', 'removed old installer link(s)', removed + ' per-customer or invalid link(s) removed', '');
     return { ok: true, host: new URL(link.url).hostname };
   }));
 

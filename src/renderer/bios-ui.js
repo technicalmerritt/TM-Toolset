@@ -8,6 +8,13 @@
   let sysInfo = null;
   let dumpPath = '';
   let busy = false;
+  // True while an identity capture or save is writing to the Vault, so a double
+  // click or a held Enter cannot write the same card twice.
+  let vaultBusy = false;
+  function noRepeatEnter(b) {
+    if (b) b.addEventListener('keydown', (e) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); });
+    return b;
+  }
   let extractBusy = false;
 
   function $(s) { return document.querySelector(s); }
@@ -79,9 +86,9 @@
 
     // Consolidated actions — everything you'd do next, in one place.
     const bar = el('div', 'bios-actions');
-    const act = (label, cls, fn) => { const b = el('button', 'btn btn--sm ' + (cls || 'btn--ghost'), label); b.type = 'button'; b.addEventListener('click', fn); bar.appendChild(b); };
+    const act = (label, cls, fn) => { const b = el('button', 'btn btn--sm ' + (cls || 'btn--ghost'), label); b.type = 'button'; b.addEventListener('click', fn); bar.appendChild(b); return b; };
     if (a.search && a.search.query) act('Find a clean BIOS', 'btn--primary', () => { showSub('get'); if (els.searchQ) els.searchQ.value = a.search.query; searchBadcaps(); if (a.search.note) toast(a.search.note); });
-    act('Save identity to Vault', 'btn--primary', () => saveDumpIdentity(d.identity));
+    noRepeatEnter(act('Save identity to Vault', 'btn--primary', (ev) => saveDumpIdentity(d.identity, ev.currentTarget)));
     if (d.me && d.me.present) act('Clean ME region', 'btn--ghost', () => { els.mePanel.hidden = false; els.mePanel.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     act('Open in UEFITool', 'btn--ghost', () => window.bios.openUefiTool(dumpPath).then((r) => { if (!r || !r.ok) toast('Could not open UEFITool.'); }));
     act('Full UEFI report', 'btn--ghost', uefiReport);
@@ -168,14 +175,18 @@
     els.mePanel.hidden = !(d.me && d.me.present);
   }
 
-  function saveDumpIdentity(identity) {
+  function saveDumpIdentity(identity, btn) {
+    if (vaultBusy) return;
     if (!identity || (!identity.vendor && !identity.model && !identity.mac)) { toast('No identity could be read from this dump.'); return; }
     const tkEl = document.getElementById('ticketInput');
     const tk = (tkEl && tkEl.value) ? tkEl.value.trim() : '';
-    window.bios.identitySave(identity, tk).then((res) => {
+    vaultBusy = true;
+    if (btn) btn.disabled = true;
+    Promise.resolve().then(() => window.bios.identitySave(identity, tk)).then((res) => {
       if (res && res.ok) { toast('Identity saved to the Vault' + (tk ? ' (ticket ' + tk + ')' : '') + '.'); if (els.vaultList) els.vaultList.dataset.loaded = ''; }
       else toast('Save failed: ' + ((res && res.error) || 'error'));
-    }).catch((e) => toast('Save failed: ' + ((e && e.message) || e)));
+    }).catch((e) => toast('Save failed: ' + ((e && e.message) || e)))
+      .finally(() => { vaultBusy = false; if (btn) btn.disabled = false; });
   }
 
   function uefiReport() {
@@ -346,11 +357,16 @@
     return '<p><strong>TM Toolset - Board Identity</strong>' + (c.ticket ? (' (' + e(c.ticket) + ')') : '') + '<br>' + e(c.captured || '') + '</p><ul>' + rows.join('') + '</ul>' + (macs ? ('<p><strong>NIC MAC(s):</strong></p><ul>' + macs + '</ul>') : '');
   }
   function captureVault() {
+    if (vaultBusy) return;
+    const btn = document.getElementById('vaultCapture');
     const note = els.vaultNote.value.trim();
-    window.bios.identityCapture(note).then((res) => {
+    vaultBusy = true;
+    if (btn) btn.disabled = true;
+    Promise.resolve().then(() => window.bios.identityCapture(note)).then((res) => {
       if (res && res.ok) { toast('Identity captured.'); els.vaultNote.value = ''; loadVault(); }
       else toast('Capture failed: ' + ((res && res.error) || 'error'));
-    }).catch((e) => toast('Capture failed: ' + ((e && e.message) || e)));
+    }).catch((e) => toast('Capture failed: ' + ((e && e.message) || e)))
+      .finally(() => { vaultBusy = false; if (btn) btn.disabled = false; });
   }
 
   // ---------- compare / pre-flash ----------
@@ -568,7 +584,7 @@
     });
     $('#spiGo').addEventListener('click', spiIdentify);
     els.spiInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') spiIdentify(); });
-    $('#vaultCapture').addEventListener('click', captureVault);
+    noRepeatEnter($('#vaultCapture')).addEventListener('click', captureVault);
     $('#vaultOpenDir').addEventListener('click', () => window.bios.identityOpenDir());
     $('#biosXgproLocate').addEventListener('click', () => window.bios.pickXgpro().then((p) => { if (p) els.xgproPath.value = p; }));
     $('#biosXgproLaunch').addEventListener('click', () => window.bios.launchXgpro().then((r) => { if (!r || !r.ok) toast(r && r.error === 'not-found' ? 'Locate Xgpro.exe first.' : 'Could not launch Xgpro.'); }));

@@ -766,7 +766,7 @@
     const blocked = ch.filter(([, f]) => f[0] === 'no');
     const complete = !missing.length && !blocked.length;
     const tk = window.activeTicket && window.activeTicket.get && window.activeTicket.get();
-    const q = btn('btn btn--primary', tk ? 'Save quote to ticket #' + tk.number : 'Save quote to Syncro ticket', null, (e) => saveQuote(e.currentTarget)); q.disabled = !complete; acts.appendChild(q);
+    const q = btn('btn btn--primary', st.view === 'customer' ? 'Save quote' : tk ? 'Save quote to ticket #' + tk.number : 'Save quote to Syncro ticket', null, (e) => saveQuote(e.currentTarget)); q.disabled = !complete; acts.appendChild(q);
     if (window.TMPcbBuilds && window.TMPcbBuilds.sideButtons) window.TMPcbBuilds.sideButtons(acts, complete);
     const target = st.settings.whoBuilds === 'target';
     const bk = btn('btn tradeonly', 'Put parts in my Target basket', null, (e) => toBasket(e.currentTarget)); bk.disabled = !complete;
@@ -975,13 +975,23 @@
   async function saveQuote(b) {
     if (!window.tmSyncroPost) { toast('Syncro isn’t available.'); return; }
     // Check for a ticket before asking Target anything.
-    if (!(window.activeTicket && window.activeTicket.get && window.activeTicket.get())) { toast('Load a ticket in the top bar first.'); return; }
+    const tk = window.activeTicket && window.activeTicket.get && window.activeTicket.get();
+    if (!tk) { toast('Load a ticket in the top bar first.'); return; }
+    // The quote goes to the ticket the button named. If the top bar changed
+    // while Target was checked (or a question was open), nothing is posted.
+    const sameTicket = () => {
+      const now = window.activeTicket && window.activeTicket.get && window.activeTicket.get();
+      if (now && String(now.id) === String(tk.id)) return true;
+      toast('The ticket changed while prices were checked, so nothing was posted. Press Save quote again.');
+      return false;
+    };
     const cust = st.view === 'customer'; // the customer can see the screen: no supplier name, no trade prices
     const label = b.textContent; b.disabled = true; b.textContent = cust ? 'Checking prices…' : 'Checking with Target…';
     let chk; try { chk = await recheck(); } catch (e) { chk = { ok: false, error: 'Could not re-check with Target.' }; }
     b.disabled = false; b.textContent = label;
     if (chk.ok && chk.changes.length) { render(); const go = window.tmConfirm ? await window.tmConfirm({ title: cust ? 'Prices or stock changed' : 'Target prices or stock changed', message: chk.changes.join('\n') + '\n\nThe quote has been updated. Post it to the ticket?' }) : true; if (!go) return; }
     else if (!chk.ok) { const go = window.tmConfirm ? await window.tmConfirm({ title: cust ? 'Couldn’t re-check prices' : 'Couldn’t re-check with Target', message: (cust ? 'The latest prices could not be checked.' : chk.error) + ' Post the quote with the prices shown?' }) : true; if (!go) return; }
+    if (!sameTicket()) return;
     window.tmSyncroPost(b, 'TM Toolset — PC build quote', quoteHtml());
     if (window.TMPcbBuilds && window.TMPcbBuilds.record) window.TMPcbBuilds.record('quoted');
   }

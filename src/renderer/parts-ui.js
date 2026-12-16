@@ -148,7 +148,13 @@
   }
 
   // ---- Syncro: add a part to the active ticket (billable line item + product sync) ----
-  async function addPartToTicket(dev, partLabel, sup, trade) {
+  // A held Enter repeats the click on a focused button. For buttons that write
+  // to Syncro, only the first press counts.
+  function noRepeatEnter(btn) {
+    if (btn) btn.addEventListener('keydown', (e) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); });
+    return btn;
+  }
+  async function addPartToTicket(dev, partLabel, sup, trade, btn) {
     const t = window.activeTicket && window.activeTicket.get();
     if (!t || !t.id) { toast('Load a ticket in the top bar first.'); return; }
     if (!(window.syncro && window.syncro.addTicketPart)) { toast('Update the app to use this.'); return; }
@@ -161,10 +167,13 @@
     const desc = partLabel + (sup.type ? (' — ' + sup.type) : '') + ' (fitting included)';
     const source = ((sup.supplier || '') + (sup.product ? (' ' + sup.product) : '')).trim();
     notePriced(name, desc, trade);
-    if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Add this part to the ticket'))) return;
+    // Busy from here, before the wrong-customer question, so a second press
+    // while it is open cannot start another add.
     syncroBusy = true;
-    toast('Adding to ticket…');
+    if (btn) btn.disabled = true;
     try {
+      if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Add this part to the ticket'))) return;
+      toast('Adding to ticket…');
       const r = await window.syncro.addTicketPart({ ticketId: t.id, name, description: desc, price: exVat, cost: Math.round(Number(trade) * 100) / 100, taxable: !!store.settings.includeVat });
       if (r && r.ok) {
         const act = r.productAction === 'created' ? ' · product created' : r.productAction === 'updated' ? ' · product price updated' : '';
@@ -177,7 +186,7 @@
         toast('Added to ticket #' + t.number + ' — ' + money(quote(trade)) + act + noteMsg);
       } else toast('Syncro: ' + ((r && r.message) || 'failed'));
     } catch (e) { toast('Syncro error.'); }
-    finally { syncroBusy = false; }
+    finally { syncroBusy = false; if (btn) btn.disabled = false; }
   }
 
   // Build estimate line items for a phone/tablet quote (screen + battery).
@@ -193,7 +202,7 @@
     if (bat) lines.push(mk('Battery replacement', bTrade(id, bat)));
     return lines;
   }
-  async function sendMobileQuoteToEstimate(id) {
+  async function sendMobileQuoteToEstimate(id, btn) {
     const t = window.activeTicket && window.activeTicket.get();
     if (!t || !t.id) { toast('Load a ticket in the top bar first.'); return; }
     if (!t.customerId) { toast('That ticket has no customer on file.'); return; }
@@ -202,10 +211,11 @@
     if (!lines.length) { toast('No priced parts to quote.'); return; }
     if (syncroBusy) { toast('A Syncro update is already running.'); return; }
     const d = deviceById(id) || {};
-    if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Create this estimate'))) return;
     syncroBusy = true;
-    toast('Creating estimate…');
+    if (btn) btn.disabled = true;
     try {
+      if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Create this estimate'))) return;
+      toast('Creating estimate…');
       const r = await window.syncro.createEstimate({ customerId: t.customerId, ticketId: t.id, name: (d.name || 'Device') + ' repair quote', lines });
       if (r && r.ok) {
         toast(r.message || 'Estimate created.');
@@ -213,7 +223,7 @@
         if (window.TMJobs && !(Array.isArray(r.failed) && r.failed.length)) window.TMJobs.signal('quote', { text: 'Estimate sent', kind: 'ok' });
       } else { toast('Syncro: ' + ((r && r.message) || 'failed')); }
     } catch (e) { toast('Syncro error.'); }
-    finally { syncroBusy = false; }
+    finally { syncroBusy = false; if (btn) btn.disabled = false; }
   }
 
   // ---- pricing settings bar ----
@@ -305,7 +315,7 @@
     // add to Syncro ticket as a billable line item
     const act = el('div', 'parts-card__act');
     const ticketBtn = el('button', 'btn btn--ghost btn--sm parts-ticketbtn', '＋ Add to ticket');
-    ticketBtn.addEventListener('click', (e) => { e.preventDefault(); addPartToTicket(dev, kind === 's' ? 'Screen replacement' : 'Battery replacement', sup, trade); });
+    noRepeatEnter(ticketBtn).addEventListener('click', (e) => { e.preventDefault(); addPartToTicket(dev, kind === 's' ? 'Screen replacement' : 'Battery replacement', sup, trade, ticketBtn); });
     act.appendChild(ticketBtn);
     card.appendChild(act);
     return card;
@@ -360,14 +370,14 @@
     const col3 = el('div', 'parts-head__col parts-head__actions');
     const copyBtn = el('button', 'btn btn--ghost', 'Copy quote');
     copyBtn.addEventListener('click', () => copyText(quoteText(id), 'Quote copied.'));
-    const tkBtn = el('button', 'btn btn--primary', 'Quote → ticket note');
+    const tkBtn = noRepeatEnter(el('button', 'btn btn--primary', 'Quote → ticket note'));
     tkBtn.addEventListener('click', async () => {
       const t = window.activeTicket && window.activeTicket.get();
       if (!t || !t.id) { toast('Load a ticket in the top bar first.'); return; }
       if (syncroBusy) { toast('A Syncro update is already running.'); return; }
-      if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Add this quote to the ticket'))) return;
       syncroBusy = true; tkBtn.disabled = true;
       try {
+        if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Add this quote to the ticket'))) return;
         const r = await window.syncro.postNote({ ticketId: t.id, subject: 'Repair quote', body: quoteHtml(id), hidden: true });
         toast(r && r.ok ? ('Quote note added to ticket #' + t.number + '.') : ('Syncro: ' + ((r && r.message) || 'failed')));
       } catch (e) { toast('Syncro error.'); }
@@ -375,7 +385,7 @@
     });
     const estBtn = el('button', 'btn btn--ghost', 'Quote → estimate');
     estBtn.title = 'Create a Syncro estimate for this customer with the screen and battery lines';
-    estBtn.addEventListener('click', () => sendMobileQuoteToEstimate(id));
+    noRepeatEnter(estBtn).addEventListener('click', () => sendMobileQuoteToEstimate(id, estBtn));
     col3.appendChild(copyBtn); col3.appendChild(tkBtn); col3.appendChild(estBtn);
     hc.appendChild(col3);
     wrap.appendChild(hc);
@@ -831,7 +841,7 @@
     r.appendChild(price);
     const acts = el('div', 'parts-live__acts');
     const buy = el('button', 'btn btn--primary btn--sm', 'Buy ↗'); buy.addEventListener('click', () => openUrl(it.url)); acts.appendChild(buy);
-    const tk = el('button', 'btn btn--ghost btn--sm', '＋ Ticket'); tk.addEventListener('click', () => addPartToTicket({ id: 'live', name: (it.term || liveResults.query) }, ptDef().short + ' replacement', { supplier: it.supplier, product: it.title.slice(0, 70) }, it.priceNum || 0)); acts.appendChild(tk);
+    const tk = noRepeatEnter(el('button', 'btn btn--ghost btn--sm', '＋ Ticket')); tk.addEventListener('click', () => addPartToTicket({ id: 'live', name: (it.term || liveResults.query) }, ptDef().short + ' replacement', { supplier: it.supplier, product: it.title.slice(0, 70) }, it.priceNum || 0, tk)); acts.appendChild(tk);
     r.appendChild(acts);
     return r;
   }
@@ -1067,7 +1077,7 @@
 
     const act = el('div', 'parts-card__act');
     const tbtn = el('button', 'btn btn--ghost btn--sm parts-ticketbtn', '＋ Add to ticket');
-    tbtn.addEventListener('click', (e) => { e.preventDefault(); addPartToTicket({ id: lp.id, name: lp.brand + ' ' + lp.model }, ptDef().short + ' replacement', { supplier: (enabledSuppliers(lkind)[0] || {}).name || '', product: t0 || '' }, cost); });
+    noRepeatEnter(tbtn).addEventListener('click', (e) => { e.preventDefault(); addPartToTicket({ id: lp.id, name: lp.brand + ' ' + lp.model }, ptDef().short + ' replacement', { supplier: (enabledSuppliers(lkind)[0] || {}).name || '', product: t0 || '' }, cost, tbtn); });
     act.appendChild(tbtn); card.appendChild(act);
     return card;
   }
