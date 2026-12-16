@@ -1107,3 +1107,53 @@ Built and tested in the Linux container only. Every fix has a check in
 - **Check on Windows:** download the Syncro agent installer, a tool from
   GitHub and an SDI pack list over the shop connection; open the M365
   roadmap; build a Customer Report and look at the preview and a printout.
+
+### 25.1 Install agent: tell the truth quickly (owner hit this on a laptop)
+
+Symptom: the dialog said an agent was already present, then sat on "Waiting
+for this PC to appear in Syncro" with Close disabled. No asset appeared and
+there was no Syncro tray icon. Causes: the installer's exit code and output
+were ignored, and "present" only checked for files, so leftovers from an
+earlier attempt fooled it.
+
+- The installer's exit code is checked. Anything other than 0 fails at once,
+  with the exit code and the installer's last few lines in the dialog (never
+  in the log and never in Customer view).
+- "Present" now asks Windows for the Syncro services: running, stopped,
+  leftovers (files but no service), none, or unknown. The dialog wording
+  follows the state. Leftovers: remove the old agent (Settings > Apps; it may
+  ask for the uninstall code from the asset's policy in Syncro), reboot, then
+  install again.
+- After a clean exit it waits up to 90 seconds for the service to run. If it
+  never does, it fails straight away instead of waiting 4 minutes.
+- The 4-minute Syncro check still runs whenever an agent is running or its
+  state can't be read, so a wrong-customer enrolment is still caught. It now
+  shows a countdown, and Close works during it (never while the installer
+  runs). A wrong-customer, stopped or failed result reopens the dialog.
+- **Check on Windows (first real test):**
+  - On the laptop with leftovers: open Install agent. Expect the "parts of an
+    old Syncro agent" line. Remove the old agent, reboot, install again.
+  - A clean install: the countdown, then Confirmed. Check the asset's customer
+    in Syncro.
+  - The service names the app looks for (Syncro, SyncroOvermind, SyncroLive)
+    come from a community script, not Syncro's docs. If a healthy agent is
+    reported as not running, the names are wrong.
+- **Owner decisions:** does your Syncro account use "Require Asset Approval"?
+  If so, the 4-minute check will usually end "not confirmed". Should a plain
+  "not confirmed" reopen the dialog too (it is a 12-second message now)?
+
+### 25.2 Stick name and icon
+
+- When run from a USB stick, the app writes `autorun.inf` (label and icon
+  only, no "open" line) and `TM-Toolset.ico` to the stick's root, once. The
+  stick then shows as "TM Toolset" with the app's icon. Windows does not let
+  programs start themselves from USB sticks.
+- It never touches a file it did not write, a fixed or network drive, or the
+  Windows drive. Failures (for example antivirus blocking it) are logged once
+  and nothing is shown. "Delete everything" in Data on this stick leaves both
+  files alone. Delete `autorun.inf` to undo; an empty `autorun.inf` of your own
+  stops it coming back.
+- USB SSDs that Windows reports as fixed drives get nothing.
+- **Check on Windows 10 and 11:** run from the stick, wait about 10 seconds,
+  replug, and look at the drive in File Explorer. Check Defender and Emsisoft
+  don't complain.
