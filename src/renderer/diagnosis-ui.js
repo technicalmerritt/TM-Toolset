@@ -137,6 +137,9 @@
     d.actLines.disabled = d.busy || d.locked;
     d.actEst.disabled = d.busy || d.locked;
     d.closeX.disabled = d.busy;
+    // A button that was pressed and is now locked drops the keyboard focus onto
+    // the page behind; keep it in the dialog, on the close button.
+    if (!d.busy && d.overlay.isConnected && (document.activeElement === document.body || !document.activeElement)) { try { d.closeX.focus(); } catch { /* ignore */ } }
   }
   function status(msg, bad) {
     const d = dlg;
@@ -410,6 +413,11 @@
     }
     overlay.appendChild(panel);
     overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close(); });
+    // A held Enter repeats, and each repeat would press the focused button
+    // again (the note has no question in front of it). Only a fresh press counts.
+    overlay.addEventListener('keydown', (e) => {
+      if (e.repeat && (e.key === 'Enter' || e.key === ' ') && e.target && e.target.tagName === 'BUTTON') e.preventDefault();
+    }, true);
     return d;
   }
 
@@ -433,7 +441,10 @@
     dlg = null;
     try { d.release(); } catch { /* ignore */ }
     d.overlay.remove();
-    const back = d.opener;
+    // The job bar is rebuilt when a step changes (a send marks "Quote parts and
+    // labour" done), so the button that opened this may have been replaced.
+    let back = d.opener;
+    if (!(back && back.isConnected)) back = document.querySelector('#jobBar .jobbar__quote');
     if (back && back.isConnected && !back.disabled && document.activeElement === document.body) { try { back.focus(); } catch { /* ignore */ } }
   }
 
