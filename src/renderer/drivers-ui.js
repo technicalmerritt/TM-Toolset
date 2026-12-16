@@ -488,14 +488,14 @@
       if (r.error) { endRun(false, 'Error: ' + explain(r.error)); return; }
       if (!r.ok) { endRun(false, 'Finished (exit ' + r.exitCode + ').'); return; }
       const restart = r.restartRecommended ? ' A restart is recommended.' : '';
-      recordDrivers(1, r.restartRecommended);
       // Rescan before saying it worked, so the message matches what Windows is using now.
       appendLog('Checking which driver Windows is using now…');
       return loadScan().then(() => {
         // When Windows asks for a restart the new driver is not in use yet, so
         // an unchanged device does not mean Windows turned the driver down.
+        // A driver Windows kept its own one over is not counted on the report.
         if (!r.restartRecommended && afterInstall(dev) === 'kept') endRun(!dev.hasProblem, dev.hasProblem ? KEPT_PROBLEM_MSG : KEPT_MSG);
-        else endRun(true, 'Driver installed.' + restart);
+        else { recordDrivers(1, r.restartRecommended); endRun(true, 'Driver installed.' + restart); }
       });
     }).catch((e) => endRun(false, 'Failed: ' + ((e && e.message) || e)));
   }
@@ -548,7 +548,8 @@
     if (failed) msg += ' ' + failed + ' failed (see above).';
     if (kept) msg += ' For ' + kept + ' device' + (kept === 1 ? '' : 's') + ' Windows added the driver but carried on using the one it already had.';
     if (restart) msg += ' A restart is recommended.';
-    recordDrivers(n - failed, restart);
+    // The report counts only drivers Windows uses (or will after the restart).
+    recordDrivers(n - failed - kept, restart);
     endRun(failed === 0, msg);
   }
 
