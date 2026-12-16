@@ -1003,9 +1003,9 @@ Windows PowerShell 5.1 or against real Syncro.
 - The wrong-customer question is now asked when stopping the labour timer
   ("Log this time on the ticket"), and again at Emsisoft "Deploy now" and when
   fetching install links. Emsisoft refuses if the top-bar ticket changed.
-- PC Builder "Save quote", the guided-job "Post summary" and the Customer
-  Report post nothing if the ticket changed while they were checking or
-  asking.
+- PC Builder "Save quote" and the guided-job "Post summary" post nothing if
+  the ticket changed while they were checking or asking. The Customer Report
+  always posts to the ticket it was built for.
 - PC Builder Customer view: the button reads "Save quote", and no toast shows
   a ticket number or Syncro error text. The ticket "found" toast is not shown.
 - The NAS backup log always says whether the delete-by note reached the ticket.
