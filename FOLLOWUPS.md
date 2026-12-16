@@ -480,3 +480,293 @@ stops whenever a check fails. In order (`syncro-agent.js`, `main.js` agent handl
    the Syncro token has the Assets permission (without it, installs are refused).
 - **Owner action:** move the two misfiled PCs in Syncro to the right customers and check
   their policy.
+
+
+## 21. Guided jobs (0.84.0)
+
+**What it is:** the Overview asks "What are you doing on this PC?" and offers eight jobs
+(New PC setup, Repair, Tune-up, Health check, Maintenance visit, Back up or move data,
+Won't start, Second-hand check). The chosen job shows a numbered step list on the
+Overview and a slim job bar under the top bar on every tab. Each step opens the right
+tab; steps tick themselves when the tool reports a result.
+
+- State is per PC, in `TM-Toolset-Data/jobs.json`, keyed by a salted machine id. It
+  holds job id, step ids, tick times and short result notes from a fixed vocabulary
+  (numbers and known words only). No customer name, ticket text, file name or serial.
+- The question is asked on a PC the stick has not seen. "No job" is remembered for 30
+  days. Finishing a job clears that PC. An unfinished job older than 12 hours shows
+  "Carry on / Start again" and is treated as not running until answered.
+- Entries are removed after 30 days, but only when the clock looks sane (after 1 Jan
+  2026 and no entry more than a day in the future), so a PC with a flat CMOS battery
+  cannot wipe the list.
+- Presets: on "New PC setup" the Debloat and Privacy tabs pre-tick only choices that are
+  safe for nearly everyone and can be put back (per-user settings, no policies, no
+  services; a restore point is made first). **Antivirus trials are not pre-ticked**, a
+  deliberate change from the approved sample: removing a customer's only antivirus by
+  default is not safe. Presets are offered once per job run; a rescan never re-ticks.
+- Tests (scratch folder): `jobs-store` 167, `jobs-data` 420, `jobs-ui` 128 and
+  `jobs-fixes` 75 (the last two drive the real renderer in Chromium with stubbed IPC).
+  Independent review in four passes (logic, security, signals, presets); every confirmed
+  finding fixed.
+
+**Not tested: anything on Windows or in the packaged app.** Checks:
+1. First run on a PC: the question appears on the Overview. Pick "Tune-up". The job bar
+   appears under the top bar and stays when you change tab.
+2. Click a step: it opens the right tab (and the right sub-tab inside Storage and
+   Checklists). Run the tool: the step ticks itself with a short result.
+3. Close the app, reopen on the same PC: the job is still there with its ticks. Move
+   the stick to another PC: the question is asked afresh.
+4. New PC setup → Debloat: after the scan a notice says which apps were pre-ticked.
+   Confirm no antivirus is ticked. Untick one, rescan: it stays unticked.
+5. New PC setup → Privacy: only the safe choices are ticked; the notice counts them.
+6. "Post summary to ticket" with a ticket loaded: the note in Syncro lists the steps
+   and results and names no file or account.
+7. Leave a job unfinished overnight: next day the Overview asks "Carry on / Start
+   again" and the job bar is hidden until you answer.
+8. Print a Service Report with a job running: the job bar is not on the print-out.
+
+## 22. Audit fixes (0.84.0): what changed and what to check on Windows
+
+A full audit (security, GDPR, bugs) ran over every tab. Scripts are now parse-checked
+with real PowerShell 7 in the dev container (`psparse.sh`: every `.ps1`, plus a check
+for PowerShell-7-only syntax). They still have not been *run* on Windows.
+
+**Behaviour you will notice**
+- My Tools: each existing entry that runs as administrator asks once, in a Windows
+  dialog, "Run this program as administrator?". The answer is remembered for that exact
+  program path and arguments; editing the entry asks again.
+- Format, restore, image and partition actions show a second, native Windows
+  confirmation built by the app itself (drive letter, size and label re-read at that
+  moment). If the drive map changed since the page was drawn, the action is refused.
+- Activity Log opens on "This session". Entries older than 90 days are removed at start.
+- Checklists are not saved without a ticket, are removed after 90 days, and can be
+  deleted with the new Delete button.
+- eBay prices need your eBay keys (the page-scraping fallback is gone).
+- Settings → Syncro: changing the subdomain without pasting the token removes the saved
+  token (it must not be sent to a different address). Only `*.syncromsp.com` is allowed.
+- Licence: the e-mail address is no longer shown in full; retype it to re-activate.
+- Downloads (Emsisoft and others) refuse any redirect that is not https.
+- Web requests identify the app honestly (`TM-Toolset`), no browser spoofing.
+
+**Windows checks**
+1. My Tools: run an elevated tool → the one-time question appears; run it again → no
+   question. A `.bat` and an `.msi` entry both still launch.
+2. Backup → image / restore / format on a spare USB drive: the native confirmation names
+   the right drive and size; unplug and replug another drive between drawing the page
+   and clicking → the action is refused with a clear message.
+3. Emsisoft deploy still downloads and installs (https-only redirects).
+4. Activity Log: old lines are gone after a restart; "All sessions" still shows the rest.
+5. Checklists: tick items with no ticket → the "not saved" line shows; with a ticket →
+   saved, reopen shows them; Delete removes it.
+6. Parts & Quotes: eBay lookups work with keys, and say what to do without them.
+
+**Network, Apple devices, GPU and thermals (0.84.0)**
+Behaviour: Set to Private asks first (native question); Scan my network refuses
+non-private address ranges ("Turn off any VPN…"); Ping with a blank box pings the router;
+the speed test fills an 8-second window with up to 4 downloads of 50 MB (about 200 MB at
+most on a very fast line, roughly 80–100 MB on 4G/5G) and takes about 15–20 s; the Apple
+reading clears on unplug, two devices → "unplug one", a stale list cannot be registered;
+installing the Apple tools shows the zip's SHA-256 and re-checks it after extracting;
+nvidia-smi is only run from `C:\Windows\System32` or `C:\Program Files\NVIDIA
+Corporation\NVSMI`; desktop Ryzen processor graphics (780M etc.) are no longer called a
+soldered laptop chip.
+Windows checks:
+1. **Scan my network** on a real network: finishes well inside 3 minutes, lists devices,
+   names the ones the router knows (net.ps1 has only run under PowerShell 7 on Linux).
+2. **GPU tab on an NVIDIA PC**: live tiles show temperature, power and clocks; "Start live
+   monitoring" updates every couple of seconds; [N/A] values show a dash, not 0. On a
+   non-NVIDIA PC: no errors. **Thermals → Read** on both. If an NVIDIA PC shows no
+   sensors, run `where nvidia-smi` and tell the developer the folder.
+3. Set to Private on a Public network: the question names the right network; Cancel
+   changes nothing.
+4. Speed test on a fast and a slow line: compare with fast.com.
+5. Apple Devices → Install from file with the real libimobiledevice zip; then read an
+   iPhone, unplug it (reading disappears), plug in two devices (asks to unplug one).
+
+**Issue Scanner, Information and reports (0.84.0)**
+Behaviour: Windows 10 is shown as past support with a requirement-by-requirement Windows
+11 list (Secure Boot switched off is not a blocker, the requirement is "capable");
+out-of-support Windows 11 releases are flagged; fewer false warnings (recovery volumes,
+third-party antivirus, memory maker codes, time source); a second program after
+userinit.exe is now critical; exports and "Send to Syncro" need a scan from this session
+and use the app's own copy; Information → Send to Syncro posts a short summary (no user
+names, MAC addresses, USB history or program list); report files are saved in Documents
+named by date, time and ticket number (no customer name); links to local or credentialed
+addresses are refused; PowerShell scripts now start in System32.
+Windows checks:
+1. Issue Scan on a clean Windows 10 and Windows 11 PC: finishes, nothing about Userinit,
+   BootExecute or exefile. On a test PC, append a program to Userinit: reported.
+2. A Windows 10 PC that can upgrade and one that cannot: the Windows 11 rows match PC
+   Health Check (TPM version and Secure Boot read correctly).
+3. Information tab loads; activation shows "Activated"; Send to Syncro and Create asset
+   against a test ticket.
+4. Diagnose → Recent Problems on a PC with disk/Ntfs events: right headings.
+5. Use several PowerShell tabs (Scan, Disk Tools, Backup, Drives, Battery): no path errors
+   now that scripts start in System32.
+6. Save dialogs open in Documents with the new names; Cancel shows no error.
+7. A PC with third-party antivirus: no "definitions out of date" or "leftover antivirus".
+
+**Backup, clean-up, drives and imaging (0.84.0)**
+Behaviour: NAS backups are filed as `<job>\<PC name>\Files|Image\<date_time>` with a
+delete-by date in `_manifest.json`, a backup register on the stick and a private ticket
+note; a missing Desktop, Documents or Pictures folder ends as "Check before wiping" (the
+guided-job step is left unticked); OneDrive and Public folders are copied; the saved NAS
+password is removed when the host or account changes (backups then ask for it); host and
+share names are checked (underscores allowed); Recycle Bin is unticked by default in
+clean-up and clean-up no longer follows links; long jobs stop after 24 hours; Reboot into
+recovery and the capacity test ask first; USB sticks appear in Drive Speed.
+Windows checks:
+1. Back up files on a PC with **OneDrive folder backup on**: OneDrive arrives with
+   Desktop/Documents/Pictures inside, online-only files are not downloaded, no runaway copy.
+2. New folder layout and `_manifest.json` (takenAt, deleteAfter, missing); Public folders
+   copied; Test connection and Create image still work (named arguments bind on PS 5.1).
+3. Pull the network cable mid-copy: afterwards `Get-SmbMapping` shows the share is gone.
+4. Clean-up on PS 5.1 with a junction planted in %TEMP%: the junction is removed, its
+   target untouched; time a clean on a PC with a large temp folder.
+5. Restore an image onto a spare volume.
+6. Capacity test on a stick with a leftover TM-CAPTEST folder; a junction called
+   TM-CAPTEST is refused.
+7. Reboot into recovery: one native question; Cancel does nothing.
+8. Drive Speed: a USB stick and a card reader appear and can be tested.
+- **Owner decisions:** (a) finding 45, the NAS password is still on the wbadmin command
+  line during a full image; a bench test of wbadmin with the share already connected and
+  no -user/-password would show whether it can come off. (b) Finding 142, backups now get
+  a delete-by date, but nothing yet lists or deletes old backups on the NAS; a "Backups
+  due for deletion" list would be new UI and needs a sample.
+
+**Drivers, tools, Debloat, Repairs, BIOS and Identity Vault (0.84.0)**
+Behaviour: the driverpack start-up option only checks and reports how many new packs
+there are; Fix all from library installs only matching newer drivers, one at a time, and
+the PC is rescanned afterwards; a failed Windows Update driver install shows Failed;
+CrystalDiskInfo/Mark open the official page (no one-click Get); a download that is not a
+program is refused and the old copy kept; feed addresses must be https; catalogue
+downloads only from Microsoft; SDIO and the library/packs folders can only be set with
+Locate/Change; Debloat labels per-user programs and warns before their uninstallers run
+as administrator, and Norton/McAfee are now always flagged as trials (nothing is
+pre-ticked); Debloat and Startup need a list read this session; Repairs says when no
+restore point was made; Clear Temp no longer follows links; BitLocker keys to Syncro
+confirm the ticket and customer, and the key file is offered on the stick with the serial
+in its name; Identity Vault asks for a ticket number (not a name) and shows card age;
+BIOS files over 256 MB are refused.
+Windows checks:
+1. Clear Temp with a junction (`mklink /J`) and a symbolic link in %TEMP% pointing at a
+   test folder: the links go, the test folder's files stay.
+2. Debloat list loads on PS 5.1; a per-user program shows "Installed for this user only";
+   uninstall one with an unquoted path with spaces, one quoted, a Store app and an MSI.
+3. Startup items: a Run value named `PSTest` appears and can be switched off and on.
+4. Drivers: Fix all from library with two newer drivers; single Update driver; a Windows
+   Update install; Locate SDIO and change the packs and library folders; Offline Library
+   refresh/remove/install; start with the driverpack check ticked (no download starts).
+5. Update Catalogue: download one driver from Microsoft.
+6. My Tools: Get Autoruns, Process Explorer and Rufus, including over a copy that is
+   running (expect a clear error and the old copy still working).
+7. Repairs: SFC progress is readable; with System Restore off, the "No restore point"
+   line appears.
+8. BIOS: UEFI report twice on a real dump and once on a bad file; BitLocker keys saved
+   (dialog starts on the stick) and sent to a test ticket.
+- **Owner decision (finding 163):** a "Delete cards older than 90 days" button in the
+  Identity Vault would be new UI. It may be covered by the new "Data on this stick" page
+  (feature 6); say if you want it in the vault too.
+- If a remote tools feed is used, drop `"direct"` for CrystalDiskInfo and CrystalDiskMark.
+
+**App shell, dialogs, theme, licence and PC Builder Customer view (0.84.0)**
+Behaviour: **confirmation questions open with Cancel selected**, so Enter straight away
+cancels (Tab then Enter, or click, to confirm); Escape closes the Backup, Post to Syncro,
+Syncro agent, Create asset and Apple device dialogs and Tab stays inside every dialog;
+the Feedback mic button is now "Voice memo" (no live dictation); the webcam can no longer
+be granted, only the microphone; stored branding is checked on load (a value in an
+unusual old format is dropped); the licence window locks everything behind it; Customer
+view no longer mentions Target or trade prices in normal use and the handout name box
+starts empty there; saved Customer Report files block scripts.
+Windows checks:
+1. Feedback → Voice memo: records, saves and plays back (the microphone rule could only
+   be tested against a fake Electron session). If it says "No microphone access", tell
+   the developer.
+2. Board Repair → Power Signatures: the USB-C meter still connects; Add marker from the
+   keyboard adds one marker.
+3. Settings → Branding: PNG, JPG and SVG logos, a custom app icon and the Oaklands preset
+   survive a restart; existing branding still shows after the update.
+4. Customer Report: save as HTML with a logo, open in Edge, print.
+5. Licence: on a trial, open Activate; Tab stays inside; Escape returns to the app.
+6. Backup partition/restore confirmation: focus starts on Cancel; Escape closes it.
+7. Syncro agent dialog: Escape does not close it while an install is running.
+
+**Syncro, Parts, Emsisoft and the parts database (0.84.0)**
+Behaviour: parts added to a ticket no longer name the supplier on the invoice line; a
+private "Part source" note goes on the ticket instead. The ticket picker lists all open
+tickets (up to 200) and says when there are more; the number box and picker button are
+greyed out while a number is looked up. "Create Syncro asset" warns when the serial is
+already in Syncro and asks before creating a second asset. The Emsisoft dialog cannot be
+closed mid-deploy and asks before reusing a workspace with the customer's name (no links
+at all if two share it). A removed part number stays removed after a sync, even without
+a GitHub token, and "Sync part numbers now" uploads your own changes too. Live prices are
+labelled ex VAT or inc VAT. Percentage markups can differ by 1p from before (they now
+match what Syncro bills). Old recovery copies and cut-off temp files beside the data
+files are cleared automatically.
+Windows and live checks:
+1. On a scratch ticket, add a part from the Parts tab and check the line's price and cost
+   in Syncro (the field names are now `price_retail` and `price_cost`). Try a token that
+   can edit products and one that cannot. **Do this before 0.84.0 goes to the fleet.**
+2. Ticket picker: it lists tickets older than the newest 25, leaves closed and resolved
+   ones out, and loads in reasonable time.
+3. "Create Syncro asset" on a PC that is already an asset: the "already in Syncro"
+   question appears and "Create anyway" works.
+4. Two sticks with a GitHub token: pin on one, remove on the other, sync both; the
+   removal sticks and the pin arrives. Offline pin, reconnect, "Sync part numbers now"
+   says it uploaded.
+5. Emsisoft: a customer whose name matches an existing workspace gets the question;
+   the ticket note says links were re-issued.
+6. Print an invoice or estimate with a part line: no supplier name; the "Part source"
+   note is hidden from the customer.
+Owner decisions:
+- Emsisoft still pre-fills the customer's email from Syncro and sends it as an invite if
+  left in the box. Keep it, or start empty with a "Use the email from Syncro" button
+  (needs a sample)? Is Emsisoft listed as a processor in the shop's privacy notice?
+- Bulk or by-age delete for saved PC builds needs new buttons (the store can already do
+  it). Which choices do you want? I can draw a sample.
+- For shop and eBay rows priced inc VAT, the margin still treats the inc-VAT price as the
+  cost. If the shop reclaims VAT, should the cost be price ÷ 1.2 for VAT-registered
+  sellers only?
+
+**Start-up, settings, PowerShell runner, boot stick and downloads (0.84.0)**
+Behaviour: closing TM Toolset while a job runs asks "A job is still running. Close
+anyway?"; Install update and Run as administrator wait until no job is running. Settings
+are saved one at a time, so two quick saves no longer lose each other. A script that times
+out or is cancelled now stops everything it started (chkdsk, DISM, winsat), not only
+PowerShell. Downloads give up after a minute with nothing arriving and never leave half
+files. A failed update copy says so and keeps the old version. After typing ERASE on the
+boot stick screen a Windows box asks "Erase <stick>?" as well; the first time your API
+keys go onto a stick another Windows box asks first. The portable build never offers its
+own stick for erasing. A damaged tools.json leaves one `tools.json.corrupt`, deleted
+after 30 days. The "not administrator" banner should no longer show wrongly in Safe Mode.
+If the stick cannot be read, Settings says "The licence could not be checked" instead of
+locking the app.
+Windows checks:
+1. Run each script that gained the UTF-8 line and check the result and any £ or accented
+   text: `startup/toggle.ps1`, `scanner/collect.ps1`, `scanner/surface.ps1`,
+   `drives/speedtest.ps1`, `drives/surfacetest.ps1`, `disktools/cleanup.ps1`,
+   `disktools/volumes.ps1`.
+2. Admin detection: normal start (admin), Safe Mode (no false banner), an unelevated dev
+   copy (banner shows).
+3. Cancel a surface test or let it time out; Task Manager shows no powershell.exe,
+   chkdsk, winsat or DISM left.
+4. Close the window during a job: the question appears; "Keep TM Toolset open" keeps it.
+   No question when nothing runs. Install update and Run as administrator are refused
+   during a job.
+5. Install a real update; no `tmts-update-*` folder left in %TEMP%.
+6. Spare stick: Make a boot stick in erase mode; the native "Erase <stick>?" box names
+   the right stick; No leaves it untouched.
+7. Keys onto a stick: the native question appears the first time only; No copies nothing.
+8. A junction in place of the stick's TM-Boot or ventoy folder stops Make/Update with
+   "There is a link on the stick".
+9. Download a tool, the Emsisoft kit and an update; no `.download` file is left. Pull
+   the network cable mid-download: a plain message within about a minute.
+10. Put junk after the last brace in tools.json: settings recover and exactly one
+    `tools.json.corrupt` appears.
+11. Board Repair: importing with ".." as the model is refused with a message.
+Owner decisions:
+- The licence is enforced only by the page, and deleting tools.json restarts the 14-day
+  trial. That matters only if you sell TM Toolset to other technicians. Enforce it in the
+  main process too?
+- On Make a boot stick, "Your saved keys and settings" still starts ticked (main now asks
+  in its own window the first time). Should it start unticked?
