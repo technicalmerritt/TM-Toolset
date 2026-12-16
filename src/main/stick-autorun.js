@@ -15,7 +15,8 @@
 // Rules:
 //   - only the packaged app on Windows, only from a lettered drive that
 //     Windows reports as removable (Win32_LogicalDisk DriveType 2). A network
-//     path, a fixed disk or `npm start` is left alone;
+//     path, a fixed disk or `npm start` is left alone, and Windows' own drive
+//     is skipped before PowerShell is even started;
 //   - no autorun.inf: one is written;
 //   - one written by TM Toolset (its first line is MARKER): rewritten only
 //     when its icon line no longer points at the running copy (the folder was
@@ -227,6 +228,11 @@ async function ensure(deps) {
     const from = startedFrom(d.env || process.env, d.execPath || process.execPath);
     if (!from) return 'not-a-drive';
     const L = from.letter;
+    // Windows' own drive (an installed copy, a bench PC) is never a USB stick:
+    // skip it without starting PowerShell on every launch.
+    // (%windir% is C:\Windows on a normal PC; Node reads env names without case on Windows.)
+    const winDir = String((d.env || process.env).windir || '').trim();
+    if (/^[A-Za-z]:[\\/]/.test(winDir) && winDir[0].toUpperCase() === L) return 'windows-drive';
     const driveType = typeof d.driveType === 'function' ? d.driveType : defaultDriveType;
     let type;
     try { type = Number(await driveType(L)); } catch { type = NaN; }
