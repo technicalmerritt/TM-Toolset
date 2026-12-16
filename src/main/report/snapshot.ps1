@@ -1,5 +1,5 @@
 # TM Toolset - readings for the customer report (read-only, makes no changes).
-#   installedSince  Windows updates installed since -Since (from the local update history)
+#   installedSince  Windows updates (with a KB number, not antivirus definitions) installed since -Since
 #   pending         updates waiting (only with -Pending: asks Windows Update online, can be slow)
 #   reboot          whether Windows is waiting for a restart
 #   av              whether antivirus protection is on, and the product's name
@@ -38,12 +38,19 @@ if ($session -and $Since) {
       $searcher = $session.CreateUpdateSearcher()
       $total = $searcher.GetTotalHistoryCount()
       $count = 0
+      $notOurs = 'Security Intelligence Update|Definition Update|antimalware platform|Windows Security platform|KB2267602|KB2461484|KB915597|KB4052623|KB5007651'
       if ($total -gt 0) {
         $take = [math]::Min($total, 500)
         foreach ($h in @($searcher.QueryHistory(0, $take))) {
           # Operation 1 = installation; ResultCode 2 = succeeded, 3 = succeeded with errors.
-          # History dates are UTC.
-          if ($h.Operation -eq 1 -and ($h.ResultCode -eq 2 -or $h.ResultCode -eq 3) -and $h.Date -ge $sinceUtc) { $count++ }
+          # History dates are UTC. Only updates with a KB number count: Microsoft
+          # Defender's own definition and platform updates (installed by Windows
+          # several times a day) are left out, and so are drivers, which have no
+          # KB number and are counted by the Drivers tab instead.
+          if ($h.Operation -eq 1 -and ($h.ResultCode -eq 2 -or $h.ResultCode -eq 3) -and $h.Date -ge $sinceUtc) {
+            $title = "$($h.Title)"
+            if ($title -match 'KB\d{6,8}' -and $title -notmatch $notOurs) { $count++ }
+          }
         }
       }
       $count
