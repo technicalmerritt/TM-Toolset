@@ -6053,7 +6053,7 @@ function registerIpc() {
       }
       try { shell.showItemInFolder(out.cmdPath); } catch { /* the message still says where it is */ }
       tmLog('syncro-agent', 'download installer', 'saved for ticket customer #' + custId, '');
-      return { ok: true, data: { folder: (path.basename(downloadsDir) || 'Downloads') + ' > ' + out.folderName, cmdName: out.cmdName, exeName: out.exeName, ticketNumber: ticketNo, customerId: custId, expectedName } };
+      return { ok: true, data: { folder: 'Downloads > ' + out.folderName, cmdName: out.cmdName, exeName: out.exeName, ticketNumber: ticketNo, customerId: custId, expectedName } };
     } finally {
       agentDownloading = false;
     }
