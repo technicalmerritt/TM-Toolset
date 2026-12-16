@@ -804,7 +804,15 @@
 
     els.assetCreate.disabled = true;
     try {
-      const res = await window.syncro.createAsset({ customerId: tk.customerId, name, assetTypeId, serial: c.serial, properties });
+      const payload = { customerId: tk.customerId, name, assetTypeId, serial: c.serial, properties };
+      let res = await window.syncro.createAsset(payload);
+      // Syncro already has this serial number (or could not be checked): say so
+      // and only create a second asset if the technician chooses to.
+      if (res && !res.ok && res.canForce) {
+        const go = await window.tmConfirm({ title: 'This PC may already be in Syncro', message: (res.message || '') + '\n\nCreate another asset anyway?', okLabel: 'Create anyway', cancelLabel: 'Do not create' });
+        if (!go) { toast('No asset was created.'); return; }
+        res = await window.syncro.createAsset(Object.assign({ force: true }, payload));
+      }
       if (res && res.ok) {
         closeAssetModal();
         toast(res.message || 'Asset created.');

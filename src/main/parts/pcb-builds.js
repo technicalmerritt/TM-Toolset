@@ -11,6 +11,7 @@
 const fsp = require('fs/promises');
 const path = require('path');
 const crypto = require('crypto');
+const staleFiles = require('../stale-files');
 
 const SLOTS = ['cpu', 'mb', 'mem', 'ssd', 'gpu', 'psu', 'case', 'cool', 'os'];
 const IMAGE_HOSTS = ['pictureserver.co.uk', 'targetcomponents.co.uk', 'instorepcbuilder.co.uk'];
@@ -81,6 +82,11 @@ function createStore(dataDir) {
   let queue = Promise.resolve();
   // One read-modify-write at a time, so two quick saves can't lose each other.
   const serial = (fn) => { const run = queue.then(fn, fn); queue = run.catch(() => {}); return run; };
+  // Cut-off writes and recovery copies hold the same customer names as the
+  // file. Tidy them once per start and after any unreadable file: only the
+  // newest recovery copy is kept, and only for 30 days (see stale-files.js).
+  let swept = false;
+  const sweepOnce = async () => { if (swept) return; swept = true; try { await staleFiles.sweep(file); } catch { /* best effort */ } };
 
   async function read() {
     let raw;
@@ -95,6 +101,7 @@ function createStore(dataDir) {
     } catch {
       // A torn write: keep a copy rather than silently losing the customer's builds.
       try { await fsp.copyFile(file, file + '.corrupt-' + Date.now() + '.bak'); } catch { /* ignore */ }
+      try { await staleFiles.sweep(file); } catch { /* best effort */ }
       return { version: 1, saved: [], history: [] };
     }
   }
@@ -112,7 +119,23 @@ function createStore(dataDir) {
 
   return {
     file,
-    list: () => serial(async () => prune(await read())),
+    list: () => serial(async () => { await sweepOnce(); return prune(await read()); }),
+    // Delete saved builds in bulk: 'all', or those not changed for longer than
+    // olderThanMs. 'all' also clears the history and every recovery copy, so no
+    // customer name is left on the stick. Returns how many were removed.
+    purge: (what) => serial(async () => {
+      const all = what === 'all';
+      const age = Number(what);
+      if (!all && !(Number.isFinite(age) && age > 0)) throw new Error('Choose which builds to delete.');
+      const db = await read();
+      const before = db.saved.length;
+      if (all) { db.saved = []; db.history = []; }
+      else { const cutoff = Date.now() - age; db.saved = db.saved.filter((b) => b.updated >= cutoff); }
+      const removed = before - db.saved.length;
+      if (removed || all) await write(prune(db));
+      if (all) { try { await staleFiles.sweep(file, { all: true }); } catch { /* best effort */ } }
+      return { removed };
+    }),
     save: (b) => serial(async () => {
       const db = await read(); const e = cleanBuild(b, 'saved');
       if (!e.name) throw new Error('Give the build a name.');

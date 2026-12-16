@@ -153,37 +153,52 @@ async function lookupTicket({ subdomain, token, number }) {
   }
 }
 
-// List the account's asset types (so the user can pick a real one).
-// List the most recent live/open tickets (not resolved) so the technician can
-// pick from a menu instead of typing a number. Returns the same shape as
-// lookupTicket's ticket, so the picker can set the active ticket directly.
-async function listActiveTickets({ subdomain, token, limit }) {
+// List the open tickets so the technician can pick from a menu instead of
+// typing a number. Returns the same shape as lookupTicket's ticket, so the
+// picker can set the active ticket directly.
+//
+// Syncro returns 25 tickets per page (there is no per_page), so this asks for
+// status "Not Closed" (Syncro's own idea of open, which includes Invoiced) and
+// reads pages until the last one, or 8 pages (200 tickets). truncated: true
+// means there are more open tickets than were read.
+const TICKETS_PER_PAGE = 25;
+const TICKET_PAGES_MAX = 8;
+function ticketCustomerName(t) {
+  return t.customer_business_then_name || t.customer_full_name || t.customer_fullname ||
+    (t.customer && (t.customer.business_name || [t.customer.firstname, t.customer.lastname].filter(Boolean).join(' ').trim())) ||
+    (t.customer_id ? 'Customer ' + t.customer_id : 'Unknown customer');
+}
+async function listActiveTickets({ subdomain, token }) {
   const base = normalizeBase(subdomain);
   if (!base) return { ok: false, message: subdomainProblem(subdomain) };
   if (!token) return { ok: false, message: 'Syncro API token is not set.' };
-  const per = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 100);
+  const tickets = []; const seen = new Set();
+  let truncated = false;
   try {
-    const res = await apiRequest(base, token, `/tickets?per_page=${per}`);
-    if (res.status === 401 || res.status === 403) return { ok: false, message: 'Token rejected — the API token needs Tickets permission.' };
-    if (res.status !== 200) return { ok: false, message: `Syncro returned HTTP ${res.status}.` };
-    let j = {};
-    try { j = await res.json(); } catch { /* ignore */ }
-    const list = (j && (j.tickets || j.data)) || [];
-    const tickets = list
-      .filter((t) => !/resolved/i.test(String(t.status || '')))
-      .map((t) => ({
-        id: t.id,
-        number: t.number,
-        subject: t.subject || '',
-        status: t.status || '',
-        customerId: t.customer_id,
-        customerName:
-          t.customer_business_then_name || t.customer_full_name || t.customer_fullname ||
-          (t.customer && (t.customer.business_name || [t.customer.firstname, t.customer.lastname].filter(Boolean).join(' ').trim())) ||
-          (t.customer_id ? 'Customer ' + t.customer_id : 'Unknown customer'),
-      }));
-    return { ok: true, tickets };
+    for (let page = 1; page <= TICKET_PAGES_MAX; page++) {
+      const res = await apiRequest(base, token, '/tickets?status=' + encodeURIComponent('Not Closed') + '&page=' + page);
+      if (res.status === 401 || res.status === 403) return { ok: false, message: 'Syncro refused the API token. It needs the “Tickets – List/Search” permission. Check the token in Settings.' };
+      if (res.status !== 200) {
+        if (page === 1) return { ok: false, message: `Syncro returned HTTP ${res.status} when asked for the open tickets. Try again, or type the ticket number instead.` };
+        truncated = true; break; // keep the pages already read
+      }
+      let j = {};
+      try { j = await res.json(); } catch { /* ignore */ }
+      const list = (j && (j.tickets || j.data)) || [];
+      if (!Array.isArray(list)) break;
+      for (const t of list) {
+        if (!t || t.id == null || seen.has(String(t.id))) continue;
+        seen.add(String(t.id));
+        if (/resolved/i.test(String(t.status || ''))) continue; // second check
+        tickets.push({ id: t.id, number: t.number, subject: t.subject || '', status: t.status || '', customerId: t.customer_id, customerName: ticketCustomerName(t) });
+      }
+      const totalPages = Number(j && j.meta && j.meta.total_pages) || 0;
+      if (totalPages ? page >= totalPages : list.length < TICKETS_PER_PAGE) break;
+      if (page === TICKET_PAGES_MAX) truncated = true;
+    }
+    return { ok: true, tickets, truncated, shown: tickets.length };
   } catch (e) {
+    if (tickets.length) return { ok: true, tickets, truncated: true, shown: tickets.length };
     return { ok: false, message: 'Could not reach Syncro: ' + e.message };
   }
 }
@@ -299,10 +314,12 @@ async function postComment({ subdomain, token, ticketId, subject, body, hidden }
       } catch {
         /* ignore body parse */
       }
-      return { ok: true, message: `Posted to ticket #${id}.`, commentId };
+      // No number here: `id` is Syncro's internal id, not the ticket number on
+      // screen. Callers that know the number say it themselves.
+      return { ok: true, message: 'Posted to the ticket.', commentId };
     }
     const detail = await readError(res);
-    if (res.status === 404) return { ok: false, message: `Ticket id ${id} was not found.${detail ? ' ' + detail : ''}` };
+    if (res.status === 404) return { ok: false, message: `The ticket was not found in Syncro. Pick it again in the top bar.${detail ? ' ' + detail : ''}` };
     if (res.status === 401 || res.status === 403) {
       return { ok: false, message: `Syncro rejected the comment (HTTP ${res.status}).${detail ? ' ' + detail : ' Check the token has ticket edit/comment permission.'}` };
     }
@@ -326,8 +343,13 @@ async function addTicketLineItem({ subdomain, token, ticketId, name, description
   if (!nm) return { ok: false, message: 'The line item needs a name.' };
   try {
     const body = { name: nm, description: String(description || nm), quantity: quantity || 1 };
-    if (price != null) body.price = Math.round(Number(price) * 100) / 100;
-    if (cost != null) body.cost = Math.round(Number(cost) * 100) / 100;
+    // Ticket line items take price_retail / price_cost (Syncro API: POST
+    // /tickets/{id}/add_line_item). "price" and "cost" are the ESTIMATE line
+    // names and are ignored here, which left the line at the product's price
+    // or at nothing.
+    const money = (v) => { const n = Math.round(Number(v) * 100) / 100; return Number.isFinite(n) ? n : null; };
+    if (price != null && money(price) != null) body.price_retail = money(price);
+    if (cost != null && money(cost) != null) body.price_cost = money(cost);
     if (taxable != null) body.taxable = !!taxable;
     if (cleanId(productId)) body.product_id = Number(cleanId(productId));
     const res = await apiRequest(base, token, '/tickets/' + tkt + '/add_line_item', { method: 'POST', body });
@@ -426,17 +448,22 @@ async function upsertProduct({ subdomain, token, name, priceRetail, priceCost, d
   const cost = priceCost != null ? Math.round(Number(priceCost) * 100) / 100 : null;
   try {
     // 1) Look for an existing product with the same name.
+    // Syncro returns 25 products per page (no per_page), so a free-text search
+    // can miss an exact match that sits further down. Ask by name first (the
+    // documented exact filter), then fall back to the free-text search.
     let existing = null;
     try {
-      const res = await apiRequest(base, token, '/products?query=' + encodeURIComponent(nm) + '&per_page=100');
-      if (res.status === 401 || res.status === 403) {
-        return { ok: false, message: `Token rejected (HTTP ${res.status}) — the API token needs Products permission.` };
-      }
-      if (res.status === 200) {
+      for (const filter of ['name', 'query']) {
+        const res = await apiRequest(base, token, '/products?' + filter + '=' + encodeURIComponent(nm));
+        if (res.status === 401 || res.status === 403) {
+          return { ok: false, message: `Token rejected (HTTP ${res.status}) — the API token needs Products permission.` };
+        }
+        if (res.status !== 200) continue;
         let j = {};
         try { j = await res.json(); } catch { /* ignore */ }
         const list = (j && (j.products || j.data)) || [];
-        existing = list.find((p) => String(p.name || '').trim().toLowerCase() === nm.toLowerCase()) || null;
+        existing = (Array.isArray(list) ? list : []).find((p) => p && String(p.name || '').trim().toLowerCase() === nm.toLowerCase()) || null;
+        if (existing) break;
       }
     } catch { /* unreachable search -> fall through and attempt create */ }
 

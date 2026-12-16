@@ -50,10 +50,24 @@
       localStorage.setItem(LSKEY, JSON.stringify({ tgt: st.tgt, codes, view: st.view, locks, purposeOpen: st.purposeOpen }));
     } catch (e) { /* ignore */ }
   }
+  // A remembered or saved build can name a game, a use or a tier that a later
+  // version of the data no longer has. Drop those (and fall back to the middle
+  // tier) so the tab still draws instead of failing on every start.
+  function normaliseTgt(t) {
+    if (!t || typeof t !== 'object') return t;
+    const d = D() || {}; const has = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+    if (!d.GAMES || !d.USES || !d.TIERS) return t; // data not loaded: never wipe a good target on a guess
+    t.games = (Array.isArray(t.games) ? t.games : []).filter((k) => has(d.GAMES, k));
+    t.uses = (Array.isArray(t.uses) ? t.uses : []).filter((k) => has(d.USES, k));
+    if (!has(d.TIERS, t.tier)) t.tier = 'mid';
+    if (!has(RES, String(t.res))) t.res = '1080';
+    if (!has(SETN, t.set)) t.set = 'medium';
+    return t;
+  }
   function restore() {
     try {
       const j = JSON.parse(localStorage.getItem(LSKEY) || 'null');
-      if (j && j.tgt) Object.assign(st.tgt, j.tgt);
+      if (j && j.tgt && typeof j.tgt === 'object') { Object.assign(st.tgt, j.tgt); normaliseTgt(st.tgt); }
       if (j && j.view) st.view = j.view === 'customer' ? 'customer' : 'tech';
       if (j && Array.isArray(j.locks)) { st.locks = {}; j.locks.forEach((k) => { if (SLOT_META[k]) st.locks[k] = true; }); }
       if (j && typeof j.purposeOpen === 'boolean') st.purposeOpen = j.purposeOpen;
@@ -1036,5 +1050,5 @@
     if (!els.panel.hidden) open();
   });
   // Shared with the saved-builds module (pcbuilder-builds.js).
-  window.TMPcbUi = { _state: st, render, SLOT_META, summaryText, specs, nm, say, sell, findCode, setPart, photo, RES, SETN, listJoin, toast, gbp, loadSettings };
+  window.TMPcbUi = { _state: st, render, normaliseTgt, SLOT_META, summaryText, specs, nm, say, sell, findCode, setPart, photo, RES, SETN, listJoin, toast, gbp, loadSettings };
 })();

@@ -181,6 +181,9 @@
     setTimeout(function () { try { var c = $('#emsClose') || body; if (c && c.focus) c.focus(); } catch (e) { /* ignore */ } }, 0);
   }
   function closeModal() {
+    // A deploy can spend a licence key. Its result must be shown (and logged)
+    // in the dialog that asked for it, so the dialog stays open until it lands.
+    if (ctx && ctx.busy) { toast('Still working with Emsisoft. Please wait for it to finish.'); return; }
     if (modal) { modal.hidden = true; }
     ctx = null;
     try { if (lastFocus && lastFocus.focus) lastFocus.focus(); } catch (e) { /* ignore */ }
@@ -223,7 +226,13 @@
       seg.appendChild(el('button', {
         type: 'button', 'data-opt': o[0], text: o[1],
         'aria-pressed': String(option === o[0]),
-        onclick: function () { ctx.option = o[0]; stepForm(); },
+        onclick: function () {
+          // Keep what is in the boxes: redrawing must not bring back a name or
+          // an email address the technician has just changed or deleted.
+          if ($('#emsName')) ctx.name = $('#emsName').value;
+          if ($('#emsEmail')) ctx.email = $('#emsEmail').value;
+          ctx.option = o[0]; stepForm();
+        },
       }));
     });
 
@@ -235,7 +244,9 @@
       area.appendChild(el('label', { class: 'field' }, [el('span', { text: 'Licence to use' }), sel]));
       var hint = el('p', { class: 'muted ems-hint' });
       area.appendChild(hint);
+      var listFor = ctx;
       window.emsisoft.listLicences({}).then(function (r) {
+        if (ctx !== listFor) return; // dialog closed or reopened meanwhile
         if (!r || !r.ok) { sel.innerHTML = ''; sel.appendChild(el('option', { value: '', text: '(couldn’t load — see below)' })); hint.textContent = (r && r.message) || 'Could not load licences.'; return; }
         ctx.licences = r.licences || [];
         sel.innerHTML = '';
@@ -274,7 +285,11 @@
       var startedFor = ctx; // bind this lookup to THIS deploy modal
       window.syncro.getCustomer({ customerId: t.customerId }).then(function (r) {
         if (ctx !== startedFor) return; // modal was closed/reopened for another customer — never cross-fill
-        if (r && r.ok && r.customer && r.customer.email) { var inp = $('#emsEmail'); if (inp && !inp.value) inp.value = r.customer.email; ctx.email = r.customer.email; }
+        // Only fill an EMPTY box that is on screen, and only then remember the
+        // address. If the form is not showing (the technician has moved on) or
+        // the box already holds something, the address is not used at all, so
+        // it can never be sent to Emsisoft without having been seen.
+        if (r && r.ok && r.customer && r.customer.email) { var inp = $('#emsEmail'); if (inp && !inp.value && !ctx.email) { inp.value = r.customer.email; ctx.email = r.customer.email; } }
       }, function () { /* ignore */ });
     }
   }
@@ -330,9 +345,27 @@
 
   function runDeploy() {
     titleEl.textContent = 'Deploying…';
-    fill(body, [el('p', { class: 'muted', text: 'Creating the workspace and fetching installer links…' })]);
-    window.emsisoft.deploy({ name: ctx.name, customerEmail: ctx.email, licence: ctx.licence }).then(stepResult, function (e) {
-      stepResult({ ok: false, message: (e && e.message) || String(e) });
+    fill(body, [el('p', { class: 'muted', text: 'Creating the workspace and fetching installer links… This can take a couple of minutes. Please leave this window open.' })]);
+    var mine = ctx; // the result belongs to THIS dialog only
+    mine.busy = true;
+    mine.unconfirmed = '';
+    var attempted = licenceLine(mine.licence);
+    function done(res) {
+      mine.busy = false;
+      if (ctx !== mine) return; // never show or log a result in another ticket's dialog
+      if (res && res.ok && res.guid) ctx.createdGuid = res.guid; // made by this dialog, not an existing one
+      if (res && res.maybeExists) {
+        // Emsisoft timed out and a workspace with this name is there now. It may
+        // be ours or another customer's: ask, never assume.
+        ctx.unconfirmed = attempted;
+        if (res.count > 1 || !res.guid) stepAmbiguous(res.name || ctx.name, res.count || 2);
+        else stepExists(res.guid, res.name || ctx.name, res.count || 1, true);
+        return;
+      }
+      stepResult(res);
+    }
+    window.emsisoft.deploy({ name: mine.name, customerEmail: mine.email, licence: mine.licence }).then(done, function (e) {
+      done({ ok: false, message: (e && e.message) || String(e) });
     });
   }
 
@@ -344,25 +377,36 @@
     if ($('#emsEmail')) ctx.email = $('#emsEmail').value.trim();
     titleEl.textContent = 'Checking…';
     fill(body, [el('p', { class: 'muted', text: 'Checking Emsisoft for an existing workspace…' })]);
+    var mine = ctx;
     window.emsisoft.findWorkspace({ name: name }).then(function (f) {
-      if (f && f.ok && f.found && f.guid) { stepExists(f.guid, f.name || name, f.count || 1); return; }
+      if (ctx !== mine) return;
+      if (f && f.ok && f.found && (f.ambiguous || f.count > 1 || !f.guid)) { stepAmbiguous(f.name || name, f.count || 2); return; }
+      if (f && f.ok && f.found && f.guid) { stepExists(f.guid, f.name || name, f.count || 1, false); return; }
       stepForm();
       if (f && f.ok) toast('No existing workspace named “' + name + '”.');
       else toast((f && f.message) || 'Check failed.', 'error');
-    }, function (e) { stepForm(); toast((e && e.message) || 'Check failed.', 'error'); });
+    }, function (e) { if (ctx !== mine) return; stepForm(); toast((e && e.message) || 'Check failed.', 'error'); });
   }
 
   // Retry after a failed deploy: first check whether a prior (timed-out) attempt
-  // actually created the workspace — if so, just fetch its links (no duplicate);
-  // otherwise create it.
+  // actually created the workspace. A workspace with the same name is only a
+  // hint (another customer can share the name), so it is shown as a question
+  // and never used without the technician saying so.
   function retryDeploy() {
     titleEl.textContent = 'Checking…';
     fill(body, [el('p', { class: 'muted', text: 'Checking whether the workspace was created, before trying again…' })]);
     if (ctx && ctx.name && window.emsisoft.findWorkspace) {
+      var mine = ctx;
       window.emsisoft.findWorkspace({ name: ctx.name }).then(function (f) {
-        if (f && f.ok && f.found && f.guid) { runGetLinks(f.guid, f.name || ctx.name); return; }
+        if (ctx !== mine) return;
+        if (f && f.ok && f.found) {
+          ctx.unconfirmed = licenceLine(ctx.licence);
+          if (f.ambiguous || f.count > 1 || !f.guid) stepAmbiguous(f.name || ctx.name, f.count || 2);
+          else stepExists(f.guid, f.name || ctx.name, f.count || 1, true);
+          return;
+        }
         runDeploy();
-      }, function () { runDeploy(); });
+      }, function () { if (ctx !== mine) return; runDeploy(); });
     } else { runDeploy(); }
   }
 
@@ -421,6 +465,13 @@
   }
 
   function stepResult(res) {
+    if (!ctx) return; // the dialog was closed: there is nowhere to show this
+    // A name match after a timed-out create is a question, not a result.
+    if (res && res.maybeExists) {
+      if (res.count > 1 || !res.guid) stepAmbiguous(res.name || ctx.name, res.count || 2);
+      else stepExists(res.guid, res.name || ctx.name, res.count || 1, true);
+      return;
+    }
     if (!res || !res.ok) {
       titleEl.textContent = 'Deploy failed';
       // Offer the right retry: if we already have a workspace (only the links step
@@ -526,15 +577,30 @@
     if (window.TMJobs && res.links) window.TMJobs.signal('emsisoft', { text: 'Install links ready', kind: 'ok', done: false });
   }
 
+  function licenceLine(lic) {
+    lic = lic || {};
+    return lic.type === 'coupon' ? ('Licence key ' + (lic.coupon || ''))
+      : lic.type === 'msp' ? ('Monthly MSP — ' + lic.seats + ' seat(s) of ' + (lic.product || ''))
+        : lic.type === 'trial' ? ('Trial of ' + (lic.product || '')) : '';
+  }
+  // The note says what actually happened. For a workspace that already existed
+  // nothing was deployed and no licence was used here, so it says only that
+  // the install links were issued again.
   function noteBody(res) {
     var e = esc, when = new Date().toLocaleString();
-    var lic = ctx.licence || {};
-    var licLine = lic.type === 'coupon' ? ('Licence key ' + (lic.coupon || '')) : lic.type === 'msp' ? ('Monthly MSP — ' + lic.seats + ' seat(s) of ' + (lic.product || '')) : ('Trial of ' + (lic.product || ''));
-    var out = ['<p><strong>Emsisoft deployed</strong> &mdash; ' + e(when) + '</p>'];
-    out.push('<p>Workspace: <strong>' + e(res.name || ctx.name) + '</strong></p>');
-    out.push('<p>Licence: ' + e(licLine) + '</p>');
+    var out;
+    if (res.reused) {
+      out = ['<p><strong>Emsisoft install links re-issued for existing workspace</strong> &mdash; ' + e(when) + '</p>'];
+      out.push('<p>Workspace: <strong>' + e(res.name || ctx.name) + '</strong></p>');
+      if (ctx.unconfirmed) out.push('<p>A deploy (' + e(ctx.unconfirmed) + ') was tried just before this and Emsisoft did not confirm it. Check in MyEmsisoft whether that licence was used.</p>');
+    } else {
+      var licLine = licenceLine(ctx.licence);
+      out = ['<p><strong>Emsisoft deployed</strong> &mdash; ' + e(when) + '</p>'];
+      out.push('<p>Workspace: <strong>' + e(res.name || ctx.name) + '</strong></p>');
+      if (licLine) out.push('<p>Licence: ' + e(licLine) + '</p>');
+    }
     if (res.links && res.links.downloadUrl) out.push('<p>Installer: ' + e(res.links.downloadUrl) + '</p>');
-    out.push('<p><em>Deployed via TM Toolset. This note is private — the installer link above carries an activation token; keep it internal.</em></p>');
+    out.push('<p><em>' + (res.reused ? 'Links issued' : 'Deployed') + ' via TM Toolset. This note is private — the installer link above carries an activation token; keep it internal.</em></p>');
     return out.join('\n');
   }
   function postNote(res, statusNode, manual) {
@@ -549,16 +615,20 @@
     ctx.noted = true;
     statusNode.textContent = 'Writing note to ticket #' + ctx.ticket.number + '…';
     statusNode.style.color = 'var(--text-dim)';
-    window.syncro.postNote({ ticketId: ctx.ticket.id, subject: 'Emsisoft deployed', body: noteBody(res), hidden: true }).then(function (r) {
+    var mine = ctx; // the note belongs to the ticket this dialog was opened for
+    window.syncro.postNote({ ticketId: ctx.ticket.id, subject: res.reused ? 'Emsisoft install links' : 'Emsisoft deployed', body: noteBody(res), hidden: true }).then(function (r) {
+      if (ctx !== mine) return;
       if (r && r.ok) { statusNode.textContent = '✓ Private note added to ticket #' + ctx.ticket.number + '.'; statusNode.style.color = 'var(--ok-text, #7fd6a0)'; }
       else { statusNode.textContent = 'Couldn’t add the note: ' + ((r && r.message) || 'unknown error'); statusNode.style.color = 'var(--danger)'; ctx.noted = false; }
-    }, function (e) { statusNode.textContent = 'Couldn’t add the note: ' + ((e && e.message) || e); statusNode.style.color = 'var(--danger)'; ctx.noted = false; });
+    }, function (e) { if (ctx !== mine) return; statusNode.textContent = 'Couldn’t add the note: ' + ((e && e.message) || e); statusNode.style.color = 'var(--danger)'; ctx.noted = false; });
   }
 
   async function open() {
     var ticket = window.activeTicket && window.activeTicket.get ? window.activeTicket.get() : null;
     if (!ticket) { toast('Pick a ticket first.', 'error'); return; }
+    if (ctx && ctx.busy) { toast('Still working with Emsisoft. Please wait for it to finish.'); return; }
     ctx = { ticket: ticket, option: defaults.option, name: null, email: null };
+    var mine = ctx;
     openModal();
     titleEl.textContent = 'Deploy Emsisoft';
     fill(body, [el('p', { class: 'muted', text: 'Checking Emsisoft setup…' })]);
@@ -566,6 +636,7 @@
       var s = await window.emsisoft.get();
       if (s && s.defaults) defaults = s.defaults;
       try { var pr = await window.emsisoft.products(); if (pr && pr.ok && pr.products && pr.products.length) PRODUCTS = pr.products; } catch (e2) { /* keep fallback */ }
+      if (ctx !== mine) return; // closed (or reopened for another ticket) while loading
       ctx.option = defaults.option;
       if (!s || !s.hasKey) { stepConfigMissing(); return; }
       ctx.name = (ctx.ticket && ctx.ticket.customerName) || '';
@@ -573,30 +644,62 @@
       // on-demand via the "Check for an existing workspace" button on the form —
       // auto-checking every time was slow when Emsisoft's server is busy.
       stepForm();
-    } catch (e) { stepConfigMissing(); }
+    } catch (e) { if (ctx === mine) stepConfigMissing(); }
   }
 
-  // A workspace with this customer's name already exists — offer its links.
-  function stepExists(guid, name, count) {
+  // A workspace with this name already exists. A matching name does not prove
+  // it is this customer's (two customers can share a name), so say so and let
+  // the technician decide. afterDeploy: shown because a deploy timed out.
+  function stepExists(guid, name, count, afterDeploy) {
     titleEl.textContent = 'Workspace already exists';
     fill(body, [
-      el('p', {}, [el('strong', { text: 'A workspace named “' + name + '” already exists' }), count > 1 ? (' (' + count + ' matches)') : '', ' in Emsisoft.']),
-      el('p', { class: 'muted', text: 'You can get its installer links straight away instead of creating another workspace.' }),
+      el('p', {}, [el('strong', { text: 'A workspace named “' + name + '” already exists' }), ' in Emsisoft.']),
+      el('p', { class: 'ems-warn', text: afterDeploy
+        ? 'It may be the one just created, or another customer with the same name. Check it in MyEmsisoft before using its links.'
+        : 'It may belong to this customer, or to another customer with the same name. Check it in MyEmsisoft before using its links. A PC installed from the wrong links joins the other customer’s workspace.' }),
+      el('p', { class: 'muted', text: 'If it is the right one, you can get its installer links instead of creating another workspace.' }),
       el('div', { class: 'modal__actions' }, [
-        el('button', { class: 'btn btn--ghost', type: 'button', text: 'Create a new one anyway', onclick: stepForm }),
-        el('button', { class: 'btn btn--primary', type: 'button', text: 'Get install links', onclick: function () { runGetLinks(guid, name); } }),
+        el('button', { class: 'btn btn--ghost', type: 'button', text: afterDeploy ? 'Back' : 'Create a new one anyway', onclick: stepForm }),
+        el('button', { class: 'btn btn--primary', type: 'button', text: 'It is this customer’s: get install links', onclick: function () { runGetLinks(guid, name); } }),
+      ]),
+    ]);
+  }
+
+  // Two or more workspaces share the name: the app cannot tell which is this
+  // customer's, so it offers no links at all.
+  function stepAmbiguous(name, count) {
+    titleEl.textContent = count > 1 ? 'More than one workspace has this name' : 'Workspace already exists';
+    fill(body, [
+      el('p', {}, [el('strong', { text: count > 1 ? (count + ' workspaces in Emsisoft are named “' + name + '”.') : ('A workspace named “' + name + '” exists, but Emsisoft did not say which one it is.') })]),
+      el('p', { class: 'ems-warn', text: 'The app cannot tell which one belongs to this customer, so it will not fetch install links for any of them. Open MyEmsisoft, find the right workspace and get its install links there.' }),
+      el('p', { class: 'muted', text: 'To create a new workspace here instead, go back and give it a name no other workspace has.' }),
+      el('div', { class: 'modal__actions' }, [
+        el('button', { class: 'btn btn--ghost', type: 'button', text: 'Close', onclick: closeModal }),
+        el('button', { class: 'btn btn--primary', type: 'button', text: 'Back', onclick: stepForm }),
       ]),
     ]);
   }
 
   function runGetLinks(guid, name, pgGuid) {
     titleEl.textContent = 'Fetching install links…';
-    fill(body, [el('p', { class: 'muted', text: 'Creating the install token and fetching the download links…' })]);
+    fill(body, [el('p', { class: 'muted', text: 'Creating the install token and fetching the download links… Please leave this window open.' })]);
+    var mine = ctx; // the links belong to THIS dialog only
+    mine.busy = true;
+    // "Reused" unless this dialog created the workspace itself a moment ago.
+    var reused = !(mine.createdGuid && mine.createdGuid === guid);
+    // An existing workspace used no licence here: forget any choice made on the
+    // form, so it can never be written to the ticket as if it had been spent.
+    if (reused) mine.licence = null;
+    function done(r) {
+      mine.busy = false;
+      if (ctx !== mine) return;
+      stepResult(r);
+    }
     window.emsisoft.getLinks({ guid: guid, pgGuid: pgGuid }).then(function (r) {
       r = r || {};
-      r.name = name; r.reused = true;
-      stepResult(r);
-    }, function (e) { stepResult({ ok: false, message: (e && e.message) || String(e) }); });
+      r.name = name; r.reused = reused;
+      done(r);
+    }, function (e) { done({ ok: false, message: (e && e.message) || String(e), guid: guid, name: name, reused: reused }); });
   }
 
   window.addEventListener('DOMContentLoaded', function () {

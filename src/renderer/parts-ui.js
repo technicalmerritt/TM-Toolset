@@ -14,7 +14,28 @@
   function isDb() { return ptype === 'screen' || ptype === 'battery'; }
   function setPtype(v) { ptype = v; lkind = (v === 'screen') ? 'screen' : 'battery'; }
   let partsDb = { entries: {} };
-  function pinnedFor(rm) { if (!rm) return []; const e = partsDb.entries[dbModelIdFor(rm) + '|' + ptype]; return (e && e.numbers) ? e.numbers : []; }
+  // The researched database files the lid under 'lid' and the fan under 'fan';
+  // this tab calls them 'lcdback' and 'cooling'. Look up and save under the
+  // database's name, and still read anything already pinned under the tab's
+  // own name so nothing is lost.
+  const DB_PART = { lcdback: 'lid', cooling: 'fan' };
+  function dbPart(t) { return DB_PART[t] || t; }
+  function dbPartKeys(t) { const d = dbPart(t); return d === t ? [t] : [d, t]; }
+  // Saved numbers for a model + the current part type, from every key that can hold them.
+  // Each number is returned with the key's part name (_part) so a removal goes to the right entry.
+  function numbersFor(rm) {
+    if (!rm) return [];
+    const id = dbModelIdFor(rm); const ent = partsDb.entries || {}; const out = []; const seen = {};
+    dbPartKeys(ptype).forEach((part) => {
+      const e = ent[id + '|' + part];
+      ((e && Array.isArray(e.numbers)) ? e.numbers : []).forEach((n) => {
+        const k = String(n && n.pn).toUpperCase(); if (!n || seen[k]) return;
+        seen[k] = true; out.push(Object.assign({}, n, { _part: part }));
+      });
+    });
+    return out;
+  }
+  function pinnedFor(rm) { return numbersFor(rm); }
   let detect = null; // last "this PC" detection, for the banner
   let syncroBusy = false; // guards the Syncro write calls against a double-click creating duplicates
   let liveResults = null; // { query, loading, items, perSupplier } for in-app price compare
@@ -29,8 +50,9 @@
   function iel(tag, cls, icon, text) { const n = el(tag, cls); if (window.TMIcon) n.appendChild(window.TMIcon.label(icon, text, 'tm-ico--sm')); else n.textContent = text; return n; }
   function icoOnly(cls, icon) { const n = el('span', cls); if (window.TMIcon) n.appendChild(window.TMIcon(icon)); return n; }
   function money(n) { return '£' + (Number(n) || 0).toFixed(2); }
+  function escHtml(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function toast(m) { const t = $('#toast'); if (!t) return; t.textContent = m; t.classList.add('toast--show'); setTimeout(() => t.classList.remove('toast--show'), 2800); }
-  function persist(patch) { if (window.parts && window.parts.save) window.parts.save(patch).catch(() => {}); }
+  function persist(patch) { if (window.parts && window.parts.save) window.parts.save(patch).then((r) => { if (r && r.ok === false) toast(r.error || 'That change could not be saved on the USB stick. Try again.'); }).catch(() => {}); }
   function openUrl(u) { if (window.sys && window.sys.openUrl) window.sys.openUrl(u); }
   function copyText(txt, msg) { window.tmCopy(txt).then((ok) => { if (ok) toast(msg || 'Copied.'); }); }
 
@@ -52,7 +74,9 @@
     else v += v * ((Number(s.markupValue) || 0) / 100);
     return v;
   }
-  function quote(trade) { let v = basePrice(trade); if (store.settings.includeVat) v *= 1.2; return v; }
+  // Round the ex-VAT figure to pence FIRST, then add VAT: Syncro is sent the
+  // rounded ex-VAT price and adds 20% itself, so this is what it will bill.
+  function quote(trade) { const ex = Math.round(basePrice(trade) * 100) / 100; return store.settings.includeVat ? Math.round(ex * 120) / 100 : ex; }
   // Profit badge. Margin is gross margin on the EX-VAT customer price:
   // profit = (part + shop fee + markup) - part cost; margin% = profit / ex-VAT price.
   // VAT is HMRC's, not profit, so it is excluded; card fees are not modelled.
@@ -102,6 +126,11 @@
     });
     if (v === null) return;
     const k = kind + 'u:' + id + '_' + supplier;
+    if (v.trim()) {
+      let web = false;
+      try { const u = new URL(v.trim()); web = (u.protocol === 'https:' || u.protocol === 'http:') && v.trim().length <= 500; } catch (e) { web = false; }
+      if (!web) { toast('That is not a web address, so it was not saved. Paste the full link, starting with https://'); return; }
+    }
     if (!v.trim()) delete store.urls[k]; else store.urls[k] = v.trim();
     persist({ urls: store.urls }); redraw();
   }
@@ -114,14 +143,24 @@
     if (syncroBusy) { toast('A Syncro update is already running.'); return; }
     const name = (dev.name || 'Device') + ' — ' + partLabel;
     const exVat = Math.round(basePrice(trade) * 100) / 100;
-    const desc = partLabel + ' — ' + (sup.supplier || '') + (sup.product ? (' ' + sup.product) : '') + ' (fitting included)';
+    // The description prints on the customer's invoice, so it never names the
+    // supplier, the supplier's listing or a stock code. Where the part came
+    // from goes on the ticket as a private note instead (below).
+    const desc = partLabel + (sup.type ? (' — ' + sup.type) : '') + ' (fitting included)';
+    const source = ((sup.supplier || '') + (sup.product ? (' ' + sup.product) : '')).trim();
     syncroBusy = true;
     toast('Adding to ticket…');
     try {
       const r = await window.syncro.addTicketPart({ ticketId: t.id, name, description: desc, price: exVat, cost: Math.round(Number(trade) * 100) / 100, taxable: !!store.settings.includeVat });
       if (r && r.ok) {
         const act = r.productAction === 'created' ? ' · product created' : r.productAction === 'updated' ? ' · product price updated' : '';
-        toast('Added to ticket #' + t.number + ' — ' + money(quote(trade)) + act);
+        let noteMsg = '';
+        if (source && window.syncro.postNote) {
+          const body = '<p><strong>Part source</strong> (staff only): ' + escHtml(name) + '</p><p>' + escHtml(source) + '</p>';
+          try { const n = await window.syncro.postNote({ ticketId: t.id, subject: 'Part source', body, hidden: true }); if (!(n && n.ok)) noteMsg = ' · supplier note not saved'; }
+          catch (e2) { noteMsg = ' · supplier note not saved'; }
+        }
+        toast('Added to ticket #' + t.number + ' — ' + money(quote(trade)) + act + noteMsg);
       } else toast('Syncro: ' + ((r && r.message) || 'failed'));
     } catch (e) { toast('Syncro error.'); }
     finally { syncroBusy = false; }
@@ -176,13 +215,15 @@
     mt.addEventListener('change', () => { s.markupType = mt.value; persist({ settings: { markupType: s.markupType } }); renderPricing(); renderBody(); });
     const vat = el('input'); vat.type = 'checkbox'; vat.checked = s.includeVat !== false;
     const vatLabel = el('label', 'parts-field parts-field--check'); vatLabel.appendChild(vat); vatLabel.appendChild(el('span', null, 'Add 20% VAT'));
-    vat.addEventListener('change', () => { s.includeVat = vat.checked; persist({ settings: { includeVat: s.includeVat } }); renderBody(); });
+    vat.addEventListener('change', () => { s.includeVat = vat.checked; persist({ settings: { includeVat: s.includeVat } }); renderBody(); }); // renderBody redraws this bar, so the hint follows the tick
 
     els.pricing.appendChild(field('Shop / fitting fee (£)', fee));
     els.pricing.appendChild(field('Markup', mv));
     els.pricing.appendChild(field('Markup type', mt));
     els.pricing.appendChild(vatLabel);
-    els.pricing.appendChild(el('span', 'muted parts-pricing__hint', 'Customer price = part + fee + markup' + (s.includeVat ? ' + VAT' : '') + '. Saved on the stick. Syncro gets the ex-VAT price and adds tax itself.'));
+    els.pricing.appendChild(el('span', 'muted parts-pricing__hint', 'Customer price = part + fee + markup' + (s.includeVat ? ' + VAT' : '') + '. Saved on the stick. ' + (s.includeVat
+      ? 'Syncro gets the ex-VAT price and adds tax itself.'
+      : 'VAT is off: parts and estimates go to Syncro marked not taxable, so Syncro will not add VAT. Tick “Add 20% VAT” first if this customer should be charged VAT.')));
   }
 
   function gotchaBox(title, text) {
@@ -404,7 +445,7 @@
     return (best && bestScore >= 2) ? best : rm.id;
   }
   // Researched/pinned part numbers for a resolved model + the current part type.
-  function dbNumbersFor(rm) { if (!rm) return []; const e = (partsDb.entries || {})[dbModelIdFor(rm) + '|' + ptype]; return e && e.numbers ? e.numbers : []; }
+  function dbNumbersFor(rm) { return numbersFor(rm); }
   function confidenceOf(rm, pn) { const ns = dbNumbersFor(rm); const m = ns.find((n) => String(n.pn).toUpperCase() === String(pn).toUpperCase()); return m ? (m.confidence || 0) : null; }
   // Turn whatever the tech searched into the best supplier query terms: a bare part
   // number as-is; a known model → its compatible panel/battery numbers; otherwise
@@ -460,14 +501,21 @@
   async function pinNumber(rm, pn, note) {
     if (!(window.partsdb && window.partsdb.pin)) { toast('Update the app to use this.'); return; }
     try {
-      const r = await window.partsdb.pin({ modelId: dbModelIdFor(rm), model: rm.brand + ' ' + rm.model, part: ptype, pn, note: note || '' });
+      const r = await window.partsdb.pin({ modelId: dbModelIdFor(rm), model: rm.brand + ' ' + rm.model, part: dbPart(ptype), pn, note: note || '' });
       if (r && r.db) partsDb = r.db;
-      toast(r && r.pushed ? ('Pinned & synced “' + pn + '”.') : r && r.pushMsg ? ('Pinned locally. Sync: ' + r.pushMsg) : ('Pinned “' + pn + '” (set a GitHub token to sync).'));
+      if (!r || r.ok === false) { toast((r && r.message) || 'The part number could not be pinned. Try again.'); return; }
+      toast(r.pushed ? ('Pinned & synced “' + pn + '”.') : r.pushMsg ? ('Pinned on this stick. Sync: ' + r.pushMsg) : ('Pinned “' + pn + '” (set a GitHub token to sync).'));
       if (els.lresults) drawLaptopResults(els.lresults);
-    } catch (e) { toast('Pin failed.'); }
+    } catch (e) { toast('The part number could not be pinned. Try again.'); }
   }
-  async function unpinNumber(rm, pn) {
-    try { const r = await window.partsdb.remove({ modelId: dbModelIdFor(rm), model: rm.brand + ' ' + rm.model, part: ptype, pn }); if (r && r.db) partsDb = r.db; if (els.lresults) drawLaptopResults(els.lresults); } catch (e) { /* ignore */ }
+  async function unpinNumber(rm, pn, part) {
+    try {
+      const r = await window.partsdb.remove({ modelId: dbModelIdFor(rm), model: rm.brand + ' ' + rm.model, part: part || dbPart(ptype), pn });
+      if (r && r.db) partsDb = r.db;
+      if (!r || r.ok === false) toast((r && r.message) || 'The part number could not be removed. Try again.');
+      else toast(r.pushed ? ('Removed “' + pn + '” here and from the shared database.') : r.pushMsg ? ('Removed on this stick. Sync: ' + r.pushMsg) : ('Removed “' + pn + '” on this stick (set a GitHub token to remove it everywhere).'));
+      if (els.lresults) drawLaptopResults(els.lresults);
+    } catch (e) { toast('The part number could not be removed. Try again.'); }
   }
   function confBadge(conf) {
     if (conf == null) return null;
@@ -487,10 +535,10 @@
         if (n.note) c.appendChild(el('span', 'parts-pin__note', n.note));
         const x = el('button', 'parts-pin__x', '×'); x.title = 'Remove'; x.setAttribute('aria-label', 'Remove pinned part number ' + n.pn);
         x.addEventListener('click', async () => {
-          // This removal also syncs to every other device, with no undo — confirm
-          // it, like the Clear-history action does for its local-only clear.
-          if (!await window.tmConfirm('Remove pinned part number “' + n.pn + '”?\n\nThis also removes it from your other synced devices and can’t be undone.')) return;
-          unpinNumber(rm, n.pn);
+          // The removal is recorded, so syncing does not bring the number back.
+          // With a GitHub token it also leaves the shared database.
+          if (!await window.tmConfirm('Remove saved part number “' + n.pn + '”?\n\nIt is removed from this stick now. If a GitHub token is saved it is also removed from the shared database, and from your other devices the next time they sync. To bring it back, pin it again.')) return;
+          unpinNumber(rm, n.pn, n._part);
         });
         c.appendChild(x); prow.appendChild(c);
       });
@@ -525,6 +573,14 @@
     return holder;
   }
 
+  // What "Sync part numbers now" did, in plain words.
+  function syncMessage(r) {
+    if (!r) return 'Sync failed. Try again.';
+    if (!r.ok) return r.message || 'Sync failed. Try again.';
+    if (r.uploaded) return 'Database synced. Your changes were uploaded.';
+    if (r.pending) return 'Downloaded only: ' + (r.message || 'your changes were not uploaded.');
+    return 'Database synced. Nothing new to upload.';
+  }
   let accountsRefresh = null, accountsListening = false;
   function supplierChooser(redraw) {
     const panel = el('details', 'parts-suppliers');
@@ -564,7 +620,7 @@
     accountsRefresh = () => { if (astatus.isConnected) showAccounts(); };
     if (!accountsListening) { accountsListening = true; document.addEventListener('tm:supplier-keys', () => { if (accountsRefresh) accountsRefresh(); }); }
     manage.addEventListener('click', () => { if (window.tmOpenSupplierAccounts) window.tmOpenSupplierAccounts(); });
-    gsync.addEventListener('click', async () => { gsync.disabled = true; gsync.textContent = 'Syncing…'; try { const r = await window.partsdb.sync(); if (r && r.db) { partsDb = r.db; toast(r.ok ? 'Database synced.' : (r.message || 'Sync failed.')); if (sub === 'laptops') renderBody(); } } catch (e) { toast('Sync failed.'); } gsync.disabled = false; gsync.textContent = 'Sync part numbers now'; });
+    gsync.addEventListener('click', async () => { gsync.disabled = true; gsync.textContent = 'Syncing…'; try { const r = await window.partsdb.sync(); if (r && r.db && r.db.entries) partsDb = r.db; toast(syncMessage(r)); if (r && r.db && sub === 'laptops') renderBody(); } catch (e) { toast('Sync failed. Check the internet connection, then try again.'); } gsync.disabled = false; gsync.textContent = 'Sync part numbers now'; });
     return panel;
   }
 
@@ -614,7 +670,7 @@
     if (els.lresults) drawLaptopResults(els.lresults);
     let r = null;
     try { r = await window.parts.search({ queries: terms, suppliers: sups }); } catch (e) { /* ignore */ }
-    liveResults = { query: q, terms, resolved, pinned, loading: false, items: (r && r.items) || [], perSupplier: (r && r.perSupplier) || [] };
+    liveResults = { query: q, terms, resolved, pinned, loading: false, items: ((r && r.items) || []).slice().sort(byStockThenPrice), perSupplier: (r && r.perSupplier) || [] };
     if (els.lresults) drawLaptopResults(els.lresults);
   }
 
@@ -638,7 +694,16 @@
     if (/^TV/.test(s)) return 'BOE';
     return '';
   }
-  function minPriceForTerm(t) { let m = null; (liveResults.items || []).forEach((it) => { if (it.term === t && it.priceNum != null && it.inStock) { if (m == null || it.priceNum < m) m = it.priceNum; } }); return m; }
+  // Live prices arrive on two bases. Target is a trade price EX VAT (it.trade,
+  // or vat: 'ex' on the supplier entry in parts-data.js); shops and eBay show
+  // the price INC VAT. They are only compared like for like (both inc VAT),
+  // and each price is labelled with its own basis.
+  function isExVat(it) { if (it && it.trade) return true; const s = (D.laptopSuppliers || []).find((x) => x.id === (it && it.supplierId)); return !!(s && s.vat === 'ex'); }
+  function vatLabel(it) { return isExVat(it) ? 'ex VAT' : 'inc VAT'; }
+  function incVatPrice(it) { return (it && it.priceNum != null) ? (isExVat(it) ? it.priceNum * 1.2 : it.priceNum) : null; }
+  function byStockThenPrice(a, b) { const pa = incVatPrice(a), pb = incVatPrice(b); return (a.inStock === b.inStock ? 0 : a.inStock ? -1 : 1) || ((pa || 1e9) - (pb || 1e9)); }
+  // Cheapest in-stock listing for a term, compared inc VAT. Returns the listing.
+  function minItemForTerm(t) { let m = null; (liveResults.items || []).forEach((it) => { if (it.term === t && it.priceNum != null && it.inStock) { if (m == null || incVatPrice(it) < incVatPrice(m)) m = it; } }); return m; }
   const termsArePns = () => (liveResults.terms || []).length > 0 && liveResults.terms.every(isPartNumber);
 
   function panelSummary() {
@@ -667,8 +732,8 @@
       chip.appendChild(pnEl(t));
       const mk = lkind === 'screen' ? panelMaker(t) : '';
       if (mk) chip.appendChild(el('span', 'parts-psum__mk', mk));
-      const min = minPriceForTerm(t);
-      chip.appendChild(el('span', 'parts-psum__price', min != null ? ('from ' + money(min)) : (liveResults.loading ? '…' : 'not found')));
+      const min = minItemForTerm(t);
+      chip.appendChild(el('span', 'parts-psum__price', min != null ? ('from ' + money(min.priceNum) + ' ' + vatLabel(min)) : (liveResults.loading ? '…' : 'not found')));
       row.appendChild(chip);
     });
     box.appendChild(row);
@@ -720,7 +785,7 @@
         if (seen[k]) { seen[k]._more = (seen[k]._more || 1) + 1; return; }
         const copy = Object.assign({ _more: 1 }, it); seen[k] = copy; ded.push(copy);
       });
-      ded.sort((a, b) => (a.inStock === b.inStock ? 0 : a.inStock ? -1 : 1) || ((a.priceNum || 1e9) - (b.priceNum || 1e9)));
+      ded.sort(byStockThenPrice);
       return { term: t, maker: lkind === 'screen' ? panelMaker(t) : '', items: ded };
     });
   }
@@ -745,7 +810,7 @@
     mid.appendChild(el('div', 'muted parts-live__stock', it.stock + (it._more > 1 ? ' · +' + (it._more - 1) + ' more at this price' : '')));
     r.appendChild(mid);
     const price = el('div', 'parts-live__price');
-    price.appendChild(el('div', 'parts-live__cost', it.price));
+    price.appendChild(el('div', 'parts-live__cost', it.price + (it.priceNum != null ? (' ' + vatLabel(it)) : '')));
     if (it.priceNum != null) { price.appendChild(el('div', 'muted parts-live__cust', 'sell ' + money(quote(it.priceNum)))); const mb = marginBadge(it.priceNum); if (mb) price.appendChild(mb); }
     r.appendChild(price);
     const acts = el('div', 'parts-live__acts');
@@ -878,7 +943,7 @@
       const rm = resolveModel(q);
       const curated = rm && D.partNotesByModel && D.partNotesByModel[rm.id];
       const researched = rm && partsDb.models && partsDb.models[rm.id] && partsDb.models[rm.id].notes;
-      const note = (curated && curated[ptype]) || (researched && researched[ptype]);
+      const note = (curated && curated[ptype]) || (researched && (researched[dbPart(ptype)] || researched[ptype]));
       if (note) container.appendChild(modelNoteBox(rm, note));
     }
 
@@ -1055,7 +1120,7 @@
     summary.appendChild(el('span', null, recs.length + ' distinct parts · ' + totalSearches + ' lookups' + (histWindow === '12' ? ' in the last 12 months' : ' all time')));
     if (stockPicks.length) summary.appendChild(iel('span', 'parts-hist-sum__stock', 'package', stockPicks.length + ' worth keeping in stock'));
     const clr = el('button', 'btn btn--ghost btn--sm', 'Clear history');
-    clr.addEventListener('click', async () => { if (!await window.tmConfirm('Clear all parts search history? This can’t be undone.')) return; await window.parts.historyClear(); renderBody(); });
+    clr.addEventListener('click', async () => { if (!await window.tmConfirm('Clear all parts search history? This can’t be undone.')) return; const r = await window.parts.historyClear(); if (r && r.ok === false) toast(r.error || 'The search history could not be cleared. Try again.'); renderBody(); });
     summary.appendChild(clr);
     body.appendChild(summary);
 

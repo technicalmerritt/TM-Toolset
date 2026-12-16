@@ -40,11 +40,20 @@
     }
   }
 
+  // Each lookup, pick and clear takes the next number. A lookup that comes
+  // back after something newer happened is dropped, so a slow reply can never
+  // replace a ticket picked from the list in the meantime.
+  let seq = 0;
+
   async function lookup(num) {
     if (!(window.syncro && window.syncro.lookup)) return;
+    const mine = ++seq;
     els.input.disabled = true;
+    if (els.pickBtn) els.pickBtn.disabled = true;
+    closePicker();
     try {
       const res = await window.syncro.lookup({ number: num });
+      if (mine !== seq) return; // a newer pick, lookup or clear won
       if (res && res.ok) {
         current = res.ticket;
         render();
@@ -54,13 +63,20 @@
         toast((res && res.message) || 'Ticket not found.', 'error');
       }
     } catch (e) {
-      toast('Lookup failed: ' + ((e && e.message) || e), 'error');
+      if (mine === seq) toast('Lookup failed: ' + ((e && e.message) || e), 'error');
     } finally {
-      els.input.disabled = false;
+      // Only the newest lookup re-enables the controls.
+      if (mine === seq) {
+        els.input.disabled = false;
+        if (els.pickBtn) els.pickBtn.disabled = false;
+      }
     }
   }
 
   function setTicket(t) {
+    ++seq;
+    if (els.input) els.input.disabled = false;
+    if (els.pickBtn) els.pickBtn.disabled = false;
     current = t;
     render();
     notify();
@@ -69,6 +85,9 @@
   }
 
   function clear() {
+    ++seq;
+    if (els.input) els.input.disabled = false;
+    if (els.pickBtn) els.pickBtn.disabled = false;
     current = null;
     if (els.input) els.input.value = '';
     render();
@@ -78,6 +97,7 @@
 
   // ---- Live-ticket picker (pick instead of typing a number) ----
   let allTickets = [];
+  let pickMore = ''; // shown under the list when Syncro has more open tickets than were read
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
   function renderPickList(list) {
@@ -85,6 +105,7 @@
     if (!list.length) { els.pickList.innerHTML = '<div class="ticket__pickempty">No live tickets.</div>'; return; }
     els.pickList.innerHTML = list.map((t) => `<button class="ticket__pickitem" type="button" data-i="${allTickets.indexOf(t)}"><strong>#${esc(t.number)}</strong> ${esc(t.customerName)}<span class="ticket__picksub">${esc(t.subject)}${t.status ? ' · ' + esc(t.status) : ''}</span></button>`).join('');
     els.pickList.querySelectorAll('.ticket__pickitem').forEach((b) => b.addEventListener('click', () => { const t = allTickets[+b.dataset.i]; if (t) setTicket(t); }));
+    if (pickMore) { const more = document.createElement('div'); more.className = 'ticket__pickempty'; more.textContent = pickMore; els.pickList.appendChild(more); }
   }
   function filterPick() {
     const q = (els.pickFilter.value || '').trim().toLowerCase();
@@ -100,7 +121,8 @@
       const res = await window.syncro.listTickets({ limit: 50 });
       if (!res || !res.ok) { els.pickList.innerHTML = '<div class="ticket__pickempty">' + esc((res && res.message) || 'Could not load tickets.') + '</div>'; return; }
       allTickets = res.tickets || [];
-      if (!allTickets.length) { els.pickList.innerHTML = '<div class="ticket__pickempty">No live (unresolved) tickets.</div>'; return; }
+      pickMore = res.truncated ? ('Showing the newest ' + allTickets.length + ' open tickets. For an older one, type its number in the box.') : '';
+      if (!allTickets.length) { els.pickList.innerHTML = '<div class="ticket__pickempty">' + esc(res.truncated ? 'No open tickets were found in the newest 200. Type the ticket number in the box instead.' : 'No open tickets in Syncro.') + '</div>'; return; }
       renderPickList(allTickets);
     } catch (e) { els.pickList.innerHTML = '<div class="ticket__pickempty">Error: ' + esc((e && e.message) || e) + '</div>'; }
   }

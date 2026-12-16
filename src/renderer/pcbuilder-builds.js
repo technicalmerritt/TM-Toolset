@@ -94,7 +94,7 @@
       if (p) { s.sel[k] = p; if (!p.virtual) { now += U().sell(k, p); was += U().sell(k, Object.assign({}, p, { price: sp.price })); } }
       else { delete s.sel[k]; missing.push(U().SLOT_META[k].name.toLowerCase() + ' (' + (sp.title || sp.code).slice(0, 60) + ')'); }
     }
-    Object.assign(s.tgt, b.tgt); s.locks = {}; s.manual = {};
+    Object.assign(s.tgt, b.tgt); if (U().normaliseTgt) U().normaliseTgt(s.tgt); s.locks = {}; s.manual = {};
     bs.openedId = b.kind === 'saved' ? b.id : null; bs.openedName = b.kind === 'saved' ? b.name : '';
     // The parts as saved: once the build on screen differs, it may be for someone else.
     bs.openedSig = sigOf(b.parts);
@@ -179,7 +179,7 @@
       title: T.games.length ? 'Your new gaming PC' : 'Your new PC', parts,
       price: U().gbp(pr.total), priceNote: (pr.incVat ? 'Includes VAT, ' : 'Excludes VAT. Includes ') + 'assembly, testing' + (s.sel.os && !s.sel.os.virtual ? ' and Windows setup' : ''),
       fpsHead: T.games.length ? 'How games will run · ' + U().RES[T.res] + ' ' + U().SETN[T.set] : '', aim: T.games.length ? T.fps : 0,
-      fps: T.games.map((g) => ({ game: D_.GAMES[g].name, fps: E().estFps(s.sel.cpu, s.sel.gpu, g, T, D_).fps })),
+      fps: T.games.filter((g) => D_.GAMES[g]).map((g) => ({ game: D_.GAMES[g].name, fps: E().estFps(s.sel.cpu, s.sel.gpu, g, T, D_).fps })),
       grow: grow ? grow + '.' : '', shop: { name: theme.brand || 'Technical Merritt Computer Services' }, accent: theme.accent || '', logo: theme.logo && /^data:image\//.test(theme.logo) ? theme.logo : '',
       // A Branding preset's logo is a bundled file (e.g. logo-oaklands.svg); main reads it.
       logoFile: theme.logo && /^logo-[a-z0-9-]+\.svg$/.test(theme.logo) ? theme.logo : '',

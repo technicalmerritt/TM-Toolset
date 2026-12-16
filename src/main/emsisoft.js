@@ -214,16 +214,23 @@ function wsList(json) {
 }
 function wsGuid(w) { return String((w && (w.guid || w.workspaceGuid || w.id)) || ''); }
 
-// Fallback: find a workspace's GUID by its (unique) name.
+// Fallback: find a workspace's GUID by its name. Names are NOT unique in
+// Emsisoft (two customers can share one), so this only answers when exactly
+// one workspace has the name. With two or more it gives nothing, rather than
+// guess and hand back another customer's workspace.
 async function findWorkspaceGuid({ key, name, trace }) {
   const r = await request(key, 'GET', API.listWorkspaces, { timeoutMs: LINKS_TIMEOUT_MS, trace });
   if (!r.ok) return '';
-  const hit = wsList(r.json).find((w) => String(w.name || '').trim() === String(name).trim());
-  return hit ? wsGuid(hit) : '';
+  const hits = wsList(r.json).filter((w) => String(w.name || '').trim() === String(name).trim());
+  return hits.length === 1 ? wsGuid(hits[0]) : '';
 }
 
 // Look up whether a workspace with this (customer) name already exists, so the
 // deploy popup can offer its install links instead of creating a duplicate.
+// A name match is a hint, never proof that it is this customer's workspace:
+// the caller must ask the technician before using it. When more than one
+// workspace has the name, no guid is returned at all (ambiguous: true), so
+// nothing can be enrolled into "the first one".
 async function findWorkspace({ key, name, trace }) {
   if (!key) return { ok: false, message: 'Emsisoft API key is not set.' };
   if (!name || !String(name).trim()) return { ok: true, found: false };
@@ -232,7 +239,8 @@ async function findWorkspace({ key, name, trace }) {
   const want = String(name).trim().toLowerCase();
   const matches = wsList(r.json).filter((w) => String(w.name || '').trim().toLowerCase() === want);
   if (!matches.length) return { ok: true, found: false };
-  return { ok: true, found: true, guid: wsGuid(matches[0]), name: String(matches[0].name || name), count: matches.length };
+  if (matches.length > 1) return { ok: true, found: true, ambiguous: true, guid: '', name: String(matches[0].name || name), count: matches.length };
+  return { ok: true, found: true, guid: wsGuid(matches[0]), name: String(matches[0].name || name), count: 1 };
 }
 
 // Get install links for a workspace already known by guid (or resolved by name).
@@ -240,7 +248,9 @@ async function findWorkspace({ key, name, trace }) {
 async function getLinks({ key, name, guid, pgGuid }) {
   const trace = [];
   let g = guid || '';
-  if (!g && name) { const f = await findWorkspace({ key, name, trace }); if (f.ok && f.found) g = f.guid; }
+  let ambiguous = 0;
+  if (!g && name) { const f = await findWorkspace({ key, name, trace }); if (f.ok && f.found) { g = f.guid; if (f.ambiguous) ambiguous = f.count; } }
+  if (!g && ambiguous) return { ok: false, message: ambiguous + ' workspaces share this name, so the app cannot tell which one is this customer’s. Open MyEmsisoft and get the install links from the right workspace.', trace: traceLines(trace) };
   if (!g) return { ok: false, message: 'No matching workspace was found to get links for.', trace: traceLines(trace) };
   const r = await getInstall({ key, guid: g, trace, pgGuid });
   r.trace = traceLines(trace);
@@ -369,22 +379,28 @@ async function deploy({ key, name, customerEmail, licence, template }) {
 
   let guid = '';
   let wsName = (created && created.name) || name;
-  let recovered = false;
+  const recovered = false; // kept for older callers: a timed-out create is never recovered automatically now
 
   if (created.ok) {
     guid = created.guid;
   } else {
     // A gateway timeout (504/502/503/524) or an aborted request is AMBIGUOUS —
     // Emsisoft's server may have created the workspace anyway. Before reporting
-    // failure, wait a moment and look it up by name; if it exists, carry on.
+    // failure, wait a moment and look it up by name. A workspace with that name
+    // is NOT proof it is the one just asked for: another customer can have the
+    // same name. So this never carries on by itself; it hands the match back
+    // (maybeExists) and the technician decides after checking MyEmsisoft.
     const ambiguous = created.status === 0 || (created.status >= 500 && created.status < 600);
     if (ambiguous) {
       await sleep(3000);
       const existing = await findWorkspace({ key, name, trace });
-      if (existing.ok && existing.found && existing.guid) {
-        guid = existing.guid;
-        wsName = existing.name || wsName;
-        recovered = true;
+      if (existing.ok && existing.found) {
+        return {
+          ok: false, maybeExists: true, status: created.status,
+          guid: existing.guid || '', name: existing.name || wsName, count: existing.count || 1,
+          message: 'Emsisoft did not confirm the new workspace (their server timed out), and a workspace with this name now exists. It may be the one just created, or another customer with the same name. Check it in MyEmsisoft before using its links.',
+          trace: traceLines(trace),
+        };
       }
     }
     if (!guid) {

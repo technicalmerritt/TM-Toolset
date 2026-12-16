@@ -366,7 +366,8 @@
       });
       if (res && res.ok) {
         closeSyncro();
-        toast(res.message || 'Posted to Syncro.');
+        // Say the ticket NUMBER the technician sees, not Syncro's internal id.
+        toast('Posted to ticket #' + tk.number + '.');
       } else {
         toast((res && res.message) || 'Could not post to Syncro.', 'error');
       }

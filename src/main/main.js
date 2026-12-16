@@ -263,6 +263,8 @@ async function readConfig() {
     // Corrupted file (older build's concurrent-write race). Back it up, then
     // recover the first valid object so licence/settings survive if possible.
     try { await fsp.writeFile(getConfigPath() + '.corrupt-' + Date.now(), raw); } catch { /* ignore */ }
+    // Keep only the newest recovery copy (it holds the same obfuscated tokens).
+    require('./stale-files').sweep(getConfigPath()).catch(() => {});
     data = recoverFirstJson(raw);
     if (data && typeof data === 'object') { try { await writeConfig(data); } catch { /* ignore */ } }
     else data = { tools: [] };
@@ -4652,6 +4654,7 @@ function registerIpc() {
       // An EXISTING file failed to parse (torn/corrupt write). Back it up rather
       // than discard a technician's logged intake/QC state.
       try { await fsp.copyFile(p, p + '.corrupt-' + Date.now() + '.bak'); } catch { /* ignore */ }
+      require('./stale-files').sweep(p).catch(() => {}); // newest recovery copy only
       tmLog('checklist', 'read', 'corrupt', (e && e.message) || 'JSON parse failed');
       return { version: 1, tickets: {} };
     }
@@ -4660,7 +4663,7 @@ function registerIpc() {
     // Atomic: temp file then rename, so a crash or stick-pull mid-write can
     // never truncate checklists.json to empty.
     const p = checklistPath();
-    const tmp = p + '.tmp-' + process.pid;
+    const tmp = p + '.tmp-' + process.pid + '-' + crypto.randomBytes(3).toString('hex');
     try { await fsp.writeFile(tmp, JSON.stringify(db), 'utf8'); await fsp.rename(tmp, p); return true; }
     catch (e) { try { await fsp.rm(tmp, { force: true }); } catch { /* ignore */ } tmLog('checklist', 'write', 'failed', (e && e.message) || ''); return false; }
   }
@@ -4669,6 +4672,9 @@ function registerIpc() {
   // and nothing older than 90 days. Reading the file cleans it and writes the
   // cleaned copy back, so old entries really leave the stick.
   const checklistStore = require('./checklist-store');
+  // One read-change-write at a time: a save still in flight when the ticket
+  // changes can no longer overlap the next one and lose it or tear the file.
+  const checklistSerial = require('./parts/parts-db').makeSerial();
   async function readCleanChecklists() {
     const raw = await readChecklists();
     const { db, changed } = checklistStore.clean(raw, Date.now());
@@ -4678,33 +4684,39 @@ function registerIpc() {
   ipcMain.handle('checklist:get', async (_evt, args) => {
     const key = checklistStore.validKey(args && args.ticketId);
     if (!key) return { ok: true, key: null, data: null }; // no ticket: nothing is kept
-    const db = await readCleanChecklists();
-    return { ok: true, key, data: db.tickets[key] || null };
+    return checklistSerial(async () => {
+      const db = await readCleanChecklists();
+      return { ok: true, key, data: db.tickets[key] || null };
+    });
   });
   ipcMain.handle('checklist:save', async (_evt, args) => {
     const key = checklistStore.validKey(args && args.ticketId);
     if (!key) return { ok: false, error: 'Load a ticket first. A checklist is only saved against a ticket.' };
     const raw = (args && args.data && typeof args.data === 'object') ? args.data : null;
     if (!raw) return { ok: false, error: 'There was nothing to save.' };
-    const db = await readCleanChecklists();
-    const entry = checklistStore.sanitizeEntry(Object.assign({}, raw, { updatedAt: Date.now() }), Date.now());
-    if (checklistStore.isEmpty(entry)) delete db.tickets[key];
-    else db.tickets[key] = entry;
-    const ok = await writeChecklists(db);
-    return ok ? { ok: true, key } : { ok: false, key, error: 'The checklist could not be saved on the USB stick.' };
+    return checklistSerial(async () => {
+      const db = await readCleanChecklists();
+      const entry = checklistStore.sanitizeEntry(Object.assign({}, raw, { updatedAt: Date.now() }), Date.now());
+      if (checklistStore.isEmpty(entry)) delete db.tickets[key];
+      else db.tickets[key] = entry;
+      const ok = await writeChecklists(db);
+      return ok ? { ok: true, key } : { ok: false, key, error: 'The checklist could not be saved on the USB stick.' };
+    });
   });
   // Delete one ticket's checklist, or ({ all: true }) every saved checklist.
   ipcMain.handle('checklist:delete', async (_evt, args) => {
     const all = !!(args && args.all === true);
     const key = all ? '' : checklistStore.validKey(args && args.ticketId);
     if (!all && !key) return { ok: false, error: 'No ticket is loaded, so there is no saved checklist to delete.' };
-    const db = await readCleanChecklists();
-    const before = Object.keys(db.tickets).length;
-    if (all) db.tickets = {}; else delete db.tickets[key];
-    const removed = before - Object.keys(db.tickets).length;
-    const ok = await writeChecklists(db);
-    if (ok) tmLog('checklist', all ? 'delete all' : 'delete', 'ok', removed + ' removed');
-    return ok ? { ok: true, data: { removed } } : { ok: false, error: 'The checklist could not be deleted from the USB stick.' };
+    return checklistSerial(async () => {
+      const db = await readCleanChecklists();
+      const before = Object.keys(db.tickets).length;
+      if (all) db.tickets = {}; else delete db.tickets[key];
+      const removed = before - Object.keys(db.tickets).length;
+      const ok = await writeChecklists(db);
+      if (ok) tmLog('checklist', all ? 'delete all' : 'delete', 'ok', removed + ' removed');
+      return ok ? { ok: true, data: { removed } } : { ok: false, error: 'The checklist could not be deleted from the USB stick.' };
+    });
   });
 
   // ---- Guided jobs: where a job got to on THIS PC (step ticks only) ----
@@ -4763,28 +4775,28 @@ function registerIpc() {
   // ---- Parts search history (business intelligence: what you look up, how often) ----
   function historyPath() { return path.join(getDataDir(), 'parts-history.json'); }
   async function readHistory() { try { const j = JSON.parse(await fsp.readFile(historyPath(), 'utf8')); return (j && typeof j === 'object') ? j : {}; } catch { return {}; } }
-  async function writeHistory(obj) { try { await fsp.writeFile(historyPath(), JSON.stringify(obj), 'utf8'); } catch { /* ignore */ } }
+  // Temp file then rename, so a cut-off write cannot leave half a file.
+  async function writeHistory(obj) {
+    const p = historyPath();
+    const tmp = p + '.tmp-' + process.pid + '-' + crypto.randomBytes(3).toString('hex');
+    try { await fsp.writeFile(tmp, JSON.stringify(obj), 'utf8'); await fsp.rename(tmp, p); return true; }
+    catch (e) { try { await fsp.rm(tmp, { force: true }); } catch { /* ignore */ } tmLog('parts', 'history write', 'failed', (e && e.code) || ''); return false; }
+  }
+  // What may be stored (text lengths, part types, how many records) is decided
+  // in parts/parts-db.js. One change at a time, so two lookups cannot overlap.
+  const partsStore = require('./parts/parts-db');
+  const historySerial = partsStore.makeSerial();
   ipcMain.handle('parts:historyGet', async () => { const h = await readHistory(); return Object.values(h); });
-  ipcMain.handle('parts:historyClear', async () => { await writeHistory({}); return { ok: true }; });
+  ipcMain.handle('parts:historyClear', async () => {
+    try { const ok = await historySerial(() => writeHistory({})); return ok ? { ok: true } : { ok: false, error: 'The search history could not be cleared on the USB stick. Check the stick is plugged in and not full, then try again.' }; }
+    catch { return { ok: false, error: 'The search history could not be cleared. Try again.' }; }
+  });
   ipcMain.handle('parts:historyLog', async (_evt, args) => {
-    const a = args || {};
-    const items = Array.isArray(a.items) ? a.items : [];
-    if (!items.length) return { ok: true };
-    const h = await readHistory();
-    const now = new Date(); const ym = now.toISOString().slice(0, 7); const iso = now.toISOString();
-    const allPns = items.map((i) => String(i.pn || '').toUpperCase().trim()).filter(Boolean);
-    items.forEach((it) => {
-      const pn = String(it.pn || '').toUpperCase().trim(); if (!pn) return;
-      const r = h[pn] || { pn, kind: a.kind || 'screen', count: 0, first: iso, last: iso, months: {}, makers: [], models: [], compat: [] };
-      r.count += 1; r.last = iso; r.kind = a.kind || r.kind;
-      r.months[ym] = (r.months[ym] || 0) + 1;
-      if (it.maker && !r.makers.includes(it.maker)) r.makers.push(it.maker);
-      if (a.model && !r.models.includes(a.model)) { r.models.push(a.model); if (r.models.length > 8) r.models.shift(); }
-      allPns.forEach((o) => { if (o !== pn && !r.compat.includes(o)) { r.compat.push(o); if (r.compat.length > 12) r.compat.shift(); } });
-      h[pn] = r;
-    });
-    await writeHistory(h);
-    return { ok: true };
+    try {
+      if (!args || !Array.isArray(args.items) || !args.items.length) return { ok: true };
+      const ok = await historySerial(async () => writeHistory(partsStore.logHistory(await readHistory(), args, new Date())));
+      return ok ? { ok: true } : { ok: false, error: 'The lookup could not be added to the search history on the USB stick.' };
+    } catch { return { ok: false, error: 'The lookup could not be added to the search history.' }; }
   });
 
   // eBay developer keys (for reliable live eBay prices)
@@ -4879,6 +4891,13 @@ function registerIpc() {
   // never synced, uploaded or logged (logs carry counts only).
   const pcbBuilds = require('./parts/pcb-builds');
   const pcbStore = pcbBuilds.createStore(getDataDir());
+  // Once per start: clear out cut-off writes and old recovery copies left
+  // beside the data files (they hold the same data as the files themselves).
+  // Saved builds are swept by their own store.
+  (async () => {
+    const stale = require('./stale-files');
+    for (const f of [getConfigPath(), checklistPath(), partsDbPath(), historyPath()]) { try { await stale.sweep(f); } catch { /* best effort */ } }
+  })().catch(() => { /* best effort */ });
   ipcMain.handle('pcb:builds:list', async () => {
     try { const db = await pcbStore.list(); return { ok: true, data: { saved: db.saved, history: db.history } }; }
     catch { return { ok: false, error: 'Could not read saved builds.' }; }
@@ -4953,6 +4972,7 @@ function registerIpc() {
       // An EXISTING file failed to parse (torn/corrupt write). Don't silently
       // discard it — back it up and log, so a bad DB can be recovered.
       try { await fsp.copyFile(p, p + '.corrupt-' + Date.now() + '.bak'); } catch { /* ignore */ }
+      require('./stale-files').sweep(p).catch(() => {}); // newest recovery copy only
       tmLog('partsdb', 'read', 'corrupt', (e && e.message) || 'JSON parse failed');
       return { version: 1, entries: {} };
     }
@@ -4961,60 +4981,95 @@ function registerIpc() {
     // Atomic: write a temp file then rename over the original, so a crash or a
     // stick-pull mid-write can never truncate parts-db.json to empty.
     const p = partsDbPath();
-    const tmp = p + '.tmp-' + process.pid;
+    const tmp = p + '.tmp-' + process.pid + '-' + crypto.randomBytes(3).toString('hex');
     try { await fsp.writeFile(tmp, JSON.stringify(db), 'utf8'); await fsp.rename(tmp, p); return true; }
     catch (e) { try { await fsp.rm(tmp, { force: true }); } catch { /* ignore */ } tmLog('partsdb', 'write', 'failed', (e && e.message) || ''); return false; }
   }
-  function mergePartsDb(a, b) {
-    const out = { version: Math.max((a && a.version) || 1, (b && b.version) || 1), entries: Object.assign({}, (a && a.entries) || {}), models: Object.assign({}, (a && a.models) || {}) };
-    for (const [k, e] of Object.entries((b && b.models) || {})) { if (!out.models[k]) out.models[k] = e; }
-    for (const [k, e] of Object.entries((b && b.entries) || {})) {
-      const cur = out.entries[k];
-      if (!cur) { out.entries[k] = e; continue; }
-      cur.model = cur.model || e.model;
-      (e.numbers || []).forEach((n) => {
-        const ex = (cur.numbers || []).find((x) => String(x.pn).toUpperCase() === String(n.pn).toUpperCase());
-        if (ex) {
-          ex.count = Math.max(ex.count || 1, n.count || 1);
-          ex.confirmed = ex.confirmed || n.confirmed;
-          // Never let a merge DOWNGRADE confidence; a confirmed number is 100%.
-          ex.confidence = Math.max(Number(ex.confidence) || 0, Number(n.confidence) || 0, (ex.confirmed ? 100 : 0));
-          if (!ex.note && n.note) ex.note = n.note;
-        }
-        else { cur.numbers = cur.numbers || []; cur.numbers.push(n); }
-      });
-    }
-    return out;
-  }
+  // Every change to parts-db.json (pin, remove, the merge after a download)
+  // re-reads the file and writes it inside this queue, so a pin made while
+  // GitHub is still answering a sync is never overwritten by the older copy.
+  // The network calls themselves stay outside the queue.
+  const partsDbSerial = partsStore.makeSerial();
+  const PARTSDB_NET_TIMEOUT_MS = 30000;
+  const PARTSDB_MAX_BYTES = 20 * 1024 * 1024;
+  const PARTSDB_UNREADABLE = 'The shared part-number database on GitHub could not be read, so nothing was uploaded or changed. Check that parts-db.json in the update repository is valid JSON, then sync again.';
+  const PARTSDB_SAVE_FAILED = 'The part-number database could not be saved on the USB stick. Check the stick is plugged in and not full, then try again.';
+  // Download the shared copy. Only a missing file (404) counts as "empty": a
+  // file that is there but cannot be read is an error, never an empty database,
+  // because the next upload would replace everyone's numbers with this stick's.
   async function fetchRemotePartsDb(token) {
     const repo = await getUpdateRepo();
     const headers = { 'User-Agent': 'TMToolset', Accept: 'application/vnd.github+json' };
     if (token) headers.Authorization = 'token ' + token;
+    const ac = new AbortController(); const timer = setTimeout(() => ac.abort(), PARTSDB_NET_TIMEOUT_MS);
     try {
-      const r = await fetch('https://api.github.com/repos/' + repo + '/contents/parts-db.json?ref=' + UPDATE_BRANCH, { headers });
+      const r = await fetch('https://api.github.com/repos/' + repo + '/contents/parts-db.json?ref=' + UPDATE_BRANCH, { headers, signal: ac.signal });
       if (r.status === 404) return { ok: true, db: { version: 1, entries: {} }, sha: null };
       if (!r.ok) return { ok: false, status: r.status };
-      const j = await r.json();
-      let db = { version: 1, entries: {} };
-      try { db = JSON.parse(Buffer.from(j.content, 'base64').toString('utf8')); } catch { /* ignore */ }
-      return { ok: true, db, sha: j.sha || null };
-    } catch (e) { return { ok: false, error: (e && e.message) || 'fetch failed' }; }
+      let j = null;
+      try { j = await r.json(); } catch { /* handled below */ }
+      const sha = (j && typeof j === 'object' && !Array.isArray(j) && typeof j.sha === 'string' && /^[a-f0-9]{40,64}$/.test(j.sha)) ? j.sha : '';
+      if (!sha) return { ok: false, unreadable: true, error: PARTSDB_UNREADABLE };
+      let text = '';
+      if (typeof j.content === 'string' && j.content.trim() && (j.encoding == null || j.encoding === 'base64')) {
+        text = Buffer.from(j.content, 'base64').toString('utf8');
+      } else {
+        // Over 1 MB GitHub leaves the content out. Fetch that exact version by
+        // its id, so the text and the sha used for the upload always match.
+        const b = await fetch('https://api.github.com/repos/' + repo + '/git/blobs/' + sha, { headers: Object.assign({}, headers, { Accept: 'application/vnd.github.raw' }), signal: ac.signal });
+        if (!b.ok) return { ok: false, status: b.status };
+        const len = parseInt((b.headers && b.headers.get && b.headers.get('content-length')) || '', 10);
+        if (Number.isFinite(len) && len > PARTSDB_MAX_BYTES) return { ok: false, unreadable: true, error: PARTSDB_UNREADABLE };
+        text = await b.text();
+        if (text.length > PARTSDB_MAX_BYTES) return { ok: false, unreadable: true, error: PARTSDB_UNREADABLE };
+      }
+      const db = partsStore.parseRemote(text);
+      if (!db) return { ok: false, unreadable: true, error: PARTSDB_UNREADABLE };
+      return { ok: true, db, sha };
+    } catch { return { ok: false, error: 'GitHub could not be reached. Check the internet connection, then sync again.' }; }
+    finally { clearTimeout(timer); }
   }
-  async function pushRemotePartsDb(token, localDb) {
-    const repo = await getUpdateRepo();
+  function partsDbRemoteProblem(got, hasToken) {
+    if (got && got.error) return got.error;
+    const st = (got && got.status) || 0;
+    if (st === 401 || (st === 403 && hasToken)) return 'GitHub refused the saved token (HTTP ' + st + '). Check the GitHub token in Settings, Supplier accounts, then sync again.';
+    if (st === 403 || st === 429) return 'GitHub is limiting requests from this connection (HTTP ' + st + '). Try again in a few minutes, or save a GitHub token in Settings, Supplier accounts.';
+    return 'GitHub answered HTTP ' + (st || '?') + ' when asked for the shared part-number database. Try again in a minute.';
+  }
+  // Download, merge into the local file, and (with a token, when this stick
+  // holds something the shared copy does not) upload the result.
+  // -> { ok, db, uploaded, pending, message }
+  //    ok: the download and local merge worked; uploaded: an upload was made;
+  //    pending: this stick still holds changes that are not on GitHub.
+  async function syncPartsDb(token, attempt) {
     const got = await fetchRemotePartsDb(token);
-    if (!got.ok) return { ok: false, message: 'Could not read the remote database (HTTP ' + (got.status || '?') + ').' };
-    const merged = mergePartsDb(got.db || { entries: {} }, localDb);
-    merged.updated = new Date().toISOString();
-    const body = { message: 'Update parts-db.json', content: Buffer.from(JSON.stringify(merged, null, 2), 'utf8').toString('base64'), branch: UPDATE_BRANCH };
+    if (!got.ok) return { ok: false, db: await readPartsDb(), uploaded: false, pending: false, message: partsDbRemoteProblem(got, !!token) };
+    const step = await partsDbSerial(async () => {
+      const local = await readPartsDb();
+      const merged = partsStore.mergePartsDb(got.db, local);
+      const changed = !partsStore.sameContent(merged, got.db);
+      merged.updated = changed ? new Date().toISOString() : (got.db.updated || local.updated || new Date().toISOString());
+      const wrote = await writePartsDb(merged);
+      return { merged, changed, wrote };
+    });
+    if (!step.wrote) return { ok: false, db: await readPartsDb(), uploaded: false, pending: step.changed, message: PARTSDB_SAVE_FAILED };
+    if (!step.changed) return { ok: true, db: step.merged, uploaded: false, pending: false, message: '' };
+    if (!token) return { ok: true, db: step.merged, uploaded: false, pending: true, message: 'No GitHub token is saved, so your own changes stay on this stick. Add one in Settings, Supplier accounts, to share them.' };
+    const repo = await getUpdateRepo();
+    const body = { message: 'Update parts-db.json', content: Buffer.from(JSON.stringify(step.merged, null, 2), 'utf8').toString('base64'), branch: UPDATE_BRANCH };
     if (got.sha) body.sha = got.sha;
+    const ac = new AbortController(); const timer = setTimeout(() => ac.abort(), PARTSDB_NET_TIMEOUT_MS);
     try {
-      const p = await fetch('https://api.github.com/repos/' + repo + '/contents/parts-db.json', { method: 'PUT', headers: { Authorization: 'token ' + token, 'User-Agent': 'TMToolset', 'Content-Type': 'application/json', Accept: 'application/vnd.github+json' }, body: JSON.stringify(body) });
-      if (p.status >= 200 && p.status < 300) return { ok: true, db: merged };
-      let msg = 'HTTP ' + p.status; try { msg = (await p.json()).message || msg; } catch { /* ignore */ }
-      if (p.status === 401 || p.status === 403) msg = 'Token rejected or missing Contents:write on the repo. ' + msg;
-      return { ok: false, message: msg };
-    } catch (e) { return { ok: false, message: (e && e.message) || 'push failed' }; }
+      const p = await fetch('https://api.github.com/repos/' + repo + '/contents/parts-db.json', { method: 'PUT', headers: { Authorization: 'token ' + token, 'User-Agent': 'TMToolset', 'Content-Type': 'application/json', Accept: 'application/vnd.github+json' }, body: JSON.stringify(body), signal: ac.signal });
+      if (p.status >= 200 && p.status < 300) return { ok: true, db: step.merged, uploaded: true, pending: false, message: '' };
+      // 409: another device uploaded in between. Fetch again and retry once.
+      if (p.status === 409 && !attempt) { clearTimeout(timer); return syncPartsDb(token, 1); }
+      let msg = 'GitHub answered HTTP ' + p.status + ' to the upload. Your changes are saved on this stick; sync again in a minute.';
+      if (p.status === 401 || p.status === 403 || p.status === 404) msg = 'GitHub refused the upload (HTTP ' + p.status + '). Check the GitHub token in Settings, Supplier accounts, has “Contents: read and write” on the update repository. Your changes are saved on this stick.';
+      if (p.status === 409) msg = 'Another device updated the shared database at the same moment. Your changes are saved on this stick; sync again to upload them.';
+      return { ok: true, db: step.merged, uploaded: false, pending: true, message: msg };
+    } catch { return { ok: true, db: step.merged, uploaded: false, pending: true, message: 'GitHub could not be reached for the upload. Your changes are saved on this stick; sync again when the internet is back.' }; }
+    finally { clearTimeout(timer); }
   }
   // Syncro agent installer links are NOT synced anywhere: the update repo is
   // public, and an account-wide installer link must never be published. The
@@ -5083,14 +5138,16 @@ function registerIpc() {
       return { ok: false, error: 'Battery cross-reference not available.' };
     } catch (e) { return { ok: false, error: (e && e.message) || 'Battery cross-reference failed.' }; }
   });
+  // "Sync part numbers now" and the automatic sync when the Parts tab opens:
+  // download, merge, and upload anything this stick has that GitHub does not.
   ipcMain.handle('partsdb:sync', async () => {
-    const local = await readPartsDb();
-    const { token } = await settings.getGithubForApi();
-    const got = await fetchRemotePartsDb(token);
-    if (!got.ok) return { ok: false, db: local, message: 'Could not reach GitHub.' };
-    const merged = mergePartsDb(got.db || { entries: {} }, local);
-    await writePartsDb(merged);
-    return { ok: true, db: merged };
+    try {
+      const { token } = await settings.getGithubForApi();
+      return await syncPartsDb(token);
+    } catch (e) {
+      tmLog('partsdb', 'sync', 'failed', (e && e.code) || '');
+      return { ok: false, db: await readPartsDb().catch(() => ({ version: 1, entries: {} })), uploaded: false, pending: false, message: 'The part-number database could not be synced. Check the USB stick is plugged in, then try again.' };
+    }
   });
   ipcMain.handle('partsdb:test', async () => {
     const { token } = await settings.getGithubForApi();
@@ -5104,33 +5161,32 @@ function registerIpc() {
       return { ok: false, message: 'Token works but has no write access to the repo — give it Contents: read & write.' };
     } catch (e) { return { ok: false, message: (e && e.message) || 'test failed' }; }
   });
-  ipcMain.handle('partsdb:pin', async (_evt, a) => {
-    a = a || {};
-    const pn = String(a.pn || '').trim(); if (!pn) return { ok: false, message: 'No part number.' };
-    const db = await readPartsDb();
-    const key = (a.modelId || 'q') + '|' + a.part;
-    const e = db.entries[key] || { model: a.model || '', modelId: a.modelId || '', part: a.part, numbers: [] };
-    const now = new Date().toISOString();
-    const ex = e.numbers.find((n) => String(n.pn).toUpperCase() === pn.toUpperCase());
-    if (ex) { ex.confirmed = true; ex.confidence = 100; ex.count = (ex.count || 1) + 1; if (a.note) ex.note = a.note; ex.last = now; }
-    else e.numbers.push({ pn, note: a.note || '', confirmed: true, confidence: 100, count: 1, last: now });
-    if (a.model) e.model = a.model;
-    db.entries[key] = e; db.updated = now;
-    await writePartsDb(db);
+  // Pin and remove: everything from the page is checked by cleanPin() before
+  // it is stored or uploaded (the update repository is public).
+  async function partsDbChange(a, forRemove) {
+    const pin = partsStore.cleanPin(a, { forRemove });
+    if (!pin.ok) return { ok: false, message: pin.message };
+    const local = await partsDbSerial(async () => {
+      const db = await readPartsDb();
+      const r = forRemove ? partsStore.applyRemove(db, pin) : partsStore.applyPin(db, pin);
+      if (!r.ok) return r;
+      return (await writePartsDb(db)) ? { ok: true } : { ok: false, message: PARTSDB_SAVE_FAILED };
+    });
+    if (!local.ok) return { ok: false, message: local.message, db: await readPartsDb() };
     let pushed = false; let pushMsg = '';
     const { token } = await settings.getGithubForApi();
-    if (token) { const r = await pushRemotePartsDb(token, db); if (r.ok) { await writePartsDb(r.db); pushed = true; } else pushMsg = r.message; }
-    return { ok: true, db: await readPartsDb(), pushed, pushMsg };
+    if (token) { const r = await syncPartsDb(token); pushed = !!(r.ok && !r.pending); pushMsg = pushed ? '' : (r.message || 'The upload did not finish.'); }
+    return { ok: true, db: await readPartsDb(), pushed, pushMsg, hasToken: !!token };
+  }
+  ipcMain.handle('partsdb:pin', async (_evt, a) => {
+    try { return await partsDbChange(a, false); }
+    catch (e) { tmLog('partsdb', 'pin', 'failed', (e && e.code) || ''); return { ok: false, message: 'The part number could not be pinned. Check the USB stick is plugged in, then try again.' }; }
   });
+  // A removal is recorded as well as applied, so a sync with a copy that still
+  // holds the number (GitHub, another stick) does not bring it back.
   ipcMain.handle('partsdb:remove', async (_evt, a) => {
-    a = a || {};
-    const db = await readPartsDb();
-    const key = (a.modelId || 'q') + '|' + a.part;
-    const e = db.entries[key];
-    if (e) { e.numbers = (e.numbers || []).filter((n) => String(n.pn).toUpperCase() !== String(a.pn).toUpperCase()); if (!e.numbers.length) delete db.entries[key]; db.updated = new Date().toISOString(); await writePartsDb(db); }
-    const { token } = await settings.getGithubForApi();
-    if (token) { const r = await pushRemotePartsDb(token, db); if (r.ok) await writePartsDb(r.db); }
-    return { ok: true, db: await readPartsDb() };
+    try { return await partsDbChange(a, true); }
+    catch (e) { tmLog('partsdb', 'remove', 'failed', (e && e.code) || ''); return { ok: false, message: 'The part number could not be removed. Check the USB stick is plugged in, then try again.' }; }
   });
   ipcMain.handle('github:get', async () => settings.getGithubPublic());
   ipcMain.handle('github:save', async (_evt, a) => settings.saveGithub(a || {}));
@@ -5143,18 +5199,19 @@ function registerIpc() {
       return { ok: false, message: (e && e.message) || 'Could not read this PC.' };
     }
   });
+  // The saved block is rebuilt from known fields only (numbers within range,
+  // http/https links, short keys); see cleanPartsSave in parts/parts-db.js.
+  // A map that is sent replaces the stored one (that is how deletes work).
   ipcMain.handle('parts:save', async (_evt, args) => {
-    const cfg = await readConfig();
-    const p = (cfg.parts && typeof cfg.parts === 'object') ? cfg.parts : {};
-    const a = args || {};
-    if (a.settings && typeof a.settings === 'object') p.settings = Object.assign(p.settings || {}, a.settings);
-    if (a.prices && typeof a.prices === 'object') p.prices = a.prices;      // full map (handles deletes)
-    if (a.urls && typeof a.urls === 'object') p.urls = a.urls;
-    if (a.laptopCost && typeof a.laptopCost === 'object') p.laptopCost = a.laptopCost;
-    if (a.laptopSuppliers && typeof a.laptopSuppliers === 'object') p.laptopSuppliers = a.laptopSuppliers;
-    cfg.parts = p;
-    await writeConfig(cfg);
-    return { ok: true };
+    try {
+      const cfg = await readConfig();
+      cfg.parts = partsStore.cleanPartsSave(args, cfg.parts);
+      await writeConfig(cfg);
+      return { ok: true };
+    } catch (e) {
+      tmLog('parts', 'save', 'failed', (e && e.code) || '');
+      return { ok: false, error: 'The Parts settings could not be saved on the USB stick. Check the stick is plugged in and not full, then try again.' };
+    }
   });
 
   // ---- Emsisoft deploy (partner API: create workspace + installer links) ----
@@ -5556,9 +5613,27 @@ function registerIpc() {
     return syncro.listAssetTypes({ subdomain, token });
   });
 
+  // Before creating, ask Syncro whether an asset with this serial number is
+  // already there, so one PC does not end up as two assets (or under two
+  // customers). The page can only carry on by sending force: true, which it
+  // does after the technician has read the message and chosen to.
   ipcMain.handle('syncro:createAsset', async (_evt, args) => {
     const { subdomain, token } = await settings.getForApi();
     if (!subdomain || !token) return { ok: false, message: 'Configure Syncro in the Settings tab first.' };
+    const serial = String((args && args.serial) || '').trim();
+    const cid = syncro.cleanId(args && args.customerId);
+    if (!(args && args.force === true) && cid && syncroAgent.meaningfulSerial(serial)) {
+      let found = null;
+      try { found = await syncro.searchAssets({ subdomain, token, query: serial }); } catch { found = null; }
+      if (!found || !found.ok) {
+        return { ok: false, checkFailed: true, canForce: true, message: 'Syncro could not be checked for an asset that already has this serial number' + (found && found.message ? ' (' + found.message + ')' : '') + '. Creating it now could make a duplicate.' };
+      }
+      const same = (found.assets || []).filter((a) => String(a.serial || '').trim().toLowerCase() === serial.toLowerCase());
+      const mine = same.find((a) => String(a.customerId) === cid);
+      if (mine) return { ok: false, exists: true, canForce: true, assetId: mine.id, message: 'This serial number is already in Syncro as asset #' + mine.id + ' for this customer.' };
+      // The id only: another customer's name is never sent to the page.
+      if (same.length) return { ok: false, otherCustomer: true, canForce: true, assetId: same[0].id, message: 'Syncro already has this serial number under a different customer (asset #' + same[0].id + '). Check it in Syncro before creating another.' };
+    }
     return syncro.createAsset({
       subdomain,
       token,
