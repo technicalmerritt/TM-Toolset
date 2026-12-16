@@ -139,7 +139,7 @@ const STAGES = {
   files: {
     script: 'backup-files.ps1',
     keepDays: true, // written into the manifest as the delete-by date
-    timedOut: 'The file backup was still running after 24 hours, so TM Toolset stopped it. The copy on the NAS is not complete. Restart this PC before handing it back (that also ends any copying that is still going on), then run the backup again.',
+    timedOut: 'The file backup was still running after 24 hours, so TM Toolset stopped it. The copy on the NAS is not complete. Restart this PC (that also ends any copying that is still going on), then run the backup again: it carries on from what is already on the NAS.',
   },
   image: {
     script: 'backup-image.ps1',
@@ -147,8 +147,7 @@ const STAGES = {
   },
 };
 
-async function runStage(stage, job, onProgress) {
-  const def = STAGES[stage];
+async function savedTarget() {
   const t = await settings.getBackupForApi();
   if (!t.host || !t.share) {
     throw new Error('No backup target is set up yet — add your TrueNAS details first.');
@@ -156,21 +155,73 @@ async function runStage(stage, job, onProgress) {
   const problem = settings.backupTargetProblem(t);
   if (problem) throw new Error(problem + ' Open “Edit target…” and save it again.');
   if (t.username && !t.password) throw new Error(NO_PASSWORD);
+  return t;
+}
+
+// The name of a backup folder: the time the backup was started.
+const STAMP = /^\d{4}-\d{2}-\d{2}_\d{6}$/;
+function hasTicketNumber(job) { return !!sanitizeSegment(job && job.ticketNumber); }
+
+// Which earlier file backup this run carries on from (the script's Continue
+// argument): the exact folder the technician was told about, 'auto' for the
+// newest one, or '' for a new backup. 'auto' needs a ticket number: without
+// one, the job folder is only "job <date>", so a backup is only carried on from
+// when the technician was shown which one it is.
+function continueArg(job) {
+  const v = String((job && job.continueFrom) || '');
+  if (STAMP.test(v)) return v;
+  if (v === 'auto' && hasTicketNumber(job)) return 'auto';
+  return '';
+}
+
+// Is there already a file backup of this PC for this job on the NAS? Copies
+// nothing. Returns { ok, found, stamp, startedAt, runCount, totalFiles,
+// totalBytes, lastStatus }.
+async function findPrevious(job) {
+  const t = await savedTarget();
+  const sub = buildSub(job && job.ticketNumber, job && job.customerName);
+  return runPowerShellScript({
+    scriptPath: script('backup-files.ps1'),
+    timeoutMs: 90000,
+    scriptArgs: namedArgs([['NasHost', t.host], ['Share', t.share], ['Base', t.base], ['Sub', sub], ['Probe', '1']]),
+    env: credEnv(t.username, t.password),
+  });
+}
+
+// The script says which backup folder it is writing to in a progress line, so
+// a run that is stopped from here is still registered under that folder (and
+// carried on from next time).
+const FOLDER_LINE = /^Backup folder: (\d{4}-\d{2}-\d{2}_\d{6}) \((carrying on|new)/;
+
+async function runStage(stage, job, onProgress) {
+  const def = STAGES[stage];
+  const t = await savedTarget();
   const sub = buildSub(job && job.ticketNumber, job && job.customerName);
   let child = null;
   let stopped = false;
+  const seen = { stamp: '', resumed: false };
+  const progress = (msg) => {
+    const m = FOLDER_LINE.exec(String(msg || ''));
+    if (m) { seen.stamp = m[1]; seen.resumed = m[2] === 'carrying on'; }
+    if (onProgress) onProgress(msg);
+  };
+  const files = stage === 'files';
   const stopper = setTimeout(() => { stopped = true; killTree(child); }, limits.stageMs);
   try {
     return await runPowerShellScript({
       scriptPath: script(def.script),
-      onProgress,
+      onProgress: progress,
       onChild: (c) => { child = c; },
       // Our own stop comes first; this later limit is only the fallback.
       timeoutMs: limits.stageMs + limits.graceMs,
       // SkipExtensions: the technician chose to leave browser extension folders
-      // out because the PC may be infected (files stage only).
+      // out because the PC may be infected. Continue: carry on from an earlier
+      // backup of this PC. Gentle: one file at a time, no retries, for a
+      // failing drive. (Files stage only.)
       scriptArgs: namedArgs([['NasHost', t.host], ['Share', t.share], ['Base', t.base], ['Sub', sub], ['KeepDays', def.keepDays ? t.keepDays : ''],
-        ['SkipExtensions', (stage === 'files' && job && job.skipExtensions === true) ? '1' : '']]),
+        ['SkipExtensions', (stage === 'files' && job && job.skipExtensions === true) ? '1' : ''],
+        ['Continue', files ? continueArg(job) : ''],
+        ['Gentle', (files && job && job.gentle === true) ? '1' : '']]),
       env: credEnv(t.username, t.password),
     });
   } catch (err) {
@@ -178,9 +229,11 @@ async function runStage(stage, job, onProgress) {
     // The script never reached its own clean-up, so the share is still
     // connected with the NAS account. The connection test removes any mapping
     // to the share on its way in and again on its way out.
-    if (stage === 'files') { try { await test(null); } catch { /* best effort */ } }
+    if (files) { try { await test(null); } catch { /* best effort */ } }
     const e = new Error(def.timedOut);
     e.timedOut = true;
+    e.stamp = seen.stamp;
+    e.resumed = seen.resumed;
     throw e;
   } finally {
     clearTimeout(stopper);
@@ -195,4 +248,4 @@ function runImage(job, onProgress) {
   return runStage('image', job, onProgress);
 }
 
-module.exports = { test, runFiles, runImage, buildSub, sanitizeSegment, resolveTarget, _limits: limits };
+module.exports = { test, runFiles, runImage, findPrevious, continueArg, buildSub, sanitizeSegment, resolveTarget, _limits: limits };

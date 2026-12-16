@@ -872,6 +872,13 @@
   // the drive's SMART can't be trusted (USB bridge placeholder / no data), so
   // callers show "unknown" instead of a fabricated percentage.
   window.tmDriveHealth = (dr) => (smartIsKnown(dr) ? healthPct(dr, attrMap(dr)) : null);
+  // The drive with C: on it (where the customer's files are), once the drives
+  // have been read: { pct } with pct null when its SMART cannot be read, or
+  // null when the drives have not been read. Used by the file backup.
+  window.tmSystemDriveHealth = () => {
+    const dr = lastDrives.find((d) => arr(d && d.volumes).some((v) => v && /^C:/i.test(String(v.drive || ''))));
+    return dr ? { pct: window.tmDriveHealth(dr) } : null;
+  };
 
   window.addEventListener('DOMContentLoaded', () => {
     els.status = $('#drivesStatus');

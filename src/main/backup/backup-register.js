@@ -50,12 +50,19 @@ function readForAdd(file) {
 }
 
 // Adds one backup (finished, or stopped part-way) and returns the entry that
-// was written. info: { ticket, stage, stamp, bytes, keepDays, partial, infected }.
+// was written. info: { ticket, stage, stamp, bytes, keepDays, partial, infected,
+// resumed, runs }.
+// resumed: this run carried on from an earlier file backup in the same folder
+// (same ticket and stamp). Its entry is brought up to date instead of a second
+// one being added: the latest size and state, a delete-by date counted from
+// this run (never brought forward), and how many runs it has had. With no such
+// entry (the register is on another stick) a new one is added.
 // `report` (optional) is filled in with what else happened:
 //   copiedUnreadable: the old register could not be read, so it was kept as
 //     backup-register.json.corrupt-<ms>.bak and a new one started;
 //   dropped: how many entries past their delete-by date were removed to stay
-//     within MAX_ENTRIES. An entry that is not yet due is never removed.
+//     within MAX_ENTRIES. An entry that is not yet due is never removed;
+//   updated: an existing entry was brought up to date (resumed runs only).
 function add(file, info, nowMs, report) {
   const now = Number.isFinite(nowMs) ? nowMs : Date.now();
   const i = info || {};
@@ -73,6 +80,7 @@ function add(file, info, nowMs, report) {
   if (i.partial === true) entry.partial = true;
   if (i.infected === true) entry.infected = true;
   const rep = (report && typeof report === 'object') ? report : {};
+  rep.updated = false;
   const got = readForAdd(file);
   if (got.unreadable) {
     // Keep the old register before starting again: it is the only record of
@@ -81,6 +89,26 @@ function add(file, info, nowMs, report) {
     rep.copiedUnreadable = true;
   }
   const list = got.list;
+  const runsGiven = (Number.isInteger(i.runs) && i.runs >= 2 && i.runs <= 10000) ? i.runs : 0;
+  const old = (i.resumed === true && entry.stage === 'files' && entry.stamp)
+    ? list.find((e) => e && typeof e === 'object' && e.stage === 'files' && e.stamp === entry.stamp && cleanTicket(e.ticket) === entry.ticket)
+    : null;
+  if (old) {
+    // The same backup folder, carried on: one entry, kept up to date.
+    if (entry.bytes != null) old.bytes = entry.bytes;
+    if (typeof old.deleteAfter !== 'string' || old.deleteAfter < entry.deleteAfter) old.deleteAfter = entry.deleteAfter;
+    if (entry.partial) old.partial = true; else delete old.partial;
+    if (entry.infected) old.infected = true;
+    old.lastRunAt = entry.takenAt;
+    // The backup folder's own count of runs is the true one (some runs may
+    // have been made with another stick).
+    old.runs = runsGiven || ((Number.isInteger(old.runs) && old.runs > 0 ? old.runs : 1) + 1);
+    rep.updated = true;
+    rep.dropped = 0;
+    writeList(file, list);
+    return old;
+  }
+  if (i.resumed === true && entry.stage === 'files') entry.runs = runsGiven || 2;
   list.push(entry);
   // Over the limit: drop the oldest entries whose delete-by date has passed,
   // and only those.
@@ -94,15 +122,20 @@ function add(file, info, nowMs, report) {
       return true;
     });
   }
+  writeList(file, keep);
+  return entry;
+}
+
+// Written whole to a temporary file first, then put in place.
+function writeList(file, list) {
   const tmp = file + '.tmp-' + process.pid + '-' + Math.random().toString(36).slice(2, 10);
   try {
-    fs.writeFileSync(tmp, JSON.stringify(keep, null, 1));
+    fs.writeFileSync(tmp, JSON.stringify(list, null, 1));
     fs.renameSync(tmp, file);
   } catch (e) {
     try { fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }
     throw e;
   }
-  return entry;
 }
 
 // Entries whose delete-by date has passed.

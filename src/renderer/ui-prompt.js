@@ -10,6 +10,9 @@
 //     → resolves true / false. Cancel has the focus when it opens, so a held
 //       or repeated Enter can never confirm by accident. (focusCancel: true is
 //       still accepted; it is now the default for every question.)
+//     checks: [{ label, checked }] adds a tick box under the message for each
+//       one. When the question closes, each one's `checked` says whether it
+//       was ticked.
 //
 // The app's other modal dialogs (the ones written into index.html) share the
 // same keyboard rules through window.tmModal: Tab stays inside the dialog,
@@ -133,6 +136,18 @@
 
       if (o.message) panel.appendChild(el('p', 'muted tmprompt-msg', o.message));
 
+      const boxes = [];
+      for (const c of (isConfirm && Array.isArray(o.checks) ? o.checks : [])) {
+        if (!c || !c.label) continue;
+        const row = el('label', 'drv-auto');
+        const box = el('input');
+        box.type = 'checkbox';
+        box.checked = !!c.checked;
+        row.append(box, el('span', null, String(c.label)));
+        panel.appendChild(row);
+        boxes.push({ c, box });
+      }
+
       let input = null;
       if (!isConfirm) {
         input = el('input', 'logs-search tmprompt-input');
@@ -154,6 +169,7 @@
 
       let keydown = null;
       function close(result) {
+        for (const b of boxes) b.c.checked = b.box.checked;
         if (keydown) document.removeEventListener('keydown', keydown, true);
         overlay.remove();
         focusBack(prevFocus);

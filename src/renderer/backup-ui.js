@@ -714,6 +714,50 @@
     return why;
   }
 
+  // Is the drive the customer's files are on failing? The Drives tab's SMART
+  // health when it has been read (At risk is under 55%), otherwise what
+  // Windows itself says about the disk with C: on it. '' when there is no sign.
+  function sourceDriveRisk() {
+    try {
+      const h = window.tmSystemDriveHealth ? window.tmSystemDriveHealth() : null;
+      if (h && typeof h.pct === 'number' && h.pct < 55) return 'the drive with Windows on it is At risk (health ' + h.pct + '%)';
+    } catch { /* not read yet */ }
+    for (const d of ((mapData && mapData.disks) || [])) {
+      const hasC = (d.partitions || []).some((p) => /^C:?$/i.test(String((p && p.letter) || '').trim()));
+      const h = String(d.health || '').trim();
+      if (hasC && /^(warning|unhealthy)$/i.test(h)) return 'Windows reports the drive with Windows on it as ' + h.toLowerCase();
+    }
+    return '';
+  }
+  // "16 Dec 14:05" from a backup folder name (2026-12-16_140512); the year is
+  // added when it is not this year.
+  const STAMP_RE = /^(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})(\d{2})$/;
+  function stampWhen(stamp) {
+    const m = STAMP_RE.exec(String(stamp || ''));
+    if (!m) return '';
+    const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1] || '';
+    const year = Number(m[1]) !== new Date().getFullYear() ? ' ' + m[1] : '';
+    return Number(m[3]) + ' ' + mon + year + ' ' + m[4] + ':' + m[5];
+  }
+  function stampDay(stamp) {
+    const m = STAMP_RE.exec(String(stamp || ''));
+    return m ? m[1] + '-' + m[2] + '-' + m[3] : '';
+  }
+  function plural(n, word) { const v = Number(n) || 0; return v + ' ' + word + (v === 1 ? '' : 's'); }
+  // What this run did, for the result on screen: carried on or not, and how
+  // many files were already on the NAS (from robocopy's own summary).
+  function runResultLines(d) {
+    const out = [];
+    if (d.resumed) out.push('This run carried on from the backup started ' + stampWhen(d.stamp) + (Number(d.runCount) > 1 ? ' (run ' + Number(d.runCount) + ')' : '') + '. The totals are for the whole backup.');
+    if (d.resumeMissing) out.push('The earlier backup was no longer on the NAS, so a new backup was started.');
+    if (d.summaryKnown === true && (d.resumed || Number(d.runSkipped) > 0)) {
+      out.push('This run: ' + plural(d.runCopied, 'file') + ' copied, ' + plural(d.runSkipped, 'file') + ' already on the NAS and skipped.');
+    } else if (d.resumed && d.summaryKnown === false) {
+      out.push('How many files this run copied could not be read from robocopy.');
+    }
+    return out;
+  }
+
   async function startNasStage(kind) {
     if (busy) { toast('Another operation is running.'); return; }
     if (!nasTarget || !nasTarget.host || !nasTarget.share) { toast('Set up a backup target first.'); return; }
@@ -753,6 +797,24 @@
       });
       skipExtensions = !copyAll;
     }
+    // A file backup carries on from an earlier one of this PC for this job,
+    // when there is one: on a failing drive each run adds what is still
+    // missing instead of copying everything again.
+    const hasTicketNo = !!sanitizeSeg(nasJob().ticketNumber);
+    let prev = null;
+    let probeFailed = false;
+    let risk = '';
+    if (!isImage) {
+      setBusy(true, els.nasFilesStart, 'Checking the NAS…');
+      try {
+        const r = (window.backup && window.backup.navFindPrevious) ? await window.backup.navFindPrevious({ job: nasJob() }) : null;
+        const pd = r && r.ok && r.data;
+        if (pd && pd.ok) prev = (pd.found && STAMP_RE.test(String(pd.stamp || ''))) ? pd : null;
+        else probeFailed = true;
+      } catch { probeFailed = true; } finally { setBusy(false); }
+      if (busy) { toast('Another operation is running.'); return; }
+      risk = sourceDriveRisk();
+    }
     const runner = isImage ? els.nasImageRunner : els.nasFilesRunner;
     const titleEl = isImage ? els.nasImageTitle : els.nasFilesTitle;
     const stateEl = isImage ? els.nasImageState : els.nasFilesState;
@@ -769,11 +831,39 @@
     const marked = !infected.length ? ''
       : '\n\nThis PC may be infected, so the ' + (isImage ? 'image' : 'backup') + ' is marked that way in the backup register and on the ticket.'
         + (isImage ? ' Scan anything you restore from it.' : (skipExtensions ? ' Browser extension folders are left out.' : ' Browser extension folders are included.'));
+    let carry = '';
+    const checks = [];
+    let freshCheck = null;
+    let gentleCheck = null;
+    if (!isImage) {
+      if (prev) {
+        carry = '\n\nA backup of this PC for this ' + (hasTicketNo ? 'ticket' : 'job') + ' is already on the NAS (started ' + stampWhen(prev.stamp)
+          + (Number(prev.runCount) > 1 ? ', ' + Number(prev.runCount) + ' runs so far' : '') + '). This run carries on from it: files already copied are skipped, so only what’s missing is copied. Nothing already on the NAS is deleted.'
+          + (hasTicketNo ? '' : ' No ticket is loaded, so check it is the same PC.');
+        freshCheck = { label: 'Start a separate new backup instead (copies everything again)', checked: false };
+        checks.push(freshCheck);
+      }
+      gentleCheck = { label: 'Gentle mode for a failing drive: copy one file at a time and skip unreadable files straight away', checked: !!risk };
+      checks.push(gentleCheck);
+      if (risk) carry += '\n\nGentle mode is ticked because ' + risk + '.';
+    }
     const human = isImage
       ? 'Create a full system image of this PC to the NAS?\n\nFolder: ' + subLabel + ' \\ <this PC’s name> \\ Image\n\nThis needs administrator rights and can take a while. The PC stays usable.' + held + marked
-      : 'Back up all customer files on this PC to the NAS?\n\nFolder: ' + subLabel + ' \\ <this PC’s name> \\ Files\n\nThe PC is not changed.' + held + marked;
-    if (!await window.tmConfirm(human)) return;
+      : 'Back up all customer files on this PC to the NAS?\n\nFolder: ' + subLabel + ' \\ <this PC’s name> \\ Files\n\nThe PC is not changed.' + carry + held + marked;
+    if (!await window.tmConfirm(checks.length ? { message: human, checks } : human)) return;
     if (busy) { toast('Another operation is running.'); return; }
+    const startLines = [];
+    if (!isImage) {
+      const fresh = !!(freshCheck && freshCheck.checked);
+      // No earlier backup was found: a new one. The NAS could not be checked:
+      // the script looks for itself (only with a ticket number).
+      job.continueFrom = fresh ? '' : (prev ? prev.stamp : ((probeFailed && hasTicketNo) ? 'auto' : ''));
+      if (fresh) startLines.push('Starting a separate new backup, as asked. The earlier one stays on the NAS.');
+      if (gentleCheck && gentleCheck.checked) {
+        job.gentle = true;
+        startLines.push('Gentle mode is on (' + (risk ? risk : 'ticked by you') + '): one file at a time, and a file that cannot be read is skipped at once instead of retried. Run the backup again later to try those files again.');
+      }
+    }
 
     setBusy(true, isImage ? els.nasImageStart : els.nasFilesStart, isImage ? 'Creating image…' : 'Backing up…');
     const actKey = isImage ? 'backup:navImage' : 'backup:navFiles';
@@ -787,6 +877,7 @@
     logRun.set(logEl, ++nasRuns);
     activeLog = logEl;
     appendLog(activeLog, 'Starting…');
+    for (const line of startLines) appendLog(activeLog, line);
     runner.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
     const call = isImage ? window.backup.navImage({ job }) : window.backup.navFiles({ job });
@@ -800,7 +891,7 @@
         finishRun(stateEl, false, msg, 'Not finished');
         if (res.registerNote) appendLog(activeLog, String(res.registerNote));
         if (window.TMJobs) window.TMJobs.signal('backup', { text: 'Backup not finished', kind: 'bad', done: false });
-        if (res.deleteAfter) noteBackupOnTicket(isImage, { partial: true, timedOut: true, takenAt: res.takenAt, deleteAfter: res.deleteAfter, stamp: '' }, job, marks);
+        if (res.deleteAfter) noteBackupOnTicket(isImage, { partial: true, timedOut: true, takenAt: res.takenAt, deleteAfter: res.deleteAfter, stamp: String(res.stamp || ''), resumed: res.resumed === true, gentle: job.gentle === true }, job, marks);
         return;
       }
       if (!res || !res.ok) { finishRun(stateEl, false, 'Failed: ' + ((res && res.error) || 'error')); return; }
@@ -811,6 +902,7 @@
         finishRun(stateEl, false, 'No files were copied — nothing was backed up. Check the source profiles and the share, then run it again.');
       } else if (d.ok) {
         let msg = isImage ? 'Image complete.' : ('Files backed up — ' + fmt(d.totalBytes || 0) + ' in ' + (d.totalFiles || 0) + ' files.');
+        if (!isImage) for (const line of runResultLines(d)) msg += '\n' + line;
         if (d.dest) msg += '\nSaved to: ' + d.dest;
         if (d.deleteAfter) msg += '\nDelete this backup by ' + ukDate(d.deleteAfter) + (d.keepDays ? ' (kept for ' + d.keepDays + ' days).' : '.');
         const gaps = isImage ? [] : profileGaps(d);
@@ -839,6 +931,10 @@
           msg = 'Backup not complete: ' + f.ok + ' of ' + f.total + ' folders copied, ' + fmt(d.totalBytes || 0) + ' in ' + (Number(d.totalFiles) || 0) + ' files.';
           if (f.failed.length) msg += '\nFolders with errors: ' + f.failed.join('; ') + '.';
           else if (d.error) msg += '\n' + d.error;
+          for (const line of runResultLines(d)) msg += '\n' + line;
+          // A run that failed part-way is carried on from next time.
+          msg += '\nRun the backup again to add what is missing: it carries on from this one and skips the files already on the NAS.'
+            + ((!d.gentle && (Number(d.failedCount) > 0 || f.failed.length)) ? ' If the drive is failing, tick gentle mode when you do.' : '');
         }
         if (d.dest) msg += '\nSaved to: ' + d.dest;
         msg += '\nDelete this backup by ' + ukDate(d.deleteAfter) + (d.keepDays ? ' (kept for ' + d.keepDays + ' days).' : '.');
@@ -982,8 +1078,14 @@
     }
     const esc = window.tmEsc || ((x) => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
     const m = marks || {};
-    const what = isImage ? 'Full system image' : (d.timedOut ? 'Customer files' : ('Customer files, ' + fmt(d.totalBytes || 0) + ' in ' + (Number(d.totalFiles) || 0) + ' files'));
+    const what = isImage ? 'Full system image' : (d.timedOut ? 'Customer files' : ('Customer files, ' + fmt(d.totalBytes || 0) + ' in ' + (Number(d.totalFiles) || 0) + ' files' + (d.resumed ? ' (the whole backup, all runs)' : '')));
     const extra = [];
+    if (!isImage && d.resumed) {
+      // Counts only, like the rest of the note.
+      extra.push('Continued run' + (Number(d.runCount) > 1 ? ' (run ' + Number(d.runCount) + ')' : '') + ': carried on from the backup started ' + stampWhen(d.stamp)
+        + '. Files already on the NAS were skipped' + ((d.summaryKnown === true && !d.timedOut) ? ' (' + plural(d.runCopied, 'file') + ' copied this run, ' + plural(d.runSkipped, 'file') + ' already there)' : '') + '.');
+    }
+    if (!isImage && d.gentle) extra.push('Copied in gentle mode (one file at a time, no retries) because the drive may be failing.');
     if (d.partial) {
       // Counts only: folder and file names stay on the technician's screen.
       if (d.timedOut) extra.push('NOT COMPLETE: stopped after 24 hours. Do not rely on it.');
@@ -1015,7 +1117,7 @@
     const html = '<p><strong>Customer backup held on the workshop NAS</strong></p><ul>'
       + '<li>What: ' + esc(what) + '</li>'
       + extra.map((x) => '<li>' + esc(x) + '</li>').join('')
-      + '<li>Taken: ' + esc(ukDate(d.takenAt)) + '</li>'
+      + '<li>Taken: ' + esc((!isImage && d.resumed && stampDay(d.stamp)) ? ukDate(stampDay(d.stamp)) + ' (latest run ' + ukDate(d.takenAt) + ')' : ukDate(d.takenAt)) + '</li>'
       + '<li>Delete by: ' + esc(ukDate(d.deleteAfter)) + '</li>'
       + '<li>Backup reference: ' + esc((isImage ? 'Image ' : 'Files ') + (String(d.stamp || '') || 'not known (stopped before it finished)')) + '</li></ul>';
     // Customer view is checked when the toast is shown: it can be turned on
