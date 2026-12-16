@@ -1,6 +1,6 @@
 {
-  "version": "0.85.0",
-  "notes": "Eight new features: see whose PC this is in Syncro with a warning when the ticket is for a different customer, a ticket panel and labour timer in the top bar, Save this PC to Syncro without making duplicates, Settings > Data on this stick, Windows 11 and security check cards in the Issue Scanner, and diagnosis and quote in one pass from the job bar. Includes everything in 0.84.0.",
-  "zip": "tmtoolset-app-0.85.0.zip",
-  "sha256": "adf90830edb8251a0214bab160dbce56dc4bcd094c1834899c9d9230bc54b8b9"
+  "version": "0.85.1",
+  "notes": "Guided jobs now include hands-on checks (look it over, clean out dust, check the fans and thermal paste, the charger, the screen and keys, drives and cables) and have Back buttons. Fixes: held Enter or a double click no longer posts or downloads twice, the wrong-customer question is asked before logging timer time and deploying Emsisoft, no ticket numbers show in PC Builder Customer view, Syncro requests time out instead of hanging, the firewall check is right on healthy PCs, and the This PC chip refreshes after a save.",
+  "zip": "tmtoolset-app-0.85.1.zip",
+  "sha256": "bd7302b169732d36eda11679e7be80da1fec30686a21a89e5d97ea8907c33f33"
 }
