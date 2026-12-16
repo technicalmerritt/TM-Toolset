@@ -1536,6 +1536,12 @@ steps and the Data on this stick listing.
     found and fixed something (0.85.5's outcomes); "found nothing" is a check;
     unfixed, waiting-for-restart and failed runs are not claimed and are
     named on the technician copy.
+  - Health now has a Devices line ("Outstanding: N devices still show a
+    driver problem"), and the privacy line says "N of the M settings we
+    recommend are private".
+  - Drive Health's shared verdict gives the "Drive is failing" (below 55%)
+    or "wearing out" (below 85%) advisory for the PC's own drives, even when
+    Information's quick look missed it.
   - The "Antivirus working" step, Recent problems, intake facts and the
     restore point before Debloat are unchanged.
 - **Owner's answers applied:**
