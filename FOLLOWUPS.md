@@ -770,3 +770,194 @@ Owner decisions:
   main process too?
 - On Make a boot stick, "Your saved keys and settings" still starts ticked (main now asks
   in its own window the first time). Should it start unticked?
+
+## 23. Eight new features (0.85.0)
+
+All eight were built from the approved sample, then reviewed by a second agent
+that tried to break them. Every review ended "safe to merge" once its fixes
+were in. They were tested in a Linux container against a scripted copy of
+Syncro built from the swagger, and in the real Electron app under Xvfb. **None
+of it has run on Windows or against the real Syncro account.** Do the Syncro
+checks on a scratch ticket and a scratch customer first.
+
+### 23.1 This PC in Syncro, and the wrong-customer guard
+
+- At start-up the app reads this PC's BIOS serial and looks it up in Syncro.
+  A chip beside the ticket box says whose PC it is. The ticket picker heads
+  tickets linked to this PC "For this PC".
+- When the loaded ticket belongs to a different customer from this PC's
+  asset, an amber line appears. Every action that writes to Syncro or the
+  customer's PC asks first: Install agent, Deploy Emsisoft, Send to Syncro,
+  posting a scan, saving an asset, NAS backup. "This ticket is right" silences
+  it for that ticket.
+- Checks:
+  - `GET /tickets?status=Not%20Closed&asset_serial=` returns only that
+    asset's tickets, and each row carries an `assets` array.
+  - "Not Closed" leaves out Resolved and Invoiced tickets.
+  - `GET /customer_assets?query=<serial>` finds by serial.
+  - The token needs Assets List/Search and Tickets List/Search. If assets are
+    refused there is no chip and no warning.
+  - On a slow PC, time the start-up lookup. Over 8 seconds lets actions
+    through before the answer arrives.
+  - A made-up BIOS serial: no chip, no warning.
+- **Owner decision:** if the shop's own PCs are filed as Syncro assets under
+  the shop's customer record, the amber line shows on every customer ticket
+  loaded there until "This ticket is right" is pressed.
+
+### 23.2 Ticket panel
+
+- Click the customer name in the top bar for a side panel: what the customer
+  reported, latest notes, parts and assets on the ticket, earlier jobs, and
+  contact details behind "Show contact details". A status can be changed from
+  the panel, after a question.
+- Checks:
+  - `GET /tickets/{id}`: does it return every comment, or only the first? If
+    only the first, "Latest notes" wrongly says "No notes yet".
+  - Are comment bodies HTML or plain text?
+  - The real shape of `line_items` and `assets`.
+  - Change a status on a test ticket: only the status changes. Note any
+    automation that emails the customer.
+  - Customer view: nothing from the panel is visible.
+
+### 23.3 Labour timer
+
+- Start, see and stop a Syncro ticket timer from the ticket box. Stop opens a
+  dialog to correct the minutes, add a note and set billable. The minutes box
+  is locked when the account charges timers automatically.
+- Checks:
+  - `GET /me` returns `user_id`. Without it, timers cannot be matched to you.
+  - `GET /tickets/settings`: what `ticket_timer_charge_by_default` really
+    returns.
+  - Stop with corrected minutes. The ticket shows the corrected time and no
+    extra charge line.
+  - Stop with a note only. The time is unchanged.
+  - Start when a timer is already running on another ticket.
+  - A timer paused and resumed in Syncro is not over-counted.
+  - A timer left running for 12 and for 24 hours shows the warnings.
+  - Two technicians timing one ticket: you see and stop only your own.
+  - Keep a timer running across an app restart and on a second PC.
+
+### 23.4 Save this PC to Syncro without making duplicates
+
+- The Information tab and Apple devices dialogs check Syncro first, then say
+  one of: not in Syncro yet (Create and link), already saved for this customer
+  (Update and link, newest first if there are several), or under a different
+  customer. A different customer's asset is never named, and its button stays
+  off until "I have checked" is ticked.
+- Updating keeps the asset's existing name and custom fields. An asset the
+  Syncro agent looks after is updated only after a question that opens on
+  "Leave it". Saving also links the asset to the ticket.
+- Creating a second asset with the same serial for the same customer is
+  refused. The old "Create another asset anyway?" route is gone.
+- Checks:
+  - `PUT /tickets/{id}` with `asset_ids`: does it replace the list or add to
+    it? Test on a ticket that already has two assets. The app sends the full
+    list either way.
+  - `PUT /customer_assets/{id}` with `properties`: a custom field the app does
+    not set survives, and number fields stay numbers.
+  - `rmm_links` and `external_rmm_link` are filled in for agent-made assets.
+    If not, the agent question never appears.
+  - Typing an asset type name when the list will not load: a matching name
+    works, a wrong one gives a readable error.
+  - Token permissions: Assets View Details, Assets Edit, Tickets Edit.
+- **Owner decisions:**
+  - Are you happy that duplicates are refused outright, with no override?
+  - The dialog now stays open after a save with the result and a Close
+    button. Is that acceptable?
+  - Should "Could not check Syncro → Create anyway" also need a tick box?
+  - The old `syncro:createAsset` channel is unused now. Can it be removed?
+
+### 23.5 Settings > Data on this stick
+
+- A table of every store on the stick that can hold job or customer details:
+  what it holds, how many items, the oldest, how long it is kept, and
+  Delete…. There is also "Delete everything about jobs and customers". Every
+  delete asks again in a Windows box with Cancel as the default. Old items go
+  automatically a few seconds after start-up. The defaults:
+  - board identity cards: 180 days
+  - settings copies: 14 days
+  - the rest: 30 to 90 days, as in the sample.
+- A list that cannot be read shows "Not read", never 0.
+- Checks:
+  - Put a junction and a symbolic link inside `Identity\`,
+    `Firmware\extracted_*` and the data folder. Delete from each row. The
+    links and what they point at must be untouched.
+  - Run from FAT32, exFAT and a `subst` drive. The table must show counts,
+    not "Not read".
+  - In each native question, a held Enter cancels.
+  - Start-up clean-up does not slow the window. The activity log shows only
+    "deleted N from …" lines.
+- **Owner decisions:**
+  - How long to keep saved BitLocker keys (suggest 14 or 30 days), the NAS
+    backup register, feedback notes, parts search history and unpacked BIOS
+    packages. All are kept until deleted now.
+  - Should saved PC builds expire, for example after 12 months?
+  - Should the activity log be part of "Delete everything"? It is now.
+  - Should imported firmware dumps get their own row? They can hold serials
+    and keys.
+  - A customer PC with its clock set in the future silently deletes board
+    identity cards at start-up. Keep the automatic delete, or make it manual?
+  - Should the Delete… prompt start at 0 days (everything) or at a number?
+  - Cut-off `.tmp-*` leftovers are not listed. The existing tidy-up removes
+    them after an hour.
+
+### 23.6 Issue Scanner: Windows 11 and security check cards
+
+- After a scan, two cards:
+  - Windows 11 readiness: the verdict, a "Show details" toggle on PCs that
+    already run Windows 11, and "Post verdict to ticket".
+  - Security check: grouped rows and "Save handout".
+- Notes are private and do not email the customer. The handout is built from
+  main's own copy of the scan, dated with the scan time, and never shows the
+  TM logo next to another shop's name.
+- Checks:
+  - Scan a real Windows 10 PC and a real Windows 11 PC. Every row fills in,
+    especially TPM version, Secure Boot, disk size, tamper protection, last
+    update, BitLocker and SMB1.
+  - Firewall row: PowerShell 5.1 may send an all-on firewall as an empty list
+    (null). A healthy PC then reads "Not checked". If so, it is a one-line
+    `collect.ps1` fix (see the decision below).
+  - Post both cards to a test ticket. The note is private, no email goes out,
+    and `<br>` shows as line breaks.
+  - Save the handout through the Windows save box. It fits one A4 page with
+    the TM logo and with a preset logo.
+  - Support-dates wording on Enterprise, LTSC and Server.
+- **Owner decisions:**
+  - Button wording: "Save handout" (the sample said "Save client handout").
+  - The collapsed state on Windows 11 PCs is not drawn in the sample. Approve
+    it or change it.
+  - Fix `collect.ps1` for the firewall row?
+
+### 23.7 Diagnosis and quote in one pass
+
+- Parts & Quotes has a new "Labour and services" sub-tab with six starter
+  services, priced ex-VAT. **Set real prices first.**
+- The job bar's "Diagnosis and quote" button opens one dialog. Write the
+  diagnosis, pick labour lines and the last priced part, then post a note,
+  add the lines to the ticket, or make an estimate. Labour lines never create
+  or change Syncro products. A held Enter posts one note only.
+- Checks:
+  - `POST /tickets/{id}/add_line_item` with `price_retail`, `price_cost`,
+    `quantity` and `taxable`: lines arrive priced with the right VAT. This is
+    the same must-do check as 0.84.0.
+  - `POST /estimates` and its line items: the estimate lands on the ticket's
+    customer and the link opens.
+  - `GET /tickets/{id}` returns `customer_id`. If not, every estimate is
+    refused.
+  - Prices persist in `tools.json` after a restart.
+- **Owner decisions:**
+  - Should the dialog also open from Overview, Parts, or the guided-job
+    "Quote parts and labour" step? Any of these needs a sample.
+  - Should estimates carry the diagnosis as their note?
+  - Should labour become Syncro products?
+
+### 23.8 Checks for all eight
+
+- Narrator or NVDA and keyboard only:
+  - Every new dialog is announced.
+  - Esc closes it and focus goes back to the opener.
+  - The amber line is read out when it appears.
+- Look at each new screen in a light and a dark theme, and at the 820 px
+  minimum window width.
+- PC Builder Customer view: no ticket panel, timer dialog, asset dialog or
+  quote dialog can show.
