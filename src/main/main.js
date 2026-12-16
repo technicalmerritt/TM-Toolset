@@ -6018,6 +6018,9 @@ if (_elevating) {
     try { app.setAppUserModelId('com.technicalmerit.tmtoolset'); } catch { /* ignore */ }
     registerIpc();
     createWindow();
+    // Stick name and icon: run from a USB stick, add an autorun.inf so File Explorer
+    // shows it as "TM Toolset" (label and icon only). Once the window is on screen, never throws.
+    try { require('./stick-autorun').afterShow(() => mainWindow, { log: tmLog, isPackaged: app.isPackaged }); } catch { /* never block start-up */ }
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });

@@ -53,3 +53,13 @@ outside this repository.
 Per-install settings live in the portable data folder next to the executable
 (or in `%APPDATA%` for an installed build). Use **Settings → Config** / the
 **Activity Log → Data folder** button to open it.
+
+When TM Toolset is run from a USB stick, it adds an `autorun.inf` (and, when
+needed, a `TM-Toolset.ico`) to the root of the stick, so File Explorer shows the
+stick as "TM Toolset" with the app's icon. The file holds only a name and an
+icon: Windows does not allow programs to start by themselves from USB sticks,
+so TM Toolset still has to be opened by hand. An `autorun.inf` that TM Toolset
+did not write is never changed. To undo, delete `autorun.inf` (and
+`TM-Toolset.ico`) from the stick. They are added again the next time TM Toolset
+is run from it; to stop that, leave an empty `autorun.inf` of your own there
+instead.
