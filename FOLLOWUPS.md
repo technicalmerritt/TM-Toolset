@@ -1515,3 +1515,52 @@ steps and the Data on this stick listing.
   - Should Finish offer the timer and status right away, before the report is
     sent? (Now they only appear in the Sent box after Send to Syncro.)
 
+
+### 29d. Merged with 0.85.5, and the owner's answers
+
+- **Merged with main (0.85.5).** The report keeps every 0.85.5 rule:
+  - Drives: Drive Health's shared verdict (`tmDriveAssess`, with the surface
+    read test). The app's own stick (`appStick`) is never listed or kept in
+    the job record. Other USB drives are listed after the PC's own as "(USB
+    drive)" and never count against the PC; the job record keeps only the
+    customer's drives. The drive holding Windows is always the customer's.
+  - Privacy: the Privacy tab's `TMPrivacy.rate` (the settings recommended
+    for this job) and its bands (Excellent 90+, Good 75+, Fair 50+, Needs
+    attention), for the before, after and "Health now" figures.
+  - Crashes: the Crash tab's 30-day tally. Dates in en-GB.
+  - Title by job type, as in 0.85.5: New PC Handover, Health Check Report,
+    Maintenance Report, Condition Report, otherwise Service Report (also the
+    Syncro subjects and the saved file's title). The approved sample showed
+    "Service Report"; say if every job should use that instead.
+  - Repairs: "What we did" says "repaired" only when SFC, DISM or Check Disk
+    found and fixed something (0.85.5's outcomes); "found nothing" is a check;
+    unfixed, waiting-for-restart and failed runs are not claimed and are
+    named on the technician copy.
+  - The "Antivirus working" step, Recent problems, intake facts and the
+    restore point before Debloat are unchanged.
+- **Owner's answers applied:**
+  1. Send to Syncro has a tick box "Post a private note only (the customer
+     will not see it)", unticked by default. Ticked, only the technician copy
+     is posted; it still ticks the report step.
+  2. Print counts as the report made (unchanged).
+  3. The job's "Post summary to ticket" button is gone; the report is the one
+     way to post. The 0.85.5 warning (intake said a backup was required but
+     the backup step was skipped, not done or left out) is now on the
+     technician copy and the private note, never the customer's copy.
+  4. The technician's name is remembered per stick from the report form (no
+     Settings field).
+  5. Privacy wording uses the Privacy tab's bands.
+  6. Work done in the same session before the job was picked (within 12
+     hours) counts in "What we did" (unchanged).
+  7. The ticket's "reported problem" text stays off the customer report.
+  8. No per-step notes and no boot-time before/after.
+  9. `report:logo` was already gone; nothing on merged main calls it.
+- **Check on Windows:**
+  - SFC on a clean PC, then on one with damaged files: the report says
+    "Checked Windows system files: no damage found" for the first and "Found
+    and repaired" for the second; an SFC waiting for a restart is not claimed.
+  - Run from the stick with a second USB drive plugged in: the stick is not on
+    the report, the USB drive is listed last as "(USB drive)" and does not
+    make the Storage quality check or verdict warn.
+  - Send to Syncro with the private-only box ticked: one private note on the
+    ticket, nothing the customer can see, no email to the customer.
