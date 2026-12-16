@@ -1,6 +1,6 @@
 {
   "version": "0.85.2",
-  "notes": "Fixes: settings saves can no longer overwrite each other, downloads and online lookups give up with a clear message instead of hanging (a slow but steady download still finishes), the Customer Report preview shows its intended styling, a held Enter on Stop and log no longer answers the wrong-customer question, the BIOS Vault buttons say when to wait, and NAS backup notes always reach the right log or tell you the dates.",
+  "notes": "Install agent now tells you straight away if Syncro's installer failed or the agent isn't running, shows what the installer said, spots leftovers from an old agent, and shows a countdown while it checks with Syncro (you can close it and it carries on). The USB stick now shows as TM Toolset with the app's icon in File Explorer. Also: settings saves can no longer overwrite each other, downloads and lookups give up with a clear message instead of hanging, the Customer Report preview keeps its styling, and smaller fixes.",
   "zip": "tmtoolset-app-0.85.2.zip",
-  "sha256": "7a4ea1c523c1941fdbfc3e2b11020e20327778c5b33c149cbacf134a2c044a55"
+  "sha256": "d7630036f5a7e0b9978f3033d06ca76e7643804803e7896c5a110166b75afa98"
 }
