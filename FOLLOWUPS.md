@@ -1418,7 +1418,8 @@ steps and the Data on this stick listing.
   drive was replaced (noted on the technician copy).
 - **Health now** adds Secure Boot, TPM and antivirus (Security), and the
   condition and items when the PC came in. The free-text intake note goes on
-  the technician copy only, since its box invites things like passwords.
+  the technician copy on screen only, since its box invites things like
+  passwords; it is never in the private Syncro note (§29e).
 - **Branding:** shop name and logo from Settings > Branding (bundled logos
   inlined by main as images; `report:logo` is gone), contact line in the
   footer from the PC Builder handout settings.
@@ -1570,3 +1571,37 @@ steps and the Data on this stick listing.
     make the Storage quality check or verdict warn.
   - Send to Syncro with the private-only box ticked: one private note on the
     ticket, nothing the customer can see, no email to the customer.
+
+### 29e. Privacy and security review (second pass, whole branch)
+
+- **Intake note:** the checklist's Intake notes box invites "passwords left".
+  It stays on the technician copy on screen and is no longer part of the
+  private Syncro note.
+- **PDF window:** the request filter now matches the temporary page by its
+  file path, not by the text of its URL, so a different spelling of the same
+  file (escaping, drive-letter case, a short 8.3 folder name) cannot block the
+  page itself. Every other file, share and network request is still refused.
+  Main also refuses a page whose CSP is not the first thing in `<head>`.
+- **Temporary pages:** a `tm-report-*.html` page (it holds the customer's
+  name) left in the temp folder by a run that was cut off is deleted when the
+  app next starts.
+- **Customer view:** the "ticket already has a job in progress" toast is not
+  shown while PC Builder's Customer view is on screen.
+- **Left as they are (for the owner):**
+  - The job record is bound to the first ticket loaded after the job starts.
+    If the wrong ticket is loaded first, the record (and the report's Finish
+    message) follow that ticket; the technician has to spot the customer's
+    name on the report before sending it.
+  - The in-memory copy of the record (used when no ticket is loaded, or the
+    stick refused the record) drops paths, command lines and SIDs like the
+    stick does, but cannot cut the PC's Windows user name out of program
+    names: only main knows it. That copy can reach the private Syncro note.
+  - The note typed for the customer is free text kept for 90 days with the
+    job record, so a name could be typed into it (open question in §29).
+- **Check on Windows:**
+  - Save as PDF from an account whose temp folder has a short 8.3 name (for
+    example `C:\Users\ALEXRO~1\AppData\Local\Temp`) and from one with a
+    space or an accented letter in the user name: the PDF is made, and no
+    `tm-report-*.html` is left in `%TEMP%` afterwards.
+  - Close the app while "Making the PDF…" is showing, start it again: no
+    `tm-report-*.html` is left in `%TEMP%`.
