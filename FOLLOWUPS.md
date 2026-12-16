@@ -1034,7 +1034,7 @@ Windows PowerShell 5.1 or against real Syncro.
     correct PCs until that date. Nothing is lost; it only keeps data longer.
   - "No ticket #n found." still shows in Customer view (number only, no
     name). Hide it too?
-- **Still to do (small, not yet changed):**
+- **Still to do (small, not yet changed):** all done in 0.85.2 (see §25).
   - Older handlers still read then write the config outside the lock:
     `tools:list` (path healing), `tools:save`, `tools:delete`, `tools:launch`,
     `tools:importFile`, `addPackScope`, and the agent store clean-up.
@@ -1066,3 +1066,44 @@ Windows PowerShell 5.1 or against real Syncro.
 - The job list, opened from a running job, has "← Back to <job>". The "Keep
   the current job" link is gone in that case.
 - Focus moves to the heading of the screen you land on.
+
+## 25. Tidy-up fixes (0.85.2)
+
+Built and tested in the Linux container only. Every fix has a check in
+`fix-tidy` or `rv-tidy` that fails on 0.85.1 and passes on 0.85.2.
+
+- **Config lock:** the last settings saves that read then wrote outside the
+  lock now go through it: My Tools list, save, delete, launch approval and
+  import, pack scopes, the agent store clean-up, the damaged-file recovery
+  write, the missing-file write in "Show tools.json" and the old Syncro
+  settings migration. "Run as administrator?" is asked outside the lock, and
+  the approval is saved only if the tool still has the same program,
+  arguments and folder.
+- **Time limits on network calls:**
+  - Syncro agent installer: 30 seconds to start, then one minute with nothing
+    arriving. A slow but steady download is never cut off.
+  - Tool downloads (GitHub release lookup) 20 seconds; Update Catalogue 30
+    seconds; SDI driver pack list 60 seconds.
+  - The update manifest, tools and M365 feeds, the M365 roadmap, news feeds
+    and the eBay parts search now cover reading the reply too, not only the
+    headers.
+  - Self-update's SHA-256 check and zip-slip guard are unchanged.
+- **Customer Report preview:** the grey notes and spacing the security policy
+  dropped on screen now show, using styles instead of inline style
+  attributes. The saved report and the Syncro note are byte-for-byte as
+  before. A printout from the preview now matches the saved report.
+- **Labour timer:** a held Enter on "Stop and log" no longer answers the
+  wrong-customer question.
+- **BIOS:** pressing the other Vault button while one is working now says to
+  wait, instead of doing nothing.
+- **NAS backup:** the delete-by note line can no longer land in a newer
+  backup's log. If it is dropped, the toast gives the dates to add by hand.
+- **Data on this stick:** deleting guided jobs older than N days with none
+  stored says there is nothing to delete, even with a wrong clock.
+- **Owner decisions:**
+  - Are the time limits right for the shop's connections?
+  - NAS: is dropping the first backup's note line acceptable when a second
+    backup starts, or should Back up stay off until the note has posted?
+- **Check on Windows:** download the Syncro agent installer, a tool from
+  GitHub and an SDI pack list over the shop connection; open the M365
+  roadmap; build a Customer Report and look at the preview and a printout.
