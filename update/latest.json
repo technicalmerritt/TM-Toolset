@@ -1,6 +1,6 @@
 {
-  "version": "0.85.2",
-  "notes": "Install agent now tells you straight away if Syncro's installer failed or the agent isn't running, shows what the installer said, spots leftovers from an old agent, and shows a countdown while it checks with Syncro (you can close it and it carries on). The USB stick now shows as TM Toolset with the app's icon in File Explorer. Also: settings saves can no longer overwrite each other, downloads and lookups give up with a clear message instead of hanging, the Customer Report preview keeps its styling, and smaller fixes.",
-  "zip": "tmtoolset-app-0.85.2.zip",
-  "sha256": "d7630036f5a7e0b9978f3033d06ca76e7643804803e7896c5a110166b75afa98"
+  "version": "0.85.3",
+  "notes": "Install agent: new Download installer button saves Syncro's checked installer and a one-click script for the ticket's customer, then opens File Explorer. The old-agent warning no longer sends you to Settings > Apps when there is nothing to uninstall.",
+  "zip": "tmtoolset-app-0.85.3.zip",
+  "sha256": "1e2d99a77f667d53f90b60845ccb5fe8889792b686b3b52333beccc4312b7b23"
 }
