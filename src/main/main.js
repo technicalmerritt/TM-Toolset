@@ -5614,7 +5614,8 @@ function registerIpc() {
   isBootRepairBusy = require('./bootrepair/bootrepair-ipc').register(ipcMain, {
     runPowerShellScript, powershellPath, getDataDir, askDestructive, dialog, shell, tmLog, ownLetters,
     getWindow: () => mainWindow, isPackaged: app.isPackaged, execPath: process.execPath,
-    otherDiskJob: () => !!isBootBusy(),
+    // Any other job (a backup image, a partition change, a boot stick, a script) blocks a repair.
+    otherDiskJob: () => jobsRunning(),
   }).isBusy;
   // ---- Issue Scanner cards: Windows 11 readiness and the security check (scan:card*) ----
   require('./scanner/cards-ipc').register(ipcMain, { settings, syncro, tmLog, scanner, dialog, readConfig, brandName, exportDefaultPath, getWindow: () => mainWindow });

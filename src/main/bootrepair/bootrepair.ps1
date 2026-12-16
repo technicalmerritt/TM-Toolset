@@ -268,10 +268,14 @@ function Get-DbFamilies {
 # Which boot manager to write when the technician leaves it on automatic.
 # Existing: signer family of the current bootmgfw.efi. Db: Get-DbFamilies (or $null).
 function Resolve-CertChoice {
-  param([string]$Existing, $Db, [bool]$HasEfiEx, [bool]$SupportsBootex)
+  param([string]$Existing, $Db, [bool]$HasEfiEx, [bool]$SupportsBootex, $Dbx)
   $warn = @()
   $auto = '2011'
-  if ($Existing -eq '2023' -or $Existing -eq '2011') {
+  if ($Dbx -and $Dbx.read -and $Dbx.has2011) {
+    # This PC's firmware has revoked the 2011 CA (KB5025885): only a 2023-signed boot manager can start.
+    $auto = '2023'
+    $warn += 'cert-revoked-2011'
+  } elseif ($Existing -eq '2023' -or $Existing -eq '2011') {
     $auto = $Existing
   } elseif ($Db -and $Db.read -and $Db.has2023 -and -not $Db.has2011) {
     $auto = '2023'
@@ -499,6 +503,8 @@ function ConvertFrom-ManageBdeStatus {
     elseif ($ln -match '^\s*Protection Status\s*:\s*Protection On' -and $r[$cur] -ne 'locked') { $r[$cur] = 'on' }
     elseif ($ln -match '^\s*Conversion Status\s*:\s*(Fully|Used Space Only) Encrypted' -and $r[$cur] -eq 'off') { $r[$cur] = 'on' }
   }
+  # Not English (no "Conversion Status" line at all): say nothing rather than report every volume as off.
+  if (-not (@($Lines | Where-Object { $_ -match '^\s*Conversion Status\s*:' }).Count)) { return @{} }
   return $r
 }
 
@@ -562,6 +568,17 @@ function Test-BackupLocation {
 function New-BackupFolderName {
   param([datetime]$Now)
   return $Now.ToString('yyyy-MM-dd_HHmmss', [Globalization.CultureInfo]::InvariantCulture)
+}
+
+# The partition a letter points at in an inventory, if it is the planned boot
+# partition (same disk identity, offset and partition GUID). Else $null.
+function Find-LetterTarget {
+  param($Inv, [string]$L, $Disk, $Esp)
+  $hit = $null; $n = 0
+  foreach ($d2 in @($Inv.disks)) { foreach ($p2 in @($d2.parts)) { if (('' + $p2.letter) -eq $L) { $hit = @{ d = $d2; p = $p2 }; $n++ } } }
+  if ($n -ne 1) { return $null }
+  if ((Get-DiskIdentity $hit.d) -ne (Get-DiskIdentity $Disk) -or [int64]$hit.p.offset -ne [int64]$Esp.offset -or [int64]$hit.p.size -ne [int64]$Esp.size -or ('' + $hit.p.guid) -ne ('' + $Esp.guid)) { return $null }
+  return $hit
 }
 
 function Limit-Output {
@@ -647,8 +664,11 @@ function Get-InventoryDiskpart {
   $disks = @()
   foreach ($e in $ld.disks) {
     $n = $e.number
+    # An empty card reader has no media to read; any other disk that cannot be read stops the scan
+    # (a disk missing from the list would also be missing from the clone and protection checks).
+    if ($e.size -le 0 -or $e.status -match 'No Media') { continue }
     $dd = Invoke-Diskpart @("select disk $n", 'detail disk', 'list partition')
-    if ($dd.exit -ne 0) { continue }
+    if ($dd.exit -ne 0) { return @{ code = 'diskpart-unreadable'; api = 'diskpart'; disks = @() } }
     $det = ConvertFrom-DiskpartDetailDisk $dd.out
     if (-not $det.ok) { return @{ code = 'diskpart-unreadable'; api = 'diskpart'; disks = @() } }
     $text = $dd.out -join "`n"
@@ -665,7 +685,7 @@ function Get-InventoryDiskpart {
       $sl = @("select disk $n")
       foreach ($x in $nums) { $sl += @("select partition $($x.n)", 'detail partition') }
       $dp = Invoke-Diskpart $sl
-      if ($dp.exit -ne 0) { continue }
+      if ($dp.exit -ne 0) { return @{ code = 'diskpart-unreadable'; api = 'diskpart'; disks = @() } }
       $chunks = Split-DiskpartPartitions $dp.out
       foreach ($x in $nums) {
         if (-not $chunks.ContainsKey($x.n)) { return @{ code = 'diskpart-unreadable'; api = 'diskpart'; disks = @() } }
@@ -726,8 +746,15 @@ function Add-TempLetter {
   param($Disk, $Part, [string]$L)
   if ($script:Ctx.storageApi -eq 'cim') {
     try {
+      $dk = Get-Disk -Number $Disk.number -ErrorAction Stop
+      $kg = ''
+      if (('' + $dk.Guid) -match '^\{?[0-9A-Fa-f-]{36}\}?$') { $kg = ('{' + ('' + $dk.Guid).Trim('{', '}') + '}').ToUpper() }
+      $ks = ''
+      if ((ConvertTo-PartStyle $dk.PartitionStyle) -eq 'MBR') { $ks = Format-Sig $dk.Signature }
+      if (('' + $Disk.guid) -ne $kg -or ('' + $Disk.signature) -ne $ks) { return $false }
       $p = Get-Partition -DiskNumber $Disk.number -PartitionNumber $Part.number -ErrorAction Stop
-      if ([int64]$p.Offset -ne [int64]$Part.offset) { return $false }
+      if ([int64]$p.Offset -ne [int64]$Part.offset -or [int64]$p.Size -ne [int64]$Part.size) { return $false }
+      if ($Part.guid) { $pg = ''; if (('' + $p.Guid) -match '^\{?[0-9A-Fa-f-]{36}\}?$') { $pg = ('{' + ('' + $p.Guid).Trim('{', '}') + '}').ToUpper() }; if ($pg -ne ('' + $Part.guid).ToUpper()) { return $false } }
       Add-PartitionAccessPath -InputObject $p -AccessPath ($L + ':\') -ErrorAction Stop
       return $true
     } catch { }
@@ -893,12 +920,32 @@ function Format-EspVolume {
   return @{ ok = ($r.exit -eq 0); how = 'volume-path' }
 }
 
+# Sets the old BCD hive aside (with its BCD.LOG* transaction logs, so they are
+# never replayed into the new hive). Restore-OldBcd puts them back.
 function Rename-OldBcd {
   param([string]$L, [string]$FirmwareKind, [string]$Stamp)
-  $p = $L + ':\EFI\Microsoft\Boot\BCD'
-  if ($FirmwareKind -eq 'BIOS') { $p = $L + ':\Boot\BCD' }
-  if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return $true }
-  try { Rename-Item -LiteralPath $p -NewName ('BCD.tm-old-' + $Stamp) -Force -ErrorAction Stop; return $true } catch { return $false }
+  $dir = $L + ':\EFI\Microsoft\Boot\'
+  if ($FirmwareKind -eq 'BIOS') { $dir = $L + ':\Boot\' }
+  try {
+    foreach ($n in @('BCD', 'BCD.LOG', 'BCD.LOG1', 'BCD.LOG2')) {
+      if (Test-Path -LiteralPath ($dir + $n) -PathType Leaf) { Rename-Item -LiteralPath ($dir + $n) -NewName ($n + '.tm-old-' + $Stamp) -Force -ErrorAction Stop }
+    }
+    return $true
+  } catch { return $false }
+}
+
+function Restore-OldBcd {
+  param([string]$L, [string]$FirmwareKind, [string]$Stamp)
+  $dir = $L + ':\EFI\Microsoft\Boot\'
+  if ($FirmwareKind -eq 'BIOS') { $dir = $L + ':\Boot\' }
+  try {
+    if (Test-Path -LiteralPath ($dir + 'BCD') -PathType Leaf) { return $false }
+    foreach ($n in @('BCD', 'BCD.LOG', 'BCD.LOG1', 'BCD.LOG2')) {
+      $old = $dir + $n + '.tm-old-' + $Stamp
+      if ((Test-Path -LiteralPath $old -PathType Leaf) -and -not (Test-Path -LiteralPath ($dir + $n))) { Rename-Item -LiteralPath $old -NewName $n -Force -ErrorAction Stop }
+    }
+    return $true
+  } catch { return $false }
 }
 
 function Get-FirmwareText {
@@ -988,6 +1035,17 @@ function Get-SecureBootDb {
   try { return [byte[]](Get-SecureBootUEFI -Name db -ErrorAction Stop).Bytes } catch { return $null }
 }
 
+# The file system Windows reports for a lettered volume ('' when it cannot be read).
+function Get-LetterFs {
+  param([string]$L)
+  try { return ('' + (New-Object IO.DriveInfo ($L + ':\')).DriveFormat).Trim().ToUpper() } catch { return '' }
+}
+
+function Get-SecureBootDbx {
+  if (-not (Get-Command Get-SecureBootUEFI -ErrorAction SilentlyContinue)) { return $null }
+  try { return [byte[]](Get-SecureBootUEFI -Name dbx -ErrorAction Stop).Bytes } catch { return $null }
+}
+
 function Get-DriveTypeOf {
   param([string]$Root)
   try { return ('' + (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($Root))).DriveType) } catch { return '' }
@@ -1063,14 +1121,14 @@ function Get-EnvInfo {
     $caps = Get-BcdbootCaps ($h.out -join "`n")
     try { $ver = Get-CleanText (Get-Item -LiteralPath ([IO.Path]::Combine($script:Sys32, 'bcdboot.exe'))).VersionInfo.FileVersion } catch { }
   }
-  $db = $null
-  if ($winpe) { $db = Get-DbFamilies (Get-SecureBootDb) }
+  $db = $null; $dbx = $null
+  if ($winpe) { $db = Get-DbFamilies (Get-SecureBootDb); $dbx = Get-DbFamilies (Get-SecureBootDbx) }
   return @{
     mode = $(if ($winpe) { 'rescue' } else { 'bench' }); winpe = $winpe; systemDrive = $sd; firmware = $fw; peSource = $pes
     storageApi = $api; admin = (Test-IsAdmin); arch = (Get-RunningArch); appLetters = @($apps); backupLetter = $bl
     bcdboot = @{ present = (Test-ToolPresent 'bcdboot.exe'); version = $ver; supportsBootex = $caps.supportsBootex; supportsOffline = $caps.supportsOffline }
     tools = @{ bcdedit = (Test-ToolPresent 'bcdedit.exe'); diskpart = (Test-ToolPresent 'diskpart.exe'); mountvol = (Test-ToolPresent 'mountvol.exe'); manageBde = (Test-ToolPresent 'manage-bde.exe'); format = (Test-ToolPresent 'format.com'); robocopy = (Test-ToolPresent 'robocopy.exe') }
-    db = $db
+    db = $db; dbx = $dbx
   }
 }
 
@@ -1150,6 +1208,8 @@ function Invoke-Scan {
         if ($bp.kind -eq 'esp') {
           $fwKind = 'UEFI'
           $boot.status = Get-EspStatus $e.fs
+          # Get-Volume can come back empty (some rescue systems): a volume whose folders can be read is not RAW.
+          if ($boot.status -eq 'raw' -and $e.volPath -and (Test-PathDir $e.volPath)) { $boot.status = 'unknown' }
           if ([int64]$e.size -gt $script:MaxEspBytes) { $why = 'esp-too-big' }
           if ($boot.status -eq 'ok' -and $e.volPath) {
             if (Test-PathDir $e.volPath) {
@@ -1171,7 +1231,7 @@ function Invoke-Scan {
       if ($ctx.arch -ne 'unknown' -and $wv.arch -ne $ctx.arch) { if (-not $why) { $why = 'arch-unsupported' } }
       if ($blState -eq 'on') { $warn += 'bitlocker-recovery' }
       if ($ctx.mode -eq 'rescue' -and (($fwKind -eq 'UEFI' -and $ctx.firmware -eq 'bios') -or ($fwKind -eq 'BIOS' -and $ctx.firmware -eq 'uefi'))) { $warn += 'firmware-mismatch' }
-      $cc = Resolve-CertChoice $boot.signer $ctx.db $wf.efiEx $ctx.bcdboot.supportsBootex
+      $cc = Resolve-CertChoice $boot.signer $ctx.db $wf.efiEx $ctx.bcdboot.supportsBootex $ctx.dbx
       if ($fwKind -eq 'UEFI') {
         foreach ($w in $cc.warnings) { $warn += $w }
         if (-not $ctx.bcdboot.supportsOffline) { $warn += 'old-bcdboot' }
@@ -1252,11 +1312,12 @@ function Invoke-Repair {
         $res.code = 'letter-mismatch'; return $res
       }
       $inv2 = Get-Inventory
-      $hit = $null
-      foreach ($d2 in @($inv2.disks)) { foreach ($p2 in @($d2.parts)) { if (('' + $p2.letter) -eq $L) { $hit = @{ d = $d2; p = $p2 } } } }
-      if (-not $hit -or (Get-DiskIdentity $hit.d) -ne (Get-DiskIdentity $disk) -or [int64]$hit.p.offset -ne [int64]$esp.offset -or ('' + $hit.p.guid) -ne ('' + $esp.guid)) { $res.code = 'letter-mismatch'; return $res }
-      $esp = $hit.p
+      $hit = Find-LetterTarget $inv2 $L $disk $esp
+      if (-not $hit) { $res.code = 'letter-mismatch'; return $res }
+      $disk = $hit.d; $esp = $hit.p
     }
+    # The file system as Windows sees it through the letter (the inventory may not have said).
+    if (-not ('' + $esp.fs)) { $lf = Get-LetterFs $L; if ($lf) { $esp.fs = $lf } }
     $vol = $esp.volPath
     if (-not $vol -and $ctx.tools.mountvol) {
       $vol = Resolve-LetterVolumeGuid $L
@@ -1276,7 +1337,7 @@ function Invoke-Repair {
     $folder = New-BackupFolderName (Get-Date)
     $dest = [IO.Path]::Combine($BackupRoot, $folder)
     $readable = $true
-    if ($Kind -eq 'format' -and (Get-EspStatus $esp.fs) -ne 'ok') { $readable = $false }
+    if ($Kind -eq 'format' -and (Get-EspStatus $esp.fs) -ne 'ok' -and -not (Test-PathDir ($L + ':\'))) { $readable = $false }
     if ($readable) {
       $cb = Copy-EspBackup ($L + ':\') $dest ($P.Firmware -eq 'BIOS')
       if ($cb.cancelled) { $res.code = 'cancelled'; return $res }
@@ -1289,8 +1350,17 @@ function Invoke-Repair {
     $res.backup = [ordered]@{ folder = $folder; files = $bm.files; bytes = $bm.bytes }
     if (Test-CancelRequested) { $res.code = 'cancelled'; return $res }
 
-    # Point of no return.
+    # The backup can take minutes: check once more that the drive, Windows and the letter are unchanged.
+    $inv3 = Get-Inventory
+    if ($inv3.code) { $res.code = $inv3.code; return $res }
+    $m3 = Test-TargetMatch $P $inv3 $ctx
+    if (-not $m3.ok) { $res.code = $m3.code; return $res }
+    if ($P.SameAsWin -ne '1' -and -not (Find-LetterTarget $inv3 $L $disk $esp)) { $res.code = 'letter-mismatch'; return $res }
+
+    # Point of no return. The marker goes first and the cancel file is read once more after it, so a
+    # stop that main accepted just before it saw the marker is still honoured.
     Write-Marker 'writing'
+    if (Test-CancelRequested) { $res.code = 'cancelled'; return $res }
     $script:Writing = $true
     if ($Kind -eq 'format') {
       Write-Step 'format' 'Formatting the boot partition'
@@ -1306,6 +1376,7 @@ function Invoke-Repair {
     $res.bcdbootExit = $br.exit
     $res.output = Limit-Output $br.out
     if ($br.exit -ne 0) {
+      if ($P.Fresh -eq '1' -and $Kind -eq 'run') { [void](Restore-OldBcd $L $P.Firmware $folder) }
       $res.code = 'bcdboot-failed'
       $nx = @()
       if ($P.Fresh -ne '1' -and $Kind -eq 'run') { $nx += 'fresh' }

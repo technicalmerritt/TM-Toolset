@@ -97,7 +97,7 @@ const MESSAGES = {
   'timeout': 'The boot repair took too long and was stopped. Press Look again to check the drive before trying again.',
   'no-plan': 'That plan has expired or has already been used. Press Look again and choose the drive again.',
   'busy': 'A boot repair is already running. Wait for it to finish.',
-  'other-job': 'Another drive job is running. Wait for it to finish, then try again.',
+  'other-job': 'Another job is running in TM Toolset (for example a backup, a partition change or a scan). Wait for it to finish, then try again.',
   'no-format': 'Formatting is only offered when the boot partition cannot be read, or after a repair failed.',
   'no-repair': 'The boot partition needs formatting before boot files can be written to it. Choose Format boot partition.',
   'no-fresh': 'A fresh boot menu is only offered after a normal repair has failed.',
@@ -113,6 +113,7 @@ function messageFor(code) {
 const WARNINGS = {
   'bitlocker-recovery': 'This Windows uses BitLocker. After the repair the PC may ask for the 48-digit recovery key once. Have it ready before you start.',
   'cert-unknown': 'The current boot files could not be read, so TM Toolset cannot tell which Microsoft certificate this PC trusts. It will write the 2011-signed boot manager, which suits most PCs. If the PC then shows a Secure Boot error, repair it again choosing the 2023 certificate.',
+  'cert-revoked-2011': 'This PC\'s firmware no longer trusts Microsoft\'s 2011 certificate, so the boot manager signed with the 2023 certificate is used.',
   'cert-downgrade': 'The current boot manager is signed with Microsoft\'s 2023 certificate. Writing the 2011 one may stop the PC starting while Secure Boot is on.',
   'old-bcdboot': 'The bcdboot on this system is older than Windows 11 24H2 (build 26100.8037), so it may choose the boot manager\'s certificate from this PC rather than the customer\'s. The result is checked afterwards.',
   'esp-full': 'The boot partition is almost full. If writing fails, format the boot partition and rebuild it.',

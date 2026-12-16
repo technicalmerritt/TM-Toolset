@@ -6,8 +6,13 @@ rem PowerShell of the RUNNING system only. If this system has no PowerShell
 rem (some rescue sticks), it prints the manual steps and runs nothing.
 rem Start it with the word manual to see the manual steps anyway.
 title TM Toolset - boot repair
-set "TMPS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 if /i "%~1"=="manual" goto manual
+rem Never guess where Windows is: without SystemRoot (on SystemDrive) the path
+rem below could point at the customer's own disk. Show the manual steps instead.
+if not defined SystemRoot goto manual
+if not defined SystemDrive goto manual
+if /i not "%SystemRoot:~0,2%"=="%SystemDrive%" goto manual
+set "TMPS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 if not exist "%TMPS%" goto manual
 if not exist "%~dp0bootrepair.ps1" goto manual
 "%TMPS%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0bootrepair.ps1" -Mode console
