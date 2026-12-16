@@ -2560,6 +2560,53 @@
       </div>
     </div>
 
+    <!-- Ticket panel: slides in from the right when the customer name in the top bar is pressed.
+         Filled from Syncro when it opens and emptied when it closes (ticket-panel-ui.js). -->
+    <div id="ticketPanelWrap" class="tkp-wrap" hidden>
+      <div id="ticketPanelBackdrop" class="tkp-backdrop"></div>
+      <aside id="ticketPanel" class="tkp" role="dialog" aria-modal="true" aria-labelledby="tkpTitle" aria-describedby="tkpSub" tabindex="-1">
+        <div class="tkp__head">
+          <div class="tkp__headtext">
+            <h2 id="tkpTitle" class="tkp__title"></h2>
+            <p id="tkpSub" class="tkp__note"></p>
+          </div>
+          <button id="tkpClose" class="tkp__x" type="button" aria-label="Close the ticket panel" title="Close (Esc)">&times;</button>
+        </div>
+        <p id="tkpState" class="tkp__state" role="status" aria-live="polite" hidden></p>
+        <div id="tkpBody" class="tkp__body"></div>
+      </aside>
+    </div>
+
+    <!-- Labour timer: "Stop the timer" dialog (ticket-timer-ui.js) -->
+    <div id="timerModal" class="modal tmr-modal" hidden>
+      <div class="modal__panel tmr" role="dialog" aria-modal="true" aria-labelledby="timerTitle" aria-describedby="timerSub">
+        <div class="tmr__head">
+          <div>
+            <h2 id="timerTitle">Stop the timer</h2>
+            <p id="timerSub" class="tmr__note"></p>
+          </div>
+          <button id="timerX" class="tkp__x" type="button" aria-label="Keep the timer running and close" title="Keep running (Esc)">&times;</button>
+        </div>
+        <p id="timerOld" class="tmr__warn" hidden></p>
+        <div class="tmr__row">
+          <label class="tmr__grow" for="timerMinutes">Time to log</label>
+          <input id="timerMinutes" class="tmr__field tmr__num" type="text" inputmode="numeric" maxlength="4" autocomplete="off" aria-describedby="timerHelp timerErr" />
+          <span class="tmr__dim" aria-hidden="true">minutes</span>
+        </div>
+        <div class="tmr__row">
+          <label class="tmr__grow" for="timerNotes">What was done</label>
+          <input id="timerNotes" class="tmr__field tmr__text" type="text" maxlength="200" autocomplete="off" />
+        </div>
+        <label class="tmr__check"><input id="timerBillable" type="checkbox" /><span>Billable</span></label>
+        <p id="timerHelp" class="tmr__note"></p>
+        <p id="timerErr" class="tmr__err" role="alert"></p>
+        <div class="modal__actions">
+          <button id="timerKeep" class="btn btn--ghost" type="button">Keep running</button>
+          <button id="timerGo" class="btn btn--primary" type="button">Stop and log the time</button>
+        </div>
+      </div>
+    </div>
+
     <script src="theme.js"></script>
     <script defer src="icons.js"></script>
     <script defer src="reveal.js"></script>
@@ -2568,6 +2615,9 @@
     <script defer src="renderer.js"></script>
     <script defer src="elevate.js"></script>
     <script defer src="ticket.js"></script>
+    <script defer src="thispc-ui.js"></script>
+    <script defer src="ticket-panel-ui.js"></script>
+    <script defer src="ticket-timer-ui.js"></script>
     <script defer src="agent-ui.js"></script>
     <script defer src="eta.js"></script>
     <script defer src="scanner.js"></script>

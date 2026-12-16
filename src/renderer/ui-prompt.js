@@ -8,7 +8,8 @@
 //     → resolves the entered string, or null if cancelled.
 //   const ok = await window.tmConfirm({ title, message, danger });
 //     → resolves true / false. Cancel has the focus when it opens, so a held
-//       or repeated Enter can never confirm by accident.
+//       or repeated Enter can never confirm by accident. (focusCancel: true is
+//       still accepted; it is now the default for every question.)
 //
 // The app's other modal dialogs (the ones written into index.html) share the
 // same keyboard rules through window.tmModal: Tab stays inside the dialog,
@@ -181,7 +182,7 @@
       document.body.appendChild(overlay);
       // A question starts on Cancel: Enter on a focused button presses it, so
       // starting on OK would let a held or repeated Enter confirm the action.
-      setTimeout(() => { try { (input || (isConfirm ? cancel : ok)).focus(); if (input) input.select(); } catch { /* ignore */ } }, 20);
+      setTimeout(() => { try { (input || ((isConfirm || o.focusCancel) ? cancel : ok)).focus(); if (input) input.select(); } catch { /* ignore */ } }, 20);
     });
   }
 

@@ -280,6 +280,7 @@
         '. Correct it and build the report again.', 'error');
       return;
     }
+    if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Post this report'))) return;
     try {
       const res = await window.syncro.postNote({ ticketId: builtTicket.id, subject: 'Service Report', body: els.preview.innerHTML, hidden: true });
       if (res && res.ok) toast('Report posted to ticket #' + builtTicket.number + ' (private note).');

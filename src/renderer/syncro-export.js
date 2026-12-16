@@ -22,6 +22,8 @@
     const t = window.activeTicket && window.activeTicket.get();
     if (!t) { toast('Load a ticket in the top bar first.', 'error'); return; }
     if (!html) { toast('Nothing to send yet — run this tab first.', 'error'); return; }
+    // Wrong-customer fail-safe (thispc-ui.js): asks first while the amber warning is showing.
+    if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Send this to the ticket'))) return;
     const label = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
     try {

@@ -411,6 +411,7 @@
     };
     Object.keys(properties).forEach((k) => (properties[k] == null || properties[k] === '') && delete properties[k]);
 
+    if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Save this device to Syncro'))) return;
     els.assetCreate.disabled = true;
     try {
       const payload = { customerId: tk.customerId, name, assetTypeId, serial: r.serial, properties };

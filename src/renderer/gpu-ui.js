@@ -901,6 +901,7 @@
     // No cost is sent: the box holds the selling price, and recording it as the
     // cost too would show every GPU upgrade as zero profit in Syncro.
     const lines = [{ item: label, name: label, price: price, quantity: 1, taxable: taxable }];
+    if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Create this estimate'))) return;
     btn.disabled = true;
     const was = btn.textContent;
     btn.textContent = 'Creating…';

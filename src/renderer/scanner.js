@@ -357,6 +357,7 @@
       toast('The active ticket changed since you opened this — close and reopen “Send to Syncro”.', 'error');
       return;
     }
+    if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Send this scan'))) return;
     els.syncPost.disabled = true;
     try {
       // Main posts its own copy of the last scan; the result is not sent from the page.

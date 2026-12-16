@@ -3715,3 +3715,159 @@ body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .present-back { d
 .jobbar .btn { flex: 0 0 auto; white-space: nowrap; }
 /* The customer must never see the technician's job bar. */
 body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .jobbar { display: none !important; }
+
+/* ================= This PC in Syncro (thispc-ui.js) ==========
+   Layout: a green chip to the left of the ticket box when Syncro has an open
+   ticket for this PC; two headed groups in the ticket picker; and an amber line
+   under the top bar (above the guided-jobs bar) when the loaded ticket is for a
+   different customer from the one Syncro files this PC under. The status
+   colours use --ok-text / --warn-text, which the light themes darken. */
+.ticket__found { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; margin-right: 8px; padding: 4px 11px; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; color: var(--ok-text, #7fe0ad); background: color-mix(in srgb, #3ec07a 18%, var(--bg-elev)); border: 1px solid color-mix(in srgb, #3ec07a 50%, var(--border)); }
+.ticket__found:hover { border-color: var(--ok-text, #7fe0ad); }
+.ticket__found:focus-visible { border-radius: 999px; }
+.ticket__founddot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.ticket__pickgroup { display: grid; gap: 4px; }
+.ticket__pickgrp { padding: 4px 4px 0; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-dim); }
+.ticket__pickitem--pc { border-color: color-mix(in srgb, #3ec07a 70%, var(--border)); }
+.ticketwarn { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; flex-wrap: wrap; padding: 8px 20px; font-size: 13px; color: var(--warn-text, #f6c871); background: color-mix(in srgb, #f3b23c 18%, var(--bg-elev)); border-bottom: 1px solid color-mix(in srgb, #f3b23c 50%, var(--border)); }
+.ticketwarn__msg { flex: 1 1 260px; min-width: 0; }
+.ticketwarn .btn { flex: 0 0 auto; white-space: nowrap; }
+/* Light themes: tint the page colour instead, so the darker status text keeps 4.5:1. */
+:root[data-tone="light"] .ticket__found { background: color-mix(in srgb, #3ec07a 14%, var(--bg)); }
+:root[data-tone="light"] .ticketwarn { background: color-mix(in srgb, #f3b23c 16%, var(--bg)); }
+/* The customer must never see either of these, and they are not printed. */
+body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .ticket__found,
+body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .ticketwarn { display: none !important; }
+@media print { .ticketwarn { display: none !important; } }
+/* Nothing to see: it only stops clicks for the few seconds an action waits for the
+   "this PC" lookup, so the dialog the action came from cannot be closed underneath it. */
+.ticketwait { position: fixed; inset: 0; z-index: 3000; cursor: progress; outline: none; }
+=======
+/* ================= Ticket panel and labour timer (feat/ticket) =================
+   Layout: the customer name in the top bar is a button. It opens a slide-over
+   panel on the right (.tkp) over a click-to-close backdrop. The labour timer is
+   a small control inside the ticket box (.tk-timer); Stop opens a dialog that
+   uses the app's .modal look (.tmr). Colours come from the theme tokens, so the
+   light tones work without extra rules. */
+
+/* The opener: same look as before, with a dotted underline as the cue. */
+.ticket__text[role="button"] { cursor: pointer; border-radius: 6px; }
+.ticket__text[role="button"] .ticket__cust { text-decoration: underline dotted; text-decoration-color: var(--text-dim); text-underline-offset: 3px; }
+.ticket__text[role="button"]:hover .ticket__cust,
+.ticket__text[role="button"]:focus-visible .ticket__cust { text-decoration-style: solid; text-decoration-color: var(--accent); }
+
+/* Slide-over panel */
+.tkp-wrap { position: fixed; inset: 0; z-index: 900; display: flex; justify-content: flex-end; }
+.tkp-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.45); }
+.tkp {
+  position: relative; width: min(520px, 100%); height: 100%; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 12px; padding: 16px;
+  background: var(--bg-elev); border-left: 1px solid var(--border); box-shadow: var(--shadow);
+  animation: tkp-in 0.16s ease-out;
+}
+.tkp:focus, .tkp:focus-visible { outline: none; }
+@keyframes tkp-in { from { transform: translateX(28px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .tkp { animation: none; } }
+.tkp__head { display: flex; align-items: flex-start; gap: 10px; }
+.tkp__headtext { flex: 1; min-width: 0; }
+.tkp__title { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.tkp__note { margin: 0; font-size: 12.5px; color: var(--text-dim); overflow-wrap: anywhere; }
+.tkp__x {
+  flex: 0 0 auto; width: 28px; height: 28px; padding: 0; border: none; border-radius: 6px;
+  background: transparent; color: var(--text-dim); font: inherit; font-size: 20px; line-height: 1; cursor: pointer;
+}
+.tkp__x:hover:not(:disabled) { background: var(--bg); color: var(--text); }
+.tkp__x:disabled { opacity: 0.4; cursor: default; }
+.tkp__state { margin: 0; font-size: 13px; color: var(--text-dim); }
+.tkp__state--error { color: var(--bad-text, #ff9aa5); font-weight: 500; }
+.tkp__body { display: flex; flex-direction: column; gap: 12px; min-width: 0; align-items: stretch; }
+.tkp__body > .btn { align-self: flex-start; }
+.tkp__row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tkp__grow { flex: 1 1 20px; }
+.tkp__dim { color: var(--text-dim); }
+.tkp__select { padding: 6px 10px; font-size: 13px; background: var(--bg); max-width: 100%; }
+.tkp__msg { margin: -4px 0 0; font-size: 12.5px; color: var(--bad-text, #ff9aa5); }
+.tkp__msg:empty { display: none; }
+.tkp__block { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px 12px; border-radius: 9px; background: var(--bg); border: 1px solid var(--border); }
+.tkp__cap { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
+.tkp__text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.tkp__notep { margin: 0; font-size: 12.5px; color: var(--text-dim); white-space: pre-line; overflow-wrap: anywhere; }
+.tkp__notep b { color: var(--text); font-weight: 600; }
+.tkp__more { padding: 0 2px; border: none; background: none; color: var(--text); font: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.tkp__hist { display: grid; gap: 4px; font-size: 12.5px; }
+.tkp__histrow { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; }
+.tkp__histnum { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+.tkp__histsubj { overflow-wrap: anywhere; }
+.tkp__histstatus, .tkp__histdate { color: var(--text-dim); }
+.tkp__histdate { white-space: nowrap; }
+.tkp__contact { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.tkp__contactval { user-select: text; }
+
+/* Labour timer in the ticket box */
+.tk-timer-wrap { display: inline-flex; align-items: center; flex: 0 0 auto; }
+.tk-timer {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 6px;
+  border: 1px solid var(--border); background: transparent; color: var(--text);
+  font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+button.tk-timer { cursor: pointer; }
+button.tk-timer:hover:not(:disabled) { border-color: var(--accent); }
+button.tk-timer:disabled { opacity: 0.55; cursor: default; }
+.tk-timer--on { border-color: var(--ok-text, #7fe0ad); color: var(--ok-text, #7fe0ad); }
+.tk-timer--on.tk-timer--old { border-color: var(--warn-text, #f6c871); color: var(--warn-text, #f6c871); }
+.tk-timer__time { font-weight: 700; font-variant-numeric: tabular-nums; }
+.tk-timer__ico {
+  display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border-radius: 5px;
+  border: 1px solid currentColor; background: transparent; color: inherit;
+}
+.tk-timer__ico svg { display: block; width: 10px; height: 10px; fill: currentColor; }
+button.tk-timer__ico { cursor: pointer; }
+button.tk-timer__ico:hover:not(:disabled) { background: color-mix(in srgb, currentColor 20%, transparent); }
+button.tk-timer__ico:disabled { opacity: 0.5; cursor: default; }
+/* "Started N hours ago" sits on its own line under the ticket text. */
+.tk-timer__warn { flex: 1 0 100%; order: 20; font-size: 11.5px; font-weight: 600; color: var(--warn-text, #f6c871); }
+/* With the timer in it, the ticket box can be wider than a narrow window allows. It then wraps
+   onto a second row instead of pushing Deploy Emsisoft and the clear button off the screen.
+   The 130px starting width for the text only decides where the row breaks: the text still
+   grows to fill the row, so a wide window looks the same as before. */
+.ticket:has(.tk-timer-wrap) { min-width: 0; }
+.ticket__info:has(.tk-timer-wrap) { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; min-width: 0; }
+.ticket__info:has(.tk-timer-wrap) .ticket__text { flex-basis: 130px; }
+
+/* "Stop the timer" dialog */
+.tmr-modal { z-index: 900; }
+.modal__panel.tmr { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; }
+.modal__panel.tmr h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.tmr__head { display: flex; align-items: flex-start; gap: 10px; }
+.tmr__head > div { flex: 1; min-width: 0; }
+.tmr__note { margin: 0; font-size: 12.5px; color: var(--text-dim); }
+.tmr__dim { color: var(--text-dim); }
+.tmr__row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tmr__grow { flex: 1 1 110px; min-width: 0; }
+.tmr__field { padding: 6px 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }
+.tmr__field:focus { border-color: var(--accent); }
+.tmr__field[readonly] { color: var(--text-dim); }
+.tmr__num { width: 76px; text-align: right; font-variant-numeric: tabular-nums; }
+.tmr__text { flex: 2 1 160px; min-width: 0; }
+.tmr__check { display: flex; align-items: center; gap: 8px; font-size: 13px; align-self: flex-start; cursor: pointer; }
+.tmr__check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.tmr__warn {
+  margin: 0; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 600; color: var(--warn-text, #f6c871);
+  border: 1px solid color-mix(in srgb, var(--warn-text, #f6c871) 55%, var(--border));
+  background: color-mix(in srgb, var(--warn-text, #f6c871) 10%, var(--bg));
+}
+.tmr__err { margin: 0; font-size: 12.5px; font-weight: 500; color: var(--bad-text, #ff9aa5); }
+.tmr__err:empty { display: none; }
+.modal__panel.tmr .modal__actions { margin-top: 2px; flex-wrap: wrap; }
+
+/* While the panel or the timer dialog is open, the confirm box and the toast stay on top of it. */
+body:has(#ticketPanelWrap:not([hidden])) #tmPromptModal { z-index: 950; }
+body:has(#ticketPanelWrap:not([hidden])) .toast,
+body:has(#timerModal:not([hidden])) .toast { z-index: 960; }
+
+/* The customer must never see the ticket panel or the timer dialog. */
+body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #ticketPanelWrap,
+body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #timerModal { display: none !important; }
+/* Nor does a printed report: the panel and the dialog are never part of a printout. */
+@media print { #ticketPanelWrap, #timerModal { display: none !important; } }
+/* ================= end of ticket panel and labour timer ================= */

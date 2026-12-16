@@ -148,6 +148,7 @@
     // from goes on the ticket as a private note instead (below).
     const desc = partLabel + (sup.type ? (' — ' + sup.type) : '') + ' (fitting included)';
     const source = ((sup.supplier || '') + (sup.product ? (' ' + sup.product) : '')).trim();
+    if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Add this part to the ticket'))) return;
     syncroBusy = true;
     toast('Adding to ticket…');
     try {
@@ -188,6 +189,7 @@
     if (!lines.length) { toast('No priced parts to quote.'); return; }
     if (syncroBusy) { toast('A Syncro update is already running.'); return; }
     const d = deviceById(id) || {};
+    if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Create this estimate'))) return;
     syncroBusy = true;
     toast('Creating estimate…');
     try {
@@ -350,6 +352,7 @@
       const t = window.activeTicket && window.activeTicket.get();
       if (!t || !t.id) { toast('Load a ticket in the top bar first.'); return; }
       if (syncroBusy) { toast('A Syncro update is already running.'); return; }
+      if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Add this quote to the ticket'))) return;
       syncroBusy = true; tkBtn.disabled = true;
       try {
         const r = await window.syncro.postNote({ ticketId: t.id, subject: 'Repair quote', body: quoteHtml(id), hidden: true });

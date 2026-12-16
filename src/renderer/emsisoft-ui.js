@@ -627,6 +627,7 @@
     var ticket = window.activeTicket && window.activeTicket.get ? window.activeTicket.get() : null;
     if (!ticket) { toast('Pick a ticket first.', 'error'); return; }
     if (ctx && ctx.busy) { toast('Still working with Emsisoft. Please wait for it to finish.'); return; }
+    if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Deploy Emsisoft'))) return;
     ctx = { ticket: ticket, option: defaults.option, name: null, email: null };
     var mine = ctx;
     openModal();

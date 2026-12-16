@@ -57,6 +57,7 @@
       status('The ticket changed since you opened this. Close it and open the installer again so the agent enrols the right customer.', 'error');
       return;
     }
+    if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Install the agent'))) return;
     busy = true; els.go.disabled = true; els.cancel.disabled = true;
     const key = 'syncro-agent';
     try {

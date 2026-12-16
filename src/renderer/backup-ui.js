@@ -688,6 +688,7 @@
     if (busy) { toast('Another operation is running.'); return; }
     if (!nasTarget || !nasTarget.host || !nasTarget.share) { toast('Set up a backup target first.'); return; }
     const isImage = kind === 'image';
+    if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Back up into this ticket’s folder'))) return;
     const runner = isImage ? els.nasImageRunner : els.nasFilesRunner;
     const titleEl = isImage ? els.nasImageTitle : els.nasFilesTitle;
     const stateEl = isImage ? els.nasImageState : els.nasFilesState;
