@@ -48,7 +48,8 @@
       "**/idevice/**",
       "**/tools/**",
       "**/m365/**",
-      "**/bootdrive/**"
+      "**/bootdrive/**",
+      "**/bootrepair/**"
     ],
     "win": {
       "icon": "src/icon.ico",
