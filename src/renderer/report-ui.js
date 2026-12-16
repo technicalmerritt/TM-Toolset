@@ -251,7 +251,10 @@
         customerBody, technicianBody: B.technicianHtml(m),
         title: m.title || 'Service Report',
         standalone: B.standalone(customerBody, (m.title || 'Service Report') + (ticketNumber ? ' – Ticket #' + ticketNumber : '')),
-        syncroCustomer: B.syncroCustomerHtml(m), syncroTech: B.syncroTechHtml(m),
+        syncroCustomer: B.syncroCustomerHtml(m), syncroTech: B.syncroTechHtml(m), syncroTechOnly: B.syncroTechHtml(m, { privateOnly: true }),
+        // What of THIS build is already on the ticket, so a second press never
+        // posts the same note twice.
+        posted: { tech: false, cust: false, privateOnly: false },
         storedRecord: !!(rec && !rec.memoryOnly),
         timerNote: timerNote(job, steps, rec),
       };
@@ -479,6 +482,13 @@
     if (!(window.syncro && window.syncro.postNote && window.syncro.lookup)) { toast('Syncro is not set up. Add it in Settings.', 'error'); return; }
     const tk = builtTicket;
     const mine = built;
+    if (mine.posted && mine.posted.tech && (mine.posted.cust || mine.posted.privateOnly)) {
+      toast('This report is already on ticket #' + tk.number + '. To send a new copy, press Build report first.', 'error');
+      return;
+    }
+    // The private note went on last time but the customer's summary did not:
+    // this time only the summary is posted.
+    const techDone = !!(mine.posted && mine.posted.tech);
     const btn = els.syncro;
     const label = btn.textContent;
     posting = true;
@@ -496,26 +506,34 @@
       }
       // Unticked by default: the customer's summary goes on as well.
       const privOnly = { label: 'Post a private note only (the customer will not see it)', checked: false };
-      const go = window.tmConfirm ? await window.tmConfirm({
+      const go = window.tmConfirm ? await window.tmConfirm(techDone ? {
+        title: 'Post the customer’s summary to ticket #' + tk.number + '?',
+        message: '• Your technician copy is already on the ticket as a private note, so it is not posted again.\n• A summary for the customer goes on as a public comment. The customer can see it in the Syncro portal, and Syncro may email it to them, depending on your Syncro settings.',
+        okLabel: 'Post summary', cancelLabel: 'Cancel',
+      } : {
         title: 'Send the report to ticket #' + tk.number + '?',
         message: '• Your technician copy goes on as a private note.\n• A summary for the customer goes on as a public comment. The customer can see it in the Syncro portal, and Syncro may email it to them, depending on your Syncro settings.\n\nAttach the saved PDF to the ticket yourself afterwards.',
         checks: [privOnly],
         okLabel: 'Send', cancelLabel: 'Cancel',
       }) : true;
       if (!go) return;
-      const privateOnly = privOnly.checked === true;
+      const privateOnly = !techDone && privOnly.checked === true;
       // The question named ticket #tk. If the top bar or the report changed while it was open, stop.
       const now2 = ticketNow();
       if (!now2 || String(now2.id) !== String(tk.id) || built !== mine) {
         toast('The ticket or the report changed, so nothing was posted. Build the report again.', 'error');
         return;
       }
-      const a = await window.syncro.postNote({ ticketId: tk.id, subject: (mine.title || 'Service Report') + ' (technician copy)', body: mine.syncroTech, hidden: true });
-      if (!a || !a.ok) {
-        toast('Nothing was posted to ticket #' + tk.number + ': ' + ((a && (a.message || a.error)) || 'Syncro did not answer') + '. Check Syncro in Settings, then try again.', 'error');
-        return;
+      if (!techDone) {
+        const a = await window.syncro.postNote({ ticketId: tk.id, subject: (mine.title || 'Service Report') + ' (technician copy)', body: privateOnly ? mine.syncroTechOnly : mine.syncroTech, hidden: true });
+        if (!a || !a.ok) {
+          toast('Nothing was posted to ticket #' + tk.number + ': ' + ((a && (a.message || a.error)) || 'Syncro did not answer') + '. Check Syncro in Settings, then try again.', 'error');
+          return;
+        }
+        mine.posted.tech = true;
       }
       if (privateOnly) {
+        mine.posted.privateOnly = true;
         markReported('posted', mine);
         if (built !== mine) { toast('Report sent to ticket #' + tk.number + ' as a private note only.'); return; }
         sentOk = true;
@@ -526,11 +544,16 @@
       }
       const b = await window.syncro.postNote({ ticketId: tk.id, subject: mine.title || 'Service Report', body: mine.syncroCustomer, hidden: false });
       if (!b || !b.ok) {
-        const why = 'Your technician copy was posted as a private note, but the customer’s summary was not: ' + ((b && (b.message || b.error)) || 'Syncro did not answer') + '. Add the summary in Syncro yourself, so the private note is not posted twice.';
+        // While this report is still on screen, pressing Send again posts only
+        // the summary. Once it has gone (the ticket changed), a new build would
+        // post the private note again, so add the summary in Syncro instead.
+        const why = (techDone ? 'The customer’s summary was not posted: ' : 'Your technician copy was posted as a private note, but the customer’s summary was not: ') + ((b && (b.message || b.error)) || 'Syncro did not answer') + '.'
+          + (built === mine ? ' Press Send to Syncro again to post only the summary; the private note is not posted twice.' : ' Add the summary in Syncro yourself, so the private note is not posted twice.');
         if (built === mine) setSent('warn', 'Only your copy was sent to ticket #' + tk.number, why);
         else toast('Only your copy was sent to ticket #' + tk.number + '. ' + why, 'error');
         return;
       }
+      mine.posted.cust = true;
       markReported('posted', mine);
       // The ticket was changed or cleared while posting: the report on screen has gone, so say it here.
       if (built !== mine) { toast('Report sent to ticket #' + tk.number + ': your copy as a private note, the summary as a public comment.'); return; }
