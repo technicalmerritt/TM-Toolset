@@ -28,7 +28,7 @@
     agent: { title: 'Install the Syncro agent', why: 'Checked against the customer on the ticket.', go: { click: '#ticketAgent', needs: 'ticket' }, open: 'Install agent', auto: 'agent', when: 'managed' },
     emsisoft: { title: 'Install Emsisoft', why: 'Antivirus for this customer.', go: { click: '#ticketDeployEms', needs: 'ticket' }, open: 'Deploy Emsisoft', auto: 'emsisoft', when: 'managed' },
     drives: { title: 'Drive health', why: 'Wear, errors and temperature of every drive.', go: { tab: 'drives' }, auto: 'drives' },
-    battery: { title: 'Battery health', why: 'How much of its original capacity is left.', go: { tab: 'battery' }, auto: 'battery', when: 'laptop' },
+    battery: { title: 'Battery health', why: 'Capacity left, and any swelling: a lifting trackpad, a bulging case or a gap at the seams.', go: { tab: 'battery' }, auto: 'battery', when: 'laptop' },
     scan: { title: 'Issue scan', why: 'Security, stability, storage and maintenance problems in one pass.', go: { tab: 'scanner' }, auto: 'scan' },
     quick: { title: 'Quick checks', why: 'Drives, battery, crashes, devices and network at a glance.', go: { tab: 'overview' }, auto: 'overview' },
     symptom: { title: 'Diagnose by symptom', why: 'Follow the guide for what the customer reported.', go: { tab: 'diagnose' } },
@@ -52,6 +52,20 @@
     capacity: { title: 'Fake-capacity test', why: 'For USB sticks, SD cards and drives of unknown origin.', go: { tab: 'drives' }, optional: true },
     gpu: { title: 'Graphics card check', why: 'Model, memory and signs of a re-flashed or mining card.', go: { tab: 'gpu' } },
     activation: { title: 'Windows activation', why: 'Is Windows genuine and activated?', go: { tab: 'information' } },
+    // Hands-on checks. No tool does these, so they have no `go` and are ticked by hand.
+    unbox: { title: 'Check it arrived undamaged', why: 'Case, screen and ports, and that the charger and everything else is in the box.', go: null },
+    lookover: { title: 'Look it over', why: 'Case, hinges, screen, keyboard, ports and charger cable. Note any damage before you start.', go: null },
+    inside: { title: 'Look inside', why: 'Loose or damaged cables, burnt or swollen parts, liquid marks, corrosion and heavy dust.', go: null },
+    dust: { title: 'Clean out the dust', why: 'Vents, fans and heatsink. Hold each fan still while you blow it out.', go: null },
+    fans: { title: 'Check the fans', why: 'Each fan spins freely with no grinding or rattle, and speeds up under load.', go: null },
+    paste: { title: 'Renew the thermal paste', why: 'If it still runs hot after cleaning: new paste, and new pads on a laptop.', go: null, optional: true },
+    charger: { title: 'Check the charger', why: 'Right wattage, cable not frayed or kinked, plug firm in its socket, and it charges.', go: null, when: 'laptop' },
+    screenkeys: { title: 'Screen, keyboard and trackpad', why: 'Dead pixels, marks and backlight bleed. Try every key and the trackpad buttons.', go: null },
+    drivenoise: { title: 'Listen to the drive', why: 'Clicking, grinding or repeated spin-ups: stop and clone it first, as more use can finish it off.', go: null },
+    basics: { title: 'Check the simple things', why: 'Power lead and socket, the switch on the power supply, the charger light, the monitor cable and its input.', go: null },
+    drain: { title: 'Drain the power', why: 'Unplug it and take the battery out if it comes out. Hold the power button for 30 seconds, then try again.', go: null },
+    reseat: { title: 'Reseat memory and cables', why: 'Memory, graphics card, drives and power cables. Try one memory stick at a time.', go: null },
+    cables: { title: 'Cables and power', why: 'Damaged or strained cables, overloaded extension leads, and that the surge protector or UPS works.', go: null },
   };
 
   // group title, then step ids
@@ -60,7 +74,7 @@
       id: 'newpc', name: 'New PC setup', blurb: 'Out of the box to ready for the customer.', mins: 45, ico: 'newpc',
       asks: ['managed'],
       groups: [
-        ['Record it', ['ticket', 'asset', 'spec']],
+        ['Record it', ['ticket', 'unbox', 'asset', 'spec']],
         ['Clean it up', ['updates', { id: 'debloat', preset: 'newpc' }, { id: 'privacy', preset: 'newpc' }, 'startup', 'drivers']],
         ['Protect it', ['agent', 'emsisoft', 'drives', 'battery']],
         ['Hand it over', ['qc']],
@@ -71,34 +85,36 @@
       asks: ['data'],
       groups: [
         ['Book it in', ['ticket', 'intake', 'backup']],
-        ['Find the fault', ['scan', 'symptom', 'crash', 'drives', 'battery']],
+        ['Find the fault', ['scan', 'symptom', 'crash', 'drives', 'battery', 'inside']],
         ['Quote and fix', ['quote', 'fix']],
         ['Hand it over', ['qc', 'report']],
       ],
     },
     {
-      id: 'tuneup', name: 'Tune-up', blurb: 'Slow or cluttered PC that otherwise works.', mins: 30, ico: 'tune',
+      id: 'tuneup', name: 'Tune-up', blurb: 'Slow or cluttered PC that otherwise works.', mins: 45, ico: 'tune',
       asks: [],
       groups: [
-        ['Look first', ['ticket', 'scan', 'drives']],
-        ['Speed it up', ['cleanup', 'startup', 'debloatask', 'updates', 'drivers', 'thermals']],
+        ['Look first', ['ticket', 'lookover', 'scan', 'drives', 'battery']],
+        ['Clean it inside', ['dust', 'fans', 'thermals', 'paste']],
+        ['Speed it up', ['cleanup', 'startup', 'debloatask', 'updates', 'drivers']],
+        ['Hand it over', ['qc', 'report']],
+      ],
+    },
+    {
+      id: 'health', name: 'Health check', blurb: 'Quick once-over with a report for the customer.', mins: 15, ico: 'health',
+      asks: [],
+      groups: [
+        ['Look', ['ticket', 'lookover', 'quick', 'scan', 'drives', 'battery', 'fans']],
         ['Hand it over', ['report']],
       ],
     },
     {
-      id: 'health', name: 'Health check', blurb: 'Quick once-over with a report for the customer.', mins: 10, ico: 'health',
-      asks: [],
-      groups: [
-        ['Look', ['ticket', 'quick', 'scan', 'drives', 'battery']],
-        ['Hand it over', ['report']],
-      ],
-    },
-    {
-      id: 'visit', name: 'Maintenance visit', blurb: 'Regular check for a managed client.', mins: 20, ico: 'visit',
+      id: 'visit', name: 'Maintenance visit', blurb: 'Regular check for a managed client.', mins: 30, ico: 'visit',
       asks: [], fixed: { managed: true },
       groups: [
-        ['Look', ['ticket', 'scan', 'updates', 'drives', 'battery']],
-        ['Protection', ['agent', 'emsisoft', 'backups']],
+        ['Look', ['ticket', 'lookover', 'scan', 'updates', 'drives', 'battery']],
+        ['Clean it', ['dust', 'fans']],
+        ['Protection', ['agent', 'emsisoft', 'backups', 'cables']],
         ['Record it', ['report']],
       ],
     },
@@ -106,7 +122,7 @@
       id: 'data', name: 'Back up or move data', blurb: 'Save their files, or move them to a new PC.', ico: 'data',
       asks: [], fixed: { data: true },
       groups: [
-        ['Before you copy', ['ticket', 'drives']],
+        ['Before you copy', ['ticket', 'drivenoise', 'drives']],
         ['Copy', ['copy', 'verify']],
         ['New PC', ['restore']],
       ],
@@ -115,16 +131,17 @@
       id: 'dead', name: 'Won’t start', blurb: 'No power, no picture or won’t boot.', ico: 'dead',
       asks: [],
       groups: [
-        ['Work through it', ['ticket', 'power', 'boottools', 'drives', 'firmware', 'board']],
+        ['Simple things first', ['ticket', 'basics', 'drain', 'charger']],
+        ['Work through it', ['power', 'reseat', 'inside', 'boottools', 'drives', 'firmware', 'board']],
       ],
     },
     {
-      id: 'used', name: 'Second-hand check', blurb: 'Is it what it claims to be? Ready to sell?', mins: 25, ico: 'used',
+      id: 'used', name: 'Second-hand check', blurb: 'Is it what it claims to be? Ready to sell?', mins: 35, ico: 'used',
       asks: [],
       groups: [
         ['Is it genuine?', ['auth', 'gpu', 'activation', 'capacity']],
-        ['What condition is it in?', ['drives', 'battery', 'scan']],
-        ['Hand it over', ['report']],
+        ['What condition is it in?', ['lookover', 'screenkeys', 'charger', 'inside', 'fans', 'drives', 'battery', 'scan']],
+        ['Hand it over', ['dust', 'qc', 'report']],
       ],
     },
   ];

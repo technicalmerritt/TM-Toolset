@@ -327,12 +327,22 @@
   }
   function renderPicker(host) {
     const head = el('div', 'job-pick__head');
+    if (entry && entry.job && !stale) {
+      const cj = D.JOBS.find((j) => j.id === entry.job);
+      const back = btn('btn btn--sm btn--ghost', '← Back to ' + (cj ? cj.name : 'the job'));
+      back.dataset.fkey = 'pick:back';
+      back.addEventListener('click', () => { pickerOpen = false; render(); const t = document.getElementById('jobPlanTitle'); if (t) t.focus(); });
+      head.appendChild(back);
+    }
     const h = el('h2', 'job-pick__title', 'What’s the job?'); h.id = 'jobPickTitle'; h.tabIndex = -1;
     head.appendChild(h);
-    const skip = btn('job-link', (entry && entry.job) ? 'Keep the current job' : 'No job, just show me the tools');
-    skip.dataset.fkey = 'pick:skip';
-    skip.addEventListener('click', () => { if (entry && entry.job) { pickerOpen = false; render(); const t = document.getElementById('jobPlanTitle'); if (t) t.focus(); } else noJob(); });
-    head.appendChild(skip);
+    // With a job under way the Back button above returns to it; otherwise offer "no job".
+    if (!(entry && entry.job && !stale)) {
+      const skip = btn('job-link', (entry && entry.job) ? 'Keep the current job' : 'No job, just show me the tools');
+      skip.dataset.fkey = 'pick:skip';
+      skip.addEventListener('click', () => { if (entry && entry.job) { pickerOpen = false; render(); const t = document.getElementById('jobPlanTitle'); if (t) t.focus(); } else noJob(); });
+      head.appendChild(skip);
+    }
     host.appendChild(head);
     host.appendChild(el('p', 'muted job-pick__sub', 'Pick one and the app lines up the right tools in the right order for this PC. You can skip any step.'));
     const grid = el('div', 'job-cards');
@@ -422,6 +432,10 @@
     const c = counts();
     const cur = currentStep();
     const head = el('div', 'job-plan__head');
+    const back = btn('btn btn--sm btn--ghost', '← Back to jobs');
+    back.dataset.fkey = 'plan:back';
+    back.addEventListener('click', () => { pickerOpen = true; render(); const t = document.getElementById('jobPickTitle'); if (t) t.focus(); });
+    head.appendChild(back);
     const h = el('h2', 'job-plan__title', planned.job.name); h.id = 'jobPlanTitle'; h.tabIndex = -1;
     head.appendChild(h);
     const opts = el('div', 'job-plan__opts');
@@ -432,10 +446,6 @@
       if (used) opts.appendChild(answerChip(k));
     }
     head.appendChild(opts);
-    const change = btn('btn btn--sm btn--ghost', 'Change job');
-    change.dataset.fkey = 'plan:change';
-    change.addEventListener('click', () => { pickerOpen = true; render(); const t = document.getElementById('jobPickTitle'); if (t) t.focus(); });
-    head.appendChild(change);
     host.appendChild(head);
 
     if (stale) {
