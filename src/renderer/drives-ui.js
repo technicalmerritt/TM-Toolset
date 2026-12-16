@@ -812,10 +812,22 @@
       (dr.powerOnHours != null ? ' · ' + e(dr.powerOnHours) + ' h on' : '') +
       (dr.wearPct != null && smartIsKnown(dr) ? ' · wear ' + e(dr.wearPct) + '%' : '') +
       '<br><em>Based on:</em> ' + e(a.basis) + ' · <em>SMART source:</em> ' + e(dr.smartSource || 'n/a') +
-      (window.TMDriveOpt && window.TMDriveOpt.syncroLine(dr) ? '<br>' + e(window.TMDriveOpt.syncroLine(dr)) : '') + '</p>';
+      (window.TMDriveOpt && window.TMDriveOpt.syncroLine(dr) ? '<br>' + e(window.TMDriveOpt.syncroLine(dr)) : '') +
+      '<br>' + driveIdLine(dr) + '</p>';
     // Carry the specific surface-scan / health reasons into the note too.
     if (a.reasons && a.reasons.length) html += '<ul>' + a.reasons.map((r) => '<li>' + e(r) + '</li>').join('') + '</ul>';
     return html;
+  }
+  // Serial and firmware for warranty claims. A USB adapter that hides the real
+  // serial (all zeros) is said plainly rather than posted as if it were real.
+  function driveIdLine(dr) {
+    const e = window.tmEsc || ((s) => s);
+    const serial = (dr.serial || '').trim();
+    const fw = (dr.firmware || '').trim();
+    const sPart = serialIsPlaceholder(serial)
+      ? 'Serial <strong>not readable</strong>' + (looksBridged(dr) ? ' (hidden by the USB adapter; connect the drive directly to read it)' : '')
+      : 'Serial <strong>' + e(serial) + '</strong>';
+    return sPart + (fw && !/^0+$/.test(fw) ? ' · Firmware ' + e(fw) : '');
   }
   // Wait for the optimisation status so it's in the note. The button is busy meanwhile (so a second
   // click can't post twice), and the ticket is checked again before posting.
