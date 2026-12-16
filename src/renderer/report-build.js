@@ -604,6 +604,10 @@
       skipped: [...new Set(arr(rp.skipped).concat(arr(pIn.skipped)).map(String))],
     };
     partial.any = !!(partial.before.length || partial.after.length || partial.skipped.length);
+    // Only readings from the start were missed: say that, not "today".
+    partial.text = partial.after.length || partial.skipped.length
+      ? 'Some readings could not be taken today, so they are left out of this report.'
+      : 'Some readings from when it came in could not be taken, so they are left out of this report.';
 
     // ---- health now ----
     const health = [];
@@ -820,7 +824,7 @@
     return '<div class="rep-head">' + brand + '<div class="rep-title"><h2>' + esc(m.title || 'Service Report') + '</h2><span>' + esc(m.subtitle) + '</span></div></div>'
       + '<div class="rep-meta">' + meta.map(([k, v]) => '<div><span>' + esc(k) + '</span><b>' + esc(v) + '</b></div>').join('') + '</div>'
       + '<p class="rep-verdict' + (m.warn ? ' rep-verdict--warn' : '') + '">' + esc(m.verdict) + '</p>'
-      + (m.partial.any ? '<p class="rep-partial">Some readings could not be taken today, so they are left out of this report.</p>' : '');
+      + (m.partial.any ? '<p class="rep-partial">' + esc(m.partial.text) + '</p>' : '');
   }
   function sec(title, inner) { return '<div class="rep-sec"><h3>' + esc(title) + '</h3>' + inner + '</div>'; }
   function kv(list) { return '<div class="rep-kv">' + list.map((r) => '<div class="rep-k">' + esc(r.k) + '</div><div>' + esc(r.v) + pill(r.pill) + '</div>').join('') + '</div>'; }
@@ -902,7 +906,7 @@
   function ul(list) { return '<ul>' + list.map((s) => '<li>' + s + '</li>').join('') + '</ul>'; }
   function syncroCustomerHtml(m) {
     let h = '<p><strong>' + esc(m.brand.name) + ' — ' + esc(m.title || 'Service Report') + '</strong><br>' + esc(m.subtitle) + ' · ' + esc(m.dates) + '</p><p>' + esc(m.verdict) + '</p>';
-    if (m.partial.any) h += '<p>Some readings could not be taken today, so they are left out of this report.</p>';
+    if (m.partial.any) h += '<p>' + esc(m.partial.text) + '</p>';
     if (m.did.length) h += '<p><strong>What we did</strong></p>' + ul(m.did.map(esc));
     if (m.note) h += '<p>Note from your technician: ' + esc(m.note) + '</p>';
     if (m.rows.length) h += '<p><strong>Before and after</strong></p>' + ul(m.rows.map((r) => esc(r.label) + ': ' + esc(r.before) + ' → ' + esc(r.now)));
