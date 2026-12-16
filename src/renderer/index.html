@@ -2523,10 +2523,11 @@
           </label>
           <p class="muted settings-hint">In Syncro: <strong>Admin → RMM Settings → Migration Tools → Agent Installer</strong>. Paste the <strong>$InstallerUrl</strong> line from that script (the account-wide installer that honours the customer). It is kept on this USB stick only. Per-customer links are refused, and never paste the Lookup Key.</p>
         </div>
-        <p class="muted settings-hint">TM Toolset checks the ticket's customer with Syncro, downloads your account-wide installer, checks it is signed by <strong>Servably</strong> (Syncro) and runs it for that customer. It stops if Syncro's installer names a different customer. Afterwards it asks Syncro which customer this PC was filed under, and only says <strong>Confirmed</strong> if that matches the ticket.</p>
+        <p class="muted settings-hint">TM Toolset checks the ticket's customer with Syncro, downloads your account-wide installer, checks it is signed by <strong>Servably</strong> (Syncro) and runs it for that customer. It stops if Syncro's installer names a different customer. Afterwards it asks Syncro which customer this PC was filed under, and only says <strong>Confirmed</strong> if that matches the ticket. <strong>Download installer</strong> saves the same checked installer to your Downloads folder, with a file that runs it for this customer, so you can run it yourself.</p>
         <p id="agentStatus" class="info-line" role="status" aria-live="polite"></p>
         <div class="modal__actions">
           <button id="agentCancel" class="btn btn--ghost" type="button">Close</button>
+          <button id="agentDownload" class="btn btn--ghost" type="button">Download installer</button>
           <button id="agentGo" class="btn btn--primary" type="button">Install agent</button>
         </div>
       </div>

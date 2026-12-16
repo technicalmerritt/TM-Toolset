@@ -319,6 +319,7 @@ contextBridge.exposeInMainWorld('agent', {
   forCustomer: (args) => ipcRenderer.invoke('agent:forCustomer', args),
   setLink: (args) => ipcRenderer.invoke('agent:setLink', args),
   install: (args) => ipcRenderer.invoke('agent:install', args),
+  download: (args) => ipcRenderer.invoke('agent:download', args),
   onProgress: (cb) => {
     const handler = (_e, payload) => cb(payload);
     ipcRenderer.on('agent:progress', handler);

@@ -357,6 +357,57 @@ function agentState(opts) {
   });
 }
 
+// Is there anything to uninstall in Settings > Apps? Reads the machine-wide
+// Uninstall keys (64-bit and 32-bit views) for a Syncro, Kabuto or RepairTech
+// entry. Read-only: nothing is changed or removed. Entries Windows hides from
+// Settings > Apps (SystemComponent = 1, or no uninstall command) do not count.
+//   'present'  an entry Settings > Apps shows;
+//   'none'     no such entry;
+//   'unknown'  the query failed, timed out or could not be read.
+const UNINSTALL_QUERY = [
+  "$ErrorActionPreference = 'Stop'",
+  "$keys = @('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*')",
+  "$list = @(foreach ($k in $keys) { Get-ItemProperty -Path $k -ErrorAction SilentlyContinue | Where-Object { ([string]$_.DisplayName + ' ' + [string]$_.Publisher) -match 'syncro|kabuto|repairtech|servably' } | ForEach-Object { @{ name = [string]$_.DisplayName; publisher = [string]$_.Publisher; system = [string]$_.SystemComponent; uninstall = [bool]([string]$_.UninstallString) } } })",
+  "ConvertTo-Json -Compress -Depth 3 -InputObject @{ ok = $true; entries = $list }",
+].join('; ');
+const UNINSTALL_NAME = /^(?:Syncro|Kabuto|RepairTech)\b/i;
+const UNINSTALL_PUBLISHER = /\b(?:Serv(?:er)?ably|RepairTech|Syncro|Kabuto)\b/i;
+function parseUninstallEntries(stdout) {
+  const text = String(stdout || '');
+  const a = text.indexOf('{'), b = text.lastIndexOf('}');
+  if (a < 0 || b <= a) return { state: 'unknown' };
+  let j;
+  try { j = JSON.parse(text.slice(a, b + 1)); } catch { return { state: 'unknown' }; }
+  if (!j || j.ok !== true) return { state: 'unknown' };
+  let list = j.entries;
+  if (list == null) list = [];
+  if (!Array.isArray(list) && typeof list === 'object' && Array.isArray(list.value)) list = list.value;
+  if (!Array.isArray(list)) list = [list];
+  const visible = list.filter((e) => e && (UNINSTALL_NAME.test(String(e.name || '').trim()) || UNINSTALL_PUBLISHER.test(String(e.publisher || '')))
+    && String(e.name || '').trim() && String(e.system || '').trim() !== '1' && e.uninstall !== false);
+  return { state: visible.length ? 'present' : 'none' };
+}
+function uninstallEntry(opts) {
+  const o = opts || {};
+  const platform = o.platform || process.platform;
+  const run = o.execFile || execFile;
+  if (platform !== 'win32') return Promise.resolve({ state: 'unknown' });
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (r) => { if (!done) { done = true; clearTimeout(guard); resolve(r); } };
+    const ms = o.timeoutMs || AGENT_STATE_MS;
+    const guard = setTimeout(() => finish({ state: 'unknown' }), ms + 2000);
+    try {
+      run(psPath(), ['-NoProfile', '-NonInteractive', '-Command', UNINSTALL_QUERY], { windowsHide: true, timeout: ms }, (err, stdout) => {
+        if (err) return finish({ state: 'unknown' });
+        let r;
+        try { r = parseUninstallEntries(stdout); } catch { r = { state: 'unknown' }; }
+        finish(r);
+      });
+    } catch { finish({ state: 'unknown' }); }
+  });
+}
+
 // --- Download ---------------------------------------------------------------
 // Follow redirects ourselves so every hop can be checked (https only, and no
 // hop may point at a per-customer installer).
@@ -698,7 +749,7 @@ async function installForCustomer({ url, customerId, expectedNames, destDir, onP
 }
 
 module.exports = {
-  parseInstallerLink, decodeInstaller, linkCustomer, isInstalled, agentState, parseAgentState, prepare, installForCustomer,
+  parseInstallerLink, decodeInstaller, linkCustomer, isInstalled, agentState, parseAgentState, uninstallEntry, parseUninstallEntries, prepare, installForCustomer,
   afterInstallerRun, installerSaid, cleanOutputLine,
   namesMatch, nameMatchesAny, installerLineCustomer, installerNamedCustomer, meaningfulSerial,
   isThisPc, snapshotAssets, pickAsset, bakedCustomer, thisPcIdentity,

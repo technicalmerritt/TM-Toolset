@@ -15,8 +15,9 @@
   let pending = null;   // ticket snapshot taken when the modal opened
   // What the running install is doing. Only 'check' (Syncro is being asked which
   // customer this PC was filed under) may be closed: the installer itself is
-  // never left running behind a closed window.
-  let phase = null;     // null | 'install' | 'check'
+  // never left running behind a closed window. 'download' is Download installer
+  // (busy too, so Install agent stays disabled until it has finished).
+  let phase = null;     // null | 'install' | 'check' | 'download'
   let progress = null;  // last structured progress from main: { phase, message, deadline, totalMs }
   let tick = null;      // countdown timer
   let showLater = null; // timer waiting for Customer view to end before showing a result
@@ -55,6 +56,9 @@
   function warnText(s) {
     const st = s && s.agentState;
     if (st === 'running') return 'The Syncro agent is already installed and running on this PC. Installing again runs Syncro’s installer for the ticket’s customer, and TM Toolset then checks with Syncro which customer this PC is filed under.';
+    // Nothing to uninstall in Settings > Apps: do not send them looking for it.
+    if (st === 'leftovers' && s.uninstallEntry === 'none') return 'Files from an old Syncro agent are on this PC, but it is not installed or running, and there is nothing to uninstall in Settings > Apps. You can still install: use Install agent, or Download installer and run it yourself.';
+    if (st === 'stopped' && s.uninstallEntry === 'none') return 'Parts of an old Syncro agent are on this PC, but it is not running, and there is nothing to uninstall in Settings > Apps. You can still install: use Install agent, or Download installer and run it yourself.';
     if (st === 'stopped' || st === 'leftovers') return 'Parts of an old Syncro agent are on this PC, but it is not running. Syncro’s installer may skip the install because of them. If the install does not finish, remove the old agent first (Settings > Apps > Syncro; it may ask for the uninstall code shown in the asset’s policy in Syncro), restart the PC, then try again.';
     if (s && s.installed) return 'Syncro agent files are on this PC, but TM Toolset could not check whether the agent is running.';
     return '';
@@ -86,6 +90,7 @@
     show(els.setup, !state.hasLink);
     if (els.link) els.link.value = '';
     els.go.disabled = false;
+    if (els.dl) els.dl.disabled = false;
     els.go.textContent = state.hasLink ? 'Install agent' : 'Save link and install';
     if (state.hasLink) {
       status('Installs the Syncro agent for the customer on ticket #' + t.number + '. TM Toolset checks the customer with Syncro before and after, and stops if anything does not match.');
@@ -128,7 +133,7 @@
   function onProgress(p) {
     if (!busy) return;
     if (p && typeof p === 'object') {
-      if (p.phase === 'install' || p.phase === 'check') phase = p.phase;
+      if (p.phase === 'install' || p.phase === 'check' || p.phase === 'download') phase = p.phase;
       progress = p;
       els.cancel.disabled = !closable();
       stopTick();
@@ -178,22 +183,30 @@
 
   const KIND = { confirmed: 'ok', mismatch: 'error', stopped: 'error', unconfirmed: 'warn', refused: 'error', failed: 'error' };
 
-  async function go() {
-    if (busy || !pending || !pending.customerId) return;
+  // The active ticket must still be the one the window was opened for.
+  function ticketUnchanged() {
     const live = window.activeTicket && window.activeTicket.get();
     if (!live || !live.customerId || String(live.customerId) !== String(pending.customerId) || String(live.number) !== String(pending.number)) {
       status('The ticket changed since you opened this. Close it and open the installer again so the agent enrols the right customer.', 'error');
-      return;
+      return false;
     }
+    return true;
+  }
+  function setButtons(on) { els.go.disabled = !on; if (els.dl) els.dl.disabled = !on; }
+
+  async function go() {
+    if (busy || !pending || !pending.customerId) return;
+    if (!ticketUnchanged()) return;
     if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Install the agent'))) return;
-    busy = true; phase = null; progress = null; mustSee = false; lastRes = null; els.go.disabled = true; els.cancel.disabled = true;
+    if (busy) return;
+    busy = true; phase = null; progress = null; mustSee = false; lastRes = null; setButtons(false); els.cancel.disabled = true;
     const key = 'syncro-agent';
     const ticketNo = pending.number;
     let res = null, verdict = 'failed';
     try {
       if (!state.hasLink) {
         const saved = await window.agent.setLink({ link: els.link.value });
-        if (!saved || !saved.ok || saved.cleared) { status((saved && saved.message) || 'Paste the account-wide installer link from Syncro.', 'error'); els.go.disabled = false; return; }
+        if (!saved || !saved.ok || saved.cleared) { status((saved && saved.message) || 'Paste the account-wide installer link from Syncro.', 'error'); setButtons(true); return; }
         state.hasLink = true; show(els.setup, false);
       }
       status('Checking the ticket and customer with Syncro…');
@@ -207,18 +220,64 @@
       status(resultText(res), KIND[verdict] || 'error');
       if (verdict === 'confirmed') els.go.textContent = 'Install again';
       if (res && res.ok === true && res.verdict === 'confirmed' && window.TMJobs) window.TMJobs.signal('agent', { text: 'Installed', kind: 'ok' });
-      els.go.disabled = false;
+      setButtons(true);
     } catch (e) {
       stopTick();
       verdict = 'failed';
       status('Failed: ' + ((e && e.message) || e) + '. Check the asset in Syncro before handing the PC back.', 'error');
-      els.go.disabled = false;
+      setButtons(true);
     } finally {
       window.TMActivity && window.TMActivity.end(key);
       stopTick();
       busy = false; phase = null; progress = null; els.cancel.disabled = false;
     }
     if (els.modal.hidden) resultWhileClosed(res, verdict, ticketNo);
+  }
+
+  // What to do with the saved files. The customer's name (as Syncro holds it)
+  // is for the technician only: left out while Customer view is showing.
+  function savedText(d) {
+    const cmd = String(d.cmdName || '');
+    let msg = 'Saved to ' + String(d.folder || 'Downloads') + '. Double-click ‘' + cmd + '’ (or right-click it and choose Run as administrator).';
+    const name = typeof d.expectedName === 'string' ? d.expectedName.trim() : '';
+    if (name && !customerView()) msg += ' The installer should name ' + name + ', the customer on ticket #' + d.ticketNumber + '. If it names anyone else, close it.';
+    else msg += ' If the installer names anyone other than the customer on ticket #' + d.ticketNumber + ', close it.';
+    msg += ' When it has finished, check this PC’s asset in Syncro is under the right customer before handing the PC back.';
+    return msg;
+  }
+
+  // "Download installer": main downloads and checks the installer exactly as for
+  // Install agent, saves it with a .cmd for this customer id and opens File
+  // Explorer. Nothing is run here.
+  async function download() {
+    if (busy || !pending || !pending.customerId) return;
+    if (!ticketUnchanged()) return;
+    if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Download the agent installer for this ticket'))) return;
+    if (busy) return;
+    busy = true; phase = 'download'; progress = null; mustSee = false; lastRes = null; setButtons(false); els.cancel.disabled = true;
+    const key = 'syncro-agent-download';
+    try {
+      if (!state.hasLink) {
+        const saved = await window.agent.setLink({ link: els.link.value });
+        if (!saved || !saved.ok || saved.cleared) { status((saved && saved.message) || 'Paste the account-wide installer link from Syncro.', 'error'); return; }
+        state.hasLink = true; show(els.setup, false); els.go.textContent = 'Install agent';
+      }
+      status('Checking the ticket and customer with Syncro…');
+      window.TMActivity && window.TMActivity.start(key, 'Downloading Syncro agent installer');
+      const res = await window.agent.download({ customerId: pending.customerId, ticketNumber: pending.number });
+      stopTick();
+      if (res && res.needsLink) { state.hasLink = false; show(els.setup, true); els.go.textContent = 'Save link and install'; }
+      if (res && res.ok === true && res.data) status(savedText(res.data), 'ok');
+      else status((res && res.message) || 'The installer could not be downloaded. Nothing was saved.', 'error');
+    } catch (e) {
+      stopTick();
+      status('Could not download the installer (' + ((e && e.message) || e) + '). Nothing was saved. Try again.', 'error');
+    } finally {
+      window.TMActivity && window.TMActivity.end(key);
+      stopTick();
+      busy = false; phase = null; progress = null; els.cancel.disabled = false;
+      setButtons(true);
+    }
   }
 
   async function refreshSettings() {
@@ -246,6 +305,7 @@
     els.link = $('#agentLink');
     els.status = $('#agentStatus');
     els.go = $('#agentGo');
+    els.dl = $('#agentDownload');
     els.cancel = $('#agentCancel');
     els.setLink = $('#agentSetLink');
     els.setSave = $('#agentSetSave');
@@ -255,6 +315,7 @@
 
     els.btn.addEventListener('click', open);
     els.go.addEventListener('click', go);
+    if (els.dl) els.dl.addEventListener('click', download);
     els.cancel.addEventListener('click', close);
     els.modal.addEventListener('click', (e) => { if (e.target === els.modal) close(); });
     // Escape closes it (not while the installer is downloading or running; during
