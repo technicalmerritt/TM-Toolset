@@ -926,7 +926,7 @@ checks on a scratch ticket and a scratch customer first.
   - Button wording: "Save handout" (the sample said "Save client handout").
   - The collapsed state on Windows 11 PCs is not drawn in the sample. Approve
     it or change it.
-  - Fix `collect.ps1` for the firewall row?
+  - Fix `collect.ps1` for the firewall row? Done in 0.85.1 (see §24.1).
 
 ### 23.7 Diagnosis and quote in one pass
 
@@ -961,3 +961,108 @@ checks on a scratch ticket and a scratch customer first.
   minimum window width.
 - PC Builder Customer view: no ticket panel, timer dialog, asset dialog or
   quote dialog can show.
+
+## 24. Polish, hands-on job steps and Back buttons (0.85.1)
+
+Built and tested in the Linux container only. Each change has its own test
+that fails on 0.85.0 and passes on 0.85.1. Nothing here has run on Windows, in
+Windows PowerShell 5.1 or against real Syncro.
+
+### 24.1 Loose ends from the 0.85.0 reviews
+
+- After "Save this PC to Syncro", the "This PC" chip and the amber warning
+  refresh straight away. Main also drops its 5-minute cached answer.
+- Feedback notes: every writer (add, edit, remove, and "Data on this stick"
+  delete) goes through one queue in `feedback-store.js`, with atomic writes.
+- `tmSyncroPost` now reports whether the note was posted and ignores a second
+  press while one is on its way. In "Diagnosis and quote", the button reads
+  "Note posted" and stays off until the diagnosis is changed.
+- `collect.ps1` firewall row: all profiles on now gives Pass, one or more off
+  gives Fail naming them, and a failed read gives "Not checked". Tested in
+  pwsh 7 with stubs only.
+- "Data on this stick": the guided-jobs count uses the same clock rule as the
+  delete. With a wrong clock, deleting jobs "older than N days" refuses and
+  says to set the date and time (or enter 0).
+- Accessibility: after a delete, focus goes to the card heading instead of the
+  status line. The Boot drive maker's confirm box always has a label.
+- **Check on Windows:**
+  - Run the Issue Scanner on a PC with every firewall profile on, then on one
+    with a single profile off. Expect Pass, then Fail naming that profile.
+  - On the bench, save a PC that Syncro files under another customer. The
+    amber warning and chip should update without a restart.
+  - With NVDA or Narrator, delete something in "Data on this stick". The
+    heading should be read, then the result.
+
+### 24.2 App-wide sweep (held Enter, wrong ticket, Customer view, clocks)
+
+- Held Enter or a double click now does one thing only on: Customer Report
+  "Send to Syncro" (it posted 40 notes before), the Parts Syncro buttons,
+  BIOS "Capture this PC" and "Save identity to Vault", the Tools "Get" dialog
+  (it now opens with Close focused; main refuses a second download of the same
+  file), and the PC Builder save form.
+- The wrong-customer question is now asked when stopping the labour timer
+  ("Log this time on the ticket"), and again at Emsisoft "Deploy now" and when
+  fetching install links. Emsisoft refuses if the top-bar ticket changed.
+- PC Builder "Save quote", the guided-job "Post summary" and the Customer
+  Report post nothing if the ticket changed while they were checking or
+  asking.
+- PC Builder Customer view: the button reads "Save quote", and no toast shows
+  a ticket number or Syncro error text. The ticket "found" toast is not shown.
+- The NAS backup log always says whether the delete-by note reached the ticket.
+- Checklists are not aged out or restamped on a PC whose clock reads before
+  2026 or is behind the saved checklists.
+- The backup register keeps an unreadable file as
+  `backup-register.json.corrupt-<ms>.bak` and never drops an entry that is not
+  yet due (so it can grow past 500).
+- Settings saves that used read-then-write now go through the config lock
+  (feed URLs, driver library, SDI, XGpro, driver packs, PC Builder settings,
+  agent link, boot drive folder and others).
+- Syncro requests give up after 20 seconds (reads) or 30 seconds (writes):
+  "Could not reach Syncro: Syncro did not answer within N seconds". The
+  ticket-customer check and the parts database test have 20-second limits.
+- **Owner decisions:**
+  - Are 20 and 30 seconds right? A note or line item that times out may still
+    have reached Syncro, and a retry could duplicate it.
+  - The backup register now grows past 500 when every entry is still due.
+    Would you prefer a hard cap with a warning?
+  - A clock that is **ahead** still ages out checklists, guided jobs and stick
+    data at start-up. From the stick alone it looks the same as a stick not
+    used for 90 days. One app-wide fix: remember the newest date seen on the
+    stick and skip pruning when the clock is more than a day past it, or check
+    against Syncro's server time. Which do you want?
+  - A checklist saved on a PC whose clock is ahead holds back ageing on
+    correct PCs until that date. Nothing is lost; it only keeps data longer.
+  - "No ticket #n found." still shows in Customer view (number only, no
+    name). Hide it too?
+- **Still to do (small, not yet changed):**
+  - Older handlers still read then write the config outside the lock:
+    `tools:list` (path healing), `tools:save`, `tools:delete`, `tools:launch`,
+    `tools:importFile`, `addPackScope`, and the agent store clean-up.
+  - The Syncro agent installer download has no time limit.
+  - The Customer Report preview uses `style=""`, which the CSP refuses on
+    screen (console only; the PDF is fine).
+  - Minor: the labour timer's Stop question has no held-Enter filter (it fails
+    safe); "Save identity to Vault" during a capture does nothing and says
+    nothing; a second NAS backup started while the first one's ticket note is
+    still posting can get that note line in its log.
+
+### 24.3 Hands-on steps in every guided job
+
+- New hand-ticked steps, with no Open button: check it arrived undamaged,
+  look it over, open it up, clean out dust, check the fans, replace thermal
+  paste (optional), check the charger (laptops), check the screen and keys,
+  listen to the drives, check the simple things, drain power, reseat parts,
+  and check the cables. The battery step now mentions swelling (a lifting
+  trackpad, a bulging case, a gap at the seams).
+- Tune-up is now 45 minutes, with "Look first", "Clean it inside", "Speed it
+  up" and "Hand it over". Health check, maintenance visit, data, dead PC and
+  used PC all gained the hands-on steps that fit them.
+- **Owner check:** read through each job on the bench and say if a step is
+  missing, in the wrong place, or should be optional.
+
+### 24.4 Back buttons in guided jobs (approved sample)
+
+- The step list has "← Back to jobs" top left, replacing "Change job".
+- The job list, opened from a running job, has "← Back to <job>". The "Keep
+  the current job" link is gone in that case.
+- Focus moves to the heading of the screen you land on.
