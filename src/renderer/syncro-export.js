@@ -23,6 +23,10 @@
   const sendingBtns = new WeakSet();
   const sendingNotes = new Set();
 
+  function customerView() {
+    return !!document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]');
+  }
+
   // subject: ticket comment subject; html: comment body (HTML)
   // Resolves to { ok: true } when Syncro accepted the note, or { ok: false } when it
   // was refused, failed, cancelled at the wrong-customer question, or not sent at all
@@ -43,11 +47,13 @@
       if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
       try {
         const res = await window.syncro.postNote({ ticketId: t.id, subject, body: html, hidden: true });
-        if (res && res.ok) { toast('Posted to ticket #' + t.number + ' as a private note.'); return { ok: true }; }
-        toast('Syncro: ' + ((res && res.message) || 'failed'), 'error');
+        // PC Builder's Customer view is on the screen the customer is looking at: no
+        // ticket number or Syncro error text there. Checked when each toast is shown.
+        if (res && res.ok) { toast(customerView() ? 'Saved.' : 'Posted to ticket #' + t.number + ' as a private note.'); return { ok: true }; }
+        toast(customerView() ? 'Could not save. The technician will check.' : 'Syncro: ' + ((res && res.message) || 'failed'), 'error');
         return { ok: false };
       } catch (e) {
-        toast('Syncro error: ' + ((e && e.message) || e), 'error');
+        toast(customerView() ? 'Could not save. The technician will check.' : 'Syncro error: ' + ((e && e.message) || e), 'error');
         return { ok: false };
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = label; }
