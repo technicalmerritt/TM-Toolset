@@ -135,6 +135,21 @@ contextBridge.exposeInMainWorld('news', {
 contextBridge.exposeInMainWorld('report', {
   saveHtml: (args) => ipcRenderer.invoke('report:saveHtml', args),
   logo: () => ipcRenderer.invoke('report:logo'),
+  // Readings for the customer report: updates, restart, antivirus, activation.
+  snapshot: (a) => ipcRenderer.invoke('report:snapshot', { since: Number(a && a.since) || 0, pending: !!(a && a.pending) }),
+  scanFacts: () => ipcRenderer.invoke('report:scanFacts'),
+  backupHeld: (a) => ipcRenderer.invoke('report:backupHeld', { ticketNumber: String((a && a.ticketNumber) == null ? '' : a.ticketNumber) }),
+  branding: () => ipcRenderer.invoke('report:branding'),
+  setTechnician: (a) => ipcRenderer.invoke('report:setTechnician', { name: String((a && a.name) == null ? '' : a.name) }),
+});
+
+// The job record behind the customer report, kept per Syncro ticket on the
+// stick. No customer name; serial numbers only as salted hashes (in main).
+contextBridge.exposeInMainWorld('jobRecord', {
+  get: (a) => ipcRenderer.invoke('jobrec:get', { ticketId: String((a && a.ticketId) == null ? '' : a.ticketId) }),
+  update: (a) => ipcRenderer.invoke('jobrec:update', { ticketId: String((a && a.ticketId) == null ? '' : a.ticketId), ticketNumber: String((a && a.ticketNumber) == null ? '' : a.ticketNumber), ops: a && a.ops }),
+  findRun: (a) => ipcRenderer.invoke('jobrec:findRun', { run: String((a && a.run) == null ? '' : a.run) }),
+  clear: (a) => ipcRenderer.invoke('jobrec:clear', { ticketId: String((a && a.ticketId) == null ? '' : a.ticketId) }),
 });
 
 contextBridge.exposeInMainWorld('thermal', {

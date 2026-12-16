@@ -1,0 +1,254 @@
+'use strict';
+// IPC for the customer report and the job record behind it.
+//
+//   jobrec:get           { ticketId }                     the ticket's job record (never its salt or PC hash), plus samePc
+//   jobrec:update        { ticketId, ticketNumber, ops }  apply changes (see job-record-store.js applyOps)
+//   jobrec:findRun       { run }                          which ticket a running job was recorded against (this PC only)
+//   jobrec:clear         { ticketId }                     delete one ticket's job record
+//   report:snapshot      { since, pending }               updates, restart, antivirus and activation readings
+//   report:scanFacts     (no arguments)                   the last Issue Scan as counts and flags only
+//   report:backupHeld    { ticketNumber }                 the newest NAS backup register entry for that ticket
+//   report:branding      (no arguments)                   shop name, logo, public contact details, technician name
+//   report:setTechnician { name }                         remember the technician's name on this stick
+//
+// Every handler returns { ok: true, data } or { ok: false, error }, with the
+// error in plain words saying what to do. The log gets counts only: never a
+// ticket number, name, note or path.
+
+const path = require('node:path');
+const fsp = require('node:fs/promises');
+const store = require('./job-record-store');
+
+const DEFAULT_BRAND = 'Technical Merritt Computer Services';
+const MAX_UPDATE_BYTES = 256 * 1024;
+const BAD = { ok: false, error: 'That request was not understood, so nothing was changed. Try again.' };
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const own = (o, k) => (isObj(o) && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
+const int = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : null);
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// The last Issue Scan as numbers and flags. Never a finding's title, detail or
+// recommendation: those can name drives, files, programs or user folders.
+function scanFacts(result, rules) {
+  if (!result || !isObj(result)) return null;
+  const counts = isObj(result.counts) ? result.counts : {};
+  const findings = Array.isArray(result.findings) ? result.findings : [];
+  const data = isObj(result.data) ? result.data : {};
+  const sys = isObj(data.system) ? data.system : {};
+  const sec = isObj(data.security) ? data.security : {};
+  const cats = {};
+  for (const f of findings) {
+    if (!f || (f.severity !== 'critical' && f.severity !== 'warning')) continue;
+    if (store.SCAN_CATS.has(f.category)) cats[f.category] = (cats[f.category] || 0) + 1;
+  }
+  const build = Number(sys.buildNumber) || 0;
+  const caption = String(sys.caption || '');
+  let win11 = '';
+  if (build >= 10240 && build < 22000 && !/server|LTS[CB]/i.test(caption) && rules && typeof rules.win11Readiness === 'function') {
+    try { const v = rules.win11Readiness(data).verdict; if (['ready', 'firmware', 'unsure', 'no'].includes(v)) win11 = v; } catch { win11 = ''; }
+  }
+  const avs = (Array.isArray(sec.avProducts) ? sec.avProducts : sec.avProducts ? [sec.avProducts] : []).filter((a) => a && a.name);
+  const activeAv = avs.some((a) => (Number(a.state) & 0x1000) !== 0);
+  const avOff = sec.defenderRTP === false && !activeAv ? true : (sec.defenderRTP === true || activeAv ? false : null);
+  const at = Date.parse(result.generatedAt || '');
+  return store.cleanScan({
+    at: Number.isFinite(at) ? at : Date.now(),
+    score: result.score, critical: counts.critical || 0, warning: counts.warning || 0, info: counts.info || 0,
+    cats,
+    eos: findings.some((f) => f && f.category === 'System' && /past end of support/i.test(String(f.title || ''))),
+    win11,
+    reboot: data.pendingReboot === true ? true : data.pendingReboot === false ? false : null,
+    activated: sec.activation == null ? null : Number(sec.activation) === 1,
+    avOff,
+  }, Date.now());
+}
+
+// What snapshot.ps1 sent, checked again here.
+function cleanSnapshot(d) {
+  const o = isObj(d) ? d : {};
+  const av = isObj(o.av) ? o.av : {};
+  const state = ['on', 'off', 'unknown'].includes(av.state) ? av.state : 'unknown';
+  return {
+    installedSince: int(o.installedSince, 0, 10000),
+    pending: int(o.pending, 0, 10000),
+    reboot: o.reboot === true ? true : o.reboot === false ? false : null,
+    av: { state, name: state === 'on' ? store.cleanName(av.name, 60) : '' },
+    activated: o.activated === true ? true : o.activated === false ? false : null,
+  };
+}
+
+function register(ipcMain, deps) {
+  const d = deps || {};
+  const log = typeof d.tmLog === 'function' ? (...a) => { try { d.tmLog(...a); } catch { /* never break a handler */ } } : () => {};
+  const dataDir = () => (typeof d.getDataDir === 'function' ? d.getDataDir() : String(d.getDataDir || ''));
+  const recordFile = () => path.join(dataDir(), store.FILE);
+  const records = store.createFileStore({
+    file: recordFile,
+    machineId: () => (typeof d.getMachineId === 'function' ? d.getMachineId() : ''),
+    onError: (what) => log('jobrec', what, 'failed'),
+  });
+  // Old cut-off writes and recovery copies of the file, once at start-up.
+  try { require('./stale-files').sweep(recordFile()).catch(() => {}); } catch { /* best effort */ }
+
+  // ---- the job record ----
+  ipcMain.handle('jobrec:get', async (_evt, args) => {
+    const key = store.validKey(own(args, 'ticketId'));
+    if (!key) return { ok: false, error: 'Load a ticket first. A job record is only kept against a ticket.' };
+    try { return { ok: true, data: await records.get(key) }; }
+    catch { return { ok: false, error: 'The job record could not be read from the USB stick. Check the stick is plugged in, then try again.' }; }
+  });
+
+  ipcMain.handle('jobrec:update', async (_evt, args) => {
+    if (!isObj(args)) return BAD;
+    const key = store.validKey(own(args, 'ticketId'));
+    if (!key) return { ok: false, error: 'Load a ticket first. A job record is only kept against a ticket.' };
+    const ops = own(args, 'ops');
+    if (!Array.isArray(ops) || !ops.length) return BAD;
+    if (ops.length > store.MAX_OPS) return { ok: false, error: 'Too many changes were sent at once, so nothing was saved. Try again.' };
+    let size = 0;
+    try { size = Buffer.byteLength(JSON.stringify(ops)); } catch { return BAD; }
+    if (size > MAX_UPDATE_BYTES) return { ok: false, error: 'That change to the job record was too large, so nothing was saved.' };
+    try {
+      const r = await records.update(key, own(args, 'ticketNumber'), ops);
+      if (!r.ok) { log('jobrec', 'update', 'refused', ops.length + ' op(s)'); return { ok: false, error: r.error }; }
+      log('jobrec', 'update', 'ok', ops.length + ' op(s)');
+      return { ok: true, data: { saved: true } };
+    } catch {
+      log('jobrec', 'update', 'failed', ops.length + ' op(s)');
+      return { ok: false, error: 'The job record could not be saved on the USB stick. Check the stick is plugged in and not full.' };
+    }
+  });
+
+  ipcMain.handle('jobrec:findRun', async (_evt, args) => {
+    const run = own(args, 'run');
+    if (typeof run !== 'string' || run.length > 40) return BAD;
+    try { return { ok: true, data: await records.findRun(run) }; }
+    catch { return { ok: false, error: 'The job record could not be read from the USB stick. Check the stick is plugged in, then try again.' }; }
+  });
+
+  ipcMain.handle('jobrec:clear', async (_evt, args) => {
+    const key = store.validKey(own(args, 'ticketId'));
+    if (!key) return { ok: false, error: 'No ticket is loaded, so there is no job record to delete.' };
+    try {
+      const r = await records.clear(key);
+      if (!r.ok) return { ok: false, error: r.error };
+      log('jobrec', 'clear', 'ok', r.removed + ' removed');
+      return { ok: true, data: { removed: r.removed } };
+    } catch { return { ok: false, error: 'The job record could not be deleted from the USB stick. Check the stick is plugged in, then try again.' }; }
+  });
+
+  // ---- readings only the report needs ----
+  // One run at a time for each kind of request; a second identical request
+  // shares the run already going.
+  const inflight = new Map();
+  ipcMain.handle('report:snapshot', async (_evt, args) => {
+    const since = Number(own(args, 'since'));
+    const pending = own(args, 'pending') === true;
+    if (typeof d.runPowerShellScript !== 'function') return { ok: false, error: 'The readings could not be taken. Restart TM Toolset and try again.' };
+    const okSince = Number.isFinite(since) && since > Date.UTC(2020, 0, 1) && since <= Date.now() + 60000;
+    const scriptArgs = [];
+    if (okSince) scriptArgs.push('-Since', new Date(since).toISOString());
+    if (pending) scriptArgs.push('-Pending');
+    const sig = scriptArgs.join(' ');
+    if (!inflight.has(sig)) {
+      const p = d.runPowerShellScript({ scriptPath: path.join(__dirname, 'report', 'snapshot.ps1'), scriptArgs, timeoutMs: pending ? 150000 : 30000 })
+        .finally(() => inflight.delete(sig));
+      inflight.set(sig, p);
+    }
+    try {
+      const out = await inflight.get(sig);
+      if (out && out.error) return { ok: false, error: 'Windows did not give the update and antivirus readings. They are left out of the report.' };
+      return { ok: true, data: cleanSnapshot(out) };
+    } catch {
+      return { ok: false, error: 'Windows did not give the update and antivirus readings in time. They are left out of the report.' };
+    }
+  });
+
+  ipcMain.handle('report:scanFacts', async () => {
+    try {
+      const last = d.scanner && typeof d.scanner.getLastResult === 'function' ? d.scanner.getLastResult() : null;
+      return { ok: true, data: scanFacts(last, d.rules || require('./scanner/rules')) };
+    } catch {
+      return { ok: false, error: 'The Issue Scan result could not be read. Run the scan again.' };
+    }
+  });
+
+  ipcMain.handle('report:backupHeld', async (_evt, args) => {
+    const num = store.validKey(own(args, 'ticketNumber'));
+    if (!num) return { ok: true, data: null };
+    try {
+      const list = require('./backup/backup-register').read(path.join(dataDir(), 'backup-register.json'));
+      let best = null;
+      for (const e of list) {
+        if (!isObj(e) || String(e.ticket) !== num || !DAY_RE.test(String(e.takenAt || '')) || !DAY_RE.test(String(e.deleteAfter || ''))) continue;
+        if (!best || e.takenAt > best.takenAt || (e.takenAt === best.takenAt && e.deleteAfter >= best.deleteAfter)) best = e;
+      }
+      return { ok: true, data: best ? { stage: best.stage === 'image' ? 'image' : 'files', takenAt: best.takenAt, deleteAfter: best.deleteAfter } : null };
+    } catch {
+      return { ok: true, data: null };
+    }
+  });
+
+  // ---- branding and the technician's name ----
+  const themeClean = require('./theme-clean');
+  async function readCfg() { try { return (typeof d.readConfig === 'function' ? await d.readConfig() : {}) || {}; } catch { return {}; } }
+  async function logoData(cfg, name) {
+    try {
+      const logo = (cfg && cfg.theme && cfg.theme.logo) || '';
+      if (themeClean.isLogoData(logo)) return logo;
+      const isTm = name === DEFAULT_BRAND;
+      let file = themeClean.isLogoFile(logo) ? logo : '';
+      // The TM logo only ever sits beside the TM name.
+      if (file && !isTm && /^logo-(light|dark)\.svg$/.test(file)) file = '';
+      if (!file && isTm) file = 'logo-light.svg';
+      if (!file) return '';
+      const buf = await fsp.readFile(path.join(__dirname, '..', 'renderer', path.basename(file)));
+      return 'data:image/svg+xml;base64,' + buf.toString('base64');
+    } catch { return ''; }
+  }
+  const capText = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
+
+  ipcMain.handle('report:branding', async () => {
+    try {
+      const cfg = await readCfg();
+      let name = '';
+      try { name = typeof d.brandName === 'function' ? String((await d.brandName()) || '').trim() : ''; } catch { name = ''; }
+      name = name || DEFAULT_BRAND;
+      let h = {};
+      try { const s = typeof d.readPcbSettings === 'function' ? await d.readPcbSettings() : null; h = (s && isObj(s.handout)) ? s.handout : {}; } catch { h = {}; }
+      const rep = isObj(cfg.report) ? cfg.report : {};
+      return {
+        ok: true,
+        data: {
+          name: capText(name, 80),
+          logo: await logoData(cfg, name),
+          contact: { phone: capText(h.phone, 40), email: capText(h.email, 80), address: capText(h.address, 160), website: capText(h.website, 80) },
+          technician: store.cleanTech(rep.technician),
+        },
+      };
+    } catch {
+      return { ok: false, error: 'The shop details could not be read. Check Settings > Branding, then try again.' };
+    }
+  });
+
+  ipcMain.handle('report:setTechnician', async (_evt, args) => {
+    const raw = own(args, 'name');
+    if (typeof raw !== 'string' || raw.length > 200) return BAD;
+    const name = store.cleanTech(raw);
+    if (raw.trim() && !name) return { ok: false, error: 'Type the technician’s name using letters, spaces, full stops, hyphens and apostrophes only (up to 60 characters).' };
+    if (typeof d.updateConfig !== 'function') return { ok: false, error: 'The name could not be saved. Restart TM Toolset and try again.' };
+    try {
+      await d.updateConfig((cfg) => {
+        cfg.report = isObj(cfg.report) ? cfg.report : {};
+        if (name) cfg.report.technician = name; else delete cfg.report.technician;
+      });
+      return { ok: true, data: { name } };
+    } catch {
+      return { ok: false, error: 'The name could not be saved on the USB stick. Check the stick is plugged in and not full.' };
+    }
+  });
+
+  return { records };
+}
+
+module.exports = { register, scanFacts, cleanSnapshot, DEFAULT_BRAND };

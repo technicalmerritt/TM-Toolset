@@ -43,7 +43,7 @@
     cleanup: { title: 'Clean up junk files', why: 'Free space taken by temporary files.', go: { tab: 'disktools', sub: ['data-sub', 'cleanup'] }, auto: 'cleanup' },
     backups: { title: 'Check their backups ran', why: 'Ask to see the last backup, or check their backup software.', go: null },
     qc: { title: 'Final checks', why: 'Sound, Wi-Fi, USB ports, keyboard, cleaned.', go: { tab: 'checklist', sub: ['data-cksub', 'qc'] }, auto: 'qc' },
-    report: { title: 'Customer report', why: 'A one-page summary to print or send.', go: { tab: 'report' }, auto: 'report' },
+    report: { title: 'Customer report', why: 'A summary of the work to print, save as a PDF or send to the ticket.', go: { tab: 'report' }, auto: 'report' },
     power: { title: 'Power and picture guide', why: 'Step-by-step for a PC that will not start.', go: { tab: 'diagnose', sub: ['data-dgsub', 'post'] } },
     boottools: { title: 'Boot tools', why: 'Memory test and rescue systems from a boot stick.', go: { tab: 'bootdrive' } },
     firmware: { title: 'Firmware', why: 'BIOS version, corruption and recovery.', go: { tab: 'bios' } },
@@ -66,6 +66,10 @@
     drain: { title: 'Drain the power', why: 'Unplug it and take the battery out if it comes out. Hold the power button for 30 seconds, then try again.', go: null },
     reseat: { title: 'Reseat memory and cables', why: 'Memory, graphics card, drives and power cables. Try one memory stick at a time.', go: null },
     cables: { title: 'Cables and power', why: 'Damaged or strained cables, overloaded extension leads, and that the surge protector or UPS works.', go: null },
+    // Parts fitted. Ticked by hand; the customer report then shows a new part
+    // instead of comparing the old part's health with the new one's.
+    newdrive: { title: 'Fit a new drive', why: 'Tick this if you replaced the drive. The report then shows a new drive instead of comparing health.', go: null, optional: true },
+    newbattery: { title: 'Fit a new battery', why: 'Tick this if you replaced the battery. The report then shows a new battery.', go: null, optional: true, when: 'laptop' },
   };
 
   // group title, then step ids
@@ -76,8 +80,8 @@
       groups: [
         ['Record it', ['ticket', 'unbox', 'asset', 'spec']],
         ['Clean it up', ['updates', { id: 'debloat', preset: 'newpc' }, { id: 'privacy', preset: 'newpc' }, 'startup', 'drivers']],
-        ['Protect it', ['agent', 'emsisoft', 'drives', 'battery']],
-        ['Hand it over', ['qc']],
+        ['Protect it', ['agent', 'emsisoft', 'drives', 'battery', 'scan']],
+        ['Hand it over', ['qc', 'report']],
       ],
     },
     {
@@ -86,7 +90,7 @@
       groups: [
         ['Book it in', ['ticket', 'intake', 'backup']],
         ['Find the fault', ['scan', 'symptom', 'crash', 'drives', 'battery', 'inside']],
-        ['Quote and fix', ['quote', 'fix']],
+        ['Quote and fix', ['quote', 'fix', 'newdrive', 'newbattery']],
         ['Hand it over', ['qc', 'report']],
       ],
     },
@@ -96,7 +100,7 @@
       groups: [
         ['Look first', ['ticket', 'lookover', 'scan', 'drives', 'battery']],
         ['Clean it inside', ['dust', 'fans', 'thermals', 'paste']],
-        ['Speed it up', ['cleanup', 'startup', 'debloatask', 'updates', 'drivers']],
+        ['Speed it up', ['cleanup', 'startup', 'debloatask', 'updates', 'drivers', 'newdrive']],
         ['Hand it over', ['qc', 'report']],
       ],
     },
@@ -125,6 +129,7 @@
         ['Before you copy', ['ticket', 'drivenoise', 'drives']],
         ['Copy', ['copy', 'verify']],
         ['New PC', ['restore']],
+        ['Hand it over', ['report']],
       ],
     },
     {
@@ -133,6 +138,7 @@
       groups: [
         ['Simple things first', ['ticket', 'basics', 'drain', 'charger']],
         ['Work through it', ['power', 'reseat', 'inside', 'boottools', 'drives', 'firmware', 'board']],
+        ['Hand it over', ['report']],
       ],
     },
     {
