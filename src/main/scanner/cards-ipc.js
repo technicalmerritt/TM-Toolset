@@ -64,11 +64,20 @@ function supportFor(sys) {
 
 const UNKNOWN_FIX = 'This Windows release is newer than this version of TM Toolset knows. Check its support dates on Microsoft\'s website.';
 
+// When the scan ran (collect.ps1's generatedAt), so the date on the note and the
+// handout, and the "days ago" ages, are those of the scan and not of the moment
+// the button was pressed. A missing or future time falls back to now.
+function scanTime(result) {
+  const t = Date.parse(str(obj(result).generatedAt));
+  const n = Date.now();
+  return Number.isFinite(t) && t <= n + 86400000 ? t : n;
+}
+
 // Both cards from one stored scan. Pure: `now` only for tests.
 function buildCards(result, now) {
   const data = obj(obj(result).data);
   const sys = obj(data.system);
-  const at = Number.isFinite(Number(now)) ? Number(now) : Date.now();
+  const at = Number.isFinite(Number(now)) ? Number(now) : scanTime(result);
   const sup = supportFor(sys);
   const w = win11.assess(data);
   const b = baseline.evaluate(data, { now: at, supportEnd: sup.end || undefined, unknownFix: sup.newer ? UNKNOWN_FIX : undefined });
@@ -175,14 +184,24 @@ function register(ipcMain, deps) {
     const last = scanner && typeof scanner.getLastResult === 'function' ? scanner.getLastResult() : null;
     return last ? buildCards(last) : null;
   };
-  const argsOf = (a) => (a && typeof a === 'object' && !Array.isArray(a) ? a : {});
+  // Only the object's own fields count (an inherited "which" or "ticketId" is ignored).
+  const argsOf = (a) => {
+    const o = a && typeof a === 'object' && !Array.isArray(a) ? a : {};
+    const own = (k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
+    return { which: own('which'), ticketId: own('ticketId') };
+  };
 
-  async function logoData() {
+  // The Branding logo, else the bundled TM logo, but only for the TM brand (as the
+  // PC Builder handout does): another shop's name is printed as text, never beside
+  // the TM logo.
+  async function logoData(shop) {
     try {
       const cfg = typeof d.readConfig === 'function' ? await d.readConfig() : {};
       const logo = (cfg && cfg.theme && cfg.theme.logo) || '';
       if (themeClean.isLogoData(logo)) return logo;
-      const file = themeClean.isLogoFile(logo) ? logo : 'logo-light.svg';
+      const isTm = !shop || shop === DEFAULT_BRAND;
+      const file = themeClean.isLogoFile(logo) ? logo : (isTm ? 'logo-light.svg' : '');
+      if (!file) return '';
       const buf = await fs.readFile(path.join(__dirname, '..', '..', 'renderer', path.basename(file)));
       return 'data:image/svg+xml;base64,' + buf.toString('base64');
     } catch {
@@ -252,8 +271,8 @@ function register(ipcMain, deps) {
         filters: [{ name: 'HTML page', extensions: ['html'] }],
       });
       if (!res || res.canceled || !res.filePath) return { ok: false, cancelled: true, error: 'Not saved.' };
-      const shop = typeof d.brandName === 'function' ? await d.brandName() : '';
-      const html = buildHandoutHtml(c.raw.baseline, { shop, logo: await logoData() });
+      const shop = line(typeof d.brandName === 'function' ? await d.brandName() : '', 80);
+      const html = buildHandoutHtml(c.raw.baseline, { shop, logo: await logoData(shop) });
       await fs.writeFile(res.filePath, html, 'utf8');
       log('scanner', 'security handout saved', String(c.raw.baseline.rows.length) + ' rows', '');
       return { ok: true, data: { path: res.filePath } };
@@ -264,4 +283,4 @@ function register(ipcMain, deps) {
   });
 }
 
-module.exports = { register, buildCards, buildHandoutHtml, noteHtml, supportFor };
+module.exports = { register, buildCards, buildHandoutHtml, noteHtml, supportFor, scanTime };
