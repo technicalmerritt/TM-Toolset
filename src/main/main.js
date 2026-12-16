@@ -1521,34 +1521,17 @@ function registerIpc() {
   });
 
   // ---- Feedback log: bugs/ideas the tech jots down, batched for review later ----
-  function fbPath() { return path.join(getDataDir(), 'feedback.json'); }
-  async function fbRead() { try { return JSON.parse(await fsp.readFile(fbPath(), 'utf8')); } catch { return { items: [] }; } }
-  async function fbWrite(d) { await fsp.writeFile(fbPath(), JSON.stringify(d, null, 2)); }
-  ipcMain.handle('feedback:list', async () => { const d = await fbRead(); return { ok: true, items: Array.isArray(d.items) ? d.items : [] }; });
+  // Every change goes through feedback-store.js, one at a time and written atomically,
+  // shared with Settings > Data on this stick (stickdata.js), so a note added during a
+  // delete cannot bring deleted notes back and two quick adds cannot lose one.
+  const feedbackStore = require('./feedback-store');
+  ipcMain.handle('feedback:list', async () => { const d = await feedbackStore.read(getDataDir()); return { ok: true, items: Array.isArray(d.items) ? d.items : [] }; });
   ipcMain.handle('feedback:add', async (_evt, args) => {
-    const d = await fbRead(); if (!Array.isArray(d.items)) d.items = [];
-    const item = {
-      id: 'fb' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-      type: (args && args.type) === 'idea' ? 'idea' : 'bug',
-      text: String((args && args.text) || '').trim(),
-      audio: (args && args.audio) ? String(args.audio) : '',
-      where: String((args && args.where) || '').trim(),
-      status: 'open',
-      created: new Date().toISOString()
-    };
-    if (!item.text && !item.audio) return { ok: false, error: 'empty' };
-    d.items.unshift(item); await fbWrite(d);
-    tmLog('feedback', 'added', 'ok', item.type === 'bug' ? 'bug' : 'idea');
-    return { ok: true, item };
+    const r = await feedbackStore.add(getDataDir(), args);
+    if (r.ok) tmLog('feedback', 'added', 'ok', r.item.type === 'bug' ? 'bug' : 'idea');
+    return r;
   });
-  ipcMain.handle('feedback:update', async (_evt, args) => {
-    const d = await fbRead(); const it = (d.items || []).find((x) => x.id === (args && args.id));
-    if (!it) return { ok: false, error: 'not-found' };
-    if (args.text != null) it.text = String(args.text).trim();
-    if (args.type) it.type = args.type === 'idea' ? 'idea' : 'bug';
-    if (args.status) it.status = args.status === 'done' ? 'done' : 'open';
-    await fbWrite(d); return { ok: true, item: it };
-  });
+  ipcMain.handle('feedback:update', async (_evt, args) => feedbackStore.update(getDataDir(), args));
   // Confine a renderer-supplied audio path to the feedback-audio directory AND
   // to a .webm file, so a tampered feedback.json / compromised renderer can't
   // make this Administrator process delete or open an arbitrary file. Returns
@@ -1563,14 +1546,12 @@ function registerIpc() {
     } catch { return null; }
   }
   ipcMain.handle('feedback:remove', async (_evt, args) => {
-    const d = await fbRead(); const before = (d.items || []).length;
-    d.items = (d.items || []).filter((x) => x.id !== (args && args.id));
-    await fbWrite(d);
+    const r = await feedbackStore.remove(getDataDir(), args);
     // Best-effort: drop any linked voice memo, but only a real .webm inside the
     // feedback-audio folder (never an arbitrary renderer-supplied path).
     const safe = safeFeedbackAudioPath(args && args.audioPath);
     if (safe) { try { await fsp.unlink(safe); } catch { /* ignore */ } }
-    return { ok: true, removed: before - d.items.length };
+    return { ok: true, removed: r.removed };
   });
   ipcMain.handle('feedback:saveAudio', async (_evt, args) => {
     try {

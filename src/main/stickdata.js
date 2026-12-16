@@ -271,6 +271,9 @@ function jobsStoreOf(ctx) {
   return ctx._jobs;
 }
 const queue = (ctx, name) => (typeof ctx.hooks[name] === 'function' ? ctx.hooks[name] : (fn) => fn());
+// Feedback notes are also changed by the feedback handlers in main.js. Both go
+// through the one queue in feedback-store.js, so neither can undo the other.
+const feedbackQueue = (ctx) => (typeof ctx.hooks.feedbackSerial === 'function' ? ctx.hooks.feedbackSerial : require('./feedback-store').serial);
 
 function pcbKind(kind) {
   return {
@@ -399,6 +402,17 @@ const STORES = {
       const a = await jobsStoreOf(ctx).ages();
       return { items: a.times.map((at) => ({ at })), bytes: f.st.size };
     },
+    // Counted by the store's own rule, the one removeOlder() uses: when this PC's
+    // clock looks wrong nothing can be aged, so the count is 0 and says why.
+    async count(ctx, test, days) {
+      const f = await plainFile(ctx, 'jobs.json', true);
+      if (!f || !f.st) return { count: 0 };
+      const store = jobsStoreOf(ctx);
+      if (typeof store.countOlder !== 'function') return { count: (await this.scan(ctx)).items.filter((i) => test(i.at)).length };
+      const r = await store.countOlder(days * DAY);
+      if (!r || r.ok === false) throw new Error('jobs');
+      return r.clock === false ? { count: 0, clockWrong: true } : { count: Math.max(0, Number(r.count) || 0) };
+    },
     async remove(ctx, test, days) {
       const f = await plainFile(ctx, 'jobs.json', true);
       if (!f || !f.st) return { removed: 0 };
@@ -473,7 +487,8 @@ const STORES = {
       const loose = memos.filter((m) => !linked.has(path.basename(m.full).toLowerCase()));
       return { items: items.map((x) => ({ at: parseTime(x.created) })).concat(loose.map((m) => ({ at: m.at }))), bytes: j.st.size + mBytes };
     },
-    async remove(ctx, test, days) {
+    remove(ctx, test, days) { return feedbackQueue(ctx)(() => this.removeNow(ctx, test, days)); },
+    async removeNow(ctx, test, days) {
       let removed = 0;
       const j = readJsonSync(ctx, 'feedback.json');
       const memos = await this.memos(ctx);
@@ -649,13 +664,23 @@ async function summaryAll(dataDir, hooks, now) {
   }
   return { items, failed, skipped: ctx.skipped };
 }
-// How many entries a delete would remove.
-async function countToRemove(dataDir, id, olderThanDays, hooks, now) {
+// How many entries a delete would remove, by the same rule the delete uses.
+// { count, clockWrong }: clockWrong when this PC's clock looks wrong, so a store
+// that refuses to age anything then (guided jobs) would remove none.
+async function countToRemoveDetail(dataDir, id, olderThanDays, hooks, now) {
   const days = validDays(olderThanDays);
   if (!Object.prototype.hasOwnProperty.call(STORES, id) || days === null) throw new Error('Refused.');
   const ctx = await context(dataDir, hooks, now);
   const test = testFor(ctx, days);
-  return (await STORES[id].scan(ctx)).items.filter((i) => test(i.at)).length;
+  const s = STORES[id];
+  if (typeof s.count === 'function') {
+    const r = await s.count(ctx, test, days);
+    return { count: Math.max(0, Number(r && r.count) || 0), clockWrong: !!(r && r.clockWrong) };
+  }
+  return { count: (await s.scan(ctx)).items.filter((i) => test(i.at)).length, clockWrong: false };
+}
+async function countToRemove(dataDir, id, olderThanDays, hooks, now) {
+  return (await countToRemoveDetail(dataDir, id, olderThanDays, hooks, now)).count;
 }
 async function remove(dataDir, id, olderThanDays, hooks, now) {
   const days = validDays(olderThanDays);
@@ -684,4 +709,4 @@ async function prune(dataDir, hooks, now) {
   return out;
 }
 
-module.exports = { STORE_IDS, ALL_JOBS, KEEP_DAYS, DUE_SOON_DAYS, validDays, storeName, summary, summaryAll, countToRemove, remove, prune, allowedRel };
+module.exports = { STORE_IDS, ALL_JOBS, KEEP_DAYS, DUE_SOON_DAYS, validDays, storeName, summary, summaryAll, countToRemove, countToRemoveDetail, remove, prune, allowedRel };

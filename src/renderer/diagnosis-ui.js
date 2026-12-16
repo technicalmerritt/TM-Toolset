@@ -21,6 +21,8 @@
   const RECO_MAX = 300;
   const QTY_MAX = 20;
   const LINES_MAX = 30;
+  const NOTE_LABEL = 'Post diagnosis note only';
+  const NOTE_DONE = 'Note posted';
   // Results that are about the paperwork, not the PC.
   const NOT_FINDINGS = new Set(['quote', 'report', 'asset', 'agent', 'emsisoft', 'intake', 'qc']);
   const RANK = { bad: 0, warn: 1, '': 2, ok: 3 };
@@ -133,7 +135,9 @@
   function setButtons() {
     const d = dlg;
     if (!d || !d.actNote) return;
-    d.actNote.disabled = d.busy;
+    // After a note went in, the button stays off (and says so) until the note would say something new.
+    d.actNote.disabled = d.busy || !!d.notePosted;
+    if (!d.busy) d.actNote.textContent = d.notePosted ? NOTE_DONE : NOTE_LABEL;
     d.actLines.disabled = d.busy || d.locked;
     d.actEst.disabled = d.busy || d.locked;
     d.closeX.disabled = d.busy;
@@ -178,10 +182,30 @@
     d.busy = true; setButtons(); status('');
     try {
       if (!stillSame(d)) return;
-      // tmSyncroPost asks the wrong-customer guard itself and posts a private note.
-      await window.tmSyncroPost(null, 'Diagnosis and quote', noteHtml());
+      // tmSyncroPost asks the wrong-customer guard itself, posts a private note and
+      // says how it went. It resolves { ok: true } only when Syncro took the note.
+      const html = noteHtml();
+      const key = noteKey(); // what is being posted (it may be edited while it goes)
+      const r = await window.tmSyncroPost(d.actNote, 'Diagnosis and quote', html);
+      if (r && r.ok === true && dlg === d) {
+        d.postedKey = key;
+        d.notePosted = noteKey() === key;
+        status('Note posted to ticket #' + d.ticket.number + '. Change the diagnosis to post another.');
+      }
     } catch { status('The note could not be posted. Check the connection, then try again.', true); }
     finally { if (dlg === d) { d.busy = false; setButtons(); } }
+  }
+  // What the note would say, without the date line, so it can be told whether it changed.
+  function noteKey() { return noteHtml().replace(/<p><em>Prepared with TM Toolset[\s\S]*$/, ''); }
+  // A change to the findings, the recommended line or the lines: the note can be posted
+  // again. Changed back to exactly the note already posted, it would be a duplicate: off.
+  function noteEdited() {
+    const d = dlg;
+    if (!d || !d.postedKey || d.busy) return;
+    const same = noteKey() === d.postedKey;
+    if (same === !!d.notePosted) return;
+    d.notePosted = same;
+    setButtons();
   }
 
   async function confirmSend(d, lines, what, okLabel) {
@@ -402,7 +426,7 @@
       d.status = st;
       panel.appendChild(st);
       const acts = el('div', 'modal__actions dxq__actions');
-      d.actNote = btn('btn btn--ghost', 'Post diagnosis note only');
+      d.actNote = btn('btn btn--ghost', NOTE_LABEL);
       d.actLines = btn('btn', 'Add lines to ticket');
       d.actEst = btn('btn btn--primary', 'Create estimate in Syncro');
       d.actNote.addEventListener('click', postNote);
@@ -410,6 +434,8 @@
       d.actEst.addEventListener('click', createEstimate);
       acts.append(d.actNote, d.actLines, d.actEst);
       panel.appendChild(acts);
+      cols.addEventListener('input', noteEdited);
+      cols.addEventListener('change', noteEdited);
     }
     overlay.appendChild(panel);
     overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close(); });

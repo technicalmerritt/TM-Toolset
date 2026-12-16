@@ -21,6 +21,7 @@
   const RETRY_GAP_MS = 30000;
   const MAX_TICKETS = 10;
   const GUARD_WAIT_MS = 8000;  // longest an action is held for a lookup that is still on its way
+  const MAX_REFRESHES = 10;    // per run: fresh looks after this PC was saved to Syncro
 
   let answer = null;   // { assets: [{ id, customerId }], openTickets: [...], via }
   let settled = false; // main gave a final answer; no more lookups this run
@@ -32,6 +33,9 @@
   let waitedOut = null; // a lookup the guard already gave up waiting for (it is not waited for twice)
   let asking = false;  // a guard question is on screen, or the guard is waiting for a lookup
   let started = false; // the start-up delay has passed
+  let gen = 0;          // which lookup is the newest; an older answer is never used
+  let refreshWanted = false; // a fresh look is due once the lookup on its way is in (or Customer view is left)
+  let refreshes = 0;
   const cleared = new Set(); // ticket ids marked "This ticket is right"
   const els = {};
 
@@ -92,18 +96,29 @@
 
   // Returns the lookup on its way (a promise that never rejects), or null when none
   // was started: already answered, used up, too soon, or not allowed right now.
-  function lookup() {
-    if (busy) return inFlight;
-    if (settled || lookups >= MAX_LOOKUPS) return null;
+  // fresh: this PC was just saved to Syncro, so the answer held may be out of date.
+  // It is asked again even after a final answer (main drops its own copy when a PC
+  // is saved), but never while another lookup is on its way: it waits for that one.
+  function lookup(fresh) {
+    if (busy) { if (fresh) refreshWanted = true; return inFlight; }
     if (!(window.syncro && typeof window.syncro.thisPc === 'function')) return null;
-    if (customerView()) return null;
+    if (customerView()) { if (fresh) refreshWanted = true; return null; }
     const now = Date.now();
-    if (lookups && now - lastAt < RETRY_GAP_MS) { retryLater(); return null; }
-    busy = true; lookups++; lastAt = now;
+    if (fresh) {
+      if (refreshes >= MAX_REFRESHES) return null;
+      refreshes++;
+    } else {
+      if (settled || lookups >= MAX_LOOKUPS) return null;
+      if (lookups && now - lastAt < RETRY_GAP_MS) { retryLater(); return null; }
+      lookups++;
+    }
+    busy = true; lastAt = now;
+    const my = ++gen;
     inFlight = (async () => {
       let res = null;
       try { res = await window.syncro.thisPc(); } catch { res = null; }
       busy = false; inFlight = null;
+      if (my !== gen) return; // a newer lookup has started since; its answer is the one to use
       if (res && res.ok && res.data && res.data.configured !== false && res.data.serialKnown === true) {
         settled = true;
         take(res.data);
@@ -112,10 +127,19 @@
       }
       // Anything else (Syncro not set up, offline, no usable serial): no chip, no warning.
       // It is tried again while a ticket is loaded, up to MAX_LOOKUPS times in all.
+      // (A fresh look that gets no answer keeps the answer already held.)
       evaluate();
+      if (refreshWanted) { refreshWanted = false; lookup(true); return; }
       if (!settled) retryLater();
     })().catch(() => { busy = false; inFlight = null; });
     return inFlight;
+  }
+
+  // This PC was saved to Syncro: look it up again so the chip, the warning and the
+  // "For this PC" tickets match what Syncro now holds, without restarting the app.
+  function refresh() {
+    if (!started) { refreshWanted = true; return; } // looked up fresh once the start-up delay has passed
+    lookup(true);
   }
 
   // No answer yet and a ticket is loaded: the fail-safe is off for that ticket, so try
@@ -296,6 +320,7 @@
   }
 
   window.tmTicketGuard = Object.freeze({ warning, confirm: confirmAction });
+  window.tmThisPc = Object.freeze({ refresh });
 
   window.addEventListener('DOMContentLoaded', () => {
     if (!build()) return;
@@ -306,7 +331,11 @@
       window.activeTicket.onChange((t) => { evaluate(); if (t && started) lookup(); });
     }
     // Look this PC up once, after the window has painted and start-up work has settled.
-    const begin = () => { started = true; lookup(); };
+    const begin = () => {
+      started = true;
+      // A PC saved before this point may have made an earlier answer out of date.
+      if (refreshWanted) { refreshWanted = false; lookup(true); } else lookup();
+    };
     setTimeout(() => {
       if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(begin, { timeout: 3000 });
       else begin();
@@ -314,7 +343,10 @@
     // Started in Customer view: the lookup waits until the technician is back in the tech view.
     const pcb = document.getElementById('panel-pcbuilder');
     if (pcb && typeof MutationObserver === 'function') {
-      new MutationObserver(() => { if (started && (!lookups || ticket())) lookup(); }).observe(pcb, { attributes: true, attributeFilter: ['hidden', 'data-view'] });
+      new MutationObserver(() => {
+        if (started && refreshWanted && !busy && !customerView()) { refreshWanted = false; lookup(true); return; }
+        if (started && (!lookups || ticket())) lookup();
+      }).observe(pcb, { attributes: true, attributeFilter: ['hidden', 'data-view'] });
     }
   });
 })();

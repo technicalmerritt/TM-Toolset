@@ -206,7 +206,16 @@ $sec = [ordered]@{}
 $sec.defenderRTP        = $mp.RealTimeProtectionEnabled
 $sec.defenderAV         = $mp.AntivirusEnabled
 $sec.defenderSigAgeDays = $mp.AntivirusSignatureAge
-$sec.firewallDisabled   = Safe { @(Get-NetFirewallProfile | Where-Object { -not $_.Enabled } | Select-Object -ExpandProperty Name) }
+# The profiles that are off, always as a list: [] when every profile is on, one or more
+# names otherwise. null only when the profiles could not be read. (Returned through Safe,
+# PowerShell would unroll the list: an empty one would arrive as null and one name as a
+# bare string, so it is built here and assigned directly.)
+$fwOff = $null
+try {
+  $fwProfiles = @(Get-NetFirewallProfile -ErrorAction Stop)
+  if ($fwProfiles.Count -gt 0) { $fwOff = @($fwProfiles | Where-Object { -not $_.Enabled } | ForEach-Object { [string]$_.Name }) }
+} catch { $fwOff = $null }
+$sec.firewallDisabled   = $fwOff
 $sec.avProducts         = Safe { Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct | ForEach-Object { [ordered]@{ name = $_.displayName; state = $_.productState } } }
 $sec.uac                = Safe { (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA }
 $sec.activation         = Safe {

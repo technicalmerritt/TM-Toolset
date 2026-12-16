@@ -155,14 +155,22 @@
   }
 
   // After a delete: put focus back on the button used if it can still take
-  // it, otherwise on the status line, so it is never lost.
+  // it, otherwise on the card's heading, so it is never lost. (Not on the
+  // status line: focus there would read it twice, or read nothing when it is
+  // empty. The heading says where you are, then the status line is announced.)
   function keepFocus(btn) {
-    setTimeout(() => {
-      try {
-        if (btn && !btn.disabled && btn.isConnected) btn.focus();
-        else if (statusEl) statusEl.focus();
-      } catch { /* ignore */ }
-    }, 30);
+    return new Promise((done) => {
+      setTimeout(() => {
+        try {
+          if (btn && !btn.disabled && btn.isConnected) btn.focus();
+          else {
+            const h = $('stickTitle');
+            if (h) { h.tabIndex = -1; h.focus(); }
+          }
+        } catch { /* ignore */ }
+        done();
+      }, 30);
+    });
   }
 
   async function runDelete(id, days, what, btn) {
@@ -170,18 +178,24 @@
     let r;
     try { r = await window.stickData.delete(id, days); } catch { r = null; }
     setBusy(false);
-    if (!r) { const m = 'The delete could not be started, so nothing was deleted. Try again.'; say(m); toast(m, true); }
-    else if (r.ok && r.data && r.data.nothing) say(what + ': ' + (days ? 'nothing is older than ' + days + (days === 1 ? ' day' : ' days') + ', so nothing was deleted.' : 'there was nothing to delete.'));
+    let msg = '', toastMsg = '', toastErr = false;
+    if (!r) { msg = toastMsg = 'The delete could not be started, so nothing was deleted. Try again.'; toastErr = true; }
+    else if (r.ok && r.data && r.data.nothing) msg = what + ': ' + (days ? 'nothing is older than ' + days + (days === 1 ? ' day' : ' days') + ', so nothing was deleted.' : 'there was nothing to delete.');
     else if (r.ok && r.data) {
       const n = Number(r.data.removed) || 0;
-      let msg = what + ': ' + fmtCount(n) + (n === 1 ? ' item' : ' items') + ' deleted.';
+      msg = what + ': ' + fmtCount(n) + (n === 1 ? ' item' : ' items') + ' deleted.';
       if (r.data.failed) msg += ' Some items could not be deleted. Check the USB stick is plugged in and not write-protected, then try again.';
-      say(msg);
-      toast(msg, !!r.data.failed);
-    } else if (r.cancelled) say('Nothing was deleted.');
-    else { const m = r.error || 'The delete did not work, so nothing was deleted. Try again.'; say(m); toast(m, true); }
+      toastMsg = msg; toastErr = !!r.data.failed;
+    } else if (r.cancelled) msg = 'Nothing was deleted.';
+    else { msg = toastMsg = r.error || 'The delete did not work, so nothing was deleted. Try again.'; toastErr = true; }
+    if (toastMsg) toast(toastMsg, toastErr);
+    say('');
     await load(true);
-    keepFocus(btn);
+    // load() says so when a list could not be read: keep that message too.
+    const unread = !!statusEl && statusEl.textContent === UNREAD;
+    // Focus first, then the status line, so the move does not cut its announcement short.
+    await keepFocus(btn);
+    say(unread ? msg + ' ' + UNREAD : msg);
   }
 
   async function deleteOne(id, btn) {

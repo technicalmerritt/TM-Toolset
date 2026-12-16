@@ -208,6 +208,24 @@ function create({ file, onError }) {
     const list = Object.keys(db.machines).filter((id) => MACHINE_RE.test(id) && db.machines[id] && typeof db.machines[id] === 'object');
     return { times: list.map((id) => Number(db.machines[id].updatedAt)), bytes: list.length ? Buffer.byteLength(JSON.stringify(db.machines)) : 0 };
   }
+  // The one rule for which jobs an "older than" removal takes, shared by
+  // countOlder() and removeOlder() so the count asked about is what goes.
+  // null: the clock cannot be trusted, so nothing can be aged.
+  function olderIds(db, age, now) {
+    if (age > 0 && !clockOk(db, now)) return null;
+    return Object.keys(db.machines).filter((id) => {
+      const e = db.machines[id];
+      return age === 0 || !(Number(e && e.updatedAt) >= now - age);
+    });
+  }
+  // How many jobs removeOlder(olderThanMs) would remove now. Read-only.
+  // { ok, count, clock: false } when this PC's clock looks wrong (count is 0).
+  async function countOlder(olderThanMs) {
+    const age = Number(olderThanMs);
+    if (!(Number.isFinite(age) && age >= 0)) return { ok: false, count: 0, error: 'Choose which jobs to remove.' };
+    const ids = olderIds(await read(), age, Date.now());
+    return ids ? { ok: true, count: ids.length } : { ok: true, count: 0, clock: false };
+  }
   // Remove jobs not changed for longer than olderThanMs (0 = all). An age
   // test is only made when this PC's clock is believable (see clockOk).
   function removeOlder(olderThanMs) {
@@ -216,19 +234,17 @@ function create({ file, onError }) {
       if (!(Number.isFinite(age) && age >= 0)) return { ok: false, removed: 0, error: 'Choose which jobs to remove.' };
       const db = await read();
       const now = Date.now();
-      if (age > 0 && !clockOk(db, now)) return { ok: true, removed: 0, clock: false };
+      const ids = olderIds(db, age, now);
+      if (!ids) return { ok: true, removed: 0, clock: false };
       let removed = 0;
-      for (const id of Object.keys(db.machines)) {
-        const e = db.machines[id];
-        if (age === 0 || !(Number(e && e.updatedAt) >= now - age)) { delete db.machines[id]; removed++; }
-      }
+      for (const id of ids) { delete db.machines[id]; removed++; }
       if (!removed) return { ok: true, removed: 0 };
       const ok = await write(db);
       return ok ? { ok: true, removed } : { ok: false, removed: 0, error: 'Saved jobs could not be removed from the USB stick.' };
     });
   }
 
-  return { get, save, clear, count, clearAll, ages, removeOlder };
+  return { get, save, clear, count, clearAll, ages, countOlder, removeOlder };
 }
 
 module.exports = { create, sanitize, prune, cleanNote, clockOk, JOB_IDS, STEP_IDS, NOTE_WORDS, MAX_AGE_DAYS };

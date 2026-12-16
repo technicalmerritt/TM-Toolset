@@ -17,23 +17,41 @@
   }
   window.tmEsc = esc;
 
+  // A post on its way, per button (or per subject when no button is passed), so a
+  // second press while the first is still going does not post the same note twice.
+  const sendingBtns = new WeakSet();
+  const sendingSubjects = new Set();
+
   // subject: ticket comment subject; html: comment body (HTML)
+  // Resolves to { ok: true } when Syncro accepted the note, or { ok: false } when it
+  // was refused, failed, cancelled at the wrong-customer question, or not sent at all
+  // (no ticket, nothing to send, or the same post already on its way: busy: true).
+  // Callers that ignore the result still get the same messages as before.
   window.tmSyncroPost = async function (btn, subject, html) {
     const t = window.activeTicket && window.activeTicket.get();
-    if (!t) { toast('Load a ticket in the top bar first.', 'error'); return; }
-    if (!html) { toast('Nothing to send yet — run this tab first.', 'error'); return; }
-    // Wrong-customer fail-safe (thispc-ui.js): asks first while the amber warning is showing.
-    if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Send this to the ticket'))) return;
-    const label = btn ? btn.textContent : '';
-    if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
+    if (!t) { toast('Load a ticket in the top bar first.', 'error'); return { ok: false }; }
+    if (!html) { toast('Nothing to send yet — run this tab first.', 'error'); return { ok: false }; }
+    const key = String(subject == null ? '' : subject);
+    if (btn ? sendingBtns.has(btn) : sendingSubjects.has(key)) return { ok: false, busy: true };
+    if (btn) sendingBtns.add(btn); else sendingSubjects.add(key);
     try {
-      const res = await window.syncro.postNote({ ticketId: t.id, subject, body: html, hidden: true });
-      if (res && res.ok) toast('Posted to ticket #' + t.number + ' as a private note.');
-      else toast('Syncro: ' + ((res && res.message) || 'failed'), 'error');
-    } catch (e) {
-      toast('Syncro error: ' + ((e && e.message) || e), 'error');
+      // Wrong-customer fail-safe (thispc-ui.js): asks first while the amber warning is showing.
+      if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Send this to the ticket'))) return { ok: false, cancelled: true };
+      const label = btn ? btn.textContent : '';
+      if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
+      try {
+        const res = await window.syncro.postNote({ ticketId: t.id, subject, body: html, hidden: true });
+        if (res && res.ok) { toast('Posted to ticket #' + t.number + ' as a private note.'); return { ok: true }; }
+        toast('Syncro: ' + ((res && res.message) || 'failed'), 'error');
+        return { ok: false };
+      } catch (e) {
+        toast('Syncro error: ' + ((e && e.message) || e), 'error');
+        return { ok: false };
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = label; }
+      }
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = label; }
+      if (btn) sendingBtns.delete(btn); else sendingSubjects.delete(key);
     }
   };
 
@@ -52,12 +70,12 @@
       if (t) parts.push(t);
     }
     let text = parts.join('\n\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-    if (!text) { window.tmSyncroPost(btn, subject, ''); return; }
+    if (!text) return window.tmSyncroPost(btn, subject, '');
     let truncated = false;
     if (text.length > 20000) { text = text.slice(0, 20000); truncated = true; }
     let html = '<pre style="font-family:Consolas,\'Courier New\',monospace;white-space:pre-wrap;font-size:12px;line-height:1.4">' + esc(text) + '</pre>';
     if (truncated) html += '<p><em>(truncated — open TM Toolset for the full results)</em></p>';
-    window.tmSyncroPost(btn, subject, html);
+    return window.tmSyncroPost(btn, subject, html);
   };
 
   // Declarative wiring: any button with data-syncro-target posts that target's

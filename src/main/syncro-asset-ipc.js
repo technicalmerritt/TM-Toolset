@@ -25,6 +25,8 @@ function register(ipcMain, deps) {
   const syncro = deps.syncro;
   const syncroAgent = deps.syncroAgent || require('./syncro-agent');
   const log = typeof deps.tmLog === 'function' ? deps.tmLog : () => {};
+  // A PC saved: the "this PC" check (syncro-thispc-ipc.js) must not answer from its old copy.
+  const pcSaved = typeof deps.onPcSaved === 'function' ? deps.onPcSaved : () => require('./syncro-thispc-ipc').forget();
 
   const NOT_SET = { ok: false, error: 'Syncro is not set up yet. Add your subdomain and API token in Settings, then try again.' };
   const NO_TICKET = { ok: false, error: 'No ticket is set. Pick the ticket in the top bar first.' };
@@ -151,6 +153,7 @@ function register(ipcMain, deps) {
       if (r && r.ok) {
         const d = r.data;
         log('syncro', 'asset saved', (d.assetId ? 'asset #' + d.assetId : 'asset') + ', ticket #' + id + ', ' + (d.updated ? 'updated' : 'created'), d.linked ? 'linked' : (d.linkSkipped ? 'link skipped' : 'not linked'));
+        if (kind === 'pc') { try { pcSaved(); } catch { /* the check refreshes on its own within minutes */ } }
         return { ok: true, data: { assetId: d.assetId, created: !!d.created, updated: !!d.updated, linked: !!d.linked, linkSkipped: !!d.linkSkipped, warning: d.warning || '' } };
       }
       const res = out(r);

@@ -16,6 +16,11 @@ const CACHE_SHORT_MS = 30 * 1000;  // a failure or "no usable serial" is not ret
 
 const EMPTY = () => ({ serialKnown: false, assets: [], openTickets: [], via: '' });
 
+// Called when this PC has just been saved to Syncro (syncro-asset-ipc.js): the answer
+// kept in memory may now be wrong, so the next lookup asks Syncro again.
+const forgetters = new Set();
+function forget() { for (const f of forgetters) { try { f(); } catch { /* ignore */ } } }
+
 function register(ipcMain, deps) {
   const { syncro, syncroAgent, settings } = deps;
   const tmLog = typeof deps.tmLog === 'function' ? deps.tmLog : () => {};
@@ -24,6 +29,8 @@ function register(ipcMain, deps) {
   let identity = null; // this PC's { serial, hostnames }, kept for the run once a real serial is read
   let cached = null;   // { at, ttl, host, result }
   let running = null;  // { host, promise }: one lookup at a time, shared by every caller
+  let epoch = 0;       // bumped by forget(): a lookup started before it is not kept or shared
+  forgetters.add(() => { epoch++; cached = null; running = null; });
 
   async function readIdentity() {
     if (identity) return identity;
@@ -78,9 +85,10 @@ function register(ipcMain, deps) {
       if (running && running.host === host) return await running.promise;
 
       const job = { host, promise: null };
+      const mine = epoch;
       job.promise = lookup(subdomain, token).then((result) => {
         const good = !!(result && result.ok && result.data && result.data.serialKnown);
-        cached = { at: now(), ttl: good ? CACHE_OK_MS : CACHE_SHORT_MS, host, result };
+        if (mine === epoch) cached = { at: now(), ttl: good ? CACHE_OK_MS : CACHE_SHORT_MS, host, result };
         return result;
       }).finally(() => { if (running === job) running = null; });
       running = job;
@@ -92,4 +100,4 @@ function register(ipcMain, deps) {
   });
 }
 
-module.exports = { register, CACHE_OK_MS, CACHE_SHORT_MS };
+module.exports = { register, forget, CACHE_OK_MS, CACHE_SHORT_MS };

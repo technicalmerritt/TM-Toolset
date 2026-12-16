@@ -27,6 +27,7 @@ const BUSY = { ok: false, error: 'The app is still deleting from the stick. Wait
 const BAD = { ok: false, error: 'That delete request was not understood, so nothing was deleted. Close Settings, open it again and try once more.' };
 const NO_DIALOG = { ok: false, error: 'The app could not ask you to confirm, so nothing was deleted. Restart TM Toolset and try again.' };
 const CANCELLED = { ok: false, cancelled: true, error: 'Cancelled. Nothing was deleted.' };
+const CLOCK_WRONG = 'This PC’s clock looks wrong, so the app cannot tell how old the guided job records are and none can be deleted by age. Nothing was deleted. Set the date and time in Windows, or enter 0 to delete them all.';
 const READ_FAIL = 'The data on this stick could not be read. Check the USB stick is still plugged in, then open this page again.';
 
 function dataDir(d) { try { return typeof d.getDataDir === 'function' ? d.getDataDir() : String(d.getDataDir || ''); } catch { return ''; } }
@@ -81,14 +82,17 @@ function register(ipcMain, deps) {
       const ids = id === 'all-jobs' ? stick.ALL_JOBS : [id];
       const counts = [];
       let unread = 0;
+      let clockWrong = false; // a store that will not age anything on this PC's clock (guided jobs)
       for (const s of ids) {
         let n = 0;
-        try { n = await stick.countToRemove(dir, s, days, hooks); } catch { n = 0; unread++; }
+        try { const c = await stick.countToRemoveDetail(dir, s, days, hooks); n = c.count; if (c.clockWrong) clockWrong = true; } catch { n = 0; unread++; }
         if (n > 0) counts.push([s, n]);
       }
       const total = counts.reduce((x, c) => x + c[1], 0);
       // A list that could not be read is never reported as "nothing to delete".
       if (!total && unread) { log('stickdata', 'delete', 'failed', unread + ' store(s) unreadable'); return { ok: false, error: READ_FAIL }; }
+      // Nothing can go because the clock is not believable: say so, not "nothing is older".
+      if (!total && clockWrong) { log('stickdata', 'delete', 'refused', 'clock looks wrong'); return { ok: false, clock: true, error: CLOCK_WRONG }; }
       if (!total) return { ok: true, data: { removed: 0, nothing: true } };
 
       let message, detail;
@@ -104,6 +108,7 @@ function register(ipcMain, deps) {
         if (id === 'backup-register') detail += '\n\nThis register is the only record of which customer backups are on the NAS and when each should be deleted. Note any that are still due first.';
         if (id === 'settings-copies') detail += '\n\nYour current settings and saved keys are not affected.';
       }
+      if (clockWrong) detail += '\n\nGuided job records are left as they are: this PC’s clock looks wrong, so their age cannot be trusted.';
       if (unread) detail += '\n\nSome lists could not be read, so they are left as they are.';
       let yes = false;
       try { yes = await d.askDestructive(message, detail, 'Delete'); } catch { return NO_DIALOG; }

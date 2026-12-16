@@ -769,6 +769,12 @@
       String(tk.customerId) === els.assetModal.dataset.customerId && String(tk.id) === els.assetModal.dataset.ticketId;
   }
 
+  // This PC is now in Syncro (or up to date there): the top bar's "This PC" check
+  // (thispc-ui.js) looks again, so its chip and warning are right without a restart.
+  function thisPcSaved() {
+    try { if (window.tmThisPc && typeof window.tmThisPc.refresh === 'function') window.tmThisPc.refresh(); } catch { /* the check stays as it was */ }
+  }
+
   // One save at a time: a double click or a held Enter starts one save, not several.
   let assetBusy = false;
   async function doCreateAsset() {
@@ -859,6 +865,7 @@
       if (res && res.ok) {
         say(window.tmAssetSave.resultText(res.data, tk), res.data && res.data.linked && !res.data.warning ? undefined : 'error');
         if (window.TMJobs) window.TMJobs.signal('asset', { text: 'Saved to Syncro', kind: 'ok' });
+        thisPcSaved();
       } else {
         say('Saving to Syncro' + (tk.number != null && tk.number !== '' ? ' for ticket #' + tk.number : '') + ' did not work. ' + ((res && (res.error || res.message)) || ''), 'error');
       }
@@ -883,6 +890,7 @@
         const said = assetCtl.showResult(res.data);
         say(said, res.data && res.data.linked && !res.data.warning ? undefined : 'error');
         if (window.TMJobs) window.TMJobs.signal('asset', { text: 'Saved to Syncro', kind: 'ok' });
+        thisPcSaved();
       } else {
         const why = (res && (res.error || res.message)) || 'Could not save to Syncro. Try again.';
         assetCtl.saving(false);
