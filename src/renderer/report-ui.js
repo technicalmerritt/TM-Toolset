@@ -494,12 +494,16 @@
         toast('Ticket #' + tk.number + ' could not be confirmed in Syncro, so nothing was posted. Pick the ticket again.', 'error');
         return;
       }
+      // Unticked by default: the customer's summary goes on as well.
+      const privOnly = { label: 'Post a private note only (the customer will not see it)', checked: false };
       const go = window.tmConfirm ? await window.tmConfirm({
         title: 'Send the report to ticket #' + tk.number + '?',
         message: '• Your technician copy goes on as a private note.\n• A summary for the customer goes on as a public comment. The customer can see it in the Syncro portal, and Syncro may email it to them, depending on your Syncro settings.\n\nAttach the saved PDF to the ticket yourself afterwards.',
-        okLabel: 'Send both', cancelLabel: 'Cancel',
+        checks: [privOnly],
+        okLabel: 'Send', cancelLabel: 'Cancel',
       }) : true;
       if (!go) return;
+      const privateOnly = privOnly.checked === true;
       // The question named ticket #tk. If the top bar or the report changed while it was open, stop.
       const now2 = ticketNow();
       if (!now2 || String(now2.id) !== String(tk.id) || built !== mine) {
@@ -509,6 +513,15 @@
       const a = await window.syncro.postNote({ ticketId: tk.id, subject: (mine.title || 'Service Report') + ' (technician copy)', body: mine.syncroTech, hidden: true });
       if (!a || !a.ok) {
         toast('Nothing was posted to ticket #' + tk.number + ': ' + ((a && (a.message || a.error)) || 'Syncro did not answer') + '. Check Syncro in Settings, then try again.', 'error');
+        return;
+      }
+      if (privateOnly) {
+        markReported('posted', mine);
+        if (built !== mine) { toast('Report sent to ticket #' + tk.number + ' as a private note only.'); return; }
+        sentOk = true;
+        setSent('ok', 'Sent to ticket #' + tk.number + ' as a private note', 'Only your detailed copy was posted; the customer cannot see it. To attach the PDF, drag it onto the ticket in Syncro.');
+        els.unsent.hidden = true;
+        if (pdfSaved) reveal();
         return;
       }
       const b = await window.syncro.postNote({ ticketId: tk.id, subject: mine.title || 'Service Report', body: mine.syncroCustomer, hidden: false });

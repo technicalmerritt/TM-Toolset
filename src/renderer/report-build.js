@@ -618,6 +618,17 @@
       const got = items.filter((i) => i.state === 'ok' && (i.id === 'adapter' || i.id === 'accessories')).map((i) => (i.id === 'adapter' ? 'charger' : 'other accessories'));
       if (got.length) health.push({ k: 'Items received', v: cap(listJoin(got)) });
       intakeNote = text(intake.note, 300);
+      // 0.85.5: intake said a backup was required before work, but the job's
+      // backup step was skipped, not done, or left out ("Customer's files on
+      // it: No"). Technician copy only; it was in the old job summary.
+      const bkStep = jid === 'repair' ? 'backup' : jid === 'data' ? 'copy' : '';
+      if (bkStep && items.some((i) => i.id === 'backup' && i.state === 'ok')) {
+        const s = stepOf(bkStep);
+        const lead = 'The intake checklist says a backup was required before work, but ';
+        if (!s || !inJob(bkStep)) techNotes.push(lead + 'the backup step was left out (Customer’s files on it: No).');
+        else if (s.st === 'skip') techNotes.push(lead + 'the backup step was skipped.');
+        else if (s.st !== 'done') techNotes.push(lead + 'the backup step is not done.');
+      }
     }
     if (text(comp.serial, 40)) health.push({ k: 'Serial number', v: text(comp.serial, 40) });
 
