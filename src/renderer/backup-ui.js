@@ -840,7 +840,7 @@
     // Only this run's log gets the line: a backup started while the note is
     // still posting has cleared the box and owns it now.
     const run = logEl ? logRun.get(logEl) : undefined;
-    const say = (line) => { if (logEl && logRun.get(logEl) === run) appendLog(logEl, line); };
+    const say = (line) => { if (logEl && logRun.get(logEl) === run) { appendLog(logEl, line); return true; } return false; };
     const t = currentTicket();
     if (!t || !t.id) return;
     const byHand = ' Add one by hand: backup taken ' + ukDate(d.takenAt) + ', delete by ' + ukDate(d.deleteAfter) + '.';
@@ -872,8 +872,9 @@
       say('A private note with the delete-by date was added to ticket #' + t.number + '.');
       if (!quiet()) toast('Posted to ticket #' + t.number + ' as a private note.');
     } else {
-      say('No note was added to ticket #' + t.number + '.' + byHand);
-      if (!quiet()) toast('The delete-by note was not added to the ticket. See the backup log.');
+      // When a newer backup has taken over the log, the toast carries the dates.
+      const logged = say('No note was added to ticket #' + t.number + '.' + byHand);
+      if (!quiet()) toast(logged ? 'The delete-by note was not added to the ticket. See the backup log.' : 'The delete-by note was not added to ticket #' + t.number + '.' + byHand);
     }
   }
 

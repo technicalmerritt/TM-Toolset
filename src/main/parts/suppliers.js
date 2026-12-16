@@ -136,11 +136,13 @@ async function ebayBrowse(name, query, creds, limit = 15) {
   const token = await ebayToken(creds.appId, creds.certId);
   const u = 'https://api.ebay.com/buy/browse/v1/item_summary/search?q=' + encodeURIComponent(query) + '&limit=' + limit + '&sort=price&filter=' + encodeURIComponent('deliveryCountry:GB');
   const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 12000);
-  let res;
-  try { res = await fetch(u, { headers: { Authorization: 'Bearer ' + token, 'X-EBAY-C-MARKETPLACE-ID': 'EBAY_GB', Accept: 'application/json' }, signal: ac.signal }); }
-  finally { clearTimeout(t); }
-  if (!res.ok) return { ok: false, status: res.status };
-  let j = {}; try { j = await res.json(); } catch { /* ignore */ }
+  // The limit covers reading the reply as well as getting it.
+  let res; let j = {};
+  try {
+    res = await fetch(u, { headers: { Authorization: 'Bearer ' + token, 'X-EBAY-C-MARKETPLACE-ID': 'EBAY_GB', Accept: 'application/json' }, signal: ac.signal });
+    if (!res.ok) return { ok: false, status: res.status };
+    try { j = await res.json(); } catch (e) { if (ac.signal.aborted) throw e; /* otherwise not JSON: no results */ }
+  } finally { clearTimeout(t); }
   const sums = j.itemSummaries || [];
   const items = sums.map((s) => {
     const pr = s.price && toNum(s.price.value);
