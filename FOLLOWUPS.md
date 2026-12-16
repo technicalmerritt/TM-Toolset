@@ -1229,7 +1229,10 @@ steps and the Data on this stick listing.
   are kept as a salted hash of the serial (model and size when there is no
   usable serial), so the report can tell a replaced part. The record also
   holds a salted hash of this PC's id: a record made on another PC is never
-  changed or used.
+  changed or used. A Windows account SID in a name (scheduled tasks such as
+  "OneDrive Startup Task-S-1-5-21-…") and the PC's Windows user name are cut
+  out, keeping the readable part. The in-memory copy (no ticket, or the record
+  refused) follows the same name rules.
 - **One job per ticket:** while a record is unfinished and was touched in the
   last 12 hours, a different job on the same ticket is refused with "Ticket #N
   already has a job in progress on this stick…". Picking another job on this
@@ -1270,6 +1273,12 @@ steps and the Data on this stick listing.
     hashes should differ. A drive in a USB caddy with no serial should fall
     back to the model hash.
   - Switch a start-up item off and on again: it should net out.
+  - On a PC with OneDrive or Google/Edge/Zoom update tasks in the Start-up
+    list, switch one off during a job: `job-records.json` and the technician
+    copy should show the task name without the "S-1-5-21-…" part, and no
+    Windows user name anywhere. Startup-folder shortcuts (".lnk") are dropped
+    whole by the name rules, so check how often that leaves the "Stopped N
+    programs" line short.
   - Two PCs, one stick, same ticket: the second PC's job should be refused
     while the first is unfinished, and never use the first PC's record.
 - **Open questions for the owner:**
