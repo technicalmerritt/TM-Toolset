@@ -10,7 +10,7 @@
     { id: 'wureset', title: 'Reset Windows Update', desc: 'Clear the Windows Update cache to fix stuck or broken updates. Makes a restore point first.', danger: true },
     { id: 'netreset', title: 'Reset Network Stack', desc: 'Reset Winsock + TCP/IP and flush DNS. A restart is required afterwards.', danger: true },
     { id: 'flushdns', title: 'Flush DNS Cache', desc: 'Clear the DNS resolver cache.', danger: false },
-    { id: 'cleartemp', title: 'Clear Temp Files', desc: 'Delete temporary files from the user and Windows temp folders.', danger: true },
+    { id: 'cleartemp', title: 'Clear Temp Files', desc: 'Delete temporary files from the user and Windows temp folders. Disk Tools > Clean-up clears more, and shows the sizes first.', danger: true },
   ];
 
   const els = {};
@@ -74,6 +74,12 @@
       // The script reports restorePoint only for repairs that try to make one.
       if (d.restorePoint === false && action !== 'restorepoint') appendLog('\n⚠  No restore point was created (System Restore may be turned off, or one was already made in the last 24 hours). The repair still ran.');
       if (d.restartRecommended) appendLog('\n⚠  A restart is required/recommended to finish this.');
+      // Clearing temp files is the guided job's "Clean up junk files" step too,
+      // so it is reported the same way as the Disk Tools clean-up.
+      if (action === 'cleartemp' && d.ok && window.TMJobs) {
+        const freed = Number(d.freedBytes) || 0;
+        window.TMJobs.signal('cleanup', { text: freed >= 1073741824 ? (freed / 1073741824).toFixed(1) + ' GB freed' : freed >= 1048576 ? Math.round(freed / 1048576) + ' MB freed' : 'Cleaned', kind: 'ok' });
+      }
     }).catch((e) => {
       appendLog('[error] ' + ((e && e.message) || e));
       els.state.textContent = 'Failed';
@@ -113,7 +119,9 @@
     if (!els.grid) return;
     build();
     if (window.repairs && window.repairs.onProgress) {
-      window.repairs.onProgress((p) => { if (p && p.msg != null) appendLog(p.msg); });
+      // Only this tab's own runs: Debloat makes its restore point through the
+      // same action, and its lines do not belong in this log.
+      window.repairs.onProgress((p) => { if (running && p && p.msg != null) appendLog(p.msg); });
     }
     const tab = document.querySelector('.tab[data-tab="repairs"]');
     if (tab) tab.addEventListener('click', build);

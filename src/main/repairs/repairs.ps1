@@ -127,6 +127,8 @@ switch ($Action) {
       }
     }
     Step ("Done - freed roughly " + [math]::Round($freed / 1MB) + " MB (files in use were skipped).")
+    # Reported so the guided job's junk-files step is ticked, as Disk Tools does.
+    $out.freedBytes = [int64]$freed
   }
   'wureset' {
     New-RestorePoint 'TM Toolset - before Windows Update reset'

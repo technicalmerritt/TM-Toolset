@@ -443,6 +443,22 @@
     }
   }
 
+  // Signs of malware in the last scan: findings the rules only raise when
+  // something has tampered with Windows the way malware does. The backup asks
+  // about these before it copies browser profiles and Downloads.
+  const MALWARE_SIGNS = [
+    'Restrictive policies set on this account',
+    'Core Windows startup values have been altered',
+    'Executable file association hijacked',
+    'Antivirus exclusions in suspicious locations',
+    'Suspicious hosts-file entries',
+  ];
+  function malwareSigns() {
+    const list = (lastResult && Array.isArray(lastResult.findings)) ? lastResult.findings : [];
+    return list.filter((f) => f && MALWARE_SIGNS.indexOf(String(f.title || '')) >= 0).length;
+  }
+  window.tmScanSigns = { malware: malwareSigns };
+
   window.addEventListener('DOMContentLoaded', () => {
     els.runBtn = $('#scanRun');
     els.rerunBtn = $('#scanRerun');

@@ -124,6 +124,29 @@
     if (els.post) els.post.disabled = !any;
   }
 
+  // ---------- the guided job's "Customer's files on it" answer ----------
+  // Intake "Customer data present" (Yes / No) answers it, and "Backup required"
+  // (Yes) means the files matter too. N/A or nothing ticked leaves it to the
+  // job's careful default. changed: the technician has just ticked one of them,
+  // so it replaces an answer chosen by hand on the job.
+  function intakeFacts() {
+    const items = state.intake.items || {};
+    const data = items.data && items.data.state;
+    const backup = items.backup && items.backup.state;
+    let files;
+    if (backup === 'ok' || data === 'ok') files = true;
+    else if (data === 'issue') files = false;
+    return { data: files, backupRequired: backup === 'ok' };
+  }
+  function tellJob(changed) {
+    if (!window.TMJobs || !window.TMJobs.fact) return;
+    const f = intakeFacts();
+    try {
+      window.TMJobs.fact('data', f.data, { from: 'intake', changed: !!changed });
+      window.TMJobs.fact('backupRequired', f.backupRequired, { from: 'intake' });
+    } catch (e) { /* the checklist works without a job */ }
+  }
+
   // ---------- persistence ----------
   function markSaved(txt) { if (els.saved) els.saved.textContent = txt || ''; }
 
@@ -204,6 +227,7 @@
       } catch (e) { state = emptyState(); }
     }
     renderAll();
+    tellJob(false);
     const t = window.activeTicket && window.activeTicket.get();
     if (els.scope) {
       // textContent already neutralises markup — esc() here would double-escape
@@ -234,6 +258,7 @@
       b.classList.toggle('ck-st--active', on);
       b.setAttribute('aria-pressed', String(on));
     }
+    if (section === 'intake' && (id === 'data' || id === 'backup')) tellJob(true);
     queueSave();
   }
 
@@ -303,6 +328,7 @@
     }
     state = emptyState();
     renderAll();
+    tellJob(false);
     markSaved(key == null ? 'Cleared' : 'Deleted');
   }
 

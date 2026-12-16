@@ -75,6 +75,10 @@ $lastPct = -1
 }
 $out.exitCode = $LASTEXITCODE
 $out.ok = ($LASTEXITCODE -eq 0)
+# How far wbadmin got (-1 = it never reported any progress). A failed image that
+# got past 0% has left part of an image on the NAS, which the app registers
+# with a delete-by date like any other backup.
+$out.progress = $lastPct
 if (-not $out.ok) {
   $out.error = 'wbadmin exited with code ' + $LASTEXITCODE + '. Check the destination has space and the NAS account can write to it; see Windows Event Viewer > Applications and Services Logs > Microsoft > Windows > Backup for detail.'
 }

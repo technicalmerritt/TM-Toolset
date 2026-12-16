@@ -787,6 +787,8 @@ function nasLogDetail(job, data) {
   const bits = ['ticket ' + (tk || 'none')];
   if (data && data.totalFiles != null) bits.push(Number(data.totalFiles) + ' files');
   if (data && Array.isArray(data.errors) && data.errors.length) bits.push(data.errors.length + ' folder error(s)');
+  // How many files failed, never which: the names stay on the technician's screen.
+  if (data && Number(data.failedCount) > 0) bits.push(Number(data.failedCount) + ' file(s) not copied');
   return bits.join(', ');
 }
 
@@ -3684,11 +3686,18 @@ function registerIpc() {
     } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
 
-  // Every finished backup goes in the register on the stick with the date it
-  // should be deleted by (ticket number only, never a name), and the page is
-  // told that date so it can show it and note it on the ticket.
+  // Every backup that wrote anything to the NAS goes in the register on the
+  // stick with the date it should be deleted by (ticket number only, never a
+  // name), and the page is told that date so it can show it and note it on the
+  // ticket. That includes a run that failed or was stopped part-way: the files
+  // it did copy are still on the NAS and must not be forgotten there.
   async function recordNasBackup(stage, job, data) {
-    if (!data || data.ok !== true) return;
+    if (!data) return;
+    const wroteSomething = data.ok === true || data.timedOut === true
+      || (stage === 'image' ? Number(data.progress) > 0 : Number(data.totalFiles) > 0);
+    if (!wroteSomething) return;
+    data.partial = data.ok !== true;
+    const infected = !!(job && job.infected === true);
     // The dates are worked out first, so the screen and the ticket note still
     // get the delete-by date when the register cannot be written (stick full
     // or write-protected).
@@ -3702,6 +3711,7 @@ function registerIpc() {
     try {
       backupRegister.add(path.join(getDataDir(), 'backup-register.json'), {
         ticket: job && job.ticketNumber, stage, stamp: data.stamp, bytes: data.totalBytes, keepDays,
+        partial: data.partial, infected,
       }, now, report);
       if (report.copiedUnreadable) {
         tmLog('backup', 'register', 'unreadable, copy kept', 'new register started');
@@ -3714,10 +3724,19 @@ function registerIpc() {
       data.registerNote = 'This backup could not be added to the backup register on the USB stick. Note its delete-by date somewhere else.';
     }
   }
-  const nasFailed = (stage, job, err) => {
+  const nasFailed = async (stage, job, err) => {
     const timedOut = !!(err && err.timedOut);
     tmLog('backup', 'nas-' + stage, timedOut ? 'timed out' : 'failed', nasLogDetail(job, null));
-    return { ok: false, timedOut, error: (err && err.message) || String(err) };
+    const res = { ok: false, timedOut, error: (err && err.message) || String(err) };
+    if (timedOut) {
+      // A stage stopped after a day has written to the NAS, so it is registered
+      // too (the page notes the delete-by date on the ticket).
+      const part = { ok: false, timedOut: true, stamp: '' };
+      await recordNasBackup(stage, job, part);
+      Object.assign(res, { partial: true, takenAt: part.takenAt, deleteAfter: part.deleteAfter, keepDays: part.keepDays });
+      if (part.registerNote) res.registerNote = part.registerNote;
+    }
+    return res;
   };
 
   ipcMain.handle('backup:navFiles', async (_evt, args) => {
@@ -3727,7 +3746,7 @@ function registerIpc() {
       tmLog('backup', 'nas-files', (data && data.ok) ? 'ok' : 'error', nasLogDetail(job, data));
       await recordNasBackup('files', job, data);
       return { ok: true, data };
-    } catch (err) { return nasFailed('files', job, err); }
+    } catch (err) { return await nasFailed('files', job, err); }
   });
 
   ipcMain.handle('backup:navImage', async (_evt, args) => {
@@ -3737,7 +3756,7 @@ function registerIpc() {
       tmLog('backup', 'nas-image', (data && data.ok) ? 'ok' : ('error' + ((data && data.exitCode) ? ' exit ' + Number(data.exitCode) : '')), nasLogDetail(job, data));
       await recordNasBackup('image', job, data);
       return { ok: true, data };
-    } catch (err) { return nasFailed('image', job, err); }
+    } catch (err) { return await nasFailed('image', job, err); }
   });
 
   // ---- Drivers (offline library, scan/match/fix, Windows Update, catalog) ----

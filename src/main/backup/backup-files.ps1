@@ -6,7 +6,13 @@
 # appear on the command line. The destination is:
 #   \\<NasHost>\<Share>\<Base>\<Sub>\<this PC's name>\Files\<timestamp>\<profile>\<folder>
 # KeepDays is how long the backup is kept; the delete-by date goes in the manifest.
-param([string]$NasHost, [string]$Share, [string]$Base, [string]$Sub, [int]$KeepDays = 30)
+# SkipExtensions = '1' leaves browser extension folders out of the browser
+# profiles (asked for when the PC may be infected).
+#
+# PRIVACY: the names of files that could not be copied go back to the app in the
+# JSON only, for the technician to see on screen. They are never written to a
+# progress line, the manifest or any log.
+param([string]$NasHost, [string]$Share, [string]$Base, [string]$Sub, [int]$KeepDays = 30, [string]$SkipExtensions = '')
 
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'
@@ -18,7 +24,14 @@ trap {
   # Stopping early must not leave the share connected with the NAS account.
   if ($mapped) { try { Remove-SmbMapping -RemotePath $remote -Force -ErrorAction SilentlyContinue | Out-Null } catch { } }
   [Console]::Error.WriteLine('@@FATAL@@' + $_.Exception.Message)
-  (@{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress)
+  # Whatever was copied before the stop is still on the NAS, so say where and
+  # how much: the app registers it with a delete-by date.
+  if ($out) {
+    $out.ok = $false; $out.error = $_.Exception.Message
+    try { ($out | ConvertTo-Json -Depth 5 -Compress) } catch { (@{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress) }
+  } else {
+    (@{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress)
+  }
   exit 1
 }
 
@@ -35,7 +48,9 @@ $p = $env:TM_BK_PASS
 $remote = "\\$NasHost\$Share"
 $stamp = (Get-Date).ToString('yyyy-MM-dd_HHmmss')
 if ($KeepDays -lt 1) { $KeepDays = 30 }
-$out = [ordered]@{ ok = $false; dest = $null; stamp = $stamp; copied = @(); profiles = @(); missing = @(); totalBytes = [int64]0; totalFiles = [int64]0; errors = @(); error = $null }
+$out = [ordered]@{ ok = $false; dest = $null; stamp = $stamp; copied = @(); profiles = @(); missing = @(); totalBytes = [int64]0; totalFiles = [int64]0; errors = @(); error = $null; failedFiles = @(); failedCount = 0; extensionsSkipped = ($SkipExtensions -eq '1') }
+# At most this many failed file names are sent back; failedCount has them all.
+$maxFailedNames = 200
 
 Step 'Connecting to NAS'
 Safe { Remove-SmbMapping -RemotePath $remote -Force -ErrorAction SilentlyContinue | Out-Null }
@@ -71,6 +86,10 @@ $extra = @(
 # the browser profiles skip these names: a customer's own folder that happens to
 # be called Cache is copied like any other.
 $excludeDirs = @('Cache', 'Code Cache', 'GPUCache', 'Service Worker', 'ShaderCache', 'CacheStorage')
+# Browser extension folders (Chrome and Edge, then Firefox). Left out only when
+# the technician asks, on a PC that may be infected: adware extensions would
+# otherwise come back with the profile.
+$extensionDirs = @('Extensions', 'Local Extension Settings', 'Sync Extension Settings', 'Managed Extension Settings', 'Extension State', 'Extension Rules', 'Extension Scripts', 'browser-extension-data')
 
 $skipProfiles = @('Public', 'Default', 'Default User', 'All Users', 'defaultuser0', 'WDAGUtilityAccount')
 $profiles = Safe { Get-ChildItem -LiteralPath 'C:\Users' -Directory -ErrorAction SilentlyContinue | Where-Object { $skipProfiles -notcontains $_.Name } }
@@ -81,8 +100,41 @@ if (-not $profiles.Count) {
   $out.errors += 'No user profiles found under C:\Users.'
 }
 
+# Robocopy still prints its ERROR lines with /NFL. A file is only counted as
+# failed once robocopy gives up on it (RETRY LIMIT EXCEEDED). If robocopy says
+# files failed but no give-up line could be matched, every file named in an
+# ERROR line is listed instead. Names are made relative to the folder copied.
+function RoboFailures {
+  param($lines, [string]$src, [string]$label, [int]$code)
+  $named = New-Object System.Collections.Generic.List[string]
+  $gaveUp = New-Object System.Collections.Generic.List[string]
+  $pending = $null
+  foreach ($raw in @($lines)) {
+    $line = ('' + $raw).Trim()
+    $m = [regex]::Match($line, 'ERROR \d+ \(0x[0-9A-Fa-f]+\) [A-Za-z ]*?(?:File|Directory) (.+)$')
+    if ($m.Success) {
+      $pending = $m.Groups[1].Value.Trim()
+      if (-not $named.Contains($pending)) { $named.Add($pending) }
+      continue
+    }
+    if ($pending -and $line -match 'RETRY LIMIT EXCEEDED') {
+      if (-not $gaveUp.Contains($pending)) { $gaveUp.Add($pending) }
+      $pending = $null
+    }
+  }
+  $list = $gaveUp
+  if ($list.Count -eq 0 -and $code -ge 8) { $list = $named }
+  $outNames = @()
+  foreach ($f in $list) {
+    $rel = $f
+    if ($src -and $f.StartsWith($src, [System.StringComparison]::OrdinalIgnoreCase)) { $rel = $f.Substring($src.Length).TrimStart('\', '/') }
+    $outNames += ($label + ' \ ' + $rel)
+  }
+  return $outNames
+}
+
 function DoCopy {
-  param([string]$label, [string]$src, [string]$dst, [switch]$SkipCaches, [switch]$CloudFolder)
+  param([string]$label, [string]$src, [string]$dst, [switch]$SkipCaches, [switch]$CloudFolder, [switch]$Browser)
   if (-not (Test-Path -LiteralPath $src)) { return }
   Step ('Copying ' + $label)
   # /MT:16 = 16 parallel copy threads. Big speedup on many-small-file folders
@@ -99,7 +151,8 @@ function DoCopy {
     $rcArgs += '/XJ'
   }
   if ($SkipCaches) { foreach ($d in $excludeDirs) { $rcArgs += '/XD'; $rcArgs += $d } }
-  Safe { & robocopy.exe @rcArgs | Out-Null }
+  if ($Browser -and $out.extensionsSkipped) { foreach ($d in $extensionDirs) { $rcArgs += '/XD'; $rcArgs += $d } }
+  $rcOut = Safe { & robocopy.exe @rcArgs 2>&1 }
   $code = $LASTEXITCODE
   $bytes = FolderBytes $dst
   $files = 0
@@ -107,6 +160,11 @@ function DoCopy {
   if ($fm) { $files = [int64]$fm.Count }
   $ok = ($code -lt 8)
   if (-not $ok) { $out.errors += ($label + ' — robocopy exit ' + $code) }
+  $failed = @(RoboFailures $rcOut $src $label $code)
+  if ($failed.Count) {
+    $out.failedCount += $failed.Count
+    foreach ($n in $failed) { if (@($out.failedFiles).Count -lt $maxFailedNames) { $out.failedFiles += $n } }
+  }
   $out.copied += (@{ item = $label; bytes = $bytes; files = $files; ok = $ok })
   $out.totalBytes += $bytes
   $out.totalFiles += $files
@@ -126,7 +184,7 @@ foreach ($prof in $profiles) {
   foreach ($e in $extra) {
     $src = Join-Path $prof.FullName $e.rel
     $dst = Join-Path (Join-Path $jobRoot $pname) ($e.rel -replace '[\\/]', '_')
-    if ($e.caches) { DoCopy ("$pname \ " + $e.name) $src $dst -SkipCaches }
+    if ($e.caches) { DoCopy ("$pname \ " + $e.name) $src $dst -SkipCaches -Browser }
     else { DoCopy ("$pname \ " + $e.name) $src $dst }
   }
   # OneDrive folders ("OneDrive", "OneDrive - Company"). With OneDrive backup
@@ -159,6 +217,9 @@ Safe {
     totalFiles = $out.totalFiles
     items      = $out.copied
     missing    = $out.missing
+    # Counts only: the names of files that failed are never written here.
+    failedFiles = $out.failedCount
+    extensionsLeftOut = $out.extensionsSkipped
   }
   $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $jobRoot '_manifest.json') -Encoding UTF8 -ErrorAction SilentlyContinue
 }

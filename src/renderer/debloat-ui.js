@@ -162,9 +162,35 @@
     // rights, but TM Toolset would run it as administrator.
     const nUser = apps.filter((a) => selKeys.has(a.key) && a.kind === 'win32' && a.scope === 'user').length;
     if (nUser) ask += '\n\n' + nUser + ' of these ' + (nUser === 1 ? 'was' : 'were') + ' installed for this user only, without administrator rights. ' + (nUser === 1 ? 'Its uninstaller' : 'Their uninstallers') + ' will run as administrator from here. Only continue if you trust ' + (nUser === 1 ? 'it' : 'them') + ', or remove ' + (nUser === 1 ? 'it' : 'them') + ' from Windows Settings > Apps instead.';
+    ask += '\n\nA System Restore point is made first.';
     if (!await window.tmConfirm(ask)) return;
     busy = true; els.uninstall.disabled = true; els.scan.disabled = true;
     els.runner.hidden = false; els.log.textContent = ''; els.state.textContent = 'Running…'; els.state.className = 'repairs-state repairs-state--run';
+    // A restore point first, as Privacy and Repairs make (through the same
+    // Repairs action). Without one, nothing is removed unless the technician says so.
+    appendLog('Making a System Restore point…');
+    let rp = false;
+    try {
+      const r = (window.repairs && window.repairs.run) ? await window.repairs.run('restorepoint') : null;
+      // The script fails the 'restorepoint' action (ok false) when no new
+      // point appeared, and reports restorePoint false as well.
+      rp = !!(r && r.ok && r.data && r.data.ok === true && r.data.restorePoint !== false);
+    } catch (e) { rp = false; }
+    if (rp) appendLog('   Restore point created.');
+    else {
+      appendLog('   No restore point could be made.');
+      const goOn = await window.tmConfirm({
+        title: 'No restore point',
+        message: 'A System Restore point could not be made. System Restore may be turned off, or one was already made in the last 24 hours.\n\nRemove the ' + plural(sel.length, 'app', 'apps') + ' anyway?',
+        okLabel: 'Remove anyway',
+      });
+      if (!goOn) {
+        appendLog('Stopped. Nothing was removed.');
+        els.state.textContent = 'Stopped — nothing removed'; els.state.className = 'repairs-state repairs-state--warn';
+        busy = false; els.uninstall.disabled = false; els.scan.disabled = false;
+        return;
+      }
+    }
     let done = 0, failed = 0;
     for (const s of sel) {
       const nm = (apps.find((a) => a.key === s.key) || {}).name || s.key;

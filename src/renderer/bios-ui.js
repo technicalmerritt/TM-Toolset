@@ -571,6 +571,17 @@
     $('#pfPickC').addEventListener('click', () => window.bios.pickDump().then((p) => { if (p) { pfC = p; els.pfCand.value = p; } }));
     $('#pfGo').addEventListener('click', runPreflight);
     $('#blGo').addEventListener('click', runBitlocker);
+    // Other tools (the NAS backup) send the technician here to save the
+    // recovery key: open Safeguards and read the keys, ready to save or post.
+    window.tmBitlockerKeys = {
+      open() {
+        const tab = document.querySelector('.tab[data-tab="bios"]');
+        if (tab) tab.click();
+        showSub('safeguards');
+        runBitlocker();
+        const b = $('#blGo'); if (b) b.focus();
+      },
+    };
     $('#blSave').addEventListener('click', () => { saveBitlockerKeys().catch((e) => toast('The file could not be saved: ' + ((e && e.message) || e))); });
     $('#blSyncro').addEventListener('click', async () => {
       if (!window.tmSyncroPost) { toast('Syncro not available.'); return; }

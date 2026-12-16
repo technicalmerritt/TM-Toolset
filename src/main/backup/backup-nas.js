@@ -167,7 +167,10 @@ async function runStage(stage, job, onProgress) {
       onChild: (c) => { child = c; },
       // Our own stop comes first; this later limit is only the fallback.
       timeoutMs: limits.stageMs + limits.graceMs,
-      scriptArgs: namedArgs([['NasHost', t.host], ['Share', t.share], ['Base', t.base], ['Sub', sub], ['KeepDays', def.keepDays ? t.keepDays : '']]),
+      // SkipExtensions: the technician chose to leave browser extension folders
+      // out because the PC may be infected (files stage only).
+      scriptArgs: namedArgs([['NasHost', t.host], ['Share', t.share], ['Base', t.base], ['Sub', sub], ['KeepDays', def.keepDays ? t.keepDays : ''],
+        ['SkipExtensions', (stage === 'files' && job && job.skipExtensions === true) ? '1' : '']]),
       env: credEnv(t.username, t.password),
     });
   } catch (err) {

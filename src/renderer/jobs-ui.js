@@ -14,7 +14,8 @@
   const els = {};
   let entry = null;        // what main has stored for this PC (or null)
   let planned = null;      // D.plan(...) for the active job
-  let facts = {};          // things the app worked out itself, e.g. { laptop: true }
+  let facts = {};          // things the app worked out itself, e.g. { laptop: true }, or the intake checklist said ({ data: true })
+  let intakeBackup = false; // the intake checklist says a backup is required before work
   let ready = false;       // first load finished
   let saveTimer = null;
   let pickerOpen = false;
@@ -265,6 +266,21 @@
   }
 
   // ---------- summary for the ticket ----------
+  // The intake checklist said a backup is required, but this job's backup step
+  // was skipped, is not done, or was left out by answering No to "Customer's
+  // files on it". Only for jobs that have a backup step.
+  function backupWarning() {
+    if (!intakeBackup || !planned) return '';
+    const inJob = planned.job.groups.some((g) => g[1].some((it) => { const d = D.STEPS[typeof it === 'string' ? it : it.id]; return d && d.auto === 'backup'; }));
+    if (!inJob) return '';
+    const step = planned.steps.find((x) => x.auto === 'backup');
+    const lead = 'The intake checklist says a backup was required before work, but ';
+    if (!step) return lead + 'the backup step was left out (Customer’s files on it: No).';
+    const st = stepState(step).st;
+    if (st === 'skip') return lead + 'the backup step was skipped.';
+    if (st !== 'done') return lead + 'the backup step is not done.';
+    return '';
+  }
   function summaryHtml() {
     const e = window.tmEsc || ((s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
     const c = counts();
@@ -272,6 +288,8 @@
     // from an earlier day, so old work is never read as today's.
     const began = entry && entry.startedAt && !sameDay(entry.startedAt, Date.now()) ? ' &middot; job started ' + e(dayStr(entry.startedAt)) : '';
     const out = ['<p><strong>TM Toolset &mdash; ' + e(planned.job.name) + '</strong><br>' + e(new Date().toLocaleString()) + ' &middot; ' + c.done + ' of ' + c.total + ' steps done' + began + '</p>'];
+    const bw = backupWarning();
+    if (bw) out.push('<p><strong>Warning:</strong> ' + e(bw) + '</p>');
     for (const g of planned.groups) {
       out.push('<p><strong>' + e(g.title) + '</strong></p><ul>');
       for (const s of g.steps) {
@@ -373,6 +391,7 @@
     chip.appendChild(document.createTextNode(def.label + ': '));
     chip.appendChild(el('strong', null, text));
     if (key === 'laptop' && typeof facts.laptop === 'boolean' && !(entry.opts && typeof entry.opts.laptop === 'boolean')) chip.appendChild(document.createTextNode(' (detected)'));
+    if (key === 'data' && !fixed && typeof facts.data === 'boolean' && !(entry.opts && typeof entry.opts.data === 'boolean')) chip.appendChild(document.createTextNode(' (from intake)'));
     if (!fixed) {
       chip.dataset.fkey = 'opt:' + key;
       chip.title = 'Change';
@@ -637,7 +656,26 @@
     }
     return changed;
   }
-  function fact(key, val) {
+  // fact('laptop', bool) from the hardware; fact('data', bool|undefined, opts)
+  // and fact('backupRequired', bool) from the intake checklist. opts.changed
+  // means the technician has just ticked the intake item, so it replaces an
+  // answer chosen by hand on the job (which can still be changed afterwards).
+  function fact(key, val, opts) {
+    if (key === 'backupRequired') {
+      const v = val === true;
+      if (intakeBackup !== v) { intakeBackup = v; if (entry && entry.job) render(); }
+      return;
+    }
+    if (key === 'data') {
+      const v = typeof val === 'boolean' ? val : undefined;
+      let dirty = false;
+      if (facts.data !== v) { if (v === undefined) delete facts.data; else facts.data = v; dirty = true; }
+      if (opts && opts.changed && typeof v === 'boolean' && entry && entry.opts && typeof entry.opts.data === 'boolean') {
+        delete entry.opts.data; scheduleSave(); dirty = true;
+      }
+      if (dirty && entry && entry.job) { replan(); render(); }
+      return;
+    }
     if (key !== 'laptop' || typeof val !== 'boolean' || facts.laptop === val) return;
     facts.laptop = val;
     if (entry && entry.job) { replan(); render(); }

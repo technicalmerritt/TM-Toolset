@@ -49,7 +49,8 @@ function readForAdd(file) {
   return { list: [], unreadable: true };
 }
 
-// Adds one finished backup and returns the entry that was written.
+// Adds one backup (finished, or stopped part-way) and returns the entry that
+// was written. info: { ticket, stage, stamp, bytes, keepDays, partial, infected }.
 // `report` (optional) is filled in with what else happened:
 //   copiedUnreadable: the old register could not be read, so it was kept as
 //     backup-register.json.corrupt-<ms>.bak and a new one started;
@@ -67,6 +68,10 @@ function add(file, info, nowMs, report) {
     takenAt: isoDay(now),
     deleteAfter: deleteAfter(now, i.keepDays),
   };
+  // A run that stopped part-way still left files on the NAS; one taken from a
+  // PC that may be infected needs scanning before it is restored.
+  if (i.partial === true) entry.partial = true;
+  if (i.infected === true) entry.infected = true;
   const rep = (report && typeof report === 'object') ? report : {};
   const got = readForAdd(file);
   if (got.unreadable) {
