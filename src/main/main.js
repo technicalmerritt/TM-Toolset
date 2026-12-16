@@ -5879,7 +5879,7 @@ function registerIpc() {
       const list = v.others.map((x) => 'asset #' + x.id + ' under ' + (x.customerName || (x.customerId ? 'customer #' + x.customerId : 'no customer'))).join('; ');
       tmLog('syncro-agent', 'install agent', 'UNCONFIRMED: new asset #' + v.asset.id + ' under customer #' + custId + ', but older asset(s) for this PC under other customers: ' + v.others.map((x) => '#' + x.id + '/cust #' + x.customerId).join(', '), '');
       return Object.assign({}, base, {
-        ok: false, verdict: 'unconfirmed', assetId: v.asset.id,
+        ok: false, verdict: 'unconfirmed', assetId: v.asset.id, otherCustomerAssets: v.others.length,
         message: 'Syncro filed this PC as asset #' + v.asset.id + ' under ' + (v.asset.customerName || expectedName) + ', the customer on ticket #' + ticketNo + ', but Syncro also still holds this PC under another customer (' + list + '). Delete or move the old asset in Syncro so this PC is only under one customer, then check its policy.',
       });
     }

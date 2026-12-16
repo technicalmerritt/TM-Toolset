@@ -126,7 +126,10 @@
       toast('Ticket #' + ticketNo + ': Syncro agent confirmed' + (!customerView() && name ? '. Syncro filed this PC under ' + name + ', the customer on the ticket.' : '.'), false, 6000);
       return;
     }
-    if (verdict === 'unconfirmed') {
+    // Not confirmed because Syncro has not shown the PC yet: a warning toast. If
+    // Syncro still holds this PC under another customer, that is shown like a
+    // wrong-customer result below: it must not be missed.
+    if (verdict === 'unconfirmed' && !(res && res.otherCustomerAssets)) {
       toast('Ticket #' + ticketNo + ': the Syncro agent install has finished, but the customer is not confirmed. Open this PC’s asset in Syncro and check its customer before handing the PC back.', false, 12000);
       return;
     }
