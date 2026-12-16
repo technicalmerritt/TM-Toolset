@@ -747,7 +747,9 @@
       extra.push({ k: 'Job record', v });
     }
     if (held) extra.push({ k: 'Backup held', v: (held.stage === 'image' ? 'drive image' : 'files') + ', taken ' + isoDay(held.takenAt) + ', delete by ' + isoDay(held.deleteAfter) });
-    if (intakeNote) extra.push({ k: 'Intake note', v: intakeNote });
+    // On screen only: the checklist's intake notes box invites "passwords
+    // left", so this note never goes in the private Syncro note.
+    if (intakeNote) extra.push({ k: 'Intake note', v: intakeNote, screenOnly: true });
     if (qc.note) extra.push({ k: 'QC note', v: qc.note });
     if (partial.any) {
       const parts = [];
@@ -888,7 +890,8 @@
     if (m.advice.length || m.techNotes.length) h += '<p><strong>Advisories (full detail)</strong></p>' + ul(m.advice.map((a) => '<strong>' + esc(a.tag) + ':</strong> ' + esc(a.tech)).concat(m.techNotes.map(esc)));
     const qcBad = m.qc.tech.filter((q) => q.contra || q.state === 'issue');
     if (qcBad.length) h += '<p><strong>Quality checks to look at</strong></p>' + ul(qcBad.map((q) => esc(q.label) + ': ' + esc(q.contra ? 'Ticked, but the check found: ' + q.contra : 'Issue' + (q.note ? ' — ' + q.note : ''))));
-    if (m.extra.length) h += '<p><strong>Extra detail</strong></p>' + ul(m.extra.map((r) => esc(r.k) + ': ' + esc(r.v)));
+    const extra = m.extra.filter((r) => !r.screenOnly);
+    if (extra.length) h += '<p><strong>Extra detail</strong></p>' + ul(extra.map((r) => esc(r.k) + ': ' + esc(r.v)));
     h += '<p>The customer’s summary is posted as a separate public comment.</p>';
     return h;
   }
