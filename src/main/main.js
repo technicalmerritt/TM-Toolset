@@ -5535,6 +5535,8 @@ function registerIpc() {
   require('./syncro-thispc-ipc').register(ipcMain, { syncro, syncroAgent, settings, tmLog });
   // ---- Ticket panel and labour timer (syncro:ticket*, syncro:timer*) ----
   require('./syncro-ticket-ipc').register(ipcMain, { settings, syncro, tmLog });
+  // ---- Issue Scanner cards: Windows 11 readiness and the security check (scan:card*) ----
+  require('./scanner/cards-ipc').register(ipcMain, { settings, syncro, tmLog, scanner, dialog, readConfig, brandName, exportDefaultPath, getWindow: () => mainWindow });
 
   // ---- Look up a ticket by its human number (→ id + customer) ----
   ipcMain.handle('syncro:lookup', async (_evt, args) => {

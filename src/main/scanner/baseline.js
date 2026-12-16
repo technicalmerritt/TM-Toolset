@@ -67,9 +67,14 @@ function evaluate(data, opts) {
   if (Number.isFinite(supportEnd)) {
     if (supportEnd > now) add('updates', 'supported', 'Windows still supported', 'pass', `${osName}${sys.displayVersion ? ' ' + clean(sys.displayVersion, 8) : ''}, supported until ${ukDate(supportEnd)}`);
     else add('updates', 'supported', 'Windows still supported', 'fail', `Support for this version ended on ${ukDate(supportEnd)}`, 'Install the latest Windows feature update, or upgrade or replace the PC.');
+  } else if (/server|LTS[CB]/i.test(str(sys.caption))) {
+    // Server and long-term servicing editions keep their own, longer dates.
+    add('updates', 'supported', 'Windows still supported', 'unchecked', `${osName}. This edition has its own support dates`, 'Check Microsoft\'s support dates for this exact edition.');
+  } else if (build !== null && build > 0 && build < 10240) {
+    add('updates', 'supported', 'Windows still supported', 'fail', `${osName}. Support ended years ago`, 'Replace the PC, or do a clean install of a supported Windows if the hardware is good enough.');
   } else if (build !== null && build > 0 && build < 22000) {
     add('updates', 'supported', 'Windows still supported', 'fail', `${osName}. Support ended on ${ukDate(WIN10_END)}`, 'Upgrade to Windows 11 if the PC is eligible, replace it, or confirm it is enrolled in Extended Security Updates.');
-  } else add('updates', 'supported', 'Windows still supported', 'unchecked', 'Support dates not known yet', 'Open the Boot drive tab once while online, then scan again.');
+  } else add('updates', 'supported', 'Windows still supported', 'unchecked', 'Support dates not known yet', clean(o.unknownFix, 200) || 'Open the Boot drive tab once while online, then scan again.');
 
   const hot = d.lastHotfix ? Date.parse(d.lastHotfix) : NaN;
   if (Number.isFinite(hot) && hot <= now + DAY) {
