@@ -17,23 +17,25 @@
   }
   window.tmEsc = esc;
 
-  // A post on its way, per button (or per subject when no button is passed), so a
-  // second press while the first is still going does not post the same note twice.
+  // A post on its way, per button (or, when no button is passed, per note: the same
+  // subject and text), so a second press while the first is still going does not post
+  // the same note twice. A different note with no button is never held back.
   const sendingBtns = new WeakSet();
-  const sendingSubjects = new Set();
+  const sendingNotes = new Set();
 
   // subject: ticket comment subject; html: comment body (HTML)
   // Resolves to { ok: true } when Syncro accepted the note, or { ok: false } when it
   // was refused, failed, cancelled at the wrong-customer question, or not sent at all
-  // (no ticket, nothing to send, or the same post already on its way: busy: true).
+  // (no ticket, nothing to send, or the same button's post, or the same note, already
+  // on its way: busy: true).
   // Callers that ignore the result still get the same messages as before.
   window.tmSyncroPost = async function (btn, subject, html) {
     const t = window.activeTicket && window.activeTicket.get();
     if (!t) { toast('Load a ticket in the top bar first.', 'error'); return { ok: false }; }
     if (!html) { toast('Nothing to send yet — run this tab first.', 'error'); return { ok: false }; }
-    const key = String(subject == null ? '' : subject);
-    if (btn ? sendingBtns.has(btn) : sendingSubjects.has(key)) return { ok: false, busy: true };
-    if (btn) sendingBtns.add(btn); else sendingSubjects.add(key);
+    const key = String(subject == null ? '' : subject) + '\n' + String(html);
+    if (btn ? sendingBtns.has(btn) : sendingNotes.has(key)) return { ok: false, busy: true };
+    if (btn) sendingBtns.add(btn); else sendingNotes.add(key);
     try {
       // Wrong-customer fail-safe (thispc-ui.js): asks first while the amber warning is showing.
       if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Send this to the ticket'))) return { ok: false, cancelled: true };
@@ -51,7 +53,7 @@
         if (btn) { btn.disabled = false; btn.textContent = label; }
       }
     } finally {
-      if (btn) sendingBtns.delete(btn); else sendingSubjects.delete(key);
+      if (btn) sendingBtns.delete(btn); else sendingNotes.delete(key);
     }
   };
 

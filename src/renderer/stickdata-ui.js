@@ -191,11 +191,12 @@
     if (toastMsg) toast(toastMsg, toastErr);
     say('');
     await load(true);
-    // load() says so when a list could not be read: keep that message too.
-    const unread = !!statusEl && statusEl.textContent === UNREAD;
+    // load() says so when a list, or the whole page, could not be read again
+    // (the line was cleared above, so anything on it now is from load()): keep that too.
+    const after = statusEl ? statusEl.textContent : '';
     // Focus first, then the status line, so the move does not cut its announcement short.
     await keepFocus(btn);
-    say(unread ? msg + ' ' + UNREAD : msg);
+    say(after && after !== msg ? (msg ? msg + ' ' + after : after) : msg);
   }
 
   async function deleteOne(id, btn) {
