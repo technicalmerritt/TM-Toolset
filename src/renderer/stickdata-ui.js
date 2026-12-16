@@ -29,6 +29,7 @@
   };
   const SERVICES = { syncro: 'Syncro token', emsisoft: 'Emsisoft key', ebay: 'eBay keys', target: 'Target account', github: 'GitHub token', nas: 'NAS password' };
 
+  const UNREAD = 'Some lists could not be read, so they are marked “Not read”. Check the USB stick is still plugged in, then open this page again.';
   const $ = (id) => document.getElementById(id);
   const isStore = (id) => typeof id === 'string' && Object.prototype.hasOwnProperty.call(STORES, id);
   let card = null, rowsEl = null, statusEl = null, allBtn = null;
@@ -103,17 +104,19 @@
       const r = rowFor(i.id);
       // Only move a row that is out of place: moving it would drop keyboard focus.
       if (rowsEl.children[at] !== r.tr) rowsEl.insertBefore(r.tr, rowsEl.children[at] || null);
-      r.n.textContent = fmtCount(i.count);
-      r.oldest.textContent = i.count ? fmtDate(i.oldest) : '—';
+      // A list main could not read is never shown as empty.
+      const unread = i.unreadable === true;
+      r.n.textContent = unread ? 'Not read' : fmtCount(i.count);
+      r.oldest.textContent = !unread && i.count ? fmtDate(i.oldest) : '—';
       r.kept.textContent = '';
       r.kept.appendChild(document.createTextNode(keptText(i.keepDays)));
       if (i.dueSoon > 0) { r.kept.appendChild(document.createTextNode(' ')); r.kept.appendChild(pill(fmtCount(i.dueSoon) + ' due soon', 'warn')); }
-      r.btn.disabled = busy || !(i.count > 0);
-      r.btn.title = i.count > 0 ? '' : 'Nothing to delete';
+      r.btn.disabled = busy || unread || !(i.count > 0);
+      r.btn.title = unread ? 'This list could not be read' : (i.count > 0 ? '' : 'Nothing to delete');
     });
     const any = known.some((i) => i.count > 0);
     const empty = $('stickEmpty');
-    if (empty) empty.hidden = !known.length || any;
+    if (empty) empty.hidden = !known.length || any || known.some((i) => i.unreadable === true);
     if (allBtn) allBtn.disabled = busy || !any;
   }
 
@@ -147,7 +150,8 @@
     items = r.data.items;
     render();
     renderServices(r.data.services);
-    if (!quiet) say('');
+    if (items.some((i) => i && i.unreadable === true)) say(UNREAD);
+    else if (!quiet) say('');
   }
 
   // After a delete: put focus back on the button used if it can still take
@@ -208,7 +212,7 @@
     if (busy || !window.stickData) return;
     const yes = await window.tmConfirm({
       title: 'Delete everything about jobs and customers?',
-      message: 'This deletes saved PC builds and their history, intake and QC checklists, the activity log, board identity cards, guided job progress, saved BitLocker recovery keys and copies of damaged data files. Your settings, saved keys, tools, the register of NAS backups and power signatures are kept. You are asked once more before anything is deleted.',
+      message: 'This deletes saved PC builds and their history, intake and QC checklists, the activity log, board identity cards, guided job progress, saved BitLocker recovery keys and copies of damaged data files. Kept: your settings, saved keys, tools, the register of NAS backups, your feedback notes, parts search history, power signatures and unpacked BIOS packages. You are asked once more before anything is deleted.',
       okLabel: 'Continue',
       danger: true,
     });

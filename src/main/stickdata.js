@@ -352,10 +352,12 @@ const STORES = {
       for (const ln of text.split(/\r?\n/)) { const m = /^\[([^\]]+)\]/.exec(ln); const t = m ? Date.parse(m[1]) : NaN; if (Number.isFinite(t)) items.push({ at: t }); }
       return { items, bytes: f.st.size };
     },
+    // Read and rewritten synchronously: the app adds log lines synchronously
+    // (tmLog), so a line written while this runs cannot be lost.
     async remove(ctx, test) {
-      const f = await plainFile(ctx, 'logs/activity.log', true);
+      const f = plainFileSync(ctx, 'logs/activity.log');
       if (!f || !f.st) return { removed: 0 };
-      const lines = (await fsp.readFile(f.full, 'utf8')).split(/\r?\n/).filter(Boolean);
+      const lines = fs.readFileSync(f.full, 'utf8').split(/\r?\n/).filter(Boolean);
       // Lines without a date belong to the dated line above them.
       const out = []; let keeping = false; let removed = 0;
       for (const ln of lines) {
@@ -364,7 +366,7 @@ const STORES = {
         if (keeping) out.push(ln);
       }
       if (out.length === lines.length) return { removed: 0 };
-      await writeAtomic(ctx, f.full, out.length ? out.join('\n') + '\n' : '');
+      writeAtomicSync(ctx, f.full, out.length ? out.join('\n') + '\n' : '');
       return { removed };
     },
   },
@@ -635,14 +637,15 @@ async function summary(dataDir, id, hooks, now) {
   if (!Object.prototype.hasOwnProperty.call(STORES, id)) throw new Error('Unknown store.');
   return summaryOf(await context(dataDir, hooks, now), id);
 }
-// Every store. A store that cannot be read shows as empty, and the number
+// Every store. A store that cannot be read is marked unreadable (never shown
+// as empty, which would claim the stick holds nothing there), and the number
 // of such stores (and of links skipped) comes back for the log.
 async function summaryAll(dataDir, hooks, now) {
   const ctx = await context(dataDir, hooks, now);
   const items = []; let failed = 0;
   for (const id of STORE_IDS) {
     try { items.push(await summaryOf(ctx, id)); }
-    catch { failed++; items.push({ id, count: 0, oldest: null, newest: null, bytes: 0, keepDays: STORES[id].keepDays, dueSoon: 0 }); }
+    catch { failed++; items.push({ id, count: 0, oldest: null, newest: null, bytes: 0, keepDays: STORES[id].keepDays, dueSoon: 0, unreadable: true }); }
   }
   return { items, failed, skipped: ctx.skipped };
 }

@@ -58,7 +58,8 @@ function register(ipcMain, deps) {
     try {
       const r = await stick.summaryAll(dataDir(d), hooksOf(d));
       if (r.failed || r.skipped) log('stickdata', 'summary', 'partial', r.failed + ' store(s) unreadable, ' + r.skipped + ' link(s) skipped');
-      const items = r.items.map((i) => ({ id: i.id, count: i.count, oldest: iso(i.oldest), newest: iso(i.newest), bytes: i.bytes, keepDays: i.keepDays, dueSoon: i.dueSoon }));
+      // `unreadable` is sent only for a list that could not be read.
+      const items = r.items.map((i) => Object.assign({ id: i.id, count: i.count, oldest: iso(i.oldest), newest: iso(i.newest), bytes: i.bytes, keepDays: i.keepDays, dueSoon: i.dueSoon }, i.unreadable === true ? { unreadable: true } : {}));
       return { ok: true, data: { items, services: await services(d.settings) } };
     } catch {
       log('stickdata', 'summary', 'failed');
@@ -79,12 +80,15 @@ function register(ipcMain, deps) {
       const hooks = hooksOf(d);
       const ids = id === 'all-jobs' ? stick.ALL_JOBS : [id];
       const counts = [];
+      let unread = 0;
       for (const s of ids) {
         let n = 0;
-        try { n = await stick.countToRemove(dir, s, days, hooks); } catch { n = 0; }
+        try { n = await stick.countToRemove(dir, s, days, hooks); } catch { n = 0; unread++; }
         if (n > 0) counts.push([s, n]);
       }
       const total = counts.reduce((x, c) => x + c[1], 0);
+      // A list that could not be read is never reported as "nothing to delete".
+      if (!total && unread) { log('stickdata', 'delete', 'failed', unread + ' store(s) unreadable'); return { ok: false, error: READ_FAIL }; }
       if (!total) return { ok: true, data: { removed: 0, nothing: true } };
 
       let message, detail;
@@ -93,13 +97,14 @@ function register(ipcMain, deps) {
         message = 'Delete everything about jobs and customers from this USB stick?';
         detail = counts.map((c) => plural(c[1], c[0])).join('\n') +
           (days ? '\n\nOnly items' + older + ' are deleted.' : '') +
-          '\n\nYour settings, saved keys, tools, the register of NAS backups and power signatures are kept. This cannot be undone.';
+          '\n\nKept: your settings, saved keys, tools, the register of NAS backups, your feedback notes, parts search history, power signatures and unpacked BIOS packages. This cannot be undone.';
       } else {
         message = 'Delete ' + plural(total, id) + ' from this USB stick?';
         detail = (days === 0 ? 'That is everything in this list.' : 'Only those' + older + '.') + ' This cannot be undone.';
         if (id === 'backup-register') detail += '\n\nThis register is the only record of which customer backups are on the NAS and when each should be deleted. Note any that are still due first.';
         if (id === 'settings-copies') detail += '\n\nYour current settings and saved keys are not affected.';
       }
+      if (unread) detail += '\n\nSome lists could not be read, so they are left as they are.';
       let yes = false;
       try { yes = await d.askDestructive(message, detail, 'Delete'); } catch { return NO_DIALOG; }
       if (yes !== true) return CANCELLED;
@@ -116,7 +121,8 @@ function register(ipcMain, deps) {
         }
       }
       if (failed && !removed) return { ok: false, error: 'Nothing could be deleted. Check the USB stick is plugged in and not write-protected, then try again.' };
-      return { ok: true, data: { removed, failed } };
+      // A list that could not be read counts as not deleted, so the page says so.
+      return { ok: true, data: { removed, failed: failed + unread } };
     } finally {
       state.busy = false;
     }

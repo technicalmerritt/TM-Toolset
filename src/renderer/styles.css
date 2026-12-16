@@ -3902,7 +3902,8 @@ body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #timerModal { dis
 :root[data-tone="light"] .stk-pill--flat { background: color-mix(in srgb, var(--text) 8%, var(--bg)); color: color-mix(in srgb, var(--text) 80%, var(--bg)); }
 :root[data-tone="light"] .stk-table th,
 :root[data-tone="light"] .stk-note,
-:root[data-tone="light"] #stickCard .settings-hint { color: color-mix(in srgb, var(--text) 78%, var(--bg)); }
+:root[data-tone="light"] #stickCard .settings-hint,
+:root[data-tone="light"] #stickCard .info-line { color: color-mix(in srgb, var(--text) 78%, var(--bg)); }
 .stk-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 6px; }
 .stk-note { flex: 1 1 260px; min-width: 0; font-size: 12.5px; color: var(--text-dim); }
 .stk-foot .btn { flex: 0 0 auto; white-space: nowrap; }
