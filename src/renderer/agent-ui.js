@@ -41,6 +41,24 @@
     els.status.style.fontWeight = (kind === 'error' || kind === 'warn') ? '600' : '';
   }
   function show(el, on) { if (el) el.hidden = !on; }
+  // The result for the status line. What Syncro's installer printed is added for
+  // the technician only: never while Customer view is showing.
+  let lastRes = null;
+  function resultText(res) {
+    let msg = (res && res.message) || 'Install failed. Nothing was confirmed in Syncro.';
+    const said = res && typeof res.installerSaid === 'string' ? res.installerSaid.trim() : '';
+    if (said && !customerView()) msg += ' Syncro’s installer said: “' + said + '”.';
+    return msg;
+  }
+  // What the "already present" line says, from main's check of this PC's Syncro
+  // service (not just its files).
+  function warnText(s) {
+    const st = s && s.agentState;
+    if (st === 'running') return 'The Syncro agent is already installed and running on this PC. Installing again runs Syncro’s installer for the ticket’s customer, and TM Toolset then checks with Syncro which customer this PC is filed under.';
+    if (st === 'stopped' || st === 'leftovers') return 'Parts of an old Syncro agent are on this PC, but it is not running. Syncro’s installer may skip the install because of them. If the install does not finish, remove the old agent first (Settings > Apps > Syncro; it may ask for the uninstall code shown in the asset’s policy in Syncro), restart the PC, then try again.';
+    if (s && s.installed) return 'Syncro agent files are on this PC, but TM Toolset could not check whether the agent is running.';
+    return '';
+  }
 
   async function open() {
     // An install is still running (closed during the Syncro check): show it as
@@ -62,7 +80,9 @@
     pending = { customerId: t.customerId, customerName: t.customerName, number: t.number };
     try { state = await window.agent.forCustomer({ customerId: t.customerId }); } catch { state = { hasLink: false, installed: false }; }
     els.target.textContent = 'Ticket #' + t.number + '  ·  customer on the ticket: ' + (t.customerName || ('#' + t.customerId));
-    show(els.warn, state.installed);
+    const warn = warnText(state);
+    if (els.warn) els.warn.textContent = warn;
+    show(els.warn, !!warn);
     show(els.setup, !state.hasLink);
     if (els.link) els.link.value = '';
     els.go.disabled = false;
@@ -96,6 +116,7 @@
   function showProgress() {
     if (!busy || !progress) return;
     let msg = String(progress.message || '');
+    if (customerView()) msg = msg.replace(/ It says: [\s\S]*$/, '');
     if (progress.deadline) {
       const left = leftText(progress.deadline);
       msg += progress.totalMs ? ' This can take up to ' + minutes(progress.totalMs) + ' (' + left + ').' : ' ' + left.charAt(0).toUpperCase() + left.slice(1) + '.';
@@ -115,7 +136,9 @@
       if (p.deadline) tick = setInterval(showProgress, 1000);
     } else {
       stopTick(); progress = null;
-      status(String(p || ''));
+      let msg = String(p || '');
+      if (customerView()) msg = msg.replace(/ It says: [\s\S]*$/, '');
+      status(msg);
     }
   }
 
@@ -142,6 +165,8 @@
     // question (tmPrompt) keeps its focus.
     const reopen = () => {
       mustSee = true; mustSeeAt = Date.now();
+      // Shown now, outside Customer view: the installer's own words can go back in.
+      if (lastRes) status(resultText(lastRes), KIND[verdict] || 'error');
       els.modal.hidden = false;
       const title = document.getElementById('agentTitle');
       if (title && !document.getElementById('tmPromptModal')) { title.tabIndex = -1; try { title.focus(); } catch { /* ignore */ } }
@@ -161,7 +186,7 @@
       return;
     }
     if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Install the agent'))) return;
-    busy = true; phase = null; progress = null; mustSee = false; els.go.disabled = true; els.cancel.disabled = true;
+    busy = true; phase = null; progress = null; mustSee = false; lastRes = null; els.go.disabled = true; els.cancel.disabled = true;
     const key = 'syncro-agent';
     const ticketNo = pending.number;
     let res = null, verdict = 'failed';
@@ -178,7 +203,8 @@
       verdict = (res && res.verdict) || (res && res.ok ? 'confirmed' : 'failed');
       stopTick();
       if (res && res.needsLink) { state.hasLink = false; show(els.setup, true); els.go.textContent = 'Save link and install'; }
-      status((res && res.message) || 'Install failed. Nothing was confirmed in Syncro.', KIND[verdict] || 'error');
+      lastRes = res;
+      status(resultText(res), KIND[verdict] || 'error');
       if (verdict === 'confirmed') els.go.textContent = 'Install again';
       if (res && res.ok === true && res.verdict === 'confirmed' && window.TMJobs) window.TMJobs.signal('agent', { text: 'Installed', kind: 'ok' });
       els.go.disabled = false;

@@ -276,9 +276,83 @@ function agentPaths() {
   out.push(path.join(pd, 'Syncro', 'bin', 'Syncro.Service.exe'));
   return out;
 }
+// Files only. Leftovers from an earlier failed or removed install count too, so
+// this is NOT proof that an agent is on this PC: decisions use agentState().
+// Kept for older callers.
 function isInstalled() {
   for (const p of agentPaths()) { try { if (fs.existsSync(p)) return true; } catch { /* ignore */ } }
   return false;
+}
+
+// Is a Syncro agent really on this PC, and running? Asks Windows for its
+// services (read-only). Service names, as Syncro's own removal scripts use
+// them: "Syncro", "SyncroLive" and "SyncroOvermind" ("Kabuto…" on very old
+// agents). Their programs are Syncro.Service.exe and Syncro.Overmind.Service.exe
+// under ProgramData\Syncro\bin, or Syncro.Service.exe / Syncro.App.Runner.exe
+// under Program Files\RepairTech\Syncro on older agents.
+// The PowerShell side only narrows the list loosely; the decision is made here.
+const SERVICE_QUERY = [
+  "$ErrorActionPreference = 'Stop'",
+  "$all = @(Get-CimInstance -ClassName Win32_Service | Where-Object { ([string]$_.Name + ' ' + [string]$_.DisplayName + ' ' + [string]$_.PathName) -match 'syncro|kabuto|repairtech' })",
+  "$list = @($all | ForEach-Object { @{ name = [string]$_.Name; display = [string]$_.DisplayName; path = [string]$_.PathName; state = [string]$_.State } })",
+  "ConvertTo-Json -Compress -Depth 3 -InputObject @{ ok = $true; services = $list }",
+].join('; ');
+const SERVICE_NAME = /^(?:Syncro|Kabuto)(?:Live|Overmind)?$/i;
+const SERVICE_EXE = /\\(?:ProgramData\\Syncro\\(?:[^\\"]+\\)*(?:Syncro\.Overmind\.Service|Syncro\.Service)|RepairTech\\Syncro\\(?:[^\\"]+\\)*(?:Syncro\.Service|Syncro\.App\.Runner|Syncro\.Overmind\.Service))\.exe\b/i;
+function isSyncroService(s) {
+  if (!s) return false;
+  return SERVICE_NAME.test(String(s.name || '').trim()) || /syncro/i.test(String(s.display || '')) || SERVICE_EXE.test(String(s.path || ''));
+}
+// The Live service is Syncro's remote-access helper; on its own it does not
+// report the PC to Syncro, so it alone never counts as "running".
+function isLiveOnly(s) { return /live/i.test(String(s.name || '')) || /\\LiveAgent\\/i.test(String(s.path || '')); }
+
+// Turn the service query's output into a state:
+//   'running'   a Syncro agent service exists and is running;
+//   'stopped'   a Syncro service exists but is not running;
+//   'leftovers' Syncro's files are here but no Syncro service is;
+//   'none'      neither;
+//   'unknown'   the query failed or could not be read (never treated as running).
+function parseAgentState(stdout, filesPresent) {
+  const text = String(stdout || '');
+  const a = text.indexOf('{'), b = text.lastIndexOf('}');
+  if (a < 0 || b <= a) return { state: 'unknown', services: [] };
+  let j;
+  try { j = JSON.parse(text.slice(a, b + 1)); } catch { return { state: 'unknown', services: [] }; }
+  if (!j || j.ok !== true) return { state: 'unknown', services: [] };
+  let list = j.services;
+  if (list == null) list = [];
+  if (!Array.isArray(list)) list = [list];
+  const services = list.filter(isSyncroService).map((s) => ({ name: String(s.name || '').slice(0, 80), state: String(s.state || '').slice(0, 40) }));
+  const core = list.filter((s) => isSyncroService(s) && !isLiveOnly(s));
+  if (core.some((s) => /^running$/i.test(String(s.state || '').trim()))) return { state: 'running', services };
+  if (services.length) return { state: 'stopped', services };
+  return { state: filesPresent ? 'leftovers' : 'none', services };
+}
+
+const AGENT_STATE_MS = 15000;
+function agentState(opts) {
+  const o = opts || {};
+  const platform = o.platform || process.platform;
+  const run = o.execFile || execFile;
+  const files = () => { try { return o.filesPresent != null ? !!o.filesPresent : isInstalled(); } catch { return false; } };
+  if (platform !== 'win32') return Promise.resolve({ state: 'unknown', services: [] });
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (r) => { if (!done) { done = true; clearTimeout(guard); resolve(r); } };
+    // execFile's own timeout kills PowerShell; this guard also covers a stub or
+    // a process that never calls back.
+    const ms = o.timeoutMs || AGENT_STATE_MS;
+    const guard = setTimeout(() => finish({ state: 'unknown', services: [] }), ms + 2000);
+    try {
+      run(psPath(), ['-NoProfile', '-NonInteractive', '-Command', SERVICE_QUERY], { windowsHide: true, timeout: ms }, (err, stdout) => {
+        if (err) return finish({ state: 'unknown', services: [] });
+        let r;
+        try { r = parseAgentState(stdout, files()); } catch { r = { state: 'unknown', services: [] }; }
+        finish(r);
+      });
+    } catch { finish({ state: 'unknown', services: [] }); }
+  });
 }
 
 // --- Download ---------------------------------------------------------------
@@ -439,24 +513,57 @@ function treeKill(child, done) {
   } else finish();
 }
 
+// Installer output kept for the technician: the last OUTPUT_KEEP lines, each
+// cleaned (control and direction characters removed, links and anything that
+// looks like a key or token blanked) and capped in length. Held in memory only:
+// never logged or written to a file, since it can name the customer.
+const OUTPUT_KEEP = 30, OUTPUT_LINE_MAX = 200;
+function cleanOutputLine(line) {
+  let s = String(line == null ? '' : line)
+    .replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, '')                  // terminal colour codes
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, ' ')
+    .replace(/\b(?:https?|ftp):\/\/\S+/gi, '[link]')
+    .replace(/\b((?:lookup[ _-]?)?(?:token|key|secret|password|apikey|api[ _-]key))(\s*[:=]\s*)\S+/gi, '$1$2[hidden]')
+    .replace(/\s+/g, ' ').trim();
+  if (s.length > OUTPUT_LINE_MAX) s = s.slice(0, OUTPUT_LINE_MAX - 1).trimEnd() + '…';
+  return s;
+}
+// The last few lines worth showing (not blank, not just dots or a percentage,
+// no repeats), joined for the status line. '' when there is nothing useful.
+function installerSaid(lines, n) {
+  const want = n || 4;
+  const out = [];
+  for (const raw of (Array.isArray(lines) ? lines : []).slice(-OUTPUT_KEEP)) {
+    const l = cleanOutputLine(raw);
+    if (!l || (l.match(/[\p{L}\p{N}]/gu) || []).length < 3 || /^[\d\s.%…:|\/\\-]+$/.test(l)) continue;
+    if (out.length && out[out.length - 1] === l) continue;
+    out.push(l);
+  }
+  return out.slice(-want).join(' / ');
+}
+
 // Run the installer silently and wait for it to finish. Every output line goes
 // to onLine(); if onLine returns { stop: true, … } the installer (and its
-// process tree) is killed at once. Resolves { ok, code, stopped, timedOut }.
+// process tree) is killed at once. Resolves { ok, code, stopped, timedOut,
+// output } where output is the last OUTPUT_KEEP cleaned lines (memory only).
 function runInstaller(exe, cliArgs, onLine, opts) {
   const timeoutMs = (opts && opts.timeoutMs) || 8 * 60 * 1000;
   return new Promise((resolve) => {
     let stopped = null, timedOut = false, settled = false, child, killer = null, fallback = null, exitTimer = null;
     let out = null, err = null;
+    const output = [];
     const settle = (r) => {
       if (settled) return;
       settled = true;
       clearTimeout(killer); clearTimeout(fallback); clearTimeout(exitTimer);
-      resolve(r);
+      resolve(Object.assign(r, { output: output.slice() }));
     };
     const kill = () => { if (!settled) treeKill(child); };
     const handle = (line) => {
       const s = String(line || '').trim();
       if (!s || stopped || settled) return;
+      const kept = cleanOutputLine(s);
+      if (kept) { output.push(kept); if (output.length > OUTPUT_KEEP) output.shift(); }
       let verdict = null;
       try { verdict = onLine ? onLine(s) : null; } catch { verdict = { stop: true, reportedName: '' }; }
       if (verdict && verdict.stop) {
@@ -504,17 +611,41 @@ function runInstaller(exe, cliArgs, onLine, opts) {
   });
 }
 
-// Poll for the agent's service/files to appear after a silent install.
-function waitInstalled(ms) {
-  const deadline = Date.now() + (ms || 60000);
-  return new Promise((resolve) => {
-    const tick = () => {
-      if (isInstalled()) return resolve(true);
-      if (Date.now() >= deadline) return resolve(false);
-      setTimeout(tick, 3000);
-    };
-    tick();
-  });
+// After Syncro's installer has exited (not stopped by us, not timed out):
+// decide quickly and truthfully, instead of leaving it all to the Syncro
+// after-check.
+//   - A non-zero exit code (or none at all) is a failure: Syncro does not
+//     document its installer's exit codes, so anything but 0 is treated as
+//     "did not install". No waiting.
+//   - Exit 0: wait up to AGENT_START_MS for a Syncro service to be running.
+//     Running            -> carry on to the Syncro after-check (unchanged).
+//     Never running      -> failure: the agent cannot report to Syncro.
+//     Could not be read  -> carry on to the after-check, saying so (never
+//                           treated as running).
+// Returns the fields installForCustomer adds to its result.
+const AGENT_START_MS = 90000, AGENT_POLL_MS = 3000;
+async function afterInstallerRun({ code, getState, onProgress, waitMs, pollMs, sleep, now }) {
+  const state = getState || (() => agentState());
+  const wait = sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const clock = now || (() => Date.now());
+  const limit = waitMs || AGENT_START_MS, gap = pollMs || AGENT_POLL_MS;
+  const read = async () => { try { const r = await state(); return (r && r.state) || 'unknown'; } catch { return 'unknown'; } };
+  if (code !== 0) {
+    const st = await read();
+    return { ok: false, verdict: 'failed', installerFailed: 'exit', exitCode: code == null ? null : code, agentState: st, installedLocally: st === 'running' };
+  }
+  const deadline = clock() + limit;
+  if (onProgress) onProgress({ phase: 'install', message: 'Syncro’s installer has finished. Checking the Syncro agent has started on this PC (up to ' + Math.round(limit / 1000) + ' seconds).', deadline });
+  let last = 'unknown';
+  for (;;) {
+    const st = await read();
+    if (st === 'running') return { ok: true, agentState: 'running', installedLocally: true, exitCode: 0 };
+    if (st !== 'unknown') last = st;
+    if (clock() >= deadline) break;
+    await wait(Math.min(gap, Math.max(0, deadline - clock())));
+  }
+  if (last === 'unknown') return { ok: true, agentState: 'unknown', installedLocally: false, exitCode: 0 };
+  return { ok: false, verdict: 'failed', installerFailed: 'notRunning', exitCode: 0, agentState: last, installedLocally: false };
 }
 
 // Run the account installer for ONE customer:
@@ -538,9 +669,11 @@ async function installForCustomer({ url, customerId, expectedNames, destDir, onP
   if (!same) { rmDir(prep.dir); return { ok: false, message: 'The installer file changed after it was checked, so it was not run and nothing was installed. Try again; if it keeps happening, check whether antivirus is changing the file.' }; }
   if (onProgress) onProgress('Running Syncro’s installer for customer #' + customerId + '. This can take a few minutes.');
   let reported = null;
-  const run = await runInstaller(prep.path, args, (line) => {
-    if (onProgress) onProgress('Running Syncro’s installer. This can take a few minutes. It says: ' + line);
-    const c = installerLineCustomer(line);
+  const run = await runInstaller(prep.path, args, (raw) => {
+    // Shown cleaned (no links, keys or control characters); checked as printed.
+    const line = cleanOutputLine(raw);
+    if (onProgress && line) onProgress('Running Syncro’s installer. This can take a few minutes. It says: ' + line);
+    const c = installerLineCustomer(raw);
     if (!c) return null;
     if (!c.name) return { stop: true, reportedName: '' };
     reported = c.name;
@@ -548,16 +681,23 @@ async function installForCustomer({ url, customerId, expectedNames, destDir, onP
   }, { timeoutMs });
   rmDir(prep.dir); // never leave a runnable installer lying around
   if (!run.ok) return { ok: false, signer: prep.signer, message: 'The installer could not be started (' + String(run.message || 'unknown error').replace(/\.$/, '') + '). Nothing was installed. Check whether antivirus blocked it, then try again.' };
-  const installedLocally = isInstalled();
-  if (run.stopped) return { ok: false, verdict: 'stopped', reportedName: run.stopped.reportedName, signer: prep.signer, installedLocally };
-  if (run.timedOut) return { ok: true, timedOut: true, signer: prep.signer, installedLocally, reportedName: reported };
-  if (onProgress) onProgress('The installer has finished. Waiting for the Syncro service to start (up to 90 seconds).');
-  const ok = installedLocally || await waitInstalled(90000);
-  return { ok: true, signer: prep.signer, installedLocally: ok, reportedName: reported, exitCode: run.code };
+  // What the installer printed: memory only, for the technician's window.
+  const installerOutput = Array.isArray(run.output) ? run.output.slice(-OUTPUT_KEEP) : [];
+  if (run.stopped || run.timedOut) {
+    const st = (await agentState()).state;
+    const installedLocally = st === 'running';
+    // Stopped for naming another customer: ANY trace of the agent (a service,
+    // running or not, or its files) means "uninstall it before handing back".
+    if (run.stopped) return { ok: false, verdict: 'stopped', reportedName: run.stopped.reportedName, signer: prep.signer, installedLocally: installedLocally || st === 'stopped' || isInstalled(), agentState: st, installerOutput };
+    return { ok: true, timedOut: true, signer: prep.signer, installedLocally, agentState: st, reportedName: reported, installerOutput };
+  }
+  const after = await afterInstallerRun({ code: run.code, onProgress });
+  return Object.assign({ signer: prep.signer, reportedName: reported, installerOutput }, after);
 }
 
 module.exports = {
-  parseInstallerLink, decodeInstaller, linkCustomer, isInstalled, prepare, installForCustomer,
+  parseInstallerLink, decodeInstaller, linkCustomer, isInstalled, agentState, parseAgentState, prepare, installForCustomer,
+  afterInstallerRun, installerSaid, cleanOutputLine,
   namesMatch, nameMatchesAny, installerLineCustomer, installerNamedCustomer, meaningfulSerial,
   isThisPc, snapshotAssets, pickAsset, bakedCustomer, thisPcIdentity,
   runInstaller, download, // exported for tests
