@@ -222,6 +222,20 @@
     };
   }
   const lc = (s) => String(s).toLowerCase();
+  // The same name rules as main (job-record-store.js cleanName): a name that
+  // looks like a path, file or command line is dropped, a Windows account SID
+  // is cut out, and the rest is capped. The memory copy is used for the report
+  // (and its private Syncro note) when main refused the record, so it must
+  // never carry what main would not keep.
+  const NAME_BAD = /[\\/:%"<>|@]|https?|\.(exe|bat|cmd|ps1|lnk|dll|msi|vbs|js)\b|\s-{1,2}[a-z]|\s\/[a-z]/i;
+  const SID_RE = /[\s_-]*S-1-(?:5-21|12-1)(?:-\d+){1,6}/gi;
+  function cleanName(v, max) {
+    if (typeof v !== 'string') return '';
+    let s = v.normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!s || NAME_BAD.test(s)) return '';
+    s = s.replace(SID_RE, ' ').replace(/\s+/g, ' ').replace(/^[\s_.-]+|[\s_-]+$/g, '').trim();
+    return s ? s.slice(0, max || 80).trim() : '';
+  }
   function applyLocal(op) {
     try {
       if (op.op === 'start') { if (!local || local.run !== op.run) local = newLocal(op); return; }
@@ -249,10 +263,10 @@
         case 'change': {
           if (r.finishedAt) return;
           const d = op.data || {};
-          if (op.kind === 'debloat') { c.debloat.n += arr(d.removed).length; c.debloat.failed += Number(d.failed) || 0; for (const n of arr(d.removed)) if (n && !c.debloat.names.some((x) => lc(x) === lc(n)) && c.debloat.names.length < 60) c.debloat.names.push(n); }
-          else if (op.kind === 'privacy') { for (const it of arr(d.applied)) if (it && !c.privacy.items.some((x) => x.id === it.id)) c.privacy.items.push({ id: it.id, name: it.name || '' }); c.privacy.failed += Number(d.failed) || 0; if (d.restorePoint) c.privacy.restorePoint = true; }
+          if (op.kind === 'debloat') { c.debloat.n += arr(d.removed).length; c.debloat.failed += Number(d.failed) || 0; for (const raw of arr(d.removed)) { const n = cleanName(raw, 80); if (n && !c.debloat.names.some((x) => lc(x) === lc(n)) && c.debloat.names.length < 60) c.debloat.names.push(n); } }
+          else if (op.kind === 'privacy') { for (const it of arr(d.applied)) if (it && /^[a-z0-9]{2,30}$/.test(String(it.id)) && !c.privacy.items.some((x) => x.id === it.id) && c.privacy.items.length < 40) c.privacy.items.push({ id: String(it.id), name: cleanName(it.name, 80) }); c.privacy.failed += Number(d.failed) || 0; if (d.restorePoint) c.privacy.restorePoint = true; }
           else if (op.kind === 'startup') {
-            const n = d.name; if (!n) return;
+            const n = cleanName(d.name, 80); if (!n) return;
             const inOff = c.startup.off.some((x) => lc(x) === lc(n)); const inOn = c.startup.on.some((x) => lc(x) === lc(n));
             if (d.off) { c.startup.on = c.startup.on.filter((x) => lc(x) !== lc(n)); if (!inOn && !inOff) c.startup.off.push(n); }
             else if (inOff) c.startup.off = c.startup.off.filter((x) => lc(x) !== lc(n)); else if (!inOn) c.startup.on.push(n);

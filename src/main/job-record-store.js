@@ -99,10 +99,31 @@ function time(v, limit) {
 // environment variable, a web address, an email address, a file name or a
 // command line (any of which could carry a Windows user name).
 const NAME_BAD = /[\\/:%"<>|@]|https?|\.(exe|bat|cmd|ps1|lnk|dll|msi|vbs|js)\b|\s-{1,2}[a-z]|\s\/[a-z]/i;
+// A Windows account's security id ("S-1-5-21-\u2026", or "S-1-12-1-\u2026" for a work
+// or school account). Some programs put it in their scheduled task names
+// ("OneDrive Startup Task-S-1-5-21-\u2026"). It identifies the customer's account,
+// so it is cut out and the readable part of the name kept.
+const SID_RE = /[\s_-]*S-1-(?:5-21|12-1)(?:-\d+){1,6}/gi;
+// The Windows user names on the PC being worked on (setPrivateWords, from
+// main). A name that contains one has it cut out, like a SID. Very short and
+// generic account names are left alone, or ordinary words would be cut.
+const GENERIC_USERS = new Set(['user', 'users', 'admin', 'administrator', 'owner', 'guest', 'default', 'public', 'system', 'home', 'office']);
+let privateRe = null;
+function setPrivateWords(words) {
+  const list = [...new Set((Array.isArray(words) ? words : [])
+    .map((w) => String(w == null ? '' : w).normalize('NFC').trim())
+    .filter((w) => w.length >= 3 && w.length <= 64 && !GENERIC_USERS.has(w.toLowerCase())))];
+  const escRe = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  privateRe = list.length ? new RegExp('(^|[^\\p{L}\\p{N}])(?:' + list.map(escRe).join('|') + ')(?=$|[^\\p{L}\\p{N}])', 'giu') : null;
+}
 function cleanName(v, max) {
   if (typeof v !== 'string') return '';
   let s = v.normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!s || NAME_BAD.test(s)) return '';
+  s = s.replace(SID_RE, ' ');
+  if (privateRe) s = s.replace(privateRe, '$1 ');
+  s = s.replace(/\s+/g, ' ').replace(/^[\s_.-]+|[\s_-]+$/g, '').trim();
+  if (!s) return '';
   s = s.slice(0, Math.max(1, Math.min(MAX_NAME, max || MAX_NAME))).trim();
   return s;
 }
@@ -759,7 +780,7 @@ function createFileStore(opts) {
 }
 
 module.exports = {
-  validKey, sanitizeRecord, applyOps, publicRecord, clean, clockOk, saveStamp, cleanName, cleanTech, usableSerial, hashId, pcHash,
+  validKey, sanitizeRecord, applyOps, publicRecord, clean, clockOk, saveStamp, cleanName, setPrivateWords, cleanTech, usableSerial, hashId, pcHash,
   cleanSnap, cleanScan, createFileStore, serial, makeSerial, RecordError,
   KEEP_DAYS, MAX_TICKETS, MAX_OPS, METRICS, FILE, REPAIRS, INSIGHTS, SCAN_CATS,
 };

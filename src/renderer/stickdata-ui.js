@@ -14,7 +14,7 @@
   const STORES = {
     'pcb-saved': { what: 'Saved PC builds', label: 'saved PC builds', holds: 'Customer names', tone: 'warn' },
     checklists: { what: 'Intake and QC checklists', label: 'intake and QC checklists', holds: 'Ticket numbers', tone: 'flat' },
-    'job-records': { what: 'Job records for customer reports', label: 'job records', holds: 'Ticket numbers, technician name, removed program names', tone: 'flat' },
+    'job-records': { what: 'Job records for customer reports', label: 'job records', holds: 'Ticket numbers, technician name, program names, notes for the customer', tone: 'flat' },
     'activity-log': { what: 'Activity log', label: 'activity log entries', holds: 'Ticket numbers', tone: 'flat' },
     identity: { what: 'Board identity cards', label: 'board identity cards', holds: 'Device serials', tone: 'flat' },
     jobs: { what: 'Guided job progress', label: 'guided job progress', holds: 'Nothing personal', tone: 'ok' },

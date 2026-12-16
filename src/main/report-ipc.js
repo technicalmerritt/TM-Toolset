@@ -98,6 +98,12 @@ function register(ipcMain, deps) {
   });
   // Old cut-off writes and recovery copies of the file, once at start-up.
   try { require('./stale-files').sweep(recordFile()).catch(() => {}); } catch { /* best effort */ }
+  // Program and start-up names never keep the Windows user name of this PC.
+  try {
+    const words = [process.env.USERNAME];
+    try { words.push(os.userInfo().username); } catch { /* not available */ }
+    store.setPrivateWords(words);
+  } catch { /* names are still checked for paths and SIDs */ }
 
   // ---- the job record ----
   ipcMain.handle('jobrec:get', async (_evt, args) => {
