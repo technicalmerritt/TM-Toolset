@@ -61,9 +61,12 @@ async function fetchFeed(feed) {
       headers: { 'User-Agent': 'TM-Toolset/1.0 (+technician news reader)', 'Accept': 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*' },
       redirect: 'follow',
     });
-    clearTimeout(to);
-    if (!res.ok) return [];
-    const xml = await res.text();
+    // The limit covers reading the feed as well as getting it.
+    let xml;
+    try {
+      if (!res.ok) return [];
+      xml = await res.text();
+    } finally { clearTimeout(to); }
     return parseFeed(xml, feed.source);
   } catch {
     return [];

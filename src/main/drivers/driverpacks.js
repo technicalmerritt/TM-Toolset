@@ -12,6 +12,7 @@ const fsp = require('node:fs/promises');
 const { spawn } = require('node:child_process');
 
 const TORRENT_URL = 'https://sdi-tool.org/SDI_Update.torrent';
+const TORRENT_MS = 60000;
 const CAT_RE = /^DP_([A-Za-z0-9]+)/i;             // category token right after DP_
 const NET_CATS = ['lan', 'wlan'];
 
@@ -58,9 +59,17 @@ async function fetchTorrent(lib, onProgress) {
   await fsp.mkdir(torrentDir, { recursive: true });
   onProgress('Fetching the SDI driverpack torrent metadata…');
   const torrentPath = path.join(torrentDir, 'SDI_Update.torrent');
-  const res = await fetch(TORRENT_URL, { redirect: 'follow', headers: { 'User-Agent': 'TM-Toolset/1.0' } });
-  if (!res.ok) throw new Error('Could not fetch the SDI torrent (HTTP ' + res.status + ').');
-  await fsp.writeFile(torrentPath, Buffer.from(await res.arrayBuffer()));
+  // The torrent file is small, so one minute covers getting and reading it.
+  let buf;
+  try {
+    const res = await fetch(TORRENT_URL, { redirect: 'follow', headers: { 'User-Agent': 'TM-Toolset/1.0' }, signal: AbortSignal.timeout(TORRENT_MS) });
+    if (!res.ok) throw new Error('Could not fetch the SDI torrent (HTTP ' + res.status + ').');
+    buf = Buffer.from(await res.arrayBuffer());
+  } catch (e) {
+    if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw new Error('The SDI website did not send the driver pack list within a minute. Check the internet connection and try again.');
+    throw e;
+  }
+  await fsp.writeFile(torrentPath, buf);
   return torrentPath;
 }
 

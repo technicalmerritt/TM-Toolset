@@ -211,8 +211,10 @@ function create({ file, onError }) {
   }
   // The one rule for which jobs an "older than" removal takes, shared by
   // countOlder() and removeOlder() so the count asked about is what goes.
-  // null: the clock cannot be trusted, so nothing can be aged.
+  // null: the clock cannot be trusted, so nothing can be aged. With nothing
+  // stored there is nothing to age, so the clock does not matter then.
   function olderIds(db, age, now) {
+    if (!Object.keys(db.machines).length) return [];
     if (age > 0 && !clockOk(db, now)) return null;
     return Object.keys(db.machines).filter((id) => {
       const e = db.machines[id];

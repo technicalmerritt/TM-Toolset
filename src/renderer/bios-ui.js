@@ -8,8 +8,9 @@
   let sysInfo = null;
   let dumpPath = '';
   let busy = false;
-  // True while an identity capture or save is writing to the Vault, so a double
-  // click or a held Enter cannot write the same card twice.
+  // 'capture' or 'save' while an identity capture or save is writing to the
+  // Vault (false otherwise), so a double click or a held Enter cannot write
+  // the same card twice.
   let vaultBusy = false;
   function noRepeatEnter(b) {
     if (b) b.addEventListener('keydown', (e) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); });
@@ -176,11 +177,13 @@
   }
 
   function saveDumpIdentity(identity, btn) {
-    if (vaultBusy) return;
+    // One Vault job at a time. A second press of the same button is ignored
+    // quietly; the other button says why nothing happened.
+    if (vaultBusy) { if (vaultBusy === 'capture') toast('Wait for the capture to finish, then try again.'); return; }
     if (!identity || (!identity.vendor && !identity.model && !identity.mac)) { toast('No identity could be read from this dump.'); return; }
     const tkEl = document.getElementById('ticketInput');
     const tk = (tkEl && tkEl.value) ? tkEl.value.trim() : '';
-    vaultBusy = true;
+    vaultBusy = 'save';
     if (btn) btn.disabled = true;
     Promise.resolve().then(() => window.bios.identitySave(identity, tk)).then((res) => {
       if (res && res.ok) { toast('Identity saved to the Vault' + (tk ? ' (ticket ' + tk + ')' : '') + '.'); if (els.vaultList) els.vaultList.dataset.loaded = ''; }
@@ -357,10 +360,10 @@
     return '<p><strong>TM Toolset - Board Identity</strong>' + (c.ticket ? (' (' + e(c.ticket) + ')') : '') + '<br>' + e(c.captured || '') + '</p><ul>' + rows.join('') + '</ul>' + (macs ? ('<p><strong>NIC MAC(s):</strong></p><ul>' + macs + '</ul>') : '');
   }
   function captureVault() {
-    if (vaultBusy) return;
+    if (vaultBusy) { if (vaultBusy === 'save') toast('Wait for the identity to finish saving to the Vault, then try again.'); return; }
     const btn = document.getElementById('vaultCapture');
     const note = els.vaultNote.value.trim();
-    vaultBusy = true;
+    vaultBusy = 'capture';
     if (btn) btn.disabled = true;
     Promise.resolve().then(() => window.bios.identityCapture(note)).then((res) => {
       if (res && res.ok) { toast('Identity captured.'); els.vaultNote.value = ''; loadVault(); }

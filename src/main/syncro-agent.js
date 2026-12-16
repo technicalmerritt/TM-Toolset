@@ -284,11 +284,11 @@ function isInstalled() {
 // --- Download ---------------------------------------------------------------
 // Follow redirects ourselves so every hop can be checked (https only, and no
 // hop may point at a per-customer installer).
-async function fetchChecked(url) {
+async function fetchChecked(url, signal) {
   const hops = [];
   let u = url;
   for (let i = 0; i < 10; i++) {
-    const res = await fetch(u, { redirect: 'manual', headers: { 'User-Agent': 'TM-Toolset' } });
+    const res = await fetch(u, { redirect: 'manual', headers: { 'User-Agent': 'TM-Toolset' }, signal });
     const loc = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
     if (!loc) return { res, finalUrl: u, hops };
     let next;
@@ -301,8 +301,40 @@ async function fetchChecked(url) {
   throw new Error('The download was redirected too many times, so it was stopped. Check the installer link in Settings.');
 }
 
-async function download(url, dest, onProgress) {
-  const { res, finalUrl, hops } = await fetchChecked(url);
+// Time limits. The installer is tens of megabytes and may come over a slow
+// shop or customer line, so there is no limit on the whole download: a slow
+// but steady one is allowed to finish. Instead Syncro must start answering
+// within 30 seconds (the same as Syncro writes elsewhere in the app), and
+// the download is stopped if nothing arrives for a minute (the same as every
+// other download in the app).
+const DOWNLOAD_HEADERS_MS = 30000;
+const DOWNLOAD_IDLE_MS = 60000;
+
+async function download(url, dest, onProgress, opts) {
+  const headersMs = (opts && opts.headersMs) || DOWNLOAD_HEADERS_MS;
+  const idleMs = (opts && opts.idleMs) || DOWNLOAD_IDLE_MS;
+  const ac = new AbortController();
+  let why = null; let timer = null;
+  const arm = (ms, reason) => { clearTimeout(timer); timer = setTimeout(() => { why = reason; ac.abort(); }, ms); };
+  const span = (ms) => (ms === 60000 ? 'a minute' : Math.round(ms / 1000) + ' seconds');
+  const timedOut = () => (why === 'headers'
+    ? new Error('Syncro did not start sending the installer within ' + span(headersMs) + ', so the download was stopped. Check the internet connection and try again')
+    : new Error('The installer download stopped: nothing arrived from Syncro for ' + span(idleMs) + '. Check the internet connection and try again'));
+  try {
+    arm(headersMs, 'headers');
+    let r;
+    try { r = await fetchChecked(url, ac.signal); } catch (e) { if (why) throw timedOut(); throw e; }
+    arm(idleMs, 'idle');
+    let out;
+    try { out = await saveInstaller(r, dest, onProgress, () => arm(idleMs, 'idle')); } catch (e) { if (why) throw timedOut(); throw e; }
+    if (why) throw timedOut();
+    return out;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function saveInstaller({ res, finalUrl, hops }, dest, onProgress, kick) {
   if (!res.ok || !res.body) throw new Error('Syncro refused the download (HTTP ' + res.status + '). Check the installer link in Settings and try again.');
   const meta = { contentDisposition: res.headers.get('content-disposition') || '', finalUrl, hops };
   // Refuse before writing a byte if the download announces another customer.
@@ -319,6 +351,7 @@ async function download(url, dest, onProgress) {
       if (writeErr) break;
       const { done, value } = await reader.read();
       if (done) break;
+      kick();
       got += value.length;
       if (!out.write(Buffer.from(value))) await new Promise((r) => out.once('drain', r));
       if (onProgress && total) onProgress('Downloading the installer… ' + Math.round((got / total) * 100) + '%');

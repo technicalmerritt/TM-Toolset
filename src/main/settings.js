@@ -90,10 +90,15 @@ async function readSyncro() {
     };
     const tok = unpackToken(legacy.syncroToken); // decrypts DPAPI here, on-machine
     if (tok) migrated.token = packToken(tok); // re-store in portable form
-    try {
-      cfg.syncro = migrated;
-      if (_writeConfig) await _writeConfig(cfg);
-    } catch { /* best effort */ }
+    // Saved through the config lock against the file as it is now, so a save
+    // made in the meantime is kept, and a block saved since then is not replaced.
+    const keep = async () => {
+      const now = (await _readConfig()) || {};
+      if (now.syncro && typeof now.syncro === 'object') return;
+      now.syncro = migrated;
+      if (_writeConfig) await _writeConfig(now);
+    };
+    try { await (_exclusive ? _exclusive(keep) : keep()); } catch { /* best effort */ }
     return migrated;
   }
   return {};

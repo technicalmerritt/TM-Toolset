@@ -397,8 +397,11 @@
       let go = false;
       asking = true;
       setDialogBusy(true);
+      // Enter held down on "Stop and log" must not also answer the question
+      // that opens on top of it (the same filter as Start).
+      document.addEventListener('keydown', heldEnter, true);
       try { go = await guard.confirm('Log this time on the ticket'); } catch { go = false; }
-      finally { asking = false; }
+      finally { asking = false; document.removeEventListener('keydown', heldEnter, true); }
       if (!dlg || my !== seq || dlg.ticketId !== id) return; // closed, or the ticket changed meanwhile
       if (!go || busy) {
         setDialogBusy(false);

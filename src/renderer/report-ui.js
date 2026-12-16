@@ -41,6 +41,24 @@
     '.report__foot{margin-top:26px;border-top:1px solid #e5e7eb;padding-top:12px;color:#6b7280;font-size:11px;display:flex;justify-content:space-between;gap:12px;}',
   ].join('');
 
+  // The on-screen preview runs under the app's CSP, which refuses style=""
+  // attributes, so the preview marks these few places with classes instead
+  // (styled in styles.css, scoped to #reportPreview). The saved report and the
+  // Syncro note are read outside the app, so they get back exactly the inline
+  // styles they always had. Report text is escaped (no "<"), so these tags can
+  // only come from the report's own markup.
+  const INLINE_STYLES = [
+    ['<td colspan="4" class="rep-muted">', '<td colspan="4" style="color:#6b7280">'],
+    ['<span class="rep-muted">', '<span style="color:#6b7280">'],
+    ['<p class="rep-line rep-gap-top">', '<p class="rep-line" style="margin-top:8px">'],
+    ['<p class="rep-line rep-gap-bottom">', '<p class="rep-line" style="margin-bottom:8px">'],
+  ];
+  function inlineStyles(html) {
+    let out = String(html == null ? '' : html);
+    for (const [cls, inline] of INLINE_STYLES) out = out.split(cls).join(inline);
+    return out;
+  }
+
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   // The saved report is opened in the customer's own browser, outside the app's
   // content security policy, so it carries its own: no scripts, no network,
@@ -90,7 +108,7 @@
       if (h < 85) issues.push('storage');
       storageRows += '<tr><td>' + esc(d.model || ('Disk ' + d.number)) + '</td><td>' + h + '% (' + healthWord(h) + ')</td><td>' + temp + '</td><td><span class="rep-pill rep-pill--' + pillCls(h) + '">' + (h >= 85 ? 'Healthy' : h >= 55 ? 'Monitor' : 'At risk') + '</span></td></tr>';
     }
-    if (!drives.length) storageRows = '<tr><td colspan="4" style="color:#6b7280">No drive details available.</td></tr>';
+    if (!drives.length) storageRows = '<tr><td colspan="4" class="rep-muted">No drive details available.</td></tr>';
 
     // Battery
     let batterySec = '';
@@ -134,7 +152,7 @@
       privacySec = '<div class="rep-sec"><h2>Privacy &amp; telemetry</h2><div class="rep-kv">' +
         '<div class="k">Privacy rating</div><div class="v">' + pct + '% <span class="rep-pill rep-pill--' + pillCls(pct) + '">' + healthWord(pct) + '</span></div>' +
         '<div class="k">Settings private</div><div class="v">' + privCnt + ' of ' + appl.length + '</div>' +
-        '</div><p class="rep-line" style="margin-top:8px">We reviewed this PC&rsquo;s Windows privacy and telemetry settings &mdash; turning off usage tracking, advertising IDs and unnecessary background data collection where appropriate.</p></div>';
+        '</div><p class="rep-line rep-gap-top">We reviewed this PC&rsquo;s Windows privacy and telemetry settings &mdash; turning off usage tracking, advertising IDs and unnecessary background data collection where appropriate.</p></div>';
     }
 
     // Intake / QC checklist (optional). Only renders if the Checklists tab has
@@ -146,14 +164,14 @@
         let ckRows = '';
         for (const it of ck.items) {
           const ok = it.state === 'ok';
-          ckRows += '<tr><td>' + esc(it.label) + '</td><td><span class="rep-pill rep-pill--' + (ok ? 'good' : 'bad') + '">' + (ok ? 'Passed' : 'Issue') + '</span>' + (it.note ? ' <span style="color:#6b7280">' + esc(it.note) + '</span>' : '') + '</td></tr>';
+          ckRows += '<tr><td>' + esc(it.label) + '</td><td><span class="rep-pill rep-pill--' + (ok ? 'good' : 'bad') + '">' + (ok ? 'Passed' : 'Issue') + '</span>' + (it.note ? ' <span class="rep-muted">' + esc(it.note) + '</span>' : '') + '</td></tr>';
         }
         const passed = ck.items.filter((i) => i.state === 'ok').length;
         if (ck.items.some((i) => i.state === 'issue')) issues.push('qc');
         checklistSec = '<div class="rep-sec"><h2>Quality checks</h2>' +
-          '<p class="rep-line" style="margin-bottom:8px">Before returning this computer we verified ' + passed + ' of ' + ck.items.length + ' quality checks.</p>' +
+          '<p class="rep-line rep-gap-bottom">Before returning this computer we verified ' + passed + ' of ' + ck.items.length + ' quality checks.</p>' +
           '<table class="rep-table"><tbody>' + ckRows + '</tbody></table>' +
-          (ck.note ? '<p class="rep-line" style="margin-top:8px">' + esc(ck.note) + '</p>' : '') +
+          (ck.note ? '<p class="rep-line rep-gap-top">' + esc(ck.note) + '</p>' : '') +
           '</div>';
       }
     } catch (e) { checklistSec = ''; }
@@ -204,7 +222,7 @@
       '<div class="report__foot"><span>Technical Merritt Computer Services</span><span>Prepared with TM Toolset &middot; ' + esc(dateStr) + '</span></div>' +
       '</div>';
 
-    const standalone = '<!doctype html><html><head><meta charset="utf-8">' + REPORT_CSP + '<title>Service Report' + (customer ? ' - ' + esc(customer) : '') + '</title><style>body{background:#eef1f5;margin:0;padding:24px;}' + REPORT_CSS + '</style></head><body>' + body + '</body></html>';
+    const standalone = '<!doctype html><html><head><meta charset="utf-8">' + REPORT_CSP + '<title>Service Report' + (customer ? ' - ' + esc(customer) : '') + '</title><style>body{background:#eef1f5;margin:0;padding:24px;}' + REPORT_CSS + '</style></head><body>' + inlineStyles(body) + '</body></html>';
     return { body, standalone, customer };
   }
 
@@ -287,7 +305,7 @@
     // Keep the ticket and the report as they are now: the top bar can change
     // (and clear builtTicket) while Syncro answers.
     const tk = builtTicket;
-    const body = els.preview.innerHTML;
+    const body = inlineStyles(els.preview.innerHTML);
     const btn = els.syncro;
     const label = btn.textContent;
     posting = true;

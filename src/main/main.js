@@ -172,16 +172,27 @@ const TOOL_DL = {
   // zip from a mirror, not a program, so they are added from the official site.
 };
 
+// A request given a time limit with AbortSignal.timeout() fails with this
+// name when the limit runs out.
+const isTimeout = (e) => !!(e && (e.name === 'TimeoutError' || e.name === 'AbortError'));
+const RELEASE_LOOKUP_MS = 20000;
 async function resolveDownload(id) {
   const t = TOOL_DL[id];
   if (!t) throw new Error('No direct download configured for this tool.');
   if (t.dl) return { url: t.dl, file: t.file || (id + '.exe') };
   if (t.gh) {
-    const res = await fetch('https://api.github.com/repos/' + t.gh + '/releases/latest', {
-      headers: { 'User-Agent': 'TM-Toolset', 'Accept': 'application/vnd.github+json' },
-    });
-    if (!res.ok) throw new Error('GitHub API returned ' + res.status);
-    const j = await res.json();
+    let j;
+    try {
+      const res = await fetch('https://api.github.com/repos/' + t.gh + '/releases/latest', {
+        headers: { 'User-Agent': 'TM-Toolset', 'Accept': 'application/vnd.github+json' },
+        signal: AbortSignal.timeout(RELEASE_LOOKUP_MS),
+      });
+      if (!res.ok) throw new Error('GitHub API returned ' + res.status);
+      j = await res.json();
+    } catch (e) {
+      if (isTimeout(e)) throw new Error('GitHub did not answer within ' + (RELEASE_LOOKUP_MS / 1000) + ' seconds, so the download did not start. Check the internet connection and try again.');
+      throw e;
+    }
     const re = new RegExp(t.match, 'i');
     const asset = (j.assets || []).find((a) => re.test(a.name));
     if (!asset) throw new Error('No matching download in the latest release.');
@@ -344,7 +355,18 @@ async function readConfig() {
     // Also tidy cut-off writes and any dated copies older versions left behind.
     require('./stale-files').sweep(getConfigPath()).catch(() => {});
     data = recoverFirstJson(raw);
-    if (data && typeof data === 'object') { try { await writeConfig(data); } catch { /* ignore */ } }
+    if (data && typeof data === 'object') {
+      // Write the recovered copy back only while the file still holds the
+      // damaged text we read, so a save made in the meantime is never undone.
+      const recovered = data;
+      try {
+        await withConfigLock(async () => {
+          let now = null;
+          try { now = await fsp.readFile(getConfigPath(), 'utf8'); } catch { /* gone: leave it */ }
+          if (now === raw) await writeConfig(recovered);
+        });
+      } catch { /* ignore */ }
+    }
     else data = { tools: [] };
   }
   if (!data || typeof data !== 'object') return { tools: [] };
@@ -475,15 +497,19 @@ function getAgentStore(cfg) {
   return a;
 }
 // Read the store and, if old per-customer links were dropped, save that at once.
+// The read, the clean-up and the write happen inside the config lock, so a
+// save made at the same moment (a new link, say) is never lost. Nothing is
+// written unless old links were actually dropped.
 async function loadAgentStore() {
-  const cfg = await readConfig();
-  const a = getAgentStore(cfg);
-  if (a._removed) {
+  const out = await updateConfig((cfg) => {
+    const probe = getAgentStore(JSON.parse(JSON.stringify(cfg)));
+    if (!probe._removed) return { cfg, a: probe };
+    const a = getAgentStore(cfg);
     cfg.syncroAgent = a;
-    await writeConfig(cfg);
-    tmLog('syncro-agent', 'removed old installer link(s)', a._removed + ' per-customer or invalid link(s) removed', '');
-  }
-  return { cfg, a };
+    return { cfg, a };
+  });
+  if (out.a._removed) tmLog('syncro-agent', 'removed old installer link(s)', out.a._removed + ' per-customer or invalid link(s) removed', '');
+  return out;
 }
 // The one link installs use: the account-wide link, re-checked every time.
 function pickAgentLink(a) {
@@ -581,16 +607,16 @@ async function fetchJsonFresh(repo) {
   // a desktop app, but the fallback keeps it working regardless).
   const apiUrl = 'https://api.github.com/repos/' + repo + '/contents/update/latest.json?ref=' + UPDATE_BRANCH;
   const rawUrl = 'https://raw.githubusercontent.com/' + repo + '/' + UPDATE_BRANCH + '/update/latest.json?t=' + Date.now();
+  // The 10-second limit covers reading the reply as well as getting it.
   async function get(url, accept) {
     const ctrl = new AbortController();
     const to = setTimeout(() => ctrl.abort(), 10000);
     try {
       const res = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'TM-Toolset', Accept: accept, 'Cache-Control': 'no-cache' } });
-      clearTimeout(to);
       if (res.status === 404) throw new Error('No update manifest published yet.');
       if (!res.ok) throw new Error('HTTP ' + res.status);
       return await res.json();
-    } catch (e) { clearTimeout(to); throw e; }
+    } finally { clearTimeout(to); }
   }
   try { return await get(apiUrl, 'application/vnd.github.raw+json'); }
   catch (e) { if (/No update manifest/.test(e.message)) throw e; return await get(rawUrl, 'application/json'); }
@@ -832,14 +858,15 @@ async function loadToolsFeed() {
   const cachePath = path.join(getDataDir(), 'tools-feed-cache.json');
   if (url) {
     try {
+      // The limit covers reading the reply as well as getting it.
       const ctrl = new AbortController();
-      const to = setTimeout(() => ctrl.abort(), 6000);
-      const res = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'TM-Toolset' } });
-      clearTimeout(to);
-      if (res.ok && /^https:/i.test(res.url || url)) {
-        const remote = await res.json();
-        if (remote && Array.isArray(remote.tools)) { feed = remote; source = 'remote'; try { fs.writeFileSync(cachePath, JSON.stringify(remote)); } catch { /* ignore */ } }
-      }
+      const to = setTimeout(() => ctrl.abort(), 10000);
+      let remote = null;
+      try {
+        const res = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'TM-Toolset' } });
+        if (res.ok && /^https:/i.test(res.url || url)) remote = await res.json();
+      } finally { clearTimeout(to); }
+      if (remote && Array.isArray(remote.tools)) { feed = remote; source = 'remote'; try { fs.writeFileSync(cachePath, JSON.stringify(remote)); } catch { /* ignore */ } }
     } catch {
       try { if (fs.existsSync(cachePath)) { const c = JSON.parse(fs.readFileSync(cachePath, 'utf8')); if (c && Array.isArray(c.tools)) { feed = c; source = 'cache'; } } } catch { /* ignore */ }
     }
@@ -857,14 +884,15 @@ async function loadM365Feed() {
   const cachePath = path.join(getDataDir(), 'm365-feed-cache.json');
   if (url) {
     try {
+      // The limit covers reading the reply as well as getting it.
       const ctrl = new AbortController();
-      const to = setTimeout(() => ctrl.abort(), 6000);
-      const res = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'TM-Toolset' } });
-      clearTimeout(to);
-      if (res.ok && /^https:/i.test(res.url || url)) {
-        const remote = await res.json();
-        if (remote && Array.isArray(remote.updates)) { feed = remote; source = 'remote'; try { fs.writeFileSync(cachePath, JSON.stringify(remote)); } catch { /* ignore */ } }
-      }
+      const to = setTimeout(() => ctrl.abort(), 10000);
+      let remote = null;
+      try {
+        const res = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'TM-Toolset' } });
+        if (res.ok && /^https:/i.test(res.url || url)) remote = await res.json();
+      } finally { clearTimeout(to); }
+      if (remote && Array.isArray(remote.updates)) { feed = remote; source = 'remote'; try { fs.writeFileSync(cachePath, JSON.stringify(remote)); } catch { /* ignore */ } }
     } catch {
       try { if (fs.existsSync(cachePath)) { const c = JSON.parse(fs.readFileSync(cachePath, 'utf8')); if (c && Array.isArray(c.updates)) { feed = c; source = 'cache'; } } } catch { /* ignore */ }
     }
@@ -878,15 +906,18 @@ async function loadM365Feed() {
 function stripHtml(s) { return String(s || '').replace(/<[^>]*>/g, ' ').replace(/&[a-z]+;/gi, ' ').replace(/\s+/g, ' ').trim(); }
 async function fetchM365Roadmap() {
   const url = 'https://www.microsoft.com/releasecommunications/api/v1/m365';
+  // The reply is large, so the limit (which covers reading it too) is 20 seconds.
   const ctrl = new AbortController();
-  const to = setTimeout(() => ctrl.abort(), 9000);
+  const to = setTimeout(() => ctrl.abort(), 20000);
   let items;
   try {
     const res = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'TM-Toolset', Accept: 'application/json' } });
-    clearTimeout(to);
     if (!res.ok) throw new Error('Roadmap API returned HTTP ' + res.status);
     items = await res.json();
-  } catch (e) { clearTimeout(to); throw e; }
+  } catch (e) {
+    if (isTimeout(e)) throw new Error('Microsoft did not send the 365 roadmap within 20 seconds. Check the internet connection and try again.');
+    throw e;
+  } finally { clearTimeout(to); }
   if (!Array.isArray(items)) throw new Error('Unexpected roadmap response.');
   const pickDate = (it) => it.modified || it.created || it.publicDisclosureAvailabilityDate || '';
   const out = items.map((it) => {
@@ -916,15 +947,15 @@ async function reindexDriverLib(lib) {
 // Remember which driverpack categories the tech has chosen, so the auto-update
 // switch knows what to keep current ('*' = everything).
 async function addPackScope(cats) {
-  const cfg = await readConfig();
-  const cur = Array.isArray(cfg.packsScope) ? cfg.packsScope : [];
-  const inc = (cats || []).map((c) => ('' + c).toLowerCase());
-  let next;
-  if (inc.indexOf('*') >= 0 || cur.indexOf('*') >= 0) next = ['*'];
-  else next = Array.from(new Set(cur.concat(inc)));
-  cfg.packsScope = next;
-  await writeConfig(cfg);
-  return next;
+  return updateConfig((cfg) => {
+    const cur = Array.isArray(cfg.packsScope) ? cfg.packsScope : [];
+    const inc = (cats || []).map((c) => ('' + c).toLowerCase());
+    let next;
+    if (inc.indexOf('*') >= 0 || cur.indexOf('*') >= 0) next = ['*'];
+    else next = Array.from(new Set(cur.concat(inc)));
+    cfg.packsScope = next;
+    return next;
+  });
 }
 
 // When the start-up check is switched on, look a few seconds after launch for
@@ -982,12 +1013,21 @@ function freeFileLabel(dir, label, ext) {
 // ---- Microsoft Update Catalog: search + resolve direct download links ----
 // Best-effort HTML scrape of the public catalog (no official API exists). The
 // layout can change; failures are reported, never fatal.
+// The catalogue is often slow, so it gets 30 seconds (getting and reading the page).
+const CATALOG_MS = 30000;
+const CATALOG_SLOW = 'The Microsoft Update Catalog did not answer within 30 seconds. Check the internet connection and try again; the catalogue is sometimes slow, so try again in a few minutes if it keeps happening.';
 async function catalogSearch(query) {
   if (!query) return [];
   const url = 'https://www.catalog.update.microsoft.com/Search.aspx?q=' + encodeURIComponent(query);
-  const res = await fetch(url, { headers: { 'User-Agent': 'TM-Toolset' } });
-  if (!res.ok) throw new Error('Catalog returned HTTP ' + res.status);
-  const html = await res.text();
+  let html;
+  try {
+    const res = await fetch(url, { headers: { 'User-Agent': 'TM-Toolset' }, signal: AbortSignal.timeout(CATALOG_MS) });
+    if (!res.ok) throw new Error('Catalog returned HTTP ' + res.status);
+    html = await res.text();
+  } catch (e) {
+    if (isTimeout(e)) throw new Error(CATALOG_SLOW);
+    throw e;
+  }
   const out = [];
   const seen = new Set();
   // The catalogue page writes these ids in single quotes; accept either kind.
@@ -1023,13 +1063,20 @@ function catalogFileUrl(raw) {
 
 async function catalogDownload(id, title, lib, onProgress) {
   const body = 'updateIDs=' + encodeURIComponent(JSON.stringify([{ size: 0, languages: '', uidInfo: id, updateID: id }]));
-  const res = await fetch('https://www.catalog.update.microsoft.com/DownloadDialog.aspx', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'TM-Toolset' },
-    body,
-  });
-  if (!res.ok) throw new Error('Download dialog HTTP ' + res.status);
-  const txt = await res.text();
+  let txt;
+  try {
+    const res = await fetch('https://www.catalog.update.microsoft.com/DownloadDialog.aspx', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'TM-Toolset' },
+      body,
+      signal: AbortSignal.timeout(CATALOG_MS),
+    });
+    if (!res.ok) throw new Error('Download dialog HTTP ' + res.status);
+    txt = await res.text();
+  } catch (e) {
+    if (isTimeout(e)) throw new Error(CATALOG_SLOW);
+    throw e;
+  }
   const urls = [];
   const seen = new Set();
   const re = /(https?:\/\/[^'"\s]+\.(?:cab|exe|msi|msu|zip))/gi;
@@ -1243,40 +1290,46 @@ function createWindow() {
 
 function registerIpc() {
   ipcMain.handle('tools:list', async () => {
-    const config = await readConfig();
     // Heal entries whose stick changed drive letter since they were added.
-    let healed = false;
-    for (const t of config.tools) {
-      const np = resolveToolPath(t.path);
-      if (np !== t.path) { t.path = np; healed = true; }
-      if (t.cwd) { const nc = resolveToolPath(t.cwd); if (nc !== t.cwd) { t.cwd = nc; healed = true; } }
+    // The read, the healing and the write are one step in the config lock.
+    const heal = (config) => {
+      for (const t of config.tools) {
+        const np = resolveToolPath(t.path);
+        if (np !== t.path) t.path = np;
+        if (t.cwd) { const nc = resolveToolPath(t.cwd); if (nc !== t.cwd) t.cwd = nc; }
+      }
+      return config.tools.map(toolForRenderer);
+    };
+    try {
+      return await updateConfig(heal);
+    } catch {
+      // The healed paths could not be saved: shown paths are still right for this run.
+      return heal(await readConfig());
     }
-    if (healed) { try { await writeConfig(config); } catch { /* shown paths are still right for this run */ } }
-    return config.tools.map(toolForRenderer);
   });
   ipcMain.handle('tools:save', async (_evt, toolInput) => {
     try {
       const tool = sanitizeTool(toolInput || {});
       if (!tool.name) return { ok: false, error: 'Give the tool a name.' };
       if (!tool.path) return { ok: false, error: 'Choose the program to run.' };
-      const config = await readConfig();
-      const idx = config.tools.findIndex((t) => t.id === tool.id);
-      // An approval is never taken from the page. It is kept only when the
-      // program, arguments and folder are exactly what was approved before.
-      const prev = idx >= 0 ? config.tools[idx] : null;
-      if (prev && prev.approved && prev.approved === toolApproval(tool)) tool.approved = prev.approved;
-      if (idx >= 0) config.tools[idx] = tool;
-      else config.tools.push(tool);
-      await writeConfig(config);
+      await updateConfig((config) => {
+        const idx = config.tools.findIndex((t) => t.id === tool.id);
+        // An approval is never taken from the page. It is kept only when the
+        // program, arguments and folder are exactly what was approved before.
+        const prev = idx >= 0 ? config.tools[idx] : null;
+        if (prev && prev.approved && prev.approved === toolApproval(tool)) tool.approved = prev.approved;
+        if (idx >= 0) config.tools[idx] = tool;
+        else config.tools.push(tool);
+      });
       return { ok: true, data: toolForRenderer(tool) };
     } catch (err) {
       return { ok: false, error: 'The tool could not be saved on the USB stick. ' + ((err && err.message) || '') };
     }
   });
   ipcMain.handle('tools:delete', async (_evt, id) => {
-    const config = await readConfig();
-    config.tools = config.tools.filter((t) => t.id !== id);
-    await writeConfig(config);
+    await updateConfig((config) => {
+      config.tools = config.tools.filter((t) => t.id !== id);
+    });
     return true;
   });
 
@@ -1302,7 +1355,21 @@ function registerIpc() {
         if (!r || r.response !== 1) return { ok: false, cancelled: true };
         tool.approved = toolApproval(tool); dirty = true;
       }
-      if (dirty) { try { await writeConfig(config); } catch { /* still launch; the question is asked again next time */ } }
+      // The question above can stay open a long time, so the lock is not held
+      // while it is asked. The change is saved against the file as it is now,
+      // and only to the same tool with the same program, arguments and folder.
+      if (dirty) {
+        const savedPath = tool.path; const approved = tool.approved;
+        try {
+          await updateConfig((cfg) => {
+            const t = cfg.tools.find((x) => x.id === id);
+            if (!t) return;
+            if (resolveToolPath(t.path) !== savedPath) return;
+            t.path = savedPath;
+            if (approved && toolApproval(t) === approved) t.approved = approved;
+          });
+        } catch { /* still launch; the question is asked again next time */ }
+      }
       const cwd = tool.cwd && fs.existsSync(tool.cwd) ? tool.cwd : path.dirname(tool.path);
       const argv = parseArgs(tool.args);
       const ext = path.extname(tool.path).toLowerCase();
@@ -1418,12 +1485,12 @@ function registerIpc() {
       const destPath = path.join(getToolkitDir(), safe, base);
       await fsp.mkdir(path.dirname(destPath), { recursive: true });
       await fsp.copyFile(src, destPath);
-      const config = await readConfig();
       const tool = sanitizeTool({ name: label, path: destPath, category: 'Downloaded tools' });
       tool.approved = toolApproval(tool); // the technician chose this file in main's own file dialog
-      config.tools = config.tools.filter((t) => (t.path || '').toLowerCase() !== destPath.toLowerCase());
-      config.tools.push(tool);
-      await writeConfig(config);
+      await updateConfig((config) => {
+        config.tools = config.tools.filter((t) => (t.path || '').toLowerCase() !== destPath.toLowerCase());
+        config.tools.push(tool);
+      });
       return { ok: true, path: destPath, tool: toolForRenderer(tool) };
     } catch (err) {
       return { ok: false, error: (err && err.message) || String(err) };
@@ -1585,7 +1652,7 @@ function registerIpc() {
   ipcMain.handle('config:reveal', async () => {
     const file = getConfigPath();
     // Ensure the file exists so the OS can highlight it.
-    if (!fs.existsSync(file)) await writeConfig(await readConfig());
+    await withConfigLock(async () => { if (!fs.existsSync(file)) await writeConfig(await readConfig()); });
     shell.showItemInFolder(file);
     return true;
   });

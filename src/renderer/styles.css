@@ -1860,6 +1860,11 @@ body { display: flex; flex-direction: column; min-height: 100vh; }
 .report-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 6px; }
 .report-preview { margin-top: 16px; padding: 20px 0; }
 .report-preview:empty { display: none; }
+/* What the saved report sets with inline styles; the app's CSP refuses
+   style="" on screen, so the preview uses these classes (report-ui.js). */
+#reportPreview .rep-muted { color: #6b7280; }
+#reportPreview .rep-gap-top { margin-top: 8px; }
+#reportPreview .rep-gap-bottom { margin-bottom: 8px; }
 
 @media print {
   .topbar, .sidebar, .jobbar, #reportForm, #reportActions, #reportStatus, .info-top, #toast { display: none !important; }

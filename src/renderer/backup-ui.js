@@ -12,6 +12,11 @@
   let testingNas = false;         // a NAS connection test is in flight
   let lockedBtns = [];            // [{ btn, was }] buttons disabled for the current job
   let labelled = null;            // { btn, text } the button showing an in-flight label
+  // Which NAS run each log box is showing. The delete-by note posts after the
+  // run has ended (so the buttons are free at once); its log line is dropped if
+  // a newer run has taken over that box in the meantime.
+  const logRun = new WeakMap();
+  let nasRuns = 0;
 
   function $(s) { return document.querySelector(s); }
   function el(tag, cls, text) {
@@ -715,6 +720,7 @@
     stateEl.textContent = 'Running…';
     stateEl.className = 'repairs-state repairs-state--run';
     logEl.textContent = '';
+    logRun.set(logEl, ++nasRuns);
     activeLog = logEl;
     appendLog(activeLog, 'Starting…');
     runner.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -831,11 +837,15 @@
   async function noteBackupOnTicket(isImage, d, job) {
     if (!d.deleteAfter || !(window.syncro && window.syncro.postNote)) return;
     const logEl = activeLog; // the caller clears activeLog once this returns
+    // Only this run's log gets the line: a backup started while the note is
+    // still posting has cleared the box and owns it now.
+    const run = logEl ? logRun.get(logEl) : undefined;
+    const say = (line) => { if (logEl && logRun.get(logEl) === run) appendLog(logEl, line); };
     const t = currentTicket();
     if (!t || !t.id) return;
     const byHand = ' Add one by hand: backup taken ' + ukDate(d.takenAt) + ', delete by ' + ukDate(d.deleteAfter) + '.';
     if (String(t.number || '') !== String((job && job.ticketNumber) || '')) {
-      appendLog(logEl, 'The ticket was changed while the backup ran, so no note was added to it.' + byHand);
+      say('The ticket was changed while the backup ran, so no note was added to it.' + byHand);
       return;
     }
     const esc = window.tmEsc || ((x) => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
@@ -859,10 +869,10 @@
       }
     } catch (e) { posted = false; }
     if (posted) {
-      appendLog(logEl, 'A private note with the delete-by date was added to ticket #' + t.number + '.');
+      say('A private note with the delete-by date was added to ticket #' + t.number + '.');
       if (!quiet()) toast('Posted to ticket #' + t.number + ' as a private note.');
     } else {
-      appendLog(logEl, 'No note was added to ticket #' + t.number + '.' + byHand);
+      say('No note was added to ticket #' + t.number + '.' + byHand);
       if (!quiet()) toast('The delete-by note was not added to the ticket. See the backup log.');
     }
   }
