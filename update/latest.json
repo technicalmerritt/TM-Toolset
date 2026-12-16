@@ -1,6 +1,6 @@
 {
-  "version": "0.83.1",
-  "notes": "Safety fix for the Syncro agent installer: it can no longer enrol a PC under the wrong customer. Old per-customer links are removed; the install is checked against Syncro before, during and after, and the app only names a customer Syncro has confirmed.",
-  "zip": "tmtoolset-app-0.83.1.zip",
-  "sha256": "6be8bde10f3ade5602a9f939f1e40280e94aec98c63bd943d48e3bdd0202c0a6"
+  "version": "0.84.0",
+  "notes": "Guided jobs: pick the job on the Overview page and the app lines up the right tools in order for this PC. Plus a full security and privacy pass over every tab: questions now open on Cancel, erase and key-copy actions are confirmed in a Windows box, settings saves no longer overwrite each other, cancelled scripts stop everything they started, and supplier names no longer appear on customer invoices.",
+  "zip": "tmtoolset-app-0.84.0.zip",
+  "sha256": "191cb56d3ade49bdde57eabed2fdcd25ecf5c880c0e331c95b4e7be46d137c22"
 }
