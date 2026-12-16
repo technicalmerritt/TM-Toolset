@@ -785,7 +785,10 @@ function backupLogWhere(p) {
 function nasLogDetail(job, data) {
   const tk = String((job && job.ticketNumber) || '').replace(/[^0-9A-Za-z-]/g, '').slice(0, 20);
   const bits = ['ticket ' + (tk || 'none')];
+  if (data && data.resumed === true) bits.push('continued (run ' + (Number(data.runCount) || 2) + ')');
   if (data && data.totalFiles != null) bits.push(Number(data.totalFiles) + ' files');
+  if (data && data.resumed === true && data.summaryKnown === true) bits.push(Number(data.runCopied) + ' copied this run');
+  if (data && data.gentle === true) bits.push('gentle mode');
   if (data && Array.isArray(data.errors) && data.errors.length) bits.push(data.errors.length + ' folder error(s)');
   // How many files failed, never which: the names stay on the technician's screen.
   if (data && Number(data.failedCount) > 0) bits.push(Number(data.failedCount) + ' file(s) not copied');
@@ -3723,11 +3726,16 @@ function registerIpc() {
     data.deleteAfter = backupRegister.deleteAfter(now, keepDays);
     data.keepDays = keepDays;
     const report = {};
+    // A run that carried on from an earlier backup updates that backup's
+    // entry (one entry per backup folder) and its delete-by date runs from
+    // this run.
+    const resumed = stage === 'files' && data.resumed === true;
     try {
-      backupRegister.add(path.join(getDataDir(), 'backup-register.json'), {
+      const entry = backupRegister.add(path.join(getDataDir(), 'backup-register.json'), {
         ticket: job && job.ticketNumber, stage, stamp: data.stamp, bytes: data.totalBytes, keepDays,
-        partial: data.partial, infected,
+        partial: data.partial, infected, resumed, runs: Number(data.runCount),
       }, now, report);
+      if (resumed && entry && typeof entry.deleteAfter === 'string') data.deleteAfter = entry.deleteAfter;
       if (report.copiedUnreadable) {
         tmLog('backup', 'register', 'unreadable, copy kept', 'new register started');
         data.registerNote = 'The backup register on the USB stick could not be read. A copy of it was kept on the stick and a new register was started. Check the copy before you delete old backups from the NAS.';
@@ -3749,14 +3757,26 @@ function registerIpc() {
     if (timedOut || stopped) {
       // A stage stopped after a day, or one that stopped part-way, may have
       // written to the NAS, so it is registered too (the page notes the
-      // delete-by date on the ticket).
-      const part = { ok: false, timedOut: true, stamp: '' };
+      // delete-by date on the ticket), under the folder the script said it was
+      // writing to when it said so, so the next run can carry on from it.
+      const stamp = /^\d{4}-\d{2}-\d{2}_\d{6}$/.test(String((err && err.stamp) || '')) ? err.stamp : '';
+      const part = { ok: false, timedOut: true, stamp, resumed: !!(stamp && err.resumed === true) };
       await recordNasBackup(stage, job, part);
-      Object.assign(res, { partial: true, stopped, takenAt: part.takenAt, deleteAfter: part.deleteAfter, keepDays: part.keepDays });
+      Object.assign(res, { partial: true, stopped, stamp, resumed: part.resumed, takenAt: part.takenAt, deleteAfter: part.deleteAfter, keepDays: part.keepDays });
       if (part.registerNote) res.registerNote = part.registerNote;
     }
     return res;
   };
+
+  // Before a file backup: is there already one of this PC for this job on the
+  // NAS to carry on from? Copies nothing.
+  ipcMain.handle('backup:navFindPrevious', async (_evt, args) => {
+    const job = (args && args.job) || {};
+    try {
+      const data = await backupNas.findPrevious(job);
+      return { ok: true, data };
+    } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
+  });
 
   ipcMain.handle('backup:navFiles', async (_evt, args) => {
     const job = (args && args.job) || {};

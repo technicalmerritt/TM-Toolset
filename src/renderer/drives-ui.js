@@ -971,6 +971,13 @@
     return worst ? Object.assign(worst, { unknown }) : { pct: null, label: 'Unknown', basis: '', model: '', unknown };
   };
   window.tmDriveExternal = isExternal;
+  // The drive with C: on it (where the customer's files are), once the drives
+  // have been read: { pct } with pct null when its health cannot be read, or
+  // null when the drives have not been read. Used by the file backup.
+  window.tmSystemDriveHealth = () => {
+    const dr = lastDrives.find((d) => arr(d && d.volumes).some((v) => v && /^C:/i.test(String(v.drive || ''))));
+    return dr ? { pct: window.tmDriveHealth(dr) } : null;
+  };
 
   window.addEventListener('DOMContentLoaded', () => {
     els.status = $('#drivesStatus');
