@@ -416,7 +416,7 @@
       <div class="info-top">
         <div class="info-top__text">
           <h1>Settings</h1>
-          <p class="muted">App updates and licence, your Syncro and Emsisoft connections, supplier keys, branding and feeds.</p>
+          <p class="muted">App updates and licence, your Syncro and Emsisoft connections, supplier keys, branding, feeds and the data on this stick.</p>
         </div>
       </div>
 
@@ -426,6 +426,7 @@
         <button class="subtab" data-ssub="suppliers" type="button" aria-pressed="false">Supplier accounts</button>
         <button class="subtab" data-ssub="branding" type="button" aria-pressed="false">Branding</button>
         <button class="subtab" data-ssub="feeds" type="button" aria-pressed="false">Feeds</button>
+        <button class="subtab" data-ssub="stick" type="button" aria-pressed="false">Data on this stick</button>
       </div>
 
       <section class="info-card settings-card" data-sgroup="general">
@@ -635,6 +636,26 @@
           <button id="setM365FeedSave" class="btn btn--primary" type="button">Save feed URL</button>
         </div>
         <p id="setM365FeedStatus" class="info-line" role="status" aria-live="polite"></p>
+      </section>
+
+      <!-- Data on this stick (stickdata-ui.js): counts and dates only, never names. -->
+      <section class="info-card settings-card stk-card" id="stickCard" data-sgroup="stick" aria-labelledby="stickTitle" hidden>
+        <h3 class="info-card__title" id="stickTitle">Data on this stick</h3>
+        <p class="muted settings-hint">Everything this USB stick holds about jobs and customers, how old it is and how long it is kept. The page shows counts and dates only. Nothing here is sent anywhere.</p>
+        <div class="stk-wrap">
+          <table class="stk-table">
+            <caption class="tm-sr-only">What this USB stick holds</caption>
+            <thead><tr><th scope="col">What</th><th scope="col">Holds</th><th scope="col" class="stk-r">Items</th><th scope="col">Oldest</th><th scope="col">Kept for</th><th scope="col" class="stk-r"><span class="tm-sr-only">Delete</span></th></tr></thead>
+            <tbody id="stickRows"></tbody>
+          </table>
+        </div>
+        <p id="stickEmpty" class="info-line stk-empty" hidden>Nothing about jobs or customers is stored on this stick.</p>
+        <div class="stk-foot">
+          <span id="stickServices" class="stk-note"></span>
+          <button id="stickDeleteAll" class="btn btn--sm" type="button">Delete everything about jobs and customers…</button>
+        </div>
+        <p id="stickStatus" class="info-line" role="status" aria-live="polite" tabindex="-1"></p>
+        <p class="muted settings-hint">Anything with a &ldquo;kept for&rdquo; period is removed automatically when the app starts. Identity cards show &ldquo;due soon&rdquo; two weeks before they go. Every delete asks first, and your keys and settings are never touched.</p>
       </section>
     </section>
 
@@ -2618,6 +2639,7 @@
     <script defer src="thispc-ui.js"></script>
     <script defer src="ticket-panel-ui.js"></script>
     <script defer src="ticket-timer-ui.js"></script>
+    <script defer src="stickdata-ui.js"></script>
     <script defer src="agent-ui.js"></script>
     <script defer src="eta.js"></script>
     <script defer src="scanner.js"></script>

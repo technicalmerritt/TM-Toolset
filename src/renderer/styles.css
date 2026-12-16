@@ -3871,3 +3871,47 @@ body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #timerModal { dis
 /* Nor does a printed report: the panel and the dialog are never part of a printout. */
 @media print { #ticketPanelWrap, #timerModal { display: none !important; } }
 /* ================= end of ticket panel and labour timer ================= */
+
+/* ================= Data on this stick (feat/stick, stickdata-ui.js) =================
+   Layout: one Settings card, wider than the others so the table fits. A table
+   (what, holds, items, oldest, kept for, Delete...) inside a bordered wrapper,
+   then a row with the connected-services line and the "Delete everything about
+   jobs and customers" button. The pills use the status tokens that the light
+   tones darken, on a tint of the page colour, so their text keeps 4.5:1. At a
+   narrow window the text in each cell wraps instead of the page scrolling. */
+.settings-card.stk-card { max-width: 1000px; }
+.stk-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; margin: 2px 0 12px; }
+.stk-table { border-collapse: collapse; width: 100%; font-size: 13px; background: var(--bg-elev); }
+.stk-table th, .stk-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.stk-table th { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-dim); font-weight: 700; background: var(--bg-elev-2); white-space: nowrap; }
+.stk-table tbody tr:last-child td { border-bottom: 0; }
+.stk-table .stk-r { text-align: right; }
+.stk-table td.stk-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stk-table td.stk-date { white-space: nowrap; }
+.stk-table td.stk-what { overflow-wrap: anywhere; }
+.stk-table td.stk-kept .stk-pill { margin-left: 2px; }
+.stk-table td .btn { white-space: nowrap; }
+.stk-pill { display: inline-block; border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.stk-pill--ok { background: color-mix(in srgb, #3ec07a 18%, var(--bg-elev)); color: var(--ok-text, #7fe0ad); }
+.stk-pill--warn { background: color-mix(in srgb, #f3b23c 18%, var(--bg-elev)); color: var(--warn-text, #f6c871); }
+.stk-pill--bad { background: color-mix(in srgb, #ff5c6c 20%, var(--bg-elev)); color: var(--bad-text, #ff9aa5); }
+.stk-pill--flat { background: color-mix(in srgb, var(--text) 12%, var(--bg-elev)); color: var(--text-dim); }
+:root[data-tone="light"] .stk-pill--ok { background: color-mix(in srgb, #3ec07a 14%, var(--bg)); }
+:root[data-tone="light"] .stk-pill--warn { background: color-mix(in srgb, #f3b23c 16%, var(--bg)); }
+:root[data-tone="light"] .stk-pill--bad { background: color-mix(in srgb, #ff5c6c 12%, var(--bg)); }
+:root[data-tone="light"] .stk-pill--flat { background: color-mix(in srgb, var(--text) 8%, var(--bg)); color: color-mix(in srgb, var(--text) 80%, var(--bg)); }
+:root[data-tone="light"] .stk-table th,
+:root[data-tone="light"] .stk-note,
+:root[data-tone="light"] #stickCard .settings-hint { color: color-mix(in srgb, var(--text) 78%, var(--bg)); }
+.stk-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 6px; }
+.stk-note { flex: 1 1 260px; min-width: 0; font-size: 12.5px; color: var(--text-dim); }
+.stk-foot .btn { flex: 0 0 auto; white-space: nowrap; }
+.stk-empty { margin: 0 0 10px; }
+#stickStatus:focus { outline: none; }
+#stickStatus:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+@media (max-width: 1000px) {
+  .stk-table th, .stk-table td { padding: 7px 8px; }
+}
+/* The customer must never see this page. */
+body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #stickCard { display: none !important; }
+/* ================= end of Data on this stick ================= */
