@@ -173,8 +173,11 @@ contextBridge.exposeInMainWorld('checklist', {
 // never names the PC; main always uses this machine's own id.
 contextBridge.exposeInMainWorld('jobs', {
   get: () => ipcRenderer.invoke('jobs:get'),
-  save: (args) => ipcRenderer.invoke('jobs:save', { data: args && args.data }),
+  save: (args) => ipcRenderer.invoke('jobs:save', { data: args && args.data, ticketId: args && args.ticketId }),
   clear: () => ipcRenderer.invoke('jobs:clear'),
+  // Carry on a job after Windows was reinstalled (same PC serial, same ticket).
+  findMoved: (args) => ipcRenderer.invoke('jobs:findMoved', { ticketId: args && args.ticketId }),
+  adoptMoved: (args) => ipcRenderer.invoke('jobs:adoptMoved', { ticketId: args && args.ticketId }),
 });
 
 // Settings > Data on this stick. Counts, dates and sizes only; a delete names

@@ -5056,22 +5056,76 @@ function registerIpc() {
     if (!_jobsStore) {
       _jobsStore = require('./jobs-store').create({
         file: path.join(getDataDir(), 'jobs.json'),
+        // A random salt for the serial and ticket fingerprints (Windows reinstall
+        // carry-on). Stays on this stick; never synced, shown or logged.
+        saltFile: path.join(getDataDir(), 'jobs-salt'),
+        meaningful: (s) => require('./syncro-agent').meaningfulSerial(s),
         onError: (what, detail) => tmLog('jobs', what, 'failed', detail),
       });
     }
     return _jobsStore;
   }
+  // This PC's BIOS serial, read once per run and only kept when it is real
+  // (never "To be filled by O.E.M."). Used only to make the salted fingerprint.
+  let _jobsSerialP = null;
+  function jobsSerial(waitMs) {
+    if (!_jobsSerialP) {
+      const sa = require('./syncro-agent');
+      _jobsSerialP = sa.thisPcIdentity().then((id) => {
+        const s = String((id && id.serial) || '').trim();
+        if (!sa.meaningfulSerial(s)) { _jobsSerialP = null; return ''; } // read again next time
+        return s;
+      }).catch(() => { _jobsSerialP = null; return ''; });
+    }
+    const p = _jobsSerialP;
+    return Promise.race([p, new Promise((res) => setTimeout(() => res(''), waitMs))]);
+  }
+  const jobsTicketOf = (a) => { const t = a && (typeof a.ticketId === 'number' ? String(a.ticketId) : a.ticketId); return typeof t === 'string' && /^\d{1,12}$/.test(t) ? t : ''; };
   ipcMain.handle('jobs:get', async () => {
+    jobsSerial(0); // start reading the serial for the next save
     try { return { ok: true, data: await jobsStore().get(getMachineId()) }; }
     catch (e) { tmLog('jobs', 'get', 'failed', (e && e.message) || ''); return { ok: false, error: 'The saved job for this PC could not be read.' }; }
   });
   ipcMain.handle('jobs:save', async (_evt, args) => {
-    try { return await jobsStore().save(getMachineId(), args && args.data); }
-    catch (e) { tmLog('jobs', 'save', 'failed', (e && e.message) || ''); return { ok: false, error: 'The job could not be saved on the USB stick.' }; }
+    try {
+      const serial = await jobsSerial(3000);
+      return await jobsStore().save(getMachineId(), args && args.data, { serial, ticketId: jobsTicketOf(args) });
+    } catch (e) { tmLog('jobs', 'save', 'failed', (e && e.message) || ''); return { ok: false, error: 'The job could not be saved on the USB stick.' }; }
   });
   ipcMain.handle('jobs:clear', async () => {
     try { return await jobsStore().clear(getMachineId()); }
     catch (e) { tmLog('jobs', 'clear', 'failed', (e && e.message) || ''); return { ok: false, error: 'The saved job could not be removed from the USB stick.' }; }
+  });
+  // After Windows is reinstalled: a job saved on this same PC (serial
+  // fingerprint) for this same ticket (ticket fingerprint), under the machine
+  // id Windows had before. Only the step list comes back; never a serial.
+  ipcMain.handle('jobs:findMoved', async (_evt, args) => {
+    try {
+      const ticketId = jobsTicketOf(args);
+      if (!ticketId) return { ok: true, data: { found: false } };
+      const serial = await jobsSerial(20000);
+      if (!serial) return { ok: true, data: { found: false } };
+      const r = await jobsStore().findMoved(getMachineId(), { serial, ticketId });
+      return { ok: true, data: r.found ? { found: true, entry: r.entry } : { found: false } };
+    } catch (e) { tmLog('jobs', 'find moved', 'failed', (e && e.message) || ''); return { ok: false, error: 'The USB stick could not be checked for an earlier job.' }; }
+  });
+  ipcMain.handle('jobs:adoptMoved', async (_evt, args) => {
+    try {
+      const ticketId = jobsTicketOf(args);
+      if (!ticketId) return { ok: false, error: 'Pick the ticket in the top bar first.' };
+      const serial = await jobsSerial(20000);
+      if (!serial) return { ok: false, error: 'This PC’s serial number could not be read, so the earlier job cannot be matched to it.' };
+      const r = await jobsStore().adoptMoved(getMachineId(), { serial, ticketId });
+      if (!r.ok) return { ok: false, error: r.error };
+      // The job record for the ticket moves with it, so the report covers the whole job.
+      try {
+        const jr = require('./job-record-store');
+        await jr.createFileStore({ file: path.join(getDataDir(), jr.FILE), machineId: getMachineId, onError: (what) => tmLog('jobrec', what, 'failed') })
+          .rehome(ticketId, r.entry.job + ':' + r.entry.startedAt, r.from);
+      } catch (e) { tmLog('jobs', 'move job record', 'failed', (e && e.message) || ''); }
+      tmLog('jobs', 'carried on after reinstall', 'ok', Object.keys(r.entry.steps || {}).length + ' steps');
+      return { ok: true, data: r.entry };
+    } catch (e) { tmLog('jobs', 'adopt moved', 'failed', (e && e.message) || ''); return { ok: false, error: 'The earlier job could not be moved to this PC.' }; }
   });
 
   // ---- Parts & Quotes: shop pricing + per-shop price/URL overrides (portable) ----

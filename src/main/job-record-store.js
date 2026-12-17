@@ -38,7 +38,7 @@ const CLOCK_FLOOR = Date.UTC(2026, 0, 1);
 // A record that is not finished blocks a different job on the same ticket for
 // this long, so two jobs cannot be mixed into one report.
 const BUSY_MS = 12 * 3600 * 1000;
-const RUN_RE = /^(newpc|repair|tuneup|health|visit|data|dead|used):(\d{10,14})$/;
+const RUN_RE = /^(newpc|repair|tuneup|health|visit|data|dead|used|virus|reinstall):(\d{10,14})$/;
 const HEX16 = /^[0-9a-f]{16}$/;
 const HEX12 = /^[0-9a-f]{12}$/;
 const TECH_RE = /^[\p{L}\p{M} .'\-]{1,60}$/u;
@@ -57,7 +57,7 @@ const SRCS = new Set(['launch', 'start', 'finish']);
 const MEDIA = new Set(['ssd', 'hdd', 'nvme', '']);
 const STEP_STATES = new Set(['done', 'skip']);
 const KINDS = new Set(['', 'ok', 'warn', 'bad']);
-const OPT_KEYS = ['laptop', 'managed', 'data', 'move', 'dest'];
+const OPT_KEYS = ['laptop', 'managed', 'data', 'move', 'dest', 'swap', 'build'];
 const FLAGS = ['agent', 'emsisoft', 'asset', 'quote', 'backup'];
 const REPORTED = ['saved', 'printed', 'posted'];
 const MAX_OPS = 50;
@@ -774,6 +774,22 @@ function createFileStore(opts) {
       return null;
     });
   }
+  // Windows was reinstalled and the guided job was carried across (jobs-store
+  // adoptMoved): the same unfinished run, recorded on this PC under its old
+  // machine id, is moved to the new one so the report covers the whole job.
+  // Nothing else is changed, and a record made on any other PC is left alone.
+  function rehome(ticketId, run, fromMachineId) {
+    const key = validKey(ticketId);
+    return serial(async () => {
+      if (!key || typeof run !== 'string' || !RUN_RE.test(run) || !fromMachineId) return { ok: true, moved: false };
+      const db = await readClean();
+      const r = db.tickets[key];
+      if (!r || r.run !== run || r.finishedAt || r.pc !== pcHash(r.salt, String(fromMachineId))) return { ok: true, moved: false };
+      r.pc = pcHash(r.salt, machineId());
+      const ok = await write(db);
+      return ok ? { ok: true, moved: true } : { ok: false, error: 'The job record could not be moved on the USB stick.' };
+    });
+  }
   function clear(ticketId) {
     const key = validKey(ticketId);
     return serial(async () => {
@@ -785,7 +801,7 @@ function createFileStore(opts) {
       return ok ? { ok: true, removed: 1 } : { ok: false, error: 'The job record could not be deleted from the USB stick. Check the stick is plugged in, then try again.' };
     });
   }
-  return { get, update, findRun, clear, readRaw };
+  return { get, update, findRun, rehome, clear, readRaw };
 }
 
 module.exports = {
