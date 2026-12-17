@@ -2718,13 +2718,25 @@ the ticket box and Create ticket for a walk-in. It carries everything in
 - While Boot repair's Start waits for the Drive Health reading (up to 65
   seconds), a load test or a restore can still be started. The repair then
   refuses with the "another job" message and nothing is changed.
+- Found in the review of this merge: in that same wait, Show customer (on
+  the Overview or the report) or PC Builder's Customer view could be put on
+  screen, and the "Repair boot files?" question (or the format question)
+  then opened in front of the customer. Now, if a customer view is on screen
+  when the wait ends, the repair is not started and nothing is sent to main.
+  Boot repair says "The repair did not start" and why, and keeps the plan,
+  so Repair can be pressed again. Leaving for another tab in tech view is
+  unchanged: the repair still starts. Regression test:
+  `adv0890-present.test.js`; the guards in the real app:
+  `adv0890-app.test.js`.
 - The version is bumped to 0.89.0. No zip is built yet and
   `update/latest.json` still says 0.88.2, so the fleet is not offered it.
   **Releasing still needs the owner's own go-ahead.**
 
 Built and tested in a Linux container only. Bench: the 30b, 30f, 30g and
 30i steps, then the Group C bench checks above, before using it on a
-customer's PC.
+customer's PC. One more: press Repair boot files as soon as the plan shows,
+go straight to the Overview and press Show customer. No question should
+appear; after Esc, Boot repair says the repair did not start.
 
 ## 32. Report PDF attached to the Syncro ticket through OneDrive (0.88.0)
 

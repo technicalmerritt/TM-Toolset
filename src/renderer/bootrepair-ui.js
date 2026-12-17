@@ -636,6 +636,14 @@
     els.cancelNote.textContent = p.canCancel ? '' : 'Writing has started: it can\'t be stopped safely now.';
   }
 
+  // Is a customer view on screen? (present.js: Show customer on the Overview or the
+  // report, and PC Builder's Customer view.)
+  function customerView() {
+    try { return window.tmPresent ? !!window.tmPresent.on() : !!document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]'); }
+    catch { return false; }
+  }
+  const NOT_IN_CUSTOMER_VIEW = 'A customer view was on screen when the drive\'s health had been read, so the repair was not started. Nothing was changed. Come back to Boot repair and start it again.';
+
   async function startRun(kind) {
     // kind: 'repair' | 'fresh' | 'format'
     const b = api(); const p = kind === 'format' ? st.escalate : st.plan;
@@ -658,6 +666,18 @@
       box.textContent = was; box.hidden = wasHidden;
       st.waiting = false;
       if (kind === 'format') els.fmtCancel.disabled = false;
+      // The wait can outlast this screen: Show customer (the Overview, the report)
+      // or PC Builder's Customer view may be up by now. Main's confirmation is for
+      // the technician, so nothing is sent to main and the plan is kept.
+      if (customerView()) {
+        { const o = (st.plan && st.plan.options) || {}; els.go.disabled = !(o.canRepair || o.canFormat); }
+        els.fresh.disabled = false; els.back.disabled = false;
+        busyButtons();
+        if (kind === 'format') { fmtPrepare(); els.fmtErr.textContent = NOT_IN_CUSTOMER_VIEW; setHidden(els.fmtErr, false); return; }
+        showError('The repair did not start', NOT_IN_CUSTOMER_VIEW);
+        replanForReading();   // the reading came in during the wait: show its warning on the plan
+        return;
+      }
     }
     const hint = currentHint();
     st.runHint = hint;
