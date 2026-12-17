@@ -4433,3 +4433,28 @@ body:has(#ticketCreateWrap:not([hidden])) .toast { z-index: 960; }
 .tkc-res { margin: 0; }
 .tkc-res--bad, .tkc .bk-result--bad { background: color-mix(in srgb, #ff5c6c 9%, var(--bg-elev)); }
 .tkc .bk-result--ok { background: color-mix(in srgb, #3ec07a 9%, var(--bg-elev)); }
+
+/* ---------- Group C: matching the approved drawings, and light themes ----------
+   Stored backups: the ticket number is bold, PC names and dates don't break
+   letter by letter in a narrow window, and "in N days" is green (drawn). */
+.bk-cell--strong { font-weight: 700; }
+.bk-cell--nowrap { white-space: nowrap; overflow-wrap: normal; }
+.bk-days--left { color: var(--ok-text, #3ec07a); }
+.bk-runs summary { color: var(--info-text, #7fb2ff); }
+/* The red Delete button (drawn in the delete confirm and the selection bar). */
+.btn--destroy, .btn--destroy:hover, .btn--destroy:focus-visible { background: var(--bad-text, #ff7a88); border-color: var(--bad-text, #ff7a88); color: #1a0b0e; }
+.btn--destroy:hover { filter: brightness(1.08); }
+:root[data-tone="light"] .btn--destroy, :root[data-tone="light"] .btn--destroy:hover,
+:root[data-tone="light"] .bk-selbar .btn--danger, :root[data-tone="light"] .bk-selbar .btn--danger:hover { color: #fff; }
+/* Light themes: the Group C panels use the stronger dim text that Battery and
+   the Issue Scanner cards already use, so small grey text stays readable. */
+:root[data-tone="light"] #bk-stored, :root[data-tone="light"] #bk-restorefiles,
+:root[data-tone="light"] .psw-modal, :root[data-tone="light"] .tkc,
+:root[data-tone="light"] #thHand, :root[data-tone="light"] .bchk,
+:root[data-tone="light"] .scmp, :root[data-tone="light"] .job-moved,
+:root[data-tone="light"] .job-found, :root[data-tone="light"] .db-preset--warn,
+:root[data-tone="light"] .ticket__pickfoot, :root[data-tone="light"] .tmprompt-items,
+:root[data-tone="light"] .tmprompt-note, :root[data-tone="light"] .tmprompt-check__detail { --text-dim: color-mix(in srgb, var(--text) 74%, var(--bg)); }
+:root[data-tone="light"] .bk-badge--ok { color: #175e37; }
+.job-card__new, .job-tag--new, .bk-pill { color: var(--accent-text, var(--accent)); }
+.scmp__verdict p { color: var(--text); }

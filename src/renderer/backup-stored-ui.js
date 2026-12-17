@@ -144,9 +144,9 @@
     if (!r.marks.length && r.complete) add('bk-badge--ok', 'Complete');
     return wrap;
   }
-  function two(main, sub, subCls) {
+  function two(main, sub, subCls, mainCls) {
     const td = el('td');
-    td.appendChild(el('span', 'bk-cell', main));
+    td.appendChild(el('span', 'bk-cell' + (mainCls ? ' ' + mainCls : ''), main));
     if (sub) td.appendChild(el('span', 'bk-sub' + (subCls ? ' ' + subCls : ''), sub));
     return td;
   }
@@ -165,15 +165,15 @@
       c0.appendChild(box);
     }
     tr.appendChild(c0);
-    if (r.ticket) tr.appendChild(two('#' + r.ticket, r.customer || ''));
-    else tr.appendChild(two('No ticket', 'folder “' + r.jobFolder + '”'));
-    tr.appendChild(two(r.pc));
+    if (r.ticket) tr.appendChild(two('#' + r.ticket, r.customer || '', '', 'bk-cell--strong'));
+    else tr.appendChild(two('No ticket', 'folder “' + r.jobFolder + '”', '', 'bk-cell--strong'));
+    tr.appendChild(two(r.pc, '', '', 'bk-cell--nowrap'));
     tr.appendChild(r.kind === 'Image' ? two('Full image') : two('Files', r.runCount ? plural(r.runCount, 'run') : ''));
-    tr.appendChild(two(ukDay(r.takenAt), (r.lastRunAt && r.lastRunAt !== r.takenAt) ? 'last run ' + shortDay(r.lastRunAt) : ''));
+    tr.appendChild(two(ukDay(r.takenAt), (r.lastRunAt && r.lastRunAt !== r.takenAt) ? 'last run ' + shortDay(r.lastRunAt) : '', '', 'bk-cell--nowrap'));
     let when;
     if (r.due) when = r.daysOver === 1 ? '1 day ago' : n0(r.daysOver) + ' days ago';
     else when = r.daysLeft === 0 ? 'today' : (r.daysLeft === 1 ? 'in 1 day' : 'in ' + n0(r.daysLeft) + ' days');
-    tr.appendChild(two(ukDay(r.deleteAfter), when, r.due ? 'bk-days--over' : 'bk-days--left'));
+    tr.appendChild(two(ukDay(r.deleteAfter), when, r.due ? 'bk-days--over' : 'bk-days--left', 'bk-cell--nowrap'));
     const size = two(r.bytes != null ? fmt(r.bytes) : '—', r.kind === 'Image' ? 'image' : (r.files != null ? plural(r.files, 'file') : ''));
     size.className = 'r';
     tr.appendChild(size);
@@ -379,6 +379,7 @@
       note: (parents.length ? (parents.length === 1 ? 'The folder ' : 'The folders ') + quoteList(parents) + (parents.length === 1 ? ' is' : ' are') + ' removed too, if nothing else is left in ' + (parents.length === 1 ? 'it' : 'them') + '. ' : '') + 'No other backup is touched.',
       checks: noteBox ? [noteBox] : [],
       danger: true,
+      deleteStyle: true,
       okLabel: 'Delete ' + plural(n, 'backup'),
     });
     if (!go) return;
@@ -411,6 +412,7 @@
       box.appendChild(el('h4', null, 'Nothing was deleted'));
       box.appendChild(el('p', null, ((res && res.error) || 'The NAS did not answer.') + ' Check the NAS can be reached, then try again.'));
       els.result.appendChild(box);
+      focusResult();
       return;
     }
     const d = res.data;
@@ -459,6 +461,17 @@
       els.result.appendChild(box);
     }
     await load(true);
+    focusResult();
+  }
+  // The Delete button that was pressed has gone with the list, so the keyboard
+  // goes to what happened (the first result heading) instead of the page top.
+  function focusResult() {
+    setTimeout(() => {
+      const h = els.result && els.result.querySelector('h4');
+      if (!h) return;
+      h.tabIndex = -1;
+      try { h.focus(); } catch { /* ignore */ }
+    }, 30);
   }
   // The ticket note: counts only, never a name or a folder.
   async function postNote(number, d, byId) {

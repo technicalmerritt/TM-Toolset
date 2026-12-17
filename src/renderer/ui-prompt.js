@@ -16,6 +16,8 @@
 //       one. When the question closes, each one's `checked` says whether it
 //       was ticked. A check with `detail` shows its label in bold with the
 //       detail on a dim line under it.
+//     deleteStyle: true draws OK as the red Delete button (for a confirm that
+//       deletes something, as the approved Group C drawings show).
 //     okLabelFor(checks): called whenever a box changes; returns the OK
 //       button's text, or '' to turn OK off until something else is ticked.
 //
@@ -187,7 +189,7 @@
       const foot = el('div', 'modal__actions');
       const cancel = el('button', 'btn btn--ghost', o.cancelLabel || 'Cancel');
       cancel.type = 'button';
-      const ok = el('button', 'btn btn--primary' + (o.danger ? ' btn--danger' : ''), o.okLabel || 'OK');
+      const ok = el('button', 'btn btn--primary' + (o.danger ? ' btn--danger' : '') + (o.deleteStyle ? ' btn--destroy' : ''), o.okLabel || 'OK');
       ok.type = 'button';
       foot.append(cancel, ok);
       panel.appendChild(foot);
