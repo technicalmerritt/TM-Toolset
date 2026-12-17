@@ -75,6 +75,12 @@ function isElevated() {
 // short? A PowerShell script, a driverpack download, or a boot-stick job.
 let isBootBusy = () => false;   // set once the boot drive handlers are registered
 let isBootRepairBusy = () => false;   // set once the boot repair handlers are registered
+let placeBootFixLauncher = async () => ({ ok: false });   // set with them: TM-BootFix.cmd next to the exe
+// A boot repair gives a customer drive's boot partition a temporary letter and
+// writes to it: a backup, an image, a partition change or a stick erase must not
+// run at the same time (boot repair refuses to start while any of those runs).
+const BOOT_REPAIR_RUNNING_MSG = 'A boot repair is running. Wait for it to finish, then try again.';
+const bootRepairRefusal = () => { try { return isBootRepairBusy() ? { ok: false, refused: true, error: BOOT_REPAIR_RUNNING_MSG } : null; } catch { return null; } };
 let _updateBusy = false;        // an update is being downloaded or copied over the app
 function jobsRunning() {
   try { return psActiveCount() > 0 || !!packChild || !!isBootBusy() || !!isBootRepairBusy() || _updateBusy; } catch { return false; }
@@ -2654,6 +2660,7 @@ function registerIpc() {
   }
 
   ipcMain.handle('bootdrive:make', async (_evt, args) => {
+    { const brBusy = bootRepairRefusal(); if (brBusy) return brBusy; }
     if (bootJob) return { ok: false, error: 'Something else is still running on this tab. Wait for it to finish.' };
     const job = bootNewJob();
     bootJob = job;
@@ -3476,6 +3483,7 @@ function registerIpc() {
   };
 
   ipcMain.handle('backup:image', async (_evt, args) => {
+    const brBusy = bootRepairRefusal(); if (brBusy) return brBusy;
     const a = args || {};
     const mode = String(a.mode || '');
     if (!['systemimage', 'capture', 'apply'].includes(mode)) return REFUSED('That imaging action is not recognised.');
@@ -3561,6 +3569,7 @@ function registerIpc() {
   });
 
   ipcMain.handle('backup:partition', async (_evt, args) => {
+    const brBusy = bootRepairRefusal(); if (brBusy) return brBusy;
     const a = args || {};
     const action = String(a.action || '');
     if (!['letter', 'label', 'resize', 'format'].includes(action)) return REFUSED('That drive action is not recognised.');
@@ -3752,6 +3761,7 @@ function registerIpc() {
   });
 
   ipcMain.handle('backup:navFiles', async (_evt, args) => {
+    const brBusy = bootRepairRefusal(); if (brBusy) return brBusy;
     const job = (args && args.job) || {};
     try {
       const data = await backupNas.runFiles(job, backupProgress);
@@ -3762,6 +3772,7 @@ function registerIpc() {
   });
 
   ipcMain.handle('backup:navImage', async (_evt, args) => {
+    const brBusy = bootRepairRefusal(); if (brBusy) return brBusy;
     const job = (args && args.job) || {};
     try {
       const data = await backupNas.runImage(job, backupProgress);
@@ -5642,12 +5653,16 @@ function registerIpc() {
   // ---- Settings > Data on this stick (stickdata:summary, stickdata:delete) ----
   require('./stickdata-ipc').register(ipcMain, { getDataDir, askDestructive, tmLog, settings, pcbStore, jobsStore, checklistSerial, historySerial });
   // ---- Boot repair (bootRepair:*): rebuild a customer drive's boot files, bench or rescue stick ----
-  isBootRepairBusy = require('./bootrepair/bootrepair-ipc').register(ipcMain, {
-    runPowerShellScript, powershellPath, getDataDir, askDestructive, dialog, shell, tmLog, ownLetters,
-    getWindow: () => mainWindow, isPackaged: app.isPackaged, execPath: process.execPath,
-    // Any other job (a backup image, a partition change, a boot stick, a script) blocks a repair.
-    otherDiskJob: () => jobsRunning(),
-  }).isBusy;
+  {
+    const br = require('./bootrepair/bootrepair-ipc').register(ipcMain, {
+      runPowerShellScript, powershellPath, getDataDir, askDestructive, dialog, shell, tmLog, ownLetters,
+      getWindow: () => mainWindow, isPackaged: app.isPackaged, execPath: process.execPath,
+      // Any other job (a backup image, a partition change, a boot stick, a script) blocks a repair.
+      otherDiskJob: () => jobsRunning(),
+    });
+    isBootRepairBusy = br.isBusy;
+    placeBootFixLauncher = br.placeLauncher;
+  }
   // ---- Issue Scanner cards: Windows 11 readiness and the security check (scan:card*) ----
   require('./scanner/cards-ipc').register(ipcMain, { settings, syncro, tmLog, scanner, dialog, readConfig, brandName, exportDefaultPath, getWindow: () => mainWindow });
   // ---- Customer report and its per-ticket job record (jobrec:*, report:snapshot/scanFacts/backupHeld/branding/setTechnician) ----
@@ -6210,6 +6225,9 @@ if (_elevating) {
     // Stick name and icon: run from a USB stick, add an autorun.inf so File Explorer
     // shows it as "TM Toolset" (label and icon only). Once the window is on screen, never throws.
     try { require('./stick-autorun').afterShow(() => mainWindow, { log: tmLog, isPackaged: app.isPackaged }); } catch { /* never block start-up */ }
+    // Boot repair's console fallback: put TM-BootFix.cmd next to TM Toolset.exe when it
+    // is missing or is an older copy of our own launcher (never anything else). Never throws.
+    if (process.platform === 'win32' && app.isPackaged) setTimeout(() => { try { placeBootFixLauncher().catch(() => {}); } catch { /* never block start-up */ } }, 3000);
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });

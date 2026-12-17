@@ -1,5 +1,5 @@
 'use strict';
-// IPC for Boot repair (no page yet: the screen waits for the owner's approval).
+// IPC for Boot repair (the Boot repair screen, bootrepair-ui.js).
 //
 //   bootRepair:scan          (none)                 -> installs, each with an opaque key
 //   bootRepair:plan          { key, cert }          -> the plan (plain words + commands), no changes
@@ -306,25 +306,35 @@ function register(ipcMain, deps) {
     } catch { return { ok: false, error: 'The folder could not be opened.' }; }
   });
 
-  ipcMain.handle('bootRepair:placeConsole', async () => {
+  // TM-BootFix.cmd next to TM Toolset.exe, so it is easy to find from a rescue
+  // system where the app itself may not start. Written only when it is missing,
+  // or when it is TM Toolset's own launcher and out of date: any other file of
+  // that name is left alone. The code-only update zip carries the real script
+  // inside the app folder; this small launcher points at it.
+  async function placeLauncher() {
+    if (!d.isPackaged) return { ok: false, error: 'This only works from the installed app on the stick, not when TM Toolset is run from its source code.' };
     try {
-      if (!d.isPackaged) return { ok: false, error: 'This only works from the installed app on the stick, not when TM Toolset is run from its source code.' };
       const dir = path.dirname(String(d.execPath || process.execPath));
       const target = path.join(dir, 'TM-BootFix.cmd');
       const body = rules.launcherCmd();
       if (exists(target)) {
         let cur = '';
         try { cur = await fsp.readFile(target, 'utf8'); } catch { cur = ''; }
-        if (!cur.includes(rules.LAUNCHER_TAG)) return { ok: false, error: 'A different file called TM-BootFix.cmd is already next to TM Toolset.exe, so it was left alone. Rename or remove it, then try again.' };
+        if (!cur.includes(rules.LAUNCHER_TAG)) return { ok: false, foreign: true, error: 'A different file called TM-BootFix.cmd is already next to TM Toolset.exe, so it was left alone. Rename or remove it, then try again.' };
         if (cur === body) return { ok: true, data: { path: target, already: true } };
       }
       await fsp.writeFile(target, body, { encoding: 'ascii' });
       log('console launcher', 'placed', '');
       return { ok: true, data: { path: target, already: false } };
     } catch { return { ok: false, error: 'TM-BootFix.cmd could not be written next to TM Toolset.exe. Check the stick is not write-protected.' }; }
+  }
+
+  ipcMain.handle('bootRepair:placeConsole', async () => {
+    try { const r = await placeLauncher(); return r.ok ? { ok: true, data: r.data } : { ok: false, error: r.error }; }
+    catch { return { ok: false, error: 'TM-BootFix.cmd could not be written next to TM Toolset.exe. Check the stick is not write-protected.' }; }
   });
 
-  return { isBusy: () => state.busy || !!state.job };
+  return { isBusy: () => state.busy || !!state.job, placeLauncher };
 }
 
 module.exports = { register };
