@@ -174,6 +174,14 @@ contextBridge.exposeInMainWorld('thermal', {
     ipcRenderer.on('thermal:progress', handler);
     return () => ipcRenderer.removeListener('thermal:progress', handler);
   },
+  loadStart: (phase) => ipcRenderer.invoke('thermal:loadStart', { phase: phase === 'after' ? 'after' : 'before' }),
+  loadStop: () => ipcRenderer.invoke('thermal:loadStop'),
+  loadBeat: () => ipcRenderer.invoke('thermal:loadBeat'),
+  onLoad: (cb) => {
+    const handler = (_e, msg) => cb(msg);
+    ipcRenderer.on('thermal:load-progress', handler);
+    return () => ipcRenderer.removeListener('thermal:load-progress', handler);
+  },
 });
 
 contextBridge.exposeInMainWorld('checklist', {
@@ -186,8 +194,11 @@ contextBridge.exposeInMainWorld('checklist', {
 // never names the PC; main always uses this machine's own id.
 contextBridge.exposeInMainWorld('jobs', {
   get: () => ipcRenderer.invoke('jobs:get'),
-  save: (args) => ipcRenderer.invoke('jobs:save', { data: args && args.data }),
+  save: (args) => ipcRenderer.invoke('jobs:save', { data: args && args.data, ticketId: args && args.ticketId }),
   clear: () => ipcRenderer.invoke('jobs:clear'),
+  // Carry on a job after Windows was reinstalled (same PC serial, same ticket).
+  findMoved: (args) => ipcRenderer.invoke('jobs:findMoved', { ticketId: args && args.ticketId }),
+  adoptMoved: (args) => ipcRenderer.invoke('jobs:adoptMoved', { ticketId: args && args.ticketId }),
 });
 
 // Settings > Data on this stick. Counts, dates and sizes only; a delete names
@@ -278,6 +289,20 @@ contextBridge.exposeInMainWorld('syncroTicket', {
   }),
 });
 
+// Create ticket for a walk-in (Group C). Searching only reads. createTicket is
+// sent once per request id; main refuses a repeat and checks the issue type and
+// status against Syncro's own lists. findNewTicket looks after no answer came.
+contextBridge.exposeInMainWorld('syncroCreate', {
+  searchCustomers: (query) => ipcRenderer.invoke('syncro:searchCustomers', { query: typeof query === 'string' ? query : '' }),
+  ticketOptions: () => ipcRenderer.invoke('syncro:ticketOptions'),
+  createTicket: (a) => ipcRenderer.invoke('syncro:createTicket', {
+    requestId: a && a.requestId, customerId: a && a.customerId,
+    newCustomer: a && a.newCustomer ? { first: a.newCustomer.first, last: a.newCustomer.last, contact: a.newCustomer.contact } : undefined,
+    subject: a && a.subject, issueType: a && a.issueType, status: a && a.status, reported: a && a.reported,
+  }),
+  findNewTicket: (requestId) => ipcRenderer.invoke('syncro:findNewTicket', { requestId }),
+});
+
 // PC Builder: live Target stock for in-shop builds. Each call returns {ok, data|error}.
 contextBridge.exposeInMainWorld('pcb', {
   catalog: (args) => ipcRenderer.invoke('pcb:catalog', args),       // { slot, force } -> { items, ts, stale }
@@ -366,6 +391,18 @@ contextBridge.exposeInMainWorld('repairs', {
   },
 });
 
+// Restore files: which backup (an id), the account map, the folder labels and two choices.
+function restoreArgs(a) {
+  const o = a || {};
+  return {
+    id: String(o.id || ''),
+    map: Array.isArray(o.map) ? o.map.map((m) => ({ from: String((m && m.from) || ''), to: String((m && m.to) || '') })) : [],
+    items: Array.isArray(o.items) ? o.items.map(String) : [],
+    keepOlder: o.keepOlder === true,
+    scan: o.scan === true,
+  };
+}
+
 contextBridge.exposeInMainWorld('backup', {
   map: () => ipcRenderer.invoke('backup:map'),
   image: (args) => ipcRenderer.invoke('backup:image', args),
@@ -383,6 +420,20 @@ contextBridge.exposeInMainWorld('backup', {
   navFiles: (args) => ipcRenderer.invoke('backup:navFiles', args),
   navFindPrevious: (args) => ipcRenderer.invoke('backup:navFindPrevious', args),
   navImage: (args) => ipcRenderer.invoke('backup:navImage', args),
+  // Stored backups on the NAS (ids from main's last list, never paths).
+  navListStored: (a) => ipcRenderer.invoke('backup:navListStored', { reason: (a && a.reason === 'startup') ? 'startup' : 'tab' }),
+  navNudgeHide: () => ipcRenderer.invoke('backup:navNudgeHide'),
+  navStoredFor: (a) => ipcRenderer.invoke('backup:navStoredFor', { ticketNumber: String((a && a.ticketNumber) == null ? '' : a.ticketNumber) }),
+  navCount: (a) => ipcRenderer.invoke('backup:navCount', (a && typeof a.id === 'string') ? { id: a.id }
+    : { stamp: String((a && a.stamp) || ''), job: { ticketNumber: String((a && a.job && a.job.ticketNumber) || ''), customerName: String((a && a.job && a.job.customerName) || '') } }),
+  navDeleteStored: (a) => ipcRenderer.invoke('backup:navDeleteStored', { ids: (a && Array.isArray(a.ids)) ? a.ids.map(String) : [] }),
+  navRegisterRemove: (a) => ipcRenderer.invoke('backup:navRegisterRemove', { id: String((a && a.id) || '') }),
+  navOpenStored: (a) => ipcRenderer.invoke('backup:navOpenStored', { id: String((a && a.id) || ''), item: (a && typeof a.item === 'string') ? a.item : null }),
+  // Restore files from a file backup on the NAS.
+  restoreAccounts: () => ipcRenderer.invoke('backup:restoreAccounts'),
+  restoreCheck: (a) => ipcRenderer.invoke('backup:restoreCheck', restoreArgs(a)),
+  restoreCopy: (a) => ipcRenderer.invoke('backup:restoreCopy', restoreArgs(a)),
+  restoreOpenAccount: (a) => ipcRenderer.invoke('backup:restoreOpenAccount', { name: String((a && a.name) || '') }),
   onProgress: (cb) => {
     const handler = (_e, msg) => cb(msg);
     ipcRenderer.on('backup:progress', handler);

@@ -27,7 +27,7 @@
   const H12 = 12 * 3600 * 1000;
   const WAIT_MS = 150000;
   // The kinds of change, and the readings each one affects.
-  const AFFECTS = { debloat: ['bloat'], privacy: ['privacy'], startup: ['startup'], drivers: ['devices'], cleanup: ['freeC'], repairs: [], flags: [] };
+  const AFFECTS = { debloat: ['bloat'], privacy: ['privacy'], startup: ['startup'], drivers: ['devices'], cleanup: ['freeC'], repairs: [], flags: [], thermal: [] };
   const METRICS = ['privacy', 'bloat', 'startup', 'devices', 'crash', 'drives', 'freeC', 'battery', 'updates', 'av', 'activated', 'ram', 'insights'];
   // Launch reads, and the readings each one gives.
   const LAUNCH = {
@@ -57,7 +57,11 @@
   let workAt = 0;
   let changedAt = {};
   // Steps whose tick means the PC was changed (the tools above report their own changes).
-  const WORK_STEPS = new Set(['updates', 'debloat', 'debloatask', 'privacy', 'startup', 'drivers', 'cleanup', 'fix', 'newdrive', 'newbattery', 'dust', 'paste', 'reseat', 'restore']);
+  // Ticked steps that change the PC, so a first Issue scan after one is not
+  // "when it came in". Group C adds the virus job's malware removal, browser
+  // reset and Windows repair, the reinstall itself and a part swap.
+  const WORK_STEPS = new Set(['updates', 'debloat', 'debloatask', 'privacy', 'startup', 'drivers', 'cleanup', 'fix', 'newdrive', 'newbattery', 'dust', 'paste', 'reseat', 'restore',
+    'malware', 'browser', 'winrepair', 'install', 'partrec']);
   let stepsTimer = null;
   let techName = '';
   let techLoaded = null;
@@ -76,7 +80,7 @@
     const t = document.getElementById('toast');
     if (!t) return;
     // Never while PC Builder's Customer view is on screen (it names a ticket).
-    try { const p = document.getElementById('panel-pcbuilder'); if (p && !p.hidden && p.getAttribute('data-view') === 'customer') return; } catch { /* show it */ }
+    try { const p = document.getElementById('panel-pcbuilder'); if (window.tmPresent ? window.tmPresent.on() : (p && !p.hidden && p.getAttribute('data-view') === 'customer')) return; } catch { /* show it */ }
     t.textContent = msg;
     t.className = 'toast toast--show toast--error';
     clearTimeout(toast._t);
@@ -242,7 +246,7 @@
     return {
       v: 1, ticketNumber: null, run: op.run, job: op.job, tech: op.tech || '', startedAt: op.startedAt, finishedAt: 0, updatedAt: Date.now(),
       answers: op.answers || {}, steps: {}, before: null, after: null, scan: { before: null, after: null },
-      changes: { debloat: { n: 0, failed: 0, names: [] }, privacy: { items: [], failed: 0, restorePoint: false }, startup: { off: [], on: [] }, drivers: { n: 0, restart: false }, repairs: [], cleanup: { mb: 0 }, flags: { agent: false, emsisoft: false, asset: false, quote: false, backup: false }, adopted: false },
+      changes: { debloat: { n: 0, failed: 0, names: [] }, privacy: { items: [], failed: 0, restorePoint: false }, startup: { off: [], on: [] }, drivers: { n: 0, restart: false }, repairs: [], cleanup: { mb: 0 }, flags: { agent: false, emsisoft: false, asset: false, quote: false, backup: false }, thermal: null, adopted: false },
       notes: '', reported: { saved: 0, printed: 0, posted: 0 }, partial: { before: [], after: [], skipped: [] }, samePc: true, memoryOnly: true,
     };
   }
@@ -260,6 +264,15 @@
     if (!s || NAME_BAD.test(s)) return '';
     s = s.replace(SID_RE, ' ').replace(/\s+/g, ' ').replace(/^[\s_.-]+|[\s_-]+$/g, '').trim();
     return s ? s.slice(0, max || 80).trim() : '';
+  }
+  // The Thermals load test: numbers only, the same rule as main (job-record-store.js cleanThermal).
+  function thermalNums(d) {
+    const out = {};
+    for (const k of ['bi', 'bl', 'bd', 'ai', 'al', 'ad']) if (Number.isInteger(d[k]) && d[k] >= 1 && d[k] <= 149) out[k] = d[k];
+    if (!Object.keys(out).length) return null;
+    const typed = Array.isArray(d.typed) ? ['bi', 'bl', 'ai', 'al'].filter((k) => d.typed.includes(k) && out[k] != null) : [];
+    if (typed.length) out.typed = typed;
+    return out;
   }
   function applyLocal(op) {
     try {
@@ -299,6 +312,7 @@
           else if (op.kind === 'repairs') c.repairs.push(Object.assign({ a: d.action, ok: !!d.ok, x: Number.isInteger(d.exit) ? d.exit : null, at: Date.now() }, ['clean', 'fixed', 'unfixed', 'pending', 'failed'].includes(d.outcome) ? { o: d.outcome } : {}));
           else if (op.kind === 'cleanup') c.cleanup.mb += Number(d.mb) || 0;
           else if (op.kind === 'flags') for (const k of Object.keys(c.flags)) if (d[k] === true) c.flags[k] = true;
+          else if (op.kind === 'thermal') c.thermal = thermalNums(d);
           return;
         }
         default:

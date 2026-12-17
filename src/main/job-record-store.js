@@ -38,7 +38,7 @@ const CLOCK_FLOOR = Date.UTC(2026, 0, 1);
 // A record that is not finished blocks a different job on the same ticket for
 // this long, so two jobs cannot be mixed into one report.
 const BUSY_MS = 12 * 3600 * 1000;
-const RUN_RE = /^(newpc|repair|tuneup|health|visit|data|dead|used):(\d{10,14})$/;
+const RUN_RE = /^(newpc|repair|tuneup|health|visit|data|dead|used|virus|reinstall):(\d{10,14})$/;
 const HEX16 = /^[0-9a-f]{16}$/;
 const HEX12 = /^[0-9a-f]{12}$/;
 const TECH_RE = /^[\p{L}\p{M} .'\-]{1,60}$/u;
@@ -57,7 +57,7 @@ const SRCS = new Set(['launch', 'start', 'finish']);
 const MEDIA = new Set(['ssd', 'hdd', 'nvme', '']);
 const STEP_STATES = new Set(['done', 'skip']);
 const KINDS = new Set(['', 'ok', 'warn', 'bad']);
-const OPT_KEYS = ['laptop', 'managed', 'data'];
+const OPT_KEYS = ['laptop', 'managed', 'data', 'move', 'dest', 'swap', 'build'];
 const FLAGS = ['agent', 'emsisoft', 'asset', 'quote', 'backup'];
 const REPORTED = ['saved', 'printed', 'posted'];
 const MAX_OPS = 50;
@@ -311,7 +311,7 @@ function cleanSteps(raw, limit) {
   if (!isObj(raw)) return out;
   let n = 0;
   for (const id of Object.keys(raw)) {
-    if (n >= 60) break;
+    if (n >= 80) break;
     if (!jobsStore.STEP_IDS.has(id)) continue;
     const s = raw[id];
     if (!isObj(s)) continue;
@@ -341,8 +341,24 @@ function emptyChanges() {
     repairs: [],
     cleanup: { mb: 0 },
     flags: { agent: false, emsisoft: false, asset: false, quote: false, backup: false },
+    // The Thermals load test before and after the clean-out (numbers only).
+    thermal: null,
     adopted: false,
   };
+}
+// bi/bl/bd: before the clean-out at idle, under load, hottest drive; ai/al/ad:
+// after. typed: which of bi/bl/ai/al were typed in from HWiNFO.
+const TH_TEMPS = ['bi', 'bl', 'bd', 'ai', 'al', 'ad'];
+const TH_TYPED = ['bi', 'bl', 'ai', 'al'];
+function cleanThermal(raw) {
+  if (!isObj(raw)) return null;
+  const out = {};
+  for (const k of TH_TEMPS) { const n = own(raw, k); if (Number.isInteger(n) && n >= 1 && n <= 149) out[k] = n; }
+  if (!Object.keys(out).length) return null;
+  const t = own(raw, 'typed');
+  const typed = Array.isArray(t) ? TH_TYPED.filter((k) => t.includes(k) && out[k] != null) : [];
+  if (typed.length) out.typed = typed;
+  return out;
 }
 function privItems(list, max) {
   const out = [];
@@ -387,6 +403,7 @@ function cleanChanges(raw, limit) {
   if (isObj(cu)) c.cleanup = { mb: int(own(cu, 'mb'), 0, 100000000) || 0 };
   const f = own(raw, 'flags');
   if (isObj(f)) for (const k of FLAGS) c.flags[k] = own(f, k) === true;
+  c.thermal = cleanThermal(own(raw, 'thermal'));
   c.adopted = own(raw, 'adopted') === true;
   return c;
 }
@@ -563,6 +580,12 @@ function applyChange(rec, kind, data, ctx) {
     }
     case 'flags': {
       for (const k of FLAGS) if (own(data, k) === true) c.flags[k] = true;
+      break;
+    }
+    case 'thermal': {
+      // The latest readings replace the earlier ones (a repeat run replaces "after").
+      const th = cleanThermal(data);
+      if (th) c.thermal = th;
       break;
     }
     default: refuse('That change to the job record was not understood, so nothing was saved.');
@@ -774,6 +797,22 @@ function createFileStore(opts) {
       return null;
     });
   }
+  // Windows was reinstalled and the guided job was carried across (jobs-store
+  // adoptMoved): the same unfinished run, recorded on this PC under its old
+  // machine id, is moved to the new one so the report covers the whole job.
+  // Nothing else is changed, and a record made on any other PC is left alone.
+  function rehome(ticketId, run, fromMachineId) {
+    const key = validKey(ticketId);
+    return serial(async () => {
+      if (!key || typeof run !== 'string' || !RUN_RE.test(run) || !fromMachineId) return { ok: true, moved: false };
+      const db = await readClean();
+      const r = db.tickets[key];
+      if (!r || r.run !== run || r.finishedAt || r.pc !== pcHash(r.salt, String(fromMachineId))) return { ok: true, moved: false };
+      r.pc = pcHash(r.salt, machineId());
+      const ok = await write(db);
+      return ok ? { ok: true, moved: true } : { ok: false, error: 'The job record could not be moved on the USB stick.' };
+    });
+  }
   function clear(ticketId) {
     const key = validKey(ticketId);
     return serial(async () => {
@@ -785,7 +824,7 @@ function createFileStore(opts) {
       return ok ? { ok: true, removed: 1 } : { ok: false, error: 'The job record could not be deleted from the USB stick. Check the stick is plugged in, then try again.' };
     });
   }
-  return { get, update, findRun, clear, readRaw };
+  return { get, update, findRun, rehome, clear, readRaw };
 }
 
 module.exports = {

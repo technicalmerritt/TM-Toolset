@@ -37,6 +37,7 @@
             <span id="ticketCustomer" class="ticket__cust"></span>
             <span id="ticketSubject" class="ticket__subj"></span>
           </div>
+          <button id="ticketQuote" class="ticket__agent ticket__quote" type="button" title="Diagnosis and quote for this ticket">Quote<span class="ticket__new" aria-hidden="true">New</span></button>
           <button id="ticketAgent" class="ticket__agent" type="button" title="Install your Syncro agent on this PC for this ticket's customer">Install agent</button>
           <button id="ticketDeployEms" class="ticket__agent ticket__deploy" type="button" title="Deploy Emsisoft protection for this customer">Deploy Emsisoft</button>
           <button id="ticketClear" class="ticket__clear" type="button" title="Clear ticket">&times;</button>
@@ -44,10 +45,14 @@
         <div id="ticketPicker" class="ticket__picker" hidden>
           <input id="ticketPickFilter" aria-label="Filter tickets" class="ticket__pickfilter" type="text" placeholder="Filter live tickets…" autocomplete="off" />
           <div id="ticketPickList" class="ticket__picklist"></div>
+          <div class="ticket__pickfoot">
+            <button id="ticketCreateBtn" class="btn btn--sm" type="button" data-ticket-picker>＋ Create ticket for a customer…</button>
+            <small class="muted">For a walk-in who has no ticket yet.</small>
+          </div>
         </div>
       </div>
       <span class="present-chip">Customer view</span>
-      <button id="presentBack" class="btn btn--sm btn--ghost present-back" type="button">Back to tech view</button>
+      <button id="presentBack" class="btn btn--sm btn--ghost present-back" type="button" aria-keyshortcuts="Escape">Back to tech view (Esc)</button>
     </header>
 
     <!-- Guided job: the current step, shown above every tool except the Overview. -->
@@ -126,12 +131,17 @@
           <button id="jobStartBtn" class="btn btn--ghost" type="button" hidden>Start a job</button>
           <button id="overviewPassport" class="btn btn--primary" type="button">Build customer report</button>
           <button id="overviewRefresh" class="btn btn--ghost" type="button">Refresh</button>
+          <button id="overviewPresent" class="btn btn--primary" type="button" title="Hide everything meant for you and show the results in plain words, in bigger type">Show customer</button>
           <button class="btn btn--primary" type="button" data-syncro-subject="TM Toolset — Overview" data-syncro-target="#overviewHeadline, #overviewGrid">Send to Syncro</button>
         </div>
       </div>
       <div id="jobHost" class="job-host" hidden></div>
       <div id="overviewHeadline" class="ov-headline" role="status" aria-live="polite"></div>
       <div id="overviewGrid" class="ov-grid"></div>
+      <div id="overviewCustomer" class="ov-cust" hidden>
+        <p id="ovCustHead" class="ov-headline"></p>
+        <div id="ovCustGrid" class="ov-grid" role="list" aria-label="Your computer's health"></div>
+      </div>
     </section>
 
     <!-- ================= INDUSTRY NEWS ================= -->
@@ -985,6 +995,8 @@
 
       <div class="subnav">
         <button class="subtab subtab--active" data-bsub="nas" type="button">One-Click Backup</button>
+        <button class="subtab" data-bsub="stored" type="button">Stored backups <span class="bk-pill">New</span></button>
+        <button class="subtab" data-bsub="restorefiles" type="button">Restore files <span class="bk-pill">New</span></button>
         <button class="subtab" data-bsub="map" type="button">Disk Map</button>
         <button class="subtab" data-bsub="create" type="button">Create Image</button>
         <button class="subtab" data-bsub="mount" type="button">Mount &amp; Browse</button>
@@ -1040,6 +1052,45 @@
             <pre id="bkNasImageLog" class="repairs-log"></pre>
           </div>
         </div>
+      </section>
+
+      <!-- STORED BACKUPS (read from the NAS; backup-stored-ui.js) -->
+      <section id="bk-stored" class="bk-section" hidden>
+        <div class="bk-stored__head">
+          <div class="bk-stored__text">
+            <h3 id="bkStoredTitle">Customer backups on the NAS</h3>
+            <p id="bkStoredInfo" class="muted">Not read yet.</p>
+          </div>
+          <button id="bkStoredRead" class="btn btn--ghost" type="button">Read again</button>
+        </div>
+        <div id="bkStoredStatus" class="scan-status" role="status" aria-live="polite" hidden><div class="spinner" aria-hidden="true"></div><p class="muted">Reading the backups on the NAS…</p></div>
+        <div id="bkStoredResult" class="bk-stored__result" role="status" aria-live="polite"></div>
+        <div id="bkStoredFilters" class="bk-filters" role="group" aria-label="Which backups to show" hidden>
+          <button id="bkStoredDue" class="bk-filter bk-filter--on" type="button" aria-pressed="true">Due for deletion <strong id="bkStoredDueN">0</strong></button>
+          <button id="bkStoredAll" class="bk-filter" type="button" aria-pressed="false">All <strong id="bkStoredAllN">0</strong></button>
+        </div>
+        <div id="bkStoredList"></div>
+        <div id="bkStoredSel" class="bk-selbar" hidden>
+          <span id="bkStoredSelText" aria-live="polite"></span>
+          <button id="bkStoredDelete" class="btn btn--sm btn--primary btn--danger" type="button">Delete…</button>
+        </div>
+        <div id="bkStoredRegOnly"></div>
+        <div id="bkStoredLegend" class="bk-legend" hidden>
+          <div><span class="bk-badge bk-badge--amber">Not complete</span><span>The last run stopped part-way, or some files couldn’t be read from the old drive.</span></div>
+          <div><span class="bk-badge bk-badge--bad">May be infected</span><span>Taken from a PC that may be infected. Scan anything restored from it.</span></div>
+          <div><span class="bk-badge bk-badge--sys">No manifest</span><span id="bkStoredLegendNoMan">Images, and file backups made before 0.85, have no manifest. The dates come from the folder’s name and the keep setting, or from this stick’s register when it has the backup.</span></div>
+        </div>
+      </section>
+
+      <!-- RESTORE FILES (from a file backup on the NAS; restore-files-ui.js) -->
+      <section id="bk-restorefiles" class="bk-section" hidden>
+        <ol id="rfSteps" class="bk-wizard" aria-label="Restore files steps">
+          <li data-rfstep="1">1 Backup</li>
+          <li data-rfstep="2">2 What to restore</li>
+          <li data-rfstep="3">3 Check this PC</li>
+          <li data-rfstep="4">4 Copy and count</li>
+        </ol>
+        <div id="rfHost"></div>
       </section>
 
       <!-- DISK MAP -->
@@ -1887,6 +1938,9 @@
           <h1>Parts &amp; Quotes</h1>
           <p class="muted">Pick a device and get an instant customer price with fitting, markup and VAT built in — plus the bench gotchas, the suppliers to buy from and what the shops down the road charge. Trade prices and buy links are yours to edit and travel on the stick. Quotes drop straight onto the Syncro ticket in the top bar.</p>
         </div>
+        <div class="info-top__actions">
+          <button id="partsQuote" class="btn btn--primary" type="button">Diagnosis and quote</button>
+        </div>
       </div>
       <div id="partsPricing" class="parts-pricing"></div>
       <div class="subnav" id="partsSub">
@@ -2425,6 +2479,50 @@
         </div>
       </div>
 
+      <section id="thHand" class="th-hand" aria-labelledby="thHandH">
+        <div class="th-hand__head">
+          <div class="th-hand__title">
+            <h2 id="thHandH" class="th-hand__h">Before and after the clean-out</h2>
+            <p id="thHandSub" class="muted th-hand__sub">Read it at idle, then run the 3-minute load. Once before you clean, once after.</p>
+          </div>
+          <span id="thHandPill" class="bk-badge" hidden></span>
+        </div>
+        <div class="th-runs">
+          <div id="thRunBefore" class="th-run" role="group" aria-label="Before clean-out"></div>
+          <div id="thRunAfter" class="th-run th-run--after" role="group" aria-label="After clean-out"></div>
+        </div>
+        <div id="thLive" class="th-live" hidden>
+          <p class="th-cap">While the load runs</p>
+          <div class="th-live__row"><b id="thLiveName"></b><span id="thLiveTime" class="muted th-tnum"></span></div>
+          <div id="thMeter" class="job-prog__bar th-meter" role="progressbar" aria-label="Load test time" aria-valuemin="0" aria-valuemax="180" aria-valuenow="0"><i id="thMeterFill"></i></div>
+          <div class="th-livegrid">
+            <span>CPU / board (approximate)</span><b id="thLiveCpu" class="th-tnum">Reading…</b>
+            <span>NVIDIA GPU</span><b id="thLiveGpu" class="th-tnum">Reading…</b>
+            <span>Hottest drive</span><b id="thLiveDrive" class="th-tnum">Reading…</b>
+          </div>
+          <p class="muted th-live__tip">Listen to the fans now: they should speed up, with no grinding or rattle.</p>
+          <div class="th-live__end"><button id="thStop" class="btn btn--ghost btn--danger th-stop" type="button">Stop now</button></div>
+        </div>
+        <div id="thMsg" class="th-msg" role="status" aria-live="polite"></div>
+        <div id="thNoSensor" class="th-nosensor" hidden>
+          <b>This PC doesn’t report its processor temperature to Windows</b>
+          <span>This is common on laptops. Open HWiNFO (Tools tab), run the load test here, and type the hottest CPU figure HWiNFO shows.</span>
+          <div class="th-typed">
+            <label id="thTypedLbl" for="thTyped" class="muted">Before clean-out, under load</label>
+            <input id="thTyped" class="th-typed__num" type="text" inputmode="numeric" maxlength="3" autocomplete="off" aria-describedby="thTypedHelp">
+            <span class="muted">°C</span>
+            <button id="thTypedSave" class="btn btn--sm" type="button">Save reading</button>
+            <span class="bk-badge">Typed in from HWiNFO</span>
+          </div>
+          <span id="thTypedHelp" class="muted th-small">A whole number from 20 to 120.</span>
+        </div>
+        <div class="th-hand__foot">
+          <span id="thHandNote" class="muted"></span>
+          <button id="thIdle" class="btn btn--ghost" type="button">Read at idle</button>
+          <button id="thLoad" class="btn btn--ghost" type="button">Run 3-minute load</button>
+        </div>
+      </section>
+
       <div id="thermalStatus" class="scan-status" hidden>
         <div class="spinner" aria-hidden="true"></div>
         <p id="thermalStatusText" class="muted" role="status" aria-live="polite">Reading temperatures…</p>
@@ -2450,6 +2548,17 @@
 
       <div class="ck-meta">
         <span id="ckScope" class="muted">No ticket loaded: this checklist is not saved. Load a ticket in the top bar to keep it with the job.</span>
+      </div>
+      <div id="ckWalkin" class="db-preset db-preset--warn ck-walkin" hidden>
+        <div class="db-preset__text">
+          <strong id="ckWalkinTitle">Not saved: no ticket is loaded</strong>
+          <span id="ckWalkinText" class="ck-walkin__text">Your ticks are kept until you close the app. Pick or create a ticket to keep this checklist with the job.</span>
+        </div>
+        <div class="ck-walkin__acts">
+          <button id="ckPick" class="btn btn--sm" type="button" data-ticket-picker>Pick a ticket</button>
+          <button id="ckCreate" class="btn btn--sm btn--primary" type="button">Create ticket…</button>
+          <button id="ckCarry" class="btn btn--sm btn--primary" type="button" hidden>Bring it across…</button>
+        </div>
       </div>
 
       <div class="ck-tabs" role="tablist">
@@ -2488,8 +2597,10 @@
         <button id="repPrint" class="btn btn--ghost" type="button" disabled>Print</button>
         <button id="repSave" class="btn btn--ghost" type="button" disabled>Save as HTML…</button>
         <button id="repSyncro" class="btn btn--ghost" type="button" disabled>Send to Syncro</button>
+        <button id="repPresent" class="btn btn--ghost" type="button" disabled title="Show the customer copy in bigger type, with everything else hidden">Show customer</button>
         <button id="repReveal" class="btn btn--ghost" type="button" hidden>Show the PDF in its folder</button>
       </div>
+      <p id="repNoTicket" class="muted rep-noticket" hidden>No ticket is loaded. Pick or create one in the top bar, then send the report.</p>
       <div id="reportSent" class="rep-sent" role="status" hidden></div>
       <p id="reportUnsent" class="muted rep-unsent" role="status" hidden></p>
       <div id="reportSeg" class="rep-seg" role="group" aria-label="Which copy to show" hidden>
@@ -2767,6 +2878,7 @@
     </div>
 
     <script src="theme.js"></script>
+    <script defer src="present.js"></script>
     <script defer src="icons.js"></script>
     <script defer src="reveal.js"></script>
     <script defer src="activity.js"></script>
@@ -2781,6 +2893,7 @@
     <script defer src="stickdata-ui.js"></script>
     <script defer src="scanner-cards-ui.js"></script>
     <script defer src="diagnosis-ui.js"></script>
+    <script defer src="ticket-create-ui.js"></script>
     <script defer src="agent-ui.js"></script>
     <script defer src="eta.js"></script>
     <script defer src="scanner.js"></script>
@@ -2806,6 +2919,8 @@
     <script defer src="repairs-ui.js"></script>
     <script defer src="disktools-ui.js"></script>
     <script defer src="backup-ui.js"></script>
+    <script defer src="backup-stored-ui.js"></script>
+    <script defer src="restore-files-ui.js"></script>
     <script defer src="drivers-ui.js"></script>
     <script defer src="net-ui.js"></script>
     <script defer src="thermal-ui.js"></script>
@@ -2837,6 +2952,10 @@
     <script defer src="ms365-ui.js"></script>
     <script defer src="jobs-data.js"></script>
     <script defer src="jobs-ui.js"></script>
+    <script defer src="build-check.js"></script>
+    <script defer src="build-check-ui.js"></script>
+    <script defer src="scan-compare-ui.js"></script>
+    <script defer src="part-swap-ui.js"></script>
     <script defer src="job-record.js"></script>
     <script defer src="bootdrive-ui.js"></script>
   <script defer src="bootdrive-make-ui.js"></script>

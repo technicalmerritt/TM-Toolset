@@ -262,6 +262,9 @@
       const v = el('div', 'bios-verdict bios-verdict--' + (cls === 'ok' ? 'ok' : cls === 'bad' ? 'bad' : 'warn'));
       v.appendChild(el('div', 'bios-verdict__txt', d.passed === true ? 'No memory errors detected.' : d.passed === false ? 'Memory errors were detected — replace/retest the RAM.' : 'Result recorded (see details below).'));
       els.memResult.appendChild(v);
+      // Guided jobs: "Memory test" is ticked only when the result says no errors.
+      if (window.TMJobs && d.passed === true) window.TMJobs.signal('memtest', { text: 'No errors', kind: 'ok' });
+      else if (window.TMJobs && d.passed === false) window.TMJobs.signal('memtest', { text: 'Errors found', kind: 'bad', done: false });
       if (d.time) els.memResult.appendChild(el('p', 'muted', 'Last run: ' + d.time));
       if (d.result) { const pre = el('pre', 'repairs-log'); pre.style.maxHeight = '120px'; pre.textContent = d.result; els.memResult.appendChild(pre); }
     }).catch(() => { els.memResult.innerHTML = ''; els.memResult.appendChild(el('p', 'test-err', 'Could not read the memory-diagnostic result.')); });

@@ -2,7 +2,8 @@
 #   Action = read : ACPI thermal-zone temperatures (board-reported, approximate -
 #                   NOT a true CPU die sensor), NVIDIA GPU temperature via
 #                   nvidia-smi when that tool is present, and a best-effort fan
-#                   readout (Windows rarely exposes fan RPM at all).
+#                   readout (Windows rarely exposes fan RPM at all), the
+#                   hottest drive temperature and whether it is on battery.
 # Emits exactly one JSON object on stdout. @@STEP@@ progress to stderr. ASCII-only.
 param([string]$Action = 'read')
 
@@ -90,6 +91,35 @@ function Get-Fans {
   } catch { return [ordered]@{ supported = $false; fans = @() } }
 }
 
+# The hottest drive temperature (Storage reliability counters; needs admin,
+# which the app always has). $null when no drive reports one.
+function Get-DriveMaxC {
+  $max = $null
+  try {
+    $disks = @(Get-PhysicalDisk -ErrorAction Stop)
+    foreach ($d in $disks) {
+      try {
+        $r = $d | Get-StorageReliabilityCounter -ErrorAction Stop
+        $t = $r.Temperature
+        if (($null -ne $t) -and ($t -gt 0) -and ($t -lt 125)) {
+          if (($null -eq $max) -or ($t -gt $max)) { $max = [int]$t }
+        }
+      } catch { }
+    }
+  } catch { }
+  return $max
+}
+
+# True when a battery is discharging (Win32_Battery BatteryStatus 1), so the
+# load test can stop: on battery a laptop slows itself and hides the heat.
+function Get-OnBattery {
+  try {
+    $bats = @(Get-CimInstance -ClassName Win32_Battery -ErrorAction Stop)
+    foreach ($b in $bats) { if ($b.BatteryStatus -eq 1) { return $true } }
+  } catch { }
+  return $false
+}
+
 function Get-Thermals {
   Step 'Reading ACPI thermal zones...'
   $zones = Get-AcpiZones
@@ -97,6 +127,9 @@ function Get-Thermals {
   $gpu = Get-NvidiaGpus
   Step 'Reading fan state...'
   $fans = Get-Fans
+  Step 'Reading drive temperatures...'
+  $driveMax = Get-DriveMaxC
+  $onBattery = Get-OnBattery
   return [ordered]@{
     ok             = $true
     zones          = @($zones)
@@ -105,6 +138,8 @@ function Get-Thermals {
     gpus           = @($gpu.gpus)
     fansSupported  = $fans.supported
     fans           = @($fans.fans)
+    driveMaxC      = $driveMax
+    onBattery      = [bool]$onBattery
   }
 }
 

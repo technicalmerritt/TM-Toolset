@@ -10,10 +10,18 @@
 //     → resolves true / false. Cancel has the focus when it opens, so a held
 //       or repeated Enter can never confirm by accident. (focusCancel: true is
 //       still accepted; it is now the default for every question.)
-//     checks: [{ label, checked, disabled, hint }] adds a tick box under the
-//       message for each one. When the question closes, each one's `checked`
-//       says whether it was ticked. `disabled` greys it out (it cannot be
-//       ticked); `hint` adds a short line under its label saying why.
+//     items: [{ title, detail }] lists exactly what the question acts on (for
+//       a delete, every folder that goes), and note: adds a line under it.
+//     checks: [{ label, checked, disabled, hint, detail }] adds a tick box
+//       under the message for each one. When the question closes, each one's
+//       `checked` says whether it was ticked. `disabled` greys it out (it
+//       cannot be ticked); `hint` adds a short line under its label saying
+//       why. A check with `detail` shows its label in bold with the detail on
+//       a dim line under it.
+//     deleteStyle: true draws OK as the red Delete button (for a confirm that
+//       deletes something, as the approved Group C drawings show).
+//     okLabelFor(checks): called whenever a box changes; returns the OK
+//       button's text, or '' to turn OK off until something else is ticked.
 //
 // The app's other modal dialogs (the ones written into index.html) share the
 // same keyboard rules through window.tmModal: Tab stays inside the dialog,
@@ -137,16 +145,37 @@
 
       if (o.message) panel.appendChild(el('p', 'muted tmprompt-msg', o.message));
 
+      // A confirm can list exactly what it acts on (items: [{ title, detail }])
+      // and add a line under the list (note). Always set as text.
+      if (isConfirm && Array.isArray(o.items) && o.items.length) {
+        const ul = el('ul', 'tmprompt-items');
+        for (const it of o.items) {
+          if (!it || !it.title) continue;
+          const li = el('li');
+          li.appendChild(el('span', 'tmprompt-items__title', String(it.title)));
+          if (it.detail) li.appendChild(el('span', 'tmprompt-items__detail', String(it.detail)));
+          ul.appendChild(li);
+        }
+        panel.appendChild(ul);
+      }
+      if (isConfirm && o.note) panel.appendChild(el('p', 'muted tmprompt-note', String(o.note)));
+
       const boxes = [];
       let hintN = 0;
       for (const c of (isConfirm && Array.isArray(o.checks) ? o.checks : [])) {
         if (!c || !c.label) continue;
-        const row = el('label', 'drv-auto' + (c.disabled ? ' drv-auto--off' : ''));
+        const row = el('label', 'drv-auto' + (c.disabled ? ' drv-auto--off' : '') + (c.detail ? ' tmprompt-check' : ''));
         const box = el('input');
         box.type = 'checkbox';
         box.disabled = !!c.disabled;
         box.checked = !c.disabled && !!c.checked;
-        const text = el('span', null, String(c.label));
+        let text;
+        if (c.detail) {
+          text = el('span', 'tmprompt-check__text');
+          text.append(el('strong', null, String(c.label)), el('span', 'tmprompt-check__detail', String(c.detail)));
+        } else {
+          text = el('span', null, String(c.label));
+        }
         if (c.hint) {
           const hint = el('span', 'tmprompt-hint', String(c.hint));
           hint.id = 'tmPromptHint' + (++hintN);
@@ -174,10 +203,21 @@
       const foot = el('div', 'modal__actions');
       const cancel = el('button', 'btn btn--ghost', o.cancelLabel || 'Cancel');
       cancel.type = 'button';
-      const ok = el('button', 'btn btn--primary' + (o.danger ? ' btn--danger' : ''), o.okLabel || 'OK');
+      const ok = el('button', 'btn btn--primary' + (o.danger ? ' btn--danger' : '') + (o.deleteStyle ? ' btn--destroy' : ''), o.okLabel || 'OK');
       ok.type = 'button';
       foot.append(cancel, ok);
       panel.appendChild(foot);
+      // The OK text can follow the ticks ("Add 3 steps"); '' turns OK off.
+      if (isConfirm && typeof o.okLabelFor === 'function' && boxes.length) {
+        const sync = () => {
+          let label = '';
+          try { label = o.okLabelFor(boxes.map((b) => Object.assign({}, b.c, { checked: b.box.checked }))); } catch { label = ''; }
+          ok.textContent = label || o.okLabel || 'OK';
+          ok.disabled = !label;
+        };
+        for (const b of boxes) b.box.addEventListener('change', sync);
+        sync();
+      }
       overlay.appendChild(panel);
 
       let keydown = null;
@@ -189,7 +229,7 @@
         resolve(result);
       }
       const cancelVal = isConfirm ? false : null;
-      ok.addEventListener('click', () => close(isConfirm ? true : input.value));
+      ok.addEventListener('click', () => { if (!ok.disabled) close(isConfirm ? true : input.value); });
       cancel.addEventListener('click', () => close(cancelVal));
       overlay.addEventListener('click', (e) => { if (e.target === overlay) close(cancelVal); });
 

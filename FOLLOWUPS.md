@@ -1910,6 +1910,489 @@ failed step). Built and tested in a Linux container only.
 scrap disk.** Until then, keep using the command line or TM-BootFix.cmd's
 manual steps for real jobs.
 
+## 31. Group C: NAS backups, more guided jobs, hand-over and tickets
+
+Built on branch `feat/groupc` from the approved Group C designs
+(`groupc-sample.html`, `groupc/bk.html`), taking the drawn choice each time.
+Approval reached the build only through the workflow text. **Merging and
+releasing still need the owner's own go-ahead.** No version bump, no zip.
+
+### Stage 1: backups on the NAS (screens 1-8)
+
+**What was built**
+- Due-for-deletion nudge: once a day at start-up the app reads the NAS and,
+  if any backups are past their delete-by date, shows one line with "Review"
+  and "Not now". "Not now" hides it until tomorrow.
+- Backup & Clone, **Stored backups** sub-tab: the NAS backups read from the
+  configured backup folder (ticket, customer, PC, files or image, taken,
+  delete-by, size, marks). Filter "Due for deletion" or "All". Register
+  entries whose folder has gone from the NAS are listed separately with
+  "Remove from the register".
+- Delete: the confirm names every folder that goes, with its size, starts on
+  Cancel and has a "Add a private note to ticket #N" box. Main re-checks every
+  folder (inside the configured backup root, no `..`, no junction or link is
+  followed, the manifest has not changed since the list was read, still due)
+  before deleting. The register entry is marked deleted (kept, not removed).
+  Logs record counts and bytes only, never folder or customer names.
+- Backup & Clone, **Restore files** sub-tab (replaces the data job's whole-drive
+  restore): 1 pick the backup, 2 choose accounts and folders and where each
+  goes, 3 check this PC (robocopy list-only: counts new, same, newer on this
+  PC, older on this PC; newer files on this PC are never replaced), 4 copy and
+  count each folder three ways (manifest, NAS now, this PC). Older copies are
+  kept aside only if ticked (Desktop\Older copies from backup N). OneDrive,
+  the Outlook local store (.pst only) and the Chrome profile go to separate
+  folders and start unticked. Optional Defender scan. "All there" only when
+  all three counts agree; otherwise the folder and the shortfall are named.
+  The ticket note gives counts only.
+- File backups taken with "may be infected" ticked carry an infected mark in
+  the manifest; the restore then starts Downloads and browser profiles
+  unticked and ticks the Defender scan.
+- Data job: the old PC's half ends with "Check the backup is all there"
+  (ticked automatically when a complete file backup finishes). On the new PC
+  a "carry on the data job here" line appears when the loaded ticket has a
+  file backup from another PC; the job then opens with the old PC's steps
+  already ticked from the manifest. The New PC job gains an optional "Their
+  files are coming from another PC" question and the restore steps.
+
+**Choices made where the drawing was silent (change if wanted)**
+- The NEW pills on both sub-tabs are shown as drawn; take them off in the
+  next release.
+- Only backups past their delete-by date can be deleted. There is no "Keep
+  longer" and no typed DELETE (neither is drawn).
+- Empty parent folders (PC, then ticket) are removed too, only if nothing
+  else is left in them.
+- The note box in the delete confirm shows only when every ticked backup is
+  for the same ticket.
+- Register-only entries are removed by their id, never by a path from the
+  renderer.
+- Backups with no `_manifest.json` (older ones, and images) are listed but
+  the Restore files tool doesn't offer them; images still go through Restore
+  & Clone.
+- "Check the backup is all there" runs on its own after a complete file
+  backup; there is no button for it.
+- Ticket notes allow comma-grouped counts ("48,213 files match").
+- Sizes use 1024-based GB, as elsewhere in the app.
+- The carry-on line shows when a ticket is loaded and no job is open (or the
+  job picker is open). "Not now" hides it for this session only.
+- The old "Verify" step is kept in the data list for Stage 2.
+- The confirm's Delete button is the red one drawn (`deleteStyle` in
+  `tmConfirm`, class `btn--destroy`), not the orange primary button.
+- The app has a light theme as well as the dark one (Settings > Appearance);
+  both are now compared (see "Design fidelity and accessibility review").
+
+**Bench checks on Windows (not possible in the Linux container)**
+1. Stored backups on the real NAS share: the list, sizes and marks match what
+   Explorer shows; a backup taken with another stick shows correctly.
+2. Delete one due test backup: only that folder goes, the empty PC and ticket
+   folders go with it, the register shows it as deleted, the private note
+   appears on the test ticket.
+3. Make a junction inside a test backup pointing elsewhere: delete must not
+   follow it (the target folder is untouched).
+4. Restore a test backup with two accounts (one signed in with a Microsoft
+   account), a OneDrive folder and a .pst: files land where step 2 said,
+   newer files on this PC are kept, older copies go aside only when ticked.
+5. Defender scan after a restore: the result line appears.
+6. robocopy's list-only output is parsed in English only. Try once on a
+   Windows set to another display language; if the counts are wrong, note it.
+7. Run stored.ps1 and restore-files.ps1 under Windows PowerShell 5.1 (they
+   were tested with PowerShell 7 on Linux against stubs).
+
+### Stage 2: more guided jobs (screens 9-16)
+
+**What was built**
+- Job picker: two new cards, **Virus / malware clean-up** and **Windows
+  reinstall**, marked New. Repair gains the question "Part being swapped" and
+  New PC setup gains "Custom build". Every job now ends with **Hand it over**
+  (Final checks, Customer report, Post the summary to the ticket).
+- Virus clean-up: Book it in (the backup step is tagged "May be infected"),
+  Find it, Clear it ("Repair Windows files" is ticked by the Repairs tab's
+  DISM/SFC result, the same signal as Repair's "Do the repair" note), Check
+  it's clean, Protect it, Hand it over. The Backup tab shows an amber "This
+  PC may be infected" box while this job runs. The first Issue scan's counts
+  per area are kept with the job (numbers only); the second scan ticks "Issue
+  scan again, and compare" with "7 problems before, 1 now" and shows the
+  compare panel at the top of the scan results.
+- Windows reinstall: "Install Windows" can't be ticked while "Back up first"
+  or "Check the copy opens" is still open. After the reinstall, with the same
+  ticket in the top bar, the picker offers **Carry on the job**: the stick
+  keeps a salted fingerprint of the PC's BIOS serial and of the ticket id
+  (`jobs-salt` in the data folder, made once), never the values. Both must
+  match, the job must not be expired, and this Windows must have no job of its
+  own. The job record for the ticket moves with it, so the report covers the
+  whole job.
+- Repair with a part swap: "Record the part fitted" lists the ticket's lines
+  (labour lines turned off, "Something else" last) and a kind of part guessed
+  from the name. The stick keeps the kind only; the product name stays in the
+  session and goes on the technician copy of the report. "Re-test the new part"
+  opens Drive health, the memory test, Battery or Temperatures for that kind.
+  "Update the Syncro asset" updates the PC's asset straight away only when
+  exactly one asset with this PC's serial belongs to the ticket's customer,
+  none belongs to anyone else and the Syncro agent does not look after it.
+  Otherwise Information opens with "Save this PC to Syncro".
+- Custom build: "Check the build against the order" at the top of Information
+  sets the build saved in PC Builder for the ticket beside what Windows reads
+  (titles only, never supplier codes or prices; the build's name is shown on
+  screen and never saved with the job). Steps: check it, BIOS, memory speed
+  (XMP/EXPO, ticked at 97% of the kit's speed), burn-in, temperatures under
+  load, memory test (ticked by Diagnose's memory test result).
+- Won't start: when "Work through it" is finished, "Found the fault?" offers
+  "Carry on: quote and repair" and "Add steps from another job…" (tick boxes
+  that list each group's steps; the OK button counts the steps it adds). Added
+  steps have a dashed edge and an "Added" tag on their group, go before Hand
+  it over and are never added twice.
+- Customer report: lead sentences for the two new jobs ("…and checked it is
+  clear." only when the second scan ran and found no problems), a recorded
+  storage or battery part counts as replaced, steps added from another job
+  are listed, and sending the report to Syncro ticks the summary step.
+
+**Choices made where the drawing was silent (change if wanted)**
+- Q1: 0.86.0 removed the job summary post. "Post the summary to the ticket"
+  is shown after Finish (it is not counted in "Step N of 18"), its Open button
+  goes to the customer report, and it is ticked when the report is sent to
+  Syncro. There is no second posting button ("Post summary to ticket" in the
+  drawing is not built).
+- Card counts are worked out from the step lists, so a few differ from the
+  drawing: New PC 20 (26 for a custom build), Tune-up 19, Health check 9,
+  Back up or move data 10, Won't start 14.
+- The asset dialog cannot show the asset's old values (the app does not read
+  them from Syncro). It shows the values that will be sent, with the fitted
+  part's row marked "New part", instead of the drawn old/new pair.
+- "Different" in the build check only warns; the step stays open until it is
+  ticked by hand or everything matches. Power supply, case and cooler are
+  always "Check by eye".
+- Memory speed uses the speed Windows reports (MT/s on most PCs) against the
+  MHz in the part's title.
+- "Temperatures under load" is ticked by hand until Stage 3 adds the load
+  reading.
+- Once "Carry on: quote and repair" has been used, that button is hidden;
+  "Add steps from another job…" stays.
+- `jobs-salt` is not listed in the "Data on this stick" view (it holds no
+  customer data).
+- Health check gains only the summary step, as drawn (no Final checks).
+- The NEW pills on the two job cards stay until someone takes them off.
+- A PC reinstalled twice for the same ticket can carry the job on again; the
+  job is only ever held under one Windows.
+- In a repair with the customer's files and a part swap, one NAS backup
+  ticks both "Back up first" and "Back up or clone" (they wait for the same
+  backup result). Untick one by hand if a second copy is wanted.
+- A job can now hold up to 80 steps on the stick (was 60), so every step,
+  added ones included, is kept.
+
+**Bench checks on Windows (not possible in the Linux container)**
+1. Virus job: run Repairs' DISM and SFC on a test PC and check that "Repair
+   Windows files" is ticked with the result, and that the report shows it in
+   "What we did" (customer copy only for a successful run).
+2. Reinstall carry-on: start a reinstall job with a ticket, reinstall Windows
+   on the same PC, open the app with the same ticket and check that "Carry on
+   the job" appears, the ticks keep their dates and the report covers both
+   halves. Repeat with a PC whose serial is "To be filled by O.E.M.": nothing
+   must be offered.
+3. Custom build: run the check on a real custom build saved in PC Builder;
+   look at the memory speed (XMP/EXPO off and on) and the drive size row.
+4. Memory test: read a real Windows Memory Diagnostic result and check that
+   "Memory test" (or "Re-test the new part" for memory) is ticked.
+5. Part swap: update a test asset in Syncro from the dialog, and check a PC
+   with two assets of the same serial opens "Save this PC to Syncro".
+
+### Stage 3: hand-over and tickets (screens 20-28)
+
+**What was built**
+- Quote from the ticket box: the ticket box has a **Quote** button and the
+  Parts tab has **Diagnosis and quote**; both open the same dialog as the job
+  bar. With no ticket loaded the dialog says so and offers **Pick a ticket**
+  and **Create ticket…** (screen 21) instead of a dead end.
+- Create ticket for a walk-in (screens 22-24): a slide-in panel. Step 1
+  searches Syncro's customers (name, business, number of earlier tickets and
+  the newest one; a "Same name" pill when two match). Phone, email and address
+  are never sent to the page. Step 2 fills the subject and the first note from
+  the job's answers and lists Syncro's own issue types and statuses. Nothing
+  is made until **Create ticket…** and the confirm; the ticket then loads in
+  the top bar. "Add a new customer" is offered only after a search, and asks
+  for a name and one phone number or email.
+- No duplicates: each create uses a one-off request id in main. A double
+  click, a replay or a second window can't make a second ticket. If Syncro
+  doesn't answer, the panel says it can't tell, and the same request can only
+  be sent again after **Look for it now** has looked at the customer's newest
+  tickets and found nothing. A new customer is added at most once per request.
+  If Syncro doesn't answer while the customer is being added, that request
+  stops there (search again and pick them).
+- Carry the work over: work done before a ticket existed (results, readings,
+  the job's ticks) carries over to the new ticket or a picked one, after
+  "Bring it across…" is confirmed.
+- Temperatures (screens 25-26): a 3-minute load test **before** and **after**
+  the clean-out, run in main (a utility process at below-normal priority with
+  one worker per core). It stops at 3 minutes, at 95 °C, on Stop now, when the
+  charger is pulled, when the tab is left, when the page stops sending its
+  heartbeat (15 s) and when the app closes. The worker also stops itself after
+  200 s. The idle and peak CPU readings (and drive and GPU when they can be
+  read) are kept with the job and the job record. With no CPU sensor, the
+  peak can be typed in from HWiNFO (20-120 °C) and is marked "Typed in". The
+  "Temperatures under load" step and the "Thermals" step are now ticked by
+  these readings.
+- Show customer (screens 27-28): one switch for every customer view
+  (`body[data-present="customer"]`, `present.js`), used by PC Builder's
+  Customer view and by new **Show customer** buttons on the Overview and the
+  Customer report. It hides the sidebar, ticket box, job bar, banners, toasts
+  and every technician control. **Back to tech view** or Esc leaves it.
+- Customer report: a **Temperatures** section after Health ("Before cleaning
+  it reached 94 °C. After cleaning it reached 79 °C, so it now runs 15 °C
+  cooler…"), shown only with a before and after load reading, with a note
+  about how they were read. The technician copy has a Temperatures row; the
+  Syncro copy gets one line.
+
+**Choices made where the drawing was silent (change if wanted)**
+- Issue type and status default to Hardware and New when Syncro has them,
+  otherwise the first in each list.
+- Esc closes the create panel from any of its three views (search, details,
+  result); a running create can't be closed until Syncro answers or times out.
+- Phase rule: a run counts as "before" until a before load reading exists;
+  after that every run is "after", and a repeat run replaces the earlier
+  "after" reading.
+- After "Not now" on "Bring it across", the intake ticks stay on screen,
+  unsaved, until the app closes, and the checklist keeps a "Bring them across"
+  button, so it can still be done later in the session.
+- No summary post is added (Q1 from Stage 2 stands: the report is what goes to
+  the ticket).
+- The load test runs without a CPU sensor, but then the 95 °C stop can't work;
+  only the 3-minute limit and the other stops apply. The screen asks for the
+  HWiNFO figure, but does not say the heat stop is off (a risk to check on the
+  bench).
+- The card's sub line shows the job name only, not the PC name or charger
+  state.
+- Only runs that reach 3 minutes or 95 °C record a figure; a run stopped any
+  other way records nothing.
+- Leaving the Thermals tab stops the load at once (no grace period).
+- The peak CPU reading during the run is recorded, not the last one.
+- "Try again" is shown only after "Look for it now" has looked.
+- The customer copy uses the CPU under load only; the technician row also
+  lists idle and the hottest drive when they were read.
+
+**Bench checks on Windows (not possible in the Linux container)**
+1. Syncro: the field name of the issue-type list in `/tickets/settings`
+   (`problem_types` is assumed), that POST `/tickets` takes the first note as
+   `comments_attributes` with `do_not_email`, and that POST `/customers`
+   accepts the fields sent. Use a test customer only.
+2. The "didn't answer" path: pull the network during a create and check that
+   Look for it now finds the ticket and nothing is made twice.
+3. `thermal.ps1`: the drive temperature read (`Get-StorageReliabilityCounter`
+   needs admin; the packaged build runs as admin) and the charger read
+   (`Win32_Battery` BatteryStatus) on a laptop and a desktop.
+4. Load test on a laptop (charger in, then pulled mid-run: it must stop) and on
+   a desktop. Check the CPU reaches full load, the app stays usable (utility
+   process priority on Windows) and Task Manager shows nothing left running
+   after Stop now, after leaving the tab and after closing the app.
+5. DISM/SFC: the result parsing depends on English Windows output. Run both on
+   a test PC and check the report's "What we did" line and the technician row.
+
+### Privacy and security review (whole branch)
+
+Tried to break: the NAS delete (path tricks, links, UNC, `..`, a folder that
+changed after the list, the stick), Restore files (newer files, links,
+OneDrive and Outlook, the stick), customer and NAS folder names (logs, sync,
+uploads, Syncro notes, HTML), Create ticket (duplicates, writes without a
+button press, the token, logs), Show customer (prices, part codes, saved
+builds, technician notes), the load test (limits, leaving the app, the
+renderer), and CSP, `innerHTML`, inline handlers and preload channels.
+Regression tests: `rv-groupc.test.js` (scratchpad), each one fails without
+its fix.
+
+**Fixed**
+- Restore files wrote through links already on this PC. Robocopy's `/XJ` only
+  covers the backup's side; a junction or symbolic link inside a folder being
+  restored to (say `Documents\Tools` pointing at `C:\Windows`) was written
+  through, as administrator. Every link inside a folder restored to is now
+  found first, without following it, and the backup's folder or file at that
+  place is left out (`/XD`, `/XF` with full source paths), in the check and in
+  the copy. The progress says "N places are links on this PC, so nothing was
+  copied into them" and that folder is not counted as all there. The older
+  copies put to one side are not written through a link either. A folder with
+  more than 100 such links is not copied at all.
+- NAS delete: a backup folder that is itself a link when the delete starts
+  (swapped in after the checks) is refused, so what it points at is never
+  emptied. The result says "reached through a link".
+- Create ticket: closing the panel after "Syncro didn't answer" and filling it
+  in again made a new request id, so the same ticket could be made twice. A
+  new request for the same customer and subject while an earlier one is still
+  going, or never got an answer, now joins the earlier one: it is told to look
+  first, and Look for it now from the new panel looks for the earlier request.
+  (Once a ticket was made and shown, a new panel is a new ticket.)
+- The "Edit target" error in `stored.ps1` and `restore-files.ps1` used curly
+  quotes in a file with no BOM, which Windows PowerShell 5.1 shows garbled.
+
+**Checked and found sound**
+- The page names backups only by ids from main's last list; main builds
+  every NAS path from the list; `stored.ps1` checks each folder again (plain
+  names, no link on the way down, inside the backups folder, manifest SHA
+  unchanged, still due) and never follows a link inside it. Logs: counts and
+  GB only. Syncro notes from delete and restore: counts only, private.
+- Restore: `/XO` keeps newer files; OneDrive and browser data go to separate
+  "Restored ..." folders on the Desktop, the Outlook store as `.pst` only;
+  every destination is under `C:\Users\<listed account>`.
+- Create ticket: only on the button and the confirm; phone, email and address
+  never reach the page; the token stays in main; logs hold ids and counts.
+- Show customer: the report shows only the customer copy (the technician copy
+  is not in the page); Overview shows plain-words tiles only; the ticket box,
+  job bar, quote and part-swap dialogs, toasts and banners are hidden.
+- Load test: main owns every limit (180 s, 95 °C, battery, heartbeat, window
+  close, crash, quit); the worker stops itself after 200 s.
+- No `innerHTML` with outside data, no inline handlers, CSP unchanged,
+  301 preload channels each with exactly one handler.
+
+**For the owner (not changed)**
+- "Open the … folder on the NAS" (Restore files, when a count is short)
+  opens a path built from the backup's own manifest with `shell.openPath`.
+  If someone with write access to the NAS made that place a file, Windows
+  would open (run) it. Anyone who can write to the NAS is already trusted
+  (Restore files copies what is there onto customer PCs), so this was left.
+  Say if it should only ever show the folder in Explorer instead.
+- What the customer reported goes on the new ticket as a public "Initial
+  Issue" comment (not emailed), as Syncro does by default. Say if it should be
+  private.
+- Samba (Synology and similar) can show a NAS-side symbolic link as a plain
+  folder, so neither the list nor the delete can tell it is a link. Only
+  someone working on the NAS itself can make one; TM Toolset's own backups
+  never contain links.
+
+**Bench checks on Windows (add to the list above)**
+6. Restore files with a junction inside the destination: `mklink /J
+   C:\Users\<test>\Documents\Tools C:\Temp\target`, and a `Tools` folder with
+   a file in the backup's Documents. The file must not appear in
+   `C:\Temp\target`, the progress must say a place is a link, and the result
+   must not say "All there". Check robocopy accepts the full source paths
+   after `/XD` and `/XF`.
+7. The legacy junctions in Documents (`My Music`, `My Pictures`, `My Videos`)
+   must not stop a normal Documents restore (the backup has nothing there).
+
+### Correctness review (whole branch)
+
+Tried to break: the NAS list and delete (NAS not reached, slow, read-only,
+register and NAS disagreeing, part-done backups with several runs, delete-by
+dates at the edges of the day), Restore files (counts; newer, same and older
+files; Outlook and OneDrive; disk full and locked files), the new jobs' step
+lists (jobs-data.js against jobs-store.js and job-record-store.js), the report
+for the new jobs and part swaps, carrying a job on after a reinstall, the
+custom build check, Create ticket (no token, Syncro errors, no answer,
+customer already there), the load test with no sensor, and Show customer.
+Regression tests: `rv-groupc.test.js` (scratchpad), each one fails without
+its fix.
+
+**Fixed**
+- Custom build check said "Different" for the right part when the supplier's
+  title carried a clock speed ("Core i3 12100 ... 3.3GHz up to 4.3GHz"), a
+  graphics card's memory ("RX 7800 XT ... 16G"), core and thread counts
+  ("20C/28T") or an M.2 length ("2280"), and told the technician to fit the
+  right part. These are no longer read as model numbers; 5600G against 5600
+  and 4060 against 4060 Ti are still different.
+- Customer report for a Repair with "Part being swapped: Yes": the job has no
+  Do the repair, new drive or new battery step, so the report only said "We
+  have checked your computer" and nothing about the part. A recorded part now
+  gives "We have finished the repair and checked your computer." and a What
+  we did line from the kind only ("Fitted new memory.", "Fitted a new power
+  supply.", a storage part as a replaced drive). The part's name never
+  reaches the customer copy.
+- The first Issue scan after the virus job's malware scan, browser clean-up or
+  Windows repair, after the reinstall itself, or after a part was fitted, is
+  now marked as run after work had started (so the customer copy does not
+  show it as "when it came in").
+- Thermals: a second job on the same PC in the same session showed the first
+  job's before and after temperatures on its report and the Overview. The
+  readings now start empty when a different job starts. Readings taken with no
+  job running go with the next job; a finished job keeps them for hand-over.
+- Create ticket: an unexpected error part-way left the request "still being
+  created" until the app was restarted, so Look for it now could not look. It
+  now ends as not answered (while adding a new customer, as the existing "search
+  for the customer again" dead end).
+- Stored backups: a NAS list cut short (over 1,000 backups) offered "Remove
+  from the register" for entries it simply had not read. Not offered then.
+
+**Checked and found sound**
+- NAS not reached: the list falls back to this stick's register and says so;
+  the start-up line counts the register only and reads again next start.
+  Read-only or locked files: the delete stops with "not deleted" and the
+  register is not marked. A part-done backup carried on later has its
+  delete-by date moved on in its manifest at the start of the run, so it is
+  never due while it is being written.
+- Delete-by dates are compared as local calendar days in main and in
+  `stored.ps1` the same way ("due" only the day after the date); shown as
+  "4 Jan 2026" style.
+- Restore counts: files left as "new" after the copy (locked, disk full) and
+  places skipped because of a link are taken off the "on this PC" figure, so
+  the folder is not "All there"; robocopy's answer not being readable leaves
+  the count unknown, never matched.
+- Jobs: every step id in every job plan (all answers, all added groups) is in
+  jobs-store.js's list; job ids agree in all three places; the longest plan
+  has 39 steps (limit 80). Carry on after a reinstall needs both the serial and
+  the ticket fingerprint to match and moves the job record of that same run.
+
+**For the owner (not changed)**
+- A new customer whose add got no answer cannot be added again from that
+  panel, but a new panel with the same details can add them (the panel tells
+  the technician to search first). Say if a second add should be blocked for
+  the rest of the session instead.
+- The thermal "after" readings replace the earlier "after" when the load is run
+  again; there is no way to redo the "before" once it is saved, except by
+  starting a new job.
+
+**Bench checks on Windows (add to the list above)**
+8. Custom build check against a real build with a supplier title that has a
+   GHz figure: every part that is right must show Matches.
+
+### Design fidelity and accessibility review (whole branch)
+
+Compared screens 1-25 of the approved drawings with the real screens (stubbed
+bridge, placeholder names) in the dark and light themes, at 1280 px and at the
+app's smallest width (820 px), and used each new screen with the keyboard
+only. Regression tests: the "design fidelity" section of `rv-groupc.test.js`
+(scratchpad); 20 of its checks fail without the fixes.
+
+**Fixed to match the drawings**
+- Stored backups (screen 2): the ticket number is bold and "in N days" on a
+  backup that is not due yet is green, as drawn. At 820 px the PC name and
+  the dates broke one letter per line; they now stay on one line.
+- Delete confirm (screen 3): the Delete button was the orange primary button;
+  it is now the red one drawn.
+- Restore files (screens 5 and 7): "Runs of the backup you picked" is open, as
+  drawn. Newer files were shown as "alexr\Documents → alexr\Documents\
+  Budget 2027.xlsx"; they are now shown as where they are on this PC, as drawn.
+- Scan compare (screen 11): one problem left said "They are listed below"; it
+  now says "It is listed below".
+- Carry on after a reinstall (screen 16): the offer said "3 of 17 steps done"
+  and the job it opened said "3 of 19 done". Both now count every step.
+- Part swap (screen 13): the re-test line said only "100% health"; it now
+  names the test ("Drive health: 100% health").
+
+**Fixed for the keyboard**
+- After deleting backups, after Create ticket (made, or no answer) and after
+  "Record this part", the focus fell back to the top of the page. It now goes
+  to the result heading (or back to the step's button). Esc on a finished
+  Create ticket panel returns the focus to the ticket box.
+
+**Fixed in the light theme (text now 4.5:1 or better)**
+- "Delete N backups…" and the confirm's Delete button (dark text on red,
+  2.9:1), the NEW tags and pills (2.6-2.9:1), the green "ok" badge (4.1:1) and
+  the small grey text in the new panels (3.2-4.0:1).
+
+**Checked and as drawn**
+- Focus order and labels in every new panel; Cancel has the focus when a
+  confirm opens and Esc returns to the button that opened it; the results
+  have role="status"/aria-live; Next and Copy in Restore files move the focus
+  to the new step's heading; the Won't start and Carry on buttons keep focus.
+- Wording is plain UK English throughout.
+
+**Choices (the drawing doesn't settle these; safer or simpler kept)**
+- At 820 px the Stored backups table is wider than the window; it scrolls
+  sideways inside its own box (Marks and Delete are off to the right; Tab
+  brings them into view). The page itself never scrolls sideways.
+- The ticket nudge uses the app's existing amber warning colour (a shade less
+  orange than the drawing) and the selects use the app's own style.
+
+**Not Group C, seen during the review (for the owner)**
+- Light theme, app-wide: the dim grey text (`--text-dim`) is about 4.0:1 on
+  many older screens (the menu, job cards, sub-tabs). The new panels override
+  it; the rest of the app does not.
+- The customer report's orange section headings are 3.2:1 on white in both
+  themes (0.86 work). Say if they should be darker.
+
 ## 32. Report PDF attached to the Syncro ticket through OneDrive (0.88.0)
 
 Built from the approved sample (sign-in remembered on the stick). Released in

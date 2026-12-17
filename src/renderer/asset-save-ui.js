@@ -331,7 +331,7 @@
   // customer or a ticket (the dialogs themselves are hidden there by styles.css).
   function quiet() {
     const p = document.getElementById('panel-pcbuilder');
-    return !!(p && !p.hidden && p.getAttribute('data-view') === 'customer');
+    return (window.tmPresent ? window.tmPresent.on() : !!(p && !p.hidden && p.getAttribute('data-view') === 'customer'));
   }
 
   window.tmAssetSave = Object.freeze({ attach, niceDate, resultText, quiet });

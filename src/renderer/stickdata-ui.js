@@ -56,7 +56,7 @@
   function say(msg) { if (statusEl) statusEl.textContent = msg || ''; }
   function customerView() {
     const p = document.getElementById('panel-pcbuilder');
-    return !!(p && !p.hidden && p.getAttribute('data-view') === 'customer');
+    return (window.tmPresent ? window.tmPresent.on() : !!(p && !p.hidden && p.getAttribute('data-view') === 'customer'));
   }
   function onScreen() {
     const panel = $('panel-settings');
@@ -256,6 +256,7 @@
     if (panel) mo.observe(panel, { attributes: true, attributeFilter: ['hidden'] });
     const pcb = $('panel-pcbuilder');
     if (pcb) mo.observe(pcb, { attributes: true, attributeFilter: ['hidden', 'data-view'] });
+    if (window.tmPresent) window.tmPresent.onChange(check);
     check();
   }
 

@@ -48,6 +48,7 @@
     return String((t && t.number) == null ? '' : t.number).replace(/\D/g, '').slice(0, 12) || '?';
   }
   function customerView() {
+    if (window.tmPresent) return window.tmPresent.on();
     return !!document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]');
   }
   function toast(message, kind) {
@@ -320,7 +321,13 @@
   }
 
   window.tmTicketGuard = Object.freeze({ warning, confirm: confirmAction });
-  window.tmThisPc = Object.freeze({ refresh });
+  // Customer ids Syncro files this PC under (memory only), so Create ticket can
+  // flag "This PC is saved under them". Ids only: never a name.
+  function customerIds() {
+    const list = answer && Array.isArray(answer.assets) ? answer.assets : [];
+    return [...new Set(list.map((a) => String(a && a.customerId)).filter(isId))];
+  }
+  window.tmThisPc = Object.freeze({ refresh, customerIds });
 
   window.addEventListener('DOMContentLoaded', () => {
     if (!build()) return;

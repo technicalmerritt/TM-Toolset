@@ -79,6 +79,7 @@
     window.TMActivity && window.TMActivity.start('scan', 'Issue scan', 'scanner');
     lastResult = null;
     if (window.tmScanCards) window.tmScanCards.clear(); // the Windows 11 and security cards (scanner-cards-ui.js)
+    if (window.tmScanCompare) window.tmScanCompare.clear(); // the comparison with the job's first scan (scan-compare-ui.js)
     els.results.hidden = true;
     els.error.hidden = true;
     els.status.hidden = false;
@@ -110,7 +111,8 @@
       render(lastResult);
       const jc = (lastResult && lastResult.counts) || {}, jn = (Number(jc.critical) || 0) + (Number(jc.warning) || 0);
       const job = { text: jn ? jn + ' problem' + (jn === 1 ? '' : 's') + ' found' : 'No major problems', kind: Number(jc.critical) > 0 ? 'bad' : jn ? 'warn' : 'ok' };
-      if (window.TMJobs) window.TMJobs.signal('scan', job);
+      // fresh: this scan's own result (the cards add to its note afterwards).
+      if (window.TMJobs) window.TMJobs.signal('scan', Object.assign({ fresh: true }, job));
       // The antivirus reading ticks the protection step for every customer, and
       // the managed "Install Emsisoft" step once Emsisoft is running and current.
       const av = protection(lastResult);

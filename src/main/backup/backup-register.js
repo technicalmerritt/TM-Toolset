@@ -138,10 +138,55 @@ function writeList(file, list) {
   }
 }
 
-// Entries whose delete-by date has passed.
+// Entries whose delete-by date has passed (and that have not been deleted).
 function due(file, nowMs) {
   const today = isoDay(Number.isFinite(nowMs) ? nowMs : Date.now());
-  return read(file).filter((e) => e && typeof e.deleteAfter === 'string' && e.deleteAfter < today);
+  return read(file).filter((e) => e && typeof e.deleteAfter === 'string' && e.deleteAfter < today && !e.deletedAt);
 }
 
-module.exports = { add, due, read, deleteAfter, isoDay };
+// The entry for one backup folder: same stage and stamp, and the same ticket.
+function sameBackup(e, key) {
+  return !!e && typeof e === 'object' && (e.stage === 'image' ? 'image' : 'files') === key.stage
+    && cleanStamp(e.stamp) === key.stamp && cleanTicket(e.ticket) === key.ticket;
+}
+function keyOf(k) {
+  const x = k || {};
+  return { ticket: cleanTicket(x.ticket), stage: x.stage === 'image' ? 'image' : 'files', stamp: cleanStamp(x.stamp) };
+}
+// Changes the register on the stick by `fn(list)`, which returns true when it
+// changed something. An unreadable register is never written over (it is the
+// only record of what is on the NAS): nothing is changed and false comes back.
+function change(file, fn) {
+  const got = readForAdd(file);
+  if (got.unreadable) return false;
+  if (!fn(got.list)) return false;
+  writeList(file, got.list);
+  return true;
+}
+
+// The backup was deleted from the NAS. Its entry is kept as a record, marked
+// with the day it was deleted, and no longer counts as due. Returns true when
+// an entry was marked.
+function markDeleted(file, key, nowMs) {
+  const k = keyOf(key);
+  if (!k.stamp) return false;
+  const day = isoDay(Number.isFinite(nowMs) ? nowMs : Date.now());
+  return change(file, (list) => {
+    let hit = false;
+    for (const e of list) if (sameBackup(e, k) && !e.deletedAt) { e.deletedAt = day; hit = true; }
+    return hit;
+  });
+}
+
+// "Remove from the register": a backup the register still lists but that is
+// not on the NAS any more. Returns true when an entry was removed.
+function remove(file, key) {
+  const k = keyOf(key);
+  return change(file, (list) => {
+    const before = list.length;
+    for (let i = list.length - 1; i >= 0; i--) if (sameBackup(list[i], k)) list.splice(i, 1);
+    return list.length !== before;
+  });
+}
+
+module.exports = { add, due, read, deleteAfter, isoDay, markDeleted, remove, cleanTicket, cleanStamp };

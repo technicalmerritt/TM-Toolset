@@ -713,7 +713,34 @@
     let n = 0;
     try { n = (window.tmScanSigns && window.tmScanSigns.malware) ? Number(window.tmScanSigns.malware()) || 0 : 0; } catch { n = 0; }
     if (n > 0) why.push('the issue scan found ' + n + ' sign' + (n === 1 ? '' : 's') + ' of malware');
+    if (virusJob()) why.push('this is a virus clean-up job');
     return why;
+  }
+  // The guided job running on this PC is a virus clean-up.
+  function virusJob() {
+    try { const a = window.TMJobs && window.TMJobs.active ? window.TMJobs.active() : null; return !!(a && a.id === 'virus'); } catch { return false; }
+  }
+  // The amber box above "Backing up for" while a virus clean-up job is running.
+  function updateVirusWarn() {
+    const job = document.querySelector('#panel-backup .bk-nas-job');
+    if (!job) return;
+    let box = document.getElementById('bkVirusWarn');
+    const on = virusJob();
+    if (!on) { if (box) box.hidden = true; return; }
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'bkVirusWarn';
+      box.className = 'db-preset db-preset--warn bk-virus-warn';
+      box.setAttribute('role', 'note');
+      const t = document.createElement('span');
+      t.className = 'db-preset__text';
+      const b = document.createElement('strong');
+      b.textContent = 'This PC may be infected.';
+      t.append(b, document.createTextNode(' The copy includes Downloads and browser profiles, where infections usually sit. Keep it on the NAS, and scan anything before it goes back on a PC.'));
+      box.appendChild(t);
+      job.parentNode.insertBefore(box, job);
+    }
+    box.hidden = false;
   }
 
   // Is the drive the customer's files are on failing? The Drives tab's SMART
@@ -762,6 +789,7 @@
 
   async function startNasStage(kind) {
     if (busy) { toast('Another operation is running.'); return; }
+    if (window.TMRestore && window.TMRestore.isBusy()) { toast('A restore is running. Wait for it to finish.'); return; }
     if (!nasTarget || !nasTarget.host || !nasTarget.share) { toast('Set up a backup target first.'); return; }
     const isImage = kind === 'image';
     if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Back up into this ticket’s folder'))) return;
@@ -945,6 +973,7 @@
         // (The note has to be made of words the job list accepts.)
         if (window.TMJobs) window.TMJobs.signal('backup', gaps.length ? { text: 'Check backup', kind: 'warn', done: false } : { text: 'Backup finished', kind: 'ok' });
         noteBackupOnTicket(isImage, d, job, Object.assign({ gaps }, marks));
+        if (!isImage && !gaps.length) checkBackupAllThere(d, job);
       } else if (d.deleteAfter) {
         // It failed part-way, but what it copied is on the NAS. Main has put it
         // in the register; say what is missing and note it on the ticket.
@@ -1085,6 +1114,31 @@
 
   // A private note on the ticket is the record of what is held and when it has
   // to go. No folder or account names: Syncro already knows whose ticket it is.
+  // The data job's "Check the backup is all there": right after a complete
+  // file backup, count each folder on the NAS against the backup's manifest.
+  // Only while that job is running (it is the only one with the step).
+  async function checkBackupAllThere(d, job) {
+    const a = window.TMJobs && window.TMJobs.active && window.TMJobs.active();
+    if (!a || a.id !== 'data' || !(window.backup && window.backup.navCount) || !d || !d.stamp) return;
+    const logEl = activeLog;
+    const run = logEl ? logRun.get(logEl) : undefined;
+    const say = (line) => { if (logEl && logRun.get(logEl) === run) appendLog(logEl, line); };
+    try {
+      const res = await window.backup.navCount({ stamp: String(d.stamp), job });
+      const c = res && res.ok ? res.data : null;
+      if (!c) { say('The backup could not be counted on the NAS. Tick “Check the backup is all there” by hand once you have looked.'); return; }
+      if (c.matched) {
+        const n = Number(c.files || 0).toLocaleString('en-GB');
+        say('Checked on the NAS: ' + n + ' files, every folder matches the backup’s manifest.');
+        window.TMJobs.signal('bkcheck', { text: n + ' files match', kind: 'ok' });
+      } else {
+        const short = (c.items || []).filter((x) => x.manifest != null && (x.nas == null || x.nas < x.manifest)).length;
+        say('Checked on the NAS: ' + short + ' folder' + (short === 1 ? ' has' : 's have') + ' fewer files than the backup’s manifest. Run the backup again: it carries on and copies what is missing.');
+        window.TMJobs.signal('bkcheck', { text: short + (short === 1 ? ' folder' : ' folders') + ' not all there', kind: 'warn', done: false });
+      }
+    } catch { say('The backup could not be counted on the NAS. Tick “Check the backup is all there” by hand once you have looked.'); }
+  }
+
   // Posts the delete-by note itself (rather than through tmSyncroPost, which
   // gives no answer back) so the backup log always says whether the note was
   // added. A backup nobody is reminded to delete stays on the NAS for good.
@@ -1150,7 +1204,7 @@
       + '<li>Backup reference: ' + esc((isImage ? 'Image ' : 'Files ') + (String(d.stamp || '') || 'not known (stopped before it finished)')) + '</li></ul>';
     // Customer view is checked when the toast is shown: it can be turned on
     // while the question is open or Syncro answers.
-    const quiet = () => !!document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]');
+    const quiet = () => (window.tmPresent ? window.tmPresent.on() : !!document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]'));
     let posted = false;
     try {
       // Wrong-customer fail-safe (thispc-ui.js): asks first while the amber warning is showing.
@@ -1178,12 +1232,23 @@
       b.classList.toggle('subtab--active', on);
       b.setAttribute('aria-pressed', String(on));
     }
-    const sections = { nas: 'bk-nas', map: 'bk-map', create: 'bk-create', mount: 'bk-mount', restore: 'bk-restore' };
+    const sections = { nas: 'bk-nas', stored: 'bk-stored', restorefiles: 'bk-restorefiles', map: 'bk-map', create: 'bk-create', mount: 'bk-mount', restore: 'bk-restore' };
     for (const key of Object.keys(sections)) {
       const s = document.getElementById(sections[key]);
       if (s) s.hidden = key !== name;
     }
+    // Stored backups and Restore files read the NAS when first shown.
+    try { window.dispatchEvent(new CustomEvent('tm-backup-sub', { detail: name })); } catch { /* ignore */ }
   }
+  // Other parts of the app open a sub-tab of Backup (the start-up line, the
+  // Stored backups list's "Restore…").
+  function openSub(name) {
+    if (window.tmStorage) window.tmStorage.show('backup');
+    const tab = document.querySelector('.tab[data-tab="storage"]');
+    if (tab) tab.click();
+    setTimeout(() => showSub(name), 40);
+  }
+  window.TMBackup = { openSub, showSub, isBusy: () => busy };
 
   function wire() {
     els.disks = $('#bkDisks');
@@ -1270,9 +1335,18 @@
     if (els.nasImageStart) els.nasImageStart.addEventListener('click', () => startNasStage('image'));
     if (window.activeTicket && window.activeTicket.onChange) window.activeTicket.onChange(updateNasJob);
     updateNasJob();
+    // The virus clean-up warning: each time Backup is shown, and when a job is picked up.
+    updateVirusWarn();
+    window.addEventListener('tm-job-ready', updateVirusWarn);
+    const bkPanel = document.getElementById('panel-backup');
+    if (bkPanel && window.MutationObserver) new MutationObserver(() => { if (!bkPanel.hidden) updateVirusWarn(); }).observe(bkPanel, { attributes: true, attributeFilter: ['hidden'] });
 
     if (window.backup && window.backup.onProgress) {
-      window.backup.onProgress((msg) => { if (activeLog) { appendLog(activeLog, msg); window.TMActivity && window.TMActivity.update(curActKey, String(msg)); } });
+      window.backup.onProgress((msg) => {
+        if (activeLog) { appendLog(activeLog, msg); window.TMActivity && window.TMActivity.update(curActKey, String(msg)); }
+        // Restore files (restore-files-ui.js) shows its own progress.
+        else if (window.TMRestore && window.TMRestore.isBusy()) { try { window.TMRestore.progress(msg); } catch { /* ignore */ } }
+      });
     }
     syncCreateMode();
 

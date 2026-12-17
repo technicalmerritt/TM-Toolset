@@ -67,6 +67,7 @@
     '.rep-adv>div{display:grid;grid-template-columns:92px minmax(0,1fr);gap:10px;align-items:start;border:1px solid #eceff3;border-radius:8px;padding:9px 12px;}',
     '.rep-adv b{display:block;}',
     '.rep-adv small{color:#6b7280;font-size:12px;}',
+    '.rep-sec p.rep-note{color:#6b7280;font-size:12px;}',
     '.rep-kv{display:grid;grid-template-columns:170px minmax(0,1fr);gap:4px 12px;}',
     '.rep-kv .rep-k{color:#6b7280;}',
     '.rep-qc{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 18px;}',
@@ -253,6 +254,9 @@
   const REPAIR_NAMES = { restorepoint: 'Restore point', sfc: 'SFC', clearpending: 'Clear pending repair', dism: 'DISM', chkdsk: 'Check disk', wureset: 'Windows Update reset', netreset: 'Network reset', flushdns: 'Flush DNS', cleartemp: 'Clear temp files' };
   const HANDS_CHECKED = [['drives', 'the drive'], ['battery', 'the battery'], ['thermals', 'temperatures'], ['fans', 'the fans'], ['charger', 'the charger'], ['screenkeys', 'the screen and keyboard'], ['inside', 'inside the case'], ['lookover', 'the outside of the case'], ['unbox', 'that it arrived undamaged'], ['spec', 'the specification']];
   const HANDS_DONE = [['dust', 'cleaned out the dust'], ['paste', 'renewed the thermal paste'], ['reseat', 'reseated the memory and cables']];
+  // "Record the part fitted" keeps the kind ("storage", or the step note's
+  // label in lower case, "power supply").
+  const PART_WORDS = { memory: 'memory', fan: 'fan', screen: 'screen', keyboard: 'keyboard', motherboard: 'motherboard', graphics: 'graphics card', power: 'power supply', 'power supply': 'power supply' };
   const SENTENCES = {
     updates: (u, d, restarted) => {
       let s;
@@ -268,6 +272,11 @@
     startup: (n) => 'Stopped ' + n + ' program' + (n === 1 ? '' : 's') + ' starting with Windows, so it starts up faster.',
     newdrive: (word, media) => 'Replaced the ' + (word ? word + ' ' : '') + (media === 'hdd' ? 'hard drive' : media ? 'solid-state drive' : 'drive') + ' with a new one.',
     newbattery: () => 'Fitted a new battery.',
+    // A part swap on a Repair: the kind of part only, never its name or code.
+    newpart: (kind) => {
+      const w = PART_WORDS[kind];
+      return w ? 'Fitted ' + (kind === 'memory' ? 'new ' : 'a new ') + w + '.' : 'Fitted a replacement part.';
+    },
     emsisoft: (agent) => 'Set up Emsisoft Anti-Malware' + (agent ? ' and connected the PC to our support service.' : '.'),
     // Emsisoft was already protecting the PC when the job started (the step is
     // also ticked when the Issue Scan finds it running): checked, not set up.
@@ -304,6 +313,34 @@
     return !sameModel(b, a);
   }
 
+  // The Thermals load test before and after the clean-out (Group C, screen
+  // 26): numbers only. The customer gets a section only with a before-and-after
+  // pair under load; the technician copy shows whatever was read.
+  const TH_TYPED_WORDS = { bi: 'before, idle', bl: 'before, under load', ai: 'after, idle', al: 'after, under load' };
+  function thermalModel(raw) {
+    if (!isObj(raw)) return null;
+    const t = {};
+    for (const k of ['bi', 'bl', 'bd', 'ai', 'al', 'ad']) t[k] = Number.isInteger(raw[k]) && raw[k] >= 1 && raw[k] <= 149 ? raw[k] : null;
+    if (Object.keys(t).every((k) => t[k] == null)) return null;
+    const typed = arr(raw.typed).filter((k) => Object.prototype.hasOwnProperty.call(TH_TYPED_WORDS, k) && t[k] != null);
+    const col = (i, l, d) => [i != null ? 'idle ' + i + ' °C' : '', l != null ? 'under load ' + l + ' °C' : '', d != null ? 'hottest drive ' + d + ' °C' : ''].filter(Boolean).join(', ');
+    const b = col(t.bi, t.bl, t.bd), a = col(t.ai, t.al, t.ad);
+    const tech = [b ? 'Before: ' + b : 'Before: not read', a ? 'after: ' + a : 'after: not read'].join('; ') + '. CPU / board sensor, approximate'
+      + (typed.length ? '; typed in from HWiNFO: ' + typed.map((k) => TH_TYPED_WORDS[k]).join(', ') : '') + '.';
+    let cust = null;
+    if (t.bl != null && t.al != null) {
+      const diff = t.bl - t.al;
+      const text = 'We ran the processor at full load for 3 minutes before and after cleaning. Before cleaning it reached ' + t.bl + ' °C. After cleaning it reached ' + t.al + ' °C'
+        + (diff > 0 ? ', so it now runs ' + diff + ' °C cooler when it’s working hard.' : diff === 0 ? ', the same as before.' : '.');
+      const nTyped = ['bl', 'al'].filter((k) => typed.includes(k)).length;
+      const note = nTyped === 0 ? 'Readings from the computer’s own sensor, which is approximate.'
+        : nTyped === 2 ? 'Both readings were read with HWiNFO, a temperature program.'
+          : 'One reading was read with HWiNFO, a temperature program; the other is from the computer’s own sensor, which is approximate.';
+      cust = { text, note };
+    }
+    return { tech, cust };
+  }
+
   function model(input) {
     const d = isObj(input) ? input : {};
     const now = isNum(d.now) ? d.now : Date.now();
@@ -332,6 +369,7 @@
     const repairs = arr(ch.repairs).filter(isObj);
     const cleanupMb = isObj(ch.cleanup) && isNum(ch.cleanup.mb) ? ch.cleanup.mb : 0;
     const job = isObj(d.job) && d.job.id ? { id: String(d.job.id), name: text(d.job.name, 60) } : null;
+    const temps = thermalModel(rec && isObj(ch.thermal) ? ch.thermal : d.thermal);
 
     // Steps: the planned list (titles) with the record's or the live state.
     const recSteps = rec && isObj(rec.steps) ? rec.steps : {};
@@ -346,11 +384,14 @@
     // Parts swapped.
     const bD = sysDrive(before), aD = sysDrive(cmp);
     const driveIdChanged = !!(bD && aD && partChanged(bD, aD));
-    const driveReplaced = done('newdrive') || driveIdChanged;
+    // A part swap on a Repair (Group C): "Record the part fitted" keeps the kind.
+    // The step's note is the kind's label ("Storage"), so it survives Finish.
+    const partKind = !done('partrec') ? '' : (isObj(d.part) && d.part.kind ? String(d.part.kind) : String((stepOf('partrec') || {}).note || '').trim().toLowerCase());
+    const driveReplaced = done('newdrive') || driveIdChanged || partKind === 'storage';
     const bB = before && isObj(before.battery) ? before.battery : null;
     const aB = isObj(cmp.battery) ? cmp.battery : null;
     const batIdChanged = !!(bB && aB && bB.idh && aB.idh && bB.idq === aB.idq && bB.idh !== aB.idh);
-    const batReplaced = done('newbattery') || batIdChanged;
+    const batReplaced = done('newbattery') || batIdChanged || partKind === 'battery';
 
     // Facts used by the advice and the checks.
     const ram = isObj(live.ram) ? live.ram : (isObj(cur.ram) ? cur.ram : {});
@@ -437,6 +478,12 @@
     if (offN > 0) did.push(SENTENCES.startup(offN));
     if (done('newdrive')) did.push(SENTENCES.newdrive(bD && isNum(bD.health) ? driveWord(bD.health) || 'old' : 'old', bD ? (bD.media === 'hdd' ? 'hdd' : bD.media ? 'ssd' : '') : ''));
     if (done('newbattery')) did.push(SENTENCES.newbattery());
+    // A part swap (the new-drive and new-battery steps are not in that job).
+    if (partKind && !done('newdrive') && !done('newbattery')) {
+      if (partKind === 'storage') did.push(SENTENCES.newdrive(bD && isNum(bD.health) ? driveWord(bD.health) || 'old' : 'old', bD ? (bD.media === 'hdd' ? 'hdd' : bD.media ? 'ssd' : '') : ''));
+      else if (partKind === 'battery') did.push(SENTENCES.newbattery());
+      else did.push(SENTENCES.newpart(partKind));
+    }
     const agentDone = !!flags.agent || done('agent');
     const emsiHad = !!(before && isObj(before.av) && before.av.state === 'on' && /emsisoft/i.test(String(before.av.name || ''))) && !flags.emsisoft;
     if (done('emsisoft')) did.push(emsiHad ? SENTENCES.emsisoftHad(agentDone) : SENTENCES.emsisoft(agentDone));
@@ -575,7 +622,7 @@
     const jid = job ? job.id : '';
     if (!job) base = 'Here is a summary of your computer’s health.';
     else if (jid === 'newpc') base = 'Your computer has been set up, ' + (done('updates') || U > 0 ? 'updated and ' : '') + 'checked, and it is ready to use.';
-    else if (jid === 'repair') base = done('fix') ? 'We have finished the repair and checked your computer.' : 'We have checked your computer.';
+    else if (jid === 'repair') base = done('fix') || partKind ? 'We have finished the repair and checked your computer.' : 'We have checked your computer.';
     else if (jid === 'tuneup') {
       const parts = [];
       if (deb.n > 0 || offN > 0 || cleanupMb >= 100 || done('debloat') || done('debloatask') || done('startup') || done('cleanup')) parts.push('cleaned up');
@@ -583,6 +630,11 @@
       parts.push('checked');
       base = 'Your computer has been ' + listJoin(parts) + '.';
     } else if (jid === 'data') base = flags.backup || held ? 'We have backed up your files.' : 'We have checked your computer.';
+    else if (jid === 'virus') {
+      // "Checked it is clear" only when the second scan ran and found no problems.
+      const clear = done('rescan') && scanAfter && (scanAfter.critical || 0) + (scanAfter.warning || 0) === 0;
+      base = 'We have cleaned up your computer and ' + (clear ? 'checked it is clear.' : done('rescan') ? 'checked it again.' : 'checked it.');
+    } else if (jid === 'reinstall') base = done('install') ? 'We have reinstalled Windows' + (done('restore') ? ', put your files back' : '') + ' and checked your computer.' : 'We have checked your computer.';
     else base = 'We have checked your computer.';
     const critical = scanNow && scanNow.critical > 0;
     const warn = anyBad || qcIssue || !!critical;
@@ -675,7 +727,7 @@
       // 0.85.5: intake said a backup was required before work, but the job's
       // backup step was skipped, not done, or left out ("Customer's files on
       // it: No"). Technician copy only; it was in the old job summary.
-      const bkStep = jid === 'repair' ? 'backup' : jid === 'data' ? 'copy' : '';
+      const bkStep = jid === 'repair' || jid === 'virus' || jid === 'reinstall' ? 'backup' : jid === 'data' ? 'copy' : '';
       if (bkStep && items.some((i) => i.id === 'backup' && i.state === 'ok')) {
         const s = stepOf(bkStep);
         const lead = 'The intake checklist says a backup was required before work, but ';
@@ -722,6 +774,10 @@
         case 'newbattery':
           if (s.st === 'done') detail = (bB ? 'old ' + (isNum(bB.health) ? bB.health + '%' : 'health unknown') : 'old battery') + ' → new' + (aB && isNum(aB.health) ? ' ' + aB.health + '%' : '') + (batIdChanged ? ' · battery identity changed' : '') + ' · ticked by hand';
           else if (batIdChanged) detail = 'The battery changed, but this step was not ticked';
+          break;
+        case 'partrec':
+          // The part's name is known only in the session it was chosen in (never on the stick).
+          if (s.st === 'done' && isObj(d.part) && text(d.part.name, 120)) detail = text(d.part.name, 120);
           break;
         case 'emsisoft':
           if (s.st !== 'done' && flags.emsisoft) detail = 'Install links made; not confirmed installed';
@@ -784,6 +840,7 @@
     // On screen only: the checklist's intake notes box invites "passwords
     // left", so this note never goes in the private Syncro note.
     if (intakeNote) extra.push({ k: 'Intake note', v: intakeNote, screenOnly: true });
+    if (temps) extra.push({ k: 'Temperatures', v: temps.tech });
     if (qc.note) extra.push({ k: 'QC note', v: qc.note });
     if (partial.any) {
       const parts = [];
@@ -806,7 +863,7 @@
       customer: text(d.customer, 80), ticketNumber: /^\d{1,12}$/.test(String(d.ticketNumber || '')) ? String(d.ticketNumber) : '',
       technician, dates: dateRange(startedAt, finishedAt || now),
       verdict, warn, partial, did, note, rows, allRows, advice, custAdvice, techNotes, health, qc, techSteps, extra,
-      driveReplaced, batReplaced,
+      driveReplaced, batReplaced, temps: temps && temps.cust ? temps.cust : null,
     };
   }
 
@@ -835,6 +892,7 @@
   function healthAndQc(m, tech) {
     let h = '';
     if (m.health.length) h += sec('Health now', kv(m.health));
+    if (!tech && m.temps) h += sec('Temperatures', '<p>' + esc(m.temps.text) + '</p><p class="rep-note">' + esc(m.temps.note) + '</p>');
     if (!tech) {
       if (m.qc.ticks.length || m.qc.issues.length) {
         h += sec('Quality checks', (m.qc.ticks.length ? '<div class="rep-qc">' + m.qc.ticks.map((t) => '<span>' + esc(t) + '</span>').join('') + '</div>' : '')
@@ -911,6 +969,7 @@
     if (m.note) h += '<p>Note from your technician: ' + esc(m.note) + '</p>';
     if (m.rows.length) h += '<p><strong>Before and after</strong></p>' + ul(m.rows.map((r) => esc(r.label) + ': ' + esc(r.before) + ' → ' + esc(r.now)));
     if (m.custAdvice.length) h += '<p><strong>Advisories</strong></p>' + ul(m.custAdvice.map((a) => '<strong>' + esc(a.tag) + ': ' + esc(a.title) + '.</strong> ' + esc(a.body)));
+    if (m.temps) h += '<p><strong>Temperatures</strong></p><p>' + esc(m.temps.text) + ' ' + esc(m.temps.note) + '</p>';
     if (m.qc.ticks.length) h += '<p><strong>Quality checks:</strong> ' + esc(m.qc.ticks.join(', ')) + '.</p>';
     const c = [m.brand.phone, m.brand.email, m.brand.website].filter(Boolean).join(' · ');
     if (c) h += '<p>' + esc(m.brand.name) + ' · ' + esc(c) + '</p>';

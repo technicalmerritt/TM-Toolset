@@ -184,7 +184,7 @@
       if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
         // Not while PC Builder's Customer view is showing: Search is hidden there,
         // and jumping to another section would bring back the ticket details.
-        if (!isOpen() && document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]')) return;
+        if (!isOpen() && (window.tmPresent ? window.tmPresent.on() : document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]'))) return;
         e.preventDefault(); isOpen() ? close() : open();
       }
       else if (e.key === 'Escape' && isOpen()) { close(); }
