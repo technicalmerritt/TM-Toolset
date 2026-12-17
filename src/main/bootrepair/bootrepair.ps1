@@ -527,11 +527,12 @@ function Test-RecoveryLink {
 # is 100 minus wear, capped at 40 when Windows' health is anything but Healthy
 # (Warning, Unhealthy, or Unknown with live readings on an internal drive, as the
 # Drives tab does); below 55 is Failing, below 85 Caution ('worn'). When only
-# Windows' failure flag says failing, no higher percentage is shown beside it. A USB bridge that does not pass SMART on
-# (no live temperature or power-on hours) gives placeholder zeros,
-# so its wear is never trusted: 'unknown', never a false alarm. Windows' own
-# failure flags (Unhealthy, Warning, Predictive Failure, SMART PredictFailure)
-# make it 'failing' even without a percentage. 'Unknown' health is not a fault.
+# Windows' failure flag says failing, no higher percentage is shown beside it.
+# A USB bridge that does not pass SMART on (no live temperature or power-on
+# hours) gives placeholder zeros, so its wear is never trusted: 'unknown', never
+# a false alarm. Windows' own failure flags (Unhealthy, Warning, Predictive
+# Failure, SMART PredictFailure) make it 'failing' even without a percentage.
+# 'Unknown' health alone (no wear reading) is not a fault.
 # The engine never reads serial numbers, so a bridged drive's wear counts only
 # with live readings (temperature or power-on hours), like the Drives tab's check.
 # R: @{ hs; op; wear; temp; poh; bus; predict }. Returns @{ state; pct }
