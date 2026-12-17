@@ -117,7 +117,8 @@
       if (window.tmModal) window.tmModal.attach(els.help, closeHelp);
     }
     [els.clientId, els.tenantId].forEach((i) => i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } }));
-    if (!window.msAccount) { els.card.hidden = true; els.card.removeAttribute('data-sgroup'); return; }
+    // No bridge to main (never in the app itself): no card, rather than buttons that do nothing.
+    if (!window.msAccount) { els.card.remove(); els.card = null; return; }
     refresh();
   }
 
