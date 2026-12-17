@@ -177,7 +177,7 @@ function healthConfirm(h) {
 // Windows recovery (WinRE) after a repair: the engine's fixed check result.
 const RECOVERY = ['recovery-linked', 'recovery-not-linked', 'recovery-unknown'];
 const recoveryState = (r) => (RECOVERY.includes(String(r || '')) ? String(r) : '');
-const RECOVERY_NEXT = 'When Windows starts, open Command Prompt as administrator and type reagentc /enable to switch Windows recovery back on.';
+const RECOVERY_NEXT = 'When Windows starts, open Command Prompt as administrator and type reagentc /disable, then reagentc /enable. That switches Windows recovery back on: reagentc /info should then say Enabled.';
 
 // Why a drive is protected, for the page's "protected, can't be picked" list.
 // Short labels only; the engine's reasons are mapped here, never shown raw.

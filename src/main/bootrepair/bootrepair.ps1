@@ -524,8 +524,10 @@ function Test-RecoveryLink {
 
 # Drive health in the same terms as the Drives tab (renderer/drives-ui.js) when
 # only Windows' own readings are there (no ATA or NVMe pass-through here): health
-# is 100 minus wear, capped at 40 when Windows says Warning or Unhealthy; below 55
-# is Failing, below 85 Caution ('worn'). A USB bridge that does not pass SMART on
+# is 100 minus wear, capped at 40 when Windows' health is anything but Healthy
+# (Warning, Unhealthy, or Unknown with live readings on an internal drive, as the
+# Drives tab does); below 55 is Failing, below 85 Caution ('worn'). When only
+# Windows' failure flag says failing, no higher percentage is shown beside it. A USB bridge that does not pass SMART on
 # (no live temperature or power-on hours) gives placeholder zeros,
 # so its wear is never trusted: 'unknown', never a false alarm. Windows' own
 # failure flags (Unhealthy, Warning, Predictive Failure, SMART PredictFailure)
@@ -540,7 +542,7 @@ function Get-HealthVerdict {
   if (-not $R) { return $v }
   $num = { param($x) $n = [double]-1; try { if ($null -ne $x -and ('' + $x) -match '^\s*\d+(\.\d+)?\s*$') { $n = [double]$x } } catch { }; return $n }
   $hs = ('' + $R.hs).Trim().ToLower()
-  if ($hs -eq '0') { $hs = 'healthy' } elseif ($hs -eq '1') { $hs = 'warning' } elseif ($hs -eq '2') { $hs = 'unhealthy' }
+  if ($hs -eq '0') { $hs = 'healthy' } elseif ($hs -eq '1') { $hs = 'warning' } elseif ($hs -eq '2') { $hs = 'unhealthy' } elseif ($hs -eq '5') { $hs = 'unknown' }
   $ops = @((('' + $R.op) -split ',') | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
   $flag = ($R.predict -eq $true) -or ($ops -contains 'predictive failure') -or ($ops -contains '5') -or $hs -eq 'unhealthy' -or $hs -eq 'warning'
   $bus = ConvertTo-BusName $R.bus
@@ -550,9 +552,10 @@ function Get-HealthVerdict {
   $wear = & $num $R.wear
   if ($wear -ge 0 -and $wear -le 255 -and -not $placeholder) {
     $h = 100 - [math]::Round($wear)
-    if ($hs -eq 'unhealthy' -or $hs -eq 'warning') { $h = [math]::Min($h, 40) }
+    if ($hs -eq 'unhealthy' -or $hs -eq 'warning' -or ($hs -and $hs -ne 'healthy' -and $live -and -not $bridged)) { $h = [math]::Min($h, 40) }
     $v.pct = [int][math]::Max(1, [math]::Min(100, $h))
   }
+  if ($flag -and $v.pct -ge 55) { $v.pct = -1 }
   if ($flag) { $v.state = 'failing' }
   elseif ($v.pct -ge 0) { if ($v.pct -lt 55) { $v.state = 'failing' } elseif ($v.pct -lt 85) { $v.state = 'worn' } else { $v.state = 'ok' } }
   return $v
@@ -1820,7 +1823,7 @@ function Invoke-Repair {
     }
     # Windows recovery (WinRE), from the same read of the new boot menu. Not a failed
     # check when the link is gone: Windows starts without it. The page, the ticket
-    # note and the console then say how to switch it back on (reagentc /enable).
+    # note and the console then say how to switch it back on (reagentc /disable, then /enable).
     $res.recovery = Test-RecoveryLink $blocks $bt.loaderId
     if ($res.recovery -eq 'recovery-linked') { Add-Check $res 'recovery' $true 'Windows recovery (the blue recovery screen) is still linked to this Windows.' }
     $bm2 = Test-BackupManifest $dest
@@ -1931,7 +1934,7 @@ function Write-RecoveryNextStep {
   if (-not $R -or -not $R.ok -or -not $R.verified -or $R.recovery -eq 'recovery-linked') { return }
   Write-Host ''
   Write-Host 'Next step (Windows recovery may not be linked any more):'
-  Write-Host '  When Windows starts, open Command Prompt as administrator and type reagentc /enable to switch Windows recovery back on.'
+  Write-Host '  When Windows starts, open Command Prompt as administrator and type reagentc /disable, then reagentc /enable. That switches Windows recovery back on: reagentc /info should then say Enabled.'
 }
 
 function Invoke-Console {
@@ -2025,6 +2028,16 @@ function Write-JsonOut {
   [Console]::Out.WriteLine($j)
 }
 
+# A health read that was given up on (Read-DiskHealth) can still be stuck in a
+# driver or WMI call on its own thread, and PowerShell waits for that thread before
+# the process ends, which would hold up the app (or the console window) long after
+# the answer was written. So once the answer is out, end the process here.
+function Stop-IfReadLeftBehind {
+  if (-not $script:HealthGivenUp -and -not $script:RefreshGivenUp) { return }
+  try { [Console]::Out.Flush(); [Console]::Error.Flush() } catch { }
+  [Environment]::Exit(0)
+}
+
 function Invoke-Main {
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue'
@@ -2033,7 +2046,7 @@ function Invoke-Main {
   $script:Sys32 = [IO.Path]::Combine($root, 'System32')
   if ($BackupRoot -and $BackupRoot -notmatch '^[A-Za-z]:\\[^"*?<>|]*$') { Write-JsonOut ([ordered]@{ ok = $false; code = 'bad-args' }); return }
   if ($CancelFile -and $CancelFile -notmatch '^[A-Za-z]:\\[^"*?<>|]*$') { Write-JsonOut ([ordered]@{ ok = $false; code = 'bad-args' }); return }
-  $r = $null
+  $r = $null; $consoleDone = $false
   try {
     $script:Ctx = Get-EnvInfo
     switch ($Mode) {
@@ -2042,7 +2055,7 @@ function Invoke-Main {
       'format' { $p = Get-RunParams; if (-not (Test-RunParams $p) -or -not $BackupRoot) { $r = [ordered]@{ ok = $false; code = 'bad-args' } } elseif ((Enter-EngineLock 0) -eq 'busy') { $r = [ordered]@{ ok = $false; code = 'busy' } } else { $r = Invoke-Repair $p 'format' } }
       # A run that was just killed (timeout) may take a few seconds to let go.
       'cleanup' { if ((Enter-EngineLock 10000) -eq 'busy') { $r = [ordered]@{ ok = $false; code = 'busy'; removed = $false } } else { $r = Invoke-Cleanup $Letter $VolumeGuid } }
-      'console' { Invoke-Console; return }
+      'console' { Invoke-Console; $consoleDone = $true }
       default { $r = [ordered]@{ ok = $false; code = 'bad-args' } }
     }
   } catch {
@@ -2050,7 +2063,8 @@ function Invoke-Main {
   } finally {
     Exit-EngineLock
   }
-  Write-JsonOut $r
+  if (-not $consoleDone) { Write-JsonOut $r }
+  Stop-IfReadLeftBehind
 }
 
 if ($MyInvocation.InvocationName -ne '.') { Invoke-Main }

@@ -1981,10 +1981,12 @@ counter (wear, temperature, power-on hours) and SMART's failure prediction.
 It is given 20 seconds in all; a read that hangs is left behind and the drive
 shows as unknown. Serial numbers are never read.
 - Same bands as the Drives tab: health is 100 minus wear, capped at 40 when
-  Windows says Warning or Unhealthy. **Below 55% is failing** (the Drives
-  tab's Failing band), 55 to 84% is worn. Windows' own failure flags
-  (Unhealthy, Warning, Predictive Failure, SMART PredictFailure) also count
-  as failing. Windows' "Unknown" is not treated as a fault.
+  Windows' health is anything but Healthy (as the Drives tab does; for
+  "Unknown" only with live readings on an internal drive, so a USB caddy is
+  never a false alarm). **Below 55% is failing** (the Drives tab's Failing
+  band), 55 to 84% is worn. Windows' own failure flags (Unhealthy, Warning,
+  Predictive Failure, SMART PredictFailure) also count as failing; when only
+  a flag says so, no percentage is shown (never "failing, 98% health").
 - A USB caddy that does not pass SMART on (no temperature or power-on hours)
   is unknown: no warning, no pill.
 - Failing: a warning first on the plan ("This drive is failing (1% health
@@ -1993,6 +1995,10 @@ shows as unknown. Serial numbers are never read.
   line in the ticket note, and the same in TM-BootFix.cmd. Worn: an amber
   pill and a note line only. The repair is never blocked.
 - The page and the log only get the state and a whole percentage.
+- A health read stuck in a driver or WMI call is left on its own thread, and
+  PowerShell would wait for it before the process ends. So when a read was
+  given up on, the engine ends its process as soon as its answer is written
+  (scan and TM-BootFix.cmd).
 - The Drives tab also uses full SMART (ATA attributes, NVMe spare, media
   errors), so its percentage can differ from this one on the same drive.
 
@@ -2001,13 +2007,19 @@ existing boot entry for that Windows and its values unless /m is used, so a
 repair can unlink Windows recovery. Not automated, on purpose: `/m` merges
 from "the current BCD store" (unclear which store on a bench PC, and old values
 may carry the fault), and `reagentc /enable` or `/setreimage` act on the
-running PC's own boot menu and firmware, not the customer's drive. Instead,
+running PC's own boot menu and firmware, not the customer's drive. Microsoft
+documents that a lone `reagentc /enable` does not put back a deleted recovery
+boot entry while reagentc still thinks recovery is on (the push-button reset
+article: the first run cleans up, the second enables), and its "Add an update
+package to Windows RE" page uses `reagentc /disable` then `reagentc /enable`
+so recovery is "correctly configured for your Windows installation". Instead,
 the check after bcdboot reads the same `bcdedit /store` output it already
 reads (no new command, still on the checked temporary letter). It looks for the
 Windows entry's `recoverysequence` pointing at a RAM-disk `.wim` entry. Linked:
 a passed check. Not linked or unclear: the result card, the ticket note and
 TM-BootFix.cmd say "When Windows starts, open Command Prompt as administrator
-and type reagentc /enable to switch Windows recovery back on." It is never a
+and type reagentc /disable, then reagentc /enable. That switches Windows
+recovery back on: reagentc /info should then say Enabled." It is never a
 failed check. The log says `recovery recovery-linked`, `-not-linked` or
 `-unknown`.
 
@@ -2022,8 +2034,10 @@ failed check. The log says `recovery recovery-linked`, `-not-linked` or
    line. Do not repair a customer drive to test this.
 3. Repair a drive whose Windows has recovery on (`reagentc /info` on that PC
    said Enabled). After the repair, note what the result card says about
-   recovery. Start the PC and run `reagentc /info`. If it says Disabled, run
-   `reagentc /enable` and check it says Enabled. Report both, so the check
+   recovery. Start the PC and run `reagentc /info` (note the status and the
+   BCD identifier), then try the recovery screen (Shift + Restart). Run
+   `reagentc /disable` then `reagentc /enable` and check `reagentc /info`
+   says Enabled and recovery starts. Report all of it, so the check
    can be confirmed (or the wording changed) against real bcdboot behaviour.
 4. Same with "Repair with a fresh boot menu" (expect the next step every time)
    and in TM-BootFix.cmd (same lines in the console).

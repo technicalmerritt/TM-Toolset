@@ -47,7 +47,8 @@ echo   8. select vol N          (the same boot partition)
 echo   9. remove letter=W
 echo  10. exit
 echo  11. When Windows starts, open Command Prompt as administrator and type
-echo        reagentc /enable to switch Windows recovery back on.
+echo        reagentc /disable, then reagentc /enable. That switches Windows
+echo        recovery back on: reagentc /info should then say Enabled.
 echo.
 echo If the drive is failing (Drive Health in TM Toolset, or the PC is slow and
 echo freezing), copy the customer's data off first: these steps write to it.

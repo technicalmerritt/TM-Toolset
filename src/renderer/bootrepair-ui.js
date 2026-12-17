@@ -760,7 +760,7 @@
     else { show('plan'); focusEl(els.go); }
   }
 
-  const RECOVERY_NEXT = 'When Windows starts, open Command Prompt as administrator and type reagentc /enable to switch Windows recovery back on.';
+  const RECOVERY_NEXT = 'When Windows starts, open Command Prompt as administrator and type reagentc /disable, then reagentc /enable. That switches Windows recovery back on: reagentc /info should then say Enabled.';
 
   // ---------- Syncro note (only when the technician presses the button) ----------
   function noteHtml() {
