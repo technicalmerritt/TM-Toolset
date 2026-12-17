@@ -57,7 +57,11 @@
   let workAt = 0;
   let changedAt = {};
   // Steps whose tick means the PC was changed (the tools above report their own changes).
-  const WORK_STEPS = new Set(['updates', 'debloat', 'debloatask', 'privacy', 'startup', 'drivers', 'cleanup', 'fix', 'newdrive', 'newbattery', 'dust', 'paste', 'reseat', 'restore']);
+  // Ticked steps that change the PC, so a first Issue scan after one is not
+  // "when it came in". Group C adds the virus job's malware removal, browser
+  // reset and Windows repair, the reinstall itself and a part swap.
+  const WORK_STEPS = new Set(['updates', 'debloat', 'debloatask', 'privacy', 'startup', 'drivers', 'cleanup', 'fix', 'newdrive', 'newbattery', 'dust', 'paste', 'reseat', 'restore',
+    'malware', 'browser', 'winrepair', 'install', 'partrec']);
   let stepsTimer = null;
   let techName = '';
   let techLoaded = null;

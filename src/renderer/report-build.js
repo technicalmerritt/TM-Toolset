@@ -254,6 +254,9 @@
   const REPAIR_NAMES = { restorepoint: 'Restore point', sfc: 'SFC', clearpending: 'Clear pending repair', dism: 'DISM', chkdsk: 'Check disk', wureset: 'Windows Update reset', netreset: 'Network reset', flushdns: 'Flush DNS', cleartemp: 'Clear temp files' };
   const HANDS_CHECKED = [['drives', 'the drive'], ['battery', 'the battery'], ['thermals', 'temperatures'], ['fans', 'the fans'], ['charger', 'the charger'], ['screenkeys', 'the screen and keyboard'], ['inside', 'inside the case'], ['lookover', 'the outside of the case'], ['unbox', 'that it arrived undamaged'], ['spec', 'the specification']];
   const HANDS_DONE = [['dust', 'cleaned out the dust'], ['paste', 'renewed the thermal paste'], ['reseat', 'reseated the memory and cables']];
+  // "Record the part fitted" keeps the kind ("storage", or the step note's
+  // label in lower case, "power supply").
+  const PART_WORDS = { memory: 'memory', fan: 'fan', screen: 'screen', keyboard: 'keyboard', motherboard: 'motherboard', graphics: 'graphics card', power: 'power supply', 'power supply': 'power supply' };
   const SENTENCES = {
     updates: (u, d, restarted) => {
       let s;
@@ -269,6 +272,11 @@
     startup: (n) => 'Stopped ' + n + ' program' + (n === 1 ? '' : 's') + ' starting with Windows, so it starts up faster.',
     newdrive: (word, media) => 'Replaced the ' + (word ? word + ' ' : '') + (media === 'hdd' ? 'hard drive' : media ? 'solid-state drive' : 'drive') + ' with a new one.',
     newbattery: () => 'Fitted a new battery.',
+    // A part swap on a Repair: the kind of part only, never its name or code.
+    newpart: (kind) => {
+      const w = PART_WORDS[kind];
+      return w ? 'Fitted ' + (kind === 'memory' ? 'new ' : 'a new ') + w + '.' : 'Fitted a replacement part.';
+    },
     emsisoft: (agent) => 'Set up Emsisoft Anti-Malware' + (agent ? ' and connected the PC to our support service.' : '.'),
     // Emsisoft was already protecting the PC when the job started (the step is
     // also ticked when the Issue Scan finds it running): checked, not set up.
@@ -470,6 +478,12 @@
     if (offN > 0) did.push(SENTENCES.startup(offN));
     if (done('newdrive')) did.push(SENTENCES.newdrive(bD && isNum(bD.health) ? driveWord(bD.health) || 'old' : 'old', bD ? (bD.media === 'hdd' ? 'hdd' : bD.media ? 'ssd' : '') : ''));
     if (done('newbattery')) did.push(SENTENCES.newbattery());
+    // A part swap (the new-drive and new-battery steps are not in that job).
+    if (partKind && !done('newdrive') && !done('newbattery')) {
+      if (partKind === 'storage') did.push(SENTENCES.newdrive(bD && isNum(bD.health) ? driveWord(bD.health) || 'old' : 'old', bD ? (bD.media === 'hdd' ? 'hdd' : bD.media ? 'ssd' : '') : ''));
+      else if (partKind === 'battery') did.push(SENTENCES.newbattery());
+      else did.push(SENTENCES.newpart(partKind));
+    }
     const agentDone = !!flags.agent || done('agent');
     const emsiHad = !!(before && isObj(before.av) && before.av.state === 'on' && /emsisoft/i.test(String(before.av.name || ''))) && !flags.emsisoft;
     if (done('emsisoft')) did.push(emsiHad ? SENTENCES.emsisoftHad(agentDone) : SENTENCES.emsisoft(agentDone));
@@ -608,7 +622,7 @@
     const jid = job ? job.id : '';
     if (!job) base = 'Here is a summary of your computer’s health.';
     else if (jid === 'newpc') base = 'Your computer has been set up, ' + (done('updates') || U > 0 ? 'updated and ' : '') + 'checked, and it is ready to use.';
-    else if (jid === 'repair') base = done('fix') ? 'We have finished the repair and checked your computer.' : 'We have checked your computer.';
+    else if (jid === 'repair') base = done('fix') || partKind ? 'We have finished the repair and checked your computer.' : 'We have checked your computer.';
     else if (jid === 'tuneup') {
       const parts = [];
       if (deb.n > 0 || offN > 0 || cleanupMb >= 100 || done('debloat') || done('debloatask') || done('startup') || done('cleanup')) parts.push('cleaned up');
