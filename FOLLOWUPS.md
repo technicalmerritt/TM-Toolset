@@ -3363,3 +3363,7 @@ counts. Check this Windows already did this.
 - **Tested here:** parse check; a logic test of the new helper against sample folders (9/0).
 - **Not tested:** an ARM laptop. First bench step: run Boot repair on one and check the
   result card says the fallback boot file is there.
+
+### 34a. Release 0.90.1
+
+0.90.1 ships the fix above and nothing else. Bench step: Boot repair on an ARM laptop.
