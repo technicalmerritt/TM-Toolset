@@ -1910,6 +1910,49 @@ failed step). Built and tested in a Linux container only.
 scrap disk.** Until then, keep using the command line or TM-BootFix.cmd's
 manual steps for real jobs.
 
+### 30f. Temporary letter check (fix after the first bench run)
+
+**What went wrong.** On the first real bench run (0.87.0/0.88.0) "Drive
+checked, still the same one" ticked, then "Give the boot partition a
+temporary drive letter" failed with "The temporary drive letter did not point
+at the boot partition, so nothing was written." Nothing was written, as
+designed.
+
+**Cause (inferred, not yet confirmed on Windows).** The engine checked the
+new letter in one place only: Windows' partition list from the Storage
+cmdlets (Get-Partition), read once, straight after the letter was given.
+Microsoft's documentation says that list is a cache (Update-HostStorageCache
+"re-enumerates Disk, Partition and Volume objects"), and that the Storage
+service may refuse a letter for an EFI partition, in which case the engine
+gives it with mountvol instead. A letter given that way, or one Windows has
+not finished adding, is not in the cached list, so a correct letter looked
+missing. The same check ran again after the backup.
+
+**What changed** (branch fix/bootrepair-letter):
+- The letter is accepted if the partition list shows it on exactly the
+  planned boot partition, **or** if Windows' own drive-letter list (mountvol,
+  else Win32_Volume) says it is the planned partition's volume and the
+  partition list has that volume on exactly the planned partition (same disk
+  ID, offset, size and partition ID). The two must agree. A letter shown on
+  another partition, or on two, is still refused at once.
+- It asks again for up to about 10 seconds, refreshing the Storage list
+  first (when the system has Update-HostStorageCache). Same check after the
+  backup. The diskpart fallback tier is unchanged (no volume IDs there).
+- If giving the letter reports failure but the letter is on the planned
+  partition, the repair carries on; if it is on something else, it is left
+  alone. Removing the letter waits for it to go and still only uses
+  mountvol /D while the letter points at the planned partition. If the
+  Storage cmdlets and mountvol both refuse, diskpart gives the letter (disk
+  ID read again first).
+- A failure now adds one sentence saying which part failed, for example
+  "Windows did not show the new letter on the boot partition in time." or
+  "That letter was already in use by another drive." The app log and
+  TM-BootFix.cmd show the same short label (never a letter or an ID).
+
+**Re-test on the same PC:** bench tests 1 to 6 in 30b again. If the letter
+step fails again, note the extra sentence on the failure card (or the label
+in the log, for example `detail not-seen`): it says which part failed.
+
 ## 32. Report PDF attached to the Syncro ticket through OneDrive (0.88.0)
 
 Built from the approved sample (sign-in remembered on the stick). Released in
