@@ -1693,3 +1693,88 @@ Both reviews passed: privacy and security (four fixes), then correctness
   Report and so on), or "Service Report" for every job as in the sample?
 - Data and Won't start jobs on a bench PC: leave out Health now (29f)?
 - The record follows the first ticket loaded after a job starts (29e).
+
+## 31. Group C: NAS backups, more guided jobs, hand-over and tickets
+
+Built on branch `feat/groupc` from the approved Group C designs
+(`groupc-sample.html`, `groupc/bk.html`), taking the drawn choice each time.
+Approval reached the build only through the workflow text. **Merging and
+releasing still need the owner's own go-ahead.** No version bump, no zip.
+
+### Stage 1: backups on the NAS (screens 1-8)
+
+**What was built**
+- Due-for-deletion nudge: once a day at start-up the app reads the NAS and,
+  if any backups are past their delete-by date, shows one line with "Review"
+  and "Not now". "Not now" hides it until tomorrow.
+- Backup & Clone, **Stored backups** sub-tab: the NAS backups read from the
+  configured backup folder (ticket, customer, PC, files or image, taken,
+  delete-by, size, marks). Filter "Due for deletion" or "All". Register
+  entries whose folder has gone from the NAS are listed separately with
+  "Remove from the register".
+- Delete: the confirm names every folder that goes, with its size, starts on
+  Cancel and has a "Add a private note to ticket #N" box. Main re-checks every
+  folder (inside the configured backup root, no `..`, no junction or link is
+  followed, the manifest has not changed since the list was read, still due)
+  before deleting. The register entry is marked deleted (kept, not removed).
+  Logs record counts and bytes only, never folder or customer names.
+- Backup & Clone, **Restore files** sub-tab (replaces the data job's whole-drive
+  restore): 1 pick the backup, 2 choose accounts and folders and where each
+  goes, 3 check this PC (robocopy list-only: counts new, same, newer on this
+  PC, older on this PC; newer files on this PC are never replaced), 4 copy and
+  count each folder three ways (manifest, NAS now, this PC). Older copies are
+  kept aside only if ticked (Desktop\Older copies from backup N). OneDrive,
+  the Outlook local store (.pst only) and the Chrome profile go to separate
+  folders and start unticked. Optional Defender scan. "All there" only when
+  all three counts agree; otherwise the folder and the shortfall are named.
+  The ticket note gives counts only.
+- File backups taken with "may be infected" ticked carry an infected mark in
+  the manifest; the restore then starts Downloads and browser profiles
+  unticked and ticks the Defender scan.
+- Data job: the old PC's half ends with "Check the backup is all there"
+  (ticked automatically when a complete file backup finishes). On the new PC
+  a "carry on the data job here" line appears when the loaded ticket has a
+  file backup from another PC; the job then opens with the old PC's steps
+  already ticked from the manifest. The New PC job gains an optional "Their
+  files are coming from another PC" question and the restore steps.
+
+**Choices made where the drawing was silent (change if wanted)**
+- The NEW pills on both sub-tabs are shown as drawn; take them off in the
+  next release.
+- Only backups past their delete-by date can be deleted. There is no "Keep
+  longer" and no typed DELETE (neither is drawn).
+- Empty parent folders (PC, then ticket) are removed too, only if nothing
+  else is left in them.
+- The note box in the delete confirm shows only when every ticked backup is
+  for the same ticket.
+- Register-only entries are removed by their id, never by a path from the
+  renderer.
+- Backups with no `_manifest.json` (older ones, and images) are listed but
+  the Restore files tool doesn't offer them; images still go through Restore
+  & Clone.
+- "Check the backup is all there" runs on its own after a complete file
+  backup; there is no button for it.
+- Ticket notes allow comma-grouped counts ("48,213 files match").
+- Sizes use 1024-based GB, as elsewhere in the app.
+- The carry-on line shows when a ticket is loaded and no job is open (or the
+  job picker is open). "Not now" hides it for this session only.
+- The old "Verify" step is kept in the data list for Stage 2.
+- The confirm's OK button uses the app's existing danger style.
+- The app is dark-only, so only dark screenshots were compared.
+
+**Bench checks on Windows (not possible in the Linux container)**
+1. Stored backups on the real NAS share: the list, sizes and marks match what
+   Explorer shows; a backup taken with another stick shows correctly.
+2. Delete one due test backup: only that folder goes, the empty PC and ticket
+   folders go with it, the register shows it as deleted, the private note
+   appears on the test ticket.
+3. Make a junction inside a test backup pointing elsewhere: delete must not
+   follow it (the target folder is untouched).
+4. Restore a test backup with two accounts (one signed in with a Microsoft
+   account), a OneDrive folder and a .pst: files land where step 2 said,
+   newer files on this PC are kept, older copies go aside only when ticked.
+5. Defender scan after a restore: the result line appears.
+6. robocopy's list-only output is parsed in English only. Try once on a
+   Windows set to another display language; if the counts are wrong, note it.
+7. Run stored.ps1 and restore-files.ps1 under Windows PowerShell 5.1 (they
+   were tested with PowerShell 7 on Linux against stubs).
