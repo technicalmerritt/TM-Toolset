@@ -665,7 +665,7 @@
     const t = ticket();
     // Carried on from the old PC: say where the copy was made (this session only).
     if (step.id === 'copy' && carried && planned.answers.dest === true && carried.pc) why = 'Done on ' + carried.pc + '. Ticked from the backup’s manifest on the NAS.';
-    else if (step.id === 'partrec') why = 'Pick it from the lines on ' + (t ? 'ticket #' + t.number : 'the ticket in the top bar') + '. Only the kind of part is kept on the USB stick.';
+    else if (step.id === 'partrec') why = 'Pick it from the lines on ' + (t ? 'ticket #' + t.number : 'the ticket in the top bar') + '.';
     else if (step.id === 'retest' && retestFor()) why = retestFor().why;
     else if (step.id === 'retest' && entry && entry.part) why = 'There is no test in the app for this kind of part. Check it by hand, then tick it.';
     else if (step.id === 'summary' && t) why = 'After Finish, the customer report’s Send to Syncro posts the technician copy to ticket #' + t.number + ' as a private note.';
