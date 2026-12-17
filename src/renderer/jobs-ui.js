@@ -480,7 +480,8 @@
   }
   function movedCounts(e) {
     const p = D.plan(e.job, Object.assign({}, facts, e.opts || {}, Array.isArray(e.added) ? { added: e.added } : {}));
-    const steps = p ? p.steps.filter((s) => s.id !== 'report' && !s.afterFinish) : [];
+    // The same count as the progress line the job opens with ("12 of 18 done").
+    const steps = p ? p.steps : [];
     return { done: steps.filter((s) => e.steps && e.steps[s.id] && e.steps[s.id].st === 'done').length, total: steps.length, job: p ? p.job : null };
   }
   function renderMoved(host) {

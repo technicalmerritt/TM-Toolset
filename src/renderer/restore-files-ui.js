@@ -63,6 +63,9 @@
   function currentTicket() { return (window.activeTicket && window.activeTicket.get) ? window.activeTicket.get() : null; }
   function picked() { return S.rows.find((r) => r.id === S.picked) || null; }
   function split(label) { const i = String(label).indexOf(' \\ '); return i > 0 ? { prof: label.slice(0, i), name: label.slice(i + 3) } : null; }
+  // A newer file comes back as "alex\Documents → alexr\Documents\Budget.xlsx"
+  // (the folder pair, then the file). The screen shows where it is on this PC.
+  function onThisPc(name) { const s = String(name); const i = s.indexOf(' \u2192 '); return i >= 0 ? s.slice(i + 3) : s; }
   function focusHead() { setTimeout(() => { const h = els.host && els.host.querySelector('h3'); if (h) { h.tabIndex = -1; h.focus(); } }, 20); }
 
   // ---------- step 1: the backups for the ticket ----------
@@ -170,6 +173,8 @@
     const p = picked();
     if (p && (p.runs || []).length) {
       const det = el('details', 'bk-runs');
+      det.open = S.runsOpen !== false; // open as drawn, until it is closed
+      det.addEventListener('toggle', () => { S.runsOpen = det.open; });
       det.appendChild(el('summary', null, 'Runs of the backup you picked'));
       const box = el('div', 'bk-runs__list');
       p.runs.forEach((x, i) => {
@@ -403,14 +408,14 @@
       right.appendChild(el('h3', null, plural(c.newerPc, 'file') + ' on this PC ' + (c.newerPc === 1 ? 'is' : 'are') + ' newer than the backup'));
       const p = el('p');
       p.appendChild(document.createTextNode((c.newerPc === 1 ? 'It has' : 'These have') + ' been changed on this PC since the backup was taken'));
-      if (c.newerNames && c.newerNames[0]) { p.appendChild(document.createTextNode(', for example ')); p.appendChild(el('span', 'bk-pathtext', c.newerNames[0])); }
+      if (c.newerNames && c.newerNames[0]) { p.appendChild(document.createTextNode(', for example ')); p.appendChild(el('span', 'bk-pathtext', onThisPc(c.newerNames[0]))); }
       p.appendChild(document.createTextNode('. The newer copy on this PC is kept. The backup won’t overwrite it.'));
       right.appendChild(p);
       if (c.newerNames && c.newerNames.length) {
         const det = el('details', 'bk-runs');
         det.appendChild(el('summary', null, 'Show the ' + plural(c.newerPc, 'file')));
         const ul = el('ul', 'bk-namelist');
-        for (const n of c.newerNames) ul.appendChild(el('li', null, n));
+        for (const n of c.newerNames) ul.appendChild(el('li', null, onThisPc(n)));
         if (c.newerPc > c.newerNames.length) ul.appendChild(el('li', 'muted', 'and ' + n0(c.newerPc - c.newerNames.length) + ' more'));
         det.appendChild(ul);
         right.appendChild(det);

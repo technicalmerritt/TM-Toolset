@@ -73,7 +73,7 @@
     const verdict = el('div', 'bios-verdict ' + (left ? 'bios-verdict--warn' : 'bios-verdict--good') + ' scmp__verdict');
     verdict.setAttribute('role', 'status');
     verdict.appendChild(el('div', 'bios-verdict__txt', left ? plural(left, 'problem') + (left === 1 ? ' is' : ' are') + ' still there' : 'Nothing is left from the first scan'));
-    verdict.appendChild(el('p', null, left ? 'They are listed below. The steps under Protect it, such as Windows updates, deal with most of them.' : 'The second scan found no security, stability, storage or maintenance problems.'));
+    verdict.appendChild(el('p', null, left ? (left === 1 ? 'It is listed below. The steps under Protect it, such as Windows updates, usually deal with it.' : 'They are listed below. The steps under Protect it, such as Windows updates, deal with most of them.') : 'The second scan found no security, stability, storage or maintenance problems.'));
     b.appendChild(verdict);
     b.appendChild(el('p', 'muted scmp__note', 'The step shows “' + plural(before, 'problem') + ' before, ' + left + ' now”.'));
     b.hidden = false;
