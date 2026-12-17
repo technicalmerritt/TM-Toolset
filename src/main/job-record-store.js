@@ -311,7 +311,7 @@ function cleanSteps(raw, limit) {
   if (!isObj(raw)) return out;
   let n = 0;
   for (const id of Object.keys(raw)) {
-    if (n >= 60) break;
+    if (n >= 80) break;
     if (!jobsStore.STEP_IDS.has(id)) continue;
     const s = raw[id];
     if (!isObj(s)) continue;

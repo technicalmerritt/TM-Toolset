@@ -1854,6 +1854,11 @@ releasing still need the owner's own go-ahead.** No version bump, no zip.
 - The NEW pills on the two job cards stay until someone takes them off.
 - A PC reinstalled twice for the same ticket can carry the job on again; the
   job is only ever held under one Windows.
+- In a repair with the customer's files and a part swap, one NAS backup
+  ticks both "Back up first" and "Back up or clone" (they wait for the same
+  backup result). Untick one by hand if a second copy is wanted.
+- A job can now hold up to 80 steps on the stick (was 60), so every step,
+  added ones included, is kept.
 
 **Bench checks on Windows (not possible in the Linux container)**
 1. Virus job: run Repairs' DISM and SFC on a test PC and check that "Repair

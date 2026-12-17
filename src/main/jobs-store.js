@@ -21,7 +21,7 @@ const path = require('node:path');
 
 const MAX_AGE_DAYS = 30;
 const MAX_MACHINES = 60;
-const MAX_STEPS = 60;
+const MAX_STEPS = 80;
 // The jobs and steps in renderer/jobs-data.js. Anything else is dropped, so a
 // name can never be smuggled in as a job or step id.
 const JOB_IDS = new Set(['newpc', 'repair', 'tuneup', 'health', 'visit', 'data', 'dead', 'used', 'virus', 'reinstall']);
