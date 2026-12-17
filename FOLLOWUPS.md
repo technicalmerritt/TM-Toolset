@@ -1693,3 +1693,121 @@ Both reviews passed: privacy and security (four fixes), then correctness
   Report and so on), or "Service Report" for every job as in the sample?
 - Data and Won't start jobs on a bench PC: leave out Health now (29f)?
 - The record follows the first ticket loaded after a job starts (29e).
+
+## 32. Report PDF attached to the Syncro ticket through OneDrive (feat/onedrive-attach)
+
+Built from the approved sample (sign-in remembered on the stick). Not yet in
+a release. Built and tested in a Linux container only, against stub servers
+standing in for Microsoft and Syncro: **nothing has touched the shop's
+Microsoft 365 tenant or Syncro account.** The feature stays switched off
+(the tick is greyed out) until the two IDs are saved and someone signs in.
+
+### 32a. What was built
+
+- **Settings → Connections → Microsoft 365 (report PDFs).** Client ID and
+  tenant ID boxes (checked as GUIDs in main, kept in `tools.json` under
+  `msGraph`, never sent back to the page), **Save and sign in**, **Setup
+  steps** (the Entra steps below, in an in-app dialog), and once signed in
+  **Sign out** and **Test** (renews the sign-in and reads the app folder;
+  changes nothing). No email address is shown anywhere.
+- **Sign-in** (`src/main/ms-auth.js`, Node built-ins only, no npm library):
+  auth code flow with PKCE (S256) in the system browser. A one-off listener
+  on 127.0.0.1 (and ::1 on the same port when free) on a random port takes
+  exactly one request, checks the state and the Host header, answers with a
+  static page with no scripts and gives up after 5 minutes. No client
+  secret, no device code, no password flow, no app window. Scope:
+  `offline_access Files.ReadWrite.AppFolder`.
+- **Remembered on the stick:** the refresh token sits in `tools.json` under
+  `msGraph.refresh`, base64 like the Syncro token. It is replaced on every
+  renewal, wiped on Sign out, when either ID changes, and when Microsoft says
+  it is no longer good (invalid_grant / interaction_required). The access
+  token stays in memory. **Make boot stick** copies the IDs but not the
+  sign-in, so the other stick signs in for itself.
+- **Send to Syncro** has a new tick: "Add the PDF to the ticket’s
+  attachments (staff only until you make it public in Syncro)". Ticked by
+  default when signed in, greyed out with "Sign in to Microsoft 365 in
+  Settings" when not. It works with "Post a private note only". If the PDF
+  has not been saved it is saved first (cancelling the save posts nothing).
+  The notes go on exactly as in 0.86.0; the PDF is added after them and a
+  failure never repeats or undoes a note.
+- **Per report** (`src/main/report-attach.js`): main uses the last PDF it
+  saved, and only for the ticket it was saved for (the page sends only the
+  ticket number). Under 20 MB → ticket number to id (the usual lookup) →
+  `PUT /me/drive/special/approot:/<uuid>.pdf:/content` (conflictBehavior
+  fail) → the item's `@microsoft.graph.downloadUrl` → `POST
+  /tickets/{id}/attach_file_url` with `TM-Report-<ticket>-<yyyymmdd-hhmm>.pdf`
+  → read the ticket every 15 seconds for up to 5 minutes (same name, or one
+  more attachment) → `permanentDelete` (plain DELETE if that is refused) in a
+  finally. Never retried by itself; **Try again** first reads the ticket for
+  the name sent last time, so there are never two copies.
+- **Start-up clean-up:** 30 seconds after start, when a sign-in is saved,
+  leftover `<uuid>.pdf` files older than 15 minutes in the app folder are
+  deleted. Only the count is logged.
+- **Status box** under Send to Syncro: adding, done, not collected (Try
+  again, Show the PDF), sign in (Sign in, Show the PDF; it carries on by
+  itself after signing in), and the other failures (no internet, Syncro
+  refused, ticket not found, over 20 MB, app folder refused, OneDrive full,
+  consent missing, blocked by the organisation) in plain words.
+- **Never logged, shown or sent elsewhere:** tokens, the code, the PKCE
+  verifier, the state, the download link, the tenant ID, the account's
+  address and Microsoft's error descriptions. The log has step names, HTTP
+  status and AADSTS numbers only.
+- New channels: `ms:status`, `ms:saveIds`, `ms:signIn`, `ms:signOut`,
+  `ms:test`, `report:attachToTicket`.
+
+### 32b. Owner's one-off setup in Entra (also behind Setup steps)
+
+1. Go to entra.microsoft.com and sign in as a Global Administrator (or
+   Application Administrator).
+2. Entra ID → App registrations → New registration.
+3. Name: **TM Toolset Reports** (this becomes the OneDrive folder
+   `Apps/TM Toolset Reports`; don't rename it later).
+4. Supported account types: this organisational directory only (single
+   tenant).
+5. Redirect URI: **Public client/native (mobile & desktop)**,
+   `http://localhost`. Register.
+6. Copy the Application (client) ID and Directory (tenant) ID into the new
+   card.
+7. Authentication: check `http://localhost` is under Mobile and desktop
+   applications. Leave **Allow public client flows** on No; set it to Yes
+   only if the first sign-in fails with AADSTS7000218 (the app says so).
+8. Certificates & secrets: no client secrets.
+9. API permissions → Microsoft Graph → Delegated → **Files.ReadWrite.AppFolder**
+   only (User.Read can be removed).
+10. **Grant admin consent** for the organisation.
+11. Sign in with a separate licensed account such as reports@ with OneDrive
+    and nothing else; open OneDrive in a browser once with it first.
+12. Check the Syncro API token has Tickets – Edit and Tickets – View Details.
+13. In TM Toolset: paste the IDs, Save and sign in, then Test.
+
+If a stick is lost: **Revoke sessions** on that account in Microsoft 365.
+
+### 32c. Go/no-go bench test (dummy ticket, dummy PDF, no customer data)
+
+**T6 decides whether this can be used at all.** If the attachment does not
+still open in Syncro after the OneDrive copy is deleted, the feature must be
+switched off (leave the IDs empty, or remove the card) before real use.
+
+| # | Test | Pass when |
+|---|---|---|
+| T1 | Sign in with "Allow public client flows" = No | Signs in; if AADSTS7000218, set Yes and note it |
+| T2 | Test button with only Files.ReadWrite.AppFolder consented | "the app’s OneDrive folder can be reached" |
+| T3 | Send a dummy report with the tick on | Upload, download link and permanent delete all work under AppFolder only (log: uploaded, syncro accepted, confirmed, temp file deleted, no "recycle bin") |
+| T4 | Time from Send to "Sent to ticket" | Note how long Syncro takes to collect the file |
+| T5 | Look at the ticket's attachment in the Syncro API (GET /tickets/{id}) | Note the real field names (the app matches any field equal to the file name, or one more attachment) |
+| **T6** | **After T3, wait 10 minutes, then open and download the attachment in Syncro (web app and API)** | **It still opens. If not, switch the feature off.** |
+| T7 | View the ticket in the customer portal as a test portal user | The PDF is not visible until "Make Public on Customer Portal" is ticked |
+| T8 | (Developer) send a download link older than 1 hour | Syncro adds nothing; the app shows "not collected" after 5 minutes |
+| T9 | (Developer) open the download link straight after the delete | Note whether it stops working at once |
+| T10 | Sign in from Edge and from Chrome on Windows 11 | The browser reaches the app (localhost to 127.0.0.1 or ::1) |
+| T11 | Purview → Data lifecycle management | Note any retention policy that would keep copies of OneDrive files |
+| T12 | Send a report PDF close to 20 MB | Syncro takes it (the app refuses 20 MB and over) |
+
+Also check on Windows: Sign out removes `msGraph.refresh` from `tools.json`;
+the activity log has no tokens, links or addresses; leaving the app closed
+mid-send leaves a file that the next start deletes after 15 minutes.
+
+**Owner decisions taken:** built-in protocol code (no MSAL), sign-in
+remembered on the stick (base64), AppFolder permission only, a separate
+reports@ account recommended. **Not built:** the Files.ReadWrite fallback
+folder (the app says "Ask the developer" if the app folder is refused).
