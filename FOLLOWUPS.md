@@ -1930,8 +1930,9 @@ missing. The same check ran again after the backup.
 
 **What changed** (branch fix/bootrepair-letter):
 - The letter is accepted if the partition list shows it on exactly the
-  planned boot partition, **or** if Windows' own drive-letter list (mountvol,
-  else Win32_Volume) says it is the planned partition's volume and the
+  planned boot partition, **or** if Windows' own drive-letter list (mountvol;
+  Win32_Volume only on a system with no mountvol) says it is the planned
+  partition's volume and the
   partition list has that volume on exactly the planned partition (same disk
   ID, offset, size and partition ID). The two must agree. A letter shown on
   another partition, or on two, is still refused at once.
@@ -1944,6 +1945,13 @@ missing. The same check ran again after the backup.
   mountvol /D while the letter points at the planned partition. If the
   Storage cmdlets and mountvol both refuse, diskpart gives the letter (disk
   ID read again first).
+- Safety review on the same branch: while two connected drives carry the
+  planned disk ID (a clone), no letter is accepted (label `two-disks`).
+  diskpart only gives or removes the letter after `detail partition` shows
+  that partition number is the planned partition (offset and partition ID),
+  and only removes it while diskpart shows the letter on it, in both tiers.
+  Each Update-HostStorageCache is run as a job and given 15 seconds; one that
+  runs over is stopped and no more refreshes are asked for in that run.
 - A failure now adds one sentence saying which part failed, for example
   "Windows did not show the new letter on the boot partition in time." or
   "That letter was already in use by another drive." The app log and

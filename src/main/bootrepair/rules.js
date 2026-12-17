@@ -115,6 +115,7 @@ const LETTER_DETAIL = {
   'points-elsewhere': 'The letter pointed at a different partition.',
   'seen-twice': 'Windows showed the letter on more than one partition.',
   'no-volume-id': 'Windows could not say which partition the letter belongs to.',
+  'two-disks': 'Two connected drives now look identical, so the letter could not be checked. Disconnect the one you are not repairing.',
 };
 const letterDetail = (d) => (Object.prototype.hasOwnProperty.call(LETTER_DETAIL, String(d || '')) ? String(d) : '');
 

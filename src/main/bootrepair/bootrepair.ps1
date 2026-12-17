@@ -60,6 +60,8 @@ $script:BasicDataType = '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'
 $script:MaxEspBytes = [int64]2147483648
 $script:ConsoleMode = $false
 $script:Writing = $false
+$script:RefreshTimeoutSec = 15
+$script:RefreshGivenUp = $false
 
 # ---------------------------------------------------------------------------
 # Output helpers
@@ -590,11 +592,16 @@ function Test-IsPlannedPart {
 # letter may be missing from it; the volume GUID path does not change with the
 # letter, so route 2 still holds. A letter the inventory shows on another
 # partition, or on two, is always refused.
+# A clone of the planned disk (same disk ID, partition IDs, offsets and sizes)
+# cannot be told apart from it, so while two disks carry the planned disk ID
+# nothing is accepted.
 # Returns @{ ok; detail; d; p }. detail ('' when ok): not-seen, points-elsewhere,
-# seen-twice, no-volume-id. Fixed labels only, never a GUID or a letter.
+# seen-twice, no-volume-id, two-disks. Fixed labels only, never a GUID or a letter.
 function Test-LetterTarget {
   param($Inv, [string]$L, $Disk, $Esp, [string]$MountVol)
   $no = { param($why) return @{ ok = $false; detail = $why; d = $null; p = $null } }
+  $id = Get-DiskIdentity $Disk
+  if (-not $id -or @($Inv.disks | Where-Object { (Get-DiskIdentity $_) -eq $id }).Count -ne 1) { return (& $no 'two-disks') }
   $byL = @()
   foreach ($d2 in @($Inv.disks)) { foreach ($p2 in @($d2.parts)) { if (('' + $p2.letter) -eq $L) { $byL += , @{ d = $d2; p = $p2 } } } }
   if ($byL.Count -gt 1) { return (& $no 'seen-twice') }
@@ -780,14 +787,18 @@ function Test-LetterPresent {
   return (@(Get-UsedLetters $null) -contains $L)
 }
 
-# The volume a letter points at, as the mount manager says (mountvol <L>:\ /L),
-# or Windows' own volume list (Win32_Volume) when mountvol does not answer.
-# '' when neither knows the letter. Never the Storage service's cached view.
+# The volume a letter points at, as the mount manager says (mountvol <L>:\ /L).
+# mountvol sees the letter the way this process (and so bcdboot) sees it, so when
+# it runs and does not name a volume, that is the answer: ''. Windows' own volume
+# list (Win32_Volume, the system-wide view) is asked only when this system has no
+# mountvol at all. Never the Storage service's cached view.
 function Resolve-LetterVolumeGuid {
   param([string]$L)
   $r = Invoke-Native 'mountvol.exe' @(($L + ':\'), '/L')
-  if ($r.exit -eq 0) { foreach ($ln in $r.out) { $g = Get-VolGuidPath ($ln.Trim()); if ($g) { return $g } } }
-  return (Get-LetterVolumeFromWmi $L)
+  if ($r.missing) { return (Get-LetterVolumeFromWmi $L) }
+  if ($r.exit -ne 0) { return '' }
+  foreach ($ln in $r.out) { $g = Get-VolGuidPath ($ln.Trim()); if ($g) { return $g } }
+  return ''
 }
 
 function Get-LetterVolumeFromWmi {
@@ -804,10 +815,25 @@ function Get-LetterVolumeFromWmi {
 # Asks the Storage service to read the disks again (its view can lag behind the
 # mount manager: a letter given by mountvol or diskpart, or one it has not caught
 # up with yet). Not every system has it (older or cut-down rescue systems).
+# Each refresh is given at most RefreshTimeoutSec (15 s); one that runs over (a dying
+# drive can make the rescan crawl) is stopped and no more are asked for in this run.
 function Update-StorageCache {
-  if ($script:Ctx.storageApi -ne 'cim') { return }
+  if ($script:Ctx.storageApi -ne 'cim' -or $script:RefreshGivenUp) { return }
   if (-not (Get-Command Update-HostStorageCache -ErrorAction SilentlyContinue)) { return }
-  try { Update-HostStorageCache -ErrorAction Stop | Out-Null } catch { }
+  $limit = 15
+  if ($script:RefreshTimeoutSec -is [int] -and $script:RefreshTimeoutSec -gt 0) { $limit = $script:RefreshTimeoutSec }
+  $j = $null
+  try {
+    $j = Update-HostStorageCache -AsJob -ErrorAction Stop
+    if (-not $j) { return }
+    if (-not (Wait-Job -Job $j -Timeout $limit)) {
+      $script:RefreshGivenUp = $true
+      try { Stop-Job -Job $j -ErrorAction SilentlyContinue } catch { }
+    }
+  } catch {
+  } finally {
+    if ($j) { try { Remove-Job -Job $j -Force -ErrorAction SilentlyContinue } catch { } }
+  }
 }
 
 function Wait-Ms {
@@ -826,15 +852,25 @@ function Wait-LetterGone {
 }
 
 # diskpart by disk and partition number, only after the disk's identity is read
-# again. Verb: assign or remove (remove only takes L off that one partition).
+# again and diskpart shows that partition number is the planned partition (offset
+# and partition ID). Verb: assign or remove. remove only goes ahead while diskpart
+# shows L on that partition: its docs only say it removes "from the volume with
+# focus", so a letter held by anything else is never handed to it.
 function Invoke-DiskpartLetter {
   param($Disk, $Part, [string]$L, [string]$Verb)
   if (@('assign', 'remove') -notcontains $Verb) { return $false }
+  if ($L -notmatch '^[A-Za-z]$') { return $false }
   $dd = Invoke-Diskpart @("select disk $($Disk.number)", 'detail disk')
   $det = ConvertFrom-DiskpartDetailDisk $dd.out
   $want = $Disk.guid
   if (-not $want) { $want = $Disk.signature }
   if (-not $want -or -not $det.ok -or $det.diskId -ne ('' + $want).ToUpper()) { return $false }
+  $dp = Invoke-Diskpart @("select disk $($Disk.number)", "select partition $($Part.number)", 'detail partition')
+  if ($dp.exit -ne 0) { return $false }
+  $pd = ConvertFrom-DiskpartDetailPartition $dp.out
+  if (-not $pd.ok -or [int64]$pd.offset -ne [int64]$Part.offset) { return $false }
+  if ($Part.guid -and ('' + $pd.partId).ToUpper() -ne ('' + $Part.guid).ToUpper()) { return $false }
+  if ($Verb -eq 'remove' -and $pd.letter -ne $L.ToUpper()) { return $false }
   $r = Invoke-Diskpart @("select disk $($Disk.number)", "select partition $($Part.number)", "$Verb letter=$L")
   return ($r.exit -eq 0)
 }
@@ -882,8 +918,7 @@ function Remove-TempLetter {
     } catch { }
   }
   if ($script:Ctx.storageApi -ne 'cim') {
-    $r = Invoke-Diskpart @("select disk $($Disk.number)", "select partition $($Part.number)", "remove letter=$L")
-    if ($r.exit -eq 0) { return $true }
+    if (Invoke-DiskpartLetter $Disk $Part $L 'remove') { return $true }
   }
   # mountvol, only while the letter still points at the boot partition (whichever way it was given).
   if ($Part.volPath) {
