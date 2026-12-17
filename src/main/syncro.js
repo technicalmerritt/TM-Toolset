@@ -79,6 +79,7 @@ async function apiRequest(base, token, pathname, options = {}) {
 const READ_PROBES = [
   { label: 'Assets', perm: 'Assets – List/Search', path: '/customer_assets?query=tm-toolset-permission-check', usedFor: 'the Install agent safety check' },
   { label: 'Products', perm: 'Products – List/Search', path: '/products?query=tm-toolset-permission-check', usedFor: 'sending quotes to Syncro' },
+  { label: 'Customer search', perm: 'Customers – List/Search', path: '/customers?query=tm-toolset-permission-check', usedFor: 'finding the customer when you create a ticket' },
 ];
 
 async function testConnection({ subdomain, token }) {
@@ -129,7 +130,7 @@ async function testConnection({ subdomain, token }) {
     return {
       ok: true, connected: true, missing: [],
       message: 'Connected to ' + where + '. This token can read tickets, ' + (cid ? 'customers, ' : '') + 'assets and products.' +
-        ' Permissions to create things (comments, estimates, assets) cannot be checked without creating something.',
+        ' Permissions to create things (comments, estimates, assets, tickets, customers) cannot be checked without creating something.',
     };
   } catch (e) {
     return { ok: false, message: 'Could not reach Syncro: ' + e.message };
@@ -912,7 +913,18 @@ async function ticketSettings({ subdomain, token }) {
   }
   if (!statuses.length) return { ok: false, error: 'Syncro did not send its list of ticket statuses. Try again.' };
   const has = Object.prototype.hasOwnProperty.call(j, 'ticket_timer_charge_by_default');
-  return { ok: true, data: { statuses, chargeTimersByDefault: has ? !!j.ticket_timer_charge_by_default : null } };
+  // Issue types ("problem types"), for Create ticket. The same checks as the statuses.
+  const problemTypes = [];
+  const seenP = new Set();
+  const rawP = Array.isArray(j.problem_types) ? j.problem_types : (Array.isArray(j.ticket_problem_types) ? j.ticket_problem_types : []);
+  for (const s of rawP) {
+    if (typeof s !== 'string') continue;
+    if (!s || s.length > 60 || /[\u0000-\u001f\u007f]/.test(s) || s !== s.trim() || seenP.has(s)) continue;
+    seenP.add(s);
+    problemTypes.push(s);
+    if (problemTypes.length >= 60) break;
+  }
+  return { ok: true, data: { statuses, problemTypes, chargeTimersByDefault: has ? !!j.ticket_timer_charge_by_default : null } };
 }
 
 // Change a ticket's status. `allowed` is the list main read from Syncro; the
@@ -1341,8 +1353,128 @@ async function saveTicketAsset(o) {
   return { ok: true, data: { assetId: Number(assetId), created, updated, linked: link.linked, linkSkipped: link.linkSkipped, warning: link.warning } };
 }
 
+
+// ---------------------------------------------------------------------------
+// Create a ticket for a walk-in (Group C). Search first, so nobody is added
+// twice; create only on the technician's confirm. Only what the panel shows
+// is returned: never a phone number, email address or postal address.
+// ---------------------------------------------------------------------------
+const CUSTOMER_ROWS_MAX = 10;
+function customerNameOf(c) {
+  const full = oneLine(c.fullname, 120) || oneLine([c.firstname, c.lastname].filter((x) => typeof x === 'string').join(' '), 120);
+  return full || oneLine(c.business_name, 120) || oneLine(c.business_then_name, 120);
+}
+async function searchCustomers({ subdomain, token, query }) {
+  const conn = connect(subdomain, token);
+  if (conn.error) return { ok: false, error: conn.error };
+  const q = oneLine(query, 60);
+  if (q.length < 2) return { ok: false, error: 'Type at least 2 letters of the customer’s name, or their phone number or email, then search.' };
+  const r = await call(conn.base, token, '/customers?query=' + encodeURIComponent(q), { perm: 'Customers - List/Search', notFound: 'Syncro could not search its customers. Try again.' });
+  if (!r.ok) return fail(r);
+  const rows = r.json && r.json.customers;
+  if (!Array.isArray(rows)) return { ok: false, error: UNREADABLE };
+  const list = [];
+  const seen = new Set();
+  for (const c of rows) {
+    if (!c || typeof c !== 'object') continue;
+    const id = cleanId(c.id);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    list.push({ id: Number(id), name: customerNameOf(c) || ('Customer ' + id), business: oneLine(c.business_name, 120), tickets: null, newest: '' });
+    if (list.length >= CUSTOMER_ROWS_MAX) break;
+  }
+  // Earlier tickets for each, read at the same time. Rows for any other
+  // customer are not counted. Not knowing is shown as "not known".
+  await Promise.all(list.map(async (c) => {
+    try {
+      const t = await call(conn.base, token, '/tickets?customer_id=' + c.id, { perm: 'Tickets - List/Search' });
+      const tl = t.ok && t.json && Array.isArray(t.json.tickets) ? t.json.tickets : null;
+      if (!tl) return;
+      const own = tl.filter((x) => x && typeof x === 'object' && String(x.customer_id) === String(c.id));
+      const total = Number(t.json.meta && t.json.meta.total_entries);
+      c.tickets = Number.isInteger(total) && total >= own.length && total < 100000 ? total : own.length;
+      let newest = 0;
+      for (const x of own) { const ms = Date.parse(String(x.created_at || '')); if (Number.isFinite(ms) && ms > newest) newest = ms; }
+      c.newest = newest ? new Date(newest).toISOString() : '';
+    } catch { /* left as not known */ }
+  }));
+  const total = Number(r.json.meta && r.json.meta.total_entries);
+  return { ok: true, data: { customers: list, more: rows.length > list.length || (Number.isFinite(total) && total > list.length) } };
+}
+
+// Escaped plain text with line breaks, for the first comment.
+function textToHtml(s) { return esc(s).replace(/\r\n?|\n/g, '<br>'); }
+
+// A write whose answer never came (timeout, dropped connection or a server
+// error) may still have gone through: the caller must look before trying again.
+function unsureWrite(r) { return !!(r && !r.ok && (r.offline || (r.status >= 500 && r.status <= 599))); }
+
+async function createCustomer({ subdomain, token, first, last, email, phone }) {
+  const conn = connect(subdomain, token);
+  if (conn.error) return { ok: false, error: conn.error };
+  const body = { firstname: first, lastname: last };
+  if (email) body.email = email;
+  if (phone) body.phone = phone;
+  const r = await call(conn.base, token, '/customers', { method: 'POST', body, perm: 'Customers - Create' });
+  if (!r.ok) {
+    if (unsureWrite(r)) return { ok: false, unknown: true, error: 'Syncro didn’t answer, so the app can’t tell if the customer was added.' };
+    if (r.auth) return { ok: false, auth: true, error: 'Syncro says this API token can’t add customers. In Syncro, go to Admin → API Tokens, tick “Customers – Create” on the token, then try again. Or pick an existing customer.' };
+    return fail(r);
+  }
+  const c = r.json && r.json.customer;
+  const id = cleanId(c && c.id);
+  if (!id) return { ok: false, unknown: true, error: 'Syncro answered, but the app could not read which customer was added.' };
+  return { ok: true, data: { id: Number(id) } };
+}
+
+async function createTicket({ subdomain, token, customerId, subject, problemType, status, reported }) {
+  const conn = connect(subdomain, token);
+  if (conn.error) return { ok: false, error: conn.error };
+  const cid = cleanId(customerId);
+  if (!cid) return { ok: false, error: 'No customer was picked. Pick the customer, then try again.' };
+  const body = { customer_id: Number(cid), subject };
+  if (problemType) body.problem_type = problemType;
+  if (status) body.status = status;
+  // What the customer reported is the ticket's first note. Not emailed to them.
+  if (reported) body.comments_attributes = [{ subject: 'Initial Issue', body: textToHtml(reported), hidden: false, do_not_email: true }];
+  const r = await call(conn.base, token, '/tickets', { method: 'POST', body, perm: 'Tickets - Create' });
+  if (!r.ok) {
+    if (unsureWrite(r)) return { ok: false, unknown: true, error: 'Syncro didn’t answer, so the app can’t tell if the ticket was made.' };
+    if (r.auth) return { ok: false, auth: true, error: 'Syncro says this API token can’t create tickets. In Syncro, go to Admin → API Tokens, tick “Tickets – Create” on the token, then try again.' };
+    return fail(r);
+  }
+  const t = r.json && r.json.ticket;
+  const id = cleanId(t && t.id);
+  const number = cleanId(t && t.number);
+  if (!id || !number) return { ok: false, unknown: true, error: 'Syncro answered, but the app could not read the new ticket’s number.' };
+  return { ok: true, data: { id: Number(id), number } };
+}
+
+// "Look for it now": this customer's tickets with exactly this subject, made
+// since a few minutes before the request was sent.
+async function findNewTickets({ subdomain, token, customerId, subject, since }) {
+  const conn = connect(subdomain, token);
+  if (conn.error) return { ok: false, error: conn.error };
+  const cid = cleanId(customerId);
+  if (!cid) return { ok: false, error: 'No customer was picked.' };
+  const r = await call(conn.base, token, '/tickets?customer_id=' + cid, { perm: 'Tickets - List/Search' });
+  if (!r.ok) return fail(r);
+  const rows = r.json && r.json.tickets;
+  if (!Array.isArray(rows)) return { ok: false, error: UNREADABLE };
+  const from = (Number(since) || 0) - 5 * 60 * 1000;
+  const want = oneLine(subject, 200);
+  const tickets = rows
+    .filter((x) => x && typeof x === 'object' && String(x.customer_id) === cid && oneLine(x.subject, 200) === want)
+    .filter((x) => { const ms = Date.parse(String(x.created_at || '')); return Number.isFinite(ms) && ms >= from; })
+    .map((x) => ({ id: Number(cleanId(x.id)) || 0, number: cleanId(x.number) }))
+    .filter((x) => x.id && x.number)
+    .slice(0, 5);
+  return { ok: true, data: { tickets } };
+}
+
 module.exports = { searchAssets, testConnection, lookupTicket, listActiveTickets, listOpenTickets, getCustomer, postComment, listAssetTypes, createAsset, upsertProduct, addTicketLineItem, createEstimate, buildFindingsComment, normalizeBase, syncroHost, subdomainProblem, cleanId };
 // Ticket panel and labour timer (see the block above).
 Object.assign(module.exports, { ticketDetail, ticketHistory, ticketSettings, setTicketStatus, currentUserId, timerState, timerStart, timerStop, plainText });
 // Save this PC to Syncro without duplicates (see the block above).
 Object.assign(module.exports, { assetManaged, findTicketAssets, saveTicketAsset });
+Object.assign(module.exports, { searchCustomers, createCustomer, createTicket, findNewTickets });

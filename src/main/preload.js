@@ -268,6 +268,20 @@ contextBridge.exposeInMainWorld('syncroTicket', {
   }),
 });
 
+// Create ticket for a walk-in (Group C). Searching only reads. createTicket is
+// sent once per request id; main refuses a repeat and checks the issue type and
+// status against Syncro's own lists. findNewTicket looks after no answer came.
+contextBridge.exposeInMainWorld('syncroCreate', {
+  searchCustomers: (query) => ipcRenderer.invoke('syncro:searchCustomers', { query: typeof query === 'string' ? query : '' }),
+  ticketOptions: () => ipcRenderer.invoke('syncro:ticketOptions'),
+  createTicket: (a) => ipcRenderer.invoke('syncro:createTicket', {
+    requestId: a && a.requestId, customerId: a && a.customerId,
+    newCustomer: a && a.newCustomer ? { first: a.newCustomer.first, last: a.newCustomer.last, contact: a.newCustomer.contact } : undefined,
+    subject: a && a.subject, issueType: a && a.issueType, status: a && a.status, reported: a && a.reported,
+  }),
+  findNewTicket: (requestId) => ipcRenderer.invoke('syncro:findNewTicket', { requestId }),
+});
+
 // PC Builder: live Target stock for in-shop builds. Each call returns {ok, data|error}.
 contextBridge.exposeInMainWorld('pcb', {
   catalog: (args) => ipcRenderer.invoke('pcb:catalog', args),       // { slot, force } -> { items, ts, stale }

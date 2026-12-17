@@ -2,8 +2,8 @@
 
 // "Diagnosis and quote": tick what the checks found and the work needed, then
 // post a private diagnosis note, add the lines to the ticket, or make a Syncro
-// estimate, all from one dialog. Opened from the job bar (jobs-ui.js) through
-// window.tmDiagnosis.open(opener).
+// estimate, all from one dialog. Opened from the job bar (jobs-ui.js), the
+// ticket box's Quote button and the Parts tab, through window.tmDiagnosis.
 //
 // - What we found: the short results the tools reported in this run
 //   (window.TMJobs.results(), already cleaned to a small safe vocabulary).
@@ -43,6 +43,7 @@
     toast._t = setTimeout(() => { t.className = 'toast'; }, isError ? 6000 : 3200);
   }
   function customerView() {
+    if (window.tmPresent) return window.tmPresent.on();
     const p = document.getElementById('panel-pcbuilder');
     return !!(p && !p.hidden && p.getAttribute('data-view') === 'customer');
   }
@@ -359,10 +360,19 @@
     const d = { overlay, ticket, opener, busy: false, locked: false, closed: false, closeX: x, findRows: [], svcRows: [], partBox: null, price: pricing() };
     x.addEventListener('click', () => close());
 
-    if (!ticket || !d.price) {
-      panel.appendChild(el('p', 'dxq__empty', !ticket
-        ? 'No ticket is loaded, so there is nowhere to send a quote. Load the customer’s ticket in the top bar, then open this again.'
-        : 'The Parts & Quotes prices could not be read. Restart the app, then try again.'));
+    if (!ticket) {
+      // A walk-in: offer a way on (Group C, screen 21). These only open the next screen.
+      panel.appendChild(el('p', 'dxq__empty', 'There is no ticket loaded, so there is nowhere to send a quote. Pick the customer’s ticket, or create one.'));
+      const acts = el('div', 'modal__actions');
+      const pick = btn('btn btn--ghost', 'Pick a ticket'); pick.id = 'dxqPick';
+      pick.setAttribute('data-ticket-picker', '');
+      pick.addEventListener('click', () => { const back = d.opener; close(); if (window.activeTicket && window.activeTicket.openPicker) window.activeTicket.openPicker(back && back.isConnected ? back : null); });
+      const make = btn('btn btn--primary', 'Create ticket…'); make.id = 'dxqCreate';
+      make.addEventListener('click', () => { const back = d.opener; close(); if (window.tmTicketCreate) window.tmTicketCreate.open(back && back.isConnected ? back : null); });
+      acts.append(pick, make);
+      panel.appendChild(acts);
+    } else if (!d.price) {
+      panel.appendChild(el('p', 'dxq__empty', 'The Parts & Quotes prices could not be read. Restart the app, then try again.'));
       const acts = el('div', 'modal__actions');
       const c = btn('btn btn--ghost', 'Close'); c.addEventListener('click', () => close());
       acts.appendChild(c);
@@ -469,14 +479,29 @@
     d.overlay.remove();
     // The job bar is rebuilt when a step changes (a send marks "Quote parts and
     // labour" done), so the button that opened this may have been replaced.
+    // It may also have been the ticket box's Quote button or the Parts tab's.
+    const shown = (n) => !!(n && n.isConnected && !n.disabled && n.offsetParent !== null);
     let back = d.opener;
-    if (!(back && back.isConnected)) back = document.querySelector('#jobBar .jobbar__quote');
-    if (back && back.isConnected && !back.disabled && document.activeElement === document.body) { try { back.focus(); } catch { /* ignore */ } }
+    if (!shown(back)) back = ['#ticketQuote', '#partsQuote', '#jobBar .jobbar__quote'].map((q) => document.querySelector(q)).find(shown) || null;
+    if (back && (document.activeElement === document.body || !document.activeElement)) { try { back.focus(); } catch { /* ignore */ } }
   }
 
-  window.tmDiagnosis = { open: (opener) => open(opener), close: () => close() };
+  // One way to make a button that opens this dialog (the job bar, the ticket
+  // box and the Parts tab all use the same dialog).
+  function opener(cls, label) {
+    const b = btn(cls || 'btn btn--sm btn--ghost', label || 'Diagnosis and quote');
+    b.addEventListener('click', () => open(b));
+    return b;
+  }
+
+  window.tmDiagnosis = { open: (from) => open(from), close: () => close(), opener };
 
   window.addEventListener('DOMContentLoaded', () => {
+    // The ticket box's Quote button and the Parts tab's Diagnosis and quote.
+    for (const id of ['ticketQuote', 'partsQuote']) {
+      const b = document.getElementById(id);
+      if (b) b.addEventListener('click', () => open(b));
+    }
     if (window.activeTicket && window.activeTicket.onChange) {
       window.activeTicket.onChange((t) => {
         const d = dlg;

@@ -100,7 +100,64 @@
   // hint: a tool's own result is never replaced by one of these.
   function jobNote(key, text, kind) { if (window.TMJobs) window.TMJobs.signal(key, { text, kind, done: false, hint: true }); }
 
+  // ---- Show customer (Group C, screen 27): the same readings in plain words ----
+  // Storage, Battery, Crashes, Devices, and Temperature when a before-and-after
+  // load pair exists. No Network ("gotchas" are for the technician).
+  let cust = null; // { storage, battery, crashes, devices } from the last quick checks
+  const CUST_WORD = { good: 'Healthy', warn: 'Worth keeping an eye on', bad: 'Worth replacing soon' };
+  function custTile(title, val, sub, cls) {
+    const t = el('section', 'ov-tile' + (cls ? ' ov-tile--' + cls : ''));
+    t.setAttribute('role', 'listitem');
+    t.append(el('div', 'ov-tile__title', title), el('div', 'ov-tile__val', val), el('div', 'ov-tile__sub', sub));
+    return t;
+  }
+  function renderCustomer() {
+    if (!els.cust) return;
+    const on = !!(window.tmPresent && window.tmPresent.from() === 'overview');
+    els.cust.hidden = !on;
+    if (!on) { els.custGrid.textContent = ''; els.custHead.textContent = ''; return; }
+    const c = cust || {};
+    const tiles = [];
+    const notes = [];
+    let worst = '';
+    const bump = (cls) => { if (cls === 'bad') worst = 'bad'; else if (cls === 'warn' && worst !== 'bad') worst = 'warn'; };
+    if (c.storage) {
+      bump(c.storage.cls);
+      tiles.push(custTile('Storage', c.storage.health + '%', CUST_WORD[c.storage.cls] || 'Healthy', c.storage.cls));
+      if (c.storage.cls === 'warn') notes.push('The storage drive is worth keeping an eye on.');
+      if (c.storage.cls === 'bad') notes.push('The storage drive is wearing out and is worth replacing soon.');
+    }
+    if (c.battery) {
+      bump(c.battery.cls);
+      tiles.push(custTile('Battery', c.battery.health + '%', CUST_WORD[c.battery.cls] || 'Healthy', c.battery.cls));
+      if (c.battery.cls === 'warn') notes.push('The battery is worth keeping an eye on.');
+      if (c.battery.cls === 'bad') notes.push('The battery is worn and is worth replacing.');
+    }
+    if (c.crashes) {
+      const n = c.crashes.n;
+      if (n) { bump('warn'); notes.push('It has stopped unexpectedly ' + (n === 1 ? 'once' : n + ' times') + ' in the last 30 days.'); }
+      tiles.push(custTile('Crashes', n ? String(n) : 'None', 'in the last 30 days', n ? 'warn' : 'good'));
+    }
+    if (c.devices) {
+      const n = c.devices.n;
+      if (n) { bump('warn'); notes.push('Some of its hardware needs a driver looking at.'); }
+      tiles.push(custTile('Devices', n ? n + ' to look at' : 'All working', n ? 'with a driver problem' : 'no driver problems', n ? 'warn' : 'good'));
+    }
+    const temp = window.TMThermal && window.TMThermal.customerTile ? window.TMThermal.customerTile() : null;
+    if (temp) {
+      bump(temp.cls);
+      tiles.push(custTile('Temperature', temp.val, temp.sub, temp.cls));
+      if (temp.cls === 'bad') notes.push('It still runs very hot when it is working hard.');
+    }
+    els.custGrid.textContent = '';
+    tiles.forEach((t) => els.custGrid.appendChild(t));
+    els.custHead.className = 'ov-headline ov-headline--' + (worst === 'bad' ? 'bad' : worst === 'warn' ? 'warn' : 'good');
+    els.custHead.textContent = !tiles.length ? 'Your computer’s checks are still running.'
+      : (worst === 'bad' ? 'Your computer needs some attention.' : 'Your computer is in good working order.') + (notes.length ? ' ' + notes.join(' ') : '');
+  }
+
   function render(drRes, batRes, crRes, devRes, netRes) {
+    cust = {};
     const attention = [];
     let failed = 0;   // quick checks that could not be read at all
     let maxSev = '';  // worst tile severity seen ('bad' outranks 'warn')
@@ -130,6 +187,7 @@
         bump(cls);
         if (worst < 85) attention.push('a drive at ' + worst + '% health');
         if (unknown > 0) attention.push(unknown + ' drive' + (unknown === 1 ? '' : 's') + ' whose SMART can’t be read');
+        cust.storage = { health: worst, cls };
         const sub = ds.length + ' drive' + (ds.length === 1 ? '' : 's') + ' · worst health' + (unknown ? ' · ' + unknown + ' unreadable' : '');
         els.grid.appendChild(tile('drives', 'Drive Health', worst + '%', sub, cls));
         // A drive that cannot be read is never part of a green result.
@@ -159,6 +217,7 @@
       if (wear != null) jobNote('battery', g.health + '% health', g.cls === 'good' ? 'ok' : g.cls);
       if (wear == null) { attention.push('battery wear unreadable'); els.grid.appendChild(tile('battery', 'Battery', '?', 'wear could not be read', 'warn')); }
       else {
+        cust.battery = { health: g.health, cls: ['good', 'warn', 'bad'].includes(g.cls) ? g.cls : 'warn' };
         if (wear >= 25) attention.push('battery ' + wear + '% worn');
         els.grid.appendChild(tile('battery', 'Battery', g.health + '%', 'health · ' + wear + '% worn', g.cls));
       }
@@ -175,6 +234,7 @@
       const dumps = tl.recent;
       const olderTxt = tl.older ? tl.older + ' older dump' + (tl.older === 1 ? '' : 's') + ' on file' : '';
       const cls = dumps > 0 ? 'warn' : 'good';
+      cust.crashes = { n: dumps };
       bump(cls);
       if (dumps > 0) attention.push(dumps + ' recent crash dump' + (dumps === 1 ? '' : 's'));
       els.grid.appendChild(tile('crash', 'Crashes', String(dumps), dumps ? 'recent blue screens' : olderTxt ? 'no recent crashes · ' + olderTxt : 'no recent crashes', cls));
@@ -190,6 +250,7 @@
     // Devices
     if (devRes && devRes.ok && devRes.data) {
       const pc = num(devRes.data.problemCount);
+      cust.devices = { n: pc };
       const cls = pc > 0 ? 'bad' : 'good';
       bump(cls);
       if (pc > 0) attention.push(pc + ' device problem' + (pc === 1 ? '' : 's'));
@@ -238,6 +299,7 @@
         done: failed === 0,
       });
     }
+    renderCustomer();
   }
 
   // Recent and older crash dumps (see TMCrash.tally in crash-ui.js).
@@ -259,7 +321,11 @@
     els.grid = $('#overviewGrid');
     els.refresh = $('#overviewRefresh');
     els.passport = $('#overviewPassport');
+    els.cust = $('#overviewCustomer'); els.custHead = $('#ovCustHead'); els.custGrid = $('#ovCustGrid');
+    els.present = $('#overviewPresent');
     if (!els.grid) return;
+    if (els.present) els.present.addEventListener('click', () => { if (window.tmPresent) window.tmPresent.set(true, 'overview', els.present); });
+    if (window.tmPresent) window.tmPresent.onChange(renderCustomer);
     // Refresh reads again: drop any warmed results first, or pf() would hand back the old ones.
     els.refresh && els.refresh.addEventListener('click', () => { if (window.TMPrefetch) ['drives', 'battery', 'crash', 'devices', 'net'].forEach((k) => window.TMPrefetch.take(k)); loaded = false; load(); });
     els.passport && els.passport.addEventListener('click', openReport);

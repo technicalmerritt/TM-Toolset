@@ -24,7 +24,7 @@
   const sendingNotes = new Set();
 
   function customerView() {
-    return !!document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]');
+    return (window.tmPresent ? window.tmPresent.on() : !!document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]'));
   }
 
   // subject: ticket comment subject; html: comment body (HTML)

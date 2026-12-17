@@ -34,7 +34,7 @@
   // that guard threw ReferenceError and silently did nothing.
   function toast(msg, err, ms) { const t = $('#toast'); if (!t) return; t.textContent = msg; t.className = 'toast toast--show' + (err ? ' toast--error' : ''); clearTimeout(toast._t); toast._t = setTimeout(() => (t.className = 'toast'), ms || 3600); }
   // PC Builder's Customer view is on screen: never show customer names then.
-  function customerView() { return !!document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]'); }
+  function customerView() { return (window.tmPresent ? window.tmPresent.on() : !!document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]')); }
   function closable() { return !busy || phase === 'check'; }
   function status(msg, kind) {
     els.status.textContent = msg || '';

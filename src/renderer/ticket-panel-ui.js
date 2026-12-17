@@ -43,7 +43,7 @@
   }
   function customerView() {
     const p = $('panel-pcbuilder');
-    return !!(p && !p.hidden && p.getAttribute('data-view') === 'customer');
+    return (window.tmPresent ? window.tmPresent.on() : !!(p && !p.hidden && p.getAttribute('data-view') === 'customer'));
   }
   const api = () => window.syncroTicket;
 
@@ -409,6 +409,8 @@
       new MutationObserver(() => { if (open && customerView()) closePanel(false); })
         .observe(pcb, { attributes: true, attributeFilter: ['data-view', 'hidden'] });
     }
+    // Show customer (Overview or report) switched on: the same.
+    if (window.tmPresent) window.tmPresent.onChange((on) => { if (on && open) closePanel(false); });
   }
 
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', init);

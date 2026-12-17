@@ -57,7 +57,7 @@
   }
   function customerView() {
     const p = $('panel-pcbuilder');
-    return !!(p && !p.hidden && p.getAttribute('data-view') === 'customer');
+    return (window.tmPresent ? window.tmPresent.on() : !!(p && !p.hidden && p.getAttribute('data-view') === 'customer'));
   }
   const api = () => window.syncroTicket;
 
@@ -481,6 +481,7 @@
       new MutationObserver(() => { if (dlg && !busy && customerView()) closeDialog(false); })
         .observe(pcb, { attributes: true, attributeFilter: ['data-view', 'hidden'] });
     }
+    if (window.tmPresent) window.tmPresent.onChange((on) => { if (on && dlg && !busy) closeDialog(false); });
   }
 
   // For the customer report's "Stop the labour timer…" button. It only opens

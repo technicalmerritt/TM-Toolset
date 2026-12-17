@@ -38,7 +38,7 @@
     toast._t = setTimeout(() => (t.className = 'toast'), 3600);
   }
   function customerView() {
-    return !!document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]');
+    return (window.tmPresent ? window.tmPresent.on() : !!document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]'));
   }
   function ticket() {
     return (window.activeTicket && window.activeTicket.get && window.activeTicket.get()) || null;

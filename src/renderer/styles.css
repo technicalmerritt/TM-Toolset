@@ -3666,22 +3666,22 @@ h3.pcb-sub { margin: 0; }
 
 /* PC Builder Customer view: no menu, search, ticket box or tech banners. */
 .present-chip, .present-back { display: none; }
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .sidebar,
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .nav-toggle,
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .qf-btn,
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .activity,
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #ticketControl,
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #updBanner,
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #licBanner,
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #elevBanner,
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .nav-tip { display: none !important; }
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .present-chip {
+body[data-present="customer"] .sidebar,
+body[data-present="customer"] .nav-toggle,
+body[data-present="customer"] .qf-btn,
+body[data-present="customer"] .activity,
+body[data-present="customer"] #ticketControl,
+body[data-present="customer"] #updBanner,
+body[data-present="customer"] #licBanner,
+body[data-present="customer"] #elevBanner,
+body[data-present="customer"] .nav-tip { display: none !important; }
+body[data-present="customer"] .present-chip {
   display: inline-flex; align-items: center; margin-left: auto; padding: 4px 11px; border-radius: 999px;
   font-size: 12px; font-weight: 600; color: var(--text);
   background: color-mix(in srgb, var(--accent) 20%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
 }
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .present-back { display: inline-flex; }
+body[data-present="customer"] .present-back { display: inline-flex; }
 
 /* ================= Guided jobs ================= */
 /* Layout: a "What's the job?" card grid, or the chosen job's step list, at the
@@ -3759,7 +3759,7 @@ body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .present-back { d
 .jobbar__next { color: var(--text-dim); }
 .jobbar .btn { flex: 0 0 auto; white-space: nowrap; }
 /* The customer must never see the technician's job bar. */
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .jobbar { display: none !important; }
+body[data-present="customer"] .jobbar { display: none !important; }
 
 /* ================= This PC in Syncro (thispc-ui.js) ==========
    Layout: a green chip to the left of the ticket box when Syncro has an open
@@ -3781,8 +3781,8 @@ body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .jobbar { display
 :root[data-tone="light"] .ticket__found { background: color-mix(in srgb, #3ec07a 14%, var(--bg)); }
 :root[data-tone="light"] .ticketwarn { background: color-mix(in srgb, #f3b23c 16%, var(--bg)); }
 /* The customer must never see either of these, and they are not printed. */
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .ticket__found,
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .ticketwarn { display: none !important; }
+body[data-present="customer"] .ticket__found,
+body[data-present="customer"] .ticketwarn { display: none !important; }
 @media print { .ticketwarn { display: none !important; } }
 /* Nothing to see: it only stops clicks for the few seconds an action waits for the
    "this PC" lookup, so the dialog the action came from cannot be closed underneath it. */
@@ -3910,8 +3910,8 @@ body:has(#ticketPanelWrap:not([hidden])) .toast,
 body:has(#timerModal:not([hidden])) .toast { z-index: 960; }
 
 /* The customer must never see the ticket panel or the timer dialog. */
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #ticketPanelWrap,
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #timerModal { display: none !important; }
+body[data-present="customer"] #ticketPanelWrap,
+body[data-present="customer"] #timerModal { display: none !important; }
 /* Nor does a printed report: the panel and the dialog are never part of a printout. */
 @media print { #ticketPanelWrap, #timerModal { display: none !important; } }
 /* ================= end of ticket panel and labour timer ================= */
@@ -3956,8 +3956,8 @@ body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #timerModal { dis
 :root[data-tone="light"] .asv__note, :root[data-tone="light"] .asv__hint { color: color-mix(in srgb, var(--text) 74%, var(--bg)); }
 
 /* The customer never sees these dialogs. */
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #assetModal,
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #idevAssetModal { display: none !important; }
+body[data-present="customer"] #assetModal,
+body[data-present="customer"] #idevAssetModal { display: none !important; }
 /* Nor are they part of a printout. */
 @media print { #assetModal, #idevAssetModal { display: none !important; } }
 /* ================= end of Save this PC to Syncro ================= */
@@ -4001,7 +4001,7 @@ body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #idevAssetModal {
   .stk-table th, .stk-table td { padding: 7px 8px; }
 }
 /* The customer must never see this page. */
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #stickCard { display: none !important; }
+body[data-present="customer"] #stickCard { display: none !important; }
 /* ================= end of Data on this stick ================= */
 /* ================= Issue Scanner cards: Windows 11 readiness and security check (feat/cards) =================
    Layout: two cards side by side at the top of the scan results (one column when
@@ -4058,7 +4058,7 @@ body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #stickCard { disp
 :root[data-tone="light"] .scard__pill--warn { background: color-mix(in srgb, #f3b23c 16%, var(--bg)); }
 :root[data-tone="light"] .scard__pill--flat { background: var(--bg); }
 /* Not part of PC Builder's Customer view, and not printed with the page. */
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #scanCards { display: none !important; }
+body[data-present="customer"] #scanCards { display: none !important; }
 @media print { #scanCards .scard__actions, #scanCards .scard__link, #scanCards .scard__toggle { display: none !important; } }
 /* ================= end of Issue Scanner cards ================= */
 /* ================= Diagnosis and quote (feat/quote) =================
@@ -4128,8 +4128,8 @@ body:has(#dxqModal) .toast { z-index: 960; }
 .parts-svc__err:empty { display: none; }
 
 /* The customer must never see the dialog or its opener, and neither is printed. */
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) #dxqModal,
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .jobbar__quote { display: none !important; }
+body[data-present="customer"] #dxqModal,
+body[data-present="customer"] .jobbar__quote { display: none !important; }
 @media print { #dxqModal { display: none !important; } }
 /* ================= end of Diagnosis and quote ================= */
 
@@ -4320,4 +4320,67 @@ body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .jobbar__quote { 
 .psw-result p { margin: 0; font-size: 13px; }
 .psw-foot__note { font-size: 12.5px; }
 /* The customer must never see these technician panels or dialogs. */
-body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .psw-modal { display: none !important; }
+body[data-present="customer"] .psw-modal { display: none !important; }
+
+/* ================= Group C: hand-over and tickets ================= */
+/* Quote in the ticket box (screen 20): the same dialog as the job bar. */
+.ticket__quote { position: relative; border-color: var(--border); color: var(--text); }
+.ticket__quote:hover { background: var(--bg-elev); color: var(--text); border-color: var(--accent); }
+.ticket__new { position: absolute; top: -8px; right: -6px; padding: 0 4px; border-radius: 4px; font-size: 9px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; line-height: 14px; background: var(--accent); color: var(--on-accent); }
+/* Walk-ins (screen 21): Create ticket from the picker, the checklist and the quote. */
+.ticket__pickfoot { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 8px; padding: 8px 2px 2px; border-top: 1px solid var(--border); }
+.ticket__pickfoot small { font-size: 11px; }
+.ck-walkin { align-items: flex-start; flex-wrap: wrap; margin: 0 0 12px; }
+.ck-walkin__text { display: block; margin-top: 2px; }
+.ck-walkin__acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.rep-noticket { margin: 8px 0 0; font-size: 12.5px; }
+/* Create a ticket (screens 22 and 23): a panel from the right, like the ticket panel. */
+.tkc { width: min(560px, 100%); }
+.tkc-search { min-width: 0; padding: 8px 11px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; }
+.tkc-search:focus { border-color: var(--accent); outline: none; }
+.tkc__stat { margin: 0; font-size: 13px; color: var(--text-dim); }
+.tkc__stat--bad { color: var(--bad-text, #ff9aa5); }
+.tkc-cands { display: grid; gap: 10px; }
+.tkc-cand .bk-marks { margin-left: auto; }
+.tkc-new { padding: 12px 14px; border: 1px dashed var(--border); border-radius: 12px; }
+.tkc-new--on { border-style: solid; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 5%, var(--bg-elev)); }
+.tkc-new__head { display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 14px; }
+.tkc-new__head input { accent-color: var(--accent); }
+.tkc-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 12px; margin-top: 10px; }
+.tkc-fld { margin: 0; min-width: 0; }
+.tkc-fld--wide { grid-column: 1 / -1; }
+.tkc-fld input:disabled { opacity: .5; }
+.tkc-fld .select { width: 100%; }
+.tkc-foot { margin-top: 0; }
+.tkc-result:empty { display: none; }
+@media (max-width: 520px) { .tkc-form { grid-template-columns: minmax(0, 1fr); } }
+/* Show customer (screens 27 and 28). The same switch as PC Builder's Customer
+   view: body[data-present="customer"]. Everything for the technician goes. */
+body[data-present="customer"] #jobHost,
+body[data-present="customer"] #toast,
+body[data-present="customer"] #ticketQuote,
+body[data-present="customer"] #ticketCreateWrap { display: none !important; }
+body[data-present-from="overview"] #panel-overview > .info-top,
+body[data-present-from="overview"] #overviewHeadline,
+body[data-present-from="overview"] #overviewGrid,
+body[data-present-from="report"] #panel-report > .info-top,
+body[data-present-from="report"] #reportForm,
+body[data-present-from="report"] #reportActions,
+body[data-present-from="report"] #repNoTicket,
+body[data-present-from="report"] #reportSent,
+body[data-present-from="report"] #reportUnsent,
+body[data-present-from="report"] #reportSeg,
+body[data-present-from="report"] #reportProg,
+body[data-present-from="report"] #reportStatus { display: none !important; }
+.present-back { white-space: nowrap; }
+/* The Overview in plain words, in bigger type. */
+.ov-cust { display: flex; flex-direction: column; gap: 14px; max-width: 980px; }
+.ov-cust .ov-headline { margin: 0; font-size: 22px; line-height: 1.4; padding: 16px 20px; }
+.ov-cust .ov-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.ov-cust .ov-tile { cursor: default; padding: 18px 20px; }
+.ov-cust .ov-tile:hover { border-color: var(--border); }
+.ov-cust .ov-tile__title { font-size: 16px; }
+.ov-cust .ov-tile__val { font-size: 34px; margin: 8px 0 4px; }
+.ov-cust .ov-tile__sub { font-size: 15px; }
+/* The report preview fills the screen in larger type; the report itself is unchanged. */
+body[data-present-from="report"] #reportPreview { zoom: 1.25; margin-top: 0; }

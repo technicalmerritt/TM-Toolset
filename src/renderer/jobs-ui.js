@@ -393,7 +393,7 @@
     return step.lock.map((id) => planned.steps.find((x) => x.id === id)).filter((x) => x && isOpen(x)).map((x) => x.title);
   }
   function quoteList(titles) { const q = titles.map((t) => '“' + t + '”'); return q.length > 1 ? q.slice(0, -1).join(', ') + ' and ' + q[q.length - 1] : q[0] || ''; }
-  function customerView() { const p = document.getElementById('panel-pcbuilder'); return !!(p && !p.hidden && p.getAttribute('data-view') === 'customer'); }
+  function customerView() { const p = document.getElementById('panel-pcbuilder'); return (window.tmPresent ? window.tmPresent.on() : !!(p && !p.hidden && p.getAttribute('data-view') === 'customer')); }
   let finishing = false;
   async function finish() {
     if (!entry || !entry.job || finishing) return;
@@ -870,9 +870,9 @@
   // "Diagnosis and quote" (diagnosis-ui.js), when this build has it.
   function quoteOpener(bar) {
     if (!(window.tmDiagnosis && window.tmDiagnosis.open)) return;
-    const q = btn('btn btn--sm btn--ghost jobbar__quote', 'Diagnosis and quote');
+    const q = window.tmDiagnosis.opener ? window.tmDiagnosis.opener('btn btn--sm btn--ghost jobbar__quote', 'Diagnosis and quote') : btn('btn btn--sm btn--ghost jobbar__quote', 'Diagnosis and quote');
+    if (!window.tmDiagnosis.opener) q.addEventListener('click', () => window.tmDiagnosis.open(q));
     q.dataset.fkey = 'bar:quote';
-    q.addEventListener('click', () => window.tmDiagnosis.open(q));
     bar.appendChild(q);
   }
 

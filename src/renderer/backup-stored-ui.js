@@ -53,7 +53,7 @@
     return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
   }
   function hhmm(ms) { try { return new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); } catch { return ''; } }
-  function customerView() { return !!document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]'); }
+  function customerView() { return (window.tmPresent ? window.tmPresent.on() : !!document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]')); }
   function currentTicket() { return (window.activeTicket && window.activeTicket.get) ? window.activeTicket.get() : null; }
   function pathOf(r) { return r.jobFolder + '\\' + r.pc + '\\' + r.kind + '\\' + r.stamp; }
   function rowById(id) { return data && Array.isArray(data.rows) ? data.rows.find((r) => r.id === id) : null; }

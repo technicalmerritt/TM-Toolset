@@ -1204,7 +1204,7 @@
       + '<li>Backup reference: ' + esc((isImage ? 'Image ' : 'Files ') + (String(d.stamp || '') || 'not known (stopped before it finished)')) + '</li></ul>';
     // Customer view is checked when the toast is shown: it can be turned on
     // while the question is open or Syncro answers.
-    const quiet = () => !!document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]');
+    const quiet = () => (window.tmPresent ? window.tmPresent.on() : !!document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]'));
     let posted = false;
     try {
       // Wrong-customer fail-safe (thispc-ui.js): asks first while the amber warning is showing.

@@ -46,6 +46,8 @@
   let currentMeta = { number: null, customerName: null }; // identity of currentKey's ticket, captured at load so a flush during a switch stamps the OUTGOING ticket, not the new active one
   let saveTimer = null;
   let suppress = false;       // true while we populate the DOM, so it doesn't trigger a save
+  let holdFor = null;         // "Not now": the walk-in ticks stay on screen, unsaved, while this ticket is loaded
+  let asking = false;         // the carry-over question is on screen
 
   const NO_TICKET_TEXT = 'No ticket loaded: this checklist is not saved. Load a ticket in the top bar to keep it with the job.';
   function emptyState() { return { intake: { items: {}, note: '' }, qc: { items: {}, note: '' } }; }
@@ -87,8 +89,8 @@
     updateBadges();
   }
 
-  function sectionStats(section) {
-    const items = state[section].items || {};
+  function sectionStats(section, from) {
+    const items = ((from || state)[section] || {}).items || {};
     let set = 0, issues = 0;
     for (const def of DEFS[section]) {
       const st = items[def.id] && items[def.id].state;
@@ -208,6 +210,119 @@
     return out;
   }
 
+  // ---------- a walk-in: work done before there was a ticket (Group C, screen 24) ----------
+  function anyContent(st) {
+    for (const k of ['intake', 'qc']) {
+      if (((st[k] && st[k].note) || '').trim()) return true;
+      const items = (st[k] && st[k].items) || {};
+      for (const id of Object.keys(items)) if (items[id] && (items[id].state || (items[id].note || '').trim())) return true;
+    }
+    return false;
+  }
+  const hasWalkIn = () => currentKey == null && anyContent(state);
+  function countText(st) {
+    const a = sectionStats('intake', st), b = sectionStats('qc', st);
+    if (b.set && a.set) return a.set + ' of ' + a.total + ' intake and ' + b.set + ' of ' + b.total + ' QC ticked';
+    if (b.set) return b.set + ' of ' + b.total + ' QC ticked';
+    return a.set + ' of ' + a.total + ' ticked';
+  }
+  function dayText(ms) { const n = Number(ms); return n > 0 ? new Date(n).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''; }
+
+  // The ticket in the top bar changed (or the tab was opened). A walk-in's
+  // ticks are not thrown away: the app asks what to bring across.
+  function ticketChanged() {
+    const id = ticketId();
+    if (id === currentKey) { holdFor = null; updateWalkin(); return; }
+    if (holdFor != null && String(holdFor) === String(id)) { updateWalkin(); return; }
+    holdFor = null;
+    const walkIn = currentKey == null && id != null && (hasWalkIn() || (window.TMReport && window.TMReport.walkIn && window.TMReport.walkIn()));
+    if (walkIn) { carryOver(); return; }
+    loadForCurrentTicket();
+  }
+
+  async function carryOver() {
+    if (asking) return;
+    const t = window.activeTicket && window.activeTicket.get();
+    if (!t || t.id == null || currentKey != null) return;
+    asking = true;
+    try {
+      const id = t.id;
+      const num = String(t.number || '?');
+      const checks = [];
+      const hadTicks = hasWalkIn();
+      if (hadTicks) checks.push({ key: 'checklist', label: 'Intake checklist (' + countText(state) + ')', detail: 'Saved with ticket #' + num + ' on the stick.', checked: true });
+      checks.push({ key: 'report', label: 'Customer report: fill in the customer and ticket number', checked: true });
+      const ok = window.tmConfirm ? await window.tmConfirm({
+        title: 'Bring this visit’s work to ticket #' + num + '?',
+        message: (t.customerName ? t.customerName + ' · ' : '') + 'done before a ticket was loaded',
+        checks, okLabel: 'Bring it across', cancelLabel: 'Not now',
+      }) : false;
+      const now = window.activeTicket && window.activeTicket.get();
+      if (!now || String(now.id) !== String(id) || currentKey != null) return; // the ticket changed while asking
+      const want = (k) => { const c = checks.find((x) => x.key === k); return !!(c && c.checked); };
+      if (!ok) {
+        // "Not now": the ticks stay on screen, unsaved, until the app closes.
+        if (hadTicks) { holdFor = id; updateWalkin(); updateScope(); }
+        else loadForCurrentTicket();
+        return;
+      }
+      if (want('report') && window.TMReport && window.TMReport.fillFrom) window.TMReport.fillFrom(now);
+      if (!hadTicks || !want('checklist')) { holdFor = hadTicks ? id : null; if (hadTicks) { updateWalkin(); updateScope(); } else loadForCurrentTicket(); return; }
+      // Does the ticket already have a saved checklist?
+      let saved = null;
+      try { const res = await window.checklist.get({ ticketId: id }); saved = res && res.ok ? res.data : null; } catch { saved = null; }
+      const again = window.activeTicket && window.activeTicket.get();
+      if (!again || String(again.id) !== String(id) || currentKey != null) return;
+      let use = state;
+      const savedState = normalize(saved);
+      if (saved && anyContent(savedState)) {
+        const day = dayText(saved.updatedAt);
+        const keepScreen = window.tmConfirm ? await window.tmConfirm({
+          title: 'Ticket #' + num + ' already has an intake checklist' + (day ? ', saved ' + day : ''),
+          message: 'Keep the one on screen (' + countText(state) + '), or use the saved one (' + countText(savedState) + ')? The other one is not kept.',
+          okLabel: 'Keep the one on screen', cancelLabel: 'Use the saved one',
+        }) : false;
+        const still = window.activeTicket && window.activeTicket.get();
+        if (!still || String(still.id) !== String(id) || currentKey != null) return;
+        use = keepScreen ? state : savedState;
+      }
+      // The walk-in's ticks now belong to this ticket and are saved with it.
+      holdFor = null;
+      currentKey = id;
+      currentMeta = { number: t.number || null, customerName: t.customerName || null };
+      state = use;
+      renderAll();
+      tellJob(false);
+      updateScope();
+      updateWalkin();
+      if (els.del) els.del.textContent = 'Delete this checklist';
+      clearTimeout(saveTimer); saveTimer = null;
+      await doSave();
+    } finally { asking = false; }
+  }
+
+  function updateScope() {
+    if (!els.scope) return;
+    const t = window.activeTicket && window.activeTicket.get();
+    if (holdFor != null && t && String(t.id) === String(holdFor)) { els.scope.textContent = 'Not saved: these ticks were made before ticket #' + t.number + ' was loaded.'; return; }
+    els.scope.textContent = (t && currentKey != null)
+      ? ('Checklist for ticket #' + t.number + (t.customerName ? ' — ' + t.customerName : ''))
+      : NO_TICKET_TEXT;
+  }
+  // The amber box with a way on: pick or create a ticket, or bring the ticks across.
+  function updateWalkin() {
+    if (!els.walk) return;
+    const t = window.activeTicket && window.activeTicket.get();
+    const held = holdFor != null && t && String(t.id) === String(holdFor) && currentKey == null;
+    const none = !t && currentKey == null;
+    els.walk.hidden = !(held || none);
+    if (els.walk.hidden) return;
+    els.walkTitle.textContent = held ? 'Not saved: made before ticket #' + t.number + ' was loaded' : 'Not saved: no ticket is loaded';
+    els.walkText.textContent = held ? 'Your ticks are kept until you close the app. Bring them across to keep them with ticket #' + t.number + '.'
+      : 'Your ticks are kept until you close the app. Pick or create a ticket to keep this checklist with the job.';
+    els.pick.hidden = held; els.create.hidden = held; els.carry.hidden = !held;
+  }
+
   async function loadForCurrentTicket() {
     // Flush any pending debounced edit for the ticket we're leaving, so a quick
     // edit-then-switch can't drop the last change (state is about to be replaced).
@@ -237,6 +352,8 @@
         : NO_TICKET_TEXT;
     }
     if (els.del) els.del.textContent = key == null ? 'Clear checklist' : 'Delete this checklist';
+    holdFor = null;
+    updateWalkin();
     markSaved('');
   }
 
@@ -311,7 +428,8 @@
   // when no ticket is loaded, where nothing was saved in the first place).
   async function doDelete() {
     const key = currentKey;
-    if (ticketId() !== key) { loadForCurrentTicket(); return; }
+    const held = key == null && holdFor != null;
+    if (ticketId() !== key && !held) { loadForCurrentTicket(); return; }
     const ok = window.tmConfirm ? await window.tmConfirm({
       title: key == null ? 'Clear this checklist?' : 'Delete this checklist?',
       message: key == null
@@ -330,6 +448,8 @@
     renderAll();
     tellJob(false);
     markSaved(key == null ? 'Cleared' : 'Deleted');
+    // The walk-in's ticks were cleared: the loaded ticket's own checklist shows now.
+    if (held) { holdFor = null; loadForCurrentTicket(); }
   }
 
   function rowsHtml(section) {
@@ -397,7 +517,16 @@
     els.scope = document.getElementById('ckScope');
     els.post = document.getElementById('ckPost');
     els.del = document.getElementById('ckDelete');
+    els.walk = document.getElementById('ckWalkin');
+    els.walkTitle = document.getElementById('ckWalkinTitle');
+    els.walkText = document.getElementById('ckWalkinText');
+    els.pick = document.getElementById('ckPick');
+    els.create = document.getElementById('ckCreate');
+    els.carry = document.getElementById('ckCarry');
     if (!els.intakeList) return;
+    if (els.pick) els.pick.addEventListener('click', () => { if (window.activeTicket && window.activeTicket.openPicker) window.activeTicket.openPicker(els.pick); });
+    if (els.create) els.create.addEventListener('click', () => { if (window.tmTicketCreate) window.tmTicketCreate.open(els.create); });
+    if (els.carry) els.carry.addEventListener('click', () => { holdFor = null; carryOver(); });
 
     renderAll();
 
@@ -414,7 +543,7 @@
     // Load (or reload for the current ticket) whenever the tab is opened — the
     // ticket in the bar may have changed since last time.
     const tab = document.querySelector('.tab[data-tab="checklist"]');
-    if (tab) tab.addEventListener('click', () => { if (ticketId() !== currentKey) loadForCurrentTicket(); });
+    if (tab) tab.addEventListener('click', () => { if (ticketId() !== currentKey) ticketChanged(); });
 
     // First load (handles the case where the app reopens on this tab).
     loadForCurrentTicket();
@@ -425,7 +554,7 @@
     // the tab-click handler; onChange fires once immediately on subscribe, which
     // the guard no-ops (currentKey already equals the live ticket after first load).
     if (window.activeTicket && window.activeTicket.onChange) {
-      window.activeTicket.onChange(() => { if (ticketId() !== currentKey) loadForCurrentTicket(); });
+      window.activeTicket.onChange(() => { if (ticketId() !== currentKey || holdFor != null) ticketChanged(); });
     }
   });
 })();

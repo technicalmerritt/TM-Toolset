@@ -127,6 +127,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // "Back to tech view" in the top bar while PC Builder shows Customer view.
   const back = document.getElementById('presentBack');
   if (back) back.addEventListener('click', () => {
+    // present.js handles every customer view (Group C); this is the fallback.
+    if (window.tmPresent) return;
     const t = document.getElementById('pcbViewTech');
     // This button disappears once Tech view is back, so focus moves to the
     // PC Builder's own Tech view button rather than being lost.

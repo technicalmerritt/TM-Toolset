@@ -183,6 +183,9 @@
     built = null; builtTicket = null; pdfSaved = false; sentOk = false; buildSeq++;
     els.preview.innerHTML = '';
     els.pdf.disabled = true; els.print.disabled = true; els.save.disabled = true; els.syncro.disabled = true;
+    if (els.present) els.present.disabled = true;
+    // Show customer on the report ends if the report goes.
+    if (window.tmPresent && window.tmPresent.from() === 'report') window.tmPresent.leave();
     els.reveal.hidden = true;
     els.seg.hidden = true;
     setSent(null);
@@ -274,6 +277,7 @@
       show('customer');
       els.seg.hidden = false;
       els.pdf.disabled = false; els.print.disabled = false; els.save.disabled = false; els.syncro.disabled = posting;
+      if (els.present) els.present.disabled = false;
       els.build.classList.remove('btn--primary'); els.build.classList.add('btn--ghost');
       els.pdf.classList.remove('btn--ghost'); els.pdf.classList.add('btn--primary');
       if (builtTicket) { els.unsent.textContent = 'Not sent to ticket #' + builtTicket.number + ' yet.'; els.unsent.hidden = false; }
@@ -642,6 +646,7 @@
   // PC Builder's Customer view is on screen: the report waits until it is
   // closed before it switches tab (the customer must never see it pop up).
   function customerView() {
+    if (window.tmPresent) return window.tmPresent.on();
     const p = document.getElementById('panel-pcbuilder');
     return !!(p && !p.hidden && p.getAttribute('data-view') === 'customer');
   }
@@ -781,6 +786,13 @@
     els.save.addEventListener('click', doSave);
     els.syncro.addEventListener('click', doSyncro);
     els.reveal.addEventListener('click', reveal);
+    // Show customer: the customer copy only, in bigger type, everything else hidden.
+    els.present = $('#repPresent');
+    if (els.present) els.present.addEventListener('click', () => {
+      if (!built || !window.tmPresent) return;
+      show('customer');
+      window.tmPresent.set(true, 'report', els.present);
+    });
     for (const b of els.segBtns) b.addEventListener('click', () => show(b.dataset.copy));
     // A held Enter repeats the click: only the first press posts.
     els.syncro.addEventListener('keydown', (e) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); });
@@ -794,13 +806,22 @@
     if (window.activeTicket && window.activeTicket.onChange) {
       window.activeTicket.onChange((t) => {
         const id = (t && t.id) || null;
+        noTicketHint();
         if (lastTicketId === undefined) { lastTicketId = id; return; } // first call on subscribe
         if (id === lastTicketId) return;
+        const walkIn = lastTicketId === null && id !== null;
         lastTicketId = id;
         clearTimeout(noteTimer);
-        els.customer.value = (t && t.customerName) || '';
-        els.ticket.value = (t && t.number) || '';
-        els.notes.value = '';
+        if (walkIn) {
+          // A walk-in's ticket was just picked or created (Group C, screen 24): what was
+          // typed before is kept. Empty fields are filled; typed ones change only
+          // when "Bring it across" says so (fillFrom).
+          if (!els.customer.value && !els.ticket.value) { els.customer.value = (t && t.customerName) || ''; els.ticket.value = (t && t.number) || ''; }
+        } else {
+          els.customer.value = (t && t.customerName) || '';
+          els.ticket.value = (t && t.number) || '';
+          els.notes.value = '';
+        }
         invalidate();
         if (!finishing) showProg(false);
         loadNote(t);
@@ -820,5 +841,23 @@
     });
   });
 
-  window.TMReport = Object.freeze({ open, build: (o) => build(o), finishJob });
+  // "No ticket is loaded": a hint under the buttons, so Send to Syncro being off makes sense.
+  function noTicketHint() {
+    const h = document.getElementById('repNoTicket');
+    if (h) h.hidden = !!ticketNow();
+  }
+  // A walk-in typed something into the report before there was a ticket.
+  function walkIn() { return !!(els.customer && (els.customer.value.trim() || els.ticket.value.trim() || els.notes.value.trim())); }
+  // "Bring it across": the loaded ticket's customer and number go in.
+  function fillFrom(t) {
+    const now = ticketNow();
+    if (!els.customer || !t || !now || String(now.id) !== String(t.id)) return;
+    els.customer.value = now.customerName || '';
+    els.ticket.value = now.number || '';
+    invalidate();
+  }
+  // Show customer on the report: only ever the customer copy.
+  function customerCopy() { if (els.preview && view !== 'customer') show('customer'); return !!built; }
+
+  window.TMReport = Object.freeze({ open, build: (o) => build(o), finishJob, walkIn, fillFrom, customerCopy, hasReport: () => !!built });
 })();

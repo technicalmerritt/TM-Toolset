@@ -48,6 +48,7 @@
   // PC Builder's Customer view is shown to a walk-in customer. The loaded
   // ticket can belong to someone else, so its number and name are not shown.
   function customerView() {
+    if (window.tmPresent) return window.tmPresent.on();
     return !!document.querySelector('#panel-pcbuilder:not([hidden])[data-view="customer"]');
   }
   function foundToast() {
@@ -211,6 +212,9 @@
     },
     suggest,
     openPicker: (opener) => { if (els.picker) openPicker(opener); },
+    // Load a ticket by its number, read from Syncro exactly as typing it in the box
+    // (Create ticket uses this once Syncro has made the ticket).
+    load: (num) => (/^\d{1,12}$/.test(String(num)) ? lookup(String(num)) : Promise.resolve()),
   };
 
   window.addEventListener('DOMContentLoaded', () => {
@@ -235,6 +239,9 @@
     els.clear.addEventListener('click', clear);
     if (els.pickBtn) els.pickBtn.addEventListener('click', (e) => { e.stopPropagation(); if (els.picker.hidden) openPicker(); else closePicker(); });
     if (els.pickFilter) els.pickFilter.addEventListener('input', renderPicker);
+    // Walk-in with no ticket yet: Create ticket (ticket-create-ui.js) opens from the picker's foot.
+    const mk = $('#ticketCreateBtn');
+    if (mk) mk.addEventListener('click', () => { closePicker(); if (window.tmTicketCreate) window.tmTicketCreate.open(els.pickBtn); });
     if (els.picker) els.picker.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); escPicker(); } });
     // close the picker when clicking elsewhere
     document.addEventListener('click', (e) => { if (els.picker && !els.picker.hidden && !els.picker.contains(e.target) && e.target !== els.pickBtn && !(e.target.closest && e.target.closest('[data-ticket-picker]'))) closePicker(); });
