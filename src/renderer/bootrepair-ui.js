@@ -1056,7 +1056,7 @@
   function renderCheck(d) {
     const v = d.verdict || {};
     els.wcVerdict.className = 'br-result' + (v.tone === 'ok' ? ' br-result--ok' : (v.tone === 'warn' ? ' br-result--warn' : ''));
-    els.wcHead.textContent = v.headline || '';
+    els.wcHead.textContent = v.headline || 'Check result';
     els.wcHeadSub.textContent = v.sub || '';
     els.wcSub.textContent = d.sub || '';
     els.wcStopped.textContent = d.stoppedText || '';
