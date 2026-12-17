@@ -225,7 +225,8 @@ function DestLinks {
         # Only a place the backup has something for matters.
         $src = Join-Path $pp.src $rel
         if (-not (Test-Path -LiteralPath $src)) { continue }
-        if ($c -is [IO.DirectoryInfo]) { $dirs += $src } else { $files += $src }
+        # Left out by what it is in the backup (a folder or a file).
+        if (Test-Path -LiteralPath $src -PathType Container) { $dirs += $src } else { $files += $src }
         $res.count++
         continue
       }

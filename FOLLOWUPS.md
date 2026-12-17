@@ -1965,3 +1965,82 @@ releasing still need the owner's own go-ahead.** No version bump, no zip.
    after Stop now, after leaving the tab and after closing the app.
 5. DISM/SFC: the result parsing depends on English Windows output. Run both on
    a test PC and check the report's "What we did" line and the technician row.
+
+### Privacy and security review (whole branch)
+
+Tried to break: the NAS delete (path tricks, links, UNC, `..`, a folder that
+changed after the list, the stick), Restore files (newer files, links,
+OneDrive and Outlook, the stick), customer and NAS folder names (logs, sync,
+uploads, Syncro notes, HTML), Create ticket (duplicates, writes without a
+button press, the token, logs), Show customer (prices, part codes, saved
+builds, technician notes), the load test (limits, leaving the app, the
+renderer), and CSP, `innerHTML`, inline handlers and preload channels.
+Regression tests: `rv-groupc.test.js` (scratchpad), each one fails without
+its fix.
+
+**Fixed**
+- Restore files wrote through links already on this PC. Robocopy's `/XJ` only
+  covers the backup's side; a junction or symbolic link inside a folder being
+  restored to (say `Documents\Tools` pointing at `C:\Windows`) was written
+  through, as administrator. Every link inside a folder restored to is now
+  found first, without following it, and the backup's folder or file at that
+  place is left out (`/XD`, `/XF` with full source paths), in the check and in
+  the copy. The progress says "N places are links on this PC, so nothing was
+  copied into them" and that folder is not counted as all there. The older
+  copies put to one side are not written through a link either. A folder with
+  more than 100 such links is not copied at all.
+- NAS delete: a backup folder that is itself a link when the delete starts
+  (swapped in after the checks) is refused, so what it points at is never
+  emptied. The result says "reached through a link".
+- Create ticket: closing the panel after "Syncro didn't answer" and filling it
+  in again made a new request id, so the same ticket could be made twice. A
+  new request for the same customer and subject while an earlier one is still
+  going, or never got an answer, now joins the earlier one: it is told to look
+  first, and Look for it now from the new panel looks for the earlier request.
+  (Once a ticket was made and shown, a new panel is a new ticket.)
+- The "Edit target" error in `stored.ps1` and `restore-files.ps1` used curly
+  quotes in a file with no BOM, which Windows PowerShell 5.1 shows garbled.
+
+**Checked and found sound**
+- The page names backups only by ids from main's last list; main builds
+  every NAS path from the list; `stored.ps1` checks each folder again (plain
+  names, no link on the way down, inside the backups folder, manifest SHA
+  unchanged, still due) and never follows a link inside it. Logs: counts and
+  GB only. Syncro notes from delete and restore: counts only, private.
+- Restore: `/XO` keeps newer files; OneDrive and browser data go to separate
+  "Restored ..." folders on the Desktop, the Outlook store as `.pst` only;
+  every destination is under `C:\Users\<listed account>`.
+- Create ticket: only on the button and the confirm; phone, email and address
+  never reach the page; the token stays in main; logs hold ids and counts.
+- Show customer: the report shows only the customer copy (the technician copy
+  is not in the page); Overview shows plain-words tiles only; the ticket box,
+  job bar, quote and part-swap dialogs, toasts and banners are hidden.
+- Load test: main owns every limit (180 s, 95 °C, battery, heartbeat, window
+  close, crash, quit); the worker stops itself after 200 s.
+- No `innerHTML` with outside data, no inline handlers, CSP unchanged,
+  301 preload channels each with exactly one handler.
+
+**For the owner (not changed)**
+- "Open the … folder on the NAS" (Restore files, when a count is short)
+  opens a path built from the backup's own manifest with `shell.openPath`.
+  If someone with write access to the NAS made that place a file, Windows
+  would open (run) it. Anyone who can write to the NAS is already trusted
+  (Restore files copies what is there onto customer PCs), so this was left.
+  Say if it should only ever show the folder in Explorer instead.
+- What the customer reported goes on the new ticket as a public "Initial
+  Issue" comment (not emailed), as Syncro does by default. Say if it should be
+  private.
+- Samba (Synology and similar) can show a NAS-side symbolic link as a plain
+  folder, so neither the list nor the delete can tell it is a link. Only
+  someone working on the NAS itself can make one; TM Toolset's own backups
+  never contain links.
+
+**Bench checks on Windows (add to the list above)**
+6. Restore files with a junction inside the destination: `mklink /J
+   C:\Users\<test>\Documents\Tools C:\Temp\target`, and a `Tools` folder with
+   a file in the backup's Documents. The file must not appear in
+   `C:\Temp\target`, the progress must say a place is a link, and the result
+   must not say "All there". Check robocopy accepts the full source paths
+   after `/XD` and `/XF`.
+7. The legacy junctions in Documents (`My Music`, `My Pictures`, `My Videos`)
+   must not stop a normal Documents restore (the backup has nothing there).
