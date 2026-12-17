@@ -320,8 +320,8 @@
       els.info.appendChild(document.createTextNode('. Read from the NAS at ' + hhmm(data.readAt) + '. Backups are kept for ' + plural(data.keepDays, 'day') + ' (set in Edit target).' + (data.more ? ' Only the first 1,000 are shown.' : '')));
       els.dueN.textContent = String(dueRows().length);
       els.allN.textContent = String(total);
-      els.dueBtn.classList.toggle('job-opt--on', view === 'due');
-      els.allBtn.classList.toggle('job-opt--on', view === 'all');
+      els.dueBtn.classList.toggle('bk-filter--on', view === 'due');
+      els.allBtn.classList.toggle('bk-filter--on', view === 'all');
       els.dueBtn.setAttribute('aria-pressed', String(view === 'due'));
       els.allBtn.setAttribute('aria-pressed', String(view === 'all'));
       if (els.legendNoMan) els.legendNoMan.textContent = 'Images, and file backups made before 0.85, have no manifest. The dates come from the folder’s name and the ' + data.keepDays + '-day setting, or from this stick’s register when it has the backup.';

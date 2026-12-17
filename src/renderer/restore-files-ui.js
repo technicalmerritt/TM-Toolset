@@ -642,7 +642,7 @@
   function renderSteps() {
     for (const li of document.querySelectorAll('#rfSteps li')) {
       const n = Number(li.dataset.rfstep);
-      li.className = 'job-opt' + (n === S.step ? ' job-opt--on' : '') + (n < S.step ? ' bk-done' : '');
+      li.className = (n === S.step ? 'bk-on' : '') + (n < S.step ? ' bk-done' : '');
       if (n === S.step) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
     }
   }
@@ -671,7 +671,8 @@
   function wire() {
     els.host = $('#rfHost');
     if (!els.host) return;
-    if (window.backup && window.backup.onProgress) window.backup.onProgress(onProgress);
+    // Progress lines arrive through One-Click Backup's own listener
+    // (backup-ui.js), which passes them on while a restore is copying.
     window.addEventListener('tm-backup-sub', (e) => {
       if (e.detail !== 'restorefiles') return;
       if (!S.shown) {
@@ -691,6 +692,6 @@
     render();
   }
 
-  window.TMRestore = { isBusy: () => S.copying || S.checking, preselect };
+  window.TMRestore = { isBusy: () => S.copying || S.checking, preselect, progress: onProgress };
   window.addEventListener('DOMContentLoaded', wire);
 })();

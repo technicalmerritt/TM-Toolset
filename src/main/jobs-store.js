@@ -28,17 +28,19 @@ const STEP_IDS = new Set(['ticket', 'intake', 'asset', 'spec', 'updates', 'deblo
   'drives', 'battery', 'scan', 'quick', 'symptom', 'crash', 'thermals', 'backup', 'copy', 'verify', 'restore', 'quote', 'fix', 'cleanup', 'backups', 'qc',
   'report', 'power', 'boottools', 'firmware', 'board', 'auth', 'capacity', 'gpu', 'activation', 'av',
   'unbox', 'lookover', 'inside', 'dust', 'fans', 'paste', 'charger', 'screenkeys', 'drivenoise', 'basics', 'drain', 'reseat', 'cables',
-  'newdrive', 'newbattery']);
+  'newdrive', 'newbattery', 'bkcheck', 'filesopen']);
 // Every word a tool uses in a result ("3 problems found", "Worst drive 98%").
 const NOTE_WORDS = new Set(('all applied as at backup bloat check checks clean cleaned clear could crash crashes device disabled drive drivers estimate event events ' +
   'failed finished flagged found freed gb health install installed item items links look made major mb no not nothing of off ok on private problem problems ' +
   'readable ready record removed report run saved sent startup switched syncro ticked to wear worst yet ' +
-  'active antivirus chkdsk date defender dism emsisoft fix needs out repaired restart sfc up').split(' '));
-const NOTE_NUM = /^\d{1,4}(\.\d)?%?$/;
+  'active antivirus chkdsk date defender dism emsisoft fix needs out repaired restart sfc up ' +
+  'complete file files folder folders runs match matches restored there').split(' '));
+// A small number, or a count with thousands commas ("48,213").
+const NOTE_NUM = /^(\d{1,4}(\.\d)?%?|\d{1,3}(,\d{3}){1,2})$/;
 const MACHINE_RE = /^[A-Z0-9-]{4,40}$/;
 const STATES = new Set(['done', 'skip']);
 const KINDS = new Set(['', 'ok', 'warn', 'bad']);
-const OPT_KEYS = ['laptop', 'managed', 'data'];
+const OPT_KEYS = ['laptop', 'managed', 'data', 'move', 'dest'];
 // Drive Health's surface read tests, kept for the rest of the job so a restart
 // does not lose them: numbers only (disk number, its size, and the counts and
 // timings the test measured, and a hash standing for the drive). No model,

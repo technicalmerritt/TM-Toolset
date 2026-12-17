@@ -23,6 +23,12 @@
   let target = '';         // the step last opened from the list or the bar
   let barSig = '';         // what the bar is showing, so it is only rebuilt when that changes
   const seen = {};         // results tools have reported since the app opened on this PC
+  // "Carry on the data job here": the other PC's name, for this session only
+  // (drawn from the NAS, never saved on the stick).
+  let carried = null;      // { pc }
+  const carryChecked = new Map(); // ticket number -> the NAS row offered, or null
+  const carryHidden = new Set();  // ticket numbers "Not now" was pressed for
+  let carryBusy = false;
   const STALE_MS = 12 * 3600 * 1000;
 
   function $(s) { return document.querySelector(s); }
@@ -59,6 +65,7 @@
       // Questions this job asks default to the careful answer until changed.
       if (job.asks.includes('data') && typeof a.data !== 'boolean') a.data = true;
       if (job.asks.includes('managed') && typeof a.managed !== 'boolean') a.managed = false;
+      if (job.asks.includes('move') && typeof a.move !== 'boolean') a.move = false;
     }
     return a;
   }
@@ -205,16 +212,17 @@
   }
 
   // ---------- job lifecycle ----------
-  async function start(jobId) {
+  async function start(jobId, opts) {
     const job = D.JOBS.find((j) => j.id === jobId);
-    if (!job) return;
+    if (!job) return false;
     // The job already running: keep its ticks and just close the picker.
-    if (entry && entry.job === jobId && !stale) { pickerOpen = false; render(); const t = document.getElementById('jobPlanTitle'); if (t) t.focus(); return; }
-    if (entry && entry.job && entry.job !== jobId && !stale && counts().closed > 0) {
+    if (!opts && entry && entry.job === jobId && !stale) { pickerOpen = false; render(); const t = document.getElementById('jobPlanTitle'); if (t) t.focus(); return false; }
+    if (entry && entry.job && (entry.job !== jobId || opts) && !stale && counts().closed > 0) {
       const ok = window.tmConfirm ? await window.tmConfirm('Start “' + job.name + '” instead?\n\nThe ticks on the current job will be cleared.') : true;
-      if (!ok) return;
+      if (!ok) return false;
     }
-    entry = { job: jobId, opts: {}, steps: {}, startedAt: Date.now() };
+    entry = { job: jobId, opts: Object.assign({}, opts || {}), steps: {}, startedAt: Date.now() };
+    if (!opts) carried = null;
     pickerOpen = false; stale = 0; target = '';
     replan();
     // Checks that already ran since the app opened here show their result
@@ -225,7 +233,95 @@
     jobRecord('onStart', active());
     render();
     const h = document.getElementById('jobPlanTitle'); if (h) h.focus();
+    return true;
   }
+
+  // ---------- carry on the data job on the new PC ----------
+  // A ticket is loaded on a PC with no job, and the NAS holds a complete file
+  // backup for that ticket from a different PC: offer to carry on here. The
+  // other PC's own step list is never read or changed.
+  function carryWanted() {
+    const t = ticket();
+    if (!ready || !t || !t.number || customerView()) return null;
+    if (entry && entry.job && !pickerOpen) return null;
+    if (carryHidden.has(String(t.number))) return null;
+    return String(t.number);
+  }
+  async function carryCheck() {
+    const number = carryWanted();
+    if (!number) { renderCarry(); return; }
+    if (!carryChecked.has(number) && !carryBusy && window.backup && window.backup.navStoredFor) {
+      carryBusy = true;
+      let row = null;
+      try {
+        const res = await window.backup.navStoredFor({ ticketNumber: number });
+        const d = res && res.ok ? res.data : null;
+        if (d && d.configured && d.reachable) {
+          const here = String(d.thisPc || '').toUpperCase();
+          const rows = (d.rows || []).filter((r) => r.kind === 'Files' && r.complete && r.hasManifest && here && String(r.pc).toUpperCase() !== here);
+          rows.sort((a, b) => (a.stamp < b.stamp ? 1 : -1));
+          row = rows[0] || null;
+        }
+      } catch { row = null; }
+      carryBusy = false;
+      carryChecked.set(number, row);
+    }
+    renderCarry();
+  }
+  function carryDay(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+    return m ? Number(m[3]) + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1] + ' ' + m[1] : '';
+  }
+  function renderCarry() {
+    const old = document.getElementById('jobCarry');
+    const number = carryWanted();
+    const row = number ? carryChecked.get(number) : null;
+    if (!row) { if (old) old.remove(); return; }
+    if (old && old.dataset.ticket === number) return;
+    if (old) old.remove();
+    const topbar = document.querySelector('.topbar');
+    if (!topbar) return;
+    const bar = el('div', 'ticketwarn job-carry');
+    bar.id = 'jobCarry';
+    bar.dataset.ticket = number;
+    bar.setAttribute('role', 'status');
+    const msg = el('span', 'ticketwarn__msg');
+    msg.appendChild(el('strong', null, 'Ticket #' + number + ' has a file backup of ' + row.pc + ' on the NAS'));
+    const runs = Number(row.runCount) || 1;
+    msg.appendChild(document.createTextNode(' (' + carryDay(row.takenAt) + ', ' + runs + (runs === 1 ? ' run' : ' runs') + ', complete). Moving those files to this PC?'));
+    const go = btn('btn btn--sm btn--primary', 'Carry on the data job here');
+    go.id = 'jobCarryGo';
+    go.addEventListener('click', () => carryStart(row, number));
+    const later = btn('btn btn--sm btn--ghost', 'Not now');
+    later.id = 'jobCarryLater';
+    later.addEventListener('click', () => { carryHidden.add(number); renderCarry(); });
+    bar.append(msg, go, later);
+    const nudge = document.getElementById('bkNudge');
+    (nudge || topbar).insertAdjacentElement('afterend', bar);
+  }
+  async function carryStart(row, number) {
+    const started = await start('data', { dest: true });
+    if (!started || !entry || entry.job !== 'data') return;
+    carryHidden.add(number);
+    carried = { pc: String(row.pc || '') };
+    const runs = Number(row.runCount) || 1;
+    entry.steps = entry.steps || {};
+    entry.steps.copy = { st: 'done', at: Date.now(), note: cleanNote('Complete, ' + runs + (runs === 1 ? ' run' : ' runs')), kind: 'ok' };
+    scheduleSave(); render();
+    // Count the backup on the NAS against its manifest for the second step.
+    if (!(window.backup && window.backup.navCount)) return;
+    try {
+      const res = await window.backup.navCount({ id: row.id });
+      const c = res && res.ok ? res.data : null;
+      if (!c || !entry || entry.job !== 'data') return;
+      if (c.matched) signal('bkcheck', { text: Number(c.files || 0).toLocaleString('en-GB') + ' files match', kind: 'ok' });
+      else {
+        const short = (c.items || []).filter((x) => x.manifest != null && (x.nas == null || x.nas < x.manifest)).length;
+        signal('bkcheck', { text: short + (short === 1 ? ' folder' : ' folders') + ' not all there', kind: 'warn', done: false });
+      }
+    } catch { /* ticked by hand */ }
+  }
+
   async function noJob() {
     entry = { job: null, dismissed: true, opts: {}, steps: {} };
     planned = null; pickerOpen = false; stale = 0; target = '';
@@ -305,7 +401,7 @@
 
   // ---------- rendering: picker ----------
   function cardMeta(job) {
-    const n = D.plan(job.id, { laptop: true, managed: true, data: true }).steps.length;
+    const n = D.plan(job.id, { laptop: true, managed: true, data: true, move: true }).steps.length;
     // The most the job can have; a desktop or a one-off customer gets fewer.
     return 'Up to ' + n + ' steps' + (job.mins ? ' · about ' + job.mins + ' min' : '');
   }
@@ -384,10 +480,13 @@
 
     const text = el('div', 'job-step__text');
     const title = el('div', 'job-step__title', step.title);
-    if (step.when) title.appendChild(el('span', 'job-tag', step.when === 'laptop' ? 'Laptop' : step.when === 'managed' ? 'Managed clients' : 'Their files'));
+    const WHEN_TAGS = { laptop: 'Laptop', managed: 'Managed clients', data: 'Their files', move: 'Files from another PC' };
+    if (step.when && WHEN_TAGS[step.when]) title.appendChild(el('span', 'job-tag', WHEN_TAGS[step.when]));
     if (step.optional) title.appendChild(el('span', 'job-tag', 'Optional'));
     text.appendChild(title);
-    text.appendChild(el('div', 'job-step__why', step.why));
+    // Carried on from the old PC: say where the copy was made (this session only).
+    const why = (step.id === 'copy' && carried && planned.answers.dest === true && carried.pc) ? 'Done on ' + carried.pc + '. Ticked from the backup’s manifest on the NAS.' : step.why;
+    text.appendChild(el('div', 'job-step__why', why));
     li.appendChild(text);
 
     const res = el('div', 'job-step__res' + (st.kind ? ' job-step__res--' + st.kind : ''));
@@ -426,9 +525,15 @@
     const opts = el('div', 'job-plan__opts');
     const keys = ['laptop'].concat(planned.job.asks || []).concat(Object.keys(planned.job.fixed || {})).filter((k, i, a) => a.indexOf(k) === i);
     // Only show a question when a step in this job depends on it.
+    const whens = D.whensOf(planned.job);
     for (const k of keys) {
-      const used = planned.job.groups.some((g) => g[1].some((it) => { const d = D.STEPS[typeof it === 'string' ? it : it.id]; return d && d.when === k; }));
-      if (used) opts.appendChild(answerChip(k));
+      if (k !== 'dest' && D.ASKS[k] && whens.has(k)) opts.appendChild(answerChip(k));
+    }
+    if (planned.answers.dest === true && carried && carried.pc) {
+      const from = el('span', 'job-opt');
+      from.appendChild(document.createTextNode('Files from '));
+      from.appendChild(el('strong', null, carried.pc));
+      opts.appendChild(from);
     }
     head.appendChild(opts);
     host.appendChild(head);
@@ -587,6 +692,7 @@
       els.startBtn.hidden = !(ready && entry && !entry.job && !pickerOpen);
     }
     renderBar();
+    carryCheck();
   }
 
   // ---------- API for the tools ----------
@@ -670,7 +776,7 @@
   // The short results the tools have reported in this run, for "Diagnosis and
   // quote": [{ key, label, text, kind }]. Each text has already been through
   // cleanNote. A fresh copy every time, so a caller cannot change what is kept here.
-  const RESULT_LABELS = { drives: 'Drive health', scan: 'Issue scan', battery: 'Battery', crash: 'Crash history', devices: 'Device problems', overview: 'Quick checks', startup: 'Startup items', debloat: 'Bloatware', privacy: 'Privacy settings', cleanup: 'Junk files', backup: 'Backup', av: 'Antivirus', repair: 'Windows repairs' };
+  const RESULT_LABELS = { drives: 'Drive health', scan: 'Issue scan', battery: 'Battery', crash: 'Crash history', devices: 'Device problems', overview: 'Quick checks', startup: 'Startup items', debloat: 'Bloatware', privacy: 'Privacy settings', cleanup: 'Junk files', backup: 'Backup', av: 'Antivirus', repair: 'Windows repairs', bkcheck: 'Backup check', restore: 'Files restored' };
   function resultLabel(key) {
     if (Object.prototype.hasOwnProperty.call(RESULT_LABELS, key)) return RESULT_LABELS[key];
     const ids = Object.keys(D.STEPS || {});

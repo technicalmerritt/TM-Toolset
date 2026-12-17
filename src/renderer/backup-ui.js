@@ -1101,12 +1101,13 @@
       const c = res && res.ok ? res.data : null;
       if (!c) { say('The backup could not be counted on the NAS. Tick “Check the backup is all there” by hand once you have looked.'); return; }
       if (c.matched) {
-        say('Checked on the NAS: ' + c.files + ' files, every folder matches the backup’s manifest.');
-        window.TMJobs.signal('bkcheck', { text: c.files + ' files match', kind: 'ok' });
+        const n = Number(c.files || 0).toLocaleString('en-GB');
+        say('Checked on the NAS: ' + n + ' files, every folder matches the backup’s manifest.');
+        window.TMJobs.signal('bkcheck', { text: n + ' files match', kind: 'ok' });
       } else {
         const short = (c.items || []).filter((x) => x.manifest != null && (x.nas == null || x.nas < x.manifest)).length;
         say('Checked on the NAS: ' + short + ' folder' + (short === 1 ? ' has' : 's have') + ' fewer files than the backup’s manifest. Run the backup again: it carries on and copies what is missing.');
-        window.TMJobs.signal('bkcheck', { text: short + ' not all there', kind: 'warn', done: false });
+        window.TMJobs.signal('bkcheck', { text: short + (short === 1 ? ' folder' : ' folders') + ' not all there', kind: 'warn', done: false });
       }
     } catch { say('The backup could not be counted on the NAS. Tick “Check the backup is all there” by hand once you have looked.'); }
   }
@@ -1307,7 +1308,11 @@
     updateNasJob();
 
     if (window.backup && window.backup.onProgress) {
-      window.backup.onProgress((msg) => { if (activeLog) { appendLog(activeLog, msg); window.TMActivity && window.TMActivity.update(curActKey, String(msg)); } });
+      window.backup.onProgress((msg) => {
+        if (activeLog) { appendLog(activeLog, msg); window.TMActivity && window.TMActivity.update(curActKey, String(msg)); }
+        // Restore files (restore-files-ui.js) shows its own progress.
+        else if (window.TMRestore && window.TMRestore.isBusy()) { try { window.TMRestore.progress(msg); } catch { /* ignore */ } }
+      });
     }
     syncCreateMode();
 

@@ -11,6 +11,9 @@
 //   laptop   - the PC has a battery
 //   managed  - the customer is a managed (contract) client
 //   data     - the customer's own files are on this PC
+//   move     - the customer's files are coming from another PC (New PC)
+//   dest     - set by "Carry on the data job here": this is the new PC the
+//              files are going to (never a question on screen)
 // `preset` is passed to the tool when it is opened from the job, so it can
 // pre-tick its safe choices (Debloat and Privacy on a new PC only).
 (function () {
@@ -38,7 +41,11 @@
     backup: { title: 'Back up first', why: 'Copy their files before any risky work.', go: { tab: 'backup', sub: ['data-bsub', 'nas'] }, auto: 'backup', when: 'data' },
     copy: { title: 'Back up or clone', why: 'Copy their files, or the whole drive.', go: { tab: 'backup' }, auto: 'backup' },
     verify: { title: 'Check the copy opens', why: 'Open the backup and look for their files.', go: { tab: 'backup', sub: ['data-bsub', 'mount'] } },
-    restore: { title: 'Restore on the new PC', why: 'Run the app on the new PC and put the files back.', go: { tab: 'backup', sub: ['data-bsub', 'restore'] } },
+    restore: { title: 'Restore files from the NAS backup', why: 'Choose the accounts and folders, copy them back and check the count against the backup.', go: { tab: 'backup', sub: ['data-bsub', 'restorefiles'] }, open: 'Open Restore files', auto: 'restore' },
+    // Ticked by the app right after a complete file backup, when the folders on
+    // the NAS hold every file the manifest lists. No tool to open.
+    bkcheck: { title: 'Check the backup is all there', why: 'Compares the folders on the NAS with the backup’s manifest. Done by the app when a file backup finishes.', go: null, auto: 'bkcheck' },
+    filesopen: { title: 'Check their files open', why: 'Open a few documents and photos, and their mail in Outlook.', go: null },
     quote: { title: 'Quote parts and labour', why: 'Price the parts and send the estimate to Syncro.', go: { tab: 'parts' }, auto: 'quote' },
     fix: { title: 'Do the repair', why: 'Tick this when the fault is fixed and tested. DISM, SFC and Check Disk results show here.', go: { tab: 'repairs' }, open: 'Open Repairs', auto: 'repair' },
     cleanup: { title: 'Clean up junk files', why: 'Free space taken by temporary files.', go: { tab: 'disktools', sub: ['data-sub', 'cleanup'] }, auto: 'cleanup' },
@@ -77,11 +84,12 @@
   const JOBS = [
     {
       id: 'newpc', name: 'New PC setup', blurb: 'Out of the box to ready for the customer.', mins: 45, ico: 'newpc',
-      asks: ['managed'],
+      asks: ['managed', 'move'],
       groups: [
         ['Record it', ['ticket', 'unbox', 'asset', 'spec']],
         ['Clean it up', ['updates', { id: 'debloat', preset: 'newpc' }, { id: 'privacy', preset: 'newpc' }, 'startup', 'drivers']],
         ['Protect it', ['agent', 'emsisoft', 'av', 'drives', 'battery', 'scan']],
+        ['Move their files', [{ id: 'restore', when: 'move' }, { id: 'filesopen', when: 'move' }]],
         ['Hand it over', ['qc', 'report']],
       ],
     },
@@ -128,9 +136,15 @@
       asks: [], fixed: { data: true },
       groups: [
         ['Before you copy', ['ticket', 'drivenoise', 'drives']],
-        ['Copy', ['copy', 'verify']],
-        ['New PC', ['restore']],
-        ['Hand it over', ['report']],
+        ['Copy', ['copy', 'bkcheck']],
+        ['New PC', ['restore', 'filesopen']],
+        ['Hand it over', ['qc', 'report']],
+      ],
+      // Carried on to the new PC (answer `dest`): the old PC's steps come first.
+      destGroups: [
+        ['On the old PC', [{ id: 'copy', title: 'Back up the files' }, 'bkcheck']],
+        ['On this PC', ['ticket', 'restore', 'filesopen']],
+        ['Finish', ['qc', 'report']],
       ],
     },
     {
@@ -158,6 +172,7 @@
     laptop: { label: 'Type', yes: 'Laptop', no: 'Desktop' },
     managed: { label: 'Managed client', yes: 'Yes', no: 'No' },
     data: { label: 'Customer’s files on it', yes: 'Yes', no: 'No' },
+    move: { label: 'Their files are coming from another PC', yes: 'Yes', no: 'No' },
   };
 
   // Line icons (24x24, stroke only) for the job cards.
@@ -173,26 +188,48 @@
   };
 
   // Resolve a job into its ordered, filtered step list for a set of answers.
-  // answers: { laptop: true|false|undefined, managed: bool, data: bool }
+  // answers: { laptop: true|false|undefined, managed: bool, data: bool, move: bool, dest: bool }
+  // A group item is a step id, or { id, preset?, title?, why?, when? } when a
+  // job gives a step its own wording or condition (app text, never saved).
   function plan(jobId, answers) {
     const job = JOBS.find((j) => j.id === jobId);
     if (!job) return null;
     const a = Object.assign({}, answers || {}, job.fixed || {});
     const groups = [];
-    for (const [title, items] of job.groups) {
+    const source = (a.dest === true && job.destGroups) ? job.destGroups : job.groups;
+    for (const [title, items] of source) {
       const steps = [];
       for (const it of items) {
         const id = typeof it === 'string' ? it : it.id;
         const def = STEPS[id];
         if (!def) continue;
+        const own = typeof it === 'string' ? {} : it;
+        const when = own.when || def.when;
         // A step with a condition is left out only on a definite "no". If the
         // app could not tell (laptop unknown), keep it so nothing is missed.
-        if (def.when && a[def.when] === false) continue;
-        steps.push(Object.assign({ id }, def, typeof it === 'string' ? null : { preset: it.preset }));
+        if (when && a[when] === false) continue;
+        const step = Object.assign({ id }, def);
+        if (own.preset) step.preset = own.preset;
+        if (own.title) step.title = own.title;
+        if (own.why) step.why = own.why;
+        if (when) step.when = when;
+        steps.push(step);
       }
       if (steps.length) groups.push({ title, steps });
     }
     return { job, groups, steps: groups.reduce((all, g) => all.concat(g.steps), []), answers: a };
+  }
+
+  // Every condition a job's steps can depend on (for the questions shown).
+  function whensOf(job) {
+    const out = new Set();
+    for (const list of [job.groups, job.destGroups || []]) {
+      for (const g of list) for (const it of g[1]) {
+        const w = (typeof it !== 'string' && it.when) || (STEPS[typeof it === 'string' ? it : it.id] || {}).when;
+        if (w) out.add(w);
+      }
+    }
+    return out;
   }
 
   function stepCount(job) { return job.groups.reduce((n, g) => n + g[1].length, 0); }
@@ -204,8 +241,10 @@
   const NOTE_WORDS = new Set(('all applied as at backup bloat check checks clean cleaned clear could crash crashes device disabled drive drivers estimate event events ' +
     'failed finished flagged found freed gb health install installed item items links look made major mb no not nothing of off ok on private problem problems ' +
     'readable ready record removed report run saved sent startup switched syncro ticked to wear worst yet ' +
-    'active antivirus chkdsk date defender dism emsisoft fix needs out repaired restart sfc up').split(' '));
-  const NOTE_NUM = /^\d{1,4}(\.\d)?%?$/;
+    'active antivirus chkdsk date defender dism emsisoft fix needs out repaired restart sfc up ' +
+    'complete file files folder folders runs match matches restored there').split(' '));
+  // A small number, or a count with thousands commas ("48,213").
+  const NOTE_NUM = /^(\d{1,4}(\.\d)?%?|\d{1,3}(,\d{3}){1,2})$/;
   function cleanNote(v) {
     const t = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
     if (!t || t.length > 48) return '';
@@ -216,6 +255,6 @@
     return t;
   }
 
-  window.TMJobsData = { STEPS, JOBS, ASKS, ICONS, plan, stepCount, cleanNote, NOTE_WORDS };
+  window.TMJobsData = { STEPS, JOBS, ASKS, ICONS, plan, stepCount, whensOf, cleanNote, NOTE_WORDS };
   if (typeof module !== 'undefined' && module.exports) module.exports = window.TMJobsData;
 })();
