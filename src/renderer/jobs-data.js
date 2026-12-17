@@ -88,9 +88,9 @@
     malware2: { title: 'Malware scan again', why: 'Run the same scanners. Both should now find nothing.', go: { tab: 'tools' }, open: 'Open Tools' },
     passwords: { title: 'Password advice', why: 'Tell them to change their email and banking passwords from a clean device, and turn on two-step sign-in. Tick when you have told them.', go: null },
     // 0.86.0 made the customer report the one way to post to the ticket: its
-    // Send to Syncro posts the technician copy. Like the report, this is done
-    // after Finish, so it is not counted as a step left to do.
-    summary: { title: 'Post the summary to the ticket', why: 'After Finish, the customer report’s Send to Syncro posts the technician copy to the ticket as a private note.', go: { tab: 'report' }, open: 'Open report', auto: 'posted', afterFinish: true },
+    // Send to Syncro posts the technician copy and the customer's summary. Like
+    // the report, this is done after Finish, so it is not counted as a step left to do.
+    summary: { title: 'Post the summary to the ticket', why: 'After Finish, the customer report’s Send to Syncro posts your copy to the ticket as a private note and the customer’s summary as a public comment.', go: { tab: 'report' }, open: 'Open report', auto: 'posted', afterFinish: true },
     bootstick: { title: 'Make a Windows install stick', why: 'On the Boot drive tab. Note the Windows edition first, so the right one goes back on.', go: { tab: 'bootdrive' } },
     // Held until the customer's files are saved and the copy opens (see `lock`).
     install: { title: 'Install Windows', why: 'Wipe and install Windows from the stick. Tick by hand. When the app opens on the new Windows with the same ticket, it offers to carry on this job.', go: null, lock: ['backup', 'verify'] },

@@ -669,7 +669,7 @@
     else if (step.id === 'partrec') why = 'Pick it from the lines on ' + (t ? 'ticket #' + t.number : 'the ticket in the top bar') + '.';
     else if (step.id === 'retest' && retestFor()) why = retestFor().why;
     else if (step.id === 'retest' && entry && entry.part) why = 'There is no test in the app for this kind of part. Check it by hand, then tick it.';
-    else if (step.id === 'summary' && t) why = 'After Finish, the customer report’s Send to Syncro posts the technician copy to ticket #' + t.number + ' as a private note.';
+    else if (step.id === 'summary' && t) why = 'After Finish, the customer report’s Send to Syncro posts your copy to ticket #' + t.number + ' as a private note and the customer’s summary as a public comment.';
     if (lock && lock.length) why += ' Can’t be ticked until ' + quoteList(lock) + (lock.length > 1 ? ' are' : ' is') + ' done or skipped.';
     return why;
   }
