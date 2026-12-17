@@ -1,6 +1,6 @@
 {
-  "version": "0.88.2",
-  "notes": "Boot repair now uses the Drives tab's full drive health reading as well as Windows' own, so a drive the Drives tab shows as failing is always warned about before a repair. After a repair, it also says what to try if Windows starts and then stops with a blue screen.",
-  "zip": "tmtoolset-app-0.88.2.zip",
-  "sha256": "0bf19efe0cf9c31f3e0bd3f5adac63280736ab0c2c7d96c1c79e78bf3edac489"
+  "version": "0.89.0",
+  "notes": "New: NAS backups list, delete and Restore files; guided jobs for virus removal, reinstall, part swap and custom build checks; Quote and Create ticket buttons; a 3-minute Thermals load test; and a Show customer switch. Boot repair no longer opens its question while a customer view is on screen. Try Restore files and the load test on a spare PC first.",
+  "zip": "tmtoolset-app-0.89.0.zip",
+  "sha256": "074ecf49900a26154d0725afa24802439345822f77f290942d3dd4791306f5c2"
 }
