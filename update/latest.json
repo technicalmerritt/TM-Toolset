@@ -1,6 +1,6 @@
 {
-  "version": "0.88.0",
-  "notes": "Report PDF to the Syncro ticket: Send to Syncro can now add the report PDF to the ticket's attachments, through a temporary OneDrive copy that is deleted straight after. Needs a one-off Microsoft 365 setup in Settings; until then nothing changes. Try it on a dummy ticket first.",
-  "zip": "tmtoolset-app-0.88.0.zip",
-  "sha256": "d7962c1d7aba73c894af3d02d00ba913b1632097bdbb12fa65ed913dbe11937c"
+  "version": "0.88.1",
+  "notes": "Boot repair fixes: it no longer stops at the temporary drive letter step when Windows' disk list is slow to update. It now warns before repairing a drive that is failing or worn out, and tells you how to switch Windows recovery back on after a repair. Test it on a scrap disk before using it on a customer's PC.",
+  "zip": "tmtoolset-app-0.88.1.zip",
+  "sha256": "a9e4451994d033866082475c873d58952f775d4ecbdd92433dbe8f40fbf8b757"
 }
