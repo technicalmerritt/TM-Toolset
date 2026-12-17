@@ -269,7 +269,7 @@ function createAttacher(deps) {
       return { ok: true, data: { state: 'done', ticketNumber: n, late: !!out.late } };
     } catch (e) {
       if (e instanceof MsError) {
-        log('report attach', 'failed', e.code, 'step sign-in' + (e.aadsts ? ', AADSTS' + e.aadsts : ''));
+        log('report attach', 'failed', e.code, 'step ' + (e.step || 'sign-in') + (e.aadsts ? ', AADSTS' + e.aadsts : ''));
         return { ok: false, error: e.code === 'offline' ? MSG.offline : e.message, code: e.code, retry: !['notSetUp', 'appfolder', 'consent', 'publicClient', 'ids'].includes(e.code) };
       }
       if (e instanceof StepError) {
