@@ -123,7 +123,7 @@
         </div>
         <div class="info-top__actions">
           <button id="jobStartBtn" class="btn btn--ghost" type="button" hidden>Start a job</button>
-          <button id="overviewPassport" class="btn btn--primary" type="button">Build Health Passport</button>
+          <button id="overviewPassport" class="btn btn--primary" type="button">Build customer report</button>
           <button id="overviewRefresh" class="btn btn--ghost" type="button">Refresh</button>
           <button class="btn btn--primary" type="button" data-syncro-subject="TM Toolset — Overview" data-syncro-target="#overviewHeadline, #overviewGrid">Send to Syncro</button>
         </div>
@@ -2378,21 +2378,36 @@
       <div class="info-top">
         <div class="info-top__text">
           <h1>Customer Report</h1>
-          <p class="muted">Build a clean, branded summary of this PC's condition to print, save as PDF, or post to the ticket.</p>
+          <p class="muted">A branded report of the work done and this PC's health, filled in from the job. Save it as a PDF, print it, or send it to the ticket.</p>
         </div>
       </div>
 
       <div id="reportForm" class="report-form">
-        <label class="field"><span>Customer</span><input id="repCustomer" type="text" placeholder="Customer name" /></label>
-        <label class="field"><span>Ticket #</span><input id="repTicket" type="text" placeholder="Optional" /></label>
-        <label class="field"><span>Technician</span><input id="repTech" type="text" placeholder="Your name" /></label>
-        <label class="field field--wide"><span>Work performed / notes (shown on the report)</span><textarea id="repNotes" rows="3" placeholder="e.g. Removed malware, cleaned up startup, replaced thermal paste..."></textarea></label>
+        <label class="field"><span>Customer</span><input id="repCustomer" type="text" placeholder="Customer name" autocomplete="off" /></label>
+        <label class="field"><span>Ticket #</span><input id="repTicket" type="text" placeholder="Optional" autocomplete="off" /></label>
+        <label class="field"><span>Technician</span><input id="repTech" type="text" placeholder="Your name" maxlength="60" autocomplete="off" aria-describedby="repTechHint" /><small id="repTechHint" class="muted report-hint">Remembered on this USB stick.</small></label>
+        <label class="field field--wide"><span>Note from your technician (shown on the customer's report)</span><textarea id="repNotes" rows="3" maxlength="2000" placeholder="e.g. Old drive returned to you in the bag. Don't type passwords here."></textarea></label>
       </div>
       <div id="reportActions" class="report-actions">
         <button id="repBuild" class="btn btn--primary" type="button">Build report</button>
-        <button id="repPrint" class="btn btn--ghost" type="button" disabled>Print / Save as PDF</button>
+        <button id="repPdf" class="btn btn--ghost" type="button" disabled>Save as PDF</button>
+        <button id="repPrint" class="btn btn--ghost" type="button" disabled>Print</button>
         <button id="repSave" class="btn btn--ghost" type="button" disabled>Save as HTML…</button>
         <button id="repSyncro" class="btn btn--ghost" type="button" disabled>Send to Syncro</button>
+        <button id="repReveal" class="btn btn--ghost" type="button" hidden>Show the PDF in its folder</button>
+      </div>
+      <div id="reportSent" class="rep-sent" role="status" hidden></div>
+      <p id="reportUnsent" class="muted rep-unsent" role="status" hidden></p>
+      <div id="reportSeg" class="rep-seg" role="group" aria-label="Which copy to show" hidden>
+        <button type="button" class="rep-seg__btn" data-copy="customer" aria-pressed="true">Customer copy</button>
+        <button type="button" class="rep-seg__btn" data-copy="technician" aria-pressed="false">Technician copy</button>
+      </div>
+
+      <div id="reportProg" class="rep-progbox" hidden>
+        <h2 id="reportProgTitle" class="rep-progbox__title">Checking the PC again for the report</h2>
+        <ul id="reportProgList" class="rep-prog" aria-labelledby="reportProgTitle" aria-live="polite"></ul>
+        <p class="muted rep-progbox__note">The "before" readings were taken when you started the job, so nothing has to be run twice by hand.</p>
+        <p id="reportProgMsg" class="rep-progbox__msg" role="status" hidden></p>
       </div>
 
       <div id="reportStatus" class="scan-status" hidden>
@@ -2696,9 +2711,11 @@
     <script defer src="updates-ui.js"></script>
     <script defer src="news-ui.js"></script>
     <script defer src="checklist-ui.js"></script>
+    <script defer src="report-build.js"></script>
     <script defer src="report-ui.js"></script>
     <script defer src="jobs-data.js"></script>
     <script defer src="jobs-ui.js"></script>
+    <script defer src="job-record.js"></script>
     <script defer src="bootdrive-ui.js"></script>
   <script defer src="bootdrive-make-ui.js"></script>
     <script defer src="app.js"></script>

@@ -192,19 +192,21 @@
       }
     }
     let done = 0, failed = 0;
+    const removed = []; // names only, for the customer report (never the key: it can be a path)
     for (const s of sel) {
       const nm = (apps.find((a) => a.key === s.key) || {}).name || s.key;
       appendLog('\n>>> ' + nm);
       try {
         const res = await window.debloat.uninstall(s.kind, s.key);
         const d = (res && res.data) || {};
-        if (res && res.ok && d.ok) { appendLog('   removed.'); done++; }
+        if (res && res.ok && d.ok) { appendLog('   removed.'); done++; const a = apps.find((x) => x.key === s.key); if (a && a.name) removed.push(a.name); }
         else { appendLog('   [failed] ' + ((d && d.error) || (res && res.error) || 'error')); failed++; }
       } catch (e) { appendLog('   [failed] ' + ((e && e.message) || e)); failed++; }
     }
     els.state.textContent = failed ? ('Done — ' + done + ' removed, ' + failed + ' failed') : ('Done — ' + done + ' removed');
     els.state.className = 'repairs-state ' + (failed ? 'repairs-state--warn' : 'repairs-state--good');
     busy = false; els.uninstall.disabled = false; els.scan.disabled = false;
+    try { if (window.TMJobRecord && (done || failed)) window.TMJobRecord.change('debloat', { removed, failed }); } catch { /* ignore */ }
     if (window.TMJobs) {
       // Ticks the step only when everything chosen was removed.
       window.TMJobs.signal('debloat', { text: failed ? done + ' removed, ' + failed + ' failed' : done + ' removed', kind: failed ? 'warn' : 'ok', done: !failed && done > 0 });

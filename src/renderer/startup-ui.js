@@ -206,6 +206,7 @@
           it.enabled = want;
           el.classList.toggle('su-row--off', !want);
           toast((want ? 'Enabled ' : 'Disabled ') + it.name);
+          try { if (window.TMJobRecord) window.TMJobRecord.change('startup', { name: String(it.name || ''), off: !want }); } catch { /* ignore */ } // the name only, never the command
           if (window.TMJobs) window.TMJobs.signal('startup', { text: allItems.filter((x) => x && !x.enabled).length + ' of ' + allItems.length + ' switched off' });
         } else {
           cb.checked = !want;

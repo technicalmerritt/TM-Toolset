@@ -27,7 +27,8 @@ const JOB_IDS = new Set(['newpc', 'repair', 'tuneup', 'health', 'visit', 'data',
 const STEP_IDS = new Set(['ticket', 'intake', 'asset', 'spec', 'updates', 'debloat', 'debloatask', 'privacy', 'startup', 'drivers', 'agent', 'emsisoft',
   'drives', 'battery', 'scan', 'quick', 'symptom', 'crash', 'thermals', 'backup', 'copy', 'verify', 'restore', 'quote', 'fix', 'cleanup', 'backups', 'qc',
   'report', 'power', 'boottools', 'firmware', 'board', 'auth', 'capacity', 'gpu', 'activation', 'av',
-  'unbox', 'lookover', 'inside', 'dust', 'fans', 'paste', 'charger', 'screenkeys', 'drivenoise', 'basics', 'drain', 'reseat', 'cables']);
+  'unbox', 'lookover', 'inside', 'dust', 'fans', 'paste', 'charger', 'screenkeys', 'drivenoise', 'basics', 'drain', 'reseat', 'cables',
+  'newdrive', 'newbattery']);
 // Every word a tool uses in a result ("3 problems found", "Worst drive 98%").
 const NOTE_WORDS = new Set(('all applied as at backup bloat check checks clean cleaned clear could crash crashes device disabled drive drivers estimate event events ' +
   'failed finished flagged found freed gb health install installed item items links look made major mb no not nothing of off ok on private problem problems ' +

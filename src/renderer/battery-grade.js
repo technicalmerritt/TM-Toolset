@@ -1,7 +1,7 @@
 'use strict';
 
 // One place that grades a battery, so the Battery tab (ring, verdict, finder),
-// Overview, the Health Passport and the Customer Report always agree.
+// Overview and the Customer Report always agree.
 //   wear < 15   healthy
 //   15 - 24.9   some wear (normal for an older laptop)
 //   25 - 39.9   worn: worth offering a replacement

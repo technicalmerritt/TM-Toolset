@@ -185,6 +185,7 @@
         els.state.textContent = fa ? ('Done — ' + ap + ' applied, ' + fa + ' failed') : ('Done — ' + ap + ' applied');
         els.state.className = 'repairs-state ' + (fa ? 'repairs-state--warn' : 'repairs-state--good');
         lastApplied = (d.applied || []).slice(); lastRestore = !!d.restorePoint;
+        try { if (window.TMJobRecord) window.TMJobRecord.change('privacy', { applied: lastApplied.map((id) => { const it = items.find((x) => x.id === id); return { id: String(id), name: it ? it.name : '' }; }), failed: fa, restorePoint: lastRestore }); } catch { /* ignore */ }
         if (window.TMJobs) {
           // Ticks the step only when everything chosen was applied.
           window.TMJobs.signal('privacy', { text: fa ? ap + ' applied, ' + fa + ' failed' : ap + ' applied', kind: fa ? 'warn' : 'ok', done: !fa && ap > 0 });

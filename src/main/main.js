@@ -402,11 +402,12 @@ function exportDefaultPath(base, ext, ticket) {
     return name;
   }
 }
-// The customer report and the Health Passport share one save handler; only these
-// base names are used, whatever the page asks for.
+// The customer report's Save as HTML uses this handler; only these base names
+// are used, whatever the page asks for. (TM-Health-Passport is kept only so an
+// old caller still gets a safe name.)
 function reportBaseName(asked) {
   const s = String(asked == null ? '' : asked);
-  return ['TM-Health-Passport', 'TM-Toolset-Report'].find((n) => s === n || s.startsWith(n + '-')) || 'TM-Toolset-Report';
+  return ['Service-Report', 'TM-Health-Passport', 'TM-Toolset-Report'].find((n) => s === n || s.startsWith(n + '-')) || 'TM-Toolset-Report';
 }
 
 // Damaged-settings copies (tools.json.corrupt, and the dated ones older
@@ -3235,35 +3236,6 @@ function registerIpc() {
     }
   });
 
-  // The customer report inlines its logo so the exported HTML/PDF is
-  // self-contained. The renderer can't fetch() a file:// asset, so read it
-  // here: prefer the white-label logo, else the bundled light-background one.
-  ipcMain.handle('report:logo', async () => {
-    const rendererDir = path.join(__dirname, '..', 'renderer');
-    async function readBundled(name) {
-      const safe = path.basename(name || 'logo-light.svg');
-      const full = path.join(rendererDir, safe);
-      const ext = path.extname(safe).toLowerCase();
-      if (ext === '.svg') return { ok: true, svg: await fsp.readFile(full, 'utf8') };
-      const buf = await fsp.readFile(full);
-      const mime = ext === '.png' ? 'image/png' : (ext === '.jpg' || ext === '.jpeg') ? 'image/jpeg' : (ext === '.webp') ? 'image/webp' : (ext === '.gif') ? 'image/gif' : 'application/octet-stream';
-      return { ok: true, dataUrl: 'data:' + mime + ';base64,' + buf.toString('base64') };
-    }
-    try {
-      const cfg = await readConfig();
-      const logo = (cfg.theme && cfg.theme.logo) || '';
-      // Only an image data URL made by the logo picker, or a bundled logo file.
-      // Anything else in tools.json falls through to the standard logo.
-      if (themeClean.isLogoData(logo)) return { ok: true, dataUrl: logo };
-      if (themeClean.isLogoFile(logo)) {
-        try { return await readBundled(logo); } catch { /* fall through to default */ }
-      }
-      return await readBundled('logo-light.svg');
-    } catch (e) {
-      try { return await readBundled('logo-light.svg'); } catch { return { ok: false, error: (e && e.message) || String(e) }; }
-    }
-  });
-
   // ---- Industry news (RSS aggregation) ----
   ipcMain.handle('news:fetch', async () => {
     try {
@@ -5670,6 +5642,8 @@ function registerIpc() {
   require('./stickdata-ipc').register(ipcMain, { getDataDir, askDestructive, tmLog, settings, pcbStore, jobsStore, checklistSerial, historySerial });
   // ---- Issue Scanner cards: Windows 11 readiness and the security check (scan:card*) ----
   require('./scanner/cards-ipc').register(ipcMain, { settings, syncro, tmLog, scanner, dialog, readConfig, brandName, exportDefaultPath, getWindow: () => mainWindow });
+  // ---- Customer report and its per-ticket job record (jobrec:*, report:snapshot/scanFacts/backupHeld/branding/setTechnician) ----
+  require('./report-ipc').register(ipcMain, { getDataDir, getMachineId, readConfig, updateConfig, readPcbSettings, brandName, exportDefaultPath, dialog, BrowserWindow, app, shell, scanner, runPowerShellScript, tmLog, getWindow: () => mainWindow });
 
   // ---- Look up a ticket by its human number (→ id + customer) ----
   ipcMain.handle('syncro:lookup', async (_evt, args) => {

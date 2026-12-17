@@ -15,7 +15,7 @@
   let entry = null;        // what main has stored for this PC (or null)
   let planned = null;      // D.plan(...) for the active job
   let facts = {};          // things the app worked out itself, e.g. { laptop: true }, or the intake checklist said ({ data: true })
-  let intakeBackup = false; // the intake checklist says a backup is required before work
+  let intakeBackup = false; // the intake checklist says a backup is required before work (the report warns if the backup step was not done)
   let ready = false;       // first load finished
   let saveTimer = null;
   let pickerOpen = false;
@@ -119,6 +119,12 @@
       const res = await window.jobs.save({ data: entry });
       if (!res || !res.ok) toast((res && res.error) || 'The job could not be saved on the USB stick.', 'error');
     } catch (e) { toast('The job could not be saved: ' + ((e && e.message) || e), 'error'); }
+    jobRecord('onSave');
+  }
+  // The customer report's job record (job-record.js). Never lets it throw here.
+  function jobRecord(fn, ...args) {
+    try { const R = window.TMJobRecord; if (R && typeof R[fn] === 'function') return R[fn](...args); } catch { /* ignore */ }
+    return undefined;
   }
 
   function setStep(step, st, extra) {
@@ -216,6 +222,7 @@
     // other step still has to be opened and looked at.
     for (const k of Object.keys(seen)) apply(k, Object.assign({}, seen[k], { done: k === 'overview' && seen[k].done !== false }));
     await saveNow();
+    jobRecord('onStart', active());
     render();
     const h = document.getElementById('jobPlanTitle'); if (h) h.focus();
   }
@@ -237,26 +244,54 @@
   }
   function carryOn() {
     stale = 0;
+    jobRecord('onResume', active());
     render();
     const t = document.getElementById('jobPlanTitle'); if (t) t.focus();
   }
+  // Steps other than the report itself: the report is made after Finish.
+  function workSteps() { return planned ? planned.steps.filter((s) => s.id !== 'report') : []; }
+  function customerView() { const p = document.getElementById('panel-pcbuilder'); return !!(p && !p.hidden && p.getAttribute('data-view') === 'customer'); }
+  let finishing = false;
   async function finish() {
-    if (!entry || !entry.job) return;
-    const c = counts();
-    if (c.closed < c.total) {
-      const left = c.total - c.closed;
-      const ok = window.tmConfirm ? await window.tmConfirm('Finish this job with ' + left + ' step' + (left === 1 ? '' : 's') + ' not done?\n\nThe step list for this PC will be cleared.') : true;
+    if (!entry || !entry.job || finishing) return;
+    const left = workSteps().filter(isOpen).length;
+    if (left > 0) {
+      const ok = window.tmConfirm ? await window.tmConfirm('Finish this job with ' + left + ' step' + (left === 1 ? '' : 's') + ' not done?\n\nThe app checks the PC again (about a minute) and opens the customer report. The step list for this PC is then cleared; the job record stays with the ticket.') : true;
       if (!ok) return;
     }
-    // Finished: forget this PC on the stick. The question is not asked again
-    // until the app is next opened here, when it is most likely a new job.
-    clearTimeout(saveTimer); saveTimer = null;
-    entry = { job: null, dismissed: true, opts: {}, steps: {} };
-    planned = null; pickerOpen = false; stale = 0; target = '';
-    let ok = false;
-    try { const res = (window.jobs && window.jobs.clear) ? await window.jobs.clear() : null; ok = !!(res && res.ok); } catch { ok = false; }
-    render();
-    toast(ok ? 'Job finished. The step list for this PC has been cleared.' : 'Job finished, but the step list could not be removed from the USB stick.', ok ? '' : 'error');
+    if (!entry || !entry.job || finishing) return;
+    finishing = true;
+    try {
+      // The job record takes its final ticks before they are cleared. If it
+      // cannot be saved, the step list stays so nothing is lost.
+      let r = { ok: true, kept: false, ticket: null };
+      if (window.TMJobRecord && window.TMJobRecord.finalise) {
+        r = await Promise.race([
+          Promise.resolve(jobRecord('finalise', forReport())).catch(() => null),
+          new Promise((res) => setTimeout(() => res(null), 20000)),
+        ]) || { ok: false, error: '' };
+      }
+      if (r.ok === false && !r.refused) {
+        toast('The job record could not be saved on the USB stick, so the step list was kept. Check the stick is plugged in, then press Finish again.', 'error');
+        return;
+      }
+      // Finished: forget this PC on the stick. The question is not asked again
+      // until the app is next opened here, when it is most likely a new job.
+      clearTimeout(saveTimer); saveTimer = null;
+      entry = { job: null, dismissed: true, opts: {}, steps: {} };
+      planned = null; pickerOpen = false; stale = 0; target = '';
+      let ok = false;
+      try { const res = (window.jobs && window.jobs.clear) ? await window.jobs.clear() : null; ok = !!(res && res.ok); } catch { ok = false; }
+      render();
+      if (!customerView()) {
+        if (!ok) toast('Job finished, but the step list could not be removed from the USB stick.', 'error');
+        else if (r.kept) toast('Job finished. Checking the PC again for the report…');
+        else if (r.refused) toast('Job finished. ' + (r.error || '') + ' The report uses this session’s record instead.', 'error');
+        else toast('Job finished. No ticket was loaded, so the job record is kept only until the app closes. Checking the PC again for the report…');
+      }
+      // The report checks the PC again and opens itself (after Customer view is closed).
+      try { if (window.TMReport && window.TMReport.finishJob) window.TMReport.finishJob({ ticket: r.ticket || null }); } catch { /* the report can still be built by hand */ }
+    } finally { finishing = false; }
   }
   function setAnswer(key, val) {
     if (!entry || !entry.job) return;
@@ -265,77 +300,8 @@
     replan(); scheduleSave(); render();
   }
 
-  // ---------- summary for the ticket ----------
-  // The intake checklist said a backup is required, but this job's backup step
-  // was skipped, is not done, or was left out by answering No to "Customer's
-  // files on it". Only for jobs that have a backup step.
-  function backupWarning() {
-    if (!intakeBackup || !planned) return '';
-    const inJob = planned.job.groups.some((g) => g[1].some((it) => { const d = D.STEPS[typeof it === 'string' ? it : it.id]; return d && d.auto === 'backup'; }));
-    if (!inJob) return '';
-    const step = planned.steps.find((x) => x.auto === 'backup');
-    const lead = 'The intake checklist says a backup was required before work, but ';
-    if (!step) return lead + 'the backup step was left out (Customer’s files on it: No).';
-    const st = stepState(step).st;
-    if (st === 'skip') return lead + 'the backup step was skipped.';
-    if (st !== 'done') return lead + 'the backup step is not done.';
-    return '';
-  }
-  function summaryHtml() {
-    const e = window.tmEsc || ((s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
-    const c = counts();
-    // Say when the job was started if that was not today, and date any tick
-    // from an earlier day, so old work is never read as today's.
-    const began = entry && entry.startedAt && !sameDay(entry.startedAt, Date.now()) ? ' &middot; job started ' + e(dayStr(entry.startedAt)) : '';
-    const out = ['<p><strong>TM Toolset &mdash; ' + e(planned.job.name) + '</strong><br>' + e(new Date().toLocaleString('en-GB')) + ' &middot; ' + c.done + ' of ' + c.total + ' steps done' + began + '</p>'];
-    const bw = backupWarning();
-    if (bw) out.push('<p><strong>Warning:</strong> ' + e(bw) + '</p>');
-    for (const g of planned.groups) {
-      out.push('<p><strong>' + e(g.title) + '</strong></p><ul>');
-      for (const s of g.steps) {
-        const st = stepState(s);
-        const old = st.st === 'done' && st.at && !sameDay(st.at, Date.now()) ? ' on ' + dayStr(st.at) : '';
-        const word = st.st === 'done' ? 'Done' + old : st.st === 'skip' ? 'Skipped' : 'Not done';
-        // The ticket step's own text ("Ticket #123") adds nothing on that ticket.
-        const note = s.live ? '' : st.note;
-        out.push('<li>' + e(s.title) + ': ' + word + (note ? ' (' + e(note) + ')' : '') + '</li>');
-      }
-      out.push('</ul>');
-    }
-    out.push('<p><em>Generated by TM Toolset</em></p>');
-    return out.join('\n');
-  }
-  async function postSummary(b) {
-    if (!planned) return;
-    if (stale) { toast('This job was started on ' + dayStr(stale) + '. Choose “Carry on” or “Start again” first.', 'error'); return; }
-    const t = ticket();
-    if (!t) { toast('Pick the ticket first, in the box at the top.', 'error'); focusTicket(); return; }
-    if (!(window.syncro && window.syncro.lookup && window.tmSyncroPost)) { toast('Syncro is not set up. Add it in Settings.', 'error'); return; }
-    const label = b.textContent;
-    b.disabled = true; b.textContent = 'Checking ticket…';
-    try {
-      // Ask Syncro again that this number is still this ticket and customer,
-      // so a summary can never land on a ticket that has since changed.
-      const res = await window.syncro.lookup({ number: t.number });
-      const live = res && res.ok && res.ticket;
-      const now = ticket();
-      if (!live || !now || String(live.id) !== String(t.id) || String(now.id) !== String(t.id) || String(live.customerId || '') !== String(t.customerId || '')) {
-        toast('Ticket #' + t.number + ' could not be confirmed in Syncro, so nothing was posted. Pick the ticket again.', 'error');
-        return;
-      }
-      const began = entry && entry.startedAt && !sameDay(entry.startedAt, Date.now()) ? ' (job started ' + dayStr(entry.startedAt) + ')' : '';
-      const ok = window.tmConfirm ? await window.tmConfirm('Post the “' + planned.job.name + '” summary' + began + ' to ticket #' + t.number + ' as a private note?') : true;
-      if (!ok) return;
-      // The question named ticket #t. If the top bar changed while it was open,
-      // tmSyncroPost would post to the new ticket instead.
-      const after = ticket();
-      if (!after || String(after.id) !== String(t.id)) { toast('The ticket changed, so nothing was posted. Post the summary again.', 'error'); return; }
-      b.textContent = label;
-      await window.tmSyncroPost(b, 'TM Toolset — ' + planned.job.name, summaryHtml());
-    } catch (e) {
-      toast('The summary was not posted: ' + ((e && e.message) || e), 'error');
-    } finally { b.disabled = false; b.textContent = label; }
-  }
+  // The job summary is no longer posted from here: the customer report posts
+  // the technician copy (with the intake backup warning) to the ticket.
 
   // ---------- rendering: picker ----------
   function cardMeta(job) {
@@ -496,13 +462,11 @@
 
     const fin = el('div', 'job-finish');
     if (c.closed === c.total) fin.appendChild(el('span', 'job-finish__msg', 'Every step is done or skipped.'));
-    const post = btn('btn btn--ghost', 'Post summary to ticket');
-    post.dataset.fkey = 'plan:post';
-    post.addEventListener('click', () => postSummary(post));
-    const done = btn('btn ' + (c.closed === c.total ? 'btn--primary' : 'btn--ghost'), 'Finish job');
+    else if (!workSteps().some(isOpen)) fin.appendChild(el('span', 'job-finish__msg', 'Every step is done or skipped. Finish to check the PC again and make the report.'));
+    const done = btn('btn ' + (!workSteps().some(isOpen) ? 'btn--primary' : 'btn--ghost'), 'Finish and make report');
     done.dataset.fkey = 'plan:finish';
     done.addEventListener('click', finish);
-    fin.append(post, done);
+    fin.append(done);
     host.appendChild(fin);
   }
 
@@ -519,7 +483,12 @@
     // Tools show and hide things all the time. Only rebuild the bar when what
     // it says would change, so a button is never pulled from under the cursor
     // or the keyboard.
-    const sig = !show ? 'off' : [planned.job.id, c.total, cur ? cur.id : '', nxt ? nxt.id : '', cur && stepTab(cur) && vis.has(stepTab(cur)) ? 1 : 0, cur && cur.live ? stepState(cur).st : ''].join('|');
+    // The finishing bar: no step left but the report (or none at all).
+    const ending = show && (!cur || cur.id === 'report');
+    const tk = ending ? ticket() : null;
+    const work = ending ? workSteps() : [];
+    const workDone = work.filter((s) => stepState(s).st === 'done').length;
+    const sig = !show ? 'off' : [planned.job.id, c.total, cur ? cur.id : '', nxt ? nxt.id : '', cur && stepTab(cur) && vis.has(stepTab(cur)) ? 1 : 0, cur && cur.live ? stepState(cur).st : '', ending ? workDone + '/' + work.length + '#' + (tk ? tk.number : '') : ''].join('|');
     if (sig === barSig) return;
     barSig = sig;
     const had = focusKey(bar);
@@ -528,11 +497,15 @@
     if (!show) { if (had) focusFirst(['#jobPlanTitle', '#jobPickTitle']); return; }
     bar.appendChild(icon(planned.job.ico, 'jobbar__ico'));
     bar.appendChild(el('span', 'jobbar__job', planned.job.name));
-    if (!cur) {
-      bar.appendChild(el('span', 'jobbar__step', 'Every step is done or skipped.'));
+    if (ending) {
+      // "New PC setup · ticket #4567 · 14 of 14 steps done" (the report step
+      // is not counted: it is made after Finish).
+      bar.appendChild(el('span', 'jobbar__step', (tk ? '· ticket #' + tk.number + ' ' : '') + '· ' + workDone + ' of ' + work.length + ' steps done'));
       quoteOpener(bar);
-      const all = btn('btn btn--sm btn--primary', 'Finish up'); all.dataset.fkey = 'bar:all'; all.addEventListener('click', () => openTab('overview'));
+      const all = btn('btn btn--sm btn--ghost', 'Back to steps'); all.dataset.fkey = 'bar:all'; all.addEventListener('click', () => openTab('overview'));
       bar.appendChild(all);
+      const fin = btn('btn btn--sm btn--primary', 'Finish and make report'); fin.dataset.fkey = 'bar:finish'; fin.addEventListener('click', finish);
+      bar.appendChild(fin);
       if (had) refocus(bar, had, ['.btn--primary']);
       return;
     }
@@ -631,6 +604,7 @@
     // A tool calls this from inside its own success path: it must never throw
     // there, or the tool would report a failure that did not happen.
     try { if (apply(key, keep)) { scheduleSave(); render(); } } catch { /* ignore */ }
+    jobRecord('onSignal', key, keep);
   }
   // The same rule the stick uses (known words and small numbers only), so what
   // is shown, saved and posted to the ticket is always the same text.
@@ -714,6 +688,24 @@
     return out;
   }
 
+  // The running job's steps and ticks, for the customer report and its job
+  // record. A fresh copy every time. null when no job is running.
+  function forReport() {
+    const a = active();
+    if (!a || !entry) return null;
+    return {
+      id: a.id, name: a.name, run: a.run, startedAt: Number(entry.startedAt) || 0,
+      answers: Object.assign({}, planned.answers || {}),
+      groups: planned.groups.map((g) => ({
+        title: g.title,
+        steps: g.steps.map((s) => {
+          const st = stepState(s);
+          return { id: s.id, title: s.title, st: st.st || '', at: Number(st.at) || 0, note: st.note || '', kind: st.kind || '', optional: !!s.optional, live: !!st.live };
+        }),
+      })),
+    };
+  }
+
   // Small measured results a tool keeps for the rest of this job, so restarting
   // the app does not lose them. Only Drive Health's surface read tests today,
   // numbers only (jobs-store.js rebuilds them). Nothing is kept without a job,
@@ -745,7 +737,7 @@
     return null;
   }
 
-  window.TMJobs = { signal, fact, presetFor, active, results, keep, kept, recorded };
+  window.TMJobs = { signal, fact, presetFor, active, results, keep, kept, recorded, forReport };
 
   // ---------- start-up ----------
   async function load() {
@@ -766,6 +758,7 @@
     }
     replan();
     ready = true;
+    if (entry && entry.job && !stale) jobRecord('onResume', active());
     render();
     // Tools that keep results for the job (Drive Health) can pick them up now.
     try { window.dispatchEvent(new CustomEvent('tm-job-ready')); } catch { /* ignore */ }

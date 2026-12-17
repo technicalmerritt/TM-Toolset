@@ -14,6 +14,11 @@
 // prefetched — they stay manual, exactly as before.
 (function () {
   const cache = new Map(); // key -> Promise (consumed once, by the owning tab)
+  // The FIRST read of each key since the app opened, never consumed. The
+  // customer report's "before" readings come from here (job-record.js), so a
+  // tab taking its warm result, or a Refresh, cannot replace what the PC was
+  // like when it came in with a reading taken after the work.
+  const first = new Map(); // key -> { p, at }
 
   const API = {
     // Begin warming `key` using `fn` (which returns a Promise). Idempotent: a
@@ -30,8 +35,25 @@
       // to the tab, whose Retry button then does a fresh fetch.
       p.catch(() => {});
       cache.set(key, p);
+      if (!first.has(key)) {
+        // doneAt: when the read came back, so the job can tell whether a change
+        // was made before or after it (job-record.js).
+        const f = { p, at: Date.now(), doneAt: 0 };
+        const fin = () => { f.doneAt = Date.now(); };
+        p.then(fin, fin);
+        first.set(key, f);
+      }
       return p;
     },
+    // The first read of `key` in this app session, when it started and when it
+    // came back (0 while it is still running), or null. Never removes anything
+    // (take() is unaffected).
+    peekFirst(key) {
+      const f = first.get(key);
+      return f ? { p: f.p, at: f.at, get doneAt() { return f.doneAt; } } : null;
+    },
+    // When this window was opened (the app's launch, for the job's "before").
+    sessionStart: Date.now(),
     // Hand the warm promise to the owning tab, ONCE. After this a later load
     // (e.g. the tab's Refresh button) falls through to a fresh fetch.
     take(key) {

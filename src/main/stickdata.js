@@ -20,7 +20,7 @@
 //
 // Stores that have their own module are changed through it (saved builds
 // through parts/pcb-builds.js, guided jobs through jobs-store.js, checklists
-// through checklist-store.js), so each file format stays in one place. The
+// through checklist-store.js, job records through job-record-store.js), so each file format stays in one place. The
 // caller can pass the app's own store objects and queues in `hooks`, so a
 // change made here waits for a save already in progress there.
 
@@ -44,6 +44,7 @@ const TMP = '\\.tmp-[A-Za-z0-9-]{1,40}';
 const ALLOWED = [
   new RegExp('^pcb-builds\\.json(?:' + TMP + ')?$', 'i'),
   new RegExp('^checklists\\.json(?:' + TMP + ')?$', 'i'),
+  new RegExp('^job-records\\.json(?:' + TMP + ')?$', 'i'),
   new RegExp('^jobs\\.json(?:' + TMP + ')?$', 'i'),
   new RegExp('^parts-history\\.json(?:' + TMP + ')?$', 'i'),
   new RegExp('^feedback\\.json(?:' + TMP + ')?$', 'i'),
@@ -54,11 +55,11 @@ const ALLOWED = [
   /^feedback-audio\/[^/]+\.webm$/i,
   /^Firmware\/extracted_[^/]+(?:\/.+)?$/i,
   new RegExp('^tools\\.json' + CORRUPT + '$', 'i'),
-  new RegExp('^(?:pcb-builds|checklists|jobs|parts-history|feedback|backup-register)\\.json' + CORRUPT + '$', 'i'),
+  new RegExp('^(?:pcb-builds|checklists|job-records|jobs|parts-history|feedback|backup-register)\\.json' + CORRUPT + '$', 'i'),
   /^BitLocker-recovery-keys[A-Za-z0-9 ()_.-]{0,80}\.txt$/i,
 ];
 const SETTINGS_COPY_RE = new RegExp('^tools\\.json' + CORRUPT + '$', 'i');
-const DATA_COPY_RE = new RegExp('^(?:pcb-builds|checklists|jobs|parts-history|feedback|backup-register)\\.json' + CORRUPT + '$', 'i');
+const DATA_COPY_RE = new RegExp('^(?:pcb-builds|checklists|job-records|jobs|parts-history|feedback|backup-register)\\.json' + CORRUPT + '$', 'i');
 const BITLOCKER_RE = /^BitLocker-recovery-keys[A-Za-z0-9 ()_.-]{0,80}\.txt$/i;
 const STAMP_RE = /\.corrupt-(\d{10,16})/i;
 
@@ -273,6 +274,9 @@ function jobsStoreOf(ctx) {
 const queue = (ctx, name) => (typeof ctx.hooks[name] === 'function' ? ctx.hooks[name] : (fn) => fn());
 // Feedback notes are also changed by the feedback handlers in main.js. Both go
 // through the one queue in feedback-store.js, so neither can undo the other.
+// Job records are also changed by the report handlers (report-ipc.js). Both go
+// through the one queue in job-record-store.js.
+const jobRecordQueue = (ctx) => (typeof ctx.hooks.jobRecordSerial === 'function' ? ctx.hooks.jobRecordSerial : require('./job-record-store').serial);
 const feedbackQueue = (ctx) => (typeof ctx.hooks.feedbackSerial === 'function' ? ctx.hooks.feedbackSerial : require('./feedback-store').serial);
 
 function pcbKind(kind) {
@@ -338,6 +342,43 @@ const STORES = {
         if (!removed) return { removed: 0 };
         // The store's own rules decide what is written back.
         const { db } = cs.clean({ version: 1, tickets: keep }, ctx.now);
+        await writeAtomic(ctx, j.full, JSON.stringify(db));
+        return { removed };
+      });
+    },
+  },
+
+  'job-records': {
+    name: ['job record', 'job records'], keepDays: 90, allJobs: true,
+    async scan(ctx) {
+      const j = await readJson(ctx, 'job-records.json');
+      if (!j || !j.st) return { items: [], bytes: 0 };
+      if (j.bad) return { items: [{ at: NaN }], bytes: j.st.size, bad: true };
+      const js = require('./job-record-store');
+      const t = (j.data && j.data.tickets && typeof j.data.tickets === 'object') ? j.data.tickets : {};
+      const items = Object.keys(t).filter((k) => js.validKey(k) === k).map((k) => ({ at: num(t[k] && t[k].updatedAt) }));
+      return { items, bytes: j.st.size };
+    },
+    remove(ctx, test, days) {
+      return jobRecordQueue(ctx)(async () => {
+        const j = await readJson(ctx, 'job-records.json');
+        if (!j || !j.st) return { removed: 0 };
+        const js = require('./job-record-store');
+        if (j.bad) {
+          if (days !== 0) return { removed: 0 };
+          await writeAtomic(ctx, j.full, JSON.stringify({ version: 1, tickets: {} }));
+          return { removed: 1 };
+        }
+        const t = (j.data && j.data.tickets && typeof j.data.tickets === 'object') ? j.data.tickets : {};
+        const keep = {};
+        let removed = 0;
+        for (const k of Object.keys(t)) {
+          if (js.validKey(k) !== k) continue;
+          if (test(num(t[k] && t[k].updatedAt))) removed++; else keep[k] = t[k];
+        }
+        if (!removed) return { removed: 0 };
+        // The store's own rules decide what is written back.
+        const { db } = js.clean({ version: 1, tickets: keep }, ctx.now);
         await writeAtomic(ctx, j.full, JSON.stringify(db));
         return { removed };
       });
@@ -606,7 +647,7 @@ const STORES = {
 };
 
 // The order the page lists them in.
-const STORE_IDS = ['pcb-saved', 'checklists', 'activity-log', 'identity', 'jobs', 'settings-copies',
+const STORE_IDS = ['pcb-saved', 'checklists', 'job-records', 'activity-log', 'identity', 'jobs', 'settings-copies',
   'pcb-history', 'bitlocker', 'data-copies', 'backup-register', 'feedback', 'parts-history', 'signatures', 'firmware-extracted'];
 // "Delete everything about jobs and customers". Not included, on purpose:
 // the old settings copies (they are the saved keys and settings), the NAS

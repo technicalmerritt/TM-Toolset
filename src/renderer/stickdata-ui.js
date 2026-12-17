@@ -14,6 +14,7 @@
   const STORES = {
     'pcb-saved': { what: 'Saved PC builds', label: 'saved PC builds', holds: 'Customer names', tone: 'warn' },
     checklists: { what: 'Intake and QC checklists', label: 'intake and QC checklists', holds: 'Ticket numbers', tone: 'flat' },
+    'job-records': { what: 'Job records for customer reports', label: 'job records', holds: 'Ticket numbers, technician name, program names, notes for the customer', tone: 'flat' },
     'activity-log': { what: 'Activity log', label: 'activity log entries', holds: 'Ticket numbers', tone: 'flat' },
     identity: { what: 'Board identity cards', label: 'board identity cards', holds: 'Device serials', tone: 'flat' },
     jobs: { what: 'Guided job progress', label: 'guided job progress', holds: 'Nothing personal', tone: 'ok' },
@@ -227,7 +228,7 @@
     if (busy || !window.stickData) return;
     const yes = await window.tmConfirm({
       title: 'Delete everything about jobs and customers?',
-      message: 'This deletes saved PC builds and their history, intake and QC checklists, the activity log, board identity cards, guided job progress, saved BitLocker recovery keys and copies of damaged data files. Kept: your settings, saved keys, tools, the register of NAS backups, your feedback notes, parts search history, power signatures and unpacked BIOS packages. You are asked once more before anything is deleted.',
+      message: 'This deletes saved PC builds and their history, intake and QC checklists, job records for customer reports, the activity log, board identity cards, guided job progress, saved BitLocker recovery keys and copies of damaged data files. Kept: your settings, saved keys, tools, the register of NAS backups, your feedback notes, parts search history, power signatures and unpacked BIOS packages. You are asked once more before anything is deleted.',
       okLabel: 'Continue',
       danger: true,
     });

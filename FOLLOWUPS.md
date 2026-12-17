@@ -1298,3 +1298,373 @@ report rework. Group C needs mock-ups first.
   the customer report PDF onto a Syncro ticket (upload, expiring share link,
   Syncro `attach_file_url`); still to confirm whether it is reachable from the
   internet. OneDrive Graph download URLs are the fallback.
+
+## 29. Customer report filled in by the job (feat/report-rework, stages A, B and C)
+
+Stage A records what a guided job did, so the customer report (stages B and
+C) can say it. Nothing on screen changes yet apart from two new optional job
+steps and the Data on this stick listing.
+
+- **Job record store** (`src/main/job-record-store.js`, IPC in
+  `src/main/report-ipc.js`, channels `jobrec:get/update/findRun/clear`):
+  `job-records.json` in the data folder, one record per Syncro ticket id,
+  rebuilt from a strict shape on every read and write (like
+  `checklist-store.js`). Removed after 90 days, newest 300 kept, listed in
+  Settings > Data on this stick as "Job records for customer reports"
+  (included in "delete everything about jobs"). A corrupt file is kept as a
+  `.corrupt-<time>.bak` copy and read as empty.
+- **What a record holds:** the job and its run id, the three yes/no answers,
+  step ticks with their short results (the jobs.json word rules), the
+  technician's name, a note for the customer, readings before and after
+  (counts, health percentages, on/off values), the Issue Scan as counts only,
+  the **names** of removed programs, start-up items switched off or on and
+  privacy settings applied, numbers of drivers installed and junk cleared, the
+  repairs run, and flags for agent, Emsisoft, asset, quote and backup.
+- **What it never holds:** the customer's name, any path, file name or
+  command line (a name that looks like one is dropped whole), volume labels,
+  finding titles from the Issue Scan, or a raw serial. Drives and batteries
+  are kept as a salted hash of the serial (model and size when there is no
+  usable serial), so the report can tell a replaced part. The record also
+  holds a salted hash of this PC's id: a record made on another PC is never
+  changed or used. A Windows account SID in a name (scheduled tasks such as
+  "OneDrive Startup Task-S-1-5-21-…") and the PC's Windows user name are cut
+  out, keeping the readable part. The in-memory copy (no ticket, or the record
+  refused) follows the same name rules.
+- **One job per ticket:** while a record is unfinished and was touched in the
+  last 12 hours, a different job on the same ticket is refused with "Ticket #N
+  already has a job in progress on this stick…". Picking another job on this
+  PC (Back to jobs) deletes the first job's record, since its ticks are
+  cleared too.
+- **Before readings** are taken when a job starts: from the reads made when
+  the app opened (Overview and background reads, kept by
+  `TMPrefetch.peekFirst`, which a tab cannot use up) if the app opened less
+  than 12 hours ago, otherwise read fresh. Start-up items and
+  `report/snapshot.ps1` (updates installed since the start, updates waiting,
+  restart pending, antivirus, activation) are always read fresh. Each reading
+  is kept once and never replaced. None are taken after a restart part-way
+  through a job. Work done before the job was picked is included when the app
+  opened less than 12 hours ago.
+- **Ticket:** the record goes to the ticket loaded when the job starts (or the
+  first one loaded after), and stays there if another ticket is looked at.
+  With no ticket it is kept in memory only, until the app closes.
+- `jobs.json` and §21's promise are unchanged: Finish still clears the step
+  list. Finish now also marks the job record finished.
+- New optional steps: "Fit a new drive" (repair, tune-up) and "Fit a new
+  battery" (repair, laptops). New PC gains the Issue Scan and the report;
+  Data recovery and Dead PC end with the report.
+- `report:snapshot`, `report:scanFacts`, `report:backupHeld`,
+  `report:branding` and `report:setTechnician` are in place for stages B and
+  C. Logs record counts only.
+- **Check on Windows:**
+  - Run `src/main/report/snapshot.ps1` as administrator with and without
+    `-Pending`, and with `-Since` set to an hour ago: compare installedSince
+    with Settings > Windows Update > Update history, pending with what Windows
+    Update offers (try it offline too), and reboot with a PC waiting to
+    restart. Check antivirus with Defender alone and with Emsisoft installed,
+    and activation on an activated and an unactivated PC. Time it.
+  - Start a New PC job with a ticket loaded and check `job-records.json`:
+    before readings present, no serial, no customer name, no path.
+  - Restart the app part-way through a job: the record should carry on
+    against the same ticket with no new before readings.
+  - Swap a drive (and a laptop battery) between start and Finish: the
+    hashes should differ. A drive in a USB caddy with no serial should fall
+    back to the model hash.
+  - Switch a start-up item off and on again: it should net out.
+  - On a PC with OneDrive or Google/Edge/Zoom update tasks in the Start-up
+    list, switch one off during a job: `job-records.json` and the technician
+    copy should show the task name without the "S-1-5-21-…" part, and no
+    Windows user name anywhere. Startup-folder shortcuts (".lnk") are dropped
+    whole by the name rules, so check how often that leaves the "Stopped N
+    programs" line short.
+  - Two PCs, one stick, same ticket: the second PC's job should be refused
+    while the first is unfinished, and never use the first PC's record.
+- **Open questions for the owner:**
+  - Picking another job part-way deletes the first job's record. Is that
+    right, or should it be kept as an unfinished job?
+  - The note for the customer is free text and is kept on the stick for 90
+    days with the record. A technician could type the customer's name in it.
+    Should the report warn, or should the note not be kept after the report
+    is made?
+  - A second job on the same ticket is blocked for 12 hours after the first
+    one's last change, unless the first is finished or its record deleted.
+    Is 12 hours right?
+- Stage C adds Finish and make report (the progress panel), the timer and
+  ticket status, and extends this section.
+
+### 29b. The report itself (stage B)
+
+- **One builder, two copies** (`src/renderer/report-build.js`, a pure module
+  also loaded by Node tests): `buildReport(data, { audience })` gives the
+  customer copy (the approved sample: verdict, What we did, Before and after,
+  Advisories, Health now, Quality checks, footer) or the technician copy (job
+  steps with their detail, everything read before and after with where it
+  came from, all advisories, BIOS, network, graphics, time on job, record
+  status). The Report tab shows a switch between them. Print, Save as PDF and
+  Save as HTML always use the customer copy.
+- **Wording rules:** a line in What we did only when the record shows the work
+  (Emsisoft only when its step is ticked; repairs only when they worked;
+  junk only from 100 MB). Before and after only shows a row when both
+  readings exist and something changed; crashes are never a row. A replaced
+  drive or battery reads "New drive, N% health". Privacy uses the Privacy
+  tab's bands. The words "Passed" and "full health check" are never used. A
+  ticked quality check that a measurement contradicts (drive At risk,
+  updates waiting, device problems, antivirus off) is left off the customer
+  copy and shown on the technician copy as "Ticked, but the check found: …".
+- **Advisories** come from Information's insights (single-channel wording
+  depends on built-in or separate graphics), plus worn battery, Windows 10 end
+  of support (worded by the Windows 11 check), antivirus off, not activated,
+  low disk space and a serious Issue Scan finding. At most six on the
+  customer copy, most serious first. Drive warnings are dropped when the
+  drive was replaced (noted on the technician copy).
+- **Health now** adds Secure Boot, TPM and antivirus (Security), and the
+  condition and items when the PC came in. The free-text intake note goes on
+  the technician copy on screen only, since its box invites things like
+  passwords; it is never in the private Syncro note (§29e).
+- **Branding:** shop name and logo from Settings > Branding (bundled logos
+  inlined by main as images; `report:logo` is gone), contact line in the
+  footer from the PC Builder handout settings.
+- **PDF:** `report:savePdf` renders the customer copy in a hidden sandboxed
+  window with scripts off, its own partition, only the page itself and data:
+  images allowed, navigation and new windows blocked. The page must carry the
+  report's own CSP. The temporary file (which holds the customer's name) is
+  deleted before the save dialog opens. Default name
+  `Service-Report-Ticket-<number>-<date>.pdf`, never the customer's name.
+  `report:revealPdf` shows the saved file in its folder.
+- **Send to Syncro** asks once, then posts the technician copy as a private
+  note and a short customer summary as a public comment (plain HTML, no
+  customer name, no styles or images). The question warns that Syncro may
+  email the public comment. If the public post fails, a warning says only the
+  private note went on, so it is not posted twice. After sending, the folder
+  opens with the saved PDF selected (attach it by hand).
+- Building the report no longer ticks the Report step; saving, printing or
+  sending does, and is recorded on the ticket's job record.
+- The Health Passport is gone: the Overview button and Quick Find now say
+  "Build customer report".
+- **Check on Windows:**
+  - Save as PDF: open the PDF; check fonts, the logo, page breaks with many
+    advisories, A4 margins, and that nothing is left in `%TEMP%`
+    (`tm-report-*.html`).
+  - Send to Syncro on a test ticket: both posts appear, the public comment
+    reads well in the customer portal and in Syncro's email (if your settings
+    send one); the private note stays private.
+  - Show the PDF in its folder: Explorer opens with the file selected.
+  - Print to a real printer from the Report tab: customer copy only.
+  - A custom logo (PNG and SVG) and each bundled logo on the PDF.
+- **Open questions for the owner:**
+  - Should the public Syncro comment be optional (a tick box), for customers
+    who should not get an email?
+  - Print counts as "report made" even if the print dialog is cancelled
+    (the browser does not say). Is that acceptable?
+  - Should "Condition when received" be on the customer copy at all, or only
+    on the technician copy?
+
+### 29c. Finish and make report (stage C)
+
+- **Finish and make report** replaces "Finish job" in the step list and
+  "Finish up" in the job bar. When only the Customer report step is left, the
+  bar reads "<job> · ticket #N · X of Y steps done" (the report step is not
+  counted) with "Back to steps" and "Finish and make report".
+- Finish asks first only when steps other than the report are still open
+  ("…checks the PC again (about a minute) and opens the customer report… the
+  job record stays with the ticket"). It writes the final ticks and the finish
+  time to the job record **before** clearing jobs.json. If the record cannot
+  be saved, jobs.json is kept and the toast says to check the stick and press
+  Finish again. If another job already holds the ticket's record, Finish goes
+  ahead and the report uses this session's record (kept in memory).
+- The Report tab then opens with "Checking the PC again for the report": privacy
+  settings, installed programs, drives and battery, start-up programs and
+  Windows updates, devices and drivers, and the Issue Scan only when one was
+  run during the job (it has a "Skip the Issue Scan" button). Each line shows
+  a tick and its seconds, "could not check", or "skipped". These are the
+  "after" readings in the record, and the report is built from the same reads
+  (nothing is read twice). If anything failed or was skipped, the report
+  carries "Some readings could not be taken today…" and the list stays on
+  screen; otherwise the list goes once the report is built.
+- If the ticket loaded at Finish is not the job's ticket, no report is built
+  and the panel says which ticket to load.
+- While PC Builder's Customer view is showing, Finish shows no toast and the
+  report waits until Customer view is closed before it opens.
+- After Send to Syncro, the Sent box also offers (each only on a click):
+  "Stop the labour timer…" when a timer is running on that ticket (opens the
+  usual Stop dialog with "<job>: N tasks done. Report sent." as the note;
+  nothing is logged until its Stop button is pressed), and "Set the ticket
+  status" with Syncro's own statuses, "Ready for collection" (or any status
+  with "ready"/"collect") chosen, through the wrong-customer guard and a
+  question that warns Syncro may email the customer.
+- The Report step is ticked only by saving, printing or sending the report
+  (after Finish, as `reported` on the ticket's record). A restart part-way
+  through a job keeps the record and never takes new "before" readings.
+- **Check on Windows:**
+  - A full New PC job with a ticket, including a restart for updates, then
+    Finish: time each after-check line (the sample says "about a minute"; the
+    Windows Update line with the online search may take longer), and check the
+    report's before/after rows against what was done.
+  - Finish with the Issue Scan run during the job: the scan runs again from
+    the Report tab, and Skip stops it cleanly. The Issue Scan tab keeps
+    showing the scan from during the job (the new result is on the report
+    only). If the Issue Scan tab is still scanning at Finish, the report waits
+    for that scan and uses it instead of starting a second one.
+  - Finish with the Startup tab open, then use the Startup tab: toggles still
+    work after the after-check's `startup:list` (main's `startupKnown` reset).
+  - Stop the labour timer from the Sent box on a real ticket: the minutes and
+    note arrive in Syncro.
+  - Set status from the Sent box on a test ticket: the status changes, and any
+    Syncro automation on that status behaves as expected.
+- **Open questions for the owner:**
+  - Should the after-checks list stay on screen even when everything was read
+    (it disappears now once the report is built)?
+  - Should Finish offer the timer and status right away, before the report is
+    sent? (Now they only appear in the Sent box after Send to Syncro.)
+
+
+### 29d. Merged with 0.85.5, and the owner's answers
+
+- **Merged with main (0.85.5).** The report keeps every 0.85.5 rule:
+  - Drives: Drive Health's shared verdict (`tmDriveAssess`, with the surface
+    read test). The app's own stick (`appStick`) is never listed or kept in
+    the job record. Other USB drives are listed after the PC's own as "(USB
+    drive)" and never count against the PC; the job record keeps only the
+    customer's drives. The drive holding Windows is always the customer's.
+  - Privacy: the Privacy tab's `TMPrivacy.rate` (the settings recommended
+    for this job) and its bands (Excellent 90+, Good 75+, Fair 50+, Needs
+    attention), for the before, after and "Health now" figures.
+  - Crashes: the Crash tab's 30-day tally. Dates in en-GB.
+  - Title by job type, as in 0.85.5: New PC Handover, Health Check Report,
+    Maintenance Report, Condition Report, otherwise Service Report (also the
+    Syncro subjects and the saved file's title). The approved sample showed
+    "Service Report"; say if every job should use that instead.
+  - Repairs: "What we did" says "repaired" only when SFC, DISM or Check Disk
+    found and fixed something (0.85.5's outcomes); "found nothing" is a check;
+    unfixed, waiting-for-restart and failed runs are not claimed and are
+    named on the technician copy.
+  - Health now has a Devices line ("Outstanding: N devices still show a
+    driver problem"), and the privacy line says "N of the M settings we
+    recommend are private".
+  - Drive Health's shared verdict gives the "Drive is failing" (below 55%)
+    or "wearing out" (below 85%) advisory for the PC's own drives, even when
+    Information's quick look missed it.
+  - The "Antivirus working" step, Recent problems, intake facts and the
+    restore point before Debloat are unchanged.
+- **Owner's answers applied:**
+  1. Send to Syncro has a tick box "Post a private note only (the customer
+     will not see it)", unticked by default. Ticked, only the technician copy
+     is posted; it still ticks the report step.
+  2. Print counts as the report made (unchanged).
+  3. The job's "Post summary to ticket" button is gone; the report is the one
+     way to post. The 0.85.5 warning (intake said a backup was required but
+     the backup step was skipped, not done or left out) is now on the
+     technician copy and the private note, never the customer's copy.
+  4. The technician's name is remembered per stick from the report form (no
+     Settings field).
+  5. Privacy wording uses the Privacy tab's bands.
+  6. Work done in the same session before the job was picked (within 12
+     hours) counts in "What we did" (unchanged).
+  7. The ticket's "reported problem" text stays off the customer report.
+  8. No per-step notes and no boot-time before/after.
+  9. `report:logo` was already gone; nothing on merged main calls it.
+- **Check on Windows:**
+  - SFC on a clean PC, then on one with damaged files: the report says
+    "Checked Windows system files: no damage found" for the first and "Found
+    and repaired" for the second; an SFC waiting for a restart is not claimed.
+  - Run from the stick with a second USB drive plugged in: the stick is not on
+    the report, the USB drive is listed last as "(USB drive)" and does not
+    make the Storage quality check or verdict warn.
+  - Send to Syncro with the private-only box ticked: one private note on the
+    ticket, nothing the customer can see, no email to the customer.
+
+### 29e. Privacy and security review (second pass, whole branch)
+
+- **Intake note:** the checklist's Intake notes box invites "passwords left".
+  It stays on the technician copy on screen and is no longer part of the
+  private Syncro note.
+- **PDF window:** the request filter now matches the temporary page by its
+  file path, not by the text of its URL, so a different spelling of the same
+  file (escaping, drive-letter case, a short 8.3 folder name) cannot block the
+  page itself. Every other file, share and network request is still refused.
+  Main also refuses a page whose CSP is not the first thing in `<head>`.
+- **Temporary pages:** a `tm-report-*.html` page (it holds the customer's
+  name) left in the temp folder by a run that was cut off is deleted when the
+  app next starts.
+- **Customer view:** the "ticket already has a job in progress" toast is not
+  shown while PC Builder's Customer view is on screen.
+- **Left as they are (for the owner):**
+  - The job record is bound to the first ticket loaded after the job starts.
+    If the wrong ticket is loaded first, the record (and the report's Finish
+    message) follow that ticket; the technician has to spot the customer's
+    name on the report before sending it.
+  - The in-memory copy of the record (used when no ticket is loaded, or the
+    stick refused the record) drops paths, command lines and SIDs like the
+    stick does, but cannot cut the PC's Windows user name out of program
+    names: only main knows it. That copy can reach the private Syncro note.
+  - The note typed for the customer is free text kept for 90 days with the
+    job record, so a name could be typed into it (open question in §29).
+- **Check on Windows:**
+  - Save as PDF from an account whose temp folder has a short 8.3 name (for
+    example `C:\Users\ALEXRO~1\AppData\Local\Temp`) and from one with a
+    space or an accented letter in the user name: the PDF is made, and no
+    `tm-report-*.html` is left in `%TEMP%` afterwards.
+  - Close the app while "Making the PDF…" is showing, start it again: no
+    `tm-report-*.html` is left in `%TEMP%`.
+
+### 29f. Correctness review (whole branch)
+
+What was fixed so the report never claims more than was measured:
+
+- **Before and after (customer copy):**
+  - The Storage row only appears for a replaced drive. The same drive's
+    health can read differently at Finish because Drive Health's surface
+    read test ran, or SMART drifted by a point; neither is the work's doing.
+    The technician copy still shows both readings.
+  - The Privacy row only appears when both readings were rated on the same
+    number of settings.
+  - A "before" reading that came back after the job (or work adopted from
+    earlier in the session) had changed it is left out and listed under
+    "Not read" on the technician copy. The start-up list, which is always
+    read fresh at the start, is the usual case.
+  - The job's first Issue Scan is marked as run after work started when
+    something had already been changed (or a step that changes the PC was
+    ticked, or the app was restarted part-way). It is then not shown under
+    "When it came in". New PC setup runs its scan late in the job, so its
+    scores are on the technician copy only.
+- **Wording:** "Our final scan" only when the scan was re-run at Finish
+  (otherwise "Our last scan"). Emsisoft that was already running when the job
+  started reads "Checked that Emsisoft Anti-Malware is running", not "Set up".
+  Built-in graphics are only mentioned when the PC's graphics were read. A
+  quality-check issue on its own points the verdict at Quality checks.
+- **Windows updates installed:** only updates with a KB number count. Microsoft
+  Defender's definition and platform updates (Windows installs them several
+  times a day) and Windows Update drivers (counted by the Drivers tab) are
+  left out.
+- **Drivers installed:** a library driver that Windows added but did not use
+  (the rescan shows it kept its own driver) is no longer counted as a driver
+  update on the report. One waiting for a restart still counts.
+- **Rebuild later:** the updates found waiting at Finish are kept, so a ticked
+  "Windows updates applied" is still left off the customer copy when updates
+  were waiting.
+- **Send to Syncro:** pressing it again after a full send posts nothing and
+  says the report is already on the ticket. After the public summary failed,
+  pressing it again posts only the summary. The private-note-only post no
+  longer says a public comment was posted.
+- **Finish with no ticket:** when the ticket is loaded afterwards to send the
+  report and it has no job record of its own, the report still uses this
+  job's record instead of an empty one.
+
+**Check on Windows:**
+- On a PC with Defender running, start a job, leave it an hour or more, install
+  one cumulative update, Finish: the report says 1 Windows update (not the
+  definition updates Windows installed meanwhile). Also check the count after
+  a feature update (it has no KB number, so it is not counted).
+- Start a Tune-up, switch off a start-up item straight away (within a few
+  seconds), Finish: no "Programs starting with Windows" row; the technician
+  copy lists startup under "Not read".
+- New PC setup: the Issue Scan step near the end, then Finish: no health score
+  row on the customer copy; the technician copy shows both scores.
+- Finish a job with no ticket loaded, then load the ticket and build: the
+  report still shows what the job did.
+- Send to Syncro twice on a test ticket: only one private note and one public
+  comment.
+
+**Owner question:** the Data and Won't start jobs now end with the report. When
+TM Toolset runs on a bench PC rather than the customer's (for example, copying
+files from a customer's drive on a USB caddy), "Health now" describes the bench
+PC. Should those jobs' reports leave out Health now and the advisories?
