@@ -1239,13 +1239,17 @@ function createWindow() {
   });
   mainWindow.on('closed', () => {
     try { gpu.stopGpuLive(); } catch { /* ignore */ }
+    try { require('./thermal/load').stopAll('closed'); } catch { /* ignore */ }
     stopIdeviceWatch();
     mainWindow = null;
   });
   // If the page crashes it can't ask us to stop, so the live GPU monitor is
   // stopped from this side too. (A reload is covered by the page's own
   // beforeunload handler, and by its stop call when the GPU tab loads again.)
-  mainWindow.webContents.on('render-process-gone', () => { try { gpu.stopGpuLive(); } catch { /* ignore */ } });
+  mainWindow.webContents.on('render-process-gone', () => {
+    try { gpu.stopGpuLive(); } catch { /* ignore */ }
+    try { require('./thermal/load').stopAll('closed'); } catch { /* ignore */ }
+  });
 
   // Open any target=_blank / external links in the system browser, never in-app.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -4120,6 +4124,12 @@ function registerIpc() {
       }) };
     } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
+  // The 3-minute load test before and after a clean-out (thermal/load.js holds every limit).
+  require('./thermal/load').register(ipcMain, {
+    window: () => mainWindow,
+    tmLog,
+    read: () => runPowerShellScript({ scriptPath: path.join(__dirname, 'thermal', 'thermal.ps1'), scriptArgs: ['-Action', 'read'], timeoutMs: 30000 }),
+  });
 
   // ---- BIOS / UEFI firmware bench ----
   const biosProgress = (msg) => {
@@ -6263,5 +6273,8 @@ if (_elevating) {
   });
 
   // Never leave the live GPU monitor's PowerShell running after the app exits.
-  app.on('before-quit', () => { try { gpu.stopGpuLive(); } catch { /* ignore */ } });
+  app.on('before-quit', () => {
+    try { gpu.stopGpuLive(); } catch { /* ignore */ }
+    try { require('./thermal/load').stopAll('closed'); } catch { /* ignore */ }
+  });
 }

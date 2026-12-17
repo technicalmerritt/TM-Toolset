@@ -67,6 +67,7 @@
     '.rep-adv>div{display:grid;grid-template-columns:92px minmax(0,1fr);gap:10px;align-items:start;border:1px solid #eceff3;border-radius:8px;padding:9px 12px;}',
     '.rep-adv b{display:block;}',
     '.rep-adv small{color:#6b7280;font-size:12px;}',
+    '.rep-sec p.rep-note{color:#6b7280;font-size:12px;}',
     '.rep-kv{display:grid;grid-template-columns:170px minmax(0,1fr);gap:4px 12px;}',
     '.rep-kv .rep-k{color:#6b7280;}',
     '.rep-qc{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 18px;}',
@@ -304,6 +305,34 @@
     return !sameModel(b, a);
   }
 
+  // The Thermals load test before and after the clean-out (Group C, screen
+  // 26): numbers only. The customer gets a section only with a before-and-after
+  // pair under load; the technician copy shows whatever was read.
+  const TH_TYPED_WORDS = { bi: 'before, idle', bl: 'before, under load', ai: 'after, idle', al: 'after, under load' };
+  function thermalModel(raw) {
+    if (!isObj(raw)) return null;
+    const t = {};
+    for (const k of ['bi', 'bl', 'bd', 'ai', 'al', 'ad']) t[k] = Number.isInteger(raw[k]) && raw[k] >= 1 && raw[k] <= 149 ? raw[k] : null;
+    if (Object.keys(t).every((k) => t[k] == null)) return null;
+    const typed = arr(raw.typed).filter((k) => Object.prototype.hasOwnProperty.call(TH_TYPED_WORDS, k) && t[k] != null);
+    const col = (i, l, d) => [i != null ? 'idle ' + i + ' °C' : '', l != null ? 'under load ' + l + ' °C' : '', d != null ? 'hottest drive ' + d + ' °C' : ''].filter(Boolean).join(', ');
+    const b = col(t.bi, t.bl, t.bd), a = col(t.ai, t.al, t.ad);
+    const tech = [b ? 'Before: ' + b : 'Before: not read', a ? 'after: ' + a : 'after: not read'].join('; ') + '. CPU / board sensor, approximate'
+      + (typed.length ? '; typed in from HWiNFO: ' + typed.map((k) => TH_TYPED_WORDS[k]).join(', ') : '') + '.';
+    let cust = null;
+    if (t.bl != null && t.al != null) {
+      const diff = t.bl - t.al;
+      const text = 'We ran the processor at full load for 3 minutes before and after cleaning. Before cleaning it reached ' + t.bl + ' °C. After cleaning it reached ' + t.al + ' °C'
+        + (diff > 0 ? ', so it now runs ' + diff + ' °C cooler when it’s working hard.' : diff === 0 ? ', the same as before.' : '.');
+      const nTyped = ['bl', 'al'].filter((k) => typed.includes(k)).length;
+      const note = nTyped === 0 ? 'Readings from the computer’s own sensor, which is approximate.'
+        : nTyped === 2 ? 'Both readings were read with HWiNFO, a temperature program.'
+          : 'One reading was read with HWiNFO, a temperature program; the other is from the computer’s own sensor, which is approximate.';
+      cust = { text, note };
+    }
+    return { tech, cust };
+  }
+
   function model(input) {
     const d = isObj(input) ? input : {};
     const now = isNum(d.now) ? d.now : Date.now();
@@ -332,6 +361,7 @@
     const repairs = arr(ch.repairs).filter(isObj);
     const cleanupMb = isObj(ch.cleanup) && isNum(ch.cleanup.mb) ? ch.cleanup.mb : 0;
     const job = isObj(d.job) && d.job.id ? { id: String(d.job.id), name: text(d.job.name, 60) } : null;
+    const temps = thermalModel(rec && isObj(ch.thermal) ? ch.thermal : d.thermal);
 
     // Steps: the planned list (titles) with the record's or the live state.
     const recSteps = rec && isObj(rec.steps) ? rec.steps : {};
@@ -796,6 +826,7 @@
     // On screen only: the checklist's intake notes box invites "passwords
     // left", so this note never goes in the private Syncro note.
     if (intakeNote) extra.push({ k: 'Intake note', v: intakeNote, screenOnly: true });
+    if (temps) extra.push({ k: 'Temperatures', v: temps.tech });
     if (qc.note) extra.push({ k: 'QC note', v: qc.note });
     if (partial.any) {
       const parts = [];
@@ -818,7 +849,7 @@
       customer: text(d.customer, 80), ticketNumber: /^\d{1,12}$/.test(String(d.ticketNumber || '')) ? String(d.ticketNumber) : '',
       technician, dates: dateRange(startedAt, finishedAt || now),
       verdict, warn, partial, did, note, rows, allRows, advice, custAdvice, techNotes, health, qc, techSteps, extra,
-      driveReplaced, batReplaced,
+      driveReplaced, batReplaced, temps: temps && temps.cust ? temps.cust : null,
     };
   }
 
@@ -847,6 +878,7 @@
   function healthAndQc(m, tech) {
     let h = '';
     if (m.health.length) h += sec('Health now', kv(m.health));
+    if (!tech && m.temps) h += sec('Temperatures', '<p>' + esc(m.temps.text) + '</p><p class="rep-note">' + esc(m.temps.note) + '</p>');
     if (!tech) {
       if (m.qc.ticks.length || m.qc.issues.length) {
         h += sec('Quality checks', (m.qc.ticks.length ? '<div class="rep-qc">' + m.qc.ticks.map((t) => '<span>' + esc(t) + '</span>').join('') + '</div>' : '')
@@ -923,6 +955,7 @@
     if (m.note) h += '<p>Note from your technician: ' + esc(m.note) + '</p>';
     if (m.rows.length) h += '<p><strong>Before and after</strong></p>' + ul(m.rows.map((r) => esc(r.label) + ': ' + esc(r.before) + ' → ' + esc(r.now)));
     if (m.custAdvice.length) h += '<p><strong>Advisories</strong></p>' + ul(m.custAdvice.map((a) => '<strong>' + esc(a.tag) + ': ' + esc(a.title) + '.</strong> ' + esc(a.body)));
+    if (m.temps) h += '<p><strong>Temperatures</strong></p><p>' + esc(m.temps.text) + ' ' + esc(m.temps.note) + '</p>';
     if (m.qc.ticks.length) h += '<p><strong>Quality checks:</strong> ' + esc(m.qc.ticks.join(', ')) + '.</p>';
     const c = [m.brand.phone, m.brand.email, m.brand.website].filter(Boolean).join(' · ');
     if (c) h += '<p>' + esc(m.brand.name) + ' · ' + esc(c) + '</p>';

@@ -341,8 +341,24 @@ function emptyChanges() {
     repairs: [],
     cleanup: { mb: 0 },
     flags: { agent: false, emsisoft: false, asset: false, quote: false, backup: false },
+    // The Thermals load test before and after the clean-out (numbers only).
+    thermal: null,
     adopted: false,
   };
+}
+// bi/bl/bd: before the clean-out at idle, under load, hottest drive; ai/al/ad:
+// after. typed: which of bi/bl/ai/al were typed in from HWiNFO.
+const TH_TEMPS = ['bi', 'bl', 'bd', 'ai', 'al', 'ad'];
+const TH_TYPED = ['bi', 'bl', 'ai', 'al'];
+function cleanThermal(raw) {
+  if (!isObj(raw)) return null;
+  const out = {};
+  for (const k of TH_TEMPS) { const n = own(raw, k); if (Number.isInteger(n) && n >= 1 && n <= 149) out[k] = n; }
+  if (!Object.keys(out).length) return null;
+  const t = own(raw, 'typed');
+  const typed = Array.isArray(t) ? TH_TYPED.filter((k) => t.includes(k) && out[k] != null) : [];
+  if (typed.length) out.typed = typed;
+  return out;
 }
 function privItems(list, max) {
   const out = [];
@@ -387,6 +403,7 @@ function cleanChanges(raw, limit) {
   if (isObj(cu)) c.cleanup = { mb: int(own(cu, 'mb'), 0, 100000000) || 0 };
   const f = own(raw, 'flags');
   if (isObj(f)) for (const k of FLAGS) c.flags[k] = own(f, k) === true;
+  c.thermal = cleanThermal(own(raw, 'thermal'));
   c.adopted = own(raw, 'adopted') === true;
   return c;
 }
@@ -563,6 +580,12 @@ function applyChange(rec, kind, data, ctx) {
     }
     case 'flags': {
       for (const k of FLAGS) if (own(data, k) === true) c.flags[k] = true;
+      break;
+    }
+    case 'thermal': {
+      // The latest readings replace the earlier ones (a repeat run replaces "after").
+      const th = cleanThermal(data);
+      if (th) c.thermal = th;
       break;
     }
     default: refuse('That change to the job record was not understood, so nothing was saved.');

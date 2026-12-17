@@ -515,7 +515,7 @@
       return;
     }
     entry = { job: d.job, opts: d.opts || {}, steps: d.steps || {}, startedAt: d.startedAt, surface: Array.isArray(d.surface) ? d.surface : [] };
-    for (const k of ['scan1', 'part', 'added']) if (d[k]) entry[k] = d[k];
+    for (const k of ['scan1', 'part', 'added', 'thermal']) if (d[k]) entry[k] = d[k];
     movedHidden.add(String(t.number));
     pickerOpen = false; stale = 0; target = ''; partName = ''; lastScanTarget = '';
     replan();
@@ -1053,7 +1053,7 @@
   // quote": [{ key, label, text, kind }]. Each text has already been through
   // cleanNote. A fresh copy every time, so a caller cannot change what is kept here.
   const RESULT_LABELS = { drives: 'Drive health', scan: 'Issue scan', battery: 'Battery', crash: 'Crash history', devices: 'Device problems', overview: 'Quick checks', startup: 'Startup items', debloat: 'Bloatware', privacy: 'Privacy settings', cleanup: 'Junk files', backup: 'Backup', av: 'Antivirus', repair: 'Windows repairs', bkcheck: 'Backup check', restore: 'Files restored',
-    partrec: 'Part fitted', memtest: 'Memory test', buildcheck: 'Build check', xmp: 'Memory speed', posted: 'Report sent' };
+    partrec: 'Part fitted', memtest: 'Memory test', buildcheck: 'Build check', xmp: 'Memory speed', posted: 'Report sent', thermals: 'Temperatures', loadtemp: 'Temperatures under load' };
   function resultLabel(key) {
     if (Object.prototype.hasOwnProperty.call(RESULT_LABELS, key)) return RESULT_LABELS[key];
     const ids = Object.keys(D.STEPS || {});
@@ -1095,12 +1095,14 @@
   // the app does not lose them. Only Drive Health's surface read tests today,
   // numbers only (jobs-store.js rebuilds them). Nothing is kept without a job,
   // or for an old job nobody has said to carry on with.
-  // Also 'part' ({ kind }, from "Which part did you fit?") and 'scan1' (the
-  // first Issue scan's counts per area); both rebuilt by jobs-store.js too.
+  // Also 'part' ({ kind }, from "Which part did you fit?"), 'scan1' (the
+  // first Issue scan's counts per area) and 'thermal' (the load test's
+  // readings); all rebuilt by jobs-store.js too.
   function keep(key, list) {
     if (!entry || !entry.job || stale) return false;
     if (key === 'surface') entry.surface = (Array.isArray(list) ? list : []).slice(0, 16);
     else if (key === 'part' && list && D.PART_KINDS.some((k) => k.id === list.kind)) entry.part = { kind: list.kind };
+    else if (key === 'thermal') { const t = thermalOf(list); if (!t) return false; entry.thermal = t; }
     else return false;
     scheduleSave();
     return true;
@@ -1110,7 +1112,20 @@
     if (key === 'surface') return Array.isArray(entry.surface) ? entry.surface.map((x) => Object.assign({}, x)) : [];
     if (key === 'part') return entry.part ? { kind: entry.part.kind } : null;
     if (key === 'scan1') return entry.scan1 ? { cats: Object.assign({}, entry.scan1.cats), at: entry.scan1.at } : null;
+    if (key === 'thermal') return entry.thermal ? thermalOf(entry.thermal) : null;
     return null;
+  }
+  // The Thermals load test readings (thermal-ui.js): numbers and fixed keys
+  // only, the same rule as jobs-store.js cleanThermal.
+  function thermalOf(v) {
+    if (!v || typeof v !== 'object') return null;
+    const out = {};
+    for (const k of ['bi', 'bl', 'bd', 'ai', 'al', 'ad']) if (Number.isInteger(v[k]) && v[k] >= 1 && v[k] <= 149) out[k] = v[k];
+    if (!Object.keys(out).length) return null;
+    for (const k of ['bt', 'at']) if (Number.isFinite(v[k]) && v[k] > 0) out[k] = Math.floor(v[k]);
+    const typed = Array.isArray(v.typed) ? ['bi', 'bl', 'ai', 'al'].filter((k) => v.typed.includes(k) && out[k] != null) : [];
+    if (typed.length) out.typed = typed;
+    return out;
   }
   // "Which part did you fit?" (part-swap-ui.js): keep the kind on the stick,
   // the name for this session only, and tick the step.
@@ -1156,7 +1171,7 @@
     const data = res && res.ok ? res.data : null;
     if (data && data.job && D.JOBS.some((j) => j.id === data.job)) {
       entry = { job: data.job, opts: data.opts || {}, steps: data.steps || {}, startedAt: data.startedAt, surface: Array.isArray(data.surface) ? data.surface : [] };
-      for (const k of ['scan1', 'part', 'added']) if (data[k]) entry[k] = data[k];
+      for (const k of ['scan1', 'part', 'added', 'thermal']) if (data[k]) entry[k] = data[k];
     }
     else if (data && data.dismissed) entry = { job: null, dismissed: true, opts: {}, steps: {} };
     else entry = null;

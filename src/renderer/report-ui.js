@@ -257,6 +257,9 @@
         branding, live, nowSnap, qc, intake,
         backupHeld: okData(held), partial: opts && opts.partial ? opts.partial : null,
         startedAt: f && !rec && !t ? f.startedAt : 0,
+        // This session's load test readings (numbers only), when the job
+        // record has none: no record, or the record of the job running now.
+        thermal: (!rec || (f && f.run === rec.run)) && window.TMThermal ? window.TMThermal.readings() : null,
       };
       const m = B.model(data);
       const customerBody = B.customerHtml(m);

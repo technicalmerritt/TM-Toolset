@@ -2385,6 +2385,50 @@
         </div>
       </div>
 
+      <section id="thHand" class="th-hand" aria-labelledby="thHandH">
+        <div class="th-hand__head">
+          <div class="th-hand__title">
+            <h2 id="thHandH" class="th-hand__h">Before and after the clean-out</h2>
+            <p id="thHandSub" class="muted th-hand__sub">Read it at idle, then run the 3-minute load. Once before you clean, once after.</p>
+          </div>
+          <span id="thHandPill" class="bk-badge" hidden></span>
+        </div>
+        <div class="th-runs">
+          <div id="thRunBefore" class="th-run" role="group" aria-label="Before clean-out"></div>
+          <div id="thRunAfter" class="th-run th-run--after" role="group" aria-label="After clean-out"></div>
+        </div>
+        <div id="thLive" class="th-live" hidden>
+          <p class="th-cap">While the load runs</p>
+          <div class="th-live__row"><b id="thLiveName"></b><span id="thLiveTime" class="muted th-tnum"></span></div>
+          <div id="thMeter" class="job-prog__bar th-meter" role="progressbar" aria-label="Load test time" aria-valuemin="0" aria-valuemax="180" aria-valuenow="0"><i id="thMeterFill"></i></div>
+          <div class="th-livegrid">
+            <span>CPU / board (approximate)</span><b id="thLiveCpu" class="th-tnum">Reading…</b>
+            <span>NVIDIA GPU</span><b id="thLiveGpu" class="th-tnum">Reading…</b>
+            <span>Hottest drive</span><b id="thLiveDrive" class="th-tnum">Reading…</b>
+          </div>
+          <p class="muted th-live__tip">Listen to the fans now: they should speed up, with no grinding or rattle.</p>
+          <div class="th-live__end"><button id="thStop" class="btn btn--ghost btn--danger th-stop" type="button">Stop now</button></div>
+        </div>
+        <div id="thMsg" class="th-msg" role="status" aria-live="polite"></div>
+        <div id="thNoSensor" class="th-nosensor" hidden>
+          <b>This PC doesn’t report its processor temperature to Windows</b>
+          <span>This is common on laptops. Open HWiNFO (Tools tab), run the load test here, and type the hottest CPU figure HWiNFO shows.</span>
+          <div class="th-typed">
+            <label id="thTypedLbl" for="thTyped" class="muted">Before clean-out, under load</label>
+            <input id="thTyped" class="th-typed__num" type="text" inputmode="numeric" maxlength="3" autocomplete="off" aria-describedby="thTypedHelp">
+            <span class="muted">°C</span>
+            <button id="thTypedSave" class="btn btn--sm" type="button">Save reading</button>
+            <span class="bk-badge">Typed in from HWiNFO</span>
+          </div>
+          <span id="thTypedHelp" class="muted th-small">A whole number from 20 to 120.</span>
+        </div>
+        <div class="th-hand__foot">
+          <span id="thHandNote" class="muted"></span>
+          <button id="thIdle" class="btn btn--ghost" type="button">Read at idle</button>
+          <button id="thLoad" class="btn btn--ghost" type="button">Run 3-minute load</button>
+        </div>
+      </section>
+
       <div id="thermalStatus" class="scan-status" hidden>
         <div class="spinner" aria-hidden="true"></div>
         <p id="thermalStatusText" class="muted" role="status" aria-live="polite">Reading temperatures…</p>

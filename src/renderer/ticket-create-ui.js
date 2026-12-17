@@ -46,7 +46,10 @@
   }
   function shortDate(iso) {
     const ms = Date.parse(iso || '');
-    return Number.isFinite(ms) ? new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    if (!Number.isFinite(ms)) return '';
+    // "12 Sep 2026", as drawn (en-GB's short month is "Sept" in newer engines).
+    const d = new Date(ms);
+    return d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()] + ' ' + d.getFullYear();
   }
   const lowerFirst = (s) => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
   const NAME_RE = /^[\p{L}][\p{L}\p{M} .'’-]{0,39}$/u;

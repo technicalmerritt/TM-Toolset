@@ -161,6 +161,14 @@ contextBridge.exposeInMainWorld('thermal', {
     ipcRenderer.on('thermal:progress', handler);
     return () => ipcRenderer.removeListener('thermal:progress', handler);
   },
+  loadStart: (phase) => ipcRenderer.invoke('thermal:loadStart', { phase: phase === 'after' ? 'after' : 'before' }),
+  loadStop: () => ipcRenderer.invoke('thermal:loadStop'),
+  loadBeat: () => ipcRenderer.invoke('thermal:loadBeat'),
+  onLoad: (cb) => {
+    const handler = (_e, msg) => cb(msg);
+    ipcRenderer.on('thermal:load-progress', handler);
+    return () => ipcRenderer.removeListener('thermal:load-progress', handler);
+  },
 });
 
 contextBridge.exposeInMainWorld('checklist', {

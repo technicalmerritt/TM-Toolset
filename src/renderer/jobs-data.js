@@ -37,7 +37,7 @@
     quick: { title: 'Quick checks', why: 'Drives, battery, crashes, devices and network at a glance.', go: { tab: 'overview' }, auto: 'overview' },
     symptom: { title: 'Recent problems', why: 'What Windows logged in the last 7 days: shutdowns, disk and hardware errors, app crashes. Compare it with what the customer reported.', go: { tab: 'diagnose', sub: ['data-dgsub', 'events'] } },
     crash: { title: 'Crash history', why: 'Blue screens and sudden restarts, in plain English.', go: { tab: 'crash' }, auto: 'crash' },
-    thermals: { title: 'Temperatures', why: 'Overheating, blocked vents or a failing fan.', go: { tab: 'thermal' } },
+    thermals: { title: 'Temperatures', why: 'Load test before and after the clean-out.', go: { tab: 'thermal' }, auto: 'thermals' },
     backup: { title: 'Back up first', why: 'Copy their files before any risky work.', go: { tab: 'backup', sub: ['data-bsub', 'nas'] }, auto: 'backup', when: 'data' },
     copy: { title: 'Back up or clone', why: 'Copy their files, or the whole drive.', go: { tab: 'backup' }, auto: 'backup' },
     verify: { title: 'Check the copy opens', why: 'Open the backup and look for their files.', go: { tab: 'backup', sub: ['data-bsub', 'mount'] } },
@@ -102,7 +102,7 @@
     bios: { title: 'BIOS version and settings', why: 'Information shows the BIOS version and date. Update to the latest for this board, and check the boot order.', go: { tab: 'information' } },
     xmp: { title: 'Memory speed (XMP or EXPO)', why: 'Ticked when the memory runs at the speed the kit is sold at.', go: null, auto: 'xmp' },
     burnin: { title: 'Burn-in', why: '30 minutes under full load with OCCT (Tools tab), plus the short stress run on the Graphics tab. No crashes or restarts. Tick by hand.', go: { tab: 'tools' }, open: 'Open Tools' },
-    loadtemps: { title: 'Temperatures under load', why: 'Read them during the burn-in. The board’s readings are approximate; the graphics card’s are exact on NVIDIA cards.', go: { tab: 'thermal' } },
+    loadtemps: { title: 'Temperatures under load', why: 'Read them during the burn-in. The board’s readings are approximate; the graphics card’s are exact on NVIDIA cards.', go: { tab: 'thermal' }, auto: 'loadtemp' },
     memtest: { title: 'Memory test', why: 'Windows Memory Diagnostic from Diagnose. Ticked when its result says no errors.', go: { tab: 'diagnose', sub: ['data-dgsub', 'mem'] }, auto: 'memtest' },
   };
 
@@ -382,7 +382,8 @@
     'readable ready record removed report run saved sent startup switched syncro ticked to wear worst yet ' +
     'active antivirus chkdsk date defender dism emsisoft fix needs out repaired restart sfc up ' +
     'complete file files folder folders runs match matches restored there ' +
-    'before now different mhz errors storage memory battery fan screen keyboard motherboard graphics power supply other').split(' '));
+    'before now different mhz errors storage memory battery fan screen keyboard motherboard graphics power supply other ' +
+    'load after idle was').split(' '));
   // A small number, or a count with thousands commas ("48,213").
   const NOTE_NUM = /^(\d{1,4}(\.\d)?%?|\d{1,3}(,\d{3}){1,2})$/;
   function cleanNote(v) {

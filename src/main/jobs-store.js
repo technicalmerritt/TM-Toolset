@@ -38,7 +38,8 @@ const NOTE_WORDS = new Set(('all applied as at backup bloat check checks clean c
   'readable ready record removed report run saved sent startup switched syncro ticked to wear worst yet ' +
   'active antivirus chkdsk date defender dism emsisoft fix needs out repaired restart sfc up ' +
   'complete file files folder folders runs match matches restored there ' +
-  'before now different mhz errors storage memory battery fan screen keyboard motherboard graphics power supply other').split(' '));
+  'before now different mhz errors storage memory battery fan screen keyboard motherboard graphics power supply other ' +
+  'load after idle was').split(' '));
 // A small number, or a count with thousands commas ("48,213").
 const NOTE_NUM = /^(\d{1,4}(\.\d)?%?|\d{1,3}(,\d{3}){1,2})$/;
 const MACHINE_RE = /^[A-Z0-9-]{4,40}$/;
@@ -97,6 +98,22 @@ function cleanScan1(v, now) {
 }
 function cleanPart(v) {
   return (v && typeof v === 'object' && !Array.isArray(v) && PART_KINDS.has(v.kind)) ? { kind: v.kind } : null;
+}
+// The Thermals load test (Group C): numbers only. bi/bl/bd = before the
+// clean-out at idle, under load, hottest drive; ai/al/ad = after. bt/at = when
+// each was read. typed = which of bi/bl/ai/al were typed in from HWiNFO.
+const TH_TEMPS = ['bi', 'bl', 'bd', 'ai', 'al', 'ad'];
+const TH_TYPED = ['bi', 'bl', 'ai', 'al'];
+function cleanThermal(v, now) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out = {};
+  for (const k of TH_TEMPS) if (Number.isInteger(v[k]) && v[k] >= 1 && v[k] <= 149) out[k] = v[k];
+  if (!Object.keys(out).length) return null;
+  if (out.bi != null || out.bl != null) out.bt = cleanTime(v.bt, now);
+  if (out.ai != null || out.al != null) out.at = cleanTime(v.at, now);
+  const typed = Array.isArray(v.typed) ? TH_TYPED.filter((k) => v.typed.includes(k) && out[k] != null) : [];
+  if (typed.length) out.typed = typed;
+  return out;
 }
 function cleanAdded(v) {
   if (!Array.isArray(v)) return [];
@@ -161,6 +178,8 @@ function sanitize(input, now = Date.now()) {
     if (part) out.part = part;
     const added = cleanAdded(input.added);
     if (added.length) out.added = added;
+    const th = cleanThermal(input.thermal, now);
+    if (th) out.thermal = th;
   }
   return out;
 }
@@ -439,4 +458,4 @@ function create({ file, saltFile, meaningful, onError }) {
   return { get, save, clear, count, clearAll, ages, countOlder, removeOlder, findMoved, adoptMoved };
 }
 
-module.exports = { cleanSurface, cleanScan1, create, sanitize, prune, cleanNote, clockOk, idsOf, JOB_IDS, STEP_IDS, NOTE_WORDS, OPT_KEYS, ADD_KEYS, PART_KINDS, MAX_AGE_DAYS };
+module.exports = { cleanSurface, cleanScan1, cleanThermal, create, sanitize, prune, cleanNote, clockOk, idsOf, JOB_IDS, STEP_IDS, NOTE_WORDS, OPT_KEYS, ADD_KEYS, PART_KINDS, MAX_AGE_DAYS };
