@@ -88,8 +88,11 @@ function jobsRunning() {
 // The same, leaving out boot repair itself: what a boot repair checks before it starts,
 // and again after its confirm dialog (by then its own busy flag is set).
 function otherJobsRunning() {
-  try { return psActiveCount() > 0 || !!packChild || !!isBootBusy() || _updateBusy; } catch { return true; }
+  try { return psActiveCount() > 0 || !!packChild || !!isBootBusy() || _updateBusy || loadTestRunning(); } catch { return true; }
 }
+// The 3-minute load test (Thermals): a repair does not start during one, as a
+// thermal trip would cut the repair off half way through writing boot files.
+function loadTestRunning() { try { return require('./thermal/load').isRunning(); } catch { return false; } }
 const JOB_RUNNING_MSG = 'A job is still running. Wait for it to finish, then try again.';
 
 // For handlers that would otherwise reject: a failure comes back as
@@ -4170,6 +4173,8 @@ function registerIpc() {
     window: () => mainWindow,
     tmLog,
     read: () => runPowerShellScript({ scriptPath: path.join(__dirname, 'thermal', 'thermal.ps1'), scriptArgs: ['-Action', 'read'], timeoutMs: 30000 }),
+    // Not during a boot repair: a thermal trip would cut it off half way through.
+    refuse: bootRepairRefusal,
   });
 
   // ---- BIOS / UEFI firmware bench ----
@@ -5765,7 +5770,10 @@ function registerIpc() {
   const msAuth = require('./ms-auth').createMsAuth({ readConfig, updateConfig, openExternal: (u) => shell.openExternal(u), log: tmLog });
   require('./ms-auth').register(ipcMain, msAuth, { log: tmLog });
   // ---- Stored backups on the NAS and Restore files (backup:nav*Stored, backup:navCount, backup:restore*) ----
-  require('./backup/stored-ipc').register(ipcMain, { getDataDir, settings, tmLog, shell, safe, backupProgress });
+  // Restore files writes to this PC's drive, so it refuses while a boot repair runs.
+  // (NAS delete and the list only touch the NAS, so they carry on; and a restore runs
+  // through PowerShell, so a boot repair already refuses to start while one runs.)
+  require('./backup/stored-ipc').register(ipcMain, { getDataDir, settings, tmLog, shell, safe, backupProgress, diskBusy: bootRepairRefusal });
   // ---- Customer report and its per-ticket job record (jobrec:*, report:snapshot/scanFacts/backupHeld/branding/setTechnician/attachToTicket) ----
   require('./report-ipc').register(ipcMain, { getDataDir, getMachineId, readConfig, updateConfig, readPcbSettings, brandName, exportDefaultPath, dialog, BrowserWindow, app, shell, scanner, runPowerShellScript, tmLog, getWindow: () => mainWindow,
     msAuth, getSyncro: () => settings.getForApi(), lookupTicket: (o) => syncro.lookupTicket(o), syncro });

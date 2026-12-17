@@ -140,11 +140,16 @@ function register(ipcMain, ctx) {
   const wrap = (fn) => async (_e, a) => {
     try { return fn(a || {}); } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   };
-  ipcMain.handle('thermal:loadStart', wrap((a) => shared.start(String(a.phase || ''))));
+  // A boot repair writing a drive's boot files must not be cut off by a
+  // thermal trip, so the load test waits for it (main's bootRepairRefusal).
+  const refused = () => { try { return typeof ctx.refuse === 'function' ? ctx.refuse() : null; } catch { return null; } };
+  ipcMain.handle('thermal:loadStart', wrap((a) => refused() || shared.start(String(a.phase || ''))));
   ipcMain.handle('thermal:loadStop', wrap(() => ({ ok: true, data: { stopped: !!shared.stop('stop') } })));
   ipcMain.handle('thermal:loadBeat', wrap(() => ({ ok: true, data: { running: shared.beat() } })));
 }
 // The window closed, the page crashed or the app is quitting.
 function stopAll(reason) { try { if (shared) shared.stop(reason || 'closed'); } catch { /* ignore */ } }
+// Is a load test running now? (A boot repair does not start during one.)
+function isRunning() { try { return !!(shared && shared.running()); } catch { return false; } }
 
-module.exports = { createRunner, register, stopAll, readingOf, LIMIT_MS, HOT_C, BEAT_MS, READ_MS };
+module.exports = { createRunner, register, stopAll, isRunning, readingOf, LIMIT_MS, HOT_C, BEAT_MS, READ_MS };

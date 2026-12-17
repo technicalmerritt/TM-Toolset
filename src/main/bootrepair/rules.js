@@ -97,7 +97,7 @@ const MESSAGES = {
   'timeout': 'The boot repair took too long and was stopped. Press Look again to check the drive before trying again.',
   'no-plan': 'That plan has expired or has already been used. Press Look again and choose the drive again.',
   'busy': 'A boot repair is already running, here or in a TM-BootFix command window. Wait for it to finish, then try again.',
-  'other-job': 'Another job is running in TM Toolset (for example a backup, a partition change or a scan). Wait for it to finish, then try again.',
+  'other-job': 'Another job is running in TM Toolset (for example a backup, a restore, a partition change, a scan or a load test). Wait for it to finish, then try again.',
   'no-format': 'Formatting is only offered when the boot partition cannot be read, or after a repair failed.',
   'no-repair': 'The boot partition needs formatting before boot files can be written to it. Choose Format boot partition.',
   'no-fresh': 'A fresh boot menu is only offered after a normal repair has failed.',

@@ -26,6 +26,9 @@ const restoreNas = require('./restore-nas');
 
 function register(ipcMain, deps) {
   const { getDataDir, settings, tmLog, shell, safe, backupProgress } = deps;
+  // Restore files writes to this PC's drive, so it waits while a boot repair
+  // has a boot partition open (main's bootRepairRefusal; null when nothing runs).
+  const diskBusy = () => { try { return typeof deps.diskBusy === 'function' ? deps.diskBusy() : null; } catch { return null; } };
   const thisPcName = () => String(process.env.COMPUTERNAME || os.hostname() || '');
   const stored = storedNas.create({
     registerFile: () => path.join(getDataDir(), 'backup-register.json'),
@@ -109,6 +112,7 @@ function register(ipcMain, deps) {
   }));
 
   ipcMain.handle('backup:restoreCopy', safe(async (_evt, args) => {
+    { const busy = diskBusy(); if (busy) return busy; }
     let data;
     try { data = await restorer.copy(args || {}, backupProgress); }
     catch (e) { tmLog('backup', 'restore', 'failed', 'stopped'); throw e; }
