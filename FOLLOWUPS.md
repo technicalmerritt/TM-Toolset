@@ -1875,3 +1875,89 @@ releasing still need the owner's own go-ahead.** No version bump, no zip.
    "Memory test" (or "Re-test the new part" for memory) is ticked.
 5. Part swap: update a test asset in Syncro from the dialog, and check a PC
    with two assets of the same serial opens "Save this PC to Syncro".
+
+### Stage 3: hand-over and tickets (screens 20-28)
+
+**What was built**
+- Quote from the ticket box: the ticket box has a **Quote** button and the
+  Parts tab has **Diagnosis and quote**; both open the same dialog as the job
+  bar. With no ticket loaded the dialog says so and offers **Pick a ticket**
+  and **Create ticket…** (screen 21) instead of a dead end.
+- Create ticket for a walk-in (screens 22-24): a slide-in panel. Step 1
+  searches Syncro's customers (name, business, number of earlier tickets and
+  the newest one; a "Same name" pill when two match). Phone, email and address
+  are never sent to the page. Step 2 fills the subject and the first note from
+  the job's answers and lists Syncro's own issue types and statuses. Nothing
+  is made until **Create ticket…** and the confirm; the ticket then loads in
+  the top bar. "Add a new customer" is offered only after a search, and asks
+  for a name and one phone number or email.
+- No duplicates: each create uses a one-off request id in main. A double
+  click, a replay or a second window can't make a second ticket. If Syncro
+  doesn't answer, the panel says it can't tell, and the same request can only
+  be sent again after **Look for it now** has looked at the customer's newest
+  tickets and found nothing. A new customer is added at most once per request.
+  If Syncro doesn't answer while the customer is being added, that request
+  stops there (search again and pick them).
+- Carry the work over: work done before a ticket existed (results, readings,
+  the job's ticks) carries over to the new ticket or a picked one, after
+  "Bring it across…" is confirmed.
+- Temperatures (screens 25-26): a 3-minute load test **before** and **after**
+  the clean-out, run in main (a utility process at below-normal priority with
+  one worker per core). It stops at 3 minutes, at 95 °C, on Stop now, when the
+  charger is pulled, when the tab is left, when the page stops sending its
+  heartbeat (15 s) and when the app closes. The worker also stops itself after
+  200 s. The idle and peak CPU readings (and drive and GPU when they can be
+  read) are kept with the job and the job record. With no CPU sensor, the
+  peak can be typed in from HWiNFO (20-120 °C) and is marked "Typed in". The
+  "Temperatures under load" step and the "Thermals" step are now ticked by
+  these readings.
+- Show customer (screens 27-28): one switch for every customer view
+  (`body[data-present="customer"]`, `present.js`), used by PC Builder's
+  Customer view and by new **Show customer** buttons on the Overview and the
+  Customer report. It hides the sidebar, ticket box, job bar, banners, toasts
+  and every technician control. **Back to tech view** or Esc leaves it.
+- Customer report: a **Temperatures** section after Health ("Before cleaning
+  it reached 94 °C. After cleaning it reached 79 °C, so it now runs 15 °C
+  cooler…"), shown only with a before and after load reading, with a note
+  about how they were read. The technician copy has a Temperatures row; the
+  Syncro copy gets one line.
+
+**Choices made where the drawing was silent (change if wanted)**
+- Issue type and status default to Hardware and New when Syncro has them,
+  otherwise the first in each list.
+- Esc closes the create panel from any of its three views (search, details,
+  result); a running create can't be closed until Syncro answers or times out.
+- Phase rule: a run counts as "before" until a before load reading exists;
+  after that every run is "after", and a repeat run replaces the earlier
+  "after" reading.
+- "Bring it across…" stays on the ticket box after Not now, so it can still be
+  done later in the session.
+- No summary post is added (Q1 from Stage 2 stands: the report is what goes to
+  the ticket).
+- The load test runs without a CPU sensor, but then the 95 °C stop can't work;
+  only the 3-minute limit and the other stops apply. The screen says so.
+- The card's sub line shows the job name only, not the PC name or charger
+  state.
+- Only runs that reach 3 minutes or 95 °C record a figure; a run stopped any
+  other way records nothing.
+- Leaving the Thermals tab stops the load at once (no grace period).
+- The peak CPU reading during the run is recorded, not the last one.
+- "Try again" is shown only after "Look for it now" has looked.
+- Drive temperatures appear on the live card only; the report uses CPU only.
+
+**Bench checks on Windows (not possible in the Linux container)**
+1. Syncro: the field name of the issue-type list in `/tickets/settings`
+   (`problem_types` is assumed), that POST `/tickets` takes the first note as
+   `comments_attributes` with `do_not_email`, and that POST `/customers`
+   accepts the fields sent. Use a test customer only.
+2. The "didn't answer" path: pull the network during a create and check that
+   Look for it now finds the ticket and nothing is made twice.
+3. `thermal.ps1`: the drive temperature read (`Get-StorageReliabilityCounter`
+   needs admin; the packaged build runs as admin) and the charger read
+   (`Win32_Battery` BatteryStatus) on a laptop and a desktop.
+4. Load test on a laptop (charger in, then pulled mid-run: it must stop) and on
+   a desktop. Check the CPU reaches full load, the app stays usable (utility
+   process priority on Windows) and Task Manager shows nothing left running
+   after Stop now, after leaving the tab and after closing the app.
+5. DISM/SFC: the result parsing depends on English Windows output. Run both on
+   a test PC and check the report's "What we did" line and the technician row.
