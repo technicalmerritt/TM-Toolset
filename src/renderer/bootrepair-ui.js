@@ -2,7 +2,8 @@
 
 // Boot repair screen (approved sample, FOLLOWUPS section 30). Rebuilds a customer
 // drive's Windows boot files on the bench (drive in a caddy) or from a rescue
-// system (Medicat's Mini Windows 10). Talks only to window.bootRepair.
+// system (Medicat's Mini Windows 10). Talks to window.bootRepair, and reads Drive
+// Health's view of the same disk through window.drives.list (read-only).
 //
 // The page never sends a disk number, letter or path: only the opaque key from
 // the last scan and the plan id main gave it. Main asks for every confirmation
@@ -26,6 +27,11 @@
     mode: '',         // 'repair' | 'fresh' | 'format'
     last: null,       // last finished run: { ok, data, mode }
     escalate: null,   // plan used by the format card
+    scanSeq: 0,       // which scan the Drive Health reading belongs to
+    smart: null,      // Drive Health's reading for this scan: { seq, done, byDisk, p }
+    planHk: '',       // the reading the current plan was made with
+    runHint: null,    // the reading sent with the last start
+    cards: [],        // the install cards, for updating their health pill
   };
 
   // ---------- small helpers ----------
@@ -130,6 +136,7 @@
     hideError();
     show('none');
     st.key = ''; st.pick = null; st.plan = null; st.cert = 'auto'; st.last = null;
+    st.scanSeq++; st.smart = null; st.planHk = ''; st.runHint = null; st.cards = [];
     setHidden(els.status, false);
     els.statusText.textContent = 'Looking for Windows on every drive…';
     st.waiting = true; busyButtons();
@@ -205,22 +212,125 @@
     return null;
   }
   function pill(p) { return el('span', 'br-pill br-pill--' + p[1], p[0]); }
-  // Drive health from the scan (the Drives tab's bands): a pill only when it matters.
-  function healthPct(e) { const n = Number(e && e.health && e.health.pct); return Number.isInteger(n) && n >= 0 && n <= 100 ? n : -1; }
-  function healthPill(e) {
-    const h = (e && e.health) || {};
-    const p = healthPct(e);
+  // Drive health ({ state, pct }, the Drives tab's bands): a pill only when it matters.
+  function pctOf(h) { const n = Number(h && h.pct); return Number.isInteger(n) && n >= 0 && n <= 100 ? n : -1; }
+  function healthPill(h) {
+    h = h || {};
+    const p = pctOf(h);
     if (h.state === 'failing') return [p >= 0 ? 'Drive failing (' + p + '% health)' : 'Drive failing', 'bad'];
     if (h.state === 'worn' && p >= 0) return ['Drive worn (' + p + '% health)', 'warn'];
     return null;
   }
-  function healthNote(e) {
-    const h = (e && e.health) || {};
-    const p = healthPct(e);
+  function healthNote(h) {
+    h = h || {};
+    const p = pctOf(h);
     if (h.state === 'failing') return (p >= 0 ? 'failing, ' + p + '% health left' : 'Windows reports it as failing') + '. Advise the customer to copy their data off and replace the drive.';
     if (h.state === 'worn' && p >= 0) return 'worn, ' + p + '% health left.';
     if (h.state === 'ok' && p >= 0) return p + '%.';
     return '';
+  }
+
+  // ---------- Drive Health's reading of the same disk ----------
+  // The scan's health is Windows' own check only. Drive Health also reads full
+  // SMART (reallocated and pending sectors, NVMe spare and media errors), so a
+  // drive it shows as failing can look fine to Windows. When a plan is shown,
+  // Drive Health's reading of every disk in this scan is fetched once (the same
+  // read-only drives:list it uses) and worked out with the same sums
+  // (drive-verdict.js, plus any surface read test Drive Health has of that very
+  // drive). The worse of the two counts. The plan shows at once; the reading is
+  // added when it arrives. Only a state and a percentage are kept: the records
+  // (which carry serial numbers) are dropped straight away, and nothing about
+  // them is shown or logged here.
+  const START_WAIT_MS = 8000;
+  function verdictApi() { return window.TMDriveVerdict || null; }
+  function listOf(v) { return Array.isArray(v) ? v : (v == null ? [] : [v]); }
+  // The same disk: same disk number, and the same size (Drive Health gives GiB,
+  // the scan GB). Only when a size is missing does the model have to match.
+  function sameDrive(d, dr) {
+    if (!d || !dr || Number(dr.number) !== Number(d.number)) return false;
+    const gb = Number(d.sizeGB), gib = Number(dr.sizeGB);
+    if (gb > 0 && gib > 0) return Math.abs(gib * 1.073741824 - gb) <= 1.5;
+    const a = String(d.model || '').trim().toLowerCase(), b = String(dr.model || '').trim().toLowerCase();
+    return !!a && a === b;
+  }
+  function readingOf(dr) {
+    const V = verdictApi();
+    let pct = null;
+    try {
+      // Drive Health's own verdict when it is loaded: SMART plus a surface read
+      // test of this same drive (it checks number, size and its own drive hash).
+      if (typeof window.tmDriveAssess === 'function') pct = window.tmDriveAssess(dr).pct;
+      else pct = V.smart(dr).pct;
+    } catch { pct = null; }
+    return V.stateOf(pct == null ? null : Number(pct));
+  }
+  function startReading() {
+    if (st.smart && st.smart.seq === st.scanSeq) return st.smart;
+    const s = { seq: st.scanSeq, done: false, byDisk: {}, p: null };
+    st.smart = s;
+    const dl = window.drives;
+    if (!dl || typeof dl.list !== 'function' || !verdictApi()) { s.done = true; s.p = Promise.resolve(); return s; }
+    const disks = [];
+    for (const e of listOf(st.scan && st.scan.installs)) if (e && e.disk && !disks.some((d) => d.number === e.disk.number)) disks.push(e.disk);
+    s.p = Promise.resolve().then(() => dl.list()).then((res) => {
+      if (st.smart !== s) return;
+      const recs = res && res.ok ? listOf(res.data && res.data.drives) : [];
+      for (const d of disks) {
+        const m = recs.filter((dr) => dr && Number(dr.number) === Number(d.number));
+        s.byDisk[d.number] = m.length === 1 && sameDrive(d, m[0]) ? readingOf(m[0]) : { state: 'unknown', pct: -1 };
+      }
+    }).catch(() => { /* no reading: Windows' own check stands */ }).then(() => {
+      if (st.smart !== s) return;
+      s.done = true;
+      onReading();
+    });
+    return s;
+  }
+  // The reading for one disk of this scan, or null (not read yet, or unknown).
+  function readingFor(n) {
+    const s = st.smart;
+    if (!s || s.seq !== st.scanSeq || !s.done) return null;
+    const h = s.byDisk[n];
+    return h && h.state !== 'unknown' ? { state: h.state, pct: h.pct } : null;
+  }
+  function currentHint() { return st.pick && st.pick.disk ? readingFor(st.pick.disk.number) : null; }
+  function hintKey(h) { return h ? h.state + ':' + h.pct : ''; }
+  // An install's health: the scan's, made worse by Drive Health's reading.
+  function effHealth(e) {
+    const V = verdictApi();
+    const h = (e && e.health) || {};
+    return V && e && e.disk ? V.worse(h, readingFor(e.disk.number)) : h;
+  }
+  function waitReading(ms) {
+    const s = st.smart;
+    if (!s || s.done) return Promise.resolve();
+    return Promise.race([s.p, new Promise((r) => setTimeout(r, ms))]);
+  }
+  function onReading() {
+    st.cards.forEach(fillPills);
+    replanForReading();
+  }
+  // A plan on screen made before the reading came: made again with it, so the
+  // warning shows (main words it and keeps the worse of the two).
+  async function replanForReading() {
+    if (!st.plan || !st.key || st.running || st.waiting || !els.planView || els.planView.hidden) return;
+    if (hintKey(currentHint()) === st.planHk) return;
+    const key = st.key, plan = st.plan;
+    st.waiting = true; busyButtons();
+    const r = await getPlan(st.cert);
+    st.waiting = false; busyButtons();
+    if (st.key !== key || st.plan !== plan || st.running) return;
+    if (r.ok) { st.plan = r.data; st.planHk = r.hk; renderPlan(); }
+  }
+
+  // A card's pills; filled again when Drive Health's reading arrives.
+  function fillPills(ref) {
+    const e = ref.e;
+    clear(ref.pills);
+    const bp = bootPill(e); if (bp && !ref.shares) ref.pills.appendChild(pill(bp));
+    const lp = lockPill(e); if (lp) ref.pills.appendChild(pill(lp));
+    const hp = healthPill(effHealth(e)); if (hp && !ref.sameDisk) ref.pills.appendChild(pill(hp));
+    if (ref.older) ref.pills.appendChild(pill(['Older install', 'flat']));
   }
 
   function renderPick() {
@@ -250,6 +360,7 @@
     const newest = dates.length > 1 ? dates[dates.length - 1] : '';
     const seenDisk = new Set();
     const seenEsp = new Set();
+    st.cards = [];
     list.forEach((e, i) => {
       const dn = e.disk ? e.disk.number : -1;
       const sameDisk = seenDisk.has(dn);
@@ -287,10 +398,9 @@
       mid.appendChild(dl);
       card.appendChild(mid);
       const pills = el('div', 'br-cand__pills');
-      const bp = bootPill(e); if (bp && !shares) pills.appendChild(pill(bp));
-      const lp = lockPill(e); if (lp) pills.appendChild(pill(lp));
-      const hp = healthPill(e); if (hp && !sameDisk) pills.appendChild(pill(hp));
-      if (newest && e.windows && e.windows.lastUsed && e.windows.lastUsed < newest) pills.appendChild(pill(['Older install', 'flat']));
+      const ref = { e, pills, sameDisk, shares, older: !!(newest && e.windows && e.windows.lastUsed && e.windows.lastUsed < newest) };
+      fillPills(ref);
+      st.cards.push(ref);
       card.appendChild(pills);
       if (!e.offered) {
         const why = el('div', 'br-state br-state--warn br-cand__why');
@@ -349,23 +459,29 @@
 
   async function getPlan(cert) {
     const b = api();
+    const hint = currentHint();
     let r;
-    try { r = await b.plan(st.key, { cert: cert || 'auto' }); } catch { r = { ok: false, error: 'The plan could not be made. Press Look again.' }; }
-    return r || { ok: false, error: 'The plan could not be made. Press Look again.' };
+    try { r = await b.plan(st.key, { cert: cert || 'auto', health: hint }); } catch { r = { ok: false, error: 'The plan could not be made. Press Look again.' }; }
+    r = r || { ok: false, error: 'The plan could not be made. Press Look again.' };
+    r.hk = hintKey(hint);
+    return r;
   }
 
   async function doPlan() {
     if (!st.key || st.running || st.waiting) return;
     hideError();
     st.waiting = true; busyButtons();
+    // Drive Health's reading of the drives, once per scan; the plan does not wait for it.
+    startReading();
     const r = await getPlan(st.cert);
     st.waiting = false; busyButtons();
     if (!r.ok) { showError('No plan yet', r.error || 'The plan could not be made. Press Look again.'); return; }
-    st.plan = r.data;
+    st.plan = r.data; st.planHk = r.hk;
     st.last = null;
     renderPlan();
     show('plan');
     try { els.planTitle.focus(); } catch { /* ignore */ }
+    replanForReading();   // the reading may have come in while the plan was made
   }
 
   function renderPlan() {
@@ -440,8 +556,9 @@
     st.waiting = false; busyButtons();
     if (!r.ok) { showError('No plan yet', r.error || 'The plan could not be made. Press Look again.'); els.go.disabled = false; return; }
     hideError();
-    st.plan = r.data;
+    st.plan = r.data; st.planHk = r.hk;
     renderPlan();
+    replanForReading();
   }
 
   // ---------- run ----------
@@ -524,6 +641,22 @@
       typed = els.fmtInput.value;
       if (!phraseOk(typed, p.formatPhrase)) { els.fmtInput.focus(); return; }
     }
+    // Drive Health's reading still on its way: give it a few seconds, so the
+    // start confirmation has the latest drive health.
+    if (st.smart && !st.smart.done) {
+      st.waiting = true; busyButtons();
+      els.go.disabled = true; els.fresh.disabled = true; els.back.disabled = true;
+      if (kind === 'format') { els.fmtGo.disabled = true; els.fmtCancel.disabled = true; }
+      const box = kind === 'format' ? els.fmtErr : els.planNote;
+      const was = box.textContent; const wasHidden = box.hidden;
+      box.textContent = 'Reading the drive\'s health first. This takes a few seconds at most…'; box.hidden = false;
+      await waitReading(START_WAIT_MS);
+      box.textContent = was; box.hidden = wasHidden;
+      st.waiting = false;
+      if (kind === 'format') els.fmtCancel.disabled = false;
+    }
+    const hint = currentHint();
+    st.runHint = hint;
     hideError();
     st.mode = kind; st.sawProgress = false; st.running = true; st.waiting = true;
     buildProgress(p, kind);
@@ -535,7 +668,7 @@
     busyButtons();
     if (window.TMActivity) window.TMActivity.start('bootrepair:run', kind === 'format' ? 'Boot repair: formatting and rebuilding' : 'Boot repair', 'bootrepair');
     let r;
-    try { r = kind === 'format' ? await b.formatEsp(p.planId, typed) : await b.run(p.planId, { fresh: kind === 'fresh' }); }
+    try { r = kind === 'format' ? await b.formatEsp(p.planId, typed, { health: hint }) : await b.run(p.planId, { fresh: kind === 'fresh', health: hint }); }
     catch { r = { ok: false, code: 'engine-error', error: 'The boot repair stopped unexpectedly. Press Look again to check the drive before trying again.' }; }
     if (window.TMActivity) window.TMActivity.end('bootrepair:run');
     st.running = false; st.waiting = false;
@@ -549,7 +682,7 @@
       // Nothing was written: refused before starting, or the confirm dialog was cancelled.
       // The plan may have been used up, so get a fresh one for the same choice.
       const fresh = await getPlan(st.cert);
-      if (fresh.ok) { if (kind === 'format') st.escalate = fresh.data; else { st.plan = fresh.data; renderPlan(); } }
+      if (fresh.ok) { if (kind === 'format') st.escalate = fresh.data; else { st.plan = fresh.data; st.planHk = fresh.hk; renderPlan(); } }
       if (kind === 'format') { fmtPrepare(); }
       if (r.cancelled) { toast('Cancelled. Nothing was changed.'); return; }
       if (kind === 'format') { els.fmtErr.textContent = r.error || 'The format could not start.'; setHidden(els.fmtErr, false); return; }
@@ -709,7 +842,7 @@
     if (st.running || st.waiting) return;
     const r = await getPlan(st.cert);
     if (!r.ok) { showError('No plan yet', r.error || 'Press Look again.'); return; }
-    st.plan = r.data;
+    st.plan = r.data; st.planHk = r.hk;
     if (!r.data.options || !r.data.options.canFresh) { renderPlan(); show('plan'); return; }
     startRun('fresh');
   }
@@ -775,8 +908,10 @@
     const checks = Array.isArray(d.checks) ? d.checks : [];
     if (checks.length) out.push('<p>Checks:<br>' + checks.map((c) => (c.ok ? '✓ ' : '✗ ') + esc(c.text)).join('<br>') + '</p>');
     if (d.backup) out.push('<p>The old boot files were copied to the TM Toolset stick first (' + esc(plural(Number(d.backup.files) || 0, 'file', 'files')) + ').</p>');
-    const hn = healthNote(e);
-    if (hn) out.push('<p>Drive health (as Windows reads it): ' + esc(hn) + '</p>');
+    // The health the start confirmation used (main sends it back), else the install's.
+    const hn = healthNote(d.health && typeof d.health === 'object' ? d.health : effHealth(e));
+    const smartUsed = !!(st.runHint && st.runHint.state !== 'unknown');
+    if (hn) out.push('<p>Drive health (' + (smartUsed ? 'full SMART and Windows\' own check' : 'as Windows reads it') + '): ' + esc(hn) + '</p>');
     out.push('<p>Windows recovery: ' + esc(d.recovery === 'recovery-linked' ? 'still linked to this Windows.' : 'may not be linked any more. ' + RECOVERY_NEXT) + '</p>');
     const warns = (Array.isArray(d.warnings) ? d.warnings : []).filter((w) => w && w.text);
     if (warns.length) out.push('<p>Notes:<br>' + warns.map((w) => esc(w.text)).join('<br>') + '</p>');

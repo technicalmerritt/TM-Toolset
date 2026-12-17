@@ -6,7 +6,7 @@
 const win11 = require('./win11');
 
 const SEVERITY_WEIGHT = { critical: 22, warning: 9, info: 0, ok: 0 };
-// SSD wear, in the same bands as Drive Health (renderer/drives-ui.js): health is
+// SSD wear, in the same bands as Drive Health (renderer/drive-verdict.js): health is
 // 100 minus wear, below 85% is "Caution" and below 55% is "Failing". So more
 // than 15% worn is Caution and more than 45% worn is Failing.
 const WEAR_CAUTION = 16;

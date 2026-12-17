@@ -1912,7 +1912,9 @@ function Get-ConsoleBackupRoot {
 }
 
 # The drive health line for the console list and the warning before REPAIR (the
-# same words as the app's plan). Only the fixed state and the percentage.
+# same words as the app's plan). Only the fixed state and the percentage. In the
+# console this is Windows' own check only; the app also uses Drive Health's full
+# SMART reading (FOLLOWUPS 30i).
 function Get-ConsoleHealthTag {
   param($H)
   if (-not $H) { return '' }
@@ -1967,6 +1969,10 @@ function Invoke-Console {
     $x = $list[$i]
     Write-Host ('  {0}. {1} (build {2}) on {3}:  disk {4}, {5} {6} GB, boot partition {7} MB [{8}]{9}' -f ($i + 1), $x.windows.name, $x.windows.build, $x.windows.letter, $x.disk.number, $x.disk.model, $x.disk.sizeGB, $x.boot.sizeMB, $x.boot.status, (Get-ConsoleHealthTag $x.health))
   }
+  # Only Windows' own health check runs here (no full SMART read, unlike TM
+  # Toolset's Drive Health), so say so rather than imply a drive is fine.
+  Write-Host '  Drive health here is Windows'' own check only (not full SMART), so a failing'
+  Write-Host '  drive can show no warning. If in doubt, copy the customer''s data off first.'
   $pick = Read-Host 'Type the number of the Windows to repair (or press Enter to stop)'
   if ($pick -notmatch '^\d+$' -or [int]$pick -lt 1 -or [int]$pick -gt $list.Count) { Write-Host 'Stopped. Nothing was changed.'; return }
   $x = $list[[int]$pick - 1]

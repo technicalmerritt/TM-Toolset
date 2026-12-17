@@ -9,6 +9,8 @@
 //   publicScan(scan, keyFor)     what the page may see (no identities, no numbers it could send back)
 //   messageFor(code)             plain UK English for each short code
 //   cleanHealth / healthWarning  drive health (fixed state + whole %), the failing-drive warning
+//   cleanHint / worseHealth      Drive Health's reading from the page, combined: the worse one wins
+//   confirmDetail(confirm, h)    the start confirmation's text for the latest health
 //   recoveryState                Windows recovery check after a repair (fixed labels)
 //   formatPhrase / phraseMatches the typed "FORMAT <disk number>" check
 //   logDetail(fields)            counts, codes, build and disk NUMBER only
@@ -17,6 +19,9 @@
 //   launcherCmd()                the small TM-BootFix.cmd placed next to TM Toolset.exe
 
 const crypto = require('node:crypto');
+// The drive health bands and the "worse of two readings" rule, shared with the
+// Drive Health and Boot repair screens (one place, so they cannot drift apart).
+const driveVerdict = require('../../renderer/drive-verdict.js');
 
 const TTL_MS = 10 * 60 * 1000;
 const GUID = /^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$/;
@@ -160,6 +165,12 @@ function cleanHealth(h) {
   const pct = Number.isInteger(n) && n >= 0 && n <= 100 ? n : -1;
   return { state: st, pct: st === 'unknown' ? -1 : pct };
 }
+// Drive Health's reading of the same disk, sent by the page (bootrepair-ui.js
+// reads it through drives:list and works it out with drive-verdict.js). Only a
+// fixed state and a whole percentage; null when the page sent none. It can only
+// ever make the verdict worse: worseHealth keeps the worse of the two.
+function cleanHint(h) { return h && typeof h === 'object' ? cleanHealth(h) : null; }
+function worseHealth(a, b) { return cleanHealth(driveVerdict.worse(cleanHealth(a), b ? cleanHealth(b) : null)); }
 // The plan's warning (and the start confirmation's line) for a failing drive. A
 // repair is not blocked: the technician decides.
 function healthWarning(h) {
@@ -207,7 +218,7 @@ function phraseMatches(typed, phrase) {
 
 // What a log line may say: short codes, counts, sizes, build numbers, mode and the
 // disk NUMBER. Anything else (labels, models, serials, paths, keys) is dropped.
-const LOG_KEYS = ['mode', 'code', 'detail', 'how', 'recovery', 'health', 'failing', 'disk', 'build', 'kind', 'firmware', 'cert', 'installs', 'offered', 'skipped', 'protected', 'files', 'bytes', 'exit', 'verified', 'fresh', 'api', 'ms'];
+const LOG_KEYS = ['mode', 'code', 'detail', 'how', 'recovery', 'health', 'smart', 'failing', 'disk', 'build', 'kind', 'firmware', 'cert', 'installs', 'offered', 'skipped', 'protected', 'files', 'bytes', 'exit', 'verified', 'fresh', 'api', 'ms'];
 function logDetail(fields) {
   const out = [];
   for (const k of LOG_KEYS) {
@@ -307,7 +318,8 @@ function publicScan(scan, keyFor) {
 }
 
 // The plan: what will be done to which partition, in plain words, with the
-// commands. entry: one scan install (with ident). opts: { cert, mode, env, last }.
+// commands. entry: one scan install (with ident). opts: { cert, mode, env, last,
+// smart } where smart is Drive Health's reading from the page (cleanHint), if any.
 // Returns { ok, code } or { ok: true, plan } where plan.public is for the page
 // and plan.engine for the engine's command line.
 function buildPlan(entry, opts) {
@@ -370,8 +382,10 @@ function buildPlan(entry, opts) {
     'The PC\'s firmware boot menu (no entry is added or removed)',
   ];
   if (firmware === 'BIOS') warnings.push('bios-bootsector');
-  const hw = healthWarning(entry.health);
-  const hc = healthConfirm(entry.health);
+  // Windows' own check from the scan, and Drive Health's full SMART reading when
+  // the page has it: the worse of the two counts everywhere below.
+  const health = worseHealth(entry.health, cleanHint(o.smart));
+  const hw = healthWarning(health);
   const summary = 'Rebuild the Windows boot files for ' + winName + ' on ' + diskName + '. Only ' + partName + ' on that drive is changed. Its current files are copied to the TM Toolset stick first.';
   const engine = {
     style: id.style, diskGuid: id.style === 'GPT' ? id.diskGuid : '', diskSig: id.style === 'MBR' ? String(id.diskSig).toUpperCase() : '',
@@ -382,18 +396,27 @@ function buildPlan(entry, opts) {
   };
   const confirm = {
     message: 'Repair the boot files on disk ' + id.diskNumber + '?',
-    detail: (cleanShown(disk.model) || 'Unnamed drive') + ', ' + gbText(disk.sizeGB) + '\n' + winName + ' on ' + W + ':\nBoot partition: ' + (sizeMB ? sizeMB + ' MB' : 'size unknown')
-      + (hc ? '\n\n' + hc : '')
-      + '\n\nIts current files are copied to the TM Toolset stick first. Windows itself is only read.',
+    head: (cleanShown(disk.model) || 'Unnamed drive') + ', ' + gbText(disk.sizeGB) + '\n' + winName + ' on ' + W + ':\nBoot partition: ' + (sizeMB ? sizeMB + ' MB' : 'size unknown'),
+    tail: '\n\nIts current files are copied to the TM Toolset stick first. Windows itself is only read.',
   };
+  confirm.detail = confirmDetail(confirm, health);
   const pub = {
     summary, steps, willChange, wontChange,
     warnings: (hw ? [{ id: 'drive-failing', text: hw }] : []).concat([...new Set(warnings)].map((w) => ({ id: w, text: w === 'bios-bootsector' ? 'On an older BIOS PC this rewrites the boot files only, not the start-up code at the very beginning of the disk. If the PC still does not start, that needs repairing separately.' : warningText(w) }))),
-    health: cleanHealth(entry.health),
+    health,
     cert, firmware, options,
     formatPhrase: options.canFormat ? formatPhrase(id.diskNumber) : '',
   };
   return { ok: true, plan: { public: pub, engine, options, formatPhrase: pub.formatPhrase, confirm, mode: o.mode === 'rescue' ? 'rescue' : 'bench' } };
+}
+
+// The start confirmation's text with the failing-drive line for health h (the
+// latest verdict: the plan's, made worse by a Drive Health reading that came
+// in after the plan was shown).
+function confirmDetail(confirm, h) {
+  const c = confirm || {};
+  const hc = healthConfirm(h);
+  return String(c.head || '') + (hc ? '\n\n' + hc : '') + String(c.tail || '');
 }
 
 // The engine's command line for a plan. Every value is checked again here.
@@ -451,7 +474,7 @@ function launcherCmd() {
 module.exports = {
   TTL_MS, MESSAGES, WARNINGS, SKIPPED, PROTECTED, LAUNCHER_TAG, LETTER_DETAIL, HEALTH_STATES, RECOVERY, RECOVERY_NEXT,
   validIdent, identKey, makeStore, messageFor, letterDetail, letterHow, warningText, formatPhrase, phraseMatches,
-  cleanHealth, healthWarning, healthConfirm, recoveryState,
+  cleanHealth, cleanHint, worseHealth, healthWarning, healthConfirm, confirmDetail, recoveryState,
   logDetail, parseProgress, isWinPE, publicScan, buildPlan, engineArgs, bcdbootArgs, launcherCmd,
   GUID, VOLPATH, TEMP_LETTER,
 };
