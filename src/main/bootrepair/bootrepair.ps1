@@ -465,6 +465,9 @@ function ConvertFrom-BcdeditEnum {
     if ($null -eq $cur) { continue }
     if ($ln -match '^(\S+)\s+(.*)$') {
       $k = $Matches[1].ToLower(); $v = $Matches[2].Trim()
+      # The first element is the identifier, whose name is translated on some
+      # Windows languages (Bezeichner, identificateur ...): kept by position too.
+      if (-not $cur.ContainsKey('_first')) { $cur['_first'] = $v }
       $cur[$k] = $v; $last = $k
     } elseif ($ln -match '^\s+(\S.*)$' -and $last) {
       $cur[$last] = ($cur[$last] + ' ' + $Matches[1].Trim())
@@ -2612,6 +2615,15 @@ function Test-BootMgrHead {
 # A loader: path is winload, device and osdevice are partition=<WinL>:. Default:
 # the boot manager entry's default is one of those loaders. A loader with the
 # right path whose device is in a form the parser does not know makes it 'odd'.
+# A block's identifier: the English element name, or the block's first element
+# when that is an identifier ({bootmgr}, {current}, a GUID).
+function Get-BcdBlockId {
+  param($B)
+  $id = ('' + $B['identifier']).Trim()
+  if (-not $id) { $f = ('' + $B['_first']).Trim(); if ($f -match '^\{[0-9A-Za-z-]{1,40}\}$') { $id = $f } }
+  return $id.ToLower()
+}
+
 function Test-BcdStoreOffline {
   param($Blocks, [string]$WinL)
   $want = 'PARTITION=' + $WinL.ToUpper() + ':'
@@ -2629,9 +2641,9 @@ function Test-BcdStoreOffline {
   }
   if ($good.Count -eq 0) { $r.odd = $odd; return $r }
   $r.loader = $true
-  $ids = @($good | ForEach-Object { ('' + $_['identifier']).Trim().ToLower() })
+  $ids = @($good | ForEach-Object { Get-BcdBlockId $_ })
   $r.loaderId = $ids[0]
-  $mgr = @($Blocks | Where-Object { ('' + $_['identifier']).Trim().ToLower() -eq '{9dea862c-5cdd-4e70-acc1-f32b344d4795}' -or ('' + $_['identifier']).Trim().ToLower() -eq '{bootmgr}' -or ('' + $_['path']) -match '(?i)\\EFI\\Microsoft\\Boot\\bootmgfw\.efi$' })
+  $mgr = @($Blocks | Where-Object { (Get-BcdBlockId $_) -eq '{9dea862c-5cdd-4e70-acc1-f32b344d4795}' -or (Get-BcdBlockId $_) -eq '{bootmgr}' -or ('' + $_['path']) -match '(?i)\\EFI\\Microsoft\\Boot\\bootmgfw\.efi$' })
   if ($mgr.Count -gt 0) { $r.default = ($ids -contains ('' + $mgr[0]['default']).Trim().ToLower()) }
   return $r
 }
@@ -2838,7 +2850,7 @@ function Get-CheckFileName {
   param([string]$Path)
   $n = ('' + $Path).TrimEnd('\')
   if ($n.Contains('\')) { $n = ($n -split '\\')[-1] }
-  if ($n -match '^[A-Za-z0-9._ -]{1,64}$') { return $n }
+  if ($n -match '^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$') { return $n }
   return ''
 }
 

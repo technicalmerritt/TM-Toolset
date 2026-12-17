@@ -520,7 +520,7 @@ const CHECK_LEADS = ['recovery-off', 'other-loader', 'esp-full', 'mbr-code'];
 const CHECK_WHO = ['cleanup', 'update', 'manual'];
 const CHECK_GATES = ['ok', 'older', 'behind', 'too-old', 'unknown'];
 const ISO_UTC = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
-const NAME_OK = /^[A-Za-z0-9._ -]{1,64}$/;
+const NAME_OK = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$/;
 const INF_OK = /^oem\d{1,4}\.inf$/i;
 const VERSION_NAME = /^[0-9A-Za-z]{2,6}$/;
 // Stage 2's Start-up drivers check on the Drivers tab. Until it is in the
@@ -548,8 +548,9 @@ function cleanCheckRow(id, raw) {
   if (id === 'drivers') { r.n2 = clampInt(x.n2, 0, 9999, 0); r.total = clampInt(x.total, 0, 9999, 0); }
   if (id === 'drivers' || id === 'blocked') {
     r.names = (Array.isArray(x.names) ? x.names : []).slice(0, 5).map((nm) => {
-      const f = cleanShown(nm && nm.file); const i = cleanShown(nm && nm.inf);
-      return { file: NAME_OK.test(f) ? f : '', inf: INF_OK.test(i) ? i.toLowerCase() : '' };
+      // Tested as sent, never after cleaning: a cut or altered name would be a different file.
+      const f = typeof (nm && nm.file) === 'string' ? nm.file : ''; const i = typeof (nm && nm.inf) === 'string' ? nm.inf : '';
+      return { file: NAME_OK.test(f) && f.trim() === f ? f : '', inf: INF_OK.test(i) ? i.toLowerCase() : '' };
     }).filter((nm) => nm.file);
   }
   // A count that is needed for the sentence must be there.
@@ -672,7 +673,7 @@ function checkText(row, ctx) {
       const on = day ? ', ' + (n === 1 ? 'on ' : 'most recently on ') + day : '';
       return out(pl(n, 'Windows refused to load 1 driver' + on + '.', 'Windows refused to load ' + n + ' drivers' + on + '.'), '', pl(n, 'Blocked-driver log: 1 driver refused' + on + '.', 'Blocked-driver log: ' + n + ' drivers refused' + on + '.'));
     }
-    case 'blocked-unread': return out('Could not read the blocked-driver log.', 'This is where Windows records drivers it refused to load.', 'Blocked-driver log could not be read.');
+    case 'blocked-unread': return out('Could not read the blocked-driver log.', (reason ? reason + ' ' : '') + 'This is where Windows records drivers it refused to load.', 'Blocked-driver log could not be read.');
     case 'version-ok': return out('This PC is on ' + c.b + '. The customer\'s Windows is ' + c.c + '.', 'This PC\'s Windows is new enough to repair it.', 'Bench PC on ' + c.b + ', customer\'s Windows on ' + c.c + '.');
     case 'version-older': return out('This PC is on ' + c.b + '. The customer\'s Windows is ' + c.c + '.', 'Windows file repair is not available from this PC.', 'Bench PC on ' + c.b + ', customer\'s Windows on ' + c.c + '. Windows file repair not available from the bench.');
     case 'version-behind': return out('This PC is on ' + c.b + '. The customer\'s Windows is ' + c.c + '.', 'This PC is behind the customer\'s Windows on updates, so Windows file repair is not available from it.', 'Bench PC on ' + c.b + ', customer\'s Windows on ' + c.c + '. Bench PC is behind on updates, so Windows file repair is not available from it.');
