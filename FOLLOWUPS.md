@@ -2404,12 +2404,22 @@ only. Regression tests: the "design fidelity" section of `rv-groupc.test.js`
   repair runs, as the backup and partition jobs already do. The restore
   check (list only), the stored backups list, Count and Delete on the NAS
   carry on: they never write to a drive in this PC.
-- A boot repair already refuses to start while a restore runs (a restore is
-  a PowerShell job, which counts as another job).
+- A boot repair refuses to start while a restore runs. The restore counts
+  from the moment Copy or the check is accepted, not only once its
+  PowerShell has started (it reads the NAS login first); quitting and
+  updating wait for it too (integration review).
 - The 3-minute load test and a boot repair now wait for each other: a
   thermal trip part way through a repair would leave the boot files half
   written. The boot repair "another job" message names a restore and a load
   test.
+- The job's "Post the summary to the ticket" step now says Send to Syncro
+  posts your copy as a private note **and the customer's summary as a public
+  comment** (it said only the private note). There is still only one way to
+  post: the report's Send to Syncro.
+- Not changed, for the owner to decide: the load test is not stopped by a
+  backup, a restore or a partition change running at the same time (only a
+  boot repair). The app stops the load at 95 °C, but a PC that overheats
+  badly could still switch itself off part way through a partition resize.
 
 **Bench checks on Windows (add to the list above)**
 - Start a boot repair, then press Copy in Restore files and Start the load
