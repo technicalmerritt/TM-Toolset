@@ -21,6 +21,9 @@
 # Probe = '1' only looks for an earlier backup to carry on from and copies
 # nothing. Gentle = '1' copies one file at a time and does not retry a file
 # that cannot be read (for a failing drive); a later run can try it again.
+# Infected = '1' marks the backup as taken from a PC that may be infected
+# (written into the manifest as infected = true). A backup carried on from one
+# that was marked keeps the mark, even when this run was not asked to set it.
 #
 # The most valuable folders go first, so a drive that dies part-way has given
 # up the files that matter most: Desktop, Documents, Pictures and OneDrive for
@@ -31,7 +34,7 @@
 # JSON only, for the technician to see on screen. They are never written to a
 # progress line, the manifest or any log. The manifest's list of runs holds
 # times and counts only.
-param([string]$NasHost, [string]$Share, [string]$Base, [string]$Sub, [int]$KeepDays = 30, [string]$SkipExtensions = '', [string]$Continue = '', [string]$Probe = '', [string]$Gentle = '')
+param([string]$NasHost, [string]$Share, [string]$Base, [string]$Sub, [int]$KeepDays = 30, [string]$SkipExtensions = '', [string]$Continue = '', [string]$Probe = '', [string]$Gentle = '', [string]$Infected = '')
 
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'
@@ -229,6 +232,8 @@ $thisRun = [ordered]@{ startedAt = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss'); f
 $out.runCount = @($runs).Count + 1
 $prevDeleteAfter = $null
 if ($prevMan) { $prevDeleteAfter = DayText $prevMan.deleteAfter }
+# May be infected: asked for now, or already marked by an earlier run.
+$infectedOn = ($Infected -eq '1') -or ($prevMan -and ($prevMan.infected -eq $true))
 
 # Every folder ever copied into this backup: earlier runs' figures, updated by
 # this run's for the folders it has copied. Robocopy never removes anything, so
@@ -282,6 +287,7 @@ function WriteManifest {
     extensionsLeftOut = $out.extensionsSkipped
     runs        = @($runs) + @($thisRun)
   }
+  if ($infectedOn) { $manifest.infected = $true }
   $f = Join-Path $jobRoot '_manifest.json'
   $tmp = $f + '.tmp'
   Safe {

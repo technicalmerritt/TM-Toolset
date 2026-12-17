@@ -221,7 +221,11 @@ async function runStage(stage, job, onProgress) {
       scriptArgs: namedArgs([['NasHost', t.host], ['Share', t.share], ['Base', t.base], ['Sub', sub], ['KeepDays', def.keepDays ? t.keepDays : ''],
         ['SkipExtensions', (stage === 'files' && job && job.skipExtensions === true) ? '1' : ''],
         ['Continue', files ? continueArg(job) : ''],
-        ['Gentle', (files && job && job.gentle === true) ? '1' : '']]),
+        ['Gentle', (files && job && job.gentle === true) ? '1' : ''],
+        // Infected: the backup is marked in its manifest as taken from a PC
+        // that may be infected, so every stick's Stored backups list and
+        // Restore files can say so. (Files stage only.)
+        ['Infected', (files && job && job.infected === true) ? '1' : '']]),
       env: credEnv(t.username, t.password),
     });
   } catch (err) {
@@ -260,4 +264,4 @@ function runImage(job, onProgress) {
   return runStage('image', job, onProgress);
 }
 
-module.exports = { test, runFiles, runImage, findPrevious, continueArg, buildSub, sanitizeSegment, resolveTarget, _limits: limits };
+module.exports = { test, runFiles, runImage, findPrevious, continueArg, buildSub, sanitizeSegment, resolveTarget, savedTarget, credEnv, namedArgs, STAMP, _limits: limits };

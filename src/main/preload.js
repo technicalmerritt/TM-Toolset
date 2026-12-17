@@ -353,6 +353,18 @@ contextBridge.exposeInMainWorld('repairs', {
   },
 });
 
+// Restore files: which backup (an id), the account map, the folder labels and two choices.
+function restoreArgs(a) {
+  const o = a || {};
+  return {
+    id: String(o.id || ''),
+    map: Array.isArray(o.map) ? o.map.map((m) => ({ from: String((m && m.from) || ''), to: String((m && m.to) || '') })) : [],
+    items: Array.isArray(o.items) ? o.items.map(String) : [],
+    keepOlder: o.keepOlder === true,
+    scan: o.scan === true,
+  };
+}
+
 contextBridge.exposeInMainWorld('backup', {
   map: () => ipcRenderer.invoke('backup:map'),
   image: (args) => ipcRenderer.invoke('backup:image', args),
@@ -370,6 +382,20 @@ contextBridge.exposeInMainWorld('backup', {
   navFiles: (args) => ipcRenderer.invoke('backup:navFiles', args),
   navFindPrevious: (args) => ipcRenderer.invoke('backup:navFindPrevious', args),
   navImage: (args) => ipcRenderer.invoke('backup:navImage', args),
+  // Stored backups on the NAS (ids from main's last list, never paths).
+  navListStored: (a) => ipcRenderer.invoke('backup:navListStored', { reason: (a && a.reason === 'startup') ? 'startup' : 'tab' }),
+  navNudgeHide: () => ipcRenderer.invoke('backup:navNudgeHide'),
+  navStoredFor: (a) => ipcRenderer.invoke('backup:navStoredFor', { ticketNumber: String((a && a.ticketNumber) == null ? '' : a.ticketNumber) }),
+  navCount: (a) => ipcRenderer.invoke('backup:navCount', (a && typeof a.id === 'string') ? { id: a.id }
+    : { stamp: String((a && a.stamp) || ''), job: { ticketNumber: String((a && a.job && a.job.ticketNumber) || ''), customerName: String((a && a.job && a.job.customerName) || '') } }),
+  navDeleteStored: (a) => ipcRenderer.invoke('backup:navDeleteStored', { ids: (a && Array.isArray(a.ids)) ? a.ids.map(String) : [] }),
+  navRegisterRemove: (a) => ipcRenderer.invoke('backup:navRegisterRemove', { id: String((a && a.id) || '') }),
+  navOpenStored: (a) => ipcRenderer.invoke('backup:navOpenStored', { id: String((a && a.id) || ''), item: (a && typeof a.item === 'string') ? a.item : null }),
+  // Restore files from a file backup on the NAS.
+  restoreAccounts: () => ipcRenderer.invoke('backup:restoreAccounts'),
+  restoreCheck: (a) => ipcRenderer.invoke('backup:restoreCheck', restoreArgs(a)),
+  restoreCopy: (a) => ipcRenderer.invoke('backup:restoreCopy', restoreArgs(a)),
+  restoreOpenAccount: (a) => ipcRenderer.invoke('backup:restoreOpenAccount', { name: String((a && a.name) || '') }),
   onProgress: (cb) => {
     const handler = (_e, msg) => cb(msg);
     ipcRenderer.on('backup:progress', handler);

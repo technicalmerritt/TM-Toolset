@@ -18,6 +18,8 @@ const actions = require('./actions');
 const settings = require('./settings');
 const backupNas = require('./backup/backup-nas');
 const backupRegister = require('./backup/backup-register');
+const storedNas = require('./backup/stored-nas');
+const restoreNas = require('./backup/restore-nas');
 const syncro = require('./syncro');
 const quoteCheck = require('./quote-check');
 const syncroAgent = require('./syncro-agent');
@@ -3769,6 +3771,106 @@ function registerIpc() {
       return { ok: true, data };
     } catch (err) { return await nasFailed('image', job, err); }
   });
+
+  // ---- Stored backups on the NAS, and Restore files ----
+  // The list is read from the NAS (every stick sees the same one). The page
+  // names backups by the ids of main's last list, never by a path. PRIVACY:
+  // the job folder names (customer names), account names and file names go to
+  // the page only; the log gets counts.
+  const stored = storedNas.create({
+    registerFile: () => path.join(getDataDir(), 'backup-register.json'),
+    nudgeFile: () => path.join(getDataDir(), 'backup-nudge.json'),
+    keepDays: async () => (await settings.getBackupPublic()).keepDays,
+  });
+  const restorer = restoreNas.create({ stored });
+  const nasGb = (b) => (Math.round(((Number(b) || 0) / 1073741824) * 10) / 10) + ' GB';
+  const storedLog = (what, res) => {
+    if (!res) return;
+    if (!res.configured) return;
+    if (!res.reachable) { tmLog('backup', what, 'NAS not reached', (res.registerDue || []).length + ' due in the register'); return; }
+    tmLog('backup', what, 'ok', res.rows.filter((r) => r.due).length + ' due, ' + res.rows.length + ' stored');
+  };
+
+  ipcMain.handle('backup:navListStored', safe(async (_evt, args) => {
+    const startup = !!(args && args.reason === 'startup');
+    const data = startup ? await stored.startup() : await stored.list({});
+    if (!(startup && data.skipped)) storedLog(startup ? 'stored list (start-up)' : 'stored list', data);
+    return { ok: true, data };
+  }));
+
+  ipcMain.handle('backup:navNudgeHide', safe(async () => ({ ok: true, data: stored.nudgeHide() })));
+
+  ipcMain.handle('backup:navStoredFor', safe(async (_evt, args) => {
+    const n = String((args && args.ticketNumber) == null ? '' : args.ticketNumber).trim();
+    if (!/^\d{1,12}$/.test(n)) return { ok: false, error: 'Type a ticket number (digits only).' };
+    const data = await stored.list({ ticketNumber: n });
+    if (data.configured && data.reachable) tmLog('backup', 'stored for ticket', 'ok', data.rows.length + ' found');
+    return { ok: true, data };
+  }));
+
+  ipcMain.handle('backup:navCount', safe(async (_evt, args) => {
+    const a = args || {};
+    let data;
+    if (typeof a.id === 'string') data = await stored.count(a.id, backupProgress);
+    else {
+      const job = (a.job && typeof a.job === 'object') ? a.job : {};
+      data = await stored.countTaken({ ticketNumber: job.ticketNumber, customerName: job.customerName }, String(a.stamp || ''), process.env.COMPUTERNAME || require('node:os').hostname(), backupProgress);
+    }
+    tmLog('backup', 'count on NAS', data.matched ? 'matches' : 'does not match', data.files + ' files in the manifest');
+    return { ok: true, data };
+  }));
+
+  ipcMain.handle('backup:navDeleteStored', safe(async (_evt, args) => {
+    const ids = (args && Array.isArray(args.ids)) ? args.ids : [];
+    if (!ids.length) return { ok: false, error: 'Tick at least one backup to delete.' };
+    const data = await stored.del(ids, backupProgress);
+    const freed = data.deleted.reduce((s, x) => s + (Number(x.bytes) || 0), 0);
+    tmLog('backup', 'delete stored', data.failed.length ? 'partly' : 'ok', data.deleted.length + ' deleted, ' + data.failed.length + ' not deleted, ' + nasGb(freed));
+    if (data.registerProblem) tmLog('backup', 'register', 'failed', 'not marked deleted');
+    return { ok: true, data };
+  }));
+
+  ipcMain.handle('backup:navRegisterRemove', safe(async (_evt, args) => {
+    const data = stored.registerRemove(String((args && args.id) || ''));
+    tmLog('backup', 'register', data.removed ? 'entry removed' : 'nothing removed', '1 not on the NAS');
+    return { ok: true, data };
+  }));
+
+  // Opens the job folder (or one folder of a file backup) on the NAS in
+  // Explorer. The path is built here from main's list; Explorer asks for the
+  // NAS login itself when the share is not connected.
+  ipcMain.handle('backup:navOpenStored', safe(async (_evt, args) => {
+    const a = args || {};
+    const p = await stored.folderPath(String(a.id || ''), typeof a.item === 'string' ? a.item : null);
+    if (!p) return { ok: false, error: 'That backup is not in the list any more. Read the list again.' };
+    const err = await shell.openPath(p);
+    if (err) return { ok: false, error: 'The folder could not be opened. Check the NAS is reachable, then try again.' };
+    return { ok: true, data: true };
+  }));
+
+  ipcMain.handle('backup:restoreAccounts', safe(async () => ({ ok: true, data: await restorer.listAccounts() })));
+
+  ipcMain.handle('backup:restoreCheck', safe(async (_evt, args) => {
+    const data = await restorer.check(args || {}, backupProgress);
+    tmLog('backup', 'restore check', 'ok', data.newC + ' to copy, ' + data.same + ' same, ' + data.newerPc + ' newer here, ' + nasGb(data.needBytes));
+    return { ok: true, data };
+  }));
+
+  ipcMain.handle('backup:restoreCopy', safe(async (_evt, args) => {
+    let data;
+    try { data = await restorer.copy(args || {}, backupProgress); }
+    catch (e) { tmLog('backup', 'restore', 'failed', 'stopped'); throw e; }
+    tmLog('backup', 'restore', data.allThere ? 'count matches' : 'count does not match', data.total + ' of ' + data.expected + ' files' + (data.scan.ran ? (data.scan.threats ? ', scan found threats' : ', scan clean') : ''));
+    return { ok: true, data };
+  }));
+
+  ipcMain.handle('backup:restoreOpenAccount', safe(async (_evt, args) => {
+    const p = restorer.accountFolder(String((args && args.name) || ''));
+    if (!p) return { ok: false, error: 'That account is not on this PC.' };
+    const err = await shell.openPath(p);
+    if (err) return { ok: false, error: 'The folder could not be opened.' };
+    return { ok: true, data: true };
+  }));
 
   // ---- Drivers (offline library, scan/match/fix, Windows Update, catalog) ----
   const driversProgress = (msg) => {
