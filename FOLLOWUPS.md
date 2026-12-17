@@ -1850,3 +1850,50 @@ it must refuse with the "already running ... TM-BootFix command window"
 message and leave no letter. Close the command window and try again: it runs.
 12. During a repair, press Restart into recovery on the Backup tab: it must
 refuse with the boot repair message.
+
+### 30d. Correctness and usability review of the screen
+
+Checked against the approved drawing: menu place and NEW mark, where-it-runs
+card, the list with pills and the protected drives, the plan with its steps
+and commands, progress, the success card with "Add a note to the ticket" and
+"Show the backup", the failure card with "Format the EFI partition and
+rebuild…" and "Try again with a fresh boot menu", the format card (typed
+`FORMAT <n>` plus the tick box in main's own dialog), the locked-drive card
+(no unlock box, as decided), the Linux loader warning, no Windows found, and
+the console fallback. Every engine result code and warning has plain-words
+text. Fixed:
+- **Progress after a failure ticked steps that never ran.** The engine removes
+  the temporary letter in its clean-up after any failed step, and the list
+  ticked everything before that, so a failed bcdboot showed "Fresh boot files
+  written" and "New boot files checked" as done and the letter removal as the
+  failure (and a stopped run showed the same). Now only steps the engine
+  started can be done, the failed step is taken from the engine's code (or is
+  the last one it started), steps it never reached stay unticked, and the
+  letter removal is done or failed from its own check.
+- **Older BIOS drive with Windows on the active partition** showed the whole
+  Windows partition as "the 476937 MB boot partition" in the card, the plan
+  and the ticket note. It now says the boot files are at the top of that
+  Windows partition.
+- **Rescue system with no firmware boot menu entry**: the engine's note (choose
+  the drive once from the PC's boot menu) was hidden in "Show the checks" with
+  a tick. It is now shown on the result card and never as a passed check.
+- **Missing PowerShell and the console fallback**: the screen said
+  TM-BootFix.cmd "runs the same repair", which is not true when PowerShell or
+  the disk tools are missing (it shows the manual steps then). The messages
+  now say where the file is (next to TM Toolset.exe on the stick) and how to
+  get the manual steps (`TM-BootFix.cmd manual` in a command prompt).
+- **Keyboard focus** was dropped to the page after each look, when a run
+  started, after Back, Leave it and Escape on the format card. It now goes to
+  Look again, the progress list, the picked install or the plan's button. The
+  lead line is read out after each look, and the result is named by its
+  heading.
+- The locked-drive text says where the customer finds the recovery key
+  (aka.ms/myrecoverykey), as drawn. With no Windows found, the Next button and
+  its note are hidden.
+
+Left as drawn or noted (not bugs): the console fallback asks for REPAIR rather
+than the drawn "Y" (stricter); the plan lists the temporary letter before the
+copy (the copy needs the letter); after a success the way back is Look again,
+as drawn. The electron-builder portable .exe runs from a temporary folder, so
+its TM-BootFix.cmd launcher lands there, not on the stick: the stick install
+(unpacked folder, the one that self-updates) is the one that gets it.

@@ -63,6 +63,12 @@
     return !!phrase && String(typed == null ? '' : typed).trim().replace(/\s+/g, ' ').toUpperCase() === String(phrase);
   }
   function setHidden(n, h) { if (n) n.hidden = !!h; }
+  function focusEl(n) { try { if (n && !n.hidden && !n.disabled) n.focus(); } catch { /* ignore */ } }
+  // Back on the list: the install that was picked, or else the Look again button.
+  function focusPick() {
+    const r = els.cands && els.cands.querySelector('input.br-radio:checked:not(:disabled)');
+    focusEl(r || els.scan);
+  }
   function api() { return window.bootRepair || null; }
 
   function winName(e) {
@@ -75,9 +81,12 @@
     const d = (e && e.disk) || {};
     return [d.model || 'Unnamed drive', gbText(d.sizeGB)].filter(Boolean).join(' ');
   }
+  // An older (MBR) drive can have Windows on the active partition itself: then the
+  // "boot partition" is the whole Windows partition and its size means nothing here.
+  function onWindows(e) { return !!(e && e.boot && e.boot.onWindows); }
   function bootSizeText(e) {
     const b = (e && e.boot) || {};
-    return b.sizeMB ? b.sizeMB + ' MB' : '';
+    return b.sizeMB && !onWindows(e) ? b.sizeMB + ' MB' : '';
   }
   function partWord(e) { return e && e.firmware === 'BIOS' ? 'active partition' : 'EFI partition'; }
 
@@ -133,13 +142,18 @@
     els.scan.textContent = 'Look again';
     busyButtons();
     if (!r || !r.ok) {
-      const hint = r && r.data && r.data.consolePath ? 'If TM Toolset cannot do it here, double-click TM-BootFix.cmd next to TM Toolset.exe on the stick: it runs the same repair in a command window.' : '';
-      showError('Boot repair can\'t look at the drives', (r && r.error) || 'The drives could not be checked. Press Look again.', hint);
+      // TM-BootFix.cmd runs the same engine, so it can only help by showing the manual
+      // steps. The messages that need it say so themselves; others get no hint.
+      const msg = (r && r.error) || 'The drives could not be checked. Press Look again.';
+      showError('Boot repair can\'t look at the drives', msg);
+      focusEl(els.scan);
       return;
     }
     st.scan = r.data || {};
     renderMode(st.scan);
     renderPick();
+    // The button was disabled while looking, which drops the focus: put it back.
+    focusEl(els.scan);
   }
 
   // ---------- pick ----------
@@ -162,6 +176,7 @@
       else state = 'contents are checked when the repair starts';
       return ['EFI', size].filter(Boolean).join(', ') + ' · ' + state;
     }
+    if (b.kind === 'mbr-active' && onWindows(e)) return 'Boot files at the top of ' + (letterOf(e) ? letterOf(e) + ':' : 'the Windows partition') + ' (older BIOS layout, no separate boot partition)';
     if (b.kind === 'mbr-active') return ['Active partition (older BIOS layout)', size].filter(Boolean).join(', ');
     if (b.kind === 'missing') return 'None found on this drive';
     if (b.kind === 'multiple') return 'More than one on this drive';
@@ -295,6 +310,7 @@
     els.skipped.textContent = notes.join(' ');
     setHidden(els.skipped, !notes.length);
     setHidden(els.candsLabel, !list.length);
+    if (els.next && els.next.parentNode) setHidden(els.next.parentNode, !list.length);
     show('pick');
     busyButtons();
   }
@@ -340,7 +356,7 @@
     els.planTitle.textContent = 'Repair the boot files for ' + winShort(e) + (L ? ' on ' + L + ':' : '');
     const sub = [driveName(e)];
     const bs = bootSizeText(e);
-    sub.push((p.firmware === 'BIOS' ? 'Active partition' : 'EFI partition') + (bs ? ', ' + bs : ''));
+    sub.push(onWindows(e) ? 'Boot files on ' + (L ? L + ':' : 'the Windows partition') + ' itself' : (p.firmware === 'BIOS' ? 'Active partition' : 'EFI partition') + (bs ? ', ' + bs : ''));
     els.planSub.textContent = sub.join(' · ');
     clear(els.steps);
     const steps = stepsFor(p, 'repair');
@@ -373,8 +389,8 @@
       setHidden(els.certRow, false);
     } else setHidden(els.certRow, true);
     const o = p.options || {};
-    const sizeTxt = bs ? 'the ' + bs + ' boot partition' : 'the boot partition';
-    if (o.canRepair) els.planNote.textContent = 'Takes about a minute. Only ' + sizeTxt + ' changes. Nothing is formatted or deleted.';
+    const sizeTxt = onWindows(e) ? 'the boot files at the top of ' + (L ? L + ':' : 'the Windows partition') : (bs ? 'the ' + bs + ' boot partition' : 'the boot partition');
+    if (o.canRepair) els.planNote.textContent = 'Takes about a minute. Only ' + sizeTxt + (onWindows(e) ? ' change' : ' changes') + '. Nothing is formatted or deleted.';
     else if (o.canFormat) els.planNote.textContent = 'The boot partition can\'t be read, so it has to be formatted before boot files can be written to it.';
     else els.planNote.textContent = 'This drive can\'t be repaired from here.';
     setHidden(els.fresh, !o.canFresh);
@@ -424,13 +440,16 @@
       const txt = el('span', null, s.text);
       li.append(dot, txt);
       els.prog.appendChild(li);
-      return { id: s.id, wait: s.text, li, dot, txt, t0: 0, time: null };
+      return { id: s.id, wait: s.text, li, dot, txt, t0: 0, time: null, started: false, settled: false };
     });
     st.current = -1;
   }
+  // state: 'done' | 'now' | 'fail' | 'held' (started, outcome not known yet) | 'stop' | 'wait' (never started)
   function markStep(i, state, text) {
     const s = st.steps[i]; if (!s) return;
-    s.li.className = state === 'done' ? '' : (state === 'now' ? '' : (state === 'fail' ? '' : 'br-wait'));
+    if (state === 'done' || state === 'fail' || state === 'stop') s.settled = true;
+    s.li.className = state === 'wait' ? 'br-wait' : '';
+    if (state === 'held' || state === 'stop') state = 'wait';
     s.dot.className = 'br-st br-st--' + state;
     s.dot.textContent = state === 'done' ? '✓' : (state === 'fail' ? '✗' : '');
     if (text) s.txt.textContent = text;
@@ -454,10 +473,21 @@
       setHidden(els.result, true);
       setHidden(els.progCard, false);
       show('run');
+      // The plan (and the button that started this) is hidden now: keep the focus on the screen.
+      focusEl(els.prog);
     }
-    for (let k = 0; k < i; k++) if (!st.steps[k].li.dataset.done) { st.steps[k].li.dataset.done = '1'; markStep(k, 'done', DONE[st.steps[k].id]); }
+    // Only a step the engine actually started can be done. The engine removes the
+    // temporary letter in its clean-up even after a failed step, so moving on to
+    // 'unletter' says nothing about the step before it: that waits for the result.
+    const cleanup = st.steps[i].id === 'unletter';
+    for (let k = 0; k < i; k++) {
+      const s = st.steps[k];
+      if (!s.started || s.settled) continue;
+      if (cleanup) markStep(k, 'held', s.wait); else markStep(k, 'done', DONE[s.id]);
+    }
     if (st.current !== i) {
       st.current = i;
+      st.steps[i].started = true;
       st.steps[i].t0 = Date.now();
       markStep(i, 'now', (p.msg || st.steps[i].wait) + '…');
       els.live.textContent = p.msg || st.steps[i].wait;
@@ -491,7 +521,8 @@
     catch { r = { ok: false, code: 'engine-error', error: 'The boot repair stopped unexpectedly. Press Look again to check the drive before trying again.' }; }
     if (window.TMActivity) window.TMActivity.end('bootrepair:run');
     st.running = false; st.waiting = false;
-    els.go.disabled = false; els.fresh.disabled = false; els.back.disabled = false;
+    { const o = (st.plan && st.plan.options) || {}; els.go.disabled = !(o.canRepair || o.canFormat); }
+    els.fresh.disabled = false; els.back.disabled = false;
     els.fmtCancel.disabled = false;
     if (els.planNote.dataset.was != null) { els.planNote.textContent = els.planNote.dataset.was; delete els.planNote.dataset.was; }
     busyButtons();
@@ -510,14 +541,44 @@
     finishRun(kind, r);
   }
 
+  // Which step a failed run stopped at. The engine's code says it for most failures;
+  // otherwise it is the last step it started (not counting the letter clean-up).
+  const CODE_STEP = { 'letter-not-removed': 'unletter', 'verify-failed': 'verify', 'backup-failed': 'backup', 'format-failed': 'format', 'bcdboot-failed': 'bcdboot', 'no-free-letter': 'letter', 'letter-mismatch': 'letter' };
+  function failedStep(code) {
+    const idx = (id) => st.steps.findIndex((s) => s.id === id);
+    let i = CODE_STEP[code] ? idx(CODE_STEP[code]) : -1;
+    if (i >= 0 && !st.steps[i].started) {
+      // A fresh boot menu is set aside just before bcdboot, without a step of its own.
+      i = code === 'bcdboot-failed' && idx('fresh') >= 0 ? idx('fresh') : -1;
+    }
+    if (i < 0) for (let k = st.steps.length - 1; k >= 0; k--) if (st.steps[k].started && st.steps[k].id !== 'unletter') { i = k; break; }
+    return i < 0 ? st.current : i;
+  }
+  function settleSteps(ok, r, data) {
+    if (ok) { st.steps.forEach((s, k) => { if (!s.settled) markStep(k, 'done', DONE[s.id]); }); return; }
+    const cancelled = !!(r && r.cancelled);
+    const code = String((r && r.code) || data.code || '');
+    const f = failedStep(code);
+    const checks = Array.isArray(data.checks) ? data.checks : [];
+    const letterCheck = checks.find((c) => c && c.id === 'letter-removed');
+    st.steps.forEach((s, k) => {
+      if (k === f) { markStep(k, cancelled ? 'stop' : 'fail', cancelled ? s.wait + ': stopped here' : s.wait); return; }
+      if (s.settled) return;
+      if (k === f) markStep(k, cancelled ? 'stop' : 'fail', cancelled ? s.wait + ': stopped here' : s.wait);
+      else if (s.id === 'unletter' && s.started) {
+        if (code === 'letter-not-removed' || (letterCheck && !letterCheck.ok)) markStep(k, 'fail', s.wait);
+        else if (letterCheck) markStep(k, 'done', DONE.unletter);
+        else markStep(k, 'held', s.wait);   // no answer from the engine: not known
+      } else if (s.started && k < f) markStep(k, 'done', DONE[s.id]);
+      else markStep(k, 'wait', s.wait);    // never reached
+    });
+  }
+
   function finishRun(kind, r) {
     const data = (r && r.data) || {};
     const ok = !!(r && r.ok && data.verified);
     st.last = { ok, data, kind };
-    if (ok) st.steps.forEach((s, k) => { if (!s.li.dataset.done) { s.li.dataset.done = '1'; markStep(k, 'done', DONE[s.id]); } });
-    else if (st.current >= 0) {
-      markStep(st.current, r && r.cancelled ? 'wait' : 'fail', r && r.cancelled ? 'Stopped here' : null);
-    }
+    settleSteps(ok, r, data);
     els.cancel.disabled = true;
     els.cancel.hidden = true;
     els.cancelNote.textContent = '';
@@ -527,7 +588,8 @@
   }
 
   function checksList(data) {
-    const checks = Array.isArray(data.checks) ? data.checks : [];
+    // Notes (info) are shown on the card itself, not as passed checks.
+    const checks = (Array.isArray(data.checks) ? data.checks : []).filter((c) => c && !c.info);
     if (!checks.length) return null;
     const ul = el('ul', 'br-checks');
     checks.forEach((c) => {
@@ -561,20 +623,23 @@
     const rescue = st.scan && st.scan.mode === 'rescue';
     const cancelled = !!(r && r.cancelled);
     box.className = 'br-result' + (ok ? ' br-result--ok' : (cancelled ? '' : ' br-result--bad'));
+    const head = (t) => { const h = el('h3', null, t); h.id = 'brResultTitle'; box.appendChild(h); box.setAttribute('aria-labelledby', 'brResultTitle'); box.removeAttribute('aria-label'); };
     if (ok) {
-      box.appendChild(el('h3', null, data.formatted ? 'Boot partition formatted, boot files rebuilt and checked' : 'Boot files rebuilt and checked'));
+      head(data.formatted ? 'Boot partition formatted, boot files rebuilt and checked' : 'Boot files rebuilt and checked');
       box.appendChild(el('p', null, winShort(e) + (L ? ' on ' + L + ':' : '') + ' now has working boot files. ' + (rescue ? 'Take the rescue stick out and restart the PC.' : 'Put the drive back in the PC and start it.')));
       box.appendChild(el('p', 'br-note', 'If the PC still doesn\'t start, check the BIOS is set to ' + (e.firmware === 'BIOS' ? 'legacy BIOS (CSM)' : 'UEFI') + ' and the drive is first in the boot order. The old boot files are saved on the stick.'));
     } else if (cancelled) {
-      box.appendChild(el('h3', null, 'Stopped'));
+      head('Stopped');
       box.appendChild(el('p', null, (r && r.error) || 'Stopped. Nothing was changed.'));
     } else {
-      box.appendChild(el('h3', null, 'The boot files could not be rebuilt'));
+      head('The boot files could not be rebuilt');
       box.appendChild(el('p', null, (r && r.error) || 'The repair did not finish.'));
       if (data.backup) box.appendChild(el('p', 'br-note', 'Windows and the customer\'s files on ' + (L ? L + ':' : 'the Windows partition') + ' were only read. A copy of the old boot files is on the stick.'));
     }
     (Array.isArray(data.warnings) ? data.warnings : []).forEach((w) => { if (w && w.text) { const s = el('div', 'br-state br-state--warn'); s.appendChild(el('span', null, w.text)); box.appendChild(s); } });
     if (r && r.warning) { const s = el('div', 'br-state br-state--warn'); s.appendChild(el('span', null, r.warning)); box.appendChild(s); }
+    // Notes from the checks (for example, no firmware boot menu entry from a rescue system).
+    (Array.isArray(data.checks) ? data.checks : []).forEach((c) => { if (c && c.info && c.text) { const s = el('div', 'br-state'); s.appendChild(el('span', null, c.text)); box.appendChild(s); } });
     const ck = checksList(data);
     if (ck) box.appendChild(disclosure('Show the checks', ck, 'brChecksBody'));
     if (!ok && data.output) { const pre = el('pre', 'br-cmds br-out', data.output); pre.tabIndex = 0; box.appendChild(disclosure('Show what Windows said', pre, 'brOutBody')); }
@@ -602,7 +667,7 @@
     }
     if (!ok) {
       const leave = el('button', 'btn btn--sm btn--ghost', cancelled ? 'Back to the list' : 'Leave it'); leave.type = 'button';
-      leave.addEventListener('click', () => { show('pick'); });
+      leave.addEventListener('click', () => { show('pick'); focusPick(); });
       row.appendChild(leave);
     }
     box.appendChild(row);
@@ -656,7 +721,7 @@
       els.result.appendChild(el('p', null, 'The EFI partition on the ' + driveName(e) + ' can\'t be read as FAT32, so boot files can\'t be written to it. Formatting it and rebuilding usually fixes this. Windows and the customer\'s files on ' + (letterOf(e) ? letterOf(e) + ':' : 'the Windows partition') + ' are not touched.'));
       const row = el('div', 'br-row');
       const leave = el('button', 'btn btn--sm btn--ghost', 'Leave it'); leave.type = 'button';
-      leave.addEventListener('click', () => { setHidden(els.fmt, true); show('plan'); });
+      leave.addEventListener('click', () => { setHidden(els.fmt, true); show('plan'); focusEl(els.go); });
       row.appendChild(leave);
       els.result.appendChild(row);
       setHidden(els.result, false);
@@ -669,7 +734,7 @@
   function closeFormat() {
     setHidden(els.fmt, true);
     if (st.last) { setHidden(els.progCard, false); try { els.result.focus(); } catch { /* ignore */ } }
-    else show('plan');
+    else { show('plan'); focusEl(els.go); }
   }
 
   // ---------- Syncro note (only when the technician presses the button) ----------
@@ -681,7 +746,7 @@
     const when = new Date().toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
     const where = st.scan && st.scan.mode === 'rescue' ? 'from a rescue system on the customer\'s PC' : 'on the bench, with the drive connected to a bench PC';
     const out = ['<p><strong>TM Toolset — Boot repair</strong><br>' + esc(when) + '</p>'];
-    out.push('<p>' + (d.formatted ? 'Formatted the boot partition and rebuilt' : 'Rebuilt') + ' the Windows boot files for ' + esc(winName(e)) + ' on ' + esc(driveName(e)) + ' (' + esc(st.mode === 'fresh' ? 'with a fresh boot menu, ' : '') + esc(where) + '). Boot partition: ' + esc((e.firmware === 'BIOS' ? 'active partition' : 'EFI') + (bootSizeText(e) ? ', ' + bootSizeText(e) : '')) + '.</p>');
+    out.push('<p>' + (d.formatted ? 'Formatted the boot partition and rebuilt' : 'Rebuilt') + ' the Windows boot files for ' + esc(winName(e)) + ' on ' + esc(driveName(e)) + ' (' + esc(st.mode === 'fresh' ? 'with a fresh boot menu, ' : '') + esc(where) + '). Boot partition: ' + esc(onWindows(e) ? 'none separate (boot files on the Windows partition)' : (e.firmware === 'BIOS' ? 'active partition' : 'EFI') + (bootSizeText(e) ? ', ' + bootSizeText(e) : '')) + '.</p>');
     const checks = Array.isArray(d.checks) ? d.checks : [];
     if (checks.length) out.push('<p>Checks:<br>' + checks.map((c) => (c.ok ? '✓ ' : '✗ ') + esc(c.text)).join('<br>') + '</p>');
     if (d.backup) out.push('<p>The old boot files were copied to the TM Toolset stick first (' + esc(plural(Number(d.backup.files) || 0, 'file', 'files')) + ').</p>');
@@ -710,10 +775,13 @@
     // A line under the typed box for a refused phrase (added here so the HTML stays as drawn).
     els.fmtErr = el('p', 'br-note'); els.fmtErr.setAttribute('role', 'alert'); els.fmtErr.hidden = true;
     els.fmtInput.parentNode.insertAdjacentElement('afterend', els.fmtErr);
+    // Focus goes to the progress list when a run starts; the lead line is read out after each look.
+    els.prog.tabIndex = -1;
+    els.lead.setAttribute('aria-live', 'polite');
 
     els.scan.addEventListener('click', doScan);
     els.next.addEventListener('click', doPlan);
-    els.back.addEventListener('click', () => { if (!st.running) { hideError(); show('pick'); } });
+    els.back.addEventListener('click', () => { if (!st.running) { hideError(); show('pick'); focusPick(); } });
     els.go.addEventListener('click', () => { const o = (st.plan && st.plan.options) || {}; if (o.canRepair) startRun('repair'); else if (o.canFormat) openFormat(); });
     els.fresh.addEventListener('click', () => startRun('fresh'));
     els.cert.addEventListener('change', changeCert);
