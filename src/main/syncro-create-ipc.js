@@ -14,7 +14,8 @@
 //  - Nothing is created except by syncro:createTicket, and each request id is
 //    used once: a double click, a replay or a second window can never make a
 //    second ticket. A request whose answer never came cannot be sent again
-//    until "Look for it now" has looked and found nothing.
+//    until "Look for it now" has looked and found nothing, not even from a new
+//    panel (a new request id) for the same customer and subject.
 //  - A new customer is created at most once per request: a retry reuses it.
 //  - The issue type and status must be in the lists read from Syncro here.
 //  - The token stays in main. Nothing is written to the stick.
@@ -148,6 +149,17 @@ function register(ipcMain, deps) {
       if (r.state === 'deadend') return { ok: false, error: 'Syncro didn’t answer when the customer was being added. Close the panel, search for the customer again, and pick them if they are there now.' };
       // 'checked' (looked, nothing there) or 'failed' (Syncro said no): it may be tried again.
     } else {
+      // A new panel (new request id) for the same customer and subject while
+      // an earlier one is still going, or never got an answer: it is the same
+      // request, so it cannot make a second ticket. "Look for it now" from the
+      // new panel looks for the earlier one.
+      const twin = Array.from(requests.values()).find((x) => x.who === who && x.subject === subject && (x.state === 'busy' || x.state === 'unknown'));
+      if (twin) {
+        if (requests.size >= MAX_REQUESTS) requests.delete(requests.keys().next().value);
+        requests.set(requestId, twin);
+        if (twin.state === 'busy') return { ok: false, error: 'The ticket is still being created. Wait a moment.' };
+        return { ok: false, unknown: true, error: 'Syncro didn’t answer last time, so look for the ticket in Syncro first (Look for it now), so it isn’t made twice.' };
+      }
       if (requests.size >= MAX_REQUESTS) requests.delete(requests.keys().next().value);
       r = { state: 'busy', who, customerId: cid, subject, sentAt: 0, ticket: null };
       requests.set(requestId, r);
