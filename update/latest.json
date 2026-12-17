@@ -1,6 +1,6 @@
 {
-  "version": "0.87.0",
-  "notes": "Boot repair screen: rebuilds a PC's Windows boot files from a menu instead of the command line (bench mode or rescue stick), with a plan to check first, live progress, a backup of the old boot files and an optional Syncro note. Not for customer PCs until the Windows bench tests pass.",
-  "zip": "tmtoolset-app-0.87.0.zip",
-  "sha256": "d721fdd91a8ff9be155312baff19ae09b0bec47fe4e02db540b1ea6189223eb4"
+  "version": "0.88.0",
+  "notes": "Report PDF to the Syncro ticket: Send to Syncro can now add the report PDF to the ticket's attachments, through a temporary OneDrive copy that is deleted straight after. Needs a one-off Microsoft 365 setup in Settings; until then nothing changes. Try it on a dummy ticket first.",
+  "zip": "tmtoolset-app-0.88.0.zip",
+  "sha256": "d7962c1d7aba73c894af3d02d00ba913b1632097bdbb12fa65ed913dbe11937c"
 }
