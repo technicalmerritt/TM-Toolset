@@ -30,6 +30,7 @@
     ['Debloat', 'debloat', null, 'bloatware uninstall remove apps crapware'],
     ['Board Repair', 'board', null, 'soldering micro board schematic repair'],
     ['Boot drive', 'bootdrive', null, 'windows iso installer bootable usb stick install media bypassnro local account'],
+    ['Boot repair', 'bootrepair', null, 'boot repair bcdboot bcd efi esp boot files bootrec startup repair no bootable device won\'t start medicat'],
     ['Backup & Imaging', 'backup', null, 'backup image clone partition restore'],
     ['Drivers', 'drivers', null, 'drivers driverpacks offline update'],
     ['Customer Report', 'report', null, 'report customer pdf print'],

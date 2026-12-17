@@ -1,0 +1,747 @@
+'use strict';
+
+// Boot repair screen (approved sample, FOLLOWUPS section 30). Rebuilds a customer
+// drive's Windows boot files on the bench (drive in a caddy) or from a rescue
+// system (Medicat's Mini Windows 10). Talks only to window.bootRepair.
+//
+// The page never sends a disk number, letter or path: only the opaque key from
+// the last scan and the plan id main gave it. Main asks for every confirmation
+// in its own dialog and re-checks the drive before writing. Everything shown
+// here that came from the drive (model names, Windows names) goes in with
+// textContent only.
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const els = {};
+  const st = {
+    scan: null,       // the last scan (public view from main)
+    key: '',          // the install the technician picked
+    pick: null,       // that install's entry
+    plan: null,       // the current plan (single use in main)
+    cert: 'auto',
+    running: false,   // a repair or format is under way
+    waiting: false,   // waiting for main's confirm dialog or the engine
+    sawProgress: false,
+    steps: [],        // progress list: [{ id, wait, done, li, t0 }]
+    current: -1,
+    mode: '',         // 'repair' | 'fresh' | 'format'
+    last: null,       // last finished run: { ok, data, mode }
+    escalate: null,   // plan used by the format card
+  };
+
+  // ---------- small helpers ----------
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = String(text);
+    return n;
+  }
+  function clear(n) { while (n && n.firstChild) n.removeChild(n.firstChild); }
+  function toast(msg, isError) {
+    const t = $('toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.className = 'toast toast--show' + (isError ? ' toast--error' : '');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => { t.className = 'toast'; }, isError ? 6000 : 3600);
+  }
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function ukDate(iso) {
+    const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(String(iso || ''));
+    if (!m) return '';
+    const mo = Number(m[2]);
+    if (mo < 1 || mo > 12) return '';
+    return Number(m[3]) + ' ' + MONTHS[mo - 1] + ' ' + m[1];
+  }
+  function gbText(n) {
+    const v = Number(n);
+    if (!Number.isFinite(v) || v <= 0) return '';
+    if (v >= 1000) { const tb = Math.round(v / 100) / 10; return (tb % 1 === 0 ? tb.toFixed(0) : tb.toFixed(1)) + ' TB'; }
+    return Math.round(v) + ' GB';
+  }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+  function phraseOk(typed, phrase) {
+    return !!phrase && String(typed == null ? '' : typed).trim().replace(/\s+/g, ' ').toUpperCase() === String(phrase);
+  }
+  function setHidden(n, h) { if (n) n.hidden = !!h; }
+  function api() { return window.bootRepair || null; }
+
+  function winName(e) {
+    const w = (e && e.windows) || {};
+    return (w.name || 'Windows') + (w.build ? ', build ' + w.build : '');
+  }
+  function winShort(e) { return ((e && e.windows && e.windows.name) || 'Windows'); }
+  function letterOf(e) { return (e && e.windows && e.windows.letter) || ''; }
+  function driveName(e) {
+    const d = (e && e.disk) || {};
+    return [d.model || 'Unnamed drive', gbText(d.sizeGB)].filter(Boolean).join(' ');
+  }
+  function bootSizeText(e) {
+    const b = (e && e.boot) || {};
+    return b.sizeMB ? b.sizeMB + ' MB' : '';
+  }
+  function partWord(e) { return e && e.firmware === 'BIOS' ? 'active partition' : 'EFI partition'; }
+
+  // ---------- views ----------
+  function show(view) {
+    setHidden(els.pickView, view !== 'pick');
+    setHidden(els.planView, view !== 'plan');
+    setHidden(els.runView, view !== 'run');
+  }
+  function busyButtons() {
+    const b = st.running || st.waiting;
+    els.scan.disabled = b;
+    if (els.next) els.next.disabled = b || !st.key || (st.scan && st.scan.backupOk === false);
+  }
+  function hideError() { setHidden(els.error, true); clear(els.error); }
+  function showError(title, msg, extra) {
+    clear(els.error);
+    els.error.appendChild(el('h3', null, title));
+    els.error.appendChild(el('p', null, msg));
+    if (extra) els.error.appendChild(el('p', 'muted', extra));
+    setHidden(els.error, false);
+  }
+
+  // ---------- where it is running ----------
+  function renderMode(scan) {
+    const rescue = scan.mode === 'rescue';
+    setHidden(els.intro, true);
+    setHidden(els.mode, false);
+    setHidden(els.modeBench, rescue);
+    setHidden(els.modeRescue, !rescue);
+    els.modeTitle.textContent = rescue ? 'Running in a rescue environment (Mini Windows 10 or similar)' : 'Running on this PC\'s own Windows';
+    els.modeText.textContent = rescue
+      ? 'The PC\'s own drives can be repaired. The rescue stick and the TM stick are protected.'
+      : 'This PC\'s drive is protected. Connect the customer\'s drive with a caddy or dock, then press Look again.';
+  }
+
+  // ---------- scan ----------
+  async function doScan() {
+    const b = api();
+    if (!b || st.running || st.waiting) return;
+    hideError();
+    show('none');
+    st.key = ''; st.pick = null; st.plan = null; st.cert = 'auto'; st.last = null;
+    setHidden(els.status, false);
+    els.statusText.textContent = 'Looking for Windows on every drive…';
+    st.waiting = true; busyButtons();
+    if (window.TMActivity) window.TMActivity.start('bootrepair:scan', 'Boot repair: looking for Windows', 'bootrepair');
+    let r;
+    try { r = await b.scan(); } catch (e) { r = { ok: false, error: 'The drives could not be checked. Press Look again.' }; }
+    st.waiting = false;
+    if (window.TMActivity) window.TMActivity.end('bootrepair:scan');
+    setHidden(els.status, true);
+    els.scan.textContent = 'Look again';
+    busyButtons();
+    if (!r || !r.ok) {
+      const hint = r && r.data && r.data.consolePath ? 'If TM Toolset cannot do it here, double-click TM-BootFix.cmd next to TM Toolset.exe on the stick: it runs the same repair in a command window.' : '';
+      showError('Boot repair can\'t look at the drives', (r && r.error) || 'The drives could not be checked. Press Look again.', hint);
+      return;
+    }
+    st.scan = r.data || {};
+    renderMode(st.scan);
+    renderPick();
+  }
+
+  // ---------- pick ----------
+  function bootFacts(e, sharesAbove) {
+    const b = e.boot || {};
+    if (sharesAbove) return 'Shares the EFI partition above';
+    const size = bootSizeText(e);
+    if (b.kind === 'esp') {
+      let state = '';
+      if (b.status === 'ok') {
+        const f = b.files;
+        if (!f) state = 'contents not read';
+        else if (!f.bootmgfw) state = 'boot files missing';
+        else if (!f.bcd) state = 'boot menu (BCD) missing';
+        else state = 'boot files present';
+        return ['EFI', size, 'FAT32'].filter(Boolean).join(', ') + ' · ' + state;
+      }
+      if (b.status === 'raw') state = 'can\'t be read (not formatted)';
+      else if (b.status === 'not-fat') state = 'not FAT32, so it can\'t hold boot files';
+      else state = 'contents are checked when the repair starts';
+      return ['EFI', size].filter(Boolean).join(', ') + ' · ' + state;
+    }
+    if (b.kind === 'mbr-active') return ['Active partition (older BIOS layout)', size].filter(Boolean).join(', ');
+    if (b.kind === 'missing') return 'None found on this drive';
+    if (b.kind === 'multiple') return 'More than one on this drive';
+    if (b.kind === 'other-disk') return 'Probably on another drive';
+    if (b.kind === 'no-active') return 'No active partition on this drive';
+    return 'Not known';
+  }
+  function bootPill(e) {
+    const b = e.boot || {};
+    if (e.windows && e.windows.bitlocker === 'locked') return null;
+    if (b.kind === 'esp' || b.kind === 'mbr-active') {
+      if (b.status === 'raw' || b.status === 'not-fat') return ['Boot partition unreadable', 'bad'];
+      if (b.status === 'ok' && b.files) {
+        if (!b.files.bootmgfw || !b.files.bcd) return ['Boot files missing', 'bad'];
+        return ['Boot files present', 'flat'];
+      }
+      return null;
+    }
+    return ['No usable boot partition', 'bad'];
+  }
+  function lockPill(e) {
+    const s = e.windows ? e.windows.bitlocker : '';
+    if (s === 'locked') return ['Locked by BitLocker', 'bad'];
+    if (s === 'on') return ['BitLocker on', 'warn'];
+    if (s === 'none' || s === 'off') return ['Not locked', 'ok'];
+    return null;
+  }
+  function pill(p) { return el('span', 'br-pill br-pill--' + p[1], p[0]); }
+
+  function renderPick() {
+    const s = st.scan;
+    const list = Array.isArray(s.installs) ? s.installs : [];
+    clear(els.cands);
+    const offered = list.filter((e) => e.offered);
+    const disks = new Set(list.map((e) => (e.disk ? e.disk.number : -1)));
+    if (!list.length) {
+      els.lead.textContent = 'No Windows install was found to repair.';
+      const box = el('div', 'br-state');
+      box.appendChild(el('span', null, s.hint || 'No Windows was found. Connect the drive and press Look again.'));
+      els.cands.appendChild(box);
+    } else if (!offered.length) {
+      els.lead.textContent = 'Found ' + plural(list.length, 'Windows install', 'Windows installs') + ', but ' + (list.length === 1 ? 'it' : 'none of them') + ' can be repaired here. The card says why.';
+    } else {
+      els.lead.textContent = 'Found ' + plural(list.length, 'Windows install', 'Windows installs') + ' on ' + plural(disks.size, 'drive', 'drives') + '. Pick the one that won\'t start.';
+    }
+    if (s.backupOk === false) {
+      const w = el('div', 'br-state br-state--warn');
+      w.appendChild(el('b', null, 'Nowhere safe to keep a copy of the old boot files'));
+      w.appendChild(el('span', null, s.backupProblem || 'Run TM Toolset from its own folder on the stick.'));
+      els.cands.appendChild(w);
+    }
+    // The newest last-used date, to mark the others as older installs.
+    const dates = list.map((e) => (e.windows && e.windows.lastUsed) || '').filter(Boolean).sort();
+    const newest = dates.length > 1 ? dates[dates.length - 1] : '';
+    const seenDisk = new Set();
+    const seenEsp = new Set();
+    list.forEach((e, i) => {
+      const dn = e.disk ? e.disk.number : -1;
+      const sameDisk = seenDisk.has(dn);
+      const shares = sameDisk && e.boot && e.boot.kind === 'esp' && seenEsp.has(dn);
+      seenDisk.add(dn);
+      if (e.boot && e.boot.kind === 'esp') seenEsp.add(dn);
+      const locked = e.windows && e.windows.bitlocker === 'locked';
+      const card = el('label', 'br-cand' + (e.offered ? '' : ' br-cand--off'));
+      const radio = el('input', 'br-radio');
+      radio.type = 'radio'; radio.name = 'brPick'; radio.value = e.key || '';
+      radio.disabled = !e.offered || s.backupOk === false;
+      const titleId = 'brCandT' + i;
+      const factsId = 'brCandF' + i;
+      radio.setAttribute('aria-labelledby', titleId);
+      radio.setAttribute('aria-describedby', factsId);
+      radio.addEventListener('change', () => { if (radio.checked) { st.key = e.key; st.pick = e; busyButtons(); } });
+      card.appendChild(radio);
+      const mid = el('div');
+      const L = letterOf(e);
+      const title = locked ? 'Windows drive ' + (L ? L + ': ' : '') + '(locked by BitLocker)' : winName(e) + (L ? ' on ' + L + ':' : '');
+      const t = el('div', 'br-cand__title', title); t.id = titleId;
+      mid.appendChild(t);
+      const dl = el('dl', 'br-facts'); dl.id = factsId;
+      const d = e.disk || {};
+      const bus = d.bus === 'USB' && st.scan.mode !== 'rescue' ? 'USB caddy or dock' : d.bus;
+      const style = d.style === 'MBR' ? 'MBR (legacy BIOS)' : 'GPT (UEFI)';
+      const add = (k, v) => { if (!v) return; dl.appendChild(el('dt', null, k)); dl.appendChild(el('dd', null, v)); };
+      add('Drive', sameDisk ? 'Same drive as above' : [driveName(e), bus, style].filter(Boolean).join(' · '));
+      if (!locked) {
+        const w = e.windows || {};
+        const size = w.sizeGB ? gbText(w.sizeGB) + (w.usedGB >= 0 ? ', ' + gbText(w.usedGB) + ' used' : '') : '';
+        add('Windows', [L ? L + ':' : '', size, w.lastUsed ? 'last used ' + ukDate(w.lastUsed) : ''].filter(Boolean).join(' · '));
+        add('Boot partition', bootFacts(e, shares));
+      }
+      mid.appendChild(dl);
+      card.appendChild(mid);
+      const pills = el('div', 'br-cand__pills');
+      const bp = bootPill(e); if (bp && !shares) pills.appendChild(pill(bp));
+      const lp = lockPill(e); if (lp) pills.appendChild(pill(lp));
+      if (newest && e.windows && e.windows.lastUsed && e.windows.lastUsed < newest) pills.appendChild(pill(['Older install', 'flat']));
+      card.appendChild(pills);
+      if (!e.offered) {
+        const why = el('div', 'br-state br-state--warn br-cand__why');
+        if (locked) why.appendChild(el('b', null, 'This Windows drive is locked by BitLocker'));
+        why.appendChild(el('span', null, e.whyText || 'This drive cannot be repaired here.'));
+        card.appendChild(why);
+      }
+      els.cands.appendChild(card);
+    });
+    // Protected drives
+    const prot = Array.isArray(s.protectedDisks) ? s.protectedDisks : [];
+    clear(els.prot);
+    prot.forEach((p) => {
+      const row = el('div');
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 'br-lock'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
+      const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      r.setAttribute('x', '5'); r.setAttribute('y', '11'); r.setAttribute('width', '14'); r.setAttribute('height', '10'); r.setAttribute('rx', '2');
+      const pa = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      pa.setAttribute('d', 'M8 11V7a4 4 0 018 0v4');
+      svg.append(r, pa);
+      row.appendChild(svg);
+      const name = [p.model || 'Unnamed drive', gbText(p.sizeGB)].filter(Boolean).join(' ');
+      const letters = (p.letters || []).map((l) => l + ':').join(', ');
+      row.appendChild(el('span', 'br-prot__what', name + ' · ' + p.what + (letters ? ' (' + letters + ')' : '')));
+      row.appendChild(pill([p.pill || 'Protected', 'flat']));
+      els.prot.appendChild(row);
+    });
+    const hiddenProt = Math.max(0, (Number(s.protectedCount) || 0) - prot.length);
+    setHidden(els.protCap, !prot.length && !hiddenProt);
+    setHidden(els.prot, !prot.length);
+    const notes = [];
+    if (hiddenProt) notes.push(plural(hiddenProt, 'more drive is', 'more drives are') + ' protected.');
+    (Array.isArray(s.skipped) ? s.skipped : []).forEach((x) => { if (x && x.count) notes.push(x.count + ' ' + x.text + '.'); });
+    els.skipped.textContent = notes.join(' ');
+    setHidden(els.skipped, !notes.length);
+    setHidden(els.candsLabel, !list.length);
+    show('pick');
+    busyButtons();
+  }
+
+  // ---------- plan ----------
+  const SMALL = {
+    recheck: () => 'If a drive has been unplugged or letters have moved, it stops and asks you to look again.',
+    letter: () => 'It is removed again at the end, even if a step fails.',
+    backup: () => 'Saved in TM-Toolset-Data\\boot-repair-backups, so the change can be undone.',
+    fresh: () => 'The old boot menu is kept in the copy on the stick.',
+    format: () => 'Only this one partition. A copy of anything readable is taken first.',
+    bcdboot: () => (st.scan && st.scan.mode === 'rescue' ? 'No new entry is added to the PC\'s firmware boot menu.' : 'On the bench, this PC\'s own boot menu is left alone.'),
+    verify: (e) => 'Checks that the boot manager and boot menu are there and point at ' + (letterOf(e) ? letterOf(e) + ':\\Windows' : 'this Windows') + '.',
+  };
+  function stepsFor(plan, mode) {
+    return (Array.isArray(plan.steps) ? plan.steps : []).filter((s) => (s.id !== 'fresh' || mode === 'fresh') && (s.id !== 'format' || mode === 'format'));
+  }
+
+  async function getPlan(cert) {
+    const b = api();
+    let r;
+    try { r = await b.plan(st.key, { cert: cert || 'auto' }); } catch { r = { ok: false, error: 'The plan could not be made. Press Look again.' }; }
+    return r || { ok: false, error: 'The plan could not be made. Press Look again.' };
+  }
+
+  async function doPlan() {
+    if (!st.key || st.running || st.waiting) return;
+    hideError();
+    st.waiting = true; busyButtons();
+    const r = await getPlan(st.cert);
+    st.waiting = false; busyButtons();
+    if (!r.ok) { showError('No plan yet', r.error || 'The plan could not be made. Press Look again.'); return; }
+    st.plan = r.data;
+    st.last = null;
+    renderPlan();
+    show('plan');
+    try { els.planTitle.focus(); } catch { /* ignore */ }
+  }
+
+  function renderPlan() {
+    const p = st.plan; const e = st.pick;
+    const L = letterOf(e);
+    els.planTitle.textContent = 'Repair the boot files for ' + winShort(e) + (L ? ' on ' + L + ':' : '');
+    const sub = [driveName(e)];
+    const bs = bootSizeText(e);
+    sub.push((p.firmware === 'BIOS' ? 'Active partition' : 'EFI partition') + (bs ? ', ' + bs : ''));
+    els.planSub.textContent = sub.join(' · ');
+    clear(els.steps);
+    const steps = stepsFor(p, 'repair');
+    steps.forEach((s) => {
+      const li = el('li');
+      const div = el('div', null, s.text);
+      const sm = SMALL[s.id] ? SMALL[s.id](e) : '';
+      if (sm) div.appendChild(el('small', null, sm));
+      li.appendChild(div);
+      els.steps.appendChild(li);
+    });
+    clear(els.planWarn);
+    (Array.isArray(p.warnings) ? p.warnings : []).forEach((w) => {
+      if (!w || !w.text) return;
+      const box = el('div', 'br-state br-state--warn');
+      box.appendChild(el('span', null, w.text));
+      els.planWarn.appendChild(box);
+    });
+    els.cmds.textContent = steps.filter((s) => s.command).map((s) => s.command).join('\n');
+    // Secure Boot certificate: the same family as the current boot manager unless changed here.
+    const c = e && e.cert;
+    if (p.firmware === 'UEFI' && c) {
+      clear(els.cert);
+      const opt = (v, t) => { const o = el('option', null, t); o.value = v; els.cert.appendChild(o); };
+      opt('auto', 'Automatic (Microsoft ' + c.auto + (e.boot && e.boot.signer && e.boot.signer !== 'unknown' ? ', the same as now)' : ')'));
+      opt('2011', 'Microsoft 2011');
+      if (c.can2023) opt('2023', 'Microsoft 2023');
+      els.cert.value = [...els.cert.options].some((o) => o.value === st.cert) ? st.cert : 'auto';
+      els.certNote.textContent = c.can2023 ? 'Change it only if the PC shows a Secure Boot error after a repair.' : 'The 2023 boot manager can\'t be written from this system.';
+      setHidden(els.certRow, false);
+    } else setHidden(els.certRow, true);
+    const o = p.options || {};
+    const sizeTxt = bs ? 'the ' + bs + ' boot partition' : 'the boot partition';
+    if (o.canRepair) els.planNote.textContent = 'Takes about a minute. Only ' + sizeTxt + ' changes. Nothing is formatted or deleted.';
+    else if (o.canFormat) els.planNote.textContent = 'The boot partition can\'t be read, so it has to be formatted before boot files can be written to it.';
+    else els.planNote.textContent = 'This drive can\'t be repaired from here.';
+    setHidden(els.fresh, !o.canFresh);
+    if (o.canRepair) {
+      els.go.textContent = 'Repair boot files';
+      els.go.className = 'btn btn--primary';
+      els.go.disabled = false;
+    } else if (o.canFormat) {
+      els.go.textContent = 'Format the EFI partition and rebuild…';
+      els.go.className = 'btn br-btn--danger';
+      els.go.disabled = false;
+    } else { els.go.textContent = 'Repair boot files'; els.go.className = 'btn btn--primary'; els.go.disabled = true; }
+  }
+
+  function setCmdOpen(open, remember) {
+    els.cmdToggle.setAttribute('aria-expanded', String(open));
+    els.cmdArrow.textContent = open ? '▾' : '▸';
+    els.cmdWord.textContent = open ? 'Hide the commands' : 'Show the commands';
+    setHidden(els.cmdBox, !open);
+    // Only remembered when the user presses the toggle, never written on start-up.
+    if (remember) { try { localStorage.setItem('tmBootRepairCmds', open ? '1' : '0'); } catch { /* ignore */ } }
+  }
+
+  async function changeCert() {
+    if (st.running || st.waiting) return;
+    st.cert = els.cert.value;
+    st.waiting = true; busyButtons(); els.go.disabled = true;
+    const r = await getPlan(st.cert);
+    st.waiting = false; busyButtons();
+    if (!r.ok) { showError('No plan yet', r.error || 'The plan could not be made. Press Look again.'); els.go.disabled = false; return; }
+    hideError();
+    st.plan = r.data;
+    renderPlan();
+  }
+
+  // ---------- run ----------
+  const DONE = {
+    recheck: 'Drive checked: still the same one', letter: 'Temporary letter given', backup: 'Old boot files copied to the stick',
+    fresh: 'Old boot menu set aside', format: 'Boot partition formatted', bcdboot: 'Fresh boot files written',
+    verify: 'New boot files checked', unletter: 'Temporary letter removed',
+  };
+  function buildProgress(plan, mode) {
+    clear(els.prog);
+    st.steps = stepsFor(plan, mode).map((s) => {
+      const li = el('li', 'br-wait');
+      const dot = el('span', 'br-st br-st--wait'); dot.setAttribute('aria-hidden', 'true');
+      const txt = el('span', null, s.text);
+      li.append(dot, txt);
+      els.prog.appendChild(li);
+      return { id: s.id, wait: s.text, li, dot, txt, t0: 0, time: null };
+    });
+    st.current = -1;
+  }
+  function markStep(i, state, text) {
+    const s = st.steps[i]; if (!s) return;
+    s.li.className = state === 'done' ? '' : (state === 'now' ? '' : (state === 'fail' ? '' : 'br-wait'));
+    s.dot.className = 'br-st br-st--' + state;
+    s.dot.textContent = state === 'done' ? '✓' : (state === 'fail' ? '✗' : '');
+    if (text) s.txt.textContent = text;
+    if (state === 'done' || state === 'fail') {
+      if (s.time) s.time.remove();
+      if (s.t0) { s.time = el('small', null, Math.max(1, Math.round((Date.now() - s.t0) / 1000)) + ' s'); s.li.appendChild(s.time); }
+    }
+  }
+  function onProgress(p) {
+    if (!p) return;
+    if (!st.running) {
+      // The scan reports what it is doing too.
+      if (st.waiting && p.step === 'scan' && p.msg) els.statusText.textContent = p.msg + '…';
+      return;
+    }
+    const i = st.steps.findIndex((s) => s.id === p.step);
+    if (i < 0) return;
+    if (!st.sawProgress) {
+      st.sawProgress = true;
+      setHidden(els.fmt, true);
+      setHidden(els.result, true);
+      setHidden(els.progCard, false);
+      show('run');
+    }
+    for (let k = 0; k < i; k++) if (!st.steps[k].li.dataset.done) { st.steps[k].li.dataset.done = '1'; markStep(k, 'done', DONE[st.steps[k].id]); }
+    if (st.current !== i) {
+      st.current = i;
+      st.steps[i].t0 = Date.now();
+      markStep(i, 'now', (p.msg || st.steps[i].wait) + '…');
+      els.live.textContent = p.msg || st.steps[i].wait;
+      if (window.TMActivity) window.TMActivity.update('bootrepair:run', p.msg || '');
+    }
+    els.cancel.disabled = !p.canCancel;
+    els.cancelNote.textContent = p.canCancel ? '' : 'Writing has started: it can\'t be stopped safely now.';
+  }
+
+  async function startRun(kind) {
+    // kind: 'repair' | 'fresh' | 'format'
+    const b = api(); const p = kind === 'format' ? st.escalate : st.plan;
+    if (!b || !p || st.running || st.waiting) return;
+    let typed = '';
+    if (kind === 'format') {
+      typed = els.fmtInput.value;
+      if (!phraseOk(typed, p.formatPhrase)) { els.fmtInput.focus(); return; }
+    }
+    hideError();
+    st.mode = kind; st.sawProgress = false; st.running = true; st.waiting = true;
+    buildProgress(p, kind);
+    els.cancel.disabled = true; els.cancel.hidden = false; els.cancelNote.textContent = '';
+    if (kind === 'format') { els.fmtGo.disabled = true; els.fmtCancel.disabled = true; }
+    els.go.disabled = true; els.fresh.disabled = true; els.back.disabled = true;
+    els.planNote.dataset.was = els.planNote.textContent;
+    if (kind !== 'format') els.planNote.textContent = 'Confirm in TM Toolset\'s own window to start.';
+    busyButtons();
+    if (window.TMActivity) window.TMActivity.start('bootrepair:run', kind === 'format' ? 'Boot repair: formatting and rebuilding' : 'Boot repair', 'bootrepair');
+    let r;
+    try { r = kind === 'format' ? await b.formatEsp(p.planId, typed) : await b.run(p.planId, { fresh: kind === 'fresh' }); }
+    catch { r = { ok: false, code: 'engine-error', error: 'The boot repair stopped unexpectedly. Press Look again to check the drive before trying again.' }; }
+    if (window.TMActivity) window.TMActivity.end('bootrepair:run');
+    st.running = false; st.waiting = false;
+    els.go.disabled = false; els.fresh.disabled = false; els.back.disabled = false;
+    els.fmtCancel.disabled = false;
+    if (els.planNote.dataset.was != null) { els.planNote.textContent = els.planNote.dataset.was; delete els.planNote.dataset.was; }
+    busyButtons();
+    r = r || { ok: false, error: 'No answer from the repair.' };
+    if (!st.sawProgress) {
+      // Nothing was written: refused before starting, or the confirm dialog was cancelled.
+      // The plan may have been used up, so get a fresh one for the same choice.
+      const fresh = await getPlan(st.cert);
+      if (fresh.ok) { if (kind === 'format') st.escalate = fresh.data; else { st.plan = fresh.data; renderPlan(); } }
+      if (kind === 'format') { fmtPrepare(); }
+      if (r.cancelled) { toast('Cancelled. Nothing was changed.'); return; }
+      if (kind === 'format') { els.fmtErr.textContent = r.error || 'The format could not start.'; setHidden(els.fmtErr, false); return; }
+      showError('The repair did not start', r.error || 'The repair could not start.');
+      return;
+    }
+    finishRun(kind, r);
+  }
+
+  function finishRun(kind, r) {
+    const data = (r && r.data) || {};
+    const ok = !!(r && r.ok && data.verified);
+    st.last = { ok, data, kind };
+    if (ok) st.steps.forEach((s, k) => { if (!s.li.dataset.done) { s.li.dataset.done = '1'; markStep(k, 'done', DONE[s.id]); } });
+    else if (st.current >= 0) {
+      markStep(st.current, r && r.cancelled ? 'wait' : 'fail', r && r.cancelled ? 'Stopped here' : null);
+    }
+    els.cancel.disabled = true;
+    els.cancel.hidden = true;
+    els.cancelNote.textContent = '';
+    setHidden(els.fmt, true);
+    setHidden(els.progCard, false);
+    renderResult(ok, r, data);
+  }
+
+  function checksList(data) {
+    const checks = Array.isArray(data.checks) ? data.checks : [];
+    if (!checks.length) return null;
+    const ul = el('ul', 'br-checks');
+    checks.forEach((c) => {
+      const li = el('li', c.ok ? 'br-ck--ok' : 'br-ck--bad');
+      const mark = el('span', null, c.ok ? '✓' : '✗'); mark.setAttribute('aria-hidden', 'true');
+      li.append(mark, el('span', null, (c.ok ? '' : 'Problem: ') + c.text));
+      ul.appendChild(li);
+    });
+    return ul;
+  }
+  function disclosure(label, body, id) {
+    const wrap = el('div', 'br-col');
+    const btn = el('button', 'br-disclose');
+    btn.type = 'button';
+    btn.setAttribute('aria-expanded', 'false');
+    body.id = id;
+    btn.setAttribute('aria-controls', id);
+    const arrow = el('span', null, '▸'); arrow.setAttribute('aria-hidden', 'true');
+    btn.append(arrow, el('span', null, label));
+    body.hidden = true;
+    btn.addEventListener('click', () => { const open = btn.getAttribute('aria-expanded') !== 'true'; btn.setAttribute('aria-expanded', String(open)); arrow.textContent = open ? '▾' : '▸'; body.hidden = !open; });
+    wrap.append(btn, body);
+    return wrap;
+  }
+
+  function renderResult(ok, r, data) {
+    const e = st.pick || {};
+    const L = letterOf(e);
+    const box = els.result;
+    clear(box);
+    const rescue = st.scan && st.scan.mode === 'rescue';
+    const cancelled = !!(r && r.cancelled);
+    box.className = 'br-result' + (ok ? ' br-result--ok' : (cancelled ? '' : ' br-result--bad'));
+    if (ok) {
+      box.appendChild(el('h3', null, data.formatted ? 'Boot partition formatted, boot files rebuilt and checked' : 'Boot files rebuilt and checked'));
+      box.appendChild(el('p', null, winShort(e) + (L ? ' on ' + L + ':' : '') + ' now has working boot files. ' + (rescue ? 'Take the rescue stick out and restart the PC.' : 'Put the drive back in the PC and start it.')));
+      box.appendChild(el('p', 'br-note', 'If the PC still doesn\'t start, check the BIOS is set to ' + (e.firmware === 'BIOS' ? 'legacy BIOS (CSM)' : 'UEFI') + ' and the drive is first in the boot order. The old boot files are saved on the stick.'));
+    } else if (cancelled) {
+      box.appendChild(el('h3', null, 'Stopped'));
+      box.appendChild(el('p', null, (r && r.error) || 'Stopped. Nothing was changed.'));
+    } else {
+      box.appendChild(el('h3', null, 'The boot files could not be rebuilt'));
+      box.appendChild(el('p', null, (r && r.error) || 'The repair did not finish.'));
+      if (data.backup) box.appendChild(el('p', 'br-note', 'Windows and the customer\'s files on ' + (L ? L + ':' : 'the Windows partition') + ' were only read. A copy of the old boot files is on the stick.'));
+    }
+    (Array.isArray(data.warnings) ? data.warnings : []).forEach((w) => { if (w && w.text) { const s = el('div', 'br-state br-state--warn'); s.appendChild(el('span', null, w.text)); box.appendChild(s); } });
+    if (r && r.warning) { const s = el('div', 'br-state br-state--warn'); s.appendChild(el('span', null, r.warning)); box.appendChild(s); }
+    const ck = checksList(data);
+    if (ck) box.appendChild(disclosure('Show the checks', ck, 'brChecksBody'));
+    if (!ok && data.output) { const pre = el('pre', 'br-cmds br-out', data.output); pre.tabIndex = 0; box.appendChild(disclosure('Show what Windows said', pre, 'brOutBody')); }
+    const row = el('div', 'br-row');
+    const next = Array.isArray(data.next) ? data.next : [];
+    if (ok) {
+      const note = el('button', 'btn btn--sm', 'Add a note to the ticket'); note.type = 'button';
+      note.addEventListener('click', () => postNote(note));
+      row.appendChild(note);
+    }
+    if (!ok && !cancelled && next.includes('format') && e.firmware !== 'BIOS') {
+      const f = el('button', 'btn btn--sm br-btn--danger', 'Format the EFI partition and rebuild…'); f.type = 'button';
+      f.addEventListener('click', () => openFormat());
+      row.appendChild(f);
+    }
+    if (!ok && !cancelled && next.includes('fresh')) {
+      const fr = el('button', 'btn btn--sm', 'Try again with a fresh boot menu'); fr.type = 'button';
+      fr.addEventListener('click', () => retryFresh());
+      row.appendChild(fr);
+    }
+    if (data.backup) {
+      const sb = el('button', 'btn btn--sm btn--ghost', 'Show the backup'); sb.type = 'button';
+      sb.addEventListener('click', showBackup);
+      row.appendChild(sb);
+    }
+    if (!ok) {
+      const leave = el('button', 'btn btn--sm btn--ghost', cancelled ? 'Back to the list' : 'Leave it'); leave.type = 'button';
+      leave.addEventListener('click', () => { show('pick'); });
+      row.appendChild(leave);
+    }
+    box.appendChild(row);
+    setHidden(box, false);
+    show('run');
+    try { box.focus(); } catch { /* ignore */ }
+  }
+
+  async function showBackup() {
+    const b = api(); if (!b) return;
+    let r; try { r = await b.openBackup(); } catch { r = { ok: false, error: 'The folder could not be opened.' }; }
+    if (!r || !r.ok) toast((r && r.error) || 'The folder could not be opened.', true);
+  }
+
+  async function retryFresh() {
+    if (st.running || st.waiting) return;
+    const r = await getPlan(st.cert);
+    if (!r.ok) { showError('No plan yet', r.error || 'Press Look again.'); return; }
+    st.plan = r.data;
+    if (!r.data.options || !r.data.options.canFresh) { renderPlan(); show('plan'); return; }
+    startRun('fresh');
+  }
+
+  // ---------- format escalation ----------
+  function fmtPrepare() {
+    const p = st.escalate; const e = st.pick || {};
+    const L = letterOf(e);
+    const disk = e.disk ? e.disk.number : '';
+    const bs = bootSizeText(e);
+    els.fmtText.textContent = 'This wipes the ' + (bs ? bs + ' ' : '') + 'EFI partition on the ' + driveName(e) + (disk !== '' ? ' (disk ' + disk + ')' : '') + ', then rebuilds the boot files for ' + winShort(e) + (L ? ' on ' + L + ':' : '') + '. Nothing else on the drive changes.';
+    const phrase = (p && p.formatPhrase) || '';
+    els.fmtLabel.textContent = phrase ? 'Type ' + phrase + ' to confirm.' : 'Formatting is not offered for this drive.';
+    els.fmtGo.disabled = !phraseOk(els.fmtInput.value, phrase);
+  }
+  async function openFormat() {
+    if (st.running || st.waiting) return;
+    hideError();
+    const r = await getPlan(st.cert);
+    if (!r.ok) { showError('Formatting can\'t start', r.error || 'Press Look again.'); return; }
+    if (!r.data.options || !r.data.options.canFormat) { showError('Formatting isn\'t offered', 'Formatting is only offered when the boot partition cannot be read, or after a repair failed.'); return; }
+    st.escalate = r.data;
+    els.fmtInput.value = '';
+    setHidden(els.fmtErr, true);
+    fmtPrepare();
+    // Before any run (the partition can't be read): explain why, as drawn.
+    if (!st.last || st.last.ok) {
+      clear(els.result);
+      els.result.className = 'br-result br-result--bad';
+      els.result.appendChild(el('h3', null, 'The boot partition can\'t be read'));
+      const e = st.pick || {};
+      els.result.appendChild(el('p', null, 'The EFI partition on the ' + driveName(e) + ' can\'t be read as FAT32, so boot files can\'t be written to it. Formatting it and rebuilding usually fixes this. Windows and the customer\'s files on ' + (letterOf(e) ? letterOf(e) + ':' : 'the Windows partition') + ' are not touched.'));
+      const row = el('div', 'br-row');
+      const leave = el('button', 'btn btn--sm btn--ghost', 'Leave it'); leave.type = 'button';
+      leave.addEventListener('click', () => { setHidden(els.fmt, true); show('plan'); });
+      row.appendChild(leave);
+      els.result.appendChild(row);
+      setHidden(els.result, false);
+    }
+    setHidden(els.progCard, true);
+    setHidden(els.fmt, false);
+    show('run');
+    try { els.fmtInput.focus(); } catch { /* ignore */ }
+  }
+  function closeFormat() {
+    setHidden(els.fmt, true);
+    if (st.last) { setHidden(els.progCard, false); try { els.result.focus(); } catch { /* ignore */ } }
+    else show('plan');
+  }
+
+  // ---------- Syncro note (only when the technician presses the button) ----------
+  function noteHtml() {
+    const l = st.last; const e = st.pick;
+    if (!l || !l.ok || !e) return '';
+    const esc = window.tmEsc || ((s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+    const d = l.data || {};
+    const when = new Date().toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+    const where = st.scan && st.scan.mode === 'rescue' ? 'from a rescue system on the customer\'s PC' : 'on the bench, with the drive connected to a bench PC';
+    const out = ['<p><strong>TM Toolset — Boot repair</strong><br>' + esc(when) + '</p>'];
+    out.push('<p>' + (d.formatted ? 'Formatted the boot partition and rebuilt' : 'Rebuilt') + ' the Windows boot files for ' + esc(winName(e)) + ' on ' + esc(driveName(e)) + ' (' + esc(st.mode === 'fresh' ? 'with a fresh boot menu, ' : '') + esc(where) + '). Boot partition: ' + esc((e.firmware === 'BIOS' ? 'active partition' : 'EFI') + (bootSizeText(e) ? ', ' + bootSizeText(e) : '')) + '.</p>');
+    const checks = Array.isArray(d.checks) ? d.checks : [];
+    if (checks.length) out.push('<p>Checks:<br>' + checks.map((c) => (c.ok ? '✓ ' : '✗ ') + esc(c.text)).join('<br>') + '</p>');
+    if (d.backup) out.push('<p>The old boot files were copied to the TM Toolset stick first (' + esc(plural(Number(d.backup.files) || 0, 'file', 'files')) + ').</p>');
+    const warns = (Array.isArray(d.warnings) ? d.warnings : []).filter((w) => w && w.text);
+    if (warns.length) out.push('<p>Notes:<br>' + warns.map((w) => esc(w.text)).join('<br>') + '</p>');
+    return out.join('');
+  }
+  function postNote(btn) {
+    if (!window.tmSyncroPost) { toast('Syncro notes are not available in this copy of TM Toolset.', true); return; }
+    window.tmSyncroPost(btn, 'TM Toolset — Boot repair', noteHtml());
+  }
+
+  // ---------- start-up ----------
+  window.addEventListener('DOMContentLoaded', () => {
+    const ids = {
+      scan: 'brScan', lead: 'brLead', intro: 'brIntro', mode: 'brMode', modeBench: 'brModeBench', modeRescue: 'brModeRescue', modeTitle: 'brModeTitle', modeText: 'brModeText',
+      status: 'brStatus', statusText: 'brStatusText', error: 'brError',
+      pickView: 'brPick', cands: 'brCands', candsLabel: 'brCandsLabel', protCap: 'brProtCap', prot: 'brProt', skipped: 'brSkipped', next: 'brNext',
+      planView: 'brPlan', planTitle: 'brPlanTitle', planSub: 'brPlanSub', steps: 'brSteps', planWarn: 'brPlanWarn', cmdToggle: 'brCmdToggle', cmdArrow: 'brCmdArrow', cmdWord: 'brCmdWord', cmdBox: 'brCmdBox', cmds: 'brCmds',
+      certRow: 'brCertRow', cert: 'brCert', certNote: 'brCertNote', planNote: 'brPlanNote', back: 'brBack', fresh: 'brFresh', go: 'brGo',
+      runView: 'brRun', progCard: 'brProgCard', prog: 'brProg', live: 'brLive', cancel: 'brCancel', cancelNote: 'brCancelNote', result: 'brResult',
+      fmt: 'brFormat', fmtText: 'brFmtText', fmtLabel: 'brFmtLabel', fmtInput: 'brFmtInput', fmtCancel: 'brFmtCancel', fmtGo: 'brFmtGo',
+    };
+    for (const k of Object.keys(ids)) els[k] = $(ids[k]);
+    if (!els.scan || !els.cands) return;
+    // A line under the typed box for a refused phrase (added here so the HTML stays as drawn).
+    els.fmtErr = el('p', 'br-note'); els.fmtErr.setAttribute('role', 'alert'); els.fmtErr.hidden = true;
+    els.fmtInput.parentNode.insertAdjacentElement('afterend', els.fmtErr);
+
+    els.scan.addEventListener('click', doScan);
+    els.next.addEventListener('click', doPlan);
+    els.back.addEventListener('click', () => { if (!st.running) { hideError(); show('pick'); } });
+    els.go.addEventListener('click', () => { const o = (st.plan && st.plan.options) || {}; if (o.canRepair) startRun('repair'); else if (o.canFormat) openFormat(); });
+    els.fresh.addEventListener('click', () => startRun('fresh'));
+    els.cert.addEventListener('change', changeCert);
+    els.cmdToggle.addEventListener('click', () => setCmdOpen(els.cmdToggle.getAttribute('aria-expanded') !== 'true', true));
+    let open = true; try { open = localStorage.getItem('tmBootRepairCmds') !== '0'; } catch { /* ignore */ }
+    setCmdOpen(open);
+    els.cancel.addEventListener('click', async () => {
+      const b = api(); if (!b || !st.running) return;
+      els.cancel.disabled = true;
+      let r; try { r = await b.cancel(); } catch { r = { ok: false, error: 'The stop request could not be passed on. Wait for the repair to finish.' }; }
+      if (!r || !r.ok) { toast((r && r.error) || 'The stop request could not be passed on.', true); els.cancel.disabled = false; return; }
+      const d = r.data || {};
+      // The final result always comes from the repair itself, never from this reply.
+      if (d.tooLate) els.cancelNote.textContent = d.message || 'Too late to stop safely. Wait a few seconds.';
+      else if (d.cancelled) els.cancelNote.textContent = 'Stopping at the next safe point…';
+    });
+    els.fmtInput.addEventListener('input', () => { setHidden(els.fmtErr, true); els.fmtGo.disabled = st.running || !phraseOk(els.fmtInput.value, st.escalate && st.escalate.formatPhrase); });
+    els.fmtInput.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !els.fmtGo.disabled) startRun('format'); });
+    els.fmt.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !st.running) { ev.preventDefault(); closeFormat(); } });
+    els.fmtGo.addEventListener('click', () => startRun('format'));
+    els.fmtCancel.addEventListener('click', () => { if (!st.running) closeFormat(); });
+    if (window.bootRepair && typeof window.bootRepair.onProgress === 'function') window.bootRepair.onProgress(onProgress);
+
+    // NEW in the menu until the screen has been opened once.
+    const nn = $('brNavNew');
+    const tab = document.querySelector('.tab[data-tab="bootrepair"]');
+    let seen = false; try { seen = localStorage.getItem('tmBootRepairSeen') === '1'; } catch { /* ignore */ }
+    if (nn && !seen) nn.hidden = false;
+    if (tab) tab.addEventListener('click', () => { if (nn) nn.hidden = true; try { localStorage.setItem('tmBootRepairSeen', '1'); } catch { /* ignore */ } });
+  });
+})();
