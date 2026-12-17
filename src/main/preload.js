@@ -555,6 +555,23 @@ contextBridge.exposeInMainWorld('bootdrive', {
   },
 });
 
+// Boot repair: rebuild a customer drive's Windows boot files (bench PC or rescue stick).
+// The page only ever sends back a key from the last scan or a plan id.
+contextBridge.exposeInMainWorld('bootRepair', {
+  scan: () => ipcRenderer.invoke('bootRepair:scan'),
+  plan: (key, opts) => ipcRenderer.invoke('bootRepair:plan', { key: String(key || ''), cert: String((opts && opts.cert) || 'auto') }),
+  run: (planId, opts) => ipcRenderer.invoke('bootRepair:run', { planId: String(planId || ''), fresh: !!(opts && opts.fresh) }),
+  formatEsp: (planId, confirm) => ipcRenderer.invoke('bootRepair:formatEsp', { planId: String(planId || ''), confirm: String(confirm || '') }),
+  cancel: () => ipcRenderer.invoke('bootRepair:cancel'),
+  openBackup: () => ipcRenderer.invoke('bootRepair:openBackup'),
+  placeConsole: () => ipcRenderer.invoke('bootRepair:placeConsole'),
+  onProgress: (cb) => {
+    const handler = (_e, payload) => cb(payload);
+    ipcRenderer.on('bootRepair:progress', handler);
+    return () => ipcRenderer.removeListener('bootRepair:progress', handler);
+  },
+});
+
 contextBridge.exposeInMainWorld('disktools', {
   cleanupScan: () => ipcRenderer.invoke('cleanup:scan'),
   cleanupClean: (ids) => ipcRenderer.invoke('cleanup:clean', { ids }),

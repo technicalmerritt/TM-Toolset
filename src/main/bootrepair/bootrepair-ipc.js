@@ -1,0 +1,330 @@
+'use strict';
+// IPC for Boot repair (no page yet: the screen waits for the owner's approval).
+//
+//   bootRepair:scan          (none)                 -> installs, each with an opaque key
+//   bootRepair:plan          { key, cert }          -> the plan (plain words + commands), no changes
+//   bootRepair:run           { planId, fresh }      -> asks in main's own dialog, then repairs
+//   bootRepair:formatEsp     { planId, confirm }    -> typed "FORMAT <disk>" + ticked box in main's dialog
+//   bootRepair:cancel        (none)                 -> { cancelled } or { tooLate } (or { idle })
+//   bootRepair:openBackup    (none)                 -> shows the last backup folder main recorded
+//   bootRepair:placeConsole  (none)                 -> puts TM-BootFix.cmd next to TM Toolset.exe
+//   event bootRepair:progress { step, msg, canCancel }
+//
+// Every handler returns { ok: true, data } or { ok: false, error[, code, cancelled] }.
+//
+// The page never sends a disk number, letter, GUID or path: only a key from the
+// last scan (10 minutes) or a plan id (10 minutes, single use). The engine
+// re-detects everything at run time and refuses on any difference.
+//
+// PowerShell is only ever the RUNNING system's own (see psCheck): in a rescue
+// system C: is usually the customer's Windows, and ps-runner's fallback path
+// would run the customer's powershell.exe.
+//
+// Logs say codes, counts, sizes, build and the disk NUMBER only.
+
+const path = require('node:path');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const os = require('node:os');
+const crypto = require('node:crypto');
+const rules = require('./rules');
+
+const ENGINE = path.join(__dirname, 'bootrepair.ps1');
+const CONSOLE = path.join(__dirname, 'TM-BootFix.cmd');
+const RUN_LIMIT_MS = 15 * 60 * 1000;
+const SCAN_LIMIT_MS = 3 * 60 * 1000;
+const CLEANUP_LIMIT_MS = 60 * 1000;
+const FOLDER = /^\d{4}-\d\d-\d\d_\d{6}$/;
+
+const fail = (code, extra) => Object.assign({ ok: false, code, error: rules.messageFor(code) }, extra || {});
+
+function register(ipcMain, deps) {
+  const d = deps || {};
+  const log = (action, status, detail) => { try { if (typeof d.tmLog === 'function') d.tmLog('bootrepair', action, status, detail); } catch { /* never break on logging */ } };
+  const exists = typeof d.exists === 'function' ? d.exists : (p) => { try { return fs.existsSync(p); } catch { return false; } };
+  const env = d.env || process.env;
+  const now = typeof d.now === 'function' ? d.now : Date.now;
+  const keys = rules.makeStore(rules.TTL_MS, now);
+  const plans = rules.makeStore(rules.TTL_MS, now);
+  const lastOutcome = new Map();   // identKey -> { next }
+  const state = { busy: false, job: null, lastBackup: '', scanMode: '' };
+
+  const unpacked = (p) => p.replace(/app\.asar([\\/])/i, 'app.asar.unpacked$1');
+  const consolePath = () => unpacked(CONSOLE);
+  const win32 = path.win32;
+
+  // Invariant 16: only the running system's own powershell.exe.
+  function psCheck() {
+    const root = String(env.SystemRoot || env.windir || '');
+    if (!/^[A-Za-z]:\\/.test(root)) return false;
+    const sd = String(env.SystemDrive || '').toUpperCase();
+    if (sd && root.slice(0, 2).toUpperCase() !== sd) return false;
+    const full = win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    if (!exists(full)) return false;
+    if (typeof d.powershellPath === 'function') {
+      let used = '';
+      try { used = String(d.powershellPath() || ''); } catch { return false; }
+      if (win32.normalize(used).toLowerCase() !== win32.normalize(full).toLowerCase()) return false;
+    }
+    return true;
+  }
+
+  function dataDir() { try { return String(typeof d.getDataDir === 'function' ? d.getDataDir() : ''); } catch { return ''; } }
+  function backupRoot() { const dd = dataDir(); return /^[A-Za-z]:\\/.test(dd) ? win32.join(dd, 'boot-repair-backups') : ''; }
+  // Main's own check before the engine's: never the rescue system's RAM drive.
+  function backupRootOk(root, mode) {
+    if (!root) return false;
+    const l = root[0].toUpperCase();
+    if (l === 'X') return false;
+    if (mode === 'rescue' && l === String(env.SystemDrive || '').slice(0, 1).toUpperCase()) return false;
+    return true;
+  }
+  function appLetters() {
+    let set = [];
+    try { set = [...(typeof d.ownLetters === 'function' ? d.ownLetters() : [])]; } catch { set = []; }
+    const r = backupRoot(); if (r) set.push(r[0]);
+    return [...new Set(set.map((l) => String(l).toUpperCase()).filter((l) => /^[A-Z]$/.test(l)))].join(',');
+  }
+
+  function send(payload) {
+    try { const w = typeof d.getWindow === 'function' ? d.getWindow() : null; if (w && !w.isDestroyed()) w.webContents.send('bootRepair:progress', payload); } catch { /* window gone */ }
+  }
+
+  function onLine(job, line) {
+    const p = rules.parseProgress(line);
+    if (p.marker) {
+      if (p.marker === 'letter') { job.letter = p.letter; if (p.vol) job.vol = p.vol; job.removed = false; }
+      else if (p.marker === 'letter-removed') job.removed = true;
+      else if (p.marker === 'writing') job.writing = true;
+      return;   // markers are for main only
+    }
+    if (job.quiet) return;
+    send({ step: p.step, msg: p.msg, canCancel: !job.writing });
+  }
+
+  async function runScript(args, timeoutMs, job) {
+    return d.runPowerShellScript({
+      scriptPath: ENGINE, scriptArgs: args, timeoutMs,
+      onProgress: (line) => onLine(job || { quiet: true }, line),
+      onChild: (c) => { if (job) job.child = c; },
+    });
+  }
+
+  // Invariant 11: a letter left by a killed run is removed only if it still points at the same volume.
+  async function cleanup(letter, vol, root) {
+    if (!rules.TEMP_LETTER.test(String(letter || '')) || !rules.VOLPATH.test(String(vol || ''))) return { ok: false, removed: false };
+    try {
+      const args = ['-Mode', 'cleanup', '-Letter', letter, '-VolumeGuid', vol];
+      if (root) args.push('-BackupRoot', root);
+      const r = await runScript(args, CLEANUP_LIMIT_MS, null);
+      log('cleanup', r && r.ok ? 'ok' : 'failed', rules.logDetail({ code: (r && r.code) || '' }));
+      return { ok: !!(r && r.ok), removed: !!(r && r.removed) };
+    } catch { log('cleanup', 'failed', ''); return { ok: false, removed: false }; }
+  }
+
+  function cleanResult(r) {
+    const x = r || {};
+    const checks = (Array.isArray(x.checks) ? x.checks : []).slice(0, 12).map((c) => ({ id: String((c && c.id) || '').slice(0, 20), ok: !!(c && c.ok), info: !!(c && c.info), text: String((c && c.text) || '').replace(/[^\x20-\x7E]/g, ' ').slice(0, 300) }));
+    const warnings = [...new Set((Array.isArray(x.warnings) ? x.warnings : []).filter((w) => rules.WARNINGS[w]))].map((w) => ({ id: w, text: rules.warningText(w) }));
+    const b = x.backup && FOLDER.test(String(x.backup.folder || '')) ? { folder: x.backup.folder, files: Number(x.backup.files) || 0, bytes: Number(x.backup.bytes) || 0 } : null;
+    return {
+      ok: !!x.ok, verified: !!x.verified, code: String(x.code || ''), message: x.ok ? (x.verified ? 'The boot files were rebuilt and checked.' : '') : rules.messageFor(x.code),
+      checks, warnings, backup: b,
+      bcdbootExit: Number.isInteger(x.bcdbootExit) ? x.bcdbootExit : null,
+      output: String(x.output || '').replace(/[^\x09\x0A\x20-\x7E]/g, ' ').slice(0, 2000),
+      next: (Array.isArray(x.next) ? x.next : []).filter((n) => n === 'fresh' || n === 'format'),
+      formatted: !!x.formatted,
+    };
+  }
+
+  // The engine, for a plan main holds. mode: 'run' or 'format'.
+  async function runEngine(plan, mode, opts) {
+    const root = backupRoot();
+    if (!backupRootOk(root, plan.mode)) return fail('backup-on-ram');
+    const tmp = d.tmpDir || os.tmpdir();
+    const job = { cancelFile: path.join(tmp, 'tm-bootrepair-' + crypto.randomBytes(8).toString('hex') + '.cancel'), writing: false, letter: '', vol: '', removed: true, child: null, quiet: false };
+    state.job = job;
+    const e = plan.engine;
+    let args;
+    try { args = rules.engineArgs(e, { mode, fresh: !!(opts && opts.fresh), backupRoot: root, cancelFile: job.cancelFile, appLetters: appLetters() }); }
+    catch { state.job = null; return fail('bad-args'); }
+    const t0 = now();
+    log(mode === 'format' ? 'format start' : 'repair start', '', rules.logDetail({ mode: plan.mode, disk: e.diskNumber, build: e.build, firmware: e.firmware.toLowerCase(), cert: e.cert, fresh: !!(opts && opts.fresh) }));
+    let data = null; let err = null;
+    try { data = await runScript(args, RUN_LIMIT_MS, job); } catch (x) { err = x; }
+    let letterLeft = false;
+    if (job.letter && !job.removed) {
+      const c = await cleanup(job.letter, job.vol, root);
+      letterLeft = !c.ok;
+    }
+    try { await fsp.unlink(job.cancelFile); } catch { /* never written */ }
+    state.job = null;
+    if (err || !data || typeof data !== 'object') {
+      const code = err && /Timed out/i.test(String(err.message || '')) ? 'timeout' : 'engine-error';
+      log(mode === 'format' ? 'format' : 'repair', 'failed', rules.logDetail({ code, disk: e.diskNumber, ms: now() - t0 }));
+      return fail(code, letterLeft ? { warning: rules.warningText('letter-left') } : undefined);
+    }
+    const res = cleanResult(data);
+    if (letterLeft) res.warnings.push({ id: 'letter-left', text: rules.warningText('letter-left') });
+    if (res.backup) state.lastBackup = win32.join(root, res.backup.folder);
+    lastOutcome.set(e.identKey, { next: res.next });
+    log(mode === 'format' ? 'format' : 'repair', res.ok && res.verified ? 'ok' : 'failed', rules.logDetail({ mode: plan.mode, code: res.code || '', disk: e.diskNumber, build: e.build, verified: res.verified, files: res.backup ? res.backup.files : 0, bytes: res.backup ? res.backup.bytes : 0, exit: res.bcdbootExit == null ? undefined : res.bcdbootExit, ms: now() - t0 }));
+    if (res.code === 'cancelled') return { ok: false, cancelled: true, code: 'cancelled', error: rules.messageFor('cancelled'), data: res };
+    if (!res.ok) return { ok: false, code: res.code || 'engine-error', error: res.message, data: res };
+    return { ok: true, data: res };
+  }
+
+  // A native dialog whose box must be ticked before the button counts.
+  async function askChecked(message, detail, okLabel, checkboxLabel) {
+    if (!d.dialog || typeof d.dialog.showMessageBox !== 'function') return null;
+    const w = typeof d.getWindow === 'function' ? d.getWindow() : null;
+    const o = { type: 'warning', buttons: ['Cancel', okLabel], defaultId: 0, cancelId: 0, noLink: true, title: 'TM Toolset', message, detail, checkboxLabel, checkboxChecked: false };
+    const r = w ? await d.dialog.showMessageBox(w, o) : await d.dialog.showMessageBox(o);
+    return !!(r && r.response === 1 && r.checkboxChecked === true);
+  }
+
+  const otherJob = () => { try { return typeof d.otherDiskJob === 'function' && !!d.otherDiskJob(); } catch { return false; } };
+
+  ipcMain.handle('bootRepair:scan', async () => {
+    try {
+      if (state.busy) return fail('busy');
+      if (!psCheck()) return fail('no-powershell', { data: { consolePath: consolePath() } });
+      const root = backupRoot();
+      const args = ['-Mode', 'scan'];
+      const letters = appLetters();
+      if (letters) args.push('-AppLetter', letters);
+      if (root) args.push('-BackupRoot', root);
+      state.busy = true;
+      let s;
+      try {
+        s = await runScript(args, SCAN_LIMIT_MS, { quiet: false, writing: false });
+        if (s && s.leftover && s.leftover.letter && !(state.job)) await cleanup(s.leftover.letter, s.leftover.volume, root);
+      } finally { state.busy = false; }
+      if (!s || s.ok === false) { const code = (s && /^[a-z-]{1,30}$/.test(String(s.code))) ? s.code : 'engine-error'; log('scan', 'failed', rules.logDetail({ code })); return fail(code, { data: { consolePath: consolePath() } }); }
+      keys.clear();
+      const mode = s.mode === 'rescue' ? 'rescue' : 'bench';
+      state.scanMode = mode;
+      const envInfo = s.env || {};
+      const pub = rules.publicScan(s, (entry) => keys.put({ entry, mode, env: envInfo }));
+      pub.consolePath = consolePath();
+      pub.busy = state.busy;
+      pub.backupOk = backupRootOk(root, mode);
+      if (!pub.backupOk) pub.backupProblem = rules.messageFor('backup-on-ram');
+      log('scan', 'ok', rules.logDetail({ mode, api: String(envInfo.storageApi || ''), installs: pub.installs.length, offered: pub.installs.filter((i) => i.offered).length, protected: pub.protectedCount, skipped: pub.skipped.reduce((n, x) => n + x.count, 0) }));
+      return { ok: true, data: pub };
+    } catch (e) {
+      log('scan', 'failed', /Timed out/i.test(String(e && e.message)) ? 'code timeout' : 'code engine-error');
+      return fail(/Timed out/i.test(String(e && e.message)) ? 'timeout' : 'engine-error');
+    }
+  });
+
+  ipcMain.handle('bootRepair:plan', async (_evt, a) => {
+    try {
+      const key = String((a && a.key) || '');
+      const cert = String((a && a.cert) || 'auto');
+      if (!/^[0-9a-f]{32}$/.test(key) || !['auto', '2011', '2023'].includes(cert)) return fail('bad-args');
+      const k = keys.peek(key);
+      if (!k) return fail('stale-key');
+      if (!k.entry.offered) return fail(k.entry.why && rules.MESSAGES[k.entry.why] ? k.entry.why : 'not-offered');
+      const r = rules.buildPlan(k.entry, { cert, mode: k.mode, env: k.env, last: lastOutcome.get(rules.identKey(k.entry.ident)) || null });
+      if (!r.ok) return fail(r.code);
+      const planId = plans.put(r.plan);
+      log('plan', 'ok', rules.logDetail({ mode: k.mode, disk: r.plan.engine.diskNumber, build: r.plan.engine.build, firmware: r.plan.engine.firmware.toLowerCase(), cert: r.plan.engine.cert }));
+      return { ok: true, data: Object.assign({ planId, expiresAt: new Date(plans.expiresAt(planId)).toISOString() }, r.plan.public) };
+    } catch { return fail('engine-error'); }
+  });
+
+  ipcMain.handle('bootRepair:run', async (_evt, a) => {
+    try {
+      const planId = String((a && a.planId) || '');
+      const fresh = !!(a && a.fresh);
+      if (state.busy) return fail('busy');
+      if (otherJob()) return fail('other-job');
+      if (!psCheck()) return fail('no-powershell');
+      if (!/^[0-9a-f]{32}$/.test(planId)) return fail('no-plan');
+      const plan = plans.peek(planId);
+      if (!plan) return fail('no-plan');
+      if (!plan.options.canRepair) return fail('no-repair');
+      if (fresh && !plan.options.canFresh) return fail('no-fresh');
+      plans.take(planId);   // single use from here on
+      state.busy = true;
+      try {
+        let yes = false;
+        try { yes = typeof d.askDestructive === 'function' && await d.askDestructive(plan.confirm.message, plan.confirm.detail + (fresh ? '\n\nThe old boot menu is set aside and a fresh one is made.' : ''), fresh ? 'Repair with a fresh boot menu' : 'Repair boot files'); }
+        catch { return fail('no-dialog'); }
+        if (!yes) { log('repair', 'cancelled', rules.logDetail({ disk: plan.engine.diskNumber })); return { ok: false, cancelled: true, code: 'cancelled', error: rules.messageFor('cancelled') }; }
+        return await runEngine(plan, 'run', { fresh });
+      } finally { state.busy = false; }
+    } catch { state.busy = false; return fail('engine-error'); }
+  });
+
+  ipcMain.handle('bootRepair:formatEsp', async (_evt, a) => {
+    try {
+      const planId = String((a && a.planId) || '');
+      const typed = String((a && a.confirm) || '');
+      if (state.busy) return fail('busy');
+      if (otherJob()) return fail('other-job');
+      if (!psCheck()) return fail('no-powershell');
+      if (!/^[0-9a-f]{32}$/.test(planId)) return fail('no-plan');
+      const plan = plans.peek(planId);
+      if (!plan) return fail('no-plan');
+      if (!plan.options.canFormat || !plan.formatPhrase) return fail('no-format');
+      if (!rules.phraseMatches(typed, plan.formatPhrase)) return { ok: false, code: 'phrase', error: 'Type ' + plan.formatPhrase + ' exactly to confirm formatting the boot partition. Nothing was changed.' };
+      plans.take(planId);
+      state.busy = true;
+      try {
+        let yes = null;
+        try {
+          yes = await askChecked('Format the boot partition on disk ' + plan.engine.diskNumber + ' and rebuild it?',
+            plan.confirm.detail.replace(/\n\nIts current files[\s\S]*$/, '') + '\n\nEverything on this boot partition is erased, then fresh boot files are written from Windows. A copy of anything readable is taken first. Windows itself is not touched.',
+            'Format and rebuild', 'I understand everything on this boot partition will be erased');
+        } catch { yes = null; }
+        if (yes === null) return fail('no-dialog');
+        if (!yes) { log('format', 'cancelled', rules.logDetail({ disk: plan.engine.diskNumber })); return { ok: false, cancelled: true, code: 'cancelled', error: rules.messageFor('cancelled') }; }
+        return await runEngine(plan, 'format', {});
+      } finally { state.busy = false; }
+    } catch { state.busy = false; return fail('engine-error'); }
+  });
+
+  ipcMain.handle('bootRepair:cancel', async () => {
+    try {
+      const job = state.job;
+      if (!job) return { ok: true, data: { idle: true } };
+      if (job.writing) return { ok: true, data: { tooLate: true, message: 'Too late to stop safely. Wait a few seconds.' } };
+      await fsp.writeFile(job.cancelFile, 'x');
+      log('cancel', 'requested', '');
+      return { ok: true, data: { cancelled: true } };
+    } catch { return { ok: false, error: 'The stop request could not be passed on. Wait for the repair to finish.' }; }
+  });
+
+  ipcMain.handle('bootRepair:openBackup', async () => {
+    try {
+      const p = state.lastBackup;
+      if (!p || !exists(p)) return { ok: false, error: 'There is no boot partition copy from this session to show.' };
+      d.shell.showItemInFolder(p);
+      return { ok: true, data: { shown: true } };
+    } catch { return { ok: false, error: 'The folder could not be opened.' }; }
+  });
+
+  ipcMain.handle('bootRepair:placeConsole', async () => {
+    try {
+      if (!d.isPackaged) return { ok: false, error: 'This only works from the installed app on the stick, not when TM Toolset is run from its source code.' };
+      const dir = path.dirname(String(d.execPath || process.execPath));
+      const target = path.join(dir, 'TM-BootFix.cmd');
+      const body = rules.launcherCmd();
+      if (exists(target)) {
+        let cur = '';
+        try { cur = await fsp.readFile(target, 'utf8'); } catch { cur = ''; }
+        if (!cur.includes(rules.LAUNCHER_TAG)) return { ok: false, error: 'A different file called TM-BootFix.cmd is already next to TM Toolset.exe, so it was left alone. Rename or remove it, then try again.' };
+        if (cur === body) return { ok: true, data: { path: target, already: true } };
+      }
+      await fsp.writeFile(target, body, { encoding: 'ascii' });
+      log('console launcher', 'placed', '');
+      return { ok: true, data: { path: target, already: false } };
+    } catch { return { ok: false, error: 'TM-BootFix.cmd could not be written next to TM Toolset.exe. Check the stick is not write-protected.' }; }
+  });
+
+  return { isBusy: () => state.busy || !!state.job };
+}
+
+module.exports = { register };

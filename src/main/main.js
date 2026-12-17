@@ -74,9 +74,10 @@ function isElevated() {
 // Is something running that closing the app or installing an update would cut
 // short? A PowerShell script, a driverpack download, or a boot-stick job.
 let isBootBusy = () => false;   // set once the boot drive handlers are registered
+let isBootRepairBusy = () => false;   // set once the boot repair handlers are registered
 let _updateBusy = false;        // an update is being downloaded or copied over the app
 function jobsRunning() {
-  try { return psActiveCount() > 0 || !!packChild || !!isBootBusy() || _updateBusy; } catch { return false; }
+  try { return psActiveCount() > 0 || !!packChild || !!isBootBusy() || !!isBootRepairBusy() || _updateBusy; } catch { return false; }
 }
 const JOB_RUNNING_MSG = 'A job is still running. Wait for it to finish, then try again.';
 
@@ -5640,6 +5641,13 @@ function registerIpc() {
   require('./syncro-asset-ipc').register(ipcMain, { settings, syncro, syncroAgent, tmLog });
   // ---- Settings > Data on this stick (stickdata:summary, stickdata:delete) ----
   require('./stickdata-ipc').register(ipcMain, { getDataDir, askDestructive, tmLog, settings, pcbStore, jobsStore, checklistSerial, historySerial });
+  // ---- Boot repair (bootRepair:*): rebuild a customer drive's boot files, bench or rescue stick ----
+  isBootRepairBusy = require('./bootrepair/bootrepair-ipc').register(ipcMain, {
+    runPowerShellScript, powershellPath, getDataDir, askDestructive, dialog, shell, tmLog, ownLetters,
+    getWindow: () => mainWindow, isPackaged: app.isPackaged, execPath: process.execPath,
+    // Any other job (a backup image, a partition change, a boot stick, a script) blocks a repair.
+    otherDiskJob: () => jobsRunning(),
+  }).isBusy;
   // ---- Issue Scanner cards: Windows 11 readiness and the security check (scan:card*) ----
   require('./scanner/cards-ipc').register(ipcMain, { settings, syncro, tmLog, scanner, dialog, readConfig, brandName, exportDefaultPath, getWindow: () => mainWindow });
   // ---- Customer report and its per-ticket job record (jobrec:*, report:snapshot/scanFacts/backupHeld/branding/setTechnician) ----
@@ -6158,9 +6166,17 @@ function registerIpc() {
 // cancels UAC we fall through and run non-elevated — the in-app banner still
 // offers a manual retry, so nothing is lost. Wrapped so any failure here can
 // never stop the app from starting.
+// A rescue system (WinPE, such as Medicat's "Mini Windows 10") has no graphics
+// driver stack for Chromium, so draw without the GPU there. It already runs
+// everything as SYSTEM, so the elevation relaunch below is skipped too: that
+// relaunch would otherwise look for powershell.exe, and in a rescue system C: is
+// usually the customer's own Windows.
+const IS_WINPE = (() => { try { return require('./bootrepair/rules').isWinPE(process.platform, process.env, fs.existsSync); } catch { return false; } })();
+if (IS_WINPE) { try { app.disableHardwareAcceleration(); } catch { /* best effort */ } }
+
 let _elevating = false;
 try {
-  if (process.platform === 'win32' && !process.argv.includes('--tm-elevated') && !isElevated()) {
+  if (process.platform === 'win32' && !IS_WINPE && !process.argv.includes('--tm-elevated') && !isElevated()) {
     _elevating = relaunchElevatedSync();
   }
 } catch { _elevating = false; }
