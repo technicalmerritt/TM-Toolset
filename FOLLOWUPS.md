@@ -2951,7 +2951,7 @@ OneDrive copy is deleted, untick it and tell the developer, and it gets
 switched off.**
 
 
-## 33. Check this Windows (Stage 1, bench; not released)
+## 33. Check this Windows (Stages 1 and 2; not released)
 
 Built from the approved sample (`win-check-sample.html`, frames 1 to 4 and 7)
 and the plan, on branch `feat/win-check` from 0.89.0. **Not released and not
@@ -2959,6 +2959,8 @@ in a zip.** The version is still 0.89.0: bump MINOR (0.90.0) when it ships.
 Built and tested in a Linux container only (PowerShell 7 against stubs,
 Chromium with a stubbed `window.bootRepair`). **Nothing here has run on
 Windows**: every Windows assumption is a step in 33c.
+
+Stage 2 (the Start-up drivers card on the Drivers tab) is in 33e to 33h.
 
 Owner's decisions applied: Stage 1 only (no "Repair Windows files": no
 `repairfiles` mode, channel, button or dialog; file repair stays a "Try next"
@@ -3143,3 +3145,154 @@ after every check (they must not change). Use the shop's own scrap disks.
   failure left over also fails the same way on 0.89.0 (version not bumped,
   `otherJobsRunning`, letter-mismatch and FOLLOWUPS-order checks). Nothing
   was run on Windows.
+
+### 33e. Stage 2: the Start-up drivers card (Drivers tab, laptop)
+
+Built from frame 6 of the sample and the plan's Stage 2, on the same branch.
+**Not released; nothing here has run on Windows.** Owner's decisions applied:
+Stages 1 and 2 only (still no `repairfiles` anything); the check runs only
+when its button is pressed; the "can be switched off" advice is withheld and
+the plan's replacement used; "blocked at the last start" became the dated
+"Windows blocked it on 12 Dec."; the ticket note has counts only.
+
+- **Script** (`src/main/drivers/startup.ps1`, new): reads only. Lists the
+  start-up drivers from `HKLM\SYSTEM\CurrentControlSet\Services` (kernel or
+  file system driver, start 0, 1 or 2; .NET registry, 64-bit view, values not
+  expanded), resolves each `ImagePath` against `%SystemRoot%` (refuses `..`,
+  UNC, device paths and odd characters; empty means
+  `System32\drivers\<name>.sys`), checks every file's signature with
+  `Get-AuthenticodeSignature` in **one** time-limited runspace (a 0-byte or
+  absent file is "missing"), reads the live Code Integrity log for the last
+  14 days (IDs 3001, 3004, 3010, 3023, 3026, 3032, 3033, 3036, 3077, 3111,
+  3112; only a whole-path match counts), and for the drivers that need a look
+  finds the device or program they belong to (`Enum`, class filter lists,
+  `Get-PnpDevice -PresentOnly`, the file's product name). Safe Mode comes
+  from `Control\SafeBoot\Option` or `Win32_ComputerSystem.BootupState`
+  (either one saying Safe Mode wins); enforcement from `SystemStartOptions`
+  (never reported as "on"). The mass-`NotSigned` guard returns
+  `catalog-unavailable`. Time limits: services 10 s, signatures 75 s, event
+  log 20 s, devices 30 s (handler 240 s). A step that runs out is named in
+  `limited`, what it read is kept, the rest is "not checked", and the process
+  ends itself after the JSON if a read thread was left behind. Stderr carries
+  step ids only (`@@STEP@@list`, `sign i n`, `events`, `devices`).
+- **Main** (`src/main/drivers/startup-check.js`, new; registered from
+  `main.js` next to `drivers:scan`): one channel, `drivers:startupCheck`
+  (316 in preload), no arguments. A second press while one runs gets "The
+  start-up drivers check is already running." Every field is rebuilt from
+  fixed lists, names are checked against a pattern and turned to plain ASCII,
+  and the advice is worked out again in main. ps-runner's error text is never
+  used (it can quote driver names): the page gets a fixed sentence, the log
+  `code <x>`. The log line is counts only, e.g. `checked=41 failing=2
+  blocked=1 missing=0 unread=0 safe=none enforce=not-detected limited=0
+  log=read ms=18400`.
+- **Page** (`drivers-ui.js`, `index.html`, `styles.css`): the card at the top
+  of Scan & Fix, NEW until first used, intro text and "Check start-up
+  drivers". Running: the button is disabled and the note shows the step. The
+  result is frame 6: tags, count line, one row per driver (at most 40), the
+  lead line, the footer, "Check again" and "Add to ticket note" (subject "TM
+  Toolset — Start-up drivers", through `tmSyncroPost`, counts only). Errors
+  show in a red line in the card and the old result is cleared. Everything is
+  set with `textContent`.
+- **Stage 1 link:** `HAS_STARTUP_CHECK` is now true, so "Try next" on the
+  Boot repair screen includes "If it starts, run the Start-up drivers check
+  from the stick" (the sample's four steps).
+
+### 33f. Stage 2: choices made where the sample or plan left one
+
+- The meta line says "(display)" for a graphics card and the advice says
+  "the graphics driver", as the sample draws them (the plan's single word
+  list said "graphics" for both). Other classes use one word.
+- `used = 'none'` reads "Not the main driver for any device." (plan), not the
+  sample's "Not used by any device."; the reason sentence ("It has no
+  signature.") follows "Fails Windows' signature check." (plan).
+- No advice when the device is not present, when the owner is not known, or
+  when the start kind is not a normal one. A start the check could not
+  classify gets its own banner: "This check could not tell whether Windows
+  was started in Safe Mode, so findings are shown without advice."
+- If the blocked-driver log could not be read in full (unreadable, missing,
+  partly read) the card does not say "none were blocked": a clean PC then
+  reads "All 41 passed Windows' signature check." with the banner "Could not
+  read the blocked-driver log, so a driver Windows blocked may not be
+  listed.", and the note says the log could not be read in full. A log that
+  ran out of time is named in the "took too long" banner instead.
+- "{n} not checked" tag; "{n} checked" counts only the files that were read;
+  drivers that could not be checked count as "need a look". With more than
+  40, the count line adds "The first 40 are listed."
+- The lead line ("A driver that fails here is a lead…") shows with every
+  result, including a clean one.
+- A services list that cannot be read gives the time-out sentence.
+- Product and device names lose accents and anything outside plain ASCII
+  (both in the script and again in main).
+
+### 33g. Stage 2: Windows test (a laptop running TM Toolset from the stick)
+
+Nothing here changes the PC; still use a shop laptop first. Numbers 21 to 30
+are the plan's; 57 and 58 are new (31 to 56 are taken by Stages 1 and 3).
+
+21. `Control\SafeBoot\Option\OptionValue` and `Win32_ComputerSystem.
+    BootupState` in a normal start, Safe Mode, and Safe Mode with Networking:
+    the card shows the Safe Mode banner and no advice in both Safe Modes.
+22. `SystemStartOptions` in a normal start, an F7 "Disable driver signature
+    enforcement" start, and with test signing on: which banner shows.
+23. In Safe Mode: does the app start from the stick at all; do WMI,
+    `Get-PnpDevice`, the event log and the signature check answer, and how
+    fast; does the mass-`NotSigned` guard fire when it should?
+24. `Get-AuthenticodeSignature` on real drivers: the status values seen;
+    in-box catalogue-signed drivers give `Valid`; the first-call delay. Then
+    against what the kernel does: a driver known to be blocked, a test-signed
+    driver, an expired cross-signed driver. **Also:** the cmdlet works inside
+    the script's bare runspace (`[runspacefactory]::CreateRunspace()`), i.e.
+    `Microsoft.PowerShell.Security` loads there; if it does not, every driver
+    comes back "not checked".
+25. An elevated administrator can read `Service`, `Class`, `UpperFilters` and
+    `LowerFilters` under `HKLM\SYSTEM\CurrentControlSet\Enum`.
+26. Live Code Integrity events: the path's form (`\Device\HarddiskVolumeN\…`),
+    that the match rule finds the right driver, and what is logged when
+    enforcement is off.
+27. ps-runner starts the 64-bit `powershell.exe` (otherwise every driver looks
+    missing). Check on a 64-bit Windows that the card says "41 checked" (or
+    the PC's number), not a wall of "File missing".
+28. Timings on a slow or failing disk: are 75 s and 240 s right?
+29. On three real PCs: read every advice line and confirm it is sensible.
+    Note which drivers would have earned "can be switched off", and time
+    `Get-PnpDeviceProperty` for `DEVPKEY_Device_CompoundUpperFilters` over all
+    devices (data for bringing that advice back later).
+30. "Add to ticket note" posts one private note with counts only.
+57. A non-English Windows (German or French): BootupState is translated
+    (expect "unknown" start only when the SafeBoot key also cannot be read),
+    the counts are right, and accented product names show without accents.
+58. Press the button, then start a boot repair on the Boot repair screen: it
+    must refuse with "Another job is running…" until the check ends. Open the
+    Drivers tab: the check must not start by itself.
+
+### 33h. Stage 2: tested here (Linux container)
+
+- `wc-tests/s2-cases.ps1` (run by `feat-wincheck-s2.test.js`): 158 cases of
+  `startup.ps1` under pwsh 7 with every wrapper stubbed: frame 6, a clean PC,
+  start kinds, Safe Mode (no advice), each refusal, the mass-`NotSigned`
+  guard, signature states, hung signature, event, device and product reads,
+  event matching (whole path only, `.dll` and audit events ignored, another
+  folder not blamed, 14 days, newest wins), the advice table (filter,
+  early-launch, storage and file system drivers never get more than the
+  program advice), Windows files, hostile image paths and names, a German /
+  French start, 5,000 services (40 rows), and a source scan that it only
+  reads.
+- `wc-tests/s2-real.ps1`: the real wrappers where Linux allows (time limit,
+  a slow product read stopped at its limit with what it read kept, missing
+  files, reads that fail cleanly). `wc-tests/s2-e2e.ps1`: the whole script as
+  its own process (a hung read thread left behind still ends promptly; names
+  never on stderr; not-admin; an unexpected throw).
+- `feat-wincheck-s2.test.js` also tests main's sentences against frame 6,
+  the clean PC, banners, notes and cleaning; the handler with a fake
+  `ipcMain` (one channel, busy, every failure, log lines with no names); the
+  real ps-runner with a fake `powershell.exe` (while the check runs,
+  `bootRepair:run` refuses with "other-job"; while a boot repair job runs the
+  check still starts); and preload parity (316).
+- `feat-wincheck-s2-ui.test.js`: the card in Chromium with a mocked
+  `window.drivers`: there before any scan and not run by opening the tab,
+  frame 6, a clean PC, banners, errors, hostile names as text, the note
+  (counts only), keyboard, light and dark at 900 and 600 px. Screenshots
+  were compared with frame 6.
+- Two bugs found by these were fixed: a test helper's variable shadowing hid
+  part of the start-kind cases, and the card would have said "none were
+  blocked" when the blocked-driver log could not be read.
