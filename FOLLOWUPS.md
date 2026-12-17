@@ -1910,10 +1910,10 @@ failed step). Built and tested in a Linux container only.
 scrap disk.** Until then, keep using the command line or TM-BootFix.cmd's
 manual steps for real jobs.
 
-## 32. Report PDF attached to the Syncro ticket through OneDrive (feat/onedrive-attach)
+## 32. Report PDF attached to the Syncro ticket through OneDrive (0.88.0)
 
-Built from the approved sample (sign-in remembered on the stick). Not yet in
-a release. Built and tested in a Linux container only, against stub servers
+Built from the approved sample (sign-in remembered on the stick). Released in
+0.88.0 (see 32f). Built and tested in a Linux container only, against stub servers
 standing in for Microsoft and Syncro: **nothing has touched the shop's
 Microsoft 365 tenant or Syncro account.** The feature stays switched off
 (the tick is greyed out) until the two IDs are saved and someone signs in.
@@ -2107,3 +2107,18 @@ still post exactly as in 0.86.0. Fixed:
 Left as designed: if Sign out is pressed while a send is still running, its
 OneDrive copy can't be deleted (no sign-in) and stays in the app folder until
 the next start with a sign-in; the clean-up runs at start-up only.
+
+### 32f. Release 0.88.0
+
+0.88.0 ships the OneDrive PDF attach (sections 32 to 32e) on top of 0.87.0.
+Both reviews passed: security and privacy (six fixes), then correctness and
+UX (nine fixes). Built and tested in a Linux container only, against stub
+servers.
+
+The tick stays greyed out until the owner does the Entra setup (32b), saves
+the two IDs in Settings and signs in, so nothing changes for anyone until
+then. **Before using it on a real ticket, run T1 to T12 in 32c on a dummy
+ticket. T6 decides it: if the attachment stops opening in Syncro once the
+OneDrive copy is deleted, untick it and tell the developer, and it gets
+switched off.**
+
