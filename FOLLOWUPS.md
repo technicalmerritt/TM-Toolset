@@ -1694,7 +1694,7 @@ Both reviews passed: privacy and security (four fixes), then correctness
 - Data and Won't start jobs on a bench PC: leave out Health now (29f)?
 - The record follows the first ticket loaded after a job starts (29e).
 
-## 30. Boot repair screen (0.87.0)
+## 30. Boot repair screen (0.87.0 to 0.88.1)
 
 A new **Boot repair** item in the menu, under Boot drive. It rebuilds a PC's
 Windows boot files (the diskpart and bcdboot steps) without the command line.
@@ -2041,6 +2041,27 @@ failed check. The log says `recovery recovery-linked`, `-not-linked` or
    can be confirmed (or the wording changed) against real bcdboot behaviour.
 4. Same with "Repair with a fresh boot menu" (expect the next step every time)
    and in TM-BootFix.cmd (same lines in the console).
+
+### 30h. Release 0.88.1
+
+0.88.1 is a fix release for Boot repair on top of 0.88.0 (sections 30f and
+30g). Both reviews passed (SAFE_TO_MERGE).
+
+- The temporary drive letter is accepted when Windows' disk list lags behind,
+  but only when it points at exactly the planned boot partition (30f).
+- The plan warns when the drive holding Windows is failing or worn, using
+  the Drives tab's sums. It does not block the repair (30g).
+- After a repair, if Windows recovery is no longer linked, the result card,
+  ticket note and console say to run reagentc /disable then reagentc /enable
+  once Windows starts (30g).
+
+Known gap: the health check reads only Windows' own counters, not full SMART.
+A hard drive the Drives tab marks as failing from reallocated or pending
+sectors can still show no warning here. Reusing the Drives tab's SMART read
+is the next fix.
+
+Bench: re-run 30b tests 1 to 6, then the 30f and 30g bench steps, on a scrap
+disk before using it on a customer's PC.
 
 ## 32. Report PDF attached to the Syncro ticket through OneDrive (0.88.0)
 
