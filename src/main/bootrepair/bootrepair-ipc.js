@@ -128,7 +128,7 @@ function register(ipcMain, deps) {
     const warnings = [...new Set((Array.isArray(x.warnings) ? x.warnings : []).filter((w) => rules.WARNINGS[w]))].map((w) => ({ id: w, text: rules.warningText(w) }));
     const b = x.backup && FOLDER.test(String(x.backup.folder || '')) ? { folder: x.backup.folder, files: Number(x.backup.files) || 0, bytes: Number(x.backup.bytes) || 0 } : null;
     return {
-      ok: !!x.ok, verified: !!x.verified, code: String(x.code || ''), detail: rules.letterDetail(x.detail), how: rules.letterHow(x.how), message: x.ok ? (x.verified ? 'The boot files were rebuilt and checked.' : '') : rules.messageFor(x.code, x.detail),
+      ok: !!x.ok, verified: !!x.verified, code: String(x.code || ''), detail: rules.letterDetail(x.detail), how: rules.letterHow(x.how), recovery: rules.recoveryState(x.recovery), message: x.ok ? (x.verified ? 'The boot files were rebuilt and checked.' : '') : rules.messageFor(x.code, x.detail),
       checks, warnings, backup: b,
       bcdbootExit: Number.isInteger(x.bcdbootExit) ? x.bcdbootExit : null,
       output: String(x.output || '').replace(/[^\x09\x0A\x20-\x7E]/g, ' ').slice(0, 2000),
@@ -168,7 +168,7 @@ function register(ipcMain, deps) {
     if (letterLeft) res.warnings.push({ id: 'letter-left', text: rules.warningText('letter-left') });
     if (res.backup) state.lastBackup = win32.join(root, res.backup.folder);
     lastOutcome.set(e.identKey, { next: res.next });
-    log(mode === 'format' ? 'format' : 'repair', res.ok && res.verified ? 'ok' : 'failed', rules.logDetail({ mode: plan.mode, code: res.code || '', detail: res.detail || undefined, how: res.how || undefined, disk: e.diskNumber, build: e.build, verified: res.verified, files: res.backup ? res.backup.files : 0, bytes: res.backup ? res.backup.bytes : 0, exit: res.bcdbootExit == null ? undefined : res.bcdbootExit, ms: now() - t0 }));
+    log(mode === 'format' ? 'format' : 'repair', res.ok && res.verified ? 'ok' : 'failed', rules.logDetail({ mode: plan.mode, code: res.code || '', detail: res.detail || undefined, how: res.how || undefined, recovery: res.recovery || undefined, disk: e.diskNumber, build: e.build, verified: res.verified, files: res.backup ? res.backup.files : 0, bytes: res.backup ? res.backup.bytes : 0, exit: res.bcdbootExit == null ? undefined : res.bcdbootExit, ms: now() - t0 }));
     if (res.code === 'cancelled') return { ok: false, cancelled: true, code: 'cancelled', error: rules.messageFor('cancelled'), data: res };
     if (!res.ok) return { ok: false, code: res.code || 'engine-error', error: res.message, data: res };
     return { ok: true, data: res };
@@ -210,7 +210,7 @@ function register(ipcMain, deps) {
       pub.busy = state.busy;
       pub.backupOk = backupRootOk(root, mode);
       if (!pub.backupOk) pub.backupProblem = rules.messageFor('backup-on-ram');
-      log('scan', 'ok', rules.logDetail({ mode, api: String(envInfo.storageApi || ''), installs: pub.installs.length, offered: pub.installs.filter((i) => i.offered).length, protected: pub.protectedCount, skipped: pub.skipped.reduce((n, x) => n + x.count, 0) }));
+      log('scan', 'ok', rules.logDetail({ mode, api: String(envInfo.storageApi || ''), installs: pub.installs.length, offered: pub.installs.filter((i) => i.offered).length, protected: pub.protectedCount, skipped: pub.skipped.reduce((n, x) => n + x.count, 0), failing: pub.installs.filter((i) => i.health && i.health.state === 'failing').length }));
       return { ok: true, data: pub };
     } catch (e) {
       log('scan', 'failed', /Timed out/i.test(String(e && e.message)) ? 'code timeout' : 'code engine-error');
@@ -229,7 +229,7 @@ function register(ipcMain, deps) {
       const r = rules.buildPlan(k.entry, { cert, mode: k.mode, env: k.env, last: lastOutcome.get(rules.identKey(k.entry.ident)) || null });
       if (!r.ok) return fail(r.code);
       const planId = plans.put(r.plan);
-      log('plan', 'ok', rules.logDetail({ mode: k.mode, disk: r.plan.engine.diskNumber, build: r.plan.engine.build, firmware: r.plan.engine.firmware.toLowerCase(), cert: r.plan.engine.cert }));
+      log('plan', 'ok', rules.logDetail({ mode: k.mode, disk: r.plan.engine.diskNumber, build: r.plan.engine.build, firmware: r.plan.engine.firmware.toLowerCase(), cert: r.plan.engine.cert, health: r.plan.public.health.state }));
       return { ok: true, data: Object.assign({ planId, expiresAt: new Date(plans.expiresAt(planId)).toISOString() }, r.plan.public) };
     } catch { return fail('engine-error'); }
   });

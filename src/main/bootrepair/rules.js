@@ -8,6 +8,8 @@
 //   makeStore(ttlMs, now)        random 128-bit ids, expiry, single use
 //   publicScan(scan, keyFor)     what the page may see (no identities, no numbers it could send back)
 //   messageFor(code)             plain UK English for each short code
+//   cleanHealth / healthWarning  drive health (fixed state + whole %), the failing-drive warning
+//   recoveryState                Windows recovery check after a repair (fixed labels)
 //   formatPhrase / phraseMatches the typed "FORMAT <disk number>" check
 //   logDetail(fields)            counts, codes, build and disk NUMBER only
 //   parseProgress(line)          '@@STEP@@' text to { step, msg } or a '#' marker
@@ -148,6 +150,35 @@ const WARNINGS = {
 };
 const warningText = (id) => WARNINGS[id] || '';
 
+// Drive health from the scan (the engine's Get-HealthVerdict, the same bands as the
+// Drives tab: below 55% is Failing, below 85% Caution). Only a fixed state and a
+// whole percentage ever reach the page; -1 means the percentage is not known.
+const HEALTH_STATES = ['ok', 'worn', 'failing', 'unknown'];
+function cleanHealth(h) {
+  const st = h && HEALTH_STATES.includes(String(h.state)) ? String(h.state) : 'unknown';
+  const n = Number(h && h.pct);
+  const pct = Number.isInteger(n) && n >= 0 && n <= 100 ? n : -1;
+  return { state: st, pct: st === 'unknown' ? -1 : pct };
+}
+// The plan's warning (and the start confirmation's line) for a failing drive. A
+// repair is not blocked: the technician decides.
+function healthWarning(h) {
+  const c = cleanHealth(h);
+  if (c.state !== 'failing') return '';
+  return (c.pct >= 0 ? 'This drive is failing (' + c.pct + '% health left).' : 'Windows reports this drive as failing.')
+    + ' Copy the customer\'s data off first: a boot repair writes to the drive and could fail partway on a failing drive.';
+}
+function healthConfirm(h) {
+  const c = cleanHealth(h);
+  if (c.state !== 'failing') return '';
+  return 'Warning: ' + (c.pct >= 0 ? 'this drive is failing (' + c.pct + '% health left).' : 'Windows reports this drive as failing.') + ' Copy the customer\'s data off first.';
+}
+
+// Windows recovery (WinRE) after a repair: the engine's fixed check result.
+const RECOVERY = ['recovery-linked', 'recovery-not-linked', 'recovery-unknown'];
+const recoveryState = (r) => (RECOVERY.includes(String(r || '')) ? String(r) : '');
+const RECOVERY_NEXT = 'When Windows starts, open Command Prompt as administrator and type reagentc /enable to switch Windows recovery back on.';
+
 // Why a drive is protected, for the page's "protected, can't be picked" list.
 // Short labels only; the engine's reasons are mapped here, never shown raw.
 const PROTECTED = {
@@ -176,7 +207,7 @@ function phraseMatches(typed, phrase) {
 
 // What a log line may say: short codes, counts, sizes, build numbers, mode and the
 // disk NUMBER. Anything else (labels, models, serials, paths, keys) is dropped.
-const LOG_KEYS = ['mode', 'code', 'detail', 'how', 'disk', 'build', 'kind', 'firmware', 'cert', 'installs', 'offered', 'skipped', 'protected', 'files', 'bytes', 'exit', 'verified', 'fresh', 'api', 'ms'];
+const LOG_KEYS = ['mode', 'code', 'detail', 'how', 'recovery', 'health', 'failing', 'disk', 'build', 'kind', 'firmware', 'cert', 'installs', 'offered', 'skipped', 'protected', 'files', 'bytes', 'exit', 'verified', 'fresh', 'api', 'ms'];
 function logDetail(fields) {
   const out = [];
   for (const k of LOG_KEYS) {
@@ -241,6 +272,7 @@ function publicScan(scan, keyFor) {
       boot: e.boot ? { kind: cleanShown(e.boot.kind), status: cleanShown(e.boot.status), onWindows: !!(e.ident && e.ident.sameAsWin), sizeMB: Number(e.boot.sizeMB) || 0, freeMB: Number.isFinite(Number(e.boot.freeMB)) ? Number(e.boot.freeMB) : -1, files: e.boot.files ? { bcd: !!e.boot.files.bcd, bootmgfw: !!e.boot.files.bootmgfw, fallback: !!e.boot.files.fallback } : null, signer: cleanShown(e.boot.signer) } : null,
       firmware: e.firmware === 'BIOS' ? 'BIOS' : (e.firmware === 'UEFI' ? 'UEFI' : ''),
       cert: e.cert ? { auto: e.cert.auto === '2023' ? '2023' : '2011', can2023: !!e.cert.can2023 } : null,
+      health: cleanHealth(e.health),
     };
     return out;
   });
@@ -338,6 +370,8 @@ function buildPlan(entry, opts) {
     'The PC\'s firmware boot menu (no entry is added or removed)',
   ];
   if (firmware === 'BIOS') warnings.push('bios-bootsector');
+  const hw = healthWarning(entry.health);
+  const hc = healthConfirm(entry.health);
   const summary = 'Rebuild the Windows boot files for ' + winName + ' on ' + diskName + '. Only ' + partName + ' on that drive is changed. Its current files are copied to the TM Toolset stick first.';
   const engine = {
     style: id.style, diskGuid: id.style === 'GPT' ? id.diskGuid : '', diskSig: id.style === 'MBR' ? String(id.diskSig).toUpperCase() : '',
@@ -349,11 +383,13 @@ function buildPlan(entry, opts) {
   const confirm = {
     message: 'Repair the boot files on disk ' + id.diskNumber + '?',
     detail: (cleanShown(disk.model) || 'Unnamed drive') + ', ' + gbText(disk.sizeGB) + '\n' + winName + ' on ' + W + ':\nBoot partition: ' + (sizeMB ? sizeMB + ' MB' : 'size unknown')
+      + (hc ? '\n\n' + hc : '')
       + '\n\nIts current files are copied to the TM Toolset stick first. Windows itself is only read.',
   };
   const pub = {
     summary, steps, willChange, wontChange,
-    warnings: [...new Set(warnings)].map((w) => ({ id: w, text: w === 'bios-bootsector' ? 'On an older BIOS PC this rewrites the boot files only, not the start-up code at the very beginning of the disk. If the PC still does not start, that needs repairing separately.' : warningText(w) })),
+    warnings: (hw ? [{ id: 'drive-failing', text: hw }] : []).concat([...new Set(warnings)].map((w) => ({ id: w, text: w === 'bios-bootsector' ? 'On an older BIOS PC this rewrites the boot files only, not the start-up code at the very beginning of the disk. If the PC still does not start, that needs repairing separately.' : warningText(w) }))),
+    health: cleanHealth(entry.health),
     cert, firmware, options,
     formatPhrase: options.canFormat ? formatPhrase(id.diskNumber) : '',
   };
@@ -413,8 +449,9 @@ function launcherCmd() {
 }
 
 module.exports = {
-  TTL_MS, MESSAGES, WARNINGS, SKIPPED, PROTECTED, LAUNCHER_TAG, LETTER_DETAIL,
+  TTL_MS, MESSAGES, WARNINGS, SKIPPED, PROTECTED, LAUNCHER_TAG, LETTER_DETAIL, HEALTH_STATES, RECOVERY, RECOVERY_NEXT,
   validIdent, identKey, makeStore, messageFor, letterDetail, letterHow, warningText, formatPhrase, phraseMatches,
+  cleanHealth, healthWarning, healthConfirm, recoveryState,
   logDetail, parseProgress, isWinPE, publicScan, buildPlan, engineArgs, bcdbootArgs, launcherCmd,
   GUID, VOLPATH, TEMP_LETTER,
 };

@@ -1973,6 +1973,61 @@ in the log, for example `detail not-seen, how mountvol`): it says which part
 failed and which way the letter was given. Even when it works, the `how`
 label in the log confirms which cause it was.
 
+### 30g. Failing-drive warning and Windows recovery after a repair
+
+**Failing drive.** The scan now reads the health of each drive that holds a
+Windows install: Windows' health and operational status, the reliability
+counter (wear, temperature, power-on hours) and SMART's failure prediction.
+It is given 20 seconds in all; a read that hangs is left behind and the drive
+shows as unknown. Serial numbers are never read.
+- Same bands as the Drives tab: health is 100 minus wear, capped at 40 when
+  Windows says Warning or Unhealthy. **Below 55% is failing** (the Drives
+  tab's Failing band), 55 to 84% is worn. Windows' own failure flags
+  (Unhealthy, Warning, Predictive Failure, SMART PredictFailure) also count
+  as failing. Windows' "Unknown" is not treated as a fault.
+- A USB caddy that does not pass SMART on (no temperature or power-on hours)
+  is unknown: no warning, no pill.
+- Failing: a warning first on the plan ("This drive is failing (1% health
+  left). Copy the customer's data off first: ..."), one line in the start
+  confirmation (and the format dialog), a red pill on the install card, a
+  line in the ticket note, and the same in TM-BootFix.cmd. Worn: an amber
+  pill and a note line only. The repair is never blocked.
+- The page and the log only get the state and a whole percentage.
+- The Drives tab also uses full SMART (ATA attributes, NVMe spare, media
+  errors), so its percentage can differ from this one on the same drive.
+
+**Windows recovery (WinRE).** Microsoft's BCDBoot page says bcdboot erases an
+existing boot entry for that Windows and its values unless /m is used, so a
+repair can unlink Windows recovery. Not automated, on purpose: `/m` merges
+from "the current BCD store" (unclear which store on a bench PC, and old values
+may carry the fault), and `reagentc /enable` or `/setreimage` act on the
+running PC's own boot menu and firmware, not the customer's drive. Instead,
+the check after bcdboot reads the same `bcdedit /store` output it already
+reads (no new command, still on the checked temporary letter). It looks for the
+Windows entry's `recoverysequence` pointing at a RAM-disk `.wim` entry. Linked:
+a passed check. Not linked or unclear: the result card, the ticket note and
+TM-BootFix.cmd say "When Windows starts, open Command Prompt as administrator
+and type reagentc /enable to switch Windows recovery back on." It is never a
+failed check. The log says `recovery recovery-linked`, `-not-linked` or
+`-unknown`.
+
+**Bench test (Windows):**
+1. A good drive in a caddy, then a USB stick or caddy known to hide SMART:
+   look for no health pill and no warning. Check the scan time is no
+   longer than before. The log line `scan ok ... failing 0`.
+2. A worn or failing drive (or a scrap one the Drives tab shows as Caution or
+   Failing): the pill and percentage should match the Drives tab, give or take
+   the full-SMART difference. On a failing drive, check the plan warning, the
+   start confirmation line, the note and `health failing` in the plan log
+   line. Do not repair a customer drive to test this.
+3. Repair a drive whose Windows has recovery on (`reagentc /info` on that PC
+   said Enabled). After the repair, note what the result card says about
+   recovery. Start the PC and run `reagentc /info`. If it says Disabled, run
+   `reagentc /enable` and check it says Enabled. Report both, so the check
+   can be confirmed (or the wording changed) against real bcdboot behaviour.
+4. Same with "Repair with a fresh boot menu" (expect the next step every time)
+   and in TM-BootFix.cmd (same lines in the console).
+
 ## 32. Report PDF attached to the Syncro ticket through OneDrive (0.88.0)
 
 Built from the approved sample (sign-in remembered on the stick). Released in

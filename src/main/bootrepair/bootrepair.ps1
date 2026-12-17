@@ -63,6 +63,8 @@ $script:Writing = $false
 $script:RefreshTimeoutSec = 15
 $script:RefreshGivenUp = $false
 $script:LetterHow = ''
+$script:HealthTimeoutMs = 20000
+$script:HealthGivenUp = $false
 
 # ---------------------------------------------------------------------------
 # Output helpers
@@ -492,6 +494,68 @@ function Find-FirmwareEntry {
   param($Blocks, [string]$BootL)
   $want = 'partition=' + $BootL.ToUpper() + ':'
   return (@($Blocks | Where-Object { ('' + $_['device']).ToUpper() -eq $want }).Count -gt 0)
+}
+
+# Is Windows recovery (WinRE) still linked to this Windows' boot entry? From the
+# same read-only 'bcdedit /store <boot partition>\...\BCD /enum all /v' the check
+# already makes: the loader's 'recoverysequence' must name an entry in the store
+# whose device is a RAM disk from a .wim file (how a WinRE entry starts). Element
+# names are not translated; values that are (Yes/No) are never read. bcdboot
+# erases an existing entry's values for this Windows unless /m is used
+# (Microsoft's BCDBoot options), so a repair can drop the link.
+# Returns recovery-linked | recovery-not-linked | recovery-unknown (fixed labels).
+function Test-RecoveryLink {
+  param($Blocks, [string]$LoaderId)
+  $g = '^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$'
+  $id = ('' + $LoaderId).Trim().ToLower()
+  if ($id -notmatch $g) { return 'recovery-unknown' }
+  $ld = @($Blocks | Where-Object { ('' + $_['identifier']).Trim().ToLower() -eq $id })
+  if ($ld.Count -ne 1) { return 'recovery-unknown' }
+  $rs = ('' + $ld[0]['recoverysequence']).Trim().ToLower()
+  if (-not $rs) { return 'recovery-not-linked' }
+  if ($rs -notmatch $g) { return 'recovery-unknown' }
+  $re = @($Blocks | Where-Object { ('' + $_['identifier']).Trim().ToLower() -eq $rs })
+  if ($re.Count -eq 0) { return 'recovery-not-linked' }
+  if ($re.Count -gt 1) { return 'recovery-unknown' }
+  $dev = ('' + $re[0]['device']) + ' ' + ('' + $re[0]['osdevice'])
+  if ($dev -match '(?i)\bramdisk=\S*\.wim\b') { return 'recovery-linked' }
+  return 'recovery-unknown'
+}
+
+# Drive health in the same terms as the Drives tab (renderer/drives-ui.js) when
+# only Windows' own readings are there (no ATA or NVMe pass-through here): health
+# is 100 minus wear, capped at 40 when Windows says Warning or Unhealthy; below 55
+# is Failing, below 85 Caution ('worn'). A USB bridge that does not pass SMART on
+# (no live temperature or power-on hours) gives placeholder zeros,
+# so its wear is never trusted: 'unknown', never a false alarm. Windows' own
+# failure flags (Unhealthy, Warning, Predictive Failure, SMART PredictFailure)
+# make it 'failing' even without a percentage. 'Unknown' health is not a fault.
+# The engine never reads serial numbers, so a bridged drive's wear counts only
+# with live readings (temperature or power-on hours), like the Drives tab's check.
+# R: @{ hs; op; wear; temp; poh; bus; predict }. Returns @{ state; pct }
+# with state ok | worn | failing | unknown and pct 1..100, or -1 when not known.
+function Get-HealthVerdict {
+  param($R)
+  $v = @{ state = 'unknown'; pct = -1 }
+  if (-not $R) { return $v }
+  $num = { param($x) $n = [double]-1; try { if ($null -ne $x -and ('' + $x) -match '^\s*\d+(\.\d+)?\s*$') { $n = [double]$x } } catch { }; return $n }
+  $hs = ('' + $R.hs).Trim().ToLower()
+  if ($hs -eq '0') { $hs = 'healthy' } elseif ($hs -eq '1') { $hs = 'warning' } elseif ($hs -eq '2') { $hs = 'unhealthy' }
+  $ops = @((('' + $R.op) -split ',') | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
+  $flag = ($R.predict -eq $true) -or ($ops -contains 'predictive failure') -or ($ops -contains '5') -or $hs -eq 'unhealthy' -or $hs -eq 'warning'
+  $bus = ConvertTo-BusName $R.bus
+  $bridged = ($bus -eq 'USB' -or $bus -eq 'SCSI')
+  $live = ((& $num $R.temp) -gt 0) -or ((& $num $R.poh) -gt 0)
+  $placeholder = ($bridged -and -not $live)
+  $wear = & $num $R.wear
+  if ($wear -ge 0 -and $wear -le 255 -and -not $placeholder) {
+    $h = 100 - [math]::Round($wear)
+    if ($hs -eq 'unhealthy' -or $hs -eq 'warning') { $h = [math]::Min($h, 40) }
+    $v.pct = [int][math]::Max(1, [math]::Min(100, $h))
+  }
+  if ($flag) { $v.state = 'failing' }
+  elseif ($v.pct -ge 0) { if ($v.pct -lt 55) { $v.state = 'failing' } elseif ($v.pct -lt 85) { $v.state = 'worn' } else { $v.state = 'ok' } }
+  return $v
 }
 
 # manage-bde -status (English) -> letter -> locked|on|off
@@ -1249,6 +1313,89 @@ function Get-SecureBootDbx {
   try { return [byte[]](Get-SecureBootUEFI -Name dbx -ErrorAction Stop).Bytes } catch { return $null }
 }
 
+# Runs Script (text) in a separate runspace of this process with ArgList, and waits
+# at most TimeoutMs. True when it finished in time. One that runs over (a dying
+# drive or a stuck WMI provider can hang a read) is asked to stop and left behind;
+# it never holds up the scan, and it ends with the process.
+function Invoke-TimeLimited {
+  param([string]$Script, [object[]]$ArgList, [int]$TimeoutMs)
+  $ps = $null; $rs = $null
+  try {
+    $rs = [runspacefactory]::CreateRunspace()
+    $rs.Open()
+    $ps = [powershell]::Create()
+    $ps.Runspace = $rs
+    [void]$ps.AddScript($Script)
+    foreach ($a in @($ArgList)) { [void]$ps.AddArgument($a) }
+    $h = $ps.BeginInvoke()
+    if ($h.AsyncWaitHandle.WaitOne([math]::Max(1, $TimeoutMs))) {
+      try { [void]$ps.EndInvoke($h) } catch { }
+      try { $ps.Dispose(); $rs.Dispose() } catch { }
+      return $true
+    }
+    try { [void]$ps.BeginStop($null, $null) } catch { }
+    return $false
+  } catch {
+    try { if ($ps) { $ps.Dispose() }; if ($rs) { $rs.Dispose() } } catch { }
+    return $false
+  }
+}
+
+# The health read itself (run by Read-DiskHealth in its own runspace). Per disk
+# number: Windows' health and operational status, the reliability counter (wear,
+# temperature, power-on hours), the bus, and SMART's failure prediction
+# (MSStorageDriver_FailurePredictStatus, matched to a disk number through
+# Win32_DiskDrive's device path, or Win32_DiskDrive saying 'Pred Fail'). Serial
+# numbers are never read; device paths stay inside this script. Each
+# disk's record is stored as soon as it is read, so a later read that hangs only
+# leaves the disks after it unknown. Any part that is missing (WinPE, a USB bridge)
+# is simply left out.
+function Get-HealthReadScript {
+  return @'
+  param($Numbers, $Out)
+  $ErrorActionPreference = 'Stop'
+  $ProgressPreference = 'SilentlyContinue'
+  $pds = @{}
+  try { foreach ($pd in @(Get-PhysicalDisk)) { $pds[('' + $pd.DeviceId)] = $pd } } catch { }
+  foreach ($n in @($Numbers)) {
+    $k = '' + $n
+    $pd = $pds[$k]
+    if (-not $pd) { continue }
+    $r = @{ hs = ('' + $pd.HealthStatus); op = ((@($pd.OperationalStatus) | ForEach-Object { '' + $_ }) -join ','); bus = ('' + $pd.BusType); wear = $null; temp = $null; poh = $null; predict = $null }
+    try {
+      $rc = $pd | Get-StorageReliabilityCounter
+      if ($rc) { $r.wear = $rc.Wear; $r.temp = $rc.Temperature; $r.poh = $rc.PowerOnHours }
+    } catch { }
+    $Out[$k] = $r
+  }
+  try {
+    $byPnp = @{}
+    foreach ($d in @(Get-CimInstance -ClassName Win32_DiskDrive)) {
+      $byPnp[('' + $d.PNPDeviceID).ToUpper()] = '' + $d.Index
+      if (('' + $d.Status) -eq 'Pred Fail' -and $Out.ContainsKey('' + $d.Index)) { $Out['' + $d.Index].predict = $true }
+    }
+    foreach ($s in @(Get-CimInstance -Namespace 'root\wmi' -ClassName MSStorageDriver_FailurePredictStatus)) {
+      $inst = (('' + $s.InstanceName).ToUpper()) -replace '_\d+$', ''
+      if ($byPnp.ContainsKey($inst)) { $k = $byPnp[$inst]; if ($Out.ContainsKey($k) -and [bool]$s.PredictFailure) { $Out[$k].predict = $true } }
+    }
+  } catch { }
+'@
+}
+
+# Health readings for these disk numbers: number (text) -> raw record. Given at
+# most HealthTimeoutMs (20 s) in all; what was read by then is kept, the rest is
+# unknown, and no more reads are asked for in this run.
+function Read-DiskHealth {
+  param([int[]]$Numbers)
+  $out = [hashtable]::Synchronized(@{})
+  if (-not $Numbers -or $script:HealthGivenUp) { return $out }
+  $limit = 20000
+  if ($script:HealthTimeoutMs -is [int] -and $script:HealthTimeoutMs -gt 0) { $limit = $script:HealthTimeoutMs }
+  $done = Invoke-TimeLimited (Get-HealthReadScript) @([int[]]$Numbers, $out) $limit
+  if (-not $done) { $script:HealthGivenUp = $true }
+  return $out
+}
+
 function Get-DriveTypeOf {
   param([string]$Root)
   try { return ('' + (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($Root))).DriveType) } catch { return '' }
@@ -1500,6 +1647,18 @@ function Invoke-Scan {
       }
     }
   }
+  # Drive health for each drive holding a Windows install (best effort, time-limited).
+  if ($installs.Count) {
+    Write-Step 'scan' 'Reading drive health'
+    $hr = $null
+    try { $hr = Read-DiskHealth ([int[]]@($installs | ForEach-Object { [int]$_.disk.number } | Select-Object -Unique)) } catch { $hr = $null }
+    foreach ($i in $installs) {
+      $k = '' + $i.disk.number
+      $hv = @{ state = 'unknown'; pct = -1 }
+      if ($hr -and $hr.ContainsKey($k)) { try { $hv = Get-HealthVerdict $hr[$k] } catch { } }
+      $i['health'] = [ordered]@{ state = $hv.state; pct = $hv.pct }
+    }
+  }
   $out.installs = @($installs)
   $out.skipped = @($skip.Keys | Sort-Object | ForEach-Object { [ordered]@{ reason = $_; count = $skip[$_] } })
   return $out
@@ -1518,7 +1677,7 @@ function Add-Check {
 function Invoke-Repair {
   param($P, [string]$Kind)
   $ctx = $script:Ctx
-  $res = [ordered]@{ ok = $false; code = ''; detail = ''; how = ''; verified = $false; checks = @(); backup = $null; bcdbootExit = $null; output = ''; warnings = @(); next = @(); formatted = $false }
+  $res = [ordered]@{ ok = $false; code = ''; detail = ''; how = ''; recovery = ''; verified = $false; checks = @(); backup = $null; bcdbootExit = $null; output = ''; warnings = @(); next = @(); formatted = $false }
   $assigned = $false; $L = ''; $disk = $null; $esp = $null; $vol = ''
   $fwBefore = $null
   $script:Writing = $false
@@ -1650,7 +1809,8 @@ function Invoke-Repair {
       $f1 = Test-PathFile ($L + ':\bootmgr'); $f2 = Test-PathFile ($L + ':\Boot\BCD')
       Add-Check $res 'files' ($f1 -and $f2) $(if ($f1 -and $f2) { 'bootmgr and the boot menu are there.' } else { 'bootmgr or the boot menu is missing.' })
     }
-    $bt = Test-BcdStore (ConvertFrom-BcdeditEnum (Get-BcdStoreLines $L $P.Firmware)) $P.WinLetter $L $P.Firmware
+    $blocks = ConvertFrom-BcdeditEnum (Get-BcdStoreLines $L $P.Firmware)
+    $bt = Test-BcdStore $blocks $P.WinLetter $L $P.Firmware
     Add-Check $res 'bcd-loader' $bt.loader $(if ($bt.loader) { 'The boot menu has an entry that starts this Windows.' } else { 'The boot menu has no entry for this Windows.' })
     Add-Check $res 'bcd-default' $bt.default $(if ($bt.default) { 'That entry is the default.' } else { 'That entry is not the default, or the boot manager points elsewhere.' })
     if ($P.Firmware -eq 'UEFI') {
@@ -1658,6 +1818,11 @@ function Invoke-Repair {
       if ($fam -eq 'unknown') { Add-Check $res 'signer' $true 'The boot manager''s certificate could not be read on this system, so it was not checked.'; $res.warnings += 'signer-unchecked' }
       else { Add-Check $res 'signer' ($fam -eq $P.Cert) $(if ($fam -eq $P.Cert) { "Boot manager signed with Microsoft's $fam certificate, as planned." } else { "Boot manager signed with Microsoft's $fam certificate, but $($P.Cert) was planned." }) }
     }
+    # Windows recovery (WinRE), from the same read of the new boot menu. Not a failed
+    # check when the link is gone: Windows starts without it. The page, the ticket
+    # note and the console then say how to switch it back on (reagentc /enable).
+    $res.recovery = Test-RecoveryLink $blocks $bt.loaderId
+    if ($res.recovery -eq 'recovery-linked') { Add-Check $res 'recovery' $true 'Windows recovery (the blue recovery screen) is still linked to this Windows.' }
     $bm2 = Test-BackupManifest $dest
     Add-Check $res 'backup' $bm2.ok $(if ($bm2.ok) { 'The copy of the old boot files is complete.' } else { 'The copy of the old boot files could not be checked again.' })
     if ($ctx.mode -eq 'bench' -and $P.Firmware -eq 'UEFI' -and $null -ne $fwBefore) {
@@ -1742,6 +1907,33 @@ function Get-ConsoleBackupRoot {
   return ''
 }
 
+# The drive health line for the console list and the warning before REPAIR (the
+# same words as the app's plan). Only the fixed state and the percentage.
+function Get-ConsoleHealthTag {
+  param($H)
+  if (-not $H) { return '' }
+  $p = [int]$H.pct
+  if ($H.state -eq 'failing') { return $(if ($p -ge 0) { ' DRIVE FAILING (' + $p + '% health)' } else { ' DRIVE FAILING' }) }
+  if ($H.state -eq 'worn' -and $p -ge 0) { return (' drive worn (' + $p + '% health)') }
+  return ''
+}
+
+function Get-HealthWarningText {
+  param($H)
+  if (-not $H -or $H.state -ne 'failing') { return '' }
+  $p = [int]$H.pct
+  $head = $(if ($p -ge 0) { 'This drive is failing (' + $p + '% health left).' } else { 'Windows reports this drive as failing.' })
+  return ($head + ' Copy the customer''s data off first: a boot repair writes to the drive and could fail partway on a failing drive.')
+}
+
+function Write-RecoveryNextStep {
+  param($R)
+  if (-not $R -or -not $R.ok -or -not $R.verified -or $R.recovery -eq 'recovery-linked') { return }
+  Write-Host ''
+  Write-Host 'Next step (Windows recovery may not be linked any more):'
+  Write-Host '  When Windows starts, open Command Prompt as administrator and type reagentc /enable to switch Windows recovery back on.'
+}
+
 function Invoke-Console {
   $script:ConsoleMode = $true
   Write-Host ''
@@ -1769,7 +1961,7 @@ function Invoke-Console {
   }
   for ($i = 0; $i -lt $list.Count; $i++) {
     $x = $list[$i]
-    Write-Host ('  {0}. {1} (build {2}) on {3}:  disk {4}, {5} {6} GB, boot partition {7} MB [{8}]' -f ($i + 1), $x.windows.name, $x.windows.build, $x.windows.letter, $x.disk.number, $x.disk.model, $x.disk.sizeGB, $x.boot.sizeMB, $x.boot.status)
+    Write-Host ('  {0}. {1} (build {2}) on {3}:  disk {4}, {5} {6} GB, boot partition {7} MB [{8}]{9}' -f ($i + 1), $x.windows.name, $x.windows.build, $x.windows.letter, $x.disk.number, $x.disk.model, $x.disk.sizeGB, $x.boot.sizeMB, $x.boot.status, (Get-ConsoleHealthTag $x.health))
   }
   $pick = Read-Host 'Type the number of the Windows to repair (or press Enter to stop)'
   if ($pick -notmatch '^\d+$' -or [int]$pick -lt 1 -or [int]$pick -gt $list.Count) { Write-Host 'Stopped. Nothing was changed.'; return }
@@ -1791,6 +1983,8 @@ function Invoke-Console {
   Write-Host ('  4. bcdboot ' + (@(Get-BcdbootArgs $P.WinLetter '<letter>' $P.Firmware $P.Locale $P.Cert $script:Ctx.bcdboot) -join ' '))
   Write-Host '  5. Check the new boot menu points at this Windows, then remove the temporary letter.'
   foreach ($w in $x.warnings) { Write-Host ('  Note: ' + $w) }
+  $hw = Get-HealthWarningText $x.health
+  if ($hw) { Write-Host ''; Write-Host ('  WARNING: ' + $hw) }
   $t = Read-Host 'Type REPAIR to go ahead (anything else stops)'
   if ($t.Trim().ToUpper() -ne 'REPAIR') { Write-Host 'Stopped. Nothing was changed.'; return }
   $kind = 'run'
@@ -1801,6 +1995,7 @@ function Invoke-Console {
     Write-Host ''
     Write-Host ('Result: ' + $(if ($r.ok -and $r.verified) { 'repaired and checked' } else { 'not repaired (' + $r.code + $(if ($r.detail) { ', ' + $r.detail } else { '' }) + $(if ($r.detail -and $r.how) { ', given by ' + $r.how } else { '' }) + ')' }))
     foreach ($c in $r.checks) { Write-Host ('  [' + $(if ($c.ok) { 'ok' } else { '!!' }) + '] ' + $c.text) }
+    Write-RecoveryNextStep $r
     if ($r.output) { Write-Host ''; Write-Host 'bcdboot said:'; Write-Host $r.output }
   }
   $canFormat = ($x.firmware -eq 'UEFI' -and $x.disk.style -eq 'GPT' -and $P.SameAsWin -ne '1') -and (($kind -eq '') -or ($r -and (@($r.next) -contains 'format')))
@@ -1816,6 +2011,7 @@ function Invoke-Console {
   $r = Invoke-Repair $P 'format'
   Write-Host ('Result: ' + $(if ($r.ok -and $r.verified) { 'formatted, rebuilt and checked' } else { 'not repaired (' + $r.code + $(if ($r.detail) { ', ' + $r.detail } else { '' }) + $(if ($r.detail -and $r.how) { ', given by ' + $r.how } else { '' }) + ')' }))
   foreach ($c in $r.checks) { Write-Host ('  [' + $(if ($c.ok) { 'ok' } else { '!!' }) + '] ' + $c.text) }
+  Write-RecoveryNextStep $r
 }
 
 # ---------------------------------------------------------------------------

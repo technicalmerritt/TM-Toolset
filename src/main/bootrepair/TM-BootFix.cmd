@@ -46,7 +46,11 @@ echo   7. diskpart
 echo   8. select vol N          (the same boot partition)
 echo   9. remove letter=W
 echo  10. exit
+echo  11. When Windows starts, open Command Prompt as administrator and type
+echo        reagentc /enable to switch Windows recovery back on.
 echo.
+echo If the drive is failing (Drive Health in TM Toolset, or the PC is slow and
+echo freezing), copy the customer's data off first: these steps write to it.
 echo Do not format anything unless you are sure. If bcdboot says it failed to
 echo copy boot files, the boot partition may be full or damaged.
 echo.
