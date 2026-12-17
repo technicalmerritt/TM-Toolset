@@ -973,6 +973,27 @@ function Test-PathDir {
   try { return [IO.Directory]::Exists($Path) } catch { return $false }
 }
 
+# Another operating system's boot loader on the boot partition (Linux shim, GRUB,
+# systemd-boot, rEFInd). Only says whether one is there: folder names are never
+# shown or logged. OEM folders such as \EFI\HP or \EFI\Dell do not count.
+function Test-OtherLoader {
+  param([string]$Root)
+  $names = @('ubuntu', 'debian', 'fedora', 'opensuse', 'suse', 'centos', 'redhat', 'rocky', 'almalinux', 'arch', 'manjaro', 'mint', 'linuxmint', 'pop', 'elementary', 'kali', 'zorin', 'gentoo', 'void', 'nixos', 'endeavouros', 'grub', 'refind', 'systemd', 'linux')
+  $files = @('shimx64.efi', 'grubx64.efi', 'mmx64.efi', 'systemd-bootx64.efi', 'refind_x64.efi', 'shimaa64.efi', 'grubaa64.efi')
+  $efi = [IO.Path]::Combine($Root, 'EFI')
+  $dirs = @()
+  try { $dirs = @([IO.Directory]::GetDirectories($efi)) } catch { return $false }
+  foreach ($d in $dirs) {
+    $n = ([IO.Path]::GetFileName($d)).ToLower()
+    if ($n -eq 'microsoft') { continue }
+    if ($n -ne 'boot' -and $names -contains $n) { return $true }
+    $here = @()
+    try { $here = @([IO.Directory]::GetFiles($d) | ForEach-Object { ([IO.Path]::GetFileName($_)).ToLower() }) } catch { $here = @() }
+    foreach ($f in $files) { if ($here -contains $f) { return $true } }
+  }
+  return $false
+}
+
 function Get-WinFiles {
   param([string]$L)
   $w = $L + ':\Windows\'
@@ -1143,7 +1164,7 @@ function Invoke-Scan {
     env = [ordered]@{ winpe = $ctx.winpe; firmware = $ctx.firmware; storageApi = $ctx.storageApi; arch = $ctx.arch; admin = $ctx.admin
       bcdboot = [ordered]@{ present = $ctx.bcdboot.present; version = $ctx.bcdboot.version; supportsBootex = $ctx.bcdboot.supportsBootex; supportsOffline = $ctx.bcdboot.supportsOffline }
       manageBde = $ctx.tools.manageBde; mountvol = $ctx.tools.mountvol; secureBootDb = $(if ($ctx.db -and $ctx.db.read) { 'read' } else { 'not-read' }) }
-    installs = @(); skipped = @(); protectedCount = 0; leftover = $null
+    installs = @(); skipped = @(); protectedCount = 0; protectedDisks = @(); leftover = $null
   }
   $out.leftover = Read-InProgress
   if (-not $ctx.admin) { $out.ok = $false; $out.code = 'not-admin'; return $out }
@@ -1153,13 +1174,19 @@ function Invoke-Scan {
   $inv = Get-Inventory
   if ($inv.code) { $out.ok = $false; $out.code = $inv.code; return $out }
   $idc = Get-IdentityCounts $inv.disks
-  $prot = @(); $dwarn = @{}
+  $prot = @(); $dwarn = @{}; $protList = @()
   foreach ($d in $inv.disks) {
     $pr = Get-ProtectedReasons $d $ctx $idc
-    if ($pr.reasons.Count) { $prot += [string]$d.number }
+    if ($pr.reasons.Count) {
+      $prot += [string]$d.number
+      # For the page's "protected, can't be picked" list (shown, never logged).
+      $protList += [ordered]@{ number = $d.number; model = $d.model; sizeGB = [math]::Round([int64]$d.size / 1e9); bus = $d.bus
+        letters = @($d.parts | ForEach-Object { '' + $_.letter } | Where-Object { $_ -match '^[A-Z]$' }); reasons = @($pr.reasons) }
+    }
     $dwarn[[string]$d.number] = @($pr.warnings)
   }
   $out.protectedCount = $prot.Count
+  $out.protectedDisks = @($protList)
   Write-Step 'scan' 'Looking for Windows on each drive'
   $bl = Get-BitLockerStates
   $skip = @{}
@@ -1215,6 +1242,7 @@ function Invoke-Scan {
             if (Test-PathDir $e.volPath) {
               $boot.files = [ordered]@{ bcd = (Test-PathFile ($e.volPath + 'EFI\Microsoft\Boot\BCD')); bootmgfw = (Test-PathFile ($e.volPath + 'EFI\Microsoft\Boot\bootmgfw.efi')); fallback = (Test-PathFile ($e.volPath + 'EFI\Boot\bootx64.efi')) }
               if ($boot.files.bootmgfw) { $boot.signer = Get-SignerFamily (Get-FileSignerNames ($e.volPath + 'EFI\Microsoft\Boot\bootmgfw.efi')) }
+              if (Test-OtherLoader $e.volPath) { $warn += 'other-loader' }
             } else { $boot.status = 'unknown' }
           } elseif ($boot.status -eq 'ok') { $boot.status = 'unknown' }
           if ($boot.status -eq 'raw' -or $boot.status -eq 'not-fat') { $warn += 'needs-format' }
@@ -1247,7 +1275,8 @@ function Invoke-Scan {
       $installs += [ordered]@{
         id = ("$($d.number)-$($p.number)"); offered = $offered; why = $why; warnings = @($warn | Select-Object -Unique)
         disk = [ordered]@{ number = $d.number; model = $d.model; sizeGB = [math]::Round($d.size / 1e9); bus = $d.bus; style = $d.style }
-        windows = [ordered]@{ letter = $L; name = (Get-WindowsName $wv.build); build = $wv.build; arch = $wv.arch; lastUsed = $wf.lastUsed; bitlocker = $(if ($blState) { $blState } else { 'unknown' }) }
+        windows = [ordered]@{ letter = $L; name = (Get-WindowsName $wv.build); build = $wv.build; arch = $wv.arch; lastUsed = $wf.lastUsed; bitlocker = $(if ($blState) { $blState } else { 'unknown' })
+          sizeGB = [math]::Round([int64]$p.size / 1e9); usedGB = $(if ([int64]$p.free -ge 0) { [math]::Round(([int64]$p.size - [int64]$p.free) / 1e9) } else { -1 }) }
         boot = $boot
         source = [ordered]@{ efiEx = $wf.efiEx; enGB = $(if ($fwKind -eq 'BIOS') { $wf.enGBPcat } else { $wf.enGB }) }
         cert = [ordered]@{ auto = $cc.auto; warnings = @($cc.warnings); can2023 = $cc.can2023; existing = $boot.signer }

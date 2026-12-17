@@ -124,8 +124,24 @@ const WARNINGS = {
   'signer-unchecked': 'The new boot manager\'s certificate could not be checked on this system.',
   'bench-firmware-changed': 'This bench PC\'s own firmware boot menu changed during the repair. Check this PC still starts normally.',
   'letter-left': 'A temporary drive letter may still be on the boot partition. Restart the PC to clear it.',
+  'other-loader': 'Another operating system (probably Linux) also starts from this boot partition. After the repair Windows will probably start by default, and the other system may need choosing from the PC\'s boot menu (F12 or similar). Its files are not deleted, and they are in the copy on the stick.',
 };
 const warningText = (id) => WARNINGS[id] || '';
+
+// Why a drive is protected, for the page's "protected, can't be picked" list.
+// Short labels only; the engine's reasons are mapped here, never shown raw.
+const PROTECTED = {
+  'system-drive': { pill: 'Running Windows', what: 'this PC\'s own drive' },
+  'boot': { pill: 'Running Windows', what: 'this PC\'s own drive' },
+  'system': { pill: 'Running Windows', what: 'this PC\'s own drive' },
+  'app-drive': { pill: 'App runs from here', what: 'TM Toolset stick' },
+  'ventoy': { pill: 'Rescue stick', what: 'boot stick (Ventoy or Medicat)' },
+  'pe-source': { pill: 'Rescue system', what: 'the stick the rescue system started from' },
+  'offline': { pill: 'Offline', what: 'offline in Windows' },
+  'read-only': { pill: 'Read-only', what: 'read-only' },
+  'clone': { pill: 'Looks identical to another drive', what: 'an identical copy of another connected drive' },
+  'no-identity': { pill: 'Cannot be identified', what: 'no disk ID' },
+};
 
 const SKIPPED = {
   'unreadable-volume': 'partition could not be read (it might be BitLocker-locked or damaged)',
@@ -201,12 +217,22 @@ function publicScan(scan, keyFor) {
       whyText: e.why ? messageFor(e.why) : '',
       warnings: (Array.isArray(e.warnings) ? e.warnings : []).filter((w) => WARNINGS[w]).map((w) => ({ id: w, text: warningText(w) })),
       disk: e.disk ? { number: Number(e.disk.number), model: cleanShown(e.disk.model), sizeGB: Number(e.disk.sizeGB) || 0, bus: cleanShown(e.disk.bus), style: e.disk.style === 'MBR' ? 'MBR' : 'GPT' } : null,
-      windows: e.windows ? { letter: /^[A-Z]$/.test(String(e.windows.letter)) ? e.windows.letter : '', name: cleanShown(e.windows.name), build: Number(e.windows.build) || 0, arch: cleanShown(e.windows.arch), lastUsed: /^\d{4}-\d\d-\d\d$/.test(String(e.windows.lastUsed)) ? e.windows.lastUsed : '', bitlocker: cleanShown(e.windows.bitlocker) } : null,
+      windows: e.windows ? { letter: /^[A-Z]$/.test(String(e.windows.letter)) ? e.windows.letter : '', name: cleanShown(e.windows.name), build: Number(e.windows.build) || 0, arch: cleanShown(e.windows.arch), lastUsed: /^\d{4}-\d\d-\d\d$/.test(String(e.windows.lastUsed)) ? e.windows.lastUsed : '', bitlocker: cleanShown(e.windows.bitlocker), sizeGB: Number(e.windows.sizeGB) > 0 ? Math.round(Number(e.windows.sizeGB)) : 0, usedGB: Number(e.windows.usedGB) >= 0 && e.windows.usedGB !== null && e.windows.usedGB !== '' ? Math.round(Number(e.windows.usedGB)) : -1 } : null,
       boot: e.boot ? { kind: cleanShown(e.boot.kind), status: cleanShown(e.boot.status), sizeMB: Number(e.boot.sizeMB) || 0, freeMB: Number.isFinite(Number(e.boot.freeMB)) ? Number(e.boot.freeMB) : -1, files: e.boot.files ? { bcd: !!e.boot.files.bcd, bootmgfw: !!e.boot.files.bootmgfw, fallback: !!e.boot.files.fallback } : null, signer: cleanShown(e.boot.signer) } : null,
       firmware: e.firmware === 'BIOS' ? 'BIOS' : (e.firmware === 'UEFI' ? 'UEFI' : ''),
       cert: e.cert ? { auto: e.cert.auto === '2023' ? '2023' : '2011', can2023: !!e.cert.can2023 } : null,
     };
     return out;
+  });
+  // Protected drives: model, size and letters for the list; the reason as a fixed label.
+  const protectedDisks = (Array.isArray(s.protectedDisks) ? s.protectedDisks : []).slice(0, 16).map((x) => {
+    const r = (Array.isArray(x && x.reasons) ? x.reasons : []).map(String).filter((k) => PROTECTED[k]);
+    const first = PROTECTED[r[0]] || { pill: 'Protected', what: 'protected' };
+    return {
+      model: cleanShown(x && x.model), sizeGB: Number(x && x.sizeGB) || 0,
+      letters: (Array.isArray(x && x.letters) ? x.letters : []).map(String).filter((l) => /^[A-Z]$/.test(l)).slice(0, 6),
+      pill: first.pill, what: first.what,
+    };
   });
   const skipped = (Array.isArray(s.skipped) ? s.skipped : []).filter((x) => x && SKIPPED[x.reason]).map((x) => ({ reason: x.reason, count: Number(x.count) || 0, text: SKIPPED[x.reason] }));
   const env = s.env || {};
@@ -223,6 +249,7 @@ function publicScan(scan, keyFor) {
     installs,
     skipped,
     protectedCount: Number(s.protectedCount) || 0,
+    protectedDisks,
     hint,
   };
 }
@@ -366,7 +393,7 @@ function launcherCmd() {
 }
 
 module.exports = {
-  TTL_MS, MESSAGES, WARNINGS, SKIPPED, LAUNCHER_TAG,
+  TTL_MS, MESSAGES, WARNINGS, SKIPPED, PROTECTED, LAUNCHER_TAG,
   validIdent, identKey, makeStore, messageFor, warningText, formatPhrase, phraseMatches,
   logDetail, parseProgress, isWinPE, publicScan, buildPlan, engineArgs, bcdbootArgs, launcherCmd,
   GUID, VOLPATH, TEMP_LETTER,
