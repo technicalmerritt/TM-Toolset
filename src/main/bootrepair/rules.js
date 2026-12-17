@@ -106,8 +106,24 @@ const MESSAGES = {
   'no-dialog': 'The app could not ask you to confirm, so nothing was changed. Restart TM Toolset and try again.',
 };
 
-function messageFor(code) {
-  return MESSAGES[String(code || '')] || 'The boot repair could not be completed. Press Look again and try once more.';
+// Which part of the temporary letter check failed (the engine's fixed label), as
+// one more sentence in the letter-mismatch message. Never a letter, GUID or serial.
+const LETTER_DETAIL = {
+  'assign-failed': 'Windows would not give the boot partition a drive letter.',
+  'letter-in-use': 'That letter was already in use by another drive.',
+  'not-seen': 'Windows did not show the new letter on the boot partition in time.',
+  'points-elsewhere': 'The letter pointed at a different partition.',
+  'seen-twice': 'Windows showed the letter on more than one partition.',
+  'no-volume-id': 'Windows could not say which partition the letter belongs to.',
+};
+const letterDetail = (d) => (Object.prototype.hasOwnProperty.call(LETTER_DETAIL, String(d || '')) ? String(d) : '');
+
+function messageFor(code, detail) {
+  const c = String(code || '');
+  const base = MESSAGES[c] || 'The boot repair could not be completed. Press Look again and try once more.';
+  const d = c === 'letter-mismatch' ? letterDetail(detail) : '';
+  if (!d) return base;
+  return base.replace(/ Press Look again\.$/, ' ' + LETTER_DETAIL[d] + ' Press Look again.');
 }
 
 const WARNINGS = {
@@ -156,7 +172,7 @@ function phraseMatches(typed, phrase) {
 
 // What a log line may say: short codes, counts, sizes, build numbers, mode and the
 // disk NUMBER. Anything else (labels, models, serials, paths, keys) is dropped.
-const LOG_KEYS = ['mode', 'code', 'disk', 'build', 'kind', 'firmware', 'cert', 'installs', 'offered', 'skipped', 'protected', 'files', 'bytes', 'exit', 'verified', 'fresh', 'api', 'ms'];
+const LOG_KEYS = ['mode', 'code', 'detail', 'disk', 'build', 'kind', 'firmware', 'cert', 'installs', 'offered', 'skipped', 'protected', 'files', 'bytes', 'exit', 'verified', 'fresh', 'api', 'ms'];
 function logDetail(fields) {
   const out = [];
   for (const k of LOG_KEYS) {
@@ -393,8 +409,8 @@ function launcherCmd() {
 }
 
 module.exports = {
-  TTL_MS, MESSAGES, WARNINGS, SKIPPED, PROTECTED, LAUNCHER_TAG,
-  validIdent, identKey, makeStore, messageFor, warningText, formatPhrase, phraseMatches,
+  TTL_MS, MESSAGES, WARNINGS, SKIPPED, PROTECTED, LAUNCHER_TAG, LETTER_DETAIL,
+  validIdent, identKey, makeStore, messageFor, letterDetail, warningText, formatPhrase, phraseMatches,
   logDetail, parseProgress, isWinPE, publicScan, buildPlan, engineArgs, bcdbootArgs, launcherCmd,
   GUID, VOLPATH, TEMP_LETTER,
 };

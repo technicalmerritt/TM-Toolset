@@ -570,15 +570,61 @@ function New-BackupFolderName {
   return $Now.ToString('yyyy-MM-dd_HHmmss', [Globalization.CultureInfo]::InvariantCulture)
 }
 
-# The partition a letter points at in an inventory, if it is the planned boot
-# partition (same disk identity, offset and partition GUID). Else $null.
-function Find-LetterTarget {
-  param($Inv, [string]$L, $Disk, $Esp)
-  $hit = $null; $n = 0
-  foreach ($d2 in @($Inv.disks)) { foreach ($p2 in @($d2.parts)) { if (('' + $p2.letter) -eq $L) { $hit = @{ d = $d2; p = $p2 }; $n++ } } }
-  if ($n -ne 1) { return $null }
-  if ((Get-DiskIdentity $hit.d) -ne (Get-DiskIdentity $Disk) -or [int64]$hit.p.offset -ne [int64]$Esp.offset -or [int64]$hit.p.size -ne [int64]$Esp.size -or ('' + $hit.p.guid) -ne ('' + $Esp.guid)) { return $null }
-  return $hit
+# Is partition P2 on disk D2 exactly the planned boot partition?
+function Test-IsPlannedPart {
+  param($D2, $P2, $Disk, $Esp)
+  $id = Get-DiskIdentity $Disk
+  if (-not $id -or (Get-DiskIdentity $D2) -ne $id) { return $false }
+  if ([int64]$P2.offset -ne [int64]$Esp.offset -or [int64]$P2.size -ne [int64]$Esp.size) { return $false }
+  return ((('' + $P2.guid).ToUpper()) -eq (('' + $Esp.guid).ToUpper()))
+}
+
+# Does letter L point at exactly the planned boot partition, and nothing else?
+# Two ways to know, and they must not disagree:
+#   1. the inventory lists L on one partition, and it is the planned one;
+#   2. the mount manager says L is volume MountVol (mountvol L:\ /L), that is the
+#      planned boot partition's volume, and the inventory lists that volume on
+#      exactly one partition: the planned one.
+# The Storage service's inventory can lag behind the mount manager (a letter
+# given by mountvol or diskpart, or one it has not caught up with yet), so the
+# letter may be missing from it; the volume GUID path does not change with the
+# letter, so route 2 still holds. A letter the inventory shows on another
+# partition, or on two, is always refused.
+# Returns @{ ok; detail; d; p }. detail ('' when ok): not-seen, points-elsewhere,
+# seen-twice, no-volume-id. Fixed labels only, never a GUID or a letter.
+function Test-LetterTarget {
+  param($Inv, [string]$L, $Disk, $Esp, [string]$MountVol)
+  $no = { param($why) return @{ ok = $false; detail = $why; d = $null; p = $null } }
+  $byL = @()
+  foreach ($d2 in @($Inv.disks)) { foreach ($p2 in @($d2.parts)) { if (('' + $p2.letter) -eq $L) { $byL += , @{ d = $d2; p = $p2 } } } }
+  if ($byL.Count -gt 1) { return (& $no 'seen-twice') }
+  $invHit = $null
+  if ($byL.Count -eq 1) {
+    if (-not (Test-IsPlannedPart $byL[0].d $byL[0].p $Disk $Esp)) { return (& $no 'points-elsewhere') }
+    $invHit = $byL[0]
+  }
+  $mv = ('' + (Get-VolGuidPath @($MountVol))).ToUpper()
+  $planVol = ('' + (Get-VolGuidPath @($Esp.volPath))).ToUpper()
+  if ($mv) {
+    if ($planVol -and $mv -ne $planVol) { return (& $no 'points-elsewhere') }
+    $byV = @()
+    foreach ($d2 in @($Inv.disks)) { foreach ($p2 in @($d2.parts)) { if ($p2.volPath -and ('' + $p2.volPath).ToUpper() -eq $mv) { $byV += , @{ d = $d2; p = $p2 } } } }
+    if ($byV.Count -gt 1) { return (& $no 'seen-twice') }
+    if ($byV.Count -eq 1) {
+      if (-not (Test-IsPlannedPart $byV[0].d $byV[0].p $Disk $Esp)) { return (& $no 'points-elsewhere') }
+      $h = $byV[0]
+      if ($invHit) { $h = $invHit }
+      return @{ ok = $true; detail = ''; d = $h.d; p = $h.p }
+    }
+    # The mount manager knows the volume but the inventory lists it nowhere: only
+    # the letter in the inventory can say which partition it is (and it agrees,
+    # or the planned volume above would have differed).
+    if ($invHit) { return @{ ok = $true; detail = ''; d = $invHit.d; p = $invHit.p } }
+    return (& $no 'no-volume-id')
+  }
+  # The mount manager was not asked or did not answer: the inventory alone.
+  if ($invHit) { return @{ ok = $true; detail = ''; d = $invHit.d; p = $invHit.p } }
+  return (& $no 'not-seen')
 }
 
 function Limit-Output {
@@ -641,7 +687,7 @@ function Get-InventoryCim {
       $parts += @{
         number = [int]$p.PartitionNumber; guid = $pg; gptType = ('' + $p.GptType).ToLower(); mbrType = $mbr
         isActive = [bool]$p.IsActive; offset = [int64]$p.Offset; size = [int64]$p.Size; letter = $l.ToUpper()
-        volPath = (Get-VolGuidPath $p.AccessPaths)
+        volPath = $(if (Get-VolGuidPath $p.AccessPaths) { Get-VolGuidPath $p.AccessPaths } elseif ($vol) { Get-VolGuidPath @($vol.Path) } else { '' })
         fs = $(if ($vol) { ('' + $vol.FileSystem).Trim().ToUpper() } else { '' })
         free = $(if ($vol -and $null -ne $vol.SizeRemaining) { [int64]$vol.SizeRemaining } else { [int64]-1 })
       }
@@ -734,12 +780,63 @@ function Test-LetterPresent {
   return (@(Get-UsedLetters $null) -contains $L)
 }
 
+# The volume a letter points at, as the mount manager says (mountvol <L>:\ /L),
+# or Windows' own volume list (Win32_Volume) when mountvol does not answer.
+# '' when neither knows the letter. Never the Storage service's cached view.
 function Resolve-LetterVolumeGuid {
   param([string]$L)
   $r = Invoke-Native 'mountvol.exe' @(($L + ':\'), '/L')
-  if ($r.exit -ne 0) { return '' }
-  foreach ($ln in $r.out) { $g = Get-VolGuidPath ($ln.Trim()); if ($g) { return $g } }
-  return ''
+  if ($r.exit -eq 0) { foreach ($ln in $r.out) { $g = Get-VolGuidPath ($ln.Trim()); if ($g) { return $g } } }
+  return (Get-LetterVolumeFromWmi $L)
+}
+
+function Get-LetterVolumeFromWmi {
+  param([string]$L)
+  if ($L -notmatch '^[A-Za-z]$') { return '' }
+  if (-not (Get-Command Get-CimInstance -ErrorAction SilentlyContinue)) { return '' }
+  try {
+    $v = @(Get-CimInstance -ClassName Win32_Volume -Filter ("DriveLetter = '" + $L.ToUpper() + ":'") -ErrorAction Stop)
+    if ($v.Count -ne 1) { return '' }
+    return (Get-VolGuidPath @($v[0].DeviceID))
+  } catch { return '' }
+}
+
+# Asks the Storage service to read the disks again (its view can lag behind the
+# mount manager: a letter given by mountvol or diskpart, or one it has not caught
+# up with yet). Not every system has it (older or cut-down rescue systems).
+function Update-StorageCache {
+  if ($script:Ctx.storageApi -ne 'cim') { return }
+  if (-not (Get-Command Update-HostStorageCache -ErrorAction SilentlyContinue)) { return }
+  try { Update-HostStorageCache -ErrorAction Stop | Out-Null } catch { }
+}
+
+function Wait-Ms {
+  param([int]$Ms)
+  Start-Sleep -Milliseconds $Ms
+}
+
+# Up to about 3 seconds for a removed letter to go (letters change a moment after the call).
+function Wait-LetterGone {
+  param([string]$L)
+  for ($i = 0; $i -lt 6; $i++) {
+    if (-not (Test-LetterPresent $L)) { return $true }
+    Wait-Ms 500
+  }
+  return (-not (Test-LetterPresent $L))
+}
+
+# diskpart by disk and partition number, only after the disk's identity is read
+# again. Verb: assign or remove (remove only takes L off that one partition).
+function Invoke-DiskpartLetter {
+  param($Disk, $Part, [string]$L, [string]$Verb)
+  if (@('assign', 'remove') -notcontains $Verb) { return $false }
+  $dd = Invoke-Diskpart @("select disk $($Disk.number)", 'detail disk')
+  $det = ConvertFrom-DiskpartDetailDisk $dd.out
+  $want = $Disk.guid
+  if (-not $want) { $want = $Disk.signature }
+  if (-not $want -or -not $det.ok -or $det.diskId -ne ('' + $want).ToUpper()) { return $false }
+  $r = Invoke-Diskpart @("select disk $($Disk.number)", "select partition $($Part.number)", "$Verb letter=$L")
+  return ($r.exit -eq 0)
 }
 
 function Add-TempLetter {
@@ -758,8 +855,11 @@ function Add-TempLetter {
       Add-PartitionAccessPath -InputObject $p -AccessPath ($L + ':\') -ErrorAction Stop
       return $true
     } catch { }
-    if ($Part.volPath) { $r = Invoke-Native 'mountvol.exe' @(($L + ':\'), $Part.volPath); return ($r.exit -eq 0) }
-    return $false
+    # The Storage service can refuse a letter for an EFI system partition: give it
+    # by the volume's own name instead, then (Microsoft's documented way for an ESP)
+    # by diskpart. Whichever gave it, the letter is checked before anything is written.
+    if ($Part.volPath) { $r = Invoke-Native 'mountvol.exe' @(($L + ':\'), $Part.volPath); if ($r.exit -eq 0) { return $true } }
+    return (Invoke-DiskpartLetter $Disk $Part $L 'assign')
   }
   # diskpart: by number, only after the disk's identity is read again.
   $dd = Invoke-Diskpart @("select disk $($Disk.number)", 'detail disk')
@@ -775,21 +875,50 @@ function Remove-TempLetter {
   param($Disk, $Part, [string]$L)
   if ($script:Ctx.storageApi -eq 'cim') {
     try {
+      Update-StorageCache
       $p = Get-Partition -DiskNumber $Disk.number -PartitionNumber $Part.number -ErrorAction Stop
       Remove-PartitionAccessPath -InputObject $p -AccessPath ($L + ':\') -ErrorAction Stop
-      return $true
+      if (Wait-LetterGone $L) { return $true }
     } catch { }
   }
   if ($script:Ctx.storageApi -ne 'cim') {
     $r = Invoke-Diskpart @("select disk $($Disk.number)", "select partition $($Part.number)", "remove letter=$L")
     if ($r.exit -eq 0) { return $true }
   }
-  # Last resort: mountvol, only while the letter still points at the boot partition.
-  if (-not $Part.volPath) { return $false }
-  $now = Resolve-LetterVolumeGuid $L
-  if (-not $now -or $now.ToUpper() -ne ('' + $Part.volPath).ToUpper()) { return $false }
-  $r = Invoke-Native 'mountvol.exe' @(($L + ':\'), '/D')
-  return ($r.exit -eq 0)
+  # mountvol, only while the letter still points at the boot partition (whichever way it was given).
+  if ($Part.volPath) {
+    $now = Resolve-LetterVolumeGuid $L
+    if ($now -and $now.ToUpper() -eq ('' + $Part.volPath).ToUpper()) {
+      $r = Invoke-Native 'mountvol.exe' @(($L + ':\'), '/D')
+      if ($r.exit -eq 0 -and (Wait-LetterGone $L)) { return $true }
+    }
+  }
+  # Storage service tier, last: diskpart takes L off that one partition only.
+  if ($script:Ctx.storageApi -eq 'cim' -and (Invoke-DiskpartLetter $Disk $Part $L 'remove')) { return (Wait-LetterGone $L) }
+  return $false
+}
+
+# Checks letter L points at exactly the planned boot partition (Test-LetterTarget),
+# asking again for up to about 10 seconds: a letter shows up a moment after it is
+# given, and the Storage service's view is refreshed before each new look. A letter
+# seen on another partition, or on two, is refused at once. FirstInv: an inventory
+# just read (used for the first look). Returns @{ ok; detail; d; p }.
+function Confirm-LetterTarget {
+  param([string]$L, $Disk, $Esp, $FirstInv)
+  $waits = @(0, 500, 1000, 1500, 2000, 2500, 2500)
+  $last = 'not-seen'
+  for ($i = 0; $i -lt $waits.Count; $i++) {
+    if ($waits[$i] -gt 0) { Wait-Ms $waits[$i] }
+    $inv = $null
+    if ($i -eq 0 -and $FirstInv) { $inv = $FirstInv } else { if ($i -gt 0) { Update-StorageCache }; $inv = Get-Inventory }
+    if (-not $inv -or $inv.code) { continue }
+    if (-not (Test-LetterPresent $L)) { $last = 'not-seen'; continue }
+    $t = Test-LetterTarget $inv $L $Disk $Esp (Resolve-LetterVolumeGuid $L)
+    if ($t.ok) { return $t }
+    $last = $t.detail
+    if ($t.detail -eq 'points-elsewhere' -or $t.detail -eq 'seen-twice') { return $t }
+  }
+  return @{ ok = $false; detail = $last; d = $null; p = $null }
 }
 
 function Test-CancelRequested {
@@ -1336,7 +1465,7 @@ function Add-Check {
 function Invoke-Repair {
   param($P, [string]$Kind)
   $ctx = $script:Ctx
-  $res = [ordered]@{ ok = $false; code = ''; verified = $false; checks = @(); backup = $null; bcdbootExit = $null; output = ''; warnings = @(); next = @(); formatted = $false }
+  $res = [ordered]@{ ok = $false; code = ''; detail = ''; verified = $false; checks = @(); backup = $null; bcdbootExit = $null; output = ''; warnings = @(); next = @(); formatted = $false }
   $assigned = $false; $L = ''; $disk = $null; $esp = $null; $vol = ''
   $fwBefore = $null
   $script:Writing = $false
@@ -1369,13 +1498,22 @@ function Invoke-Repair {
       Write-InProgress $L $esp.volPath
       Write-Marker ('letter ' + $L + ' ' + $esp.volPath)
       $assigned = $true
-      if (-not (Add-TempLetter $disk $esp $L)) {
-        if (-not (Test-LetterPresent $L)) { $assigned = $false; Clear-InProgress; Write-Marker 'letter-removed' }
-        $res.code = 'letter-mismatch'; return $res
+      $added = Add-TempLetter $disk $esp $L
+      if (-not $added -and -not (Test-LetterPresent $L)) {
+        # A letter can show up a moment after the call that gave it.
+        Wait-Ms 1000
+        if (-not (Test-LetterPresent $L)) { $assigned = $false; Clear-InProgress; Write-Marker 'letter-removed'; $res.code = 'letter-mismatch'; $res.detail = 'assign-failed'; return $res }
       }
-      $inv2 = Get-Inventory
-      $hit = Find-LetterTarget $inv2 $L $disk $esp
-      if (-not $hit) { $res.code = 'letter-mismatch'; return $res }
+      # Given (or there anyway): it must point at exactly the planned boot partition before anything is read or written.
+      $hit = Confirm-LetterTarget $L $disk $esp $null
+      if (-not $hit.ok) {
+        $res.code = 'letter-mismatch'; $res.detail = $hit.detail
+        if (-not $added -and ($hit.detail -eq 'points-elsewhere' -or $hit.detail -eq 'seen-twice')) {
+          # Windows said no and the letter belongs to something else: not ours to remove.
+          $res.detail = 'letter-in-use'; $assigned = $false; Clear-InProgress; Write-Marker 'letter-removed'
+        }
+        return $res
+      }
       $disk = $hit.d; $esp = $hit.p
     }
     # The file system as Windows sees it through the letter (the inventory may not have said).
@@ -1417,7 +1555,10 @@ function Invoke-Repair {
     if ($inv3.code) { $res.code = $inv3.code; return $res }
     $m3 = Test-TargetMatch $P $inv3 $ctx
     if (-not $m3.ok) { $res.code = $m3.code; return $res }
-    if ($P.SameAsWin -ne '1' -and -not (Find-LetterTarget $inv3 $L $disk $esp)) { $res.code = 'letter-mismatch'; return $res }
+    if ($P.SameAsWin -ne '1') {
+      $hit3 = Confirm-LetterTarget $L $disk $esp $inv3
+      if (-not $hit3.ok) { $res.code = 'letter-mismatch'; $res.detail = $hit3.detail; return $res }
+    }
 
     # Point of no return. The marker goes first and the cancel file is read once more after it, so a
     # stop that main accepted just before it saw the marker is still honoured.
@@ -1604,7 +1745,7 @@ function Invoke-Console {
   if ($kind -eq 'run') {
     $r = Invoke-Repair $P 'run'
     Write-Host ''
-    Write-Host ('Result: ' + $(if ($r.ok -and $r.verified) { 'repaired and checked' } else { 'not repaired (' + $r.code + ')' }))
+    Write-Host ('Result: ' + $(if ($r.ok -and $r.verified) { 'repaired and checked' } else { 'not repaired (' + $r.code + $(if ($r.detail) { ', ' + $r.detail } else { '' }) + ')' }))
     foreach ($c in $r.checks) { Write-Host ('  [' + $(if ($c.ok) { 'ok' } else { '!!' }) + '] ' + $c.text) }
     if ($r.output) { Write-Host ''; Write-Host 'bcdboot said:'; Write-Host $r.output }
   }
@@ -1619,7 +1760,7 @@ function Invoke-Console {
   $t = Read-Host 'Are you sure? Type YES'
   if ($t.Trim().ToUpper() -ne 'YES') { Write-Host 'Stopped. Nothing more was changed.'; return }
   $r = Invoke-Repair $P 'format'
-  Write-Host ('Result: ' + $(if ($r.ok -and $r.verified) { 'formatted, rebuilt and checked' } else { 'not repaired (' + $r.code + ')' }))
+  Write-Host ('Result: ' + $(if ($r.ok -and $r.verified) { 'formatted, rebuilt and checked' } else { 'not repaired (' + $r.code + $(if ($r.detail) { ', ' + $r.detail } else { '' }) + ')' }))
   foreach ($c in $r.checks) { Write-Host ('  [' + $(if ($c.ok) { 'ok' } else { '!!' }) + '] ' + $c.text) }
 }
 
