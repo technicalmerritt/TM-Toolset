@@ -86,7 +86,10 @@
     els.result.textContent = '';
     els.wrap.hidden = true;
     els.search = null;
-    if (back && document.contains(back) && back.offsetParent !== null) { try { back.focus(); } catch { /* ignore */ } }
+    if (back && document.contains(back) && back.offsetParent !== null) { try { back.focus(); } catch { /* ignore */ } return; }
+    // The opener (the picker's Create entry) has usually closed: go to the ticket box.
+    const box = ['ticketPickBtn', 'ticketInput', 'ticketClear'].map((x) => document.getElementById(x)).find((n) => n && n.offsetParent !== null);
+    if (box) { try { box.focus(); } catch { /* ignore */ } }
   }
   function onKey(e) {
     if (!S) return;
@@ -422,6 +425,13 @@
       }
     }
     host.appendChild(box);
+    // A new outcome takes the keyboard to its heading: the Create button it
+    // came from has gone, and the heading says what happened.
+    if (S.focusedOutcome !== o) {
+      S.focusedOutcome = o;
+      const h = box.querySelector('h4');
+      setTimeout(() => { if (h && document.contains(h) && !document.getElementById('tmPromptModal')) { h.tabIndex = -1; try { h.focus(); } catch { /* ignore */ } } }, 0);
+    }
   }
   // After "Look for it now" found nothing: the same request goes again (main
   // reuses a customer it already added for it), straight away, no second confirm.

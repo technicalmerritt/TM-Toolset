@@ -39,9 +39,22 @@
     const o = open; open = null;
     try { o.release(); } catch { /* ignore */ }
     o.overlay.remove();
+    // The step list is drawn again when a step is ticked, so the button that
+    // opened the dialog may have gone: the keyboard goes to its replacement,
+    // or to the job's title, never to the top of the page.
+    setTimeout(() => {
+      if (open) return;
+      const at = document.activeElement;
+      if (at && at !== document.body && document.contains(at)) return;
+      let n = o.fkey ? document.querySelector('[data-fkey="' + CSS.escape(o.fkey) + '"]') : null;
+      if (!n || n.offsetParent === null) n = document.getElementById('jobPlanTitle');
+      if (n && n.offsetParent !== null) { try { n.focus(); } catch { /* ignore */ } }
+    }, 60);
   }
   function dialog(id, title) {
     closeDialog();
+    const from = document.activeElement;
+    const fkey = from && from.dataset ? (from.dataset.fkey || '') : '';
     const overlay = el('div', 'modal psw-modal'); overlay.id = id;
     const panel = el('div', 'modal__panel psw');
     panel.setAttribute('role', 'dialog');
@@ -53,7 +66,7 @@
     overlay.addEventListener('click', (e) => { if (e.target === overlay) closeDialog(); });
     document.body.appendChild(overlay);
     const release = window.tmModal ? window.tmModal.trap(overlay, closeDialog) : () => {};
-    open = { overlay, release };
+    open = { overlay, release, fkey };
     return { overlay, panel, h };
   }
   const isOpen = (overlay) => !!open && open.overlay === overlay;
@@ -245,7 +258,8 @@
     const info = window.TMJobs && window.TMJobs.stepInfo ? window.TMJobs.stepInfo('retest') : null;
     if (info) {
       let cls = 'bk-result--warn', title = 'Not re-tested yet', text = 'Re-test the new part before the asset is updated, or update it now and test after.';
-      if (info.st === 'done' && info.kind !== 'bad') { cls = 'bk-result--ok'; title = 'Re-test passed'; text = info.note || 'The re-test step is ticked.'; }
+      const test = { storage: 'Drive health', memory: 'Memory test', battery: 'Battery health', fan: 'Temperatures' }[kind] || '';
+      if (info.st === 'done' && info.kind !== 'bad') { cls = 'bk-result--ok'; title = 'Re-test passed'; text = info.note ? (test ? test + ': ' : '') + info.note : 'The re-test step is ticked.'; }
       else if (info.kind === 'bad') { cls = 'bk-result--bad'; title = 'Re-test found a problem'; text = info.note || 'Look at the re-test before handing it back.'; }
       else if (info.st === 'skip') { title = 'Re-test skipped'; text = 'The re-test step was skipped.'; }
       const box = el('div', 'bk-panel bk-result psw-result ' + cls);
