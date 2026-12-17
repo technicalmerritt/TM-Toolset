@@ -482,7 +482,12 @@
     // It may also have been the ticket box's Quote button or the Parts tab's.
     const shown = (n) => !!(n && n.isConnected && !n.disabled && n.offsetParent !== null);
     let back = d.opener;
-    if (!shown(back)) back = ['#ticketQuote', '#partsQuote', '#jobBar .jobbar__quote'].map((q) => document.querySelector(q)).find(shown) || null;
+    if (!shown(back)) {
+      // A replaced job-bar button goes back to its replacement first.
+      const fromBar = !!(back && back.classList && back.classList.contains('jobbar__quote'));
+      const order = fromBar ? ['#jobBar .jobbar__quote', '#ticketQuote', '#partsQuote'] : ['#ticketQuote', '#partsQuote', '#jobBar .jobbar__quote'];
+      back = order.map((q) => document.querySelector(q)).find(shown) || null;
+    }
     if (back && (document.activeElement === document.body || !document.activeElement)) { try { back.focus(); } catch { /* ignore */ } }
   }
 
