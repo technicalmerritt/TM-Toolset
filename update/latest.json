@@ -1,6 +1,6 @@
 {
-  "version": "0.89.0",
-  "notes": "New: NAS backups list, delete and Restore files; guided jobs for virus removal, reinstall, part swap and custom build checks; Quote and Create ticket buttons; a 3-minute Thermals load test; and a Show customer switch. Boot repair no longer opens its question while a customer view is on screen. Try Restore files and the load test on a spare PC first.",
-  "zip": "tmtoolset-app-0.89.0.zip",
-  "sha256": "074ecf49900a26154d0725afa24802439345822f77f290942d3dd4791306f5c2"
+  "version": "0.90.0",
+  "notes": "New: Check this Windows in Boot repair reads a customer's Windows disk on the bench and says whether a boot repair is likely to help, with leads to follow and a ticket note. It only reads the disk. Also a Start-up drivers check on the Drivers tab. Try both on a spare PC first.",
+  "zip": "tmtoolset-app-0.90.0.zip",
+  "sha256": "18c8307161ba296cf066989f7ff618c50a65a0f776ad19301dab480447fc90c8"
 }
