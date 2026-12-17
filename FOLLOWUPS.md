@@ -1778,3 +1778,95 @@ releasing still need the owner's own go-ahead.** No version bump, no zip.
    Windows set to another display language; if the counts are wrong, note it.
 7. Run stored.ps1 and restore-files.ps1 under Windows PowerShell 5.1 (they
    were tested with PowerShell 7 on Linux against stubs).
+
+### Stage 2: more guided jobs (screens 9-16)
+
+**What was built**
+- Job picker: two new cards, **Virus / malware clean-up** and **Windows
+  reinstall**, marked New. Repair gains the question "Part being swapped" and
+  New PC setup gains "Custom build". Every job now ends with **Hand it over**
+  (Final checks, Customer report, Post the summary to the ticket).
+- Virus clean-up: Book it in (the backup step is tagged "May be infected"),
+  Find it, Clear it ("Repair Windows files" is ticked by the Repairs tab's
+  DISM/SFC result, the same signal as Repair's "Do the repair" note), Check
+  it's clean, Protect it, Hand it over. The Backup tab shows an amber "This
+  PC may be infected" box while this job runs. The first Issue scan's counts
+  per area are kept with the job (numbers only); the second scan ticks "Issue
+  scan again, and compare" with "7 problems before, 1 now" and shows the
+  compare panel at the top of the scan results.
+- Windows reinstall: "Install Windows" can't be ticked while "Back up first"
+  or "Check the copy opens" is still open. After the reinstall, with the same
+  ticket in the top bar, the picker offers **Carry on the job**: the stick
+  keeps a salted fingerprint of the PC's BIOS serial and of the ticket id
+  (`jobs-salt` in the data folder, made once), never the values. Both must
+  match, the job must not be expired, and this Windows must have no job of its
+  own. The job record for the ticket moves with it, so the report covers the
+  whole job.
+- Repair with a part swap: "Record the part fitted" lists the ticket's lines
+  (labour lines turned off, "Something else" last) and a kind of part guessed
+  from the name. The stick keeps the kind only; the product name stays in the
+  session and goes on the technician copy of the report. "Re-test the new part"
+  opens Drive health, the memory test, Battery or Temperatures for that kind.
+  "Update the Syncro asset" updates the PC's asset straight away only when
+  exactly one asset with this PC's serial belongs to the ticket's customer,
+  none belongs to anyone else and the Syncro agent does not look after it.
+  Otherwise Information opens with "Save this PC to Syncro".
+- Custom build: "Check the build against the order" at the top of Information
+  sets the build saved in PC Builder for the ticket beside what Windows reads
+  (titles only, never supplier codes or prices; the build's name is shown on
+  screen and never saved with the job). Steps: check it, BIOS, memory speed
+  (XMP/EXPO, ticked at 97% of the kit's speed), burn-in, temperatures under
+  load, memory test (ticked by Diagnose's memory test result).
+- Won't start: when "Work through it" is finished, "Found the fault?" offers
+  "Carry on: quote and repair" and "Add steps from another job…" (tick boxes
+  that list each group's steps; the OK button counts the steps it adds). Added
+  steps have a dashed edge and an "Added" tag on their group, go before Hand
+  it over and are never added twice.
+- Customer report: lead sentences for the two new jobs ("…and checked it is
+  clear." only when the second scan ran and found no problems), a recorded
+  storage or battery part counts as replaced, steps added from another job
+  are listed, and sending the report to Syncro ticks the summary step.
+
+**Choices made where the drawing was silent (change if wanted)**
+- Q1: 0.86.0 removed the job summary post. "Post the summary to the ticket"
+  is shown after Finish (it is not counted in "Step N of 18"), its Open button
+  goes to the customer report, and it is ticked when the report is sent to
+  Syncro. There is no second posting button ("Post summary to ticket" in the
+  drawing is not built).
+- Card counts are worked out from the step lists, so a few differ from the
+  drawing: New PC 20 (26 for a custom build), Tune-up 19, Health check 9,
+  Back up or move data 10, Won't start 14.
+- The asset dialog cannot show the asset's old values (the app does not read
+  them from Syncro). It shows the values that will be sent, with the fitted
+  part's row marked "New part", instead of the drawn old/new pair.
+- "Different" in the build check only warns; the step stays open until it is
+  ticked by hand or everything matches. Power supply, case and cooler are
+  always "Check by eye".
+- Memory speed uses the speed Windows reports (MT/s on most PCs) against the
+  MHz in the part's title.
+- "Temperatures under load" is ticked by hand until Stage 3 adds the load
+  reading.
+- Once "Carry on: quote and repair" has been used, that button is hidden;
+  "Add steps from another job…" stays.
+- `jobs-salt` is not listed in the "Data on this stick" view (it holds no
+  customer data).
+- Health check gains only the summary step, as drawn (no Final checks).
+- The NEW pills on the two job cards stay until someone takes them off.
+- A PC reinstalled twice for the same ticket can carry the job on again; the
+  job is only ever held under one Windows.
+
+**Bench checks on Windows (not possible in the Linux container)**
+1. Virus job: run Repairs' DISM and SFC on a test PC and check that "Repair
+   Windows files" is ticked with the result, and that the report shows it in
+   "What we did" (customer copy only for a successful run).
+2. Reinstall carry-on: start a reinstall job with a ticket, reinstall Windows
+   on the same PC, open the app with the same ticket and check that "Carry on
+   the job" appears, the ticks keep their dates and the report covers both
+   halves. Repeat with a PC whose serial is "To be filled by O.E.M.": nothing
+   must be offered.
+3. Custom build: run the check on a real custom build saved in PC Builder;
+   look at the memory speed (XMP/EXPO off and on) and the drive size row.
+4. Memory test: read a real Windows Memory Diagnostic result and check that
+   "Memory test" (or "Re-test the new part" for memory) is ticked.
+5. Part swap: update a test asset in Syncro from the dialog, and check a PC
+   with two assets of the same serial opens "Save this PC to Syncro".
