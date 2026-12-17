@@ -2044,3 +2044,77 @@ its fix.
    after `/XD` and `/XF`.
 7. The legacy junctions in Documents (`My Music`, `My Pictures`, `My Videos`)
    must not stop a normal Documents restore (the backup has nothing there).
+
+### Correctness review (whole branch)
+
+Tried to break: the NAS list and delete (NAS not reached, slow, read-only,
+register and NAS disagreeing, part-done backups with several runs, delete-by
+dates at the edges of the day), Restore files (counts; newer, same and older
+files; Outlook and OneDrive; disk full and locked files), the new jobs' step
+lists (jobs-data.js against jobs-store.js and job-record-store.js), the report
+for the new jobs and part swaps, carrying a job on after a reinstall, the
+custom build check, Create ticket (no token, Syncro errors, no answer,
+customer already there), the load test with no sensor, and Show customer.
+Regression tests: `rv-groupc.test.js` (scratchpad), each one fails without
+its fix.
+
+**Fixed**
+- Custom build check said "Different" for the right part when the supplier's
+  title carried a clock speed ("Core i3 12100 ... 3.3GHz up to 4.3GHz"), a
+  graphics card's memory ("RX 7800 XT ... 16G"), core and thread counts
+  ("20C/28T") or an M.2 length ("2280"), and told the technician to fit the
+  right part. These are no longer read as model numbers; 5600G against 5600
+  and 4060 against 4060 Ti are still different.
+- Customer report for a Repair with "Part being swapped: Yes": the job has no
+  Do the repair, new drive or new battery step, so the report only said "We
+  have checked your computer" and nothing about the part. A recorded part now
+  gives "We have finished the repair and checked your computer." and a What
+  we did line from the kind only ("Fitted new memory.", "Fitted a new power
+  supply.", a storage part as a replaced drive). The part's name never
+  reaches the customer copy.
+- The first Issue scan after the virus job's malware scan, browser clean-up or
+  Windows repair, after the reinstall itself, or after a part was fitted, is
+  now marked as run after work had started (so the customer copy does not
+  show it as "when it came in").
+- Thermals: a second job on the same PC in the same session showed the first
+  job's before and after temperatures on its report and the Overview. The
+  readings now start empty when a different job starts. Readings taken with no
+  job running go with the next job; a finished job keeps them for hand-over.
+- Create ticket: an unexpected error part-way left the request "still being
+  created" until the app was restarted, so Look for it now could not look. It
+  now ends as not answered (while adding a new customer, as the existing "search
+  for the customer again" dead end).
+- Stored backups: a NAS list cut short (over 1,000 backups) offered "Remove
+  from the register" for entries it simply had not read. Not offered then.
+
+**Checked and found sound**
+- NAS not reached: the list falls back to this stick's register and says so;
+  the start-up line counts the register only and reads again next start.
+  Read-only or locked files: the delete stops with "not deleted" and the
+  register is not marked. A part-done backup carried on later has its
+  delete-by date moved on in its manifest at the start of the run, so it is
+  never due while it is being written.
+- Delete-by dates are compared as local calendar days in main and in
+  `stored.ps1` the same way ("due" only the day after the date); shown as
+  "4 Jan 2026" style.
+- Restore counts: files left as "new" after the copy (locked, disk full) and
+  places skipped because of a link are taken off the "on this PC" figure, so
+  the folder is not "All there"; robocopy's answer not being readable leaves
+  the count unknown, never matched.
+- Jobs: every step id in every job plan (all answers, all added groups) is in
+  jobs-store.js's list; job ids agree in all three places; the longest plan
+  has 39 steps (limit 80). Carry on after a reinstall needs both the serial and
+  the ticket fingerprint to match and moves the job record of that same run.
+
+**For the owner (not changed)**
+- A new customer whose add got no answer cannot be added again from that
+  panel, but a new panel with the same details can add them (the panel tells
+  the technician to search first). Say if a second add should be blocked for
+  the rest of the session instead.
+- The thermal "after" readings replace the earlier "after" when the load is run
+  again; there is no way to redo the "before" once it is saved, except by
+  starting a new job.
+
+**Bench checks on Windows (add to the list above)**
+8. Custom build check against a real build with a supplier title that has a
+   GHz figure: every part that is right must show Matches.
