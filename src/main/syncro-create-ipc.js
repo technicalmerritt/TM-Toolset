@@ -165,9 +165,22 @@ function register(ipcMain, deps) {
       requests.set(requestId, r);
     }
     r.state = 'busy';
+    // Something unexpected going wrong part-way must not leave the request
+    // "still being created" for good: it ends as not answered (the ticket or
+    // customer may have been made), so "Look for it now" can look.
+    let phase = '';
+    try {
+      return await send(r, c, newCustomer, subject, issueType, status, reported, (p) => { phase = p; });
+    } catch (e) {
+      if (r.state === 'busy') r.state = phase === 'ticket' ? 'unknown' : phase === 'customer' ? 'deadend' : 'failed';
+      throw e;
+    }
+  }));
 
+  async function send(r, c, newCustomer, subject, issueType, status, reported, at) {
     // A new customer first, once only for this request.
     if (!r.customerId && newCustomer) {
+      at('customer');
       r.sentAt = now();
       const made = await syncro.createCustomer({ subdomain: c.subdomain, token: c.token, first: newCustomer.first, last: newCustomer.last, email: newCustomer.email, phone: newCustomer.phone });
       if (!made.ok) {
@@ -182,6 +195,7 @@ function register(ipcMain, deps) {
     }
 
     r.sentAt = now();
+    at('ticket');
     const t = await syncro.createTicket({ subdomain: c.subdomain, token: c.token, customerId: r.customerId, subject, problemType: issueType, status, reported });
     if (t.ok) {
       r.state = 'created';
@@ -192,7 +206,7 @@ function register(ipcMain, deps) {
     r.state = t.unknown ? 'unknown' : 'failed';
     log('syncro', 'ticket create', t.unknown ? 'no answer' : (t.auth ? 'refused (permission)' : 'refused'), '');
     return { ok: false, unknown: !!t.unknown, auth: !!t.auth, customerId: Number(r.customerId), error: t.error };
-  }));
+  }
 
   ipcMain.handle('syncro:findNewTicket', wrap('syncro:findNewTicket', async (c, a) => {
     const requestId = typeof a.requestId === 'string' ? a.requestId.toLowerCase() : '';

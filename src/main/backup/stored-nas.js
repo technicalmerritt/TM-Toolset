@@ -216,7 +216,9 @@ function create(deps) {
     deletedIds = new Set();
     for (const r of rows) listed.set(old.get(keyOf(r)) || newId(), r);
     regOnly = new Map();
-    for (const k of registerOnlyOf(reg, rows, day)) regOnly.set(newId(), k);
+    // A list cut short (more than stored.ps1 reads) cannot say a backup is
+    // not on the NAS, so no register entry is offered for removal then.
+    if (!data.more) for (const k of registerOnlyOf(reg, rows, day)) regOnly.set(newId(), k);
     const out = {
       configured: true, reachable: true, fromRegister: false, root: rootLabel(t), keepDays: kd, readAt: now(), more: !!data.more,
       rows: Array.from(listed, ([id, r]) => forPage(id, r)),
