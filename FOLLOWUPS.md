@@ -1808,3 +1808,45 @@ has run against a real disk.
 PowerShell 5.1, `Add-PartitionAccessPath` on a USB-caddy ESP, real diskpart
 output for the fallback tier, `format.com` on a volume GUID path, and
 `Get-SecureBootUEFI -Name dbx` in Mini Windows 10.
+
+### 30c. Safety review of the screen (fixes on feat/boot-repair-ui)
+
+Checked: the page only ever sends a scan key or a plan id (preload coerces,
+main checks 32 hex); plans stay single use and expire; the engine's re-checks
+before the letter, before `#writing` and before a format are unchanged by the
+merge; `FORMAT <n>` is checked in main and the tick box is in main's own
+dialog; no `innerHTML`, inline handlers or style attributes; drive models and
+Windows names go in with `textContent`; logs carry codes, counts, sizes, build
+and disk number only; the ticket note is built only when "Add a note to the
+ticket" is pressed and goes through `tmSyncroPost` (wrong-customer guard
+included). Fixed:
+- **Two engines at once from one stick.** The app's busy flag cannot see
+  TM-BootFix.cmd running in another window, or a copy of the engine still
+  finishing after "Close anyway" on the close question. Two engines could then
+  write the same boot partition, and the next scan's leftover-letter clean-up
+  could pull the temporary letter out from under an engine still writing. The
+  engine now holds `boot-repair-backups\.engine.lock` (an open handle with no
+  sharing, so Windows drops it when the process ends: never stale) for run,
+  format and console, and clean-up waits up to 10 seconds for it, then
+  refuses. A second engine gets "A boot repair is already running, here or in
+  a TM-BootFix command window".
+- **Restart into recovery** (Backup tab) restarted the PC even in the middle
+  of a boot repair. It now refuses while one runs, asks again after its own
+  question, and the page shows that reason instead of "restart another way".
+  The capacity test (fills a drive with test files) and Optimise (trim/defrag)
+  also refuse while a boot repair runs.
+- **Asked again after the questions.** Backup restore (apply) and partition
+  format check for a boot repair again after their confirm dialog, and boot
+  repair checks for other jobs again after its own (main now passes a check
+  that leaves boot repair itself out, `otherJobsRunning`).
+- **TM-BootFix.cmd placement never follows a link.** A symbolic link,
+  junction, folder or oversized file of that name is left alone; a new file is
+  created only if nothing is there; an update is written beside it and renamed
+  over it, so a hard link to another file is never written through.
+
+Bench test additions (30b): 11. Start TM-BootFix.cmd in a command window and
+leave it at its first question; in TM Toolset press Look, then try a repair:
+it must refuse with the "already running ... TM-BootFix command window"
+message and leave no letter. Close the command window and try again: it runs.
+12. During a repair, press Restart into recovery on the Backup tab: it must
+refuse with the boot repair message.

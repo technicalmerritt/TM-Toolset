@@ -1250,6 +1250,8 @@
     $('#bkBootRecovery').addEventListener('click', () => {
       window.backup.bootRecovery().then((r) => {
         if (r && r.cancelled) return;
+        // Refused while a boot repair runs: say that, not "restart another way".
+        if (r && r.refused && r.error) { toast(r.error); return; }
         if (!r || !r.ok) toast('The PC could not be restarted into recovery. Hold Shift and choose Restart from the Start menu instead.');
       }).catch(() => toast('The PC could not be restarted into recovery. Hold Shift and choose Restart from the Start menu instead.'));
     });

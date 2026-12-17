@@ -1087,6 +1087,39 @@ function Clear-InProgress {
   try { Remove-Item -LiteralPath ([IO.Path]::Combine($BackupRoot, '.inprogress.json')) -Force -ErrorAction SilentlyContinue } catch { }
 }
 
+# One engine at a time per stick, across processes: the app, a second copy left
+# running after "Close anyway", and TM-BootFix.cmd in another window all use the
+# same backup folder. An open handle with no sharing is the lock, so Windows
+# drops it the moment the process ends (no stale lock after a crash or a kill).
+# Returns 'ok', 'busy' (another engine holds it) or 'none' (the folder cannot be
+# written; the backup step then fails before anything is changed).
+function Enter-EngineLock {
+  param([int]$WaitMs = 0)
+  if (-not $BackupRoot) { return 'none' }
+  if ($script:EngineLock) { return 'ok' }
+  $p = [IO.Path]::Combine($BackupRoot, '.engine.lock')
+  $until = [DateTime]::UtcNow.AddMilliseconds([math]::Max(0, $WaitMs))
+  while ($true) {
+    try {
+      New-Item -ItemType Directory -Path $BackupRoot -Force -ErrorAction Stop | Out-Null
+      $script:EngineLock = New-Object IO.FileStream($p, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+      return 'ok'
+    } catch {
+      $e = $_.Exception
+      while ($e.InnerException) { $e = $e.InnerException }
+      # Sharing or lock violation on Windows (32, 33); EAGAIN/EWOULDBLOCK in the Linux tests.
+      $h = $e.HResult -band 0xFFFF
+      if (-not ($e -is [IO.IOException]) -or @(32, 33, 11, 35) -notcontains $h) { return 'none' }
+      if ([DateTime]::UtcNow -ge $until) { return 'busy' }
+      Start-Sleep -Milliseconds 250
+    }
+  }
+}
+
+function Exit-EngineLock {
+  if ($script:EngineLock) { try { $script:EngineLock.Dispose() } catch { }; $script:EngineLock = $null }
+}
+
 function Read-InProgress {
   if (-not $BackupRoot) { return $null }
   try {
@@ -1525,6 +1558,7 @@ function Invoke-Console {
   $root = Get-ConsoleBackupRoot
   if (-not $root) { Write-Host 'The TM Toolset folder could not be found next to this script, so there is nowhere safe to keep a backup. Nothing was changed.'; return }
   Set-Variable -Name BackupRoot -Scope Script -Value $root
+  if ((Enter-EngineLock 0) -eq 'busy') { Write-Host 'Another boot repair is running from this stick (in TM Toolset or another window). Wait for it to finish, then try again. Nothing was changed.'; return }
   $m = [regex]::Match($root, '^([A-Za-z]):'); if ($m.Success) { $script:Ctx.appLetters = @($m.Groups[1].Value.ToUpper()); $script:Ctx.backupLetter = $m.Groups[1].Value.ToUpper() }
   $s = Invoke-Scan
   if (-not $s.ok) { Write-Host ('Cannot continue: ' + $s.code + '. Use the manual steps in TM-BootFix.cmd (run it with the word manual).'); return }
@@ -1613,14 +1647,17 @@ function Invoke-Main {
     $script:Ctx = Get-EnvInfo
     switch ($Mode) {
       'scan' { $r = Invoke-Scan }
-      'run' { $p = Get-RunParams; if (-not (Test-RunParams $p) -or -not $BackupRoot) { $r = [ordered]@{ ok = $false; code = 'bad-args' } } else { $r = Invoke-Repair $p 'run' } }
-      'format' { $p = Get-RunParams; if (-not (Test-RunParams $p) -or -not $BackupRoot) { $r = [ordered]@{ ok = $false; code = 'bad-args' } } else { $r = Invoke-Repair $p 'format' } }
-      'cleanup' { $r = Invoke-Cleanup $Letter $VolumeGuid }
+      'run' { $p = Get-RunParams; if (-not (Test-RunParams $p) -or -not $BackupRoot) { $r = [ordered]@{ ok = $false; code = 'bad-args' } } elseif ((Enter-EngineLock 0) -eq 'busy') { $r = [ordered]@{ ok = $false; code = 'busy' } } else { $r = Invoke-Repair $p 'run' } }
+      'format' { $p = Get-RunParams; if (-not (Test-RunParams $p) -or -not $BackupRoot) { $r = [ordered]@{ ok = $false; code = 'bad-args' } } elseif ((Enter-EngineLock 0) -eq 'busy') { $r = [ordered]@{ ok = $false; code = 'busy' } } else { $r = Invoke-Repair $p 'format' } }
+      # A run that was just killed (timeout) may take a few seconds to let go.
+      'cleanup' { if ((Enter-EngineLock 10000) -eq 'busy') { $r = [ordered]@{ ok = $false; code = 'busy'; removed = $false } } else { $r = Invoke-Cleanup $Letter $VolumeGuid } }
       'console' { Invoke-Console; return }
       default { $r = [ordered]@{ ok = $false; code = 'bad-args' } }
     }
   } catch {
     $r = [ordered]@{ ok = $false; code = 'engine-error' }
+  } finally {
+    Exit-EngineLock
   }
   Write-JsonOut $r
 }

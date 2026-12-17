@@ -253,6 +253,8 @@ function register(ipcMain, deps) {
         try { yes = typeof d.askDestructive === 'function' && await d.askDestructive(plan.confirm.message, plan.confirm.detail + (fresh ? '\n\nThe old boot menu is set aside and a fresh one is made.' : ''), fresh ? 'Repair with a fresh boot menu' : 'Repair boot files'); }
         catch { return fail('no-dialog'); }
         if (!yes) { log('repair', 'cancelled', rules.logDetail({ disk: plan.engine.diskNumber })); return { ok: false, cancelled: true, code: 'cancelled', error: rules.messageFor('cancelled') }; }
+        // Asked again: another job may have started while the question was on screen.
+        if (otherJob()) return fail('other-job');
         return await runEngine(plan, 'run', { fresh });
       } finally { state.busy = false; }
     } catch { state.busy = false; return fail('engine-error'); }
@@ -281,6 +283,7 @@ function register(ipcMain, deps) {
         } catch { yes = null; }
         if (yes === null) return fail('no-dialog');
         if (!yes) { log('format', 'cancelled', rules.logDetail({ disk: plan.engine.diskNumber })); return { ok: false, cancelled: true, code: 'cancelled', error: rules.messageFor('cancelled') }; }
+        if (otherJob()) return fail('other-job');
         return await runEngine(plan, 'format', {});
       } finally { state.busy = false; }
     } catch { state.busy = false; return fail('engine-error'); }
@@ -311,22 +314,39 @@ function register(ipcMain, deps) {
   // or when it is TM Toolset's own launcher and out of date: any other file of
   // that name is left alone. The code-only update zip carries the real script
   // inside the app folder; this small launcher points at it.
+  // Never through a link: a symbolic link, junction or anything but a plain file
+  // of that name is left alone, a new file is created only if nothing is there
+  // ('wx'), and an update is written beside it and renamed over it, so a hard
+  // link to some other file is never written through either.
+  const FOREIGN = 'A different file called TM-BootFix.cmd is already next to TM Toolset.exe, so it was left alone. Rename or remove it, then try again.';
   async function placeLauncher() {
     if (!d.isPackaged) return { ok: false, error: 'This only works from the installed app on the stick, not when TM Toolset is run from its source code.' };
+    let tmp = '';
     try {
       const dir = path.dirname(String(d.execPath || process.execPath));
       const target = path.join(dir, 'TM-BootFix.cmd');
       const body = rules.launcherCmd();
-      if (exists(target)) {
+      let st = null;
+      try { st = await fsp.lstat(target); } catch (e) { if (!e || e.code !== 'ENOENT') throw e; st = null; }
+      if (!st) {
+        await fsp.writeFile(target, body, { encoding: 'ascii', flag: 'wx' });
+      } else {
+        if (st.isSymbolicLink() || !st.isFile() || st.size > 64 * 1024) return { ok: false, foreign: true, error: FOREIGN };
         let cur = '';
         try { cur = await fsp.readFile(target, 'utf8'); } catch { cur = ''; }
-        if (!cur.includes(rules.LAUNCHER_TAG)) return { ok: false, foreign: true, error: 'A different file called TM-BootFix.cmd is already next to TM Toolset.exe, so it was left alone. Rename or remove it, then try again.' };
+        if (!cur.includes(rules.LAUNCHER_TAG)) return { ok: false, foreign: true, error: FOREIGN };
         if (cur === body) return { ok: true, data: { path: target, already: true } };
+        tmp = path.join(dir, 'TM-BootFix.cmd.' + crypto.randomBytes(6).toString('hex') + '.tmp');
+        await fsp.writeFile(tmp, body, { encoding: 'ascii', flag: 'wx' });
+        await fsp.rename(tmp, target);
+        tmp = '';
       }
-      await fsp.writeFile(target, body, { encoding: 'ascii' });
       log('console launcher', 'placed', '');
       return { ok: true, data: { path: target, already: false } };
-    } catch { return { ok: false, error: 'TM-BootFix.cmd could not be written next to TM Toolset.exe. Check the stick is not write-protected.' }; }
+    } catch {
+      if (tmp) { try { await fsp.unlink(tmp); } catch { /* not written */ } }
+      return { ok: false, error: 'TM-BootFix.cmd could not be written next to TM Toolset.exe. Check the stick is not write-protected.' };
+    }
   }
 
   ipcMain.handle('bootRepair:placeConsole', async () => {

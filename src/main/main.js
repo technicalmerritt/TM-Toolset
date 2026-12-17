@@ -85,6 +85,11 @@ let _updateBusy = false;        // an update is being downloaded or copied over 
 function jobsRunning() {
   try { return psActiveCount() > 0 || !!packChild || !!isBootBusy() || !!isBootRepairBusy() || _updateBusy; } catch { return false; }
 }
+// The same, leaving out boot repair itself: what a boot repair checks before it starts,
+// and again after its confirm dialog (by then its own busy flag is set).
+function otherJobsRunning() {
+  try { return psActiveCount() > 0 || !!packChild || !!isBootBusy() || _updateBusy; } catch { return true; }
+}
 const JOB_RUNNING_MSG = 'A job is still running. Wait for it to finish, then try again.';
 
 // For handlers that would otherwise reject: a failure comes back as
@@ -3065,6 +3070,7 @@ function registerIpc() {
     const letter = String((a && a.letter) || '').toUpperCase();
     if (DRIVE_OPT_ACTIONS[action] && !/^[A-Z]$/.test(letter)) return { ok: false, error: 'Choose a drive first.' };
     if (action !== 'info' && driveOptBusy) return { ok: false, error: 'Another drive optimisation is still running.' };
+    if (action !== 'info') { const brBusy = bootRepairRefusal(); if (brBusy) return brBusy; }
     const still = letter && driveOptStill.get(letter);
     if ((action === 'defrag' || action === 'analyse') && still && Date.now() - still < STILL_MS) return { ok: false, error: 'Windows may still be optimising ' + letter + ': from the earlier run. Wait until the drive goes quiet, then try again later.' };
     if (action !== 'info') driveOptBusy = true;
@@ -3168,6 +3174,8 @@ function registerIpc() {
     let maxGB = Number((args && args.maxGB) || 0) || 0;
     if (!(maxGB > 0) || maxGB > 65536) maxGB = 0;
     if (capBusy) return { ok: false, refused: true, error: 'A capacity test is already running. Wait for it to finish, or cancel it first.' };
+    // It fills a drive with test files: never while a boot repair has a partition lettered.
+    { const brBusy = bootRepairRefusal(); if (brBusy) return brBusy; }
     capBusy = true;
     capCancelEarly = false;
     const onProgress = (msg) => {
@@ -3531,6 +3539,8 @@ function registerIpc() {
       if (!yes) return CANCELLED;
       scriptArgs.push('-Target', a.target, '-ApplyTo', dest + ':', '-Index', String(index), '-Confirm', dest + ':');
     }
+    // Asked again: a boot repair may have started while the question was on screen.
+    { const brLate = bootRepairRefusal(); if (brLate) return brLate; }
     try {
       const data = await runPowerShellScript({
         scriptPath: path.join(__dirname, 'backup', 'image.ps1'),
@@ -3612,6 +3622,8 @@ function registerIpc() {
         scriptArgs.push('-FsType', fs_, '-Confirm', letter + ':');
       }
     }
+    // Asked again: a boot repair may have started while the question was on screen.
+    { const brLate = bootRepairRefusal(); if (brLate) return brLate; }
     try {
       const data = await runPowerShellScript({ scriptPath: path.join(__dirname, 'backup', 'partition.ps1'), scriptArgs, timeoutMs: 1200000 });
       tmLog('partition', action, (data && data.ok) ? 'ok' : scriptFailure(data), 'disk ' + disk + ' part ' + part);
@@ -3652,12 +3664,15 @@ function registerIpc() {
   // Restarting the PC is asked about here, in a window of the app's own, so a
   // page can never restart a customer's PC by itself.
   ipcMain.handle('backup:bootRecovery', async () => {
+    // Restarting in the middle of a boot repair would leave the boot partition half written.
+    { const brBusy = bootRepairRefusal(); if (brBusy) return brBusy; }
     try {
       const yes = await askDestructive(
         'Restart this PC into Windows Recovery now?',
         'Save any open work first. The PC restarts a few seconds after you choose Restart.',
         'Restart into recovery');
       if (!yes) return CANCELLED;
+      { const brLate = bootRepairRefusal(); if (brLate) return brLate; }
       const sd = spawn(sys32('shutdown.exe'), ['/r', '/o', '/t', '8'], { detached: true, stdio: 'ignore', windowsHide: true });
       sd.on('error', (e) => tmLog('backup', 'restart to recovery', 'failed', e.message));
       sd.unref();
@@ -5658,7 +5673,7 @@ function registerIpc() {
       runPowerShellScript, powershellPath, getDataDir, askDestructive, dialog, shell, tmLog, ownLetters,
       getWindow: () => mainWindow, isPackaged: app.isPackaged, execPath: process.execPath,
       // Any other job (a backup image, a partition change, a boot stick, a script) blocks a repair.
-      otherDiskJob: () => jobsRunning(),
+      otherDiskJob: () => otherJobsRunning(),
     });
     isBootRepairBusy = br.isBusy;
     placeBootFixLauncher = br.placeLauncher;
