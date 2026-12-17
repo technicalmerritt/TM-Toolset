@@ -10,7 +10,7 @@ const crypto = require('node:crypto');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
-const { runPowerShellScript, powershellPath, activeCount: psActiveCount } = require('./ps-runner');
+const { runPowerShellScript, powershellPath, activeCount: psActiveCount, killTree } = require('./ps-runner');
 const scanner = require('./scanner/scan');
 const inform = require('./inform/inform');
 const gpu = require('./gpu/gpu');
@@ -75,13 +75,24 @@ function isElevated() {
 // short? A PowerShell script, a driverpack download, or a boot-stick job.
 let isBootBusy = () => false;   // set once the boot drive handlers are registered
 let isBootRepairBusy = () => false;   // set once the boot repair handlers are registered
+let bootRepairBusyKind = () => '';     // 'repair' or 'check' (Check this Windows) while busy
 let isRestoreBusy = () => false;      // set once Restore files is registered (true from its first check, before PowerShell starts)
 let placeBootFixLauncher = async () => ({ ok: false });   // set with them: TM-BootFix.cmd next to the exe
 // A boot repair gives a customer drive's boot partition a temporary letter and
 // writes to it: a backup, an image, a partition change or a stick erase must not
 // run at the same time (boot repair refuses to start while any of those runs).
+// Check this Windows only reads, but it copies hives from the customer drive and
+// loads them: the same jobs wait for it.
 const BOOT_REPAIR_RUNNING_MSG = 'A boot repair is running. Wait for it to finish, then try again.';
-const bootRepairRefusal = () => { try { return isBootRepairBusy() ? { ok: false, refused: true, error: BOOT_REPAIR_RUNNING_MSG } : null; } catch { return null; } };
+const WIN_CHECK_RUNNING_MSG = 'A Windows check is running on the Boot repair screen. Wait for it to finish, or stop it there, then try again.';
+const bootRepairRefusal = () => {
+  try {
+    if (!isBootRepairBusy()) return null;
+    let kind = '';
+    try { kind = bootRepairBusyKind(); } catch { kind = ''; }
+    return { ok: false, refused: true, error: kind === 'check' ? WIN_CHECK_RUNNING_MSG : BOOT_REPAIR_RUNNING_MSG };
+  } catch { return null; }
+};
 let _updateBusy = false;        // an update is being downloaded or copied over the app
 function jobsRunning() {
   try { return psActiveCount() > 0 || !!packChild || !!isBootBusy() || !!isBootRepairBusy() || !!isRestoreBusy() || _updateBusy; } catch { return false; }
@@ -5756,12 +5767,13 @@ function registerIpc() {
   // ---- Boot repair (bootRepair:*): rebuild a customer drive's boot files, bench or rescue stick ----
   {
     const br = require('./bootrepair/bootrepair-ipc').register(ipcMain, {
-      runPowerShellScript, powershellPath, getDataDir, askDestructive, dialog, shell, tmLog, ownLetters,
+      runPowerShellScript, powershellPath, killTree, getDataDir, askDestructive, dialog, shell, tmLog, ownLetters,
       getWindow: () => mainWindow, isPackaged: app.isPackaged, execPath: process.execPath,
       // Any other job (a backup image, a partition change, a boot stick, a script) blocks a repair.
       otherDiskJob: () => otherJobsRunning(),
     });
     isBootRepairBusy = br.isBusy;
+    bootRepairBusyKind = br.busyKind;
     placeBootFixLauncher = br.placeLauncher;
   }
   // ---- Issue Scanner cards: Windows 11 readiness and the security check (scan:card*) ----
