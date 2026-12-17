@@ -117,6 +117,9 @@ const LETTER_DETAIL = {
   'no-volume-id': 'Windows could not say which partition the letter belongs to.',
   'two-disks': 'Two connected drives now look identical, so the letter could not be checked. Disconnect the one you are not repairing.',
 };
+// How the temporary letter was given (the engine's fixed label), for the app log only.
+const LETTER_HOW = ['storage', 'mountvol', 'diskpart'];
+const letterHow = (h) => (LETTER_HOW.includes(String(h || '')) ? String(h) : '');
 const letterDetail = (d) => (Object.prototype.hasOwnProperty.call(LETTER_DETAIL, String(d || '')) ? String(d) : '');
 
 function messageFor(code, detail) {
@@ -173,7 +176,7 @@ function phraseMatches(typed, phrase) {
 
 // What a log line may say: short codes, counts, sizes, build numbers, mode and the
 // disk NUMBER. Anything else (labels, models, serials, paths, keys) is dropped.
-const LOG_KEYS = ['mode', 'code', 'detail', 'disk', 'build', 'kind', 'firmware', 'cert', 'installs', 'offered', 'skipped', 'protected', 'files', 'bytes', 'exit', 'verified', 'fresh', 'api', 'ms'];
+const LOG_KEYS = ['mode', 'code', 'detail', 'how', 'disk', 'build', 'kind', 'firmware', 'cert', 'installs', 'offered', 'skipped', 'protected', 'files', 'bytes', 'exit', 'verified', 'fresh', 'api', 'ms'];
 function logDetail(fields) {
   const out = [];
   for (const k of LOG_KEYS) {
@@ -411,7 +414,7 @@ function launcherCmd() {
 
 module.exports = {
   TTL_MS, MESSAGES, WARNINGS, SKIPPED, PROTECTED, LAUNCHER_TAG, LETTER_DETAIL,
-  validIdent, identKey, makeStore, messageFor, letterDetail, warningText, formatPhrase, phraseMatches,
+  validIdent, identKey, makeStore, messageFor, letterDetail, letterHow, warningText, formatPhrase, phraseMatches,
   logDetail, parseProgress, isWinPE, publicScan, buildPlan, engineArgs, bcdbootArgs, launcherCmd,
   GUID, VOLPATH, TEMP_LETTER,
 };

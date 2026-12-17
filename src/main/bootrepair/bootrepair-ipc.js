@@ -128,7 +128,7 @@ function register(ipcMain, deps) {
     const warnings = [...new Set((Array.isArray(x.warnings) ? x.warnings : []).filter((w) => rules.WARNINGS[w]))].map((w) => ({ id: w, text: rules.warningText(w) }));
     const b = x.backup && FOLDER.test(String(x.backup.folder || '')) ? { folder: x.backup.folder, files: Number(x.backup.files) || 0, bytes: Number(x.backup.bytes) || 0 } : null;
     return {
-      ok: !!x.ok, verified: !!x.verified, code: String(x.code || ''), detail: rules.letterDetail(x.detail), message: x.ok ? (x.verified ? 'The boot files were rebuilt and checked.' : '') : rules.messageFor(x.code, x.detail),
+      ok: !!x.ok, verified: !!x.verified, code: String(x.code || ''), detail: rules.letterDetail(x.detail), how: rules.letterHow(x.how), message: x.ok ? (x.verified ? 'The boot files were rebuilt and checked.' : '') : rules.messageFor(x.code, x.detail),
       checks, warnings, backup: b,
       bcdbootExit: Number.isInteger(x.bcdbootExit) ? x.bcdbootExit : null,
       output: String(x.output || '').replace(/[^\x09\x0A\x20-\x7E]/g, ' ').slice(0, 2000),
@@ -168,7 +168,7 @@ function register(ipcMain, deps) {
     if (letterLeft) res.warnings.push({ id: 'letter-left', text: rules.warningText('letter-left') });
     if (res.backup) state.lastBackup = win32.join(root, res.backup.folder);
     lastOutcome.set(e.identKey, { next: res.next });
-    log(mode === 'format' ? 'format' : 'repair', res.ok && res.verified ? 'ok' : 'failed', rules.logDetail({ mode: plan.mode, code: res.code || '', detail: res.detail || undefined, disk: e.diskNumber, build: e.build, verified: res.verified, files: res.backup ? res.backup.files : 0, bytes: res.backup ? res.backup.bytes : 0, exit: res.bcdbootExit == null ? undefined : res.bcdbootExit, ms: now() - t0 }));
+    log(mode === 'format' ? 'format' : 'repair', res.ok && res.verified ? 'ok' : 'failed', rules.logDetail({ mode: plan.mode, code: res.code || '', detail: res.detail || undefined, how: res.how || undefined, disk: e.diskNumber, build: e.build, verified: res.verified, files: res.backup ? res.backup.files : 0, bytes: res.backup ? res.backup.bytes : 0, exit: res.bcdbootExit == null ? undefined : res.bcdbootExit, ms: now() - t0 }));
     if (res.code === 'cancelled') return { ok: false, cancelled: true, code: 'cancelled', error: rules.messageFor('cancelled'), data: res };
     if (!res.ok) return { ok: false, code: res.code || 'engine-error', error: res.message, data: res };
     return { ok: true, data: res };

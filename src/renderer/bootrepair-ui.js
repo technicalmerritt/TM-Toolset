@@ -570,6 +570,9 @@
         else if (letterCheck) markStep(k, 'done', DONE.unletter);
         else markStep(k, 'held', s.wait);   // no answer from the engine: not known
       } else if (s.started && k < f) markStep(k, 'done', DONE[s.id]);
+      // The letter is checked again after the backup: a failure there is shown on the
+      // letter step, but the backup itself finished (the engine only reports it once checked).
+      else if (s.started && s.id === 'backup' && data.backup) markStep(k, 'done', DONE[s.id]);
       else markStep(k, 'wait', s.wait);    // never reached
     });
   }

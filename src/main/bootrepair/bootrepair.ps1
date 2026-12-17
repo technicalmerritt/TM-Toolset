@@ -62,6 +62,7 @@ $script:ConsoleMode = $false
 $script:Writing = $false
 $script:RefreshTimeoutSec = 15
 $script:RefreshGivenUp = $false
+$script:LetterHow = ''
 
 # ---------------------------------------------------------------------------
 # Output helpers
@@ -792,13 +793,19 @@ function Test-LetterPresent {
 # it runs and does not name a volume, that is the answer: ''. Windows' own volume
 # list (Win32_Volume, the system-wide view) is asked only when this system has no
 # mountvol at all. Never the Storage service's cached view.
+# mountvol's exit code is not documented, so the output decides. It must name
+# exactly one volume (its usage text lists every volume, and that is never an
+# answer), and with a non-zero exit code that volume must be all it printed.
 function Resolve-LetterVolumeGuid {
   param([string]$L)
   $r = Invoke-Native 'mountvol.exe' @(($L + ':\'), '/L')
   if ($r.missing) { return (Get-LetterVolumeFromWmi $L) }
-  if ($r.exit -ne 0) { return '' }
-  foreach ($ln in $r.out) { $g = Get-VolGuidPath ($ln.Trim()); if ($g) { return $g } }
-  return ''
+  $lines = @(@($r.out) | ForEach-Object { ('' + $_).Trim() } | Where-Object { $_ -ne '' })
+  $vols = @($lines | ForEach-Object { Get-VolGuidPath $_ } | Where-Object { $_ } | ForEach-Object { $_.ToUpper() } | Select-Object -Unique)
+  $any = @($lines | Where-Object { $_ -match '\\\\\?\\Volume\{' })
+  if ($vols.Count -ne 1 -or $any.Count -ne 1) { return '' }
+  if ($r.exit -ne 0 -and $lines.Count -ne 1) { return '' }
+  return (Get-VolGuidPath $any[0])
 }
 
 function Get-LetterVolumeFromWmi {
@@ -877,6 +884,8 @@ function Invoke-DiskpartLetter {
 
 function Add-TempLetter {
   param($Disk, $Part, [string]$L)
+  $script:LetterHow = ''
+  $claimed = ''
   if ($script:Ctx.storageApi -eq 'cim') {
     try {
       $dk = Get-Disk -Number $Disk.number -ErrorAction Stop
@@ -889,13 +898,21 @@ function Add-TempLetter {
       if ([int64]$p.Offset -ne [int64]$Part.offset -or [int64]$p.Size -ne [int64]$Part.size) { return $false }
       if ($Part.guid) { $pg = ''; if (('' + $p.Guid) -match '^\{?[0-9A-Fa-f-]{36}\}?$') { $pg = ('{' + ('' + $p.Guid).Trim('{', '}') + '}').ToUpper() }; if ($pg -ne ('' + $Part.guid).ToUpper()) { return $false } }
       Add-PartitionAccessPath -InputObject $p -AccessPath ($L + ':\') -ErrorAction Stop
-      return $true
+      $claimed = 'storage'
+      if (Test-LetterPresent $L) { $script:LetterHow = 'storage'; return $true }
     } catch { }
     # The Storage service can refuse a letter for an EFI system partition: give it
     # by the volume's own name instead, then (Microsoft's documented way for an ESP)
-    # by diskpart. Whichever gave it, the letter is checked before anything is written.
-    if ($Part.volPath) { $r = Invoke-Native 'mountvol.exe' @(($L + ':\'), $Part.volPath); if ($r.exit -eq 0) { return $true } }
-    return (Invoke-DiskpartLetter $Disk $Part $L 'assign')
+    # by diskpart. A way that reports success but leaves no letter (mountvol's exit
+    # code is not documented) does not stop the next one being tried. Whichever gave
+    # it, the letter is checked before anything is read or written.
+    if ($Part.volPath) {
+      $r = Invoke-Native 'mountvol.exe' @(($L + ':\'), $Part.volPath)
+      if ($r.exit -eq 0) { $claimed = 'mountvol'; if (Test-LetterPresent $L) { $script:LetterHow = 'mountvol'; return $true } }
+    }
+    if (Invoke-DiskpartLetter $Disk $Part $L 'assign') { $script:LetterHow = 'diskpart'; return $true }
+    if ($claimed) { $script:LetterHow = $claimed; return $true }
+    return $false
   }
   # diskpart: by number, only after the disk's identity is read again.
   $dd = Invoke-Diskpart @("select disk $($Disk.number)", 'detail disk')
@@ -904,6 +921,7 @@ function Add-TempLetter {
   if (-not $want) { $want = $Disk.signature }
   if (-not $det.ok -or $det.diskId -ne $want) { return $false }
   $r = Invoke-Diskpart @("select disk $($Disk.number)", "select partition $($Part.number)", "assign letter=$L")
+  if ($r.exit -eq 0) { $script:LetterHow = 'diskpart' }
   return ($r.exit -eq 0)
 }
 
@@ -1500,7 +1518,7 @@ function Add-Check {
 function Invoke-Repair {
   param($P, [string]$Kind)
   $ctx = $script:Ctx
-  $res = [ordered]@{ ok = $false; code = ''; detail = ''; verified = $false; checks = @(); backup = $null; bcdbootExit = $null; output = ''; warnings = @(); next = @(); formatted = $false }
+  $res = [ordered]@{ ok = $false; code = ''; detail = ''; how = ''; verified = $false; checks = @(); backup = $null; bcdbootExit = $null; output = ''; warnings = @(); next = @(); formatted = $false }
   $assigned = $false; $L = ''; $disk = $null; $esp = $null; $vol = ''
   $fwBefore = $null
   $script:Writing = $false
@@ -1534,6 +1552,7 @@ function Invoke-Repair {
       Write-Marker ('letter ' + $L + ' ' + $esp.volPath)
       $assigned = $true
       $added = Add-TempLetter $disk $esp $L
+      $res.how = $script:LetterHow
       if (-not $added -and -not (Test-LetterPresent $L)) {
         # A letter can show up a moment after the call that gave it.
         Wait-Ms 1000
@@ -1780,7 +1799,7 @@ function Invoke-Console {
   if ($kind -eq 'run') {
     $r = Invoke-Repair $P 'run'
     Write-Host ''
-    Write-Host ('Result: ' + $(if ($r.ok -and $r.verified) { 'repaired and checked' } else { 'not repaired (' + $r.code + $(if ($r.detail) { ', ' + $r.detail } else { '' }) + ')' }))
+    Write-Host ('Result: ' + $(if ($r.ok -and $r.verified) { 'repaired and checked' } else { 'not repaired (' + $r.code + $(if ($r.detail) { ', ' + $r.detail } else { '' }) + $(if ($r.detail -and $r.how) { ', given by ' + $r.how } else { '' }) + ')' }))
     foreach ($c in $r.checks) { Write-Host ('  [' + $(if ($c.ok) { 'ok' } else { '!!' }) + '] ' + $c.text) }
     if ($r.output) { Write-Host ''; Write-Host 'bcdboot said:'; Write-Host $r.output }
   }
@@ -1795,7 +1814,7 @@ function Invoke-Console {
   $t = Read-Host 'Are you sure? Type YES'
   if ($t.Trim().ToUpper() -ne 'YES') { Write-Host 'Stopped. Nothing more was changed.'; return }
   $r = Invoke-Repair $P 'format'
-  Write-Host ('Result: ' + $(if ($r.ok -and $r.verified) { 'formatted, rebuilt and checked' } else { 'not repaired (' + $r.code + $(if ($r.detail) { ', ' + $r.detail } else { '' }) + ')' }))
+  Write-Host ('Result: ' + $(if ($r.ok -and $r.verified) { 'formatted, rebuilt and checked' } else { 'not repaired (' + $r.code + $(if ($r.detail) { ', ' + $r.detail } else { '' }) + $(if ($r.detail -and $r.how) { ', given by ' + $r.how } else { '' }) + ')' }))
   foreach ($c in $r.checks) { Write-Host ('  [' + $(if ($c.ok) { 'ok' } else { '!!' }) + '] ' + $c.text) }
 }
 

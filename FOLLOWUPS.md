@@ -1957,9 +1957,21 @@ missing. The same check ran again after the backup.
   "That letter was already in use by another drive." The app log and
   TM-BootFix.cmd show the same short label (never a letter or an ID).
 
+- Correctness review on the same branch: mountvol's exit code is not
+  documented, so its answer is read from what it prints (exactly one volume;
+  its usage text, which lists every volume, never counts). A way of giving
+  the letter that reports success but leaves no letter no longer stops the
+  next way (Storage cmdlet, then mountvol, then diskpart). The log and
+  TM-BootFix.cmd now also say which way gave the letter (`how storage`,
+  `how mountvol` or `how diskpart`). If the check after the backup fails, the
+  progress list shows the backup as done (it finished) and the letter step as
+  the failed one.
+
 **Re-test on the same PC:** bench tests 1 to 6 in 30b again. If the letter
 step fails again, note the extra sentence on the failure card (or the label
-in the log, for example `detail not-seen`): it says which part failed.
+in the log, for example `detail not-seen, how mountvol`): it says which part
+failed and which way the letter was given. Even when it works, the `how`
+label in the log confirms which cause it was.
 
 ## 32. Report PDF attached to the Syncro ticket through OneDrive (0.88.0)
 
