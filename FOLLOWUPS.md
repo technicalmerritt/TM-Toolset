@@ -1930,12 +1930,15 @@ releasing still need the owner's own go-ahead.** No version bump, no zip.
 - Phase rule: a run counts as "before" until a before load reading exists;
   after that every run is "after", and a repeat run replaces the earlier
   "after" reading.
-- "Bring it across…" stays on the ticket box after Not now, so it can still be
-  done later in the session.
+- After "Not now" on "Bring it across", the intake ticks stay on screen,
+  unsaved, until the app closes, and the checklist keeps a "Bring them across"
+  button, so it can still be done later in the session.
 - No summary post is added (Q1 from Stage 2 stands: the report is what goes to
   the ticket).
 - The load test runs without a CPU sensor, but then the 95 °C stop can't work;
-  only the 3-minute limit and the other stops apply. The screen says so.
+  only the 3-minute limit and the other stops apply. The screen asks for the
+  HWiNFO figure, but does not say the heat stop is off (a risk to check on the
+  bench).
 - The card's sub line shows the job name only, not the PC name or charger
   state.
 - Only runs that reach 3 minutes or 95 °C record a figure; a run stopped any
@@ -1943,7 +1946,8 @@ releasing still need the owner's own go-ahead.** No version bump, no zip.
 - Leaving the Thermals tab stops the load at once (no grace period).
 - The peak CPU reading during the run is recorded, not the last one.
 - "Try again" is shown only after "Look for it now" has looked.
-- Drive temperatures appear on the live card only; the report uses CPU only.
+- The customer copy uses the CPU under load only; the technician row also
+  lists idle and the hottest drive when they were read.
 
 **Bench checks on Windows (not possible in the Linux container)**
 1. Syncro: the field name of the issue-type list in `/tickets/settings`
