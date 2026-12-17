@@ -1694,14 +1694,14 @@ Both reviews passed: privacy and security (four fixes), then correctness
 - Data and Won't start jobs on a bench PC: leave out Health now (29f)?
 - The record follows the first ticket loaded after a job starts (29e).
 
-## 30. Boot repair screen (feat/boot-repair-ui)
+## 30. Boot repair screen (0.87.0)
 
 A new **Boot repair** item in the menu, under Boot drive. It rebuilds a PC's
 Windows boot files (the diskpart and bcdboot steps) without the command line.
 It is built on the boot repair engine (`src/main/bootrepair/`: the PowerShell
 engine, `rules.js`, `bootrepair-ipc.js` and `TM-BootFix.cmd`), merged here on
-top of 0.86.0. The screen follows the approved sample as drawn. Not released
-yet and not bumped: built and tested in a Linux container only, so nothing here
+top of 0.86.0. The screen follows the approved sample as drawn. Released in
+0.87.0 (see 30e). Built and tested in a Linux container only, so nothing here
 has run against a real disk.
 
 ### 30a. What was built
@@ -1897,3 +1897,16 @@ copy (the copy needs the letter); after a success the way back is Look again,
 as drawn. The electron-builder portable .exe runs from a temporary folder, so
 its TM-BootFix.cmd launcher lands there, not on the stick: the stick install
 (unpacked folder, the one that self-updates) is the one that gets it.
+
+### 30e. Release 0.87.0
+
+0.87.0 ships the boot repair engine and the Boot repair screen (sections 30 to
+30d) on top of 0.86.0. Both reviews passed: safety (four fixes, including one
+engine per stick and no restart or drive fill while a repair runs), then
+correctness and usability (six fixes, including honest progress after a
+failed step). Built and tested in a Linux container only.
+
+**Do not use it on a customer's PC until bench tests 1 to 12 in 30b pass on a
+scrap disk.** Until then, keep using the command line or TM-BootFix.cmd's
+manual steps for real jobs.
+
