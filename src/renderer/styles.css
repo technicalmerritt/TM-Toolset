@@ -4162,7 +4162,11 @@ body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .jobbar__quote { 
 .bk-btn--danger:hover { border-color: var(--danger); }
 .bk-selbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; margin: 0 0 14px; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--accent) 60%, var(--border)); background: color-mix(in srgb, var(--accent) 10%, var(--bg-elev)); font-size: 13px; }
 .bk-selbar span { flex: 1 1 200px; min-width: 0; }
-.bk-regonly h3 { font-size: 14px; }
+.bk-regonly { border-color: rgba(243, 178, 60, 0.5); background: color-mix(in srgb, #f3b23c 7%, var(--bg-elev)); padding: 12px 14px; }
+.bk-regonly h4 { margin: 0 0 6px; font-size: 13.5px; }
+.bk-regonly p { margin: 0 0 8px; font-size: 13px; }
+.bk-selbar .btn--danger { background: var(--bad-text, #ff7a88); border-color: var(--bad-text, #ff7a88); color: #1a0b0e; }
+.bk-selbar .btn--danger:hover { filter: brightness(1.08); color: #1a0b0e; }
 .bk-reglist { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
 .bk-reglist li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); font-size: 13px; }
 .bk-reglist li > span { flex: 1 1 220px; min-width: 0; }
@@ -4185,8 +4189,8 @@ body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .jobbar__quote { 
 /* The confirm dialog's list of folders that go (ui-prompt.js items). */
 .tmprompt-items { list-style: none; margin: 4px 0 10px; padding: 0; display: grid; gap: 6px; max-height: 40vh; overflow-y: auto; }
 .tmprompt-items li { background: var(--bg); border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--border)); border-radius: 8px; padding: 8px 10px; display: grid; gap: 2px; min-width: 0; }
-.tmprompt-items__title { font-weight: 600; overflow-wrap: anywhere; }
-.tmprompt-items__detail { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; color: var(--text-dim); overflow-wrap: anywhere; }
+.tmprompt-items__title { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
+.tmprompt-items__detail { font-size: 12px; color: var(--text-dim); overflow-wrap: anywhere; }
 .tmprompt-note { font-size: 12.5px; margin: 0 0 10px; }
 
 /* Restore files: the four steps */

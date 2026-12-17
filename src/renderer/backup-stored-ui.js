@@ -317,7 +317,7 @@
       els.info.textContent = '';
       els.info.appendChild(document.createTextNode(plural(total, 'backup') + ' in '));
       els.info.appendChild(el('span', 'bk-pathtext', data.root || ''));
-      els.info.appendChild(document.createTextNode('. Read from the NAS at ' + hhmm(data.readAt) + '. Backups are kept for ' + plural(data.keepDays, 'day') + ' (set in Edit target).' + (data.more ? ' Only the first 1,000 are shown.' : '')));
+      els.info.appendChild(document.createTextNode((Number.isFinite(Number(data.readAt)) && data.readAt ? '. Read from the NAS at ' + hhmm(data.readAt) : '') + '. Backups are kept for ' + plural(data.keepDays, 'day') + ' (set in Edit target).' + (data.more ? ' Only the first 1,000 are shown.' : '')));
       els.dueN.textContent = String(dueRows().length);
       els.allN.textContent = String(total);
       els.dueBtn.classList.toggle('bk-filter--on', view === 'due');
@@ -425,7 +425,7 @@
       box.appendChild(el('p', null, fmt(freed) + ' freed on the NAS.' + (noteText ? ' ' + noteText : '')));
       box.appendChild(el('p', 'muted', d.registerProblem
         ? 'This stick’s register couldn’t be updated. Check the USB stick is plugged in and not full.'
-        : (d.registerMarked ? 'This stick’s register now shows ' + (d.registerMarked === 1 ? 'it' : 'them') + ' as deleted on ' + ukDay(d.deletedOn) + '.' : 'This stick’s register didn’t list ' + (d.deleted.length === 1 ? 'it' : 'them') + ' (taken with another stick), so it is unchanged.')));
+        : (d.registerMarked ? 'This stick’s register now shows ' + (d.deleted.length === 1 ? 'it' : (d.registerMarked >= d.deleted.length ? 'them' : d.registerMarked + ' of them')) + ' as deleted on ' + ukDay(d.deletedOn) + '.' + (d.registerMarked < d.deleted.length ? ' The others weren’t in it (taken with another stick).' : '') : 'This stick’s register didn’t list ' + (d.deleted.length === 1 ? 'it' : 'them') + ' (taken with another stick), so it is unchanged.')));
       els.result.appendChild(box);
     }
     if (d.failed.length) {
