@@ -1635,6 +1635,9 @@ What was fixed so the report never claims more than was measured:
   Defender's definition and platform updates (Windows installs them several
   times a day) and Windows Update drivers (counted by the Drivers tab) are
   left out.
+- **Drivers installed:** a library driver that Windows added but did not use
+  (the rescan shows it kept its own driver) is no longer counted as a driver
+  update on the report. One waiting for a restart still counts.
 - **Rebuild later:** the updates found waiting at Finish are kept, so a ticked
   "Windows updates applied" is still left off the customer copy when updates
   were waiting.
