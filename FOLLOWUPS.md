@@ -2951,7 +2951,7 @@ OneDrive copy is deleted, untick it and tell the developer, and it gets
 switched off.**
 
 
-## 33. Check this Windows (Stages 1 and 2; not released)
+## 33. Check this Windows (0.90.0)
 
 Built from the approved sample (`win-check-sample.html`, frames 1 to 4 and 7)
 and the plan, on branch `feat/win-check` from 0.89.0. **Not released and not
@@ -3324,3 +3324,29 @@ are the plan's; 57 and 58 are new (31 to 56 are taken by Stages 1 and 3).
   the sentence above and nothing is copied.
 - Tests: `sec-wincheck.test.js` (`wc-tests/wc-sec-cases.ps1`), 20 cases;
   `wc-adv-cases.ps1` now says Administrators own its scratch folders.
+
+### 33j. Release 0.90.0
+
+0.90.0 adds Check this Windows on top of 0.89.0: Stage 1 (a read-only check
+of a customer's Windows on the bench, in Boot repair) and Stage 2 (the
+Start-up drivers card on the Drivers tab, for the customer's own PC). Stage 3,
+Repair Windows files, is not built: it waits for a sample of its progress and
+result screens and a scrap-disk bench test.
+
+Safety review: two fixes (the leftover tidy only removes workspaces owned by
+administrators; a stuck hive mount refuses instead of carrying on).
+Correctness review: one important fix (a read error on the boot partition is
+never reported as a missing file, so it cannot give a false "should help")
+and three rows that could show a false OK.
+
+Differences from the approved sample are listed in 33b and 33f. The main ones:
+no "Repair Windows files" button; no "can be switched off" advice; "Windows
+blocked it on" a date instead of "at the last start"; a fifth "Try next" step
+(check the firmware settings); and the title does not name the Windows
+version until the check has read it.
+
+Built and tested in a Linux container only. **Do not rely on the check's
+verdict on a customer's PC until the 33c bench steps pass on a scrap disk, and
+the 33g steps on a working PC.** The check only reads, so running it is safe;
+the risk is a wrong verdict, which is why "Start boot repair anyway" stays.
+
