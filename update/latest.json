@@ -1,6 +1,6 @@
 {
-  "version": "0.90.0",
-  "notes": "New: Check this Windows in Boot repair reads a customer's Windows disk on the bench and says whether a boot repair is likely to help, with leads to follow and a ticket note. It only reads the disk. Also a Start-up drivers check on the Drivers tab. Try both on a spare PC first.",
-  "zip": "tmtoolset-app-0.90.0.zip",
-  "sha256": "18c8307161ba296cf066989f7ff618c50a65a0f776ad19301dab480447fc90c8"
+  "version": "0.90.1",
+  "notes": "Fix: Boot repair now checks for the right fallback boot file on ARM laptops (Snapdragon), so a good repair there is no longer reported as missing boot files.",
+  "zip": "tmtoolset-app-0.90.1.zip",
+  "sha256": "4755ba98d28b8edb8189276aaa6ef2553400a2b09bc34415db25e7eb90dc8af9"
 }
