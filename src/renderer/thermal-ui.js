@@ -260,6 +260,7 @@
   let beatTimer = null;
   let leftTab = false;
   let runPhase = 'before';
+  let thRun = '';           // the guided job the readings belong to ('' = none yet)
 
   function $(s) { return document.querySelector(s); }
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
@@ -273,8 +274,24 @@
   function onScreen() { const p = $('#panel-thermal'); return !!(p && !p.hidden && !document.hidden); }
   function hottest(list) { let m = null; for (const v of list) { const n = typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null; if (n != null && n > 0 && n < 150 && (m == null || n > m)) m = n; } return m; }
 
+  // The readings belong to one guided job. When a different job starts in the
+  // same session (a second job on this PC), its before and after start empty,
+  // so the report and the Overview never show another job's temperatures.
+  // Readings taken with no job running go with the job that starts next; a
+  // finished job keeps its readings for the hand-over.
+  function activeRun() {
+    try { const a = window.TMJobs && window.TMJobs.active ? window.TMJobs.active() : null; return a && a.run ? String(a.run) : ''; } catch { return ''; }
+  }
+  function syncRun() {
+    const r = activeRun();
+    if (!r || busy) return;
+    if (thRun && r !== thRun) { th = {}; noCpu = false; if (els.msg) message('', ''); }
+    thRun = r;
+  }
+
   // ---- the readings, for the job, the report and the Overview ----
   function readings() {
+    syncRun();
     const out = {};
     for (const k of KEYS) if (tnum(th[k]) != null) out[k] = th[k];
     if (!Object.keys(out).length) return null;
@@ -283,7 +300,7 @@
     if (typed.length) out.typed = typed;
     return out;
   }
-  function pair() { const b = tnum(th.bl), a = tnum(th.al); return b != null && a != null ? { before: b, after: a } : null; }
+  function pair() { syncRun(); const b = tnum(th.bl), a = tnum(th.al); return b != null && a != null ? { before: b, after: a } : null; }
   function customerTile() {
     const p = pair();
     if (!p) return null;
@@ -343,6 +360,7 @@
   }
   function render() {
     if (!els.card) return;
+    syncRun();
     drawRun(els.before, 'before');
     drawRun(els.after, 'after');
     const p = pair();
@@ -506,6 +524,7 @@
 
   // A job carried on after a restart brings its readings back.
   function restore() {
+    syncRun();
     if (busy || readings()) return;
     try {
       const k = window.TMJobs && window.TMJobs.kept ? window.TMJobs.kept('thermal') : null;
