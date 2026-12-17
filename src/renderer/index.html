@@ -2447,7 +2447,7 @@
     <div id="msHelpModal" class="modal" hidden>
       <div class="modal__panel ms-help" role="dialog" aria-modal="true" aria-labelledby="msHelpTitle">
         <h2 id="msHelpTitle">Set up Microsoft 365 for report PDFs</h2>
-        <p class="muted settings-hint">Done once, by a Microsoft 365 administrator (Global Administrator, or Application Administrator). It takes about ten minutes.</p>
+        <p class="muted settings-hint">Done once, by a Microsoft 365 administrator: a Global Administrator, or an Application Administrator together with a Privileged Role Administrator for the consent step. It takes about ten minutes.</p>
         <ol class="ms-help__steps">
           <li>Go to <span class="bk-mono">entra.microsoft.com</span> and sign in with your admin account.</li>
           <li>Open <strong>Entra ID → App registrations → New registration</strong>.</li>
@@ -2455,11 +2455,12 @@
           <li><strong>Supported account types:</strong> Accounts in this organizational directory only (single tenant).</li>
           <li><strong>Redirect URI:</strong> choose <strong>Public client/native (mobile &amp; desktop)</strong> and type <span class="bk-mono">http://localhost</span>. Click <strong>Register</strong>.</li>
           <li>On the <strong>Overview</strong> page, copy the <strong>Application (client) ID</strong> and the <strong>Directory (tenant) ID</strong> into this card. Neither is a password, but don’t post them publicly.</li>
-          <li>Open <strong>Authentication</strong>. Check <span class="bk-mono">http://localhost</span> is listed under Mobile and desktop applications. Leave <strong>Allow public client flows</strong> on <strong>No</strong>. Only if the first sign-in fails with an error about a client secret (AADSTS7000218), set it to <strong>Yes</strong>.</li>
+          <li>Open <strong>Authentication</strong>. Check <span class="bk-mono">http://localhost</span> is listed under Mobile and desktop applications. Leave <strong>Allow public client flows</strong> on <strong>No</strong>. Only if the first sign-in fails with an error about a client secret or client assertion (for example AADSTS7000218), come back and set it to <strong>Yes</strong>.</li>
           <li>Open <strong>Certificates &amp; secrets</strong> and make sure there are no client secrets. A desktop app must not have one.</li>
           <li>Open <strong>API permissions → Add a permission → Microsoft Graph → Delegated permissions</strong>. Tick <strong>Files.ReadWrite.AppFolder</strong> and click <strong>Add permissions</strong>. You can remove User.Read; TM Toolset doesn’t need it.</li>
           <li>Click <strong>Grant admin consent for</strong> your organisation and confirm. A green tick shows in the Status column, so technicians never see a consent screen.</li>
           <li>Choose who signs in. Best is a separate licensed account, such as reports@, with OneDrive and nothing else. Sign in to OneDrive in a web browser once with that account, so its OneDrive exists.</li>
+          <li>Nothing needs changing in Conditional Access. If your organisation uses a <strong>Token protection</strong> or <strong>Require compliant device</strong> policy, tell the developer before testing, as either could block the sign-in.</li>
           <li>In Syncro, check the API token in Settings has <strong>Tickets – Edit</strong> and <strong>Tickets – View Details</strong>.</li>
           <li>Back here, paste the two IDs, press <strong>Save and sign in</strong>, sign in with that account in your web browser, then press <strong>Test</strong>. Try it first on a dummy ticket with a report that has no customer details.</li>
         </ol>

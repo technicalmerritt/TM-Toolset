@@ -150,6 +150,9 @@
         if (c.hint) {
           const hint = el('span', 'tmprompt-hint', String(c.hint));
           hint.id = 'tmPromptHint' + (++hintN);
+          // Read once, as the box's description, not a second time as part of
+          // its name (the hint sits inside the label so it shows under it).
+          hint.setAttribute('aria-hidden', 'true');
           box.setAttribute('aria-describedby', hint.id);
           text.appendChild(hint);
         }

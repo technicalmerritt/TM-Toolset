@@ -354,6 +354,9 @@
   // ---------- Send to Syncro: a private technician note, then a public summary ----------
   function setSent(kind, title, body, actions) {
     const box = els.sent;
+    // A button in the box had the focus (Try again, Sign in): redrawing the
+    // box removes it, so put the focus back in the box rather than lose it.
+    const hadFocus = !!(kind && document.activeElement && box.contains(document.activeElement));
     box.textContent = '';
     if (!kind) { box.hidden = true; box.className = 'rep-sent'; return; }
     box.className = 'rep-sent rep-sent--' + kind;
@@ -381,6 +384,10 @@
       statusPicker(box);
     }
     box.hidden = false;
+    if (hadFocus) {
+      const first = box.querySelector('button');
+      try { if (first) first.focus(); else { box.tabIndex = -1; box.focus(); } } catch { /* ignore */ }
+    }
   }
 
   // ---------- after sending: stop the timer, set the status (each only on a click) ----------
@@ -488,16 +495,30 @@
     if (how === 'summary') return { title: 'Sent to ticket #' + tk.number, body: 'The customer’s summary is a public comment, and ' + IN_ATTACHMENTS };
     return { title: 'Sent to ticket #' + tk.number, body: 'Your detailed copy is a private note, the customer’s summary is a public comment, and ' + IN_ATTACHMENTS };
   }
+  function msCardRefresh() {
+    try { if (window.tmMsAccount) window.tmMsAccount.refresh(); } catch { /* the Settings card catches up later */ }
+  }
   async function startAttach(tk, mine, how) {
-    if (attachBusy || !attachAvailable()) return;
-    attachBusy = true;
+    if (!attachAvailable()) return;
     const here = () => built === mine;
+    if (attachBusy) {
+      // Another report's PDF is still being added (or a sign-in is open). The
+      // notes are on the ticket, so say so and offer Try again for the PDF.
+      const why = 'TM Toolset is still adding another PDF to a ticket, or waiting for a Microsoft 365 sign-in. When that has finished, press Try again.';
+      if (here()) setSent('warn', 'Notes sent to ticket #' + tk.number + ', but the PDF was not added', why,
+        [{ label: 'Try again', primary: true, id: 'reportSentRetry', onClick: () => startAttach(tk, mine, how) }, showPdfAction()]);
+      else toast('The PDF was not added to ticket #' + tk.number + '. ' + why, 'error');
+      return;
+    }
+    attachBusy = true;
     if (here()) setSent('warn', 'Adding the PDF to ticket #' + tk.number + '…', 'Your notes are on the ticket. Syncro is collecting the PDF from OneDrive; this usually takes under a minute.');
     let r;
     try { r = await window.report.attachToTicket({ ticketNumber: String(tk.number) }); }
     catch { r = { ok: false, error: 'TM Toolset could not ask for the PDF to be added. Click Try again, or add the PDF to the ticket by hand.', code: 'failed', retry: true }; }
     attachBusy = false;
     if (r && r.ok) mine.posted.pdf = true;
+    // The sign-in may have been removed meanwhile (Microsoft said it was no longer good).
+    msCardRefresh();
     if (!here()) {
       if (r && r.ok) toast('The PDF was added to ticket #' + tk.number + '.');
       else toast('The PDF was not added to ticket #' + tk.number + '. ' + ((r && r.error) || '') + ' Add it to the ticket by hand.', 'error');
@@ -523,13 +544,14 @@
     setSent('warn', 'Notes sent to ticket #' + tk.number + ', but the PDF was not added', body, acts);
   }
   async function signInThenAttach(tk, mine, how) {
-    if (attachBusy || !window.msAccount || typeof window.msAccount.signIn !== 'function') return;
+    if (!window.msAccount || typeof window.msAccount.signIn !== 'function') return;
+    if (attachBusy) { toast('TM Toolset is still adding another PDF to a ticket, or waiting for a sign-in. Try again when that has finished.', 'error'); return; }
     attachBusy = true;
     if (built === mine) setSent('warn', 'Waiting for you to sign in to Microsoft 365…', 'Finish signing in in your web browser. TM Toolset then adds the PDF to ticket #' + tk.number + ' by itself. It stops waiting after 5 minutes.');
     let r;
     try { r = await window.msAccount.signIn(); } catch { r = { ok: false, error: 'Microsoft 365 sign-in didn’t work. Click Try again.' }; }
     attachBusy = false;
-    try { if (window.tmMsAccount) window.tmMsAccount.refresh(); } catch { /* the Settings card catches up later */ }
+    msCardRefresh();
     if (r && r.ok) { startAttach(tk, mine, how); return; }
     if (built !== mine) { toast('Microsoft 365 sign-in didn’t finish, so the PDF was not added to ticket #' + tk.number + '.', 'error'); return; }
     setSent('warn', 'Notes sent to ticket #' + tk.number + ', but the PDF was not added', (r && r.error) || 'Microsoft 365 sign-in didn’t work. Click Try again.',
@@ -608,6 +630,7 @@
       const wantPdf = !!(attachBox && msReady && attachBox.checked === true);
       // The PDF goes on the ticket from the saved file, so save it first.
       if (wantPdf && !pdfSaved) {
+        if (built !== mine) { toast('The ticket or the report changed, so nothing was posted. Build the report again.', 'error'); return; }
         await doPdf();
         if (!pdfSaved || built !== mine) {
           toast('The PDF wasn’t saved, so nothing was posted to ticket #' + tk.number + '. Press Send to Syncro again and save the PDF, or untick “Add the PDF to the ticket’s attachments”.', 'error');

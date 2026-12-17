@@ -17,8 +17,10 @@
 // Before anything leaves the PC, the PDF's bytes must still match the SHA-256
 // main recorded when it saved them (report-ipc), so only that PDF is sent.
 // Nothing is ever retried by itself: a slow success plus a retry would give
-// two copies. Try again first reads the ticket for the name sent last time
-// (also after a 5xx from Syncro, which does not prove the file wasn't taken).
+// two copies. The one exception is Syncro's rate limit (HTTP 429): that is a
+// refusal, so after waiting a minute the same request is made once more.
+// Try again first reads the ticket for the name sent last time (also after a
+// 5xx from Syncro, which does not prove the file wasn't taken).
 // No sharing link is made. The download link, tokens and the customer's name
 // never reach the renderer or the log; the log gets step names and HTTP
 // status only.
@@ -52,6 +54,8 @@ const MSG = {
   busy: 'The PDF is already being added to a ticket. Wait for that to finish.',
   bad: 'That request was not understood, so nothing was sent. Try again.',
   appfolder: 'OneDrive refused the app folder. Ask the developer to switch to the Files.ReadWrite fallback.',
+  syncroBadRequest: 'Syncro didn’t understand the request to add the PDF (HTTP 422), so it wasn’t added. Add the PDF to the ticket by hand, and tell the developer.',
+  offlineAfterSend: 'The PDF was sent to Syncro, but this PC went offline before TM Toolset could check it arrived. Connect to the internet, then click Try again: it checks the ticket first, so it never adds a second copy.',
   quota: 'OneDrive has no room or isn’t set up for this account. Sign in to OneDrive in a browser once, free some space, then click Try again.',
 };
 const notFound = (n) => 'Ticket #' + n + ' wasn’t found in Syncro. Check the ticket number on the report.';
@@ -201,7 +205,15 @@ function createAttacher(deps) {
     const pdfKey = [pdf.path, sha].join('|');
     const prev = pending.get(id);
     const same = !!(prev && prev.pdfKey === pdfKey);
-    const before = await readAttachments(base, syn.token, id, 'recheck', ticketNumber);
+    // Syncro allows 180 requests a minute: on a 429, wait a minute once.
+    let before;
+    try { before = await readAttachments(base, syn.token, id, 'recheck', ticketNumber); }
+    catch (e) {
+      if (!(e instanceof StepError) || e.code !== 'syncroBusy') throw e;
+      log('report attach', 'syncro busy', 'waiting', 'step recheck (HTTP 429)');
+      await sleep(t.rateWaitMs);
+      before = await readAttachments(base, syn.token, id, 'recheck', ticketNumber);
+    }
     if (same && hasFile(before, prev.filename)) {
       pending.delete(id);
       log('report attach', 'confirmed', 'ok', 'it arrived after the last try');
@@ -254,7 +266,14 @@ function createAttacher(deps) {
       // Remembered before sending: if the answer is lost, Syncro may still
       // have taken it, and Try again must look for this name first.
       pending.set(id, { filename, pdfKey });
-      const post = await syncroCall(base, syn.token, 'POST', '/tickets/' + id + '/attach_file_url', { files: [{ url, filename }] }, 'syncro');
+      let post = await syncroCall(base, syn.token, 'POST', '/tickets/' + id + '/attach_file_url', { files: [{ url, filename }] }, 'syncro');
+      // A 429 is a refusal (nothing was taken), so asking once more after a
+      // minute can never make a second copy.
+      if (post.status === 429) {
+        log('report attach', 'syncro busy', 'waiting', 'step syncro (HTTP 429)');
+        await sleep(t.rateWaitMs);
+        post = await syncroCall(base, syn.token, 'POST', '/tickets/' + id + '/attach_file_url', { files: [{ url, filename }] }, 'syncro');
+      }
       if (post.status < 200 || post.status >= 300) {
         // A 5xx (often a gateway timing out) does not say Syncro didn't take
         // it, so Try again must still look for this name first. Only a
@@ -263,6 +282,8 @@ function createAttacher(deps) {
         if (post.status === 401 || post.status === 403) throw new StepError('syncroAuth', MSG.syncroAuth, 'syncro', post.status);
         if (post.status === 404) throw new StepError('notFound', notFound(ticketNumber), 'syncro', post.status, false);
         if (post.status === 429) throw new StepError('syncroBusy', MSG.syncroBusy, 'syncro', post.status);
+        // A 422 is a fault in the request itself: trying again cannot help.
+        if (post.status === 422) throw new StepError('syncroFail', MSG.syncroBadRequest, 'syncro', post.status, false);
         throw new StepError('syncroFail', syncroFail(post.status), 'syncro', post.status);
       }
       log('report attach', 'syncro accepted', 'ok');
@@ -270,11 +291,13 @@ function createAttacher(deps) {
       // ---- 5. wait for it to show on the ticket ----
       const end = now() + t.pollMaxMs;
       let backedOff = false;
+      let lastOffline = false; // the latest read could not reach Syncro at all
       while (now() < end) {
         await sleep(t.pollMs);
         let list;
-        try { list = await readAttachments(base, syn.token, id, 'confirm', ticketNumber); }
+        try { list = await readAttachments(base, syn.token, id, 'confirm', ticketNumber); lastOffline = false; }
         catch (e) {
+          lastOffline = e.code === 'offline';
           if (e.code === 'syncroBusy' && !backedOff) { backedOff = true; await sleep(t.rateWaitMs); continue; }
           if (e.code === 'offline' || e.code === 'syncroFail' || e.code === 'syncroBusy') continue;
           throw e;
@@ -285,6 +308,9 @@ function createAttacher(deps) {
           return { state: 'done' };
         }
       }
+      // Offline at the end: it is not known whether Syncro took it, so say
+      // that (Try again checks the ticket first) rather than "not collected".
+      if (lastOffline) throw new StepError('offline', MSG.offlineAfterSend, 'confirm', 0);
       throw new StepError('notCollected', MSG.notCollected, 'confirm', 0);
     } finally {
       // ---- 6. the OneDrive copy goes, whatever happened ----
@@ -300,7 +326,7 @@ function createAttacher(deps) {
   async function attach(args) {
     const n = isObj(args) && typeof args.ticketNumber === 'string' ? args.ticketNumber.trim().replace(/^#/, '') : '';
     if (!/^\d{1,10}$/.test(n)) return { ok: false, error: MSG.bad, code: 'bad', retry: false };
-    if (busy) return { ok: false, error: MSG.busy, code: 'busy', retry: false };
+    if (busy) return { ok: false, error: MSG.busy, code: 'busy', retry: true };
     busy = true;
     log('report attach', 'started', 'ok');
     try {

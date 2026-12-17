@@ -1738,8 +1738,10 @@ Microsoft 365 tenant or Syncro account.** The feature stays switched off
   /tickets/{id}/attach_file_url` with `TM-Report-<ticket>-<yyyymmdd-hhmm>.pdf`
   → read the ticket every 15 seconds for up to 5 minutes (same name, or one
   more attachment) → `permanentDelete` (plain DELETE if that is refused) in a
-  finally. Never retried by itself; **Try again** first reads the ticket for
-  the name sent last time, so there are never two copies.
+  finally. Never retried by itself, except that a Syncro rate-limit refusal
+  (HTTP 429) is waited out for a minute and asked once more; **Try again**
+  first reads the ticket for the name sent last time, so there are never two
+  copies.
 - **Start-up clean-up:** 30 seconds after start, when a sign-in is saved,
   leftover `<uuid>.pdf` files older than 15 minutes in the app folder are
   deleted. Only the count is logged.
@@ -1757,8 +1759,9 @@ Microsoft 365 tenant or Syncro account.** The feature stays switched off
 
 ### 32b. Owner's one-off setup in Entra (also behind Setup steps)
 
-1. Go to entra.microsoft.com and sign in as a Global Administrator (or
-   Application Administrator).
+1. Go to entra.microsoft.com and sign in as a Global Administrator (or an
+   Application Administrator, with a Privileged Role Administrator for the
+   consent step).
 2. Entra ID → App registrations → New registration.
 3. Name: **TM Toolset Reports** (this becomes the OneDrive folder
    `Apps/TM Toolset Reports`; don't rename it later).
@@ -1777,8 +1780,10 @@ Microsoft 365 tenant or Syncro account.** The feature stays switched off
 10. **Grant admin consent** for the organisation.
 11. Sign in with a separate licensed account such as reports@ with OneDrive
     and nothing else; open OneDrive in a browser once with it first.
-12. Check the Syncro API token has Tickets – Edit and Tickets – View Details.
-13. In TM Toolset: paste the IDs, Save and sign in, then Test.
+12. Nothing to change in Conditional Access; if the tenant has a Token
+    protection or Require compliant device policy, say so before testing.
+13. Check the Syncro API token has Tickets – Edit and Tickets – View Details.
+14. In TM Toolset: paste the IDs, Save and sign in, then Test.
 
 If a stick is lost: **Revoke sessions** on that account in Microsoft 365.
 
@@ -1844,3 +1849,45 @@ Left as designed: the listener also answers on `::1` (loopback) when the
 port is free; any first request that is not the right one ends the sign-in
 (another program on the PC can cancel it but never complete it); the
 start-up clean-up reads the first 200 items of the app folder only.
+
+### 32e. Correctness and UX review (fixed on the branch)
+
+Checked against the design and the approved sample: every Graph and Syncro
+call and status, token renewal timing, the poll, the private-note-only path,
+report rebuilt or ticket changed mid-send, PDF not yet saved, app closed
+mid-send, offline, Syncro 401/403/404/422/429, Graph 401/403/404/507, the
+AADSTS messages, the Settings card, the Setup steps and accessibility. Notes
+still post exactly as in 0.86.0. Fixed:
+
+- **A second report sent while the first PDF was still being added** posted
+  both notes but left the status box blank (no "sent", no Try again). It now
+  says the notes went on and offers Try again for the PDF.
+- **Syncro rate limit (HTTP 429)** on the request to collect the PDF, or on
+  the ticket read before the upload, failed at once. As the design says, it
+  now waits a minute once and asks once more (a 429 takes nothing, so this
+  can't make a second copy), then says "Syncro is busy".
+- **Syncro 422** (a fault in the request itself) offered Try again, which
+  can't help. It now says to add the PDF by hand and tell the developer.
+- **PC went offline after Syncro took the request:** the app said "Syncro
+  didn't pick up the report within 5 minutes", which may be untrue. It now
+  says the PC went offline before it could check, and Try again checks the
+  ticket first.
+- **The Settings card kept saying "Signed in"** after Microsoft refused the
+  saved sign-in during a send (it is wiped in main). The card now refreshes
+  after every send.
+- **Keyboard focus** was lost when Try again, Sign in, Save and sign in or
+  Sign out was pressed (the button is replaced or hidden). It now moves to
+  the status box or the button that takes its place.
+- **The greyed-out tick** was read with its reason twice by screen readers
+  (name and description). The reason is now the description only.
+- **Report rebuilt while the Send question was open** with the PDF not yet
+  saved: the new build's PDF was saved and the app then said it wasn't. It
+  now stops before saving anything.
+- **Setup steps** now match the design: the consent step needs a Privileged
+  Role Administrator if you're not a Global Administrator, the
+  public-client error can mention a client assertion, and a note on
+  Conditional Access.
+
+Left as designed: if Sign out is pressed while a send is still running, its
+OneDrive copy can't be deleted (no sign-in) and stays in the app folder until
+the next start with a sign-in; the clean-up runs at start-up only.

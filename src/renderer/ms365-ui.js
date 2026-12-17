@@ -15,9 +15,20 @@
     els.status.textContent = msg || '';
     els.status.style.color = kind === 'error' ? 'var(--danger)' : kind === 'ok' ? 'var(--ok-text, #7fd6a0)' : 'var(--text-dim)';
   }
+  let hadFocus = false;
   function setBusy(on) {
+    // A button that is disabled, or hidden when the view changes (Save and
+    // sign in, Sign out), drops the focus: put it back on the button that now
+    // stands in its place, so keyboard users don't lose their place.
+    if (on) hadFocus = !!(els.card && document.activeElement && els.card.contains(document.activeElement));
     busy = on;
     for (const b of [els.save, els.signOut, els.test]) if (b) b.disabled = on;
+    const act = document.activeElement;
+    const stillHere = !!(act && els.card && els.card.contains(act) && !act.disabled && act.getClientRects().length);
+    if (!on && hadFocus && els.card && !stillHere) {
+      const next = els.in.hidden ? els.save : els.test;
+      try { next.focus(); } catch { /* ignore */ }
+    }
   }
 
   async function refresh() {
