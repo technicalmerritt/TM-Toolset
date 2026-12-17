@@ -127,6 +127,10 @@ function register(ipcMain, deps) {
     if (err) return { ok: false, error: 'The folder could not be opened.' };
     return { ok: true, data: true };
   }));
+
+  // For main's job checks: a restore is busy from the moment it is accepted,
+  // before its PowerShell has started (it reads the NAS login first).
+  return { restoreBusy: () => restorer.isBusy() };
 }
 
 module.exports = { register };

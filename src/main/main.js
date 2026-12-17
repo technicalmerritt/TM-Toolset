@@ -75,6 +75,7 @@ function isElevated() {
 // short? A PowerShell script, a driverpack download, or a boot-stick job.
 let isBootBusy = () => false;   // set once the boot drive handlers are registered
 let isBootRepairBusy = () => false;   // set once the boot repair handlers are registered
+let isRestoreBusy = () => false;      // set once Restore files is registered (true from its first check, before PowerShell starts)
 let placeBootFixLauncher = async () => ({ ok: false });   // set with them: TM-BootFix.cmd next to the exe
 // A boot repair gives a customer drive's boot partition a temporary letter and
 // writes to it: a backup, an image, a partition change or a stick erase must not
@@ -83,12 +84,12 @@ const BOOT_REPAIR_RUNNING_MSG = 'A boot repair is running. Wait for it to finish
 const bootRepairRefusal = () => { try { return isBootRepairBusy() ? { ok: false, refused: true, error: BOOT_REPAIR_RUNNING_MSG } : null; } catch { return null; } };
 let _updateBusy = false;        // an update is being downloaded or copied over the app
 function jobsRunning() {
-  try { return psActiveCount() > 0 || !!packChild || !!isBootBusy() || !!isBootRepairBusy() || _updateBusy; } catch { return false; }
+  try { return psActiveCount() > 0 || !!packChild || !!isBootBusy() || !!isBootRepairBusy() || !!isRestoreBusy() || _updateBusy; } catch { return false; }
 }
 // The same, leaving out boot repair itself: what a boot repair checks before it starts,
 // and again after its confirm dialog (by then its own busy flag is set).
 function otherJobsRunning() {
-  try { return psActiveCount() > 0 || !!packChild || !!isBootBusy() || _updateBusy || loadTestRunning(); } catch { return true; }
+  try { return psActiveCount() > 0 || !!packChild || !!isBootBusy() || !!isRestoreBusy() || _updateBusy || loadTestRunning(); } catch { return true; }
 }
 // The 3-minute load test (Thermals): a repair does not start during one, as a
 // thermal trip would cut the repair off half way through writing boot files.
@@ -5771,9 +5772,13 @@ function registerIpc() {
   require('./ms-auth').register(ipcMain, msAuth, { log: tmLog });
   // ---- Stored backups on the NAS and Restore files (backup:nav*Stored, backup:navCount, backup:restore*) ----
   // Restore files writes to this PC's drive, so it refuses while a boot repair runs.
-  // (NAS delete and the list only touch the NAS, so they carry on; and a restore runs
-  // through PowerShell, so a boot repair already refuses to start while one runs.)
-  require('./backup/stored-ipc').register(ipcMain, { getDataDir, settings, tmLog, shell, safe, backupProgress, diskBusy: bootRepairRefusal });
+  // (NAS delete and the list only touch the NAS, so they carry on.) A restore counts
+  // as a job from the moment it is accepted, not only once its PowerShell has started,
+  // so a boot repair asked for in between refuses too.
+  {
+    const st = require('./backup/stored-ipc').register(ipcMain, { getDataDir, settings, tmLog, shell, safe, backupProgress, diskBusy: bootRepairRefusal });
+    if (st && typeof st.restoreBusy === 'function') isRestoreBusy = st.restoreBusy;
+  }
   // ---- Customer report and its per-ticket job record (jobrec:*, report:snapshot/scanFacts/backupHeld/branding/setTechnician/attachToTicket) ----
   require('./report-ipc').register(ipcMain, { getDataDir, getMachineId, readConfig, updateConfig, readPcbSettings, brandName, exportDefaultPath, dialog, BrowserWindow, app, shell, scanner, runPowerShellScript, tmLog, getWindow: () => mainWindow,
     msAuth, getSyncro: () => settings.getForApi(), lookupTicket: (o) => syncro.lookupTicket(o), syncro });
