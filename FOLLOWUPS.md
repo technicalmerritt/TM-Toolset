@@ -1910,6 +1910,138 @@ failed step). Built and tested in a Linux container only.
 scrap disk.** Until then, keep using the command line or TM-BootFix.cmd's
 manual steps for real jobs.
 
+### 30f. Temporary letter check (fix after the first bench run)
+
+**What went wrong.** On the first real bench run (0.87.0/0.88.0) "Drive
+checked, still the same one" ticked, then "Give the boot partition a
+temporary drive letter" failed with "The temporary drive letter did not point
+at the boot partition, so nothing was written." Nothing was written, as
+designed.
+
+**Cause (inferred, not yet confirmed on Windows).** The engine checked the
+new letter in one place only: Windows' partition list from the Storage
+cmdlets (Get-Partition), read once, straight after the letter was given.
+Microsoft's documentation says that list is a cache (Update-HostStorageCache
+"re-enumerates Disk, Partition and Volume objects"), and that the Storage
+service may refuse a letter for an EFI partition, in which case the engine
+gives it with mountvol instead. A letter given that way, or one Windows has
+not finished adding, is not in the cached list, so a correct letter looked
+missing. The same check ran again after the backup.
+
+**What changed** (branch fix/bootrepair-letter):
+- The letter is accepted if the partition list shows it on exactly the
+  planned boot partition, **or** if Windows' own drive-letter list (mountvol;
+  Win32_Volume only on a system with no mountvol) says it is the planned
+  partition's volume and the
+  partition list has that volume on exactly the planned partition (same disk
+  ID, offset, size and partition ID). The two must agree. A letter shown on
+  another partition, or on two, is still refused at once.
+- It asks again for up to about 10 seconds, refreshing the Storage list
+  first (when the system has Update-HostStorageCache). Same check after the
+  backup. The diskpart fallback tier is unchanged (no volume IDs there).
+- If giving the letter reports failure but the letter is on the planned
+  partition, the repair carries on; if it is on something else, it is left
+  alone. Removing the letter waits for it to go and still only uses
+  mountvol /D while the letter points at the planned partition. If the
+  Storage cmdlets and mountvol both refuse, diskpart gives the letter (disk
+  ID read again first).
+- Safety review on the same branch: while two connected drives carry the
+  planned disk ID (a clone), no letter is accepted (label `two-disks`).
+  diskpart only gives or removes the letter after `detail partition` shows
+  that partition number is the planned partition (offset and partition ID),
+  and only removes it while diskpart shows the letter on it, in both tiers.
+  Each Update-HostStorageCache is run as a job and given 15 seconds; one that
+  runs over is stopped and no more refreshes are asked for in that run.
+- A failure now adds one sentence saying which part failed, for example
+  "Windows did not show the new letter on the boot partition in time." or
+  "That letter was already in use by another drive." The app log and
+  TM-BootFix.cmd show the same short label (never a letter or an ID).
+
+- Correctness review on the same branch: mountvol's exit code is not
+  documented, so its answer is read from what it prints (exactly one volume;
+  its usage text, which lists every volume, never counts). A way of giving
+  the letter that reports success but leaves no letter no longer stops the
+  next way (Storage cmdlet, then mountvol, then diskpart). The log and
+  TM-BootFix.cmd now also say which way gave the letter (`how storage`,
+  `how mountvol` or `how diskpart`). If the check after the backup fails, the
+  progress list shows the backup as done (it finished) and the letter step as
+  the failed one.
+
+**Re-test on the same PC:** bench tests 1 to 6 in 30b again. If the letter
+step fails again, note the extra sentence on the failure card (or the label
+in the log, for example `detail not-seen, how mountvol`): it says which part
+failed and which way the letter was given. Even when it works, the `how`
+label in the log confirms which cause it was.
+
+### 30g. Failing-drive warning and Windows recovery after a repair
+
+**Failing drive.** The scan now reads the health of each drive that holds a
+Windows install: Windows' health and operational status, the reliability
+counter (wear, temperature, power-on hours) and SMART's failure prediction.
+It is given 20 seconds in all; a read that hangs is left behind and the drive
+shows as unknown. Serial numbers are never read.
+- Same bands as the Drives tab: health is 100 minus wear, capped at 40 when
+  Windows' health is anything but Healthy (as the Drives tab does; for
+  "Unknown" only with live readings on an internal drive, so a USB caddy is
+  never a false alarm). **Below 55% is failing** (the Drives tab's Failing
+  band), 55 to 84% is worn. Windows' own failure flags (Unhealthy, Warning,
+  Predictive Failure, SMART PredictFailure) also count as failing; when only
+  a flag says so, no percentage is shown (never "failing, 98% health").
+- A USB caddy that does not pass SMART on (no temperature or power-on hours)
+  is unknown: no warning, no pill.
+- Failing: a warning first on the plan ("This drive is failing (1% health
+  left). Copy the customer's data off first: ..."), one line in the start
+  confirmation (and the format dialog), a red pill on the install card, a
+  line in the ticket note, and the same in TM-BootFix.cmd. Worn: an amber
+  pill and a note line only. The repair is never blocked.
+- The page and the log only get the state and a whole percentage.
+- A health read stuck in a driver or WMI call is left on its own thread, and
+  PowerShell would wait for it before the process ends. So when a read was
+  given up on, the engine ends its process as soon as its answer is written
+  (scan and TM-BootFix.cmd).
+- The Drives tab also uses full SMART (ATA attributes, NVMe spare, media
+  errors), so its percentage can differ from this one on the same drive.
+
+**Windows recovery (WinRE).** Microsoft's BCDBoot page says bcdboot erases an
+existing boot entry for that Windows and its values unless /m is used, so a
+repair can unlink Windows recovery. Not automated, on purpose: `/m` merges
+from "the current BCD store" (unclear which store on a bench PC, and old values
+may carry the fault), and `reagentc /enable` or `/setreimage` act on the
+running PC's own boot menu and firmware, not the customer's drive. Microsoft
+documents that a lone `reagentc /enable` does not put back a deleted recovery
+boot entry while reagentc still thinks recovery is on (the push-button reset
+article: the first run cleans up, the second enables), and its "Add an update
+package to Windows RE" page uses `reagentc /disable` then `reagentc /enable`
+so recovery is "correctly configured for your Windows installation". Instead,
+the check after bcdboot reads the same `bcdedit /store` output it already
+reads (no new command, still on the checked temporary letter). It looks for the
+Windows entry's `recoverysequence` pointing at a RAM-disk `.wim` entry. Linked:
+a passed check. Not linked or unclear: the result card, the ticket note and
+TM-BootFix.cmd say "When Windows starts, open Command Prompt as administrator
+and type reagentc /disable, then reagentc /enable. That switches Windows
+recovery back on: reagentc /info should then say Enabled." It is never a
+failed check. The log says `recovery recovery-linked`, `-not-linked` or
+`-unknown`.
+
+**Bench test (Windows):**
+1. A good drive in a caddy, then a USB stick or caddy known to hide SMART:
+   look for no health pill and no warning. Check the scan time is no
+   longer than before. The log line `scan ok ... failing 0`.
+2. A worn or failing drive (or a scrap one the Drives tab shows as Caution or
+   Failing): the pill and percentage should match the Drives tab, give or take
+   the full-SMART difference. On a failing drive, check the plan warning, the
+   start confirmation line, the note and `health failing` in the plan log
+   line. Do not repair a customer drive to test this.
+3. Repair a drive whose Windows has recovery on (`reagentc /info` on that PC
+   said Enabled). After the repair, note what the result card says about
+   recovery. Start the PC and run `reagentc /info` (note the status and the
+   BCD identifier), then try the recovery screen (Shift + Restart). Run
+   `reagentc /disable` then `reagentc /enable` and check `reagentc /info`
+   says Enabled and recovery starts. Report all of it, so the check
+   can be confirmed (or the wording changed) against real bcdboot behaviour.
+4. Same with "Repair with a fresh boot menu" (expect the next step every time)
+   and in TM-BootFix.cmd (same lines in the console).
+
 ## 32. Report PDF attached to the Syncro ticket through OneDrive (0.88.0)
 
 Built from the approved sample (sign-in remembered on the stick). Released in

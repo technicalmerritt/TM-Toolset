@@ -205,6 +205,23 @@
     return null;
   }
   function pill(p) { return el('span', 'br-pill br-pill--' + p[1], p[0]); }
+  // Drive health from the scan (the Drives tab's bands): a pill only when it matters.
+  function healthPct(e) { const n = Number(e && e.health && e.health.pct); return Number.isInteger(n) && n >= 0 && n <= 100 ? n : -1; }
+  function healthPill(e) {
+    const h = (e && e.health) || {};
+    const p = healthPct(e);
+    if (h.state === 'failing') return [p >= 0 ? 'Drive failing (' + p + '% health)' : 'Drive failing', 'bad'];
+    if (h.state === 'worn' && p >= 0) return ['Drive worn (' + p + '% health)', 'warn'];
+    return null;
+  }
+  function healthNote(e) {
+    const h = (e && e.health) || {};
+    const p = healthPct(e);
+    if (h.state === 'failing') return (p >= 0 ? 'failing, ' + p + '% health left' : 'Windows reports it as failing') + '. Advise the customer to copy their data off and replace the drive.';
+    if (h.state === 'worn' && p >= 0) return 'worn, ' + p + '% health left.';
+    if (h.state === 'ok' && p >= 0) return p + '%.';
+    return '';
+  }
 
   function renderPick() {
     const s = st.scan;
@@ -272,6 +289,7 @@
       const pills = el('div', 'br-cand__pills');
       const bp = bootPill(e); if (bp && !shares) pills.appendChild(pill(bp));
       const lp = lockPill(e); if (lp) pills.appendChild(pill(lp));
+      const hp = healthPill(e); if (hp && !sameDisk) pills.appendChild(pill(hp));
       if (newest && e.windows && e.windows.lastUsed && e.windows.lastUsed < newest) pills.appendChild(pill(['Older install', 'flat']));
       card.appendChild(pills);
       if (!e.offered) {
@@ -570,6 +588,9 @@
         else if (letterCheck) markStep(k, 'done', DONE.unletter);
         else markStep(k, 'held', s.wait);   // no answer from the engine: not known
       } else if (s.started && k < f) markStep(k, 'done', DONE[s.id]);
+      // The letter is checked again after the backup: a failure there is shown on the
+      // letter step, but the backup itself finished (the engine only reports it once checked).
+      else if (s.started && s.id === 'backup' && data.backup) markStep(k, 'done', DONE[s.id]);
       else markStep(k, 'wait', s.wait);    // never reached
     });
   }
@@ -628,6 +649,8 @@
       head(data.formatted ? 'Boot partition formatted, boot files rebuilt and checked' : 'Boot files rebuilt and checked');
       box.appendChild(el('p', null, winShort(e) + (L ? ' on ' + L + ':' : '') + ' now has working boot files. ' + (rescue ? 'Take the rescue stick out and restart the PC.' : 'Put the drive back in the PC and start it.')));
       box.appendChild(el('p', 'br-note', 'If the PC still doesn\'t start, check the BIOS is set to ' + (e.firmware === 'BIOS' ? 'legacy BIOS (CSM)' : 'UEFI') + ' and the drive is first in the boot order. The old boot files are saved on the stick.'));
+      // Rebuilding the boot menu can unlink Windows recovery (bcdboot replaces this Windows' entry).
+      if (data.recovery !== 'recovery-linked') box.appendChild(el('p', 'br-note', RECOVERY_NEXT));
     } else if (cancelled) {
       head('Stopped');
       box.appendChild(el('p', null, (r && r.error) || 'Stopped. Nothing was changed.'));
@@ -737,6 +760,8 @@
     else { show('plan'); focusEl(els.go); }
   }
 
+  const RECOVERY_NEXT = 'When Windows starts, open Command Prompt as administrator and type reagentc /disable, then reagentc /enable. That switches Windows recovery back on: reagentc /info should then say Enabled.';
+
   // ---------- Syncro note (only when the technician presses the button) ----------
   function noteHtml() {
     const l = st.last; const e = st.pick;
@@ -750,6 +775,9 @@
     const checks = Array.isArray(d.checks) ? d.checks : [];
     if (checks.length) out.push('<p>Checks:<br>' + checks.map((c) => (c.ok ? '✓ ' : '✗ ') + esc(c.text)).join('<br>') + '</p>');
     if (d.backup) out.push('<p>The old boot files were copied to the TM Toolset stick first (' + esc(plural(Number(d.backup.files) || 0, 'file', 'files')) + ').</p>');
+    const hn = healthNote(e);
+    if (hn) out.push('<p>Drive health (as Windows reads it): ' + esc(hn) + '</p>');
+    out.push('<p>Windows recovery: ' + esc(d.recovery === 'recovery-linked' ? 'still linked to this Windows.' : 'may not be linked any more. ' + RECOVERY_NEXT) + '</p>');
     const warns = (Array.isArray(d.warnings) ? d.warnings : []).filter((w) => w && w.text);
     if (warns.length) out.push('<p>Notes:<br>' + warns.map((w) => esc(w.text)).join('<br>') + '</p>');
     return out.join('');
