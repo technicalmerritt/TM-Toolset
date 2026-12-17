@@ -1,6 +1,6 @@
 {
-  "version": "0.85.5",
-  "notes": "Journey-audit fixes: part-finished NAS backups are registered and listed; the file backup carries on from an earlier run for the same ticket and PC, copies the most important folders first and has a gentle mode for failing drives; BitLocker and possibly-infected PC prompts before backups; restore point before Debloat; more accurate drive health, privacy score, crash count, repairs outcomes and report wording; en-GB dates.",
-  "zip": "tmtoolset-app-0.85.5.zip",
-  "sha256": "b3f827fca4fd50300093ca1e7f17cec319d483f72b86d096cfe9c2fe874f9324"
+  "version": "0.86.0",
+  "notes": "Customer report rework: the job records what it did, Finish runs the after-checks and opens a before-and-after report, Save as PDF, and Send to Syncro posts a private technician note plus a customer summary (or a private note only).",
+  "zip": "tmtoolset-app-0.86.0.zip",
+  "sha256": "b375bd9d3398a341c6a7e421d81c1ae6d528c45a43df1d0a18e6ba21bdeeefa1"
 }
