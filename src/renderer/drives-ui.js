@@ -9,9 +9,11 @@
   const surfaceByDisk = {}; // disk number -> last surface read test summary, feeds the health verdict
   const cardRefreshers = {}; // disk number -> () => re-evaluate that card's health ring
 
+  // The health sums and bands live in drive-verdict.js (window.TMDriveVerdict),
+  // shared with Boot repair so the two screens can never disagree about a drive.
+  const { arr, num, attrMap, rawOf, looksBridged, serialIsPlaceholder, smartIsPlaceholder, smartIsKnown, healthPct, healthClass, bandLabel } = window.TMDriveVerdict;
+
   function $(s) { return document.querySelector(s); }
-  function arr(v) { return Array.isArray(v) ? v : v == null ? [] : [v]; }
-  function num(v, d = 0) { return typeof v === 'number' && Number.isFinite(v) ? v : d; }
   function el(tag, cls, text) {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -44,89 +46,7 @@
   // Attributes where a non-zero RAW value is a bad sign.
   const RAW_BAD = new Set([5, 10, 184, 187, 188, 196, 197, 198, 199, 201, 171, 172, 181, 182]);
 
-  function attrMap(dr) {
-    const m = {};
-    for (const a of arr(dr.smartAttributes)) if (a && a.id != null) m[a.id] = a;
-    return m;
-  }
-  function rawOf(m, id) { return m[id] ? num(m[id].raw) : 0; }
   function hasAttr(m, id) { return !!m[id]; }
-
-  // A drive is "bridged" when it's reached through a USB enclosure/adapter or a
-  // SCSI translation layer. Those commonly block the drive's real SMART, so
-  // Windows hands back placeholder telemetry instead.
-  function looksBridged(dr) {
-    const bus = (dr.busType || '').toLowerCase();
-    const iface = (dr.interface || '').toLowerCase();
-    const model = (dr.model || '').toLowerCase();
-    return bus === 'usb' || bus === 'scsi' || iface === 'scsi' ||
-      /\busb\b|scsi disk device|nvme ?& ?sata|sata.?bridge|external/.test(model);
-  }
-  function serialIsPlaceholder(s) {
-    s = (s || '').trim();
-    return !s || /^0+$/.test(s) || /^[Ff]+$/.test(s);
-  }
-  // When a USB bridge blocks SMART, Windows' reliability counters return
-  // placeholder zeros — 0% wear, an all-zero serial, a generic "...SCSI Disk
-  // Device" model. Reading that as a genuine 0% wear / 100% health hides a worn
-  // drive behind a false green ring (exactly what HD Sentinel catches and we
-  // missed). Detect it so we can honestly say "can't read" instead of inventing
-  // a number. Real NVMe-log or ATA-passthrough data is never a placeholder.
-  function smartIsPlaceholder(dr) {
-    if (dr.nvme) return false;
-    if (arr(dr.smartAttributes).length > 0) return false;
-    const src = (dr.smartSource || '').toLowerCase();
-    if (src !== 'reliability-counter' && src !== 'none') return false;
-    const noLiveTelemetry = dr.temperatureC == null && !(num(dr.powerOnHours) > 0);
-    const ph = serialIsPlaceholder(dr.serial);
-    if (looksBridged(dr) && (ph || noLiveTelemetry)) return true; // bridge not passing SMART
-    if (ph && noLiveTelemetry) return true;                       // nothing real at all
-    return false;
-  }
-
-  // ---- Health %: data-integrity focused ----
-  function healthPct(dr, m) {
-    const nv = dr.nvme;
-    if (nv) {
-      let h = 100 - num(nv.percentageUsed);
-      // Available spare is a normalised 0–100 % (validated in drives.ps1), present
-      // only when real NVMe telemetry was read — so a reported 0 is a dead drive,
-      // not an absent field. The old `> 0` guard excluded exactly that worst case,
-      // leaving a spent-spare drive showing ~100% health (green). Catch spare at or
-      // below the drive's own threshold, AND treat 0% spare as effectively dead.
-      if (num(nv.spareThreshold) > 0 && num(nv.availableSpare) <= num(nv.spareThreshold)) h = Math.min(h, 20);
-      if (num(nv.availableSpare) <= 0) h = Math.min(h, 10);
-      if (num(nv.mediaErrors) > 0) h -= Math.min(45, 10 + num(nv.mediaErrors));
-      if (num(nv.criticalWarning) !== 0) h = Math.min(h, 25);
-      const hs = (dr.health || '').toLowerCase();
-      if (hs && hs !== 'healthy') h = Math.min(h, 40);
-      return Math.max(1, Math.min(100, Math.round(h)));
-    }
-    let h = 100;
-    const re = rawOf(m, 5), pend = rawOf(m, 197), unc = rawOf(m, 198) + rawOf(m, 187), crc = rawOf(m, 199);
-    if (re > 0) h -= Math.min(55, 8 + re * 2);
-    if (pend > 0) h -= Math.min(45, 12 + pend * 3);
-    if (unc > 0) h -= Math.min(55, 15 + unc * 3);
-    if (crc > 0) h -= Math.min(12, 2 + crc);
-    // Normalised value vs prefail threshold. The 0xD1 READ THRESHOLDS command is
-    // obsolete; SSDs, NVMe-behind-RAID/VMD and USB bridges routinely return
-    // absent or garbage thresholds, so a HEALTHY attribute can look "<= threshold"
-    // and used to pin health to a false 10%. Only trust a threshold that is a
-    // real prefail band value (1..253) AND is backed by the worst-ever value, and
-    // never hard-fail a drive Windows itself still calls Healthy.
-    const hs = (dr.health || '').toLowerCase();
-    const winHealthy = hs === 'healthy';
-    for (const a of arr(dr.smartAttributes)) {
-      if (a.threshold != null && a.value != null && a.threshold > 0 && a.threshold < 254) {
-        if (a.value <= a.threshold && a.worst != null && a.worst <= a.threshold) {
-          h = Math.min(h, winHealthy ? 56 : 10); // Caution, not Failing, when Windows says Healthy
-        } else if (a.value - a.threshold <= 12) h -= 12;
-      }
-    }
-    h -= num(dr.wearPct);
-    if (hs && hs !== 'healthy') h = Math.min(h, 40);
-    return Math.max(1, Math.min(100, Math.round(h)));
-  }
 
   // ---- Performance %: responsiveness focused ----
   function performancePct(dr, m) {
@@ -152,25 +72,6 @@
     return Math.max(1, Math.min(100, Math.round(p)));
   }
 
-  // Does this drive actually report SMART we can trust? USB enclosures usually
-  // don't, so we must NOT present a confident "100%" built on nothing.
-  function smartIsKnown(dr) {
-    if (smartIsPlaceholder(dr)) return false;
-    if (dr.nvme) return true;
-    if (arr(dr.smartAttributes).length > 0) return true;
-    const src = (dr.smartSource || '').toLowerCase();
-    if (src === 'nvme-log' || src === 'ata-passthrough') return true;
-    // Reliability counters only count as real if the drive is actually giving
-    // live telemetry. The USB-bridge placeholder (0% wear, all-zero serial, no
-    // temperature/hours) is already excluded by smartIsPlaceholder above; here
-    // we accept genuine live temperature/hours, or a wear figure backed by a
-    // real (non-placeholder) serial.
-    if (src === 'reliability-counter') {
-      if (dr.temperatureC != null || num(dr.powerOnHours) > 0) return true;
-      if (dr.wearPct != null && !serialIsPlaceholder(dr.serial)) return true;
-    }
-    return false;
-  }
   // A number standing for this particular drive (its serial and model run
   // through a short hash), so a result never moves to another drive that is
   // given the same disk number and size, such as the next one put in a dock.
@@ -270,7 +171,7 @@
       };
     }
     pct = Math.max(1, Math.min(100, Math.round(pct)));
-    const label = pct >= 85 ? 'Healthy' : pct >= 55 ? 'Caution' : 'Failing';
+    const label = bandLabel(pct);
     if (known && !surf) reasons.push('Based on SMART only. Run a Surface read test to confirm the physical media is actually reading well.');
     return { pct, cls: healthClass(pct), label, basis, reasons };
   }
@@ -321,7 +222,6 @@
     return null;
   }
 
-  function healthClass(p) { return p >= 85 ? 'good' : p >= 55 ? 'warn' : 'bad'; }
   function tempClass(t) { return t >= 60 ? 'bad' : t >= 50 ? 'warn' : 'good'; }
 
   async function load() {

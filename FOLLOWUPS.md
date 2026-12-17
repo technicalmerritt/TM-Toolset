@@ -1694,7 +1694,7 @@ Both reviews passed: privacy and security (four fixes), then correctness
 - Data and Won't start jobs on a bench PC: leave out Health now (29f)?
 - The record follows the first ticket loaded after a job starts (29e).
 
-## 30. Boot repair screen (0.87.0 to 0.88.1)
+## 30. Boot repair screen (0.87.0 to 0.88.2)
 
 A new **Boot repair** item in the menu, under Boot drive. It rebuilds a PC's
 Windows boot files (the diskpart and bcdboot steps) without the command line.
@@ -2001,6 +2001,8 @@ shows as unknown. Serial numbers are never read.
   (scan and TM-BootFix.cmd).
 - The Drives tab also uses full SMART (ATA attributes, NVMe spare, media
   errors), so its percentage can differ from this one on the same drive.
+  Fixed in the app by 30i (the worse of the two counts); TM-BootFix.cmd still
+  uses this check only and now says so.
 
 **Windows recovery (WinRE).** Microsoft's BCDBoot page says bcdboot erases an
 existing boot entry for that Windows and its values unless /m is used, so a
@@ -2062,6 +2064,127 @@ is the next fix.
 
 Bench: re-run 30b tests 1 to 6, then the 30f and 30g bench steps, on a scrap
 disk before using it on a customer's PC.
+
+### 30i. Boot repair uses the Drives tab's full SMART reading (fix/bootrepair-smart)
+
+**What went wrong.** Boot repair's failing-drive warning (30g) read only
+Windows' own counters. The Drives tab (Drive Health) also reads full SMART:
+reallocated and pending sectors on a hard drive, spare and media errors on an
+NVMe drive. So a drive the Drives tab showed as 1% Failing could get no
+warning in Boot repair, and the ticket note could even say 100%. This
+happened on the bench: a repair was tried on a drive the Drives tab showed at
+1%.
+
+**What changed.**
+- The health sums and bands moved out of `drives-ui.js` into one shared file,
+  `src/renderer/drive-verdict.js` (`window.TMDriveVerdict`, loaded by a
+  script tag just before `drives-ui.js`). Drive Health uses it, Boot repair
+  uses it, and main's boot repair rules require the same file for the "worse
+  of two readings" rule. The code was moved, not rewritten: Drive Health gives
+  exactly the same answers and the same page (checked on 2,500 drives and in
+  Chromium, before and after).
+- When a plan is shown, Boot repair reads Drive Health's view of every disk in
+  that scan through the existing `drives:list` (once per scan; Look again reads
+  again). No new IPC channel. A record counts only if it has the same disk
+  number and the same size (Drive Health gives GiB, the scan GB; within
+  1.5 GB). Only when a size is missing does the model have to match. Its
+  verdict is Drive Health's own (`tmDriveAssess`): SMART plus any surface read
+  test Drive Health already has of that very drive. Drive Health only reuses a
+  surface test for the same number, size and its own drive hash, so a test of
+  another drive in the same bay is never used. The records are reduced to a
+  state and a percentage straight away; Boot repair never reads, keeps, shows
+  or logs a serial number.
+- The worse of the two verdicts counts (Windows' own check from the scan, and
+  Drive Health's). Unknown never hides a known reading; both unknown means no
+  warning, as before. For the same state the lower percentage is shown.
+  Failing in either: the plan warning, the start confirmation line (and the
+  format dialog), the red pill and the ticket line, with the same words as 30g.
+  Worn: the amber pill. A better Drive Health reading never removes Windows'
+  failing warning.
+- Main words everything: the page sends the reading with the plan, start and
+  format requests (`health: { state, pct }` only, coerced in the preload);
+  main keeps the worse of it and its own, so the page can only make the
+  warning stronger. The ticket note uses the health main confirmed with.
+- Timing: the plan shows at once; when the reading arrives (`drives:list` can
+  take a while) the plan is made again with it and the warning appears. If
+  Start is pressed while the reading is still on its way, the screen says
+  "Reading the drive's health first. This can take up to a minute" and waits
+  for it (up to 65 seconds: `drives:list` itself is stopped after 60), then
+  main's confirmation uses the latest verdict. A reading that fails or never
+  comes does not stop the repair; Windows' own check stands.
+- The ticket note says where the health came from: "(Drive Health and
+  Windows' own check)" when Drive Health's reading was used, "(as Windows
+  reads it)" otherwise. (Not "full SMART": Drive Health's reading can come
+  from Windows' reliability counters or a surface read test alone.) The app log adds `smart failing` (or ok, worn) beside `health`
+  on the plan and start lines: state codes only.
+- TM-BootFix.cmd (no app, no Drive Health) keeps Windows' own check and now
+  says so under the list: "Drive health here is Windows' own check only (not
+  full SMART), so a failing drive can show no warning. If in doubt, copy the
+  customer's data off first."
+
+**Choices made.**
+- A Drive Health reading from earlier in the session (before this scan) is
+  not used on its own: without the serial, Boot repair cannot prove it is the
+  same physical drive (disk numbers move when caddies are swapped). The fresh
+  read is matched by number and size instead, and Drive Health's kept surface
+  tests are matched by its own drive hash.
+- Matching is by disk number and size, not model: the scan's model comes from
+  the Storage cmdlets and the Drives tab's from Win32_DiskDrive or the USB
+  bridge, and they may not match word for word (not checked on Windows). So if
+  a drive is swapped for another of the same size in the same bay after Look
+  again, the plan can show the new drive's reading. The repair itself is still
+  safe: the engine re-checks the disk ID before writing and refuses a changed
+  drive, and Look again reads both again.
+- Start waits for the whole of `drives:list` (review fix: it first gave up
+  after 8 seconds). A failing drive is often what makes the SMART read slow,
+  so giving up early would have dropped the warning on exactly that drive.
+  The wait only happens when Start is pressed before the reading is back,
+  and the reading starts as soon as the plan is shown.
+
+**Tests (Linux, stubbed IPC).** `scratchpad/fix-brsmart.test.js`: 100 checks
+on the branch; on c204bfe 60 fail (the new checks). Boot repair suites as
+before (only the known version and FOLLOWUPS checks fail); the old preload
+check in rv-bootrepair fails because plan/run/formatEsp now also send the
+reading (an adapted copy passes). Two Drive Health suites read drives-ui.js on
+its own and need drive-verdict.js loaded first (adapted copies pass).
+
+**Bench test (Windows).**
+1. A drive the Drives tab shows as Failing because of reallocated or pending
+   sectors while Windows still calls it Healthy (a scrap drive). In Boot
+   repair, pick it: the plan should show "This drive is failing (N% health
+   left)" within a few seconds, with the same N as the Drives tab. Press Back:
+   the card has the red pill. Press Repair at once after the plan shows: the
+   start confirmation must have the failing line. Cancel there. Check the log
+   line `plan ok ... health failing, smart failing`.
+2. A good drive in a caddy: no pill, no warning; the plan shows as quickly as
+   before. Note how long `drives:list` takes on that PC (Drives tab Refresh),
+   and in the rescue system (Medicat): Start waits for it when pressed
+   straight after the plan shows, for up to a minute.
+3. A caddy that hides SMART: no warning, and the note says "(as Windows reads
+   it)".
+4. Compare the model names: note whether the Drives tab and Boot repair show
+   the same model for the same drive (internal and in a caddy). If they
+   always match, matching could also require the model (see Choices).
+5. TM-BootFix.cmd: the new line under the list reads correctly at 80 columns.
+
+### 30j. Release 0.88.2
+
+0.88.2 adds section 30i on top of 0.88.1: Boot repair's drive health verdict
+is now the worse of Windows' own check and the Drives tab's reading, so a
+drive the Drives tab calls Failing is always warned about. Review passed
+(SAFE_TO_MERGE) after one fix: Start now waits up to 65 seconds for the Drive
+Health reading, where it used to give up after 8.
+
+It also adds one line to the result card after a repair: if Windows begins to
+start and then stops with a blue screen, try Safe Mode and then "Disable
+driver signature enforcement" from Startup Settings. This came from a real
+job where the fault was a start-up driver, not the boot files.
+
+This closes the known gap listed in 30h. TM-BootFix.cmd still uses Windows'
+own check only, and says so.
+
+Bench: the 30i steps, plus one check that the new line shows on the result
+card and that F8 on the laptop's error screen opens Startup Settings.
 
 ## 32. Report PDF attached to the Syncro ticket through OneDrive (0.88.0)
 
