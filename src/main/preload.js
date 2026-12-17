@@ -565,6 +565,7 @@ contextBridge.exposeInMainWorld('drivers', {
   getLibrary: () => ipcRenderer.invoke('drivers:getLibrary'),
   setLibrary: (path) => ipcRenderer.invoke('drivers:setLibrary', { path }),
   scan: () => ipcRenderer.invoke('drivers:scan'),
+  startupCheck: () => ipcRenderer.invoke('drivers:startupCheck'),
   library: (args) => ipcRenderer.invoke('drivers:library', args),
   wu: (mode) => ipcRenderer.invoke('drivers:wu', { mode }),
   catalogSearch: (query) => ipcRenderer.invoke('drivers:catalogSearch', { query }),

@@ -3873,6 +3873,11 @@ function registerIpc() {
     } catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
 
+  // ---- Start-up drivers check (drivers:startupCheck): reads only, advice only ----
+  // Runs only when its button is pressed. It reads this PC's own Windows, so it
+  // does not refuse while a boot repair runs (as drivers:scan does not).
+  require('./drivers/startup-check').register(ipcMain, { runPowerShellScript, tmLog, progress: driversProgress });
+
   ipcMain.handle('drivers:library', async (_evt, args) => {
     const a = args || {};
     const action = String(a.action || '');
