@@ -962,6 +962,8 @@
 
       <div class="subnav">
         <button class="subtab subtab--active" data-bsub="nas" type="button">One-Click Backup</button>
+        <button class="subtab" data-bsub="stored" type="button">Stored backups <span class="bk-pill">New</span></button>
+        <button class="subtab" data-bsub="restorefiles" type="button">Restore files <span class="bk-pill">New</span></button>
         <button class="subtab" data-bsub="map" type="button">Disk Map</button>
         <button class="subtab" data-bsub="create" type="button">Create Image</button>
         <button class="subtab" data-bsub="mount" type="button">Mount &amp; Browse</button>
@@ -1017,6 +1019,45 @@
             <pre id="bkNasImageLog" class="repairs-log"></pre>
           </div>
         </div>
+      </section>
+
+      <!-- STORED BACKUPS (read from the NAS; backup-stored-ui.js) -->
+      <section id="bk-stored" class="bk-section" hidden>
+        <div class="bk-stored__head">
+          <div class="bk-stored__text">
+            <h3 id="bkStoredTitle">Customer backups on the NAS</h3>
+            <p id="bkStoredInfo" class="muted">Not read yet.</p>
+          </div>
+          <button id="bkStoredRead" class="btn btn--ghost" type="button">Read again</button>
+        </div>
+        <div id="bkStoredStatus" class="scan-status" role="status" aria-live="polite" hidden><div class="spinner" aria-hidden="true"></div><p class="muted">Reading the backups on the NAS…</p></div>
+        <div id="bkStoredResult" class="bk-stored__result" role="status" aria-live="polite"></div>
+        <div id="bkStoredFilters" class="bk-filters" role="group" aria-label="Which backups to show" hidden>
+          <button id="bkStoredDue" class="job-opt job-opt--btn job-opt--on" type="button" aria-pressed="true">Due for deletion <strong id="bkStoredDueN">0</strong></button>
+          <button id="bkStoredAll" class="job-opt job-opt--btn" type="button" aria-pressed="false">All <strong id="bkStoredAllN">0</strong></button>
+        </div>
+        <div id="bkStoredList"></div>
+        <div id="bkStoredSel" class="bk-selbar" hidden>
+          <span id="bkStoredSelText" aria-live="polite"></span>
+          <button id="bkStoredDelete" class="btn btn--sm btn--primary btn--danger" type="button">Delete…</button>
+        </div>
+        <div id="bkStoredRegOnly"></div>
+        <div id="bkStoredLegend" class="bk-legend" hidden>
+          <div><span class="bk-badge bk-badge--amber">Not complete</span><span>The last run stopped part-way, or some files couldn’t be read from the old drive.</span></div>
+          <div><span class="bk-badge bk-badge--bad">May be infected</span><span>Taken from a PC that may be infected. Scan anything restored from it.</span></div>
+          <div><span class="bk-badge bk-badge--sys">No manifest</span><span id="bkStoredLegendNoMan">Images, and file backups made before 0.85, have no manifest. The dates come from the folder’s name and the keep setting, or from this stick’s register when it has the backup.</span></div>
+        </div>
+      </section>
+
+      <!-- RESTORE FILES (from a file backup on the NAS; restore-files-ui.js) -->
+      <section id="bk-restorefiles" class="bk-section" hidden>
+        <ol id="rfSteps" class="bk-wizard" aria-label="Restore files steps">
+          <li data-rfstep="1">1 Backup</li>
+          <li data-rfstep="2">2 What to restore</li>
+          <li data-rfstep="3">3 Check this PC</li>
+          <li data-rfstep="4">4 Copy and count</li>
+        </ol>
+        <div id="rfHost"></div>
       </section>
 
       <!-- DISK MAP -->
@@ -2685,6 +2726,8 @@
     <script defer src="repairs-ui.js"></script>
     <script defer src="disktools-ui.js"></script>
     <script defer src="backup-ui.js"></script>
+    <script defer src="backup-stored-ui.js"></script>
+    <script defer src="restore-files-ui.js"></script>
     <script defer src="drivers-ui.js"></script>
     <script defer src="net-ui.js"></script>
     <script defer src="thermal-ui.js"></script>

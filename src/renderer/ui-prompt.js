@@ -10,6 +10,8 @@
 //     → resolves true / false. Cancel has the focus when it opens, so a held
 //       or repeated Enter can never confirm by accident. (focusCancel: true is
 //       still accepted; it is now the default for every question.)
+//     items: [{ title, detail }] lists exactly what the question acts on (for
+//       a delete, every folder that goes), and note: adds a line under it.
 //     checks: [{ label, checked }] adds a tick box under the message for each
 //       one. When the question closes, each one's `checked` says whether it
 //       was ticked.
@@ -135,6 +137,21 @@
       panel.appendChild(titleEl);
 
       if (o.message) panel.appendChild(el('p', 'muted tmprompt-msg', o.message));
+
+      // A confirm can list exactly what it acts on (items: [{ title, detail }])
+      // and add a line under the list (note). Always set as text.
+      if (isConfirm && Array.isArray(o.items) && o.items.length) {
+        const ul = el('ul', 'tmprompt-items');
+        for (const it of o.items) {
+          if (!it || !it.title) continue;
+          const li = el('li');
+          li.appendChild(el('span', 'tmprompt-items__title', String(it.title)));
+          if (it.detail) li.appendChild(el('span', 'tmprompt-items__detail', String(it.detail)));
+          ul.appendChild(li);
+        }
+        panel.appendChild(ul);
+      }
+      if (isConfirm && o.note) panel.appendChild(el('p', 'muted tmprompt-note', String(o.note)));
 
       const boxes = [];
       for (const c of (isConfirm && Array.isArray(o.checks) ? o.checks : [])) {

@@ -762,6 +762,7 @@
 
   async function startNasStage(kind) {
     if (busy) { toast('Another operation is running.'); return; }
+    if (window.TMRestore && window.TMRestore.isBusy()) { toast('A restore is running. Wait for it to finish.'); return; }
     if (!nasTarget || !nasTarget.host || !nasTarget.share) { toast('Set up a backup target first.'); return; }
     const isImage = kind === 'image';
     if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Back up into this ticket’s folder'))) return;
@@ -945,6 +946,7 @@
         // (The note has to be made of words the job list accepts.)
         if (window.TMJobs) window.TMJobs.signal('backup', gaps.length ? { text: 'Check backup', kind: 'warn', done: false } : { text: 'Backup finished', kind: 'ok' });
         noteBackupOnTicket(isImage, d, job, Object.assign({ gaps }, marks));
+        if (!isImage && !gaps.length) checkBackupAllThere(d, job);
       } else if (d.deleteAfter) {
         // It failed part-way, but what it copied is on the NAS. Main has put it
         // in the register; say what is missing and note it on the ticket.
@@ -1085,6 +1087,30 @@
 
   // A private note on the ticket is the record of what is held and when it has
   // to go. No folder or account names: Syncro already knows whose ticket it is.
+  // The data job's "Check the backup is all there": right after a complete
+  // file backup, count each folder on the NAS against the backup's manifest.
+  // Only while that job is running (it is the only one with the step).
+  async function checkBackupAllThere(d, job) {
+    const a = window.TMJobs && window.TMJobs.active && window.TMJobs.active();
+    if (!a || a.id !== 'data' || !(window.backup && window.backup.navCount) || !d || !d.stamp) return;
+    const logEl = activeLog;
+    const run = logEl ? logRun.get(logEl) : undefined;
+    const say = (line) => { if (logEl && logRun.get(logEl) === run) appendLog(logEl, line); };
+    try {
+      const res = await window.backup.navCount({ stamp: String(d.stamp), job });
+      const c = res && res.ok ? res.data : null;
+      if (!c) { say('The backup could not be counted on the NAS. Tick “Check the backup is all there” by hand once you have looked.'); return; }
+      if (c.matched) {
+        say('Checked on the NAS: ' + c.files + ' files, every folder matches the backup’s manifest.');
+        window.TMJobs.signal('bkcheck', { text: c.files + ' files match', kind: 'ok' });
+      } else {
+        const short = (c.items || []).filter((x) => x.manifest != null && (x.nas == null || x.nas < x.manifest)).length;
+        say('Checked on the NAS: ' + short + ' folder' + (short === 1 ? ' has' : 's have') + ' fewer files than the backup’s manifest. Run the backup again: it carries on and copies what is missing.');
+        window.TMJobs.signal('bkcheck', { text: short + ' not all there', kind: 'warn', done: false });
+      }
+    } catch { say('The backup could not be counted on the NAS. Tick “Check the backup is all there” by hand once you have looked.'); }
+  }
+
   // Posts the delete-by note itself (rather than through tmSyncroPost, which
   // gives no answer back) so the backup log always says whether the note was
   // added. A backup nobody is reminded to delete stays on the NAS for good.
@@ -1178,12 +1204,23 @@
       b.classList.toggle('subtab--active', on);
       b.setAttribute('aria-pressed', String(on));
     }
-    const sections = { nas: 'bk-nas', map: 'bk-map', create: 'bk-create', mount: 'bk-mount', restore: 'bk-restore' };
+    const sections = { nas: 'bk-nas', stored: 'bk-stored', restorefiles: 'bk-restorefiles', map: 'bk-map', create: 'bk-create', mount: 'bk-mount', restore: 'bk-restore' };
     for (const key of Object.keys(sections)) {
       const s = document.getElementById(sections[key]);
       if (s) s.hidden = key !== name;
     }
+    // Stored backups and Restore files read the NAS when first shown.
+    try { window.dispatchEvent(new CustomEvent('tm-backup-sub', { detail: name })); } catch { /* ignore */ }
   }
+  // Other parts of the app open a sub-tab of Backup (the start-up line, the
+  // Stored backups list's "Restore…").
+  function openSub(name) {
+    if (window.tmStorage) window.tmStorage.show('backup');
+    const tab = document.querySelector('.tab[data-tab="storage"]');
+    if (tab) tab.click();
+    setTimeout(() => showSub(name), 40);
+  }
+  window.TMBackup = { openSub, showSub, isBusy: () => busy };
 
   function wire() {
     els.disks = $('#bkDisks');

@@ -3805,6 +3805,8 @@ function registerIpc() {
     if (!/^\d{1,12}$/.test(n)) return { ok: false, error: 'Type a ticket number (digits only).' };
     const data = await stored.list({ ticketNumber: n });
     if (data.configured && data.reachable) tmLog('backup', 'stored for ticket', 'ok', data.rows.length + ' found');
+    // This PC's name, so the page can tell a backup taken on another PC.
+    data.thisPc = String(process.env.COMPUTERNAME || require('node:os').hostname() || '');
     return { ok: true, data };
   }));
 
