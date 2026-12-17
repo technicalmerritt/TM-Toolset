@@ -837,6 +837,94 @@
     });
   }
 
+  // ================= START-UP DRIVERS (reads only, advice only) =================
+  // Runs only when its button is pressed: opening the tab or a device scan never
+  // starts it. Main sends finished sentences; every one goes in by textContent.
+  const START_SEEN = 'tmStartupDriversSeen';
+  const START_INTRO = 'Drivers that load when Windows starts. This checks which ones fail Windows\' signature check or were blocked. It only reads.';
+  const startState = { running: false, last: null };
+  function startTag(text, kind) {
+    return el('span', 'drv-tag' + (kind === 'bad' ? ' drv-tag--bad' : kind === 'fix' ? ' drv-tag--fix' : ''), text);
+  }
+  function startReset() {
+    els.startTags.textContent = '';
+    els.startBanner.textContent = ''; els.startBanner.hidden = true;
+    els.startList.textContent = '';
+    els.startLead.textContent = ''; els.startLead.hidden = true;
+    els.startFoot.textContent = '';
+    els.startNoteBtn.hidden = true;
+  }
+  function startBanner(text, bad) {
+    els.startBanner.appendChild(el('p', 'drv-start__banner' + (bad ? ' drv-start__banner--bad' : ''), text));
+    els.startBanner.hidden = false;
+  }
+  function startRender(d) {
+    startReset();
+    for (const t of (Array.isArray(d.tags) ? d.tags : [])) els.startTags.appendChild(startTag(String(t.text || ''), t.kind));
+    els.startNote.textContent = String(d.note || '');
+    for (const b of (Array.isArray(d.banners) ? d.banners : [])) startBanner(String(b || ''), false);
+    for (const r of (Array.isArray(d.rows) ? d.rows : [])) {
+      const row = el('div', 'drv-dev' + (r.kind === 'bad' ? ' drv-dev--bad' : r.kind === 'fix' ? ' drv-dev--fix' : ''));
+      const info = el('div', 'drv-dev__info');
+      info.appendChild(el('div', 'drv-dev__name', String(r.file || '')));
+      info.appendChild(el('div', 'drv-dev__meta', String(r.meta || '')));
+      if (r.advice) info.appendChild(el('div', 'drv-dev__do', String(r.advice)));
+      row.appendChild(info);
+      row.appendChild(startTag(String(r.tag || ''), r.kind));
+      els.startList.appendChild(row);
+    }
+    if (d.lead) { els.startLead.textContent = String(d.lead); els.startLead.hidden = false; }
+    els.startFoot.textContent = String(d.foot || '');
+    els.startNoteBtn.hidden = false;
+  }
+  async function startCheck() {
+    if (startState.running || !window.drivers || typeof window.drivers.startupCheck !== 'function') return;
+    startState.running = true;
+    setHidden(els.startNew, true);
+    try { localStorage.setItem(START_SEEN, '1'); } catch { /* ignore */ }
+    startReset();
+    els.startGo.disabled = true;
+    els.startNote.textContent = 'Checking the start-up drivers…';
+    let res = null;
+    try { res = await window.drivers.startupCheck(); } catch { res = null; }
+    startState.running = false;
+    els.startGo.disabled = false;
+    if (res && res.ok && res.data) {
+      startState.last = res.data;
+      startRender(res.data);
+      els.startGo.textContent = 'Check again';
+      return;
+    }
+    // The last result is not shown beside an error: it would look current.
+    startState.last = null;
+    els.startNote.textContent = START_INTRO;
+    startBanner((res && typeof res.error === 'string' && res.error) || 'The start-up drivers check stopped unexpectedly. Nothing was changed. Try again.', true);
+  }
+  function startStep(words) {
+    if (!startState.running) return;
+    const w = String(words || '').trim();
+    if (w) els.startNote.textContent = w + '…';
+  }
+  // The ticket note: counts and findings only, never a driver, device or product name.
+  function startNoteHtml() {
+    const d = startState.last;
+    if (!d || !d.noteLines) return '';
+    const esc = window.tmEsc || ((x) => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+    const when = new Date().toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+    const out = ['<p><strong>TM Toolset — Start-up drivers</strong><br>' + esc(when) + '</p>'];
+    out.push('<p>' + esc(d.noteLines.summary) + '</p>');
+    if (d.noteLines.session) out.push('<p>' + esc(d.noteLines.session) + '</p>');
+    out.push('<p>' + esc(d.noteLines.closing) + '</p>');
+    return out.join('');
+  }
+  function startPostNote() {
+    if (!window.tmSyncroPost) { toast('Syncro notes are not available in this copy of TM Toolset.'); return; }
+    const html = startNoteHtml();
+    if (!html) return;
+    window.tmSyncroPost(els.startNoteBtn, 'TM Toolset — Start-up drivers', html);
+  }
+  function setHidden(n, h) { if (n) n.hidden = !!h; }
+
   // ================= sub-nav =================
   function showSub(name) {
     for (const b of document.querySelectorAll('#panel-drivers .subtab')) { const on = b.dataset.dsub === name; b.classList.toggle('subtab--active', on); b.setAttribute('aria-pressed', String(on)); }
@@ -861,6 +949,15 @@
     els.packsAuto = $('#drvPacksAuto'); els.packsScope = $('#drvPacksScope');
     els.picker = $('#drvPicker'); els.pickerCats = $('#drvPickerCats'); els.pickerTotal = $('#drvPickerTotal');
     if (!els.classes) return;
+    els.startNew = $('#drvStartNew'); els.startTags = $('#drvStartTags'); els.startNote = $('#drvStartNote');
+    els.startBanner = $('#drvStartBanner'); els.startList = $('#drvStartList'); els.startLead = $('#drvStartLead');
+    els.startFoot = $('#drvStartFoot'); els.startGo = $('#drvStartGo'); els.startNoteBtn = $('#drvStartNoteBtn');
+    if (els.startGo) {
+      let seen = false; try { seen = localStorage.getItem(START_SEEN) === '1'; } catch { /* ignore */ }
+      setHidden(els.startNew, seen);
+      els.startGo.addEventListener('click', startCheck);
+      els.startNoteBtn.addEventListener('click', startPostNote);
+    }
 
     for (const b of document.querySelectorAll('#panel-drivers .subtab')) { b.addEventListener('click', () => showSub(b.dataset.dsub)); b.setAttribute('aria-pressed', String(b.classList.contains('subtab--active'))); }
     $('#drvRescan').addEventListener('click', loadScan);
@@ -922,6 +1019,8 @@
     for (const b of document.querySelectorAll('#panel-drivers [data-openurl]')) b.addEventListener('click', () => window.sys && window.sys.openUrl(b.dataset.openurl));
 
     if (window.drivers && window.drivers.onProgress) window.drivers.onProgress((msg) => {
+      const sm = /^STARTUP\|(.*)$/.exec(String(msg || ''));
+      if (sm) { if (els.startGo) startStep(sm[1]); return; }
       const m = /^PROGRESS\|(\d+)\|(\d+)\|(\d+)$/.exec(String(msg || ''));
       if (m) { setProgress(+m[1], +m[2], +m[3]); return; }
       appendLog(msg);

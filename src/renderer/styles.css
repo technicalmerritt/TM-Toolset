@@ -2107,6 +2107,29 @@ body { display: flex; flex-direction: column; min-height: 100vh; }
 .drv-fold__note { margin: 8px 0 4px; font-size: 12px; }
 .drv-fold .drv-class { margin-top: 10px; }
 
+/* --- Drivers > Scan & Fix: Start-up drivers card (approved sample, frame 6) --- */
+.drv-start { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-top: 14px; }
+.drv-start .drv-class__head { flex-wrap: wrap; margin-bottom: 0; }
+.drv-new { flex: 0 0 auto; margin-left: 4px; font-size: 10px; font-weight: 700; letter-spacing: .05em; color: var(--accent-text, var(--accent)); border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; line-height: 16px; vertical-align: 1px; }
+.drv-new[hidden] { display: none; }
+.drv-start__note { font-size: 12.5px; margin: 0; }
+.drv-start__banners { display: flex; flex-direction: column; gap: 4px; }
+.drv-start__banners[hidden] { display: none; }
+.drv-start__banner { font-size: 12.5px; margin: 0; color: var(--warn-text, #f6c871); }
+.drv-start__banner--bad { color: var(--bad-text, #ff9aa5); }
+.drv-start__list { display: flex; flex-direction: column; gap: 8px; }
+.drv-start__list:empty { display: none; }
+.drv-start .drv-dev { align-items: flex-start; flex-wrap: wrap; gap: 6px 12px; border-top: none; border-radius: 8px; }
+.drv-start .drv-dev__info { flex: 1 1 260px; }
+.drv-start .drv-dev__name { overflow-wrap: anywhere; }
+.drv-start .drv-dev__meta { color: var(--text-dim); }
+.drv-start .drv-tag { white-space: nowrap; }
+.drv-dev__do { font-size: 12px; margin-top: 2px; color: var(--warn-text, #f6c871); font-weight: 600; }
+.drv-start__lead { font-size: 12px; margin: 0; }
+.drv-start__lead[hidden] { display: none; }
+.drv-start__foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.drv-start__footnote { flex: 1 1 260px; min-width: 0; font-size: 12.5px; }
+
 /* --- System Information: Insights & recommendations panel --- */
 .insights { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; }
 .insights__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; flex-wrap: wrap; }

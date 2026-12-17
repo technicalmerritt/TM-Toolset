@@ -2374,6 +2374,14 @@
           <button id="drvFixAll" class="btn btn--primary" type="button">Fix all from library</button>
           <button id="drvWuScan" class="btn btn--ghost" type="button">Check Windows Update</button>
         </div>
+        <div id="drvStart" class="drv-class drv-start">
+          <div class="drv-class__head"><span class="drv-class__name">Start-up drivers <span id="drvStartNew" class="drv-new" aria-hidden="true" hidden>NEW</span></span><span id="drvStartTags" class="drv-class__tags"></span></div>
+          <p id="drvStartNote" class="drv-start__note muted" role="status" aria-live="polite">Drivers that load when Windows starts. This checks which ones fail Windows' signature check or were blocked. It only reads.</p>
+          <div id="drvStartBanner" class="drv-start__banners" aria-live="polite" hidden></div>
+          <div id="drvStartList" class="drv-start__list"></div>
+          <p id="drvStartLead" class="drv-start__lead muted" hidden></p>
+          <div class="drv-start__foot"><span id="drvStartFoot" class="drv-start__footnote muted"></span><button id="drvStartGo" class="btn btn--sm" type="button">Check start-up drivers</button><button id="drvStartNoteBtn" class="btn btn--sm" type="button" hidden>Add to ticket note</button></div>
+        </div>
         <div id="drvClasses" class="drv-classes" hidden></div>
         <div id="drvRunner" class="repairs-runner" hidden>
           <div class="repairs-runner__head"><h3 id="drvRunnerTitle">Working…</h3><span id="drvRunnerState" class="repairs-state" role="status" aria-live="polite"></span></div>

@@ -523,9 +523,9 @@ const ISO_UTC = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
 const NAME_OK = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$/;
 const INF_OK = /^oem\d{1,4}\.inf$/i;
 const VERSION_NAME = /^[0-9A-Za-z]{2,6}$/;
-// Stage 2's Start-up drivers check on the Drivers tab. Until it is in the
-// build, "Try next" does not point at it.
-const HAS_STARTUP_CHECK = false;
+// Stage 2's Start-up drivers check on the Drivers tab is in the build, so
+// "Try next" points at it (after the Startup Settings step).
+const HAS_STARTUP_CHECK = true;
 
 const clampInt = (v, lo, hi, dflt) => { const n = Number(v); if (!Number.isFinite(n)) return dflt; return Math.min(hi, Math.max(lo, Math.round(n))); };
 const isoOrEmpty = (v) => (ISO_UTC.test(String(v == null ? '' : v)) && !Number.isNaN(Date.parse(String(v))) ? String(v) : '');
