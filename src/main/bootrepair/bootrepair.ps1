@@ -251,6 +251,24 @@ function Get-PeMachineFromBytes {
   return 'unknown'
 }
 
+# The UEFI fallback boot file (\EFI\Boot\<name>) for a CPU type. bcdboot writes the
+# one that matches the Windows it copies from: bootx64.efi on Intel and AMD PCs,
+# bootaa64.efi on ARM PCs. Unknown type: '' (the caller then accepts any of them).
+function Get-FallbackBootName {
+  param([string]$Arch)
+  switch ($Arch) { 'x64' { return 'bootx64.efi' } 'arm64' { return 'bootaa64.efi' } 'x86' { return 'bootia32.efi' } default { return '' } }
+}
+
+# Is the fallback boot file in this boot partition (root such as 'S:\' or a volume
+# GUID path ending in '\')? Checked for the Windows' own CPU type when it is known.
+function Test-FallbackBootFile {
+  param([string]$Root, [string]$Arch)
+  $n = Get-FallbackBootName $Arch
+  if ($n) { return (Test-PathFile ($Root + 'EFI\Boot\' + $n)) }
+  foreach ($x in @('bootx64.efi', 'bootaa64.efi', 'bootia32.efi')) { if (Test-PathFile ($Root + 'EFI\Boot\' + $x)) { return $true } }
+  return $false
+}
+
 function Get-RunningArch {
   $a = '' + $env:PROCESSOR_ARCHITEW6432
   if (-not $a) { $a = '' + $env:PROCESSOR_ARCHITECTURE }
@@ -1617,7 +1635,7 @@ function Invoke-Scan {
           if ([int64]$e.size -gt $script:MaxEspBytes) { $why = 'esp-too-big' }
           if ($boot.status -eq 'ok' -and $e.volPath) {
             if (Test-PathDir $e.volPath) {
-              $boot.files = [ordered]@{ bcd = (Test-PathFile ($e.volPath + 'EFI\Microsoft\Boot\BCD')); bootmgfw = (Test-PathFile ($e.volPath + 'EFI\Microsoft\Boot\bootmgfw.efi')); fallback = (Test-PathFile ($e.volPath + 'EFI\Boot\bootx64.efi')) }
+              $boot.files = [ordered]@{ bcd = (Test-PathFile ($e.volPath + 'EFI\Microsoft\Boot\BCD')); bootmgfw = (Test-PathFile ($e.volPath + 'EFI\Microsoft\Boot\bootmgfw.efi')); fallback = (Test-FallbackBootFile $e.volPath $wv.arch) }
               if ($boot.files.bootmgfw) { $boot.signer = Get-SignerFamily (Get-FileSignerNames ($e.volPath + 'EFI\Microsoft\Boot\bootmgfw.efi')) }
               if (Test-OtherLoader $e.volPath) { $warn += 'other-loader' }
             } else { $boot.status = 'unknown' }
@@ -1818,7 +1836,7 @@ function Invoke-Repair {
 
     Write-Step 'verify' 'Checking the new boot files point at this Windows'
     if ($P.Firmware -eq 'UEFI') {
-      $f1 = Test-PathFile ($L + ':\EFI\Microsoft\Boot\bootmgfw.efi'); $f2 = Test-PathFile ($L + ':\EFI\Microsoft\Boot\BCD'); $f3 = Test-PathFile ($L + ':\EFI\Boot\bootx64.efi')
+      $f1 = Test-PathFile ($L + ':\EFI\Microsoft\Boot\bootmgfw.efi'); $f2 = Test-PathFile ($L + ':\EFI\Microsoft\Boot\BCD'); $f3 = Test-FallbackBootFile ($L + ':\') $wv.arch
       Add-Check $res 'files' ($f1 -and $f2 -and $f3) $(if ($f1 -and $f2 -and $f3) { 'Boot manager, boot menu and fallback boot file are all there.' } else { 'One or more boot files are missing.' })
     } else {
       $f1 = Test-PathFile ($L + ':\bootmgr'); $f2 = Test-PathFile ($L + ':\Boot\BCD')
