@@ -2950,3 +2950,377 @@ ticket. T6 decides it: if the attachment stops opening in Syncro once the
 OneDrive copy is deleted, untick it and tell the developer, and it gets
 switched off.**
 
+
+## 33. Check this Windows (Stages 1 and 2; not released)
+
+Built from the approved sample (`win-check-sample.html`, frames 1 to 4 and 7)
+and the plan, on branch `feat/win-check` from 0.89.0. **Not released and not
+in a zip.** The version is still 0.89.0: bump MINOR (0.90.0) when it ships.
+Built and tested in a Linux container only (PowerShell 7 against stubs,
+Chromium with a stubbed `window.bootRepair`). **Nothing here has run on
+Windows**: every Windows assumption is a step in 33c.
+
+Stage 2 (the Start-up drivers card on the Drivers tab) is in 33e to 33h.
+
+Owner's decisions applied: Stage 1 only (no "Repair Windows files": no
+`repairfiles` mode, channel, button or dialog; file repair stays a "Try next"
+line); the check runs only when its button is pressed; "Start boot repair
+anyway" is kept; bench only.
+
+### 33a. What was built
+
+- **Engine** (`bootrepair.ps1`): `-Mode check` takes the same identity
+  arguments as a repair and runs only on the bench (rescue is refused with
+  `check-bench-only`). It takes the stick's engine lock (no wait) and the
+  bench-wide mutex `Global\TMToolset-WinCheck`, re-checks the disk is the
+  planned one (`changed`, `ambiguous-disk`, `protected-disk`,
+  `bitlocker-locked` refuse before anything is read), makes a workspace
+  `%SystemRoot%\Temp\tm-wincheck-<32 hex>` (admins and SYSTEM only; refuses
+  with `check-no-temp` / `check-no-space` under 1 GB free), copies the BCD,
+  SYSTEM, SOFTWARE and both event logs into it, loads the hive copies as
+  `HKLM\TMWC_SYS` / `HKLM\TMWC_SW`, reads the nine rows, then unloads both
+  (three tries each) and removes the workspace in a `finally`. Every read of
+  the customer's disk is time-limited; a hung read stops every later read and
+  the answer still comes back (`left: true` when the workspace could not be
+  removed). Soft limit 3 minutes. `-Mode checktidy` unloads the two mounts
+  and removes leftover workspaces (only folders matching the pattern, never
+  through a link). Only `reg.exe` (load, query, unload) and `bcdedit /store
+  <copy>` run; no DISM, SFC, chkdsk, mountvol, diskpart, bcdboot, fsutil or
+  vssadmin.
+- **The nine rows** (codes only; the sentences are made in `rules.js`): Boot
+  files, Last good start, Windows updates, Windows files (CBS.log tail, last
+  32 MB), Driver packages (setupapi.dev.log, last 4 MB, last 7 days before
+  the last shutdown), Start-up drivers, Blocked-driver log (Code Integrity),
+  Version match, Restore points (`Win32_ShadowCopy`). The verdict comes from
+  the boot files row only: a problem gives "A boot repair should help", all
+  read and fine gives "A boot repair is unlikely to help", anything else
+  "Could not tell if a boot repair will help".
+- **Main** (`bootrepair-ipc.js`): `bootRepair:check` (the eighth bootRepair
+  channel; 315 in preload). Refuses while busy, while another disk job runs,
+  without the system's own powershell.exe, for an unknown plan, in rescue
+  mode, and with the data folder on X:. The plan is peeked, not used up; a
+  finished check hands the page a fresh plan id (the old one is dead), so
+  "Start boot repair anyway" runs with it. A refusal that proves a different
+  disk kills the plan; a timeout keeps it. Stop writes the cancel file; if the
+  engine has not ended 10 seconds later, main ends it and runs `checktidy`.
+  `checktidy` also runs after a timeout or failure, when the engine says
+  `left`, and once per session after the first bench scan (never while a job
+  runs). ps-runner's error text is never used (it can quote driver names).
+  Other screens refuse with "A Windows check is running on the Boot repair
+  screen…" while it runs.
+- **Page** (`bootrepair-ui.js`, `index.html`, `styles.css`): the offer at the
+  top of the bench plan card (NEW until first used), the seven-line progress
+  card with Stop, the verdict box, "What the check found" with pills and the
+  legend, "Try next, in this order", and the buttons per verdict. Add to
+  ticket note sends main's sentences (escaped) through `tmSyncroPost`, only
+  on the button.
+- **Privacy:** driver and INF names are shown on the page only (plain names,
+  at most 5 per row, checked against a pattern as sent); never in the ticket
+  note or the log. The log has codes and counts only (verdict, row states,
+  gate, ms).
+
+### 33b. Choices made where the sample or plan left one
+
+- The progress title says "Checking Windows 11 on E:" (no version name such
+  as 26H2): the scan does not know it yet; the result's sub line does.
+- "Try next" leaves out "If it starts, run the Start-up drivers check from the
+  stick" until Stage 2 is built (`HAS_STARTUP_CHECK` in `rules.js`), and adds
+  "At the laptop, check the firmware (BIOS) settings" when the boot files look
+  fine.
+- No greyed "Repair Windows files" button (Stage 3 not built).
+- The Windows files row adds "Recorded on 9 Dec." (and the ticket note
+  "(recorded 9 Dec)"), so an old log is not read as today's.
+- With no "Try next" (boot files damaged, nothing else), the page shows all
+  nine rows (the sample draws three) in the narrow layout, with the buttons
+  under them.
+- Dates are turned into words in main (bench PC's local time).
+- "Could not tell" uses the plain box (neither green nor amber).
+
+### 33c. Windows bench test (Stage 1; bench PC, customer disk in a USB caddy)
+
+Hash the caddy disk's EFI files, both hives and both event logs before and
+after every check (they must not change). Use the shop's own scrap disks.
+
+1. `\\?\Volume{GUID}\` paths: `[IO.File]::Exists`, `[IO.File]::Copy` and
+   `FileStream` reach the EFI partition's files with no drive letter, in
+   Windows PowerShell 5.1.
+2. `bcdedit /store <copy> /enum all /v` on a copy of the BCD: the loader's
+   `device` and `osdevice` print `partition=E:`; the default test is right on
+   a good disk and on one whose BCD was deleted. Hash the copy before and
+   after (does bcdedit write to a store it opens?). **Also on a German or
+   French Windows bench:** the identifier element is printed as
+   `Bezeichner` / `identificateur`; the check must still say "Present and
+   pointing at this Windows". (The repair's own check after a repair,
+   `Test-BcdStore`, still looks for `identifier` only: note whether a repair
+   on such a bench reports "not verified".)
+3. `reg load` of the copied SYSTEM and SOFTWARE (with `.LOG1`, `.LOG2`):
+   works, including from a Windows newer than the bench PC; `reg unload`
+   always succeeds; elevated `reg.exe` needs no extra privilege step.
+4. The offline SYSTEM hive has no `CurrentControlSet`; `Select\Default` names
+   the control set. `reg query` data lines are the same on a non-English
+   bench; `/s /v <name>` output and exit code when nothing matches;
+   `REG_MULTI_SZ` shows `\0`; what non-ASCII key names look like.
+5. Does `HKLM\TMWC_SYS\DriverDatabase` exist, and whose data does it show? Is
+   `System32\config\DRIVERS` on every supported build?
+6. `EventLogReader` on a `System.evtx` from a PC powered off hard, and from a
+   newer Windows: does it open, or report it as corrupt?
+7. Sizes and times on real disks, USB 3 and USB 2: each step and the whole
+   check. Are the time limits right (3 minutes soft, 4 in main)?
+8. One disk each for a clean shutdown, a Fast Start-up shutdown, a hard
+   power-off, sleep then a flat battery, and hibernate: which of
+   Kernel-General 12 / 13, EventLog 6005 / 6006 / 6008 / 6009, Kernel-Power
+   41 / 42 appear, and does "Last good start" say the right thing?
+9. A disk with a failed update: WindowsUpdateClient 20 and 19 are there, the
+   EventData holds a GUID, and the count is right.
+10. A disk shut down part-way through an update (`pending.xml`,
+    `RebootPending`, `PackagesPending`), and three healthy disks (none set).
+11. CBS.log: English on a non-English Windows; the summary block; the exact
+    `[SR]` lines; encoding; rotation size; time to scan 32 MB.
+12. setupapi.dev.log: the section titles from `pnputil /delete-driver`, Disk
+    Clean-up's "Device driver packages" and Windows Update; the `cmd:` line;
+    both "Section start" forms; that `ActiveTimeBias` lines its times up with
+    the event log's.
+13. Services: `Owners` on third-party start-up drivers; a driver with no
+    `ImagePath`; `\??\` paths; how many start-up drivers a normal install
+    has; `UpperFilters` / `LowerFilters` on the class keys.
+14. The offline Code Integrity log: which EventData value holds the path for
+    each ID.
+15. SOFTWARE `CurrentBuildNumber`, `UBR`, `DisplayVersion`, `EditionID`;
+    SYSTEM `Control\Nls\Language\InstallLanguage`.
+16. Disks on Windows 10 22H2 and Windows 11 23H2, 24H2, 25H2 and 26H2: write
+    down ntoskrnl's file build and revision beside the registry build and UBR
+    (the version gate compares like with like).
+17. Restore points: `Win32_ShadowCopy` lists copies on the caddy disk;
+    `VolumeName` matches; "None" only for a disk that truly has none; the
+    copies are still there afterwards.
+18. Read-only proof: the hashes above; last-access times; the workspace is
+    gone; no `HKLM\TMWC_*` key remains. Kill the app part-way through a
+    check, start it again and press "Look for Windows": the leftovers are
+    tidied.
+19. Pull the caddy out part-way through a check; swap disks between the check
+    and "Start boot repair anyway" (the repair must refuse with "changed"); a
+    BitLocker-locked disk; a non-English Windows; a failing drive.
+20. Does the bench PC's antivirus react to the hive copies or to `reg load`?
+47. `EventLogReader` opens a `System.evtx` copy that only administrators and
+    SYSTEM may read. If refused, note the error and try again after granting
+    read on that one file to `NT AUTHORITY\LOCAL SERVICE`. How long does a
+    20 MB log take?
+48. An arm64 Windows disk (from an arm64 bench): the fallback file is
+    `bootaa64.efi`, and the check says "Present and pointing at this
+    Windows".
+49. Pull the caddy during the hive copy: the answer still comes back, then
+    main's tidy runs (no `tm-wincheck-*` folder, no `HKLM\TMWC_*` key). Close
+    the app during a check, start it again and press "Look for Windows" only:
+    the once-per-session tidy has cleared both.
+50. Ten real, healthy disks of mixed age: none has its boot manager called
+    damaged. Note each one's signer (2011 or 2023).
+51. `ErrorControl` on real disks: how many start-up drivers with a missing
+    file a normal install has, and their values (expect 0 or 1), so "Worth
+    checking" is the right weight.
+
+### 33d. Tested here (Linux container)
+
+- `feat-wincheck-s1.test.js`: 203 engine cases under pwsh with stubs (frames
+  3 and 4, every row and code, the verdict table, read-only proof from the
+  tool log and a source scan, gates, stop, deadline, hung reads, leftovers,
+  reg query parsing, image paths, version gate), `rules.js` (every code,
+  whitelists, clamps, dates, hostile output) and main's handler with a fake
+  `ipcMain` (plan ids, refusals, busy, timeout, Stop and the kill, tidy,
+  channel parity).
+- `feat-wincheck-s1-ui.test.js`: the page in Chromium: frames 1 to 4 and the
+  ticket note against the sample's words, buttons per verdict, light and
+  dark, 900 and 600 px, hostile strings, unnamed controls.
+- `adv-wincheck-s1.test.js`: German and French bcdedit, German reg output,
+  50,000 Services keys, 10,000 event records, the real log reader on a 2 GB
+  sparse CBS.log, the real workspace remover with links, the real mutex held
+  by another process, hostile names and engine output, a disk swap.
+- Four engine bugs were found and fixed by these: `reg query` with more than
+  one key was read as one item; a Windows recovery entry in the boot menu
+  turned a missing loader into "Could not tell"; a translated boot menu
+  (German `Bezeichner`, French `identificateur`) was read as having no entry,
+  which would have given a wrong "should help"; and names such as `..` passed
+  the file-name check. The page's accessibility audit also found the result
+  box had no name while empty; it now falls back to "Check result".
+- Regression suites from earlier work were run against this branch. Every
+  failure left over also fails the same way on 0.89.0 (version not bumped,
+  `otherJobsRunning`, letter-mismatch and FOLLOWUPS-order checks). Nothing
+  was run on Windows.
+
+### 33e. Stage 2: the Start-up drivers card (Drivers tab, laptop)
+
+Built from frame 6 of the sample and the plan's Stage 2, on the same branch.
+**Not released; nothing here has run on Windows.** Owner's decisions applied:
+Stages 1 and 2 only (still no `repairfiles` anything); the check runs only
+when its button is pressed; the "can be switched off" advice is withheld and
+the plan's replacement used; "blocked at the last start" became the dated
+"Windows blocked it on 12 Dec."; the ticket note has counts only.
+
+- **Script** (`src/main/drivers/startup.ps1`, new): reads only. Lists the
+  start-up drivers from `HKLM\SYSTEM\CurrentControlSet\Services` (kernel or
+  file system driver, start 0, 1 or 2; .NET registry, 64-bit view, values not
+  expanded), resolves each `ImagePath` against `%SystemRoot%` (refuses `..`,
+  UNC, device paths and odd characters; empty means
+  `System32\drivers\<name>.sys`), checks every file's signature with
+  `Get-AuthenticodeSignature` in **one** time-limited runspace (a 0-byte or
+  absent file is "missing"), reads the live Code Integrity log for the last
+  14 days (IDs 3001, 3004, 3010, 3023, 3026, 3032, 3033, 3036, 3077, 3111,
+  3112; only a whole-path match counts), and for the drivers that need a look
+  finds the device or program they belong to (`Enum`, class filter lists,
+  `Get-PnpDevice -PresentOnly`, the file's product name). Safe Mode comes
+  from `Control\SafeBoot\Option` or `Win32_ComputerSystem.BootupState`
+  (either one saying Safe Mode wins); enforcement from `SystemStartOptions`
+  (never reported as "on"). The mass-`NotSigned` guard returns
+  `catalog-unavailable`. Time limits: services 10 s, signatures 75 s, event
+  log 20 s, devices 30 s (handler 240 s). A step that runs out is named in
+  `limited`, what it read is kept, the rest is "not checked", and the process
+  ends itself after the JSON if a read thread was left behind. Stderr carries
+  step ids only (`@@STEP@@list`, `sign i n`, `events`, `devices`).
+- **Main** (`src/main/drivers/startup-check.js`, new; registered from
+  `main.js` next to `drivers:scan`): one channel, `drivers:startupCheck`
+  (316 in preload), no arguments. A second press while one runs gets "The
+  start-up drivers check is already running." Every field is rebuilt from
+  fixed lists, names are checked against a pattern and turned to plain ASCII,
+  and the advice is worked out again in main. ps-runner's error text is never
+  used (it can quote driver names): the page gets a fixed sentence, the log
+  `code <x>`. The log line is counts only, e.g. `checked=41 failing=2
+  blocked=1 missing=0 unread=0 safe=none enforce=not-detected limited=0
+  log=read ms=18400`.
+- **Page** (`drivers-ui.js`, `index.html`, `styles.css`): the card at the top
+  of Scan & Fix, NEW until first used, intro text and "Check start-up
+  drivers". Running: the button is disabled and the note shows the step. The
+  result is frame 6: tags, count line, one row per driver (at most 40), the
+  lead line, the footer, "Check again" and "Add to ticket note" (subject "TM
+  Toolset — Start-up drivers", through `tmSyncroPost`, counts only). Errors
+  show in a red line in the card and the old result is cleared. Everything is
+  set with `textContent`.
+- **Stage 1 link:** `HAS_STARTUP_CHECK` is now true, so "Try next" on the
+  Boot repair screen includes "If it starts, run the Start-up drivers check
+  from the stick" (the sample's four steps).
+
+### 33f. Stage 2: choices made where the sample or plan left one
+
+- The meta line says "(display)" for a graphics card and the advice says
+  "the graphics driver", as the sample draws them (the plan's single word
+  list said "graphics" for both). Other classes use one word.
+- `used = 'none'` reads "Not the main driver for any device." (plan), not the
+  sample's "Not used by any device."; the reason sentence ("It has no
+  signature.") follows "Fails Windows' signature check." (plan).
+- No advice when the device is not present, when the owner is not known, or
+  when the start kind is not a normal one. A start the check could not
+  classify gets its own banner: "This check could not tell whether Windows
+  was started in Safe Mode, so findings are shown without advice."
+- If the blocked-driver log could not be read in full (unreadable, missing,
+  partly read) the card does not say "none were blocked": a clean PC then
+  reads "All 41 passed Windows' signature check." with the banner "Could not
+  read the blocked-driver log, so a driver Windows blocked may not be
+  listed.", and the note says the log could not be read in full. A log that
+  ran out of time is named in the "took too long" banner instead.
+- "{n} not checked" tag; "{n} checked" counts only the files that were read;
+  drivers that could not be checked count as "need a look". With more than
+  40, the count line adds "The first 40 are listed."
+- The lead line ("A driver that fails here is a lead…") shows with every
+  result, including a clean one.
+- A services list that cannot be read gives the time-out sentence.
+- Product and device names lose accents and anything outside plain ASCII
+  (both in the script and again in main).
+
+### 33g. Stage 2: Windows test (a laptop running TM Toolset from the stick)
+
+Nothing here changes the PC; still use a shop laptop first. Numbers 21 to 30
+are the plan's; 57 and 58 are new (31 to 56 are taken by Stages 1 and 3).
+
+21. `Control\SafeBoot\Option\OptionValue` and `Win32_ComputerSystem.
+    BootupState` in a normal start, Safe Mode, and Safe Mode with Networking:
+    the card shows the Safe Mode banner and no advice in both Safe Modes.
+22. `SystemStartOptions` in a normal start, an F7 "Disable driver signature
+    enforcement" start, and with test signing on: which banner shows.
+23. In Safe Mode: does the app start from the stick at all; do WMI,
+    `Get-PnpDevice`, the event log and the signature check answer, and how
+    fast; does the mass-`NotSigned` guard fire when it should?
+24. `Get-AuthenticodeSignature` on real drivers: the status values seen;
+    in-box catalogue-signed drivers give `Valid`; the first-call delay. Then
+    against what the kernel does: a driver known to be blocked, a test-signed
+    driver, an expired cross-signed driver. **Also:** the cmdlet works inside
+    the script's bare runspace (`[runspacefactory]::CreateRunspace()`), i.e.
+    `Microsoft.PowerShell.Security` loads there; if it does not, every driver
+    comes back "not checked".
+25. An elevated administrator can read `Service`, `Class`, `UpperFilters` and
+    `LowerFilters` under `HKLM\SYSTEM\CurrentControlSet\Enum`.
+26. Live Code Integrity events: the path's form (`\Device\HarddiskVolumeN\…`),
+    that the match rule finds the right driver, and what is logged when
+    enforcement is off.
+27. ps-runner starts the 64-bit `powershell.exe` (otherwise every driver looks
+    missing). Check on a 64-bit Windows that the card says "41 checked" (or
+    the PC's number), not a wall of "File missing".
+28. Timings on a slow or failing disk: are 75 s and 240 s right?
+29. On three real PCs: read every advice line and confirm it is sensible.
+    Note which drivers would have earned "can be switched off", and time
+    `Get-PnpDeviceProperty` for `DEVPKEY_Device_CompoundUpperFilters` over all
+    devices (data for bringing that advice back later).
+30. "Add to ticket note" posts one private note with counts only.
+57. A non-English Windows (German or French): BootupState is translated
+    (expect "unknown" start only when the SafeBoot key also cannot be read),
+    the counts are right, and accented product names show without accents.
+58. Press the button, then start a boot repair on the Boot repair screen: it
+    must refuse with "Another job is running…" until the check ends. Open the
+    Drivers tab: the check must not start by itself.
+
+### 33h. Stage 2: tested here (Linux container)
+
+- `wc-tests/s2-cases.ps1` (run by `feat-wincheck-s2.test.js`): 158 cases of
+  `startup.ps1` under pwsh 7 with every wrapper stubbed: frame 6, a clean PC,
+  start kinds, Safe Mode (no advice), each refusal, the mass-`NotSigned`
+  guard, signature states, hung signature, event, device and product reads,
+  event matching (whole path only, `.dll` and audit events ignored, another
+  folder not blamed, 14 days, newest wins), the advice table (filter,
+  early-launch, storage and file system drivers never get more than the
+  program advice), Windows files, hostile image paths and names, a German /
+  French start, 5,000 services (40 rows), and a source scan that it only
+  reads.
+- `wc-tests/s2-real.ps1`: the real wrappers where Linux allows (time limit,
+  a slow product read stopped at its limit with what it read kept, missing
+  files, reads that fail cleanly). `wc-tests/s2-e2e.ps1`: the whole script as
+  its own process (a hung read thread left behind still ends promptly; names
+  never on stderr; not-admin; an unexpected throw).
+- `feat-wincheck-s2.test.js` also tests main's sentences against frame 6,
+  the clean PC, banners, notes and cleaning; the handler with a fake
+  `ipcMain` (one channel, busy, every failure, log lines with no names); the
+  real ps-runner with a fake `powershell.exe` (while the check runs,
+  `bootRepair:run` refuses with "other-job"; while a boot repair job runs the
+  check still starts); and preload parity (316).
+- `feat-wincheck-s2-ui.test.js`: the card in Chromium with a mocked
+  `window.drivers`: there before any scan and not run by opening the tab,
+  frame 6, a clean PC, banners, errors, hostile names as text, the note
+  (counts only), keyboard, light and dark at 900 and 600 px. Screenshots
+  were compared with frame 6.
+- Two bugs found by these were fixed: a test helper's variable shadowing hid
+  part of the start-kind cases, and the card would have said "none were
+  blocked" when the blocked-driver log could not be read.
+
+### 33i. Safety review fixes (Linux container only)
+
+- **Leftover folders are only tidied when Administrators or SYSTEM own
+  them.** Ordinary users can make folders in `%SystemRoot%\Temp`. The tidy
+  runs as administrator and deleted the files in every folder whose name
+  matched, so a user could make a matching folder and swap it for a link to
+  another folder while it was being emptied. The check's own workspace is
+  now made with Administrators as its owner (`Protect-CheckDir`), and a
+  workspace that already has anything in it once protected is not used.
+  `Remove-CheckWorkspace` reads the owner through `Get-CheckDirOwner` and
+  leaves any other folder alone (the tidy counts it as `left`).
+- **A hive mount the tidy could not clear refuses the check** with
+  `check-left-over` ("Part of an earlier check is still loaded on this PC
+  and could not be cleared, so the check was not started. Nothing was
+  changed. Restart this PC, then try again."). Before, `reg load` then failed
+  on the bench PC and the check reported the customer's registry as damaged,
+  with "plan for a reinstall" in Try next.
+- Windows bench steps to add to 33c: during a check, `icacls
+  %SystemRoot%\Temp\tm-wincheck-*` shows owner Administrators and only
+  Administrators and SYSTEM; as an ordinary user, make
+  `%SystemRoot%\Temp\tm-wincheck-` plus 32 hex characters with a file in it,
+  then run a check: the folder and file are still there and the tidy log
+  line says `left 1`; load a hive as `HKLM\TMWC_SYS` by hand, open a handle
+  to it in regedit so it cannot unload, then run a check: it is refused with
+  the sentence above and nothing is copied.
+- Tests: `sec-wincheck.test.js` (`wc-tests/wc-sec-cases.ps1`), 20 cases;
+  `wc-adv-cases.ps1` now says Administrators own its scratch folders.

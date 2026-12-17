@@ -32,6 +32,10 @@
     planHk: '',       // the reading the current plan was made with
     runHint: null,    // the reading sent with the last start
     cards: [],        // the install cards, for updating their health pill
+    checking: false,  // Check this Windows is running (bench only; reads only)
+    wc: null,         // the last check's answer from main (public view)
+    wcSteps: [],      // the check's progress list (same shape as steps)
+    wcCurrent: -1,
   };
 
   // ---------- small helpers ----------
@@ -101,9 +105,10 @@
     setHidden(els.pickView, view !== 'pick');
     setHidden(els.planView, view !== 'plan');
     setHidden(els.runView, view !== 'run');
+    setHidden(els.wcView, view !== 'wc');
   }
   function busyButtons() {
-    const b = st.running || st.waiting;
+    const b = st.running || st.waiting || st.checking;
     els.scan.disabled = b;
     if (els.next) els.next.disabled = b || !st.key || (st.scan && st.scan.backupOk === false);
   }
@@ -132,10 +137,10 @@
   // ---------- scan ----------
   async function doScan() {
     const b = api();
-    if (!b || st.running || st.waiting) return;
+    if (!b || st.running || st.waiting || st.checking) return;
     hideError();
     show('none');
-    st.key = ''; st.pick = null; st.plan = null; st.cert = 'auto'; st.last = null;
+    st.key = ''; st.pick = null; st.plan = null; st.cert = 'auto'; st.last = null; st.wc = null;
     st.scanSeq++; st.smart = null; st.planHk = ''; st.runHint = null; st.cards = [];
     setHidden(els.status, false);
     els.statusText.textContent = 'Looking for Windows on every drive…';
@@ -472,7 +477,7 @@
   }
 
   async function doPlan() {
-    if (!st.key || st.running || st.waiting) return;
+    if (!st.key || st.running || st.waiting || st.checking) return;
     hideError();
     st.waiting = true; busyButtons();
     // Drive Health's reading of the drives, once per scan; the plan does not wait for it.
@@ -496,6 +501,9 @@
     const bs = bootSizeText(e);
     sub.push(onWindows(e) ? 'Boot files on ' + (L ? L + ':' : 'the Windows partition') + ' itself' : (p.firmware === 'BIOS' ? 'Active partition' : 'EFI partition') + (bs ? ', ' + bs : ''));
     els.planSub.textContent = sub.join(' · ');
+    // Check this Windows: offered on the bench only (it reads hives the bench PC loads).
+    setHidden(els.wcOffer, !(st.scan && st.scan.mode === 'bench'));
+    els.wcGo.disabled = false;
     clear(els.steps);
     const steps = stepsFor(p, 'repair');
     steps.forEach((s) => {
@@ -553,7 +561,7 @@
   }
 
   async function changeCert() {
-    if (st.running || st.waiting) return;
+    if (st.running || st.waiting || st.checking) return;
     st.cert = els.cert.value;
     st.waiting = true; busyButtons(); els.go.disabled = true;
     const r = await getPlan(st.cert);
@@ -584,8 +592,9 @@
     st.current = -1;
   }
   // state: 'done' | 'now' | 'fail' | 'held' (started, outcome not known yet) | 'stop' | 'wait' (never started)
-  function markStep(i, state, text) {
-    const s = st.steps[i]; if (!s) return;
+  function markStep(i, state, text) { markIn(st.steps, i, state, text); }
+  function markIn(list, i, state, text) {
+    const s = list[i]; if (!s) return;
     if (state === 'done' || state === 'fail' || state === 'stop') s.settled = true;
     s.li.className = state === 'wait' ? 'br-wait' : '';
     if (state === 'held' || state === 'stop') state = 'wait';
@@ -599,6 +608,7 @@
   }
   function onProgress(p) {
     if (!p) return;
+    if (st.checking) { wcProgress(p); return; }
     if (!st.running) {
       // The scan reports what it is doing too.
       if (st.waiting && p.step === 'scan' && p.msg) els.statusText.textContent = p.msg + '…';
@@ -647,7 +657,7 @@
   async function startRun(kind) {
     // kind: 'repair' | 'fresh' | 'format'
     const b = api(); const p = kind === 'format' ? st.escalate : st.plan;
-    if (!b || !p || st.running || st.waiting) return;
+    if (!b || !p || st.running || st.waiting || st.checking) return;
     let typed = '';
     if (kind === 'format') {
       typed = els.fmtInput.value;
@@ -884,7 +894,7 @@
     els.fmtGo.disabled = !phraseOk(els.fmtInput.value, phrase);
   }
   async function openFormat() {
-    if (st.running || st.waiting) return;
+    if (st.running || st.waiting || st.checking) return;
     hideError();
     const r = await getPlan(st.cert);
     if (!r.ok) { showError('Formatting can\'t start', r.error || 'Press Look again.'); return; }
@@ -919,6 +929,199 @@
   }
 
   const RECOVERY_NEXT = 'When Windows starts, open Command Prompt as administrator and type reagentc /disable, then reagentc /enable. That switches Windows recovery back on: reagentc /info should then say Enabled.';
+
+  // ---------- Check this Windows (bench; reads the disk only) ----------
+  // Step labels: plan 5.2 (waiting, now, done). Main sends the step id; the words are the page's.
+  const WC_STEPS = [
+    { id: 'boot', wait: 'Boot files', now: 'Reading the boot files', done: 'Boot files read' },
+    { id: 'start', wait: 'Last start and shutdown', now: 'Reading the last start and shutdown', done: 'Last start and shutdown read' },
+    { id: 'updates', wait: 'Windows updates', now: 'Reading Windows updates', done: 'Windows updates read' },
+    { id: 'files', wait: 'Windows\' own repair log', now: 'Reading Windows\' own repair log', done: 'Windows\' own repair log read' },
+    { id: 'drivers', wait: 'Start-up drivers', now: 'Reading the start-up drivers', done: 'Start-up drivers read' },
+    { id: 'blocked', wait: 'Blocked-driver log', now: 'Reading the blocked-driver log', done: 'Blocked-driver log read' },
+    { id: 'version', wait: 'Version match', now: 'Comparing the Windows versions', done: 'Version match read' },
+  ];
+  const WC_PILL = { ok: ['OK', 'ok'], check: ['Worth checking', 'warn'], problem: ['Problem', 'bad'], unread: ['Could not read', 'flat'] };
+  const WC_SEEN = 'tmWinCheckSeen';
+
+  function wcBuild() {
+    clear(els.wcProg);
+    st.wcSteps = WC_STEPS.map((w) => {
+      const li = el('li', 'br-wait');
+      const dot = el('span', 'br-st br-st--wait'); dot.setAttribute('aria-hidden', 'true');
+      const txt = el('span', null, w.wait);
+      li.append(dot, txt);
+      els.wcProg.appendChild(li);
+      return { id: w.id, wait: w.wait, now: w.now, done: w.done, li, dot, txt, t0: 0, time: null, started: false, settled: false };
+    });
+    st.wcCurrent = -1;
+  }
+  function wcProgress(p) {
+    const i = st.wcSteps.findIndex((s) => s.id === p.step);
+    if (i < 0 || i === st.wcCurrent) return;
+    // A step is ticked, with its seconds, when the next one starts.
+    for (let k = 0; k < i; k++) { const s = st.wcSteps[k]; if (s.started && !s.settled) markIn(st.wcSteps, k, 'done', s.done); }
+    st.wcCurrent = i;
+    const s = st.wcSteps[i];
+    s.started = true; s.t0 = Date.now();
+    markIn(st.wcSteps, i, 'now', s.now + '…');
+    els.wcLive.textContent = s.now;
+    if (window.TMActivity) window.TMActivity.update('bootrepair:check', s.now);
+  }
+  // The answer is in: the last step started is ticked too, unless the check was stopped first.
+  function wcSettle(stopped) {
+    st.wcSteps.forEach((s, k) => {
+      if (!s.started || s.settled) return;
+      if (stopped && k === st.wcCurrent) markIn(st.wcSteps, k, 'stop', s.wait);
+      else markIn(st.wcSteps, k, 'done', s.done);
+    });
+  }
+  function wcSeen() {
+    setHidden(els.wcNew, true);
+    try { localStorage.setItem(WC_SEEN, '1'); } catch { /* ignore */ }
+  }
+
+  async function startCheck() {
+    const b = api(); const p = st.plan;
+    if (!b || typeof b.check !== 'function' || !p || st.running || st.waiting || st.checking) return;
+    if (!(st.scan && st.scan.mode === 'bench')) return;
+    wcSeen();
+    hideError();
+    const e = st.pick;
+    const L = letterOf(e);
+    st.checking = true; st.wc = null;
+    busyButtons();
+    els.wcGo.disabled = true; els.go.disabled = true; els.fresh.disabled = true; els.back.disabled = true;
+    els.wcTitle.textContent = 'Checking ' + winShort(e) + (L ? ' on ' + L + ':' : '');
+    els.wcStopNote.textContent = 'You can stop at any time. Nothing needs undoing.';
+    els.wcStop.disabled = false;
+    wcBuild();
+    els.wcView.classList.remove('br-wc--narrow');
+    setHidden(els.wcProgCard, false);
+    setHidden(els.wcVerdict, true); setHidden(els.wcFinds, true); setHidden(els.wcNext, true); setHidden(els.wcActions, true);
+    show('wc');
+    focusEl(els.wcTitle);
+    if (window.TMActivity) window.TMActivity.start('bootrepair:check', 'Boot repair: checking Windows', 'bootrepair');
+    let r;
+    try { r = await b.check(p.planId, { health: currentHint() }); }
+    catch { r = { ok: false, code: 'check-failed', error: 'The check stopped unexpectedly. Nothing was changed on the disk. Press Look again, then try again.' }; }
+    if (window.TMActivity) window.TMActivity.end('bootrepair:check');
+    st.checking = false;
+    { const o = (st.plan && st.plan.options) || {}; els.go.disabled = !(o.canRepair || o.canFormat); }
+    els.fresh.disabled = false; els.back.disabled = false; els.wcGo.disabled = false;
+    busyButtons();
+    r = r || { ok: false, error: 'No answer from the check. Press Look again, then try again.' };
+    if (!r.ok || !r.data) {
+      // Nothing to show: back to the plan, with what went wrong and what to do.
+      show('plan');
+      showError('The check did not finish', r.error || 'The check could not run. Press Look again, then try again.');
+      focusEl(els.wcGo);
+      return;
+    }
+    const d = r.data;
+    // Main renews the plan with every finished check (the old id is used up).
+    if (st.plan && typeof d.planId === 'string' && /^[0-9a-f]{32}$/.test(d.planId)) { st.plan.planId = d.planId; if (d.expiresAt) st.plan.expiresAt = d.expiresAt; }
+    st.wc = d;
+    wcSettle(!!d.stopped);
+    renderCheck(d);
+  }
+
+  async function stopCheck() {
+    const b = api(); if (!b || !st.checking) return;
+    els.wcStop.disabled = true;
+    let r; try { r = await b.cancel(); } catch { r = { ok: false, error: 'The stop request could not be passed on. Wait for the check to finish.' }; }
+    if (!r || !r.ok) { toast((r && r.error) || 'The stop request could not be passed on.', true); els.wcStop.disabled = false; return; }
+    els.wcStopNote.textContent = 'Stopping…';
+  }
+
+  function wcRow(row) {
+    const item = el('div', 'br-find'); item.setAttribute('role', 'listitem');
+    item.appendChild(el('span', 'br-find__name', row.name));
+    const txt = el('span', 'br-find__text' + (row.state === 'note' ? ' br-find__text--muted' : ''), row.text);
+    if (row.small) txt.appendChild(el('small', null, row.small));
+    (Array.isArray(row.names) ? row.names : []).forEach((n) => {
+      if (!n || (!n.file && !n.inf)) return;
+      const sm = el('small');
+      if (n.file) sm.appendChild(el('code', null, n.file));
+      if (n.file && n.inf) sm.appendChild(document.createTextNode(', from '));
+      if (n.inf) sm.appendChild(el('code', null, n.inf));
+      txt.appendChild(sm);
+    });
+    item.appendChild(txt);
+    const pl = WC_PILL[row.state];
+    if (pl) { const cell = el('span', 'br-find__pill'); cell.appendChild(pill(pl)); item.appendChild(cell); }
+    return item;
+  }
+
+  function renderCheck(d) {
+    const v = d.verdict || {};
+    els.wcVerdict.className = 'br-result' + (v.tone === 'ok' ? ' br-result--ok' : (v.tone === 'warn' ? ' br-result--warn' : ''));
+    els.wcHead.textContent = v.headline || 'Check result';
+    els.wcHeadSub.textContent = v.sub || '';
+    els.wcSub.textContent = d.sub || '';
+    els.wcStopped.textContent = d.stoppedText || '';
+    setHidden(els.wcStopped, !d.stopped);
+    clear(els.wcList);
+    (Array.isArray(d.rows) ? d.rows : []).forEach((row) => els.wcList.appendChild(wcRow(row)));
+    clear(els.wcSteps);
+    const next = Array.isArray(d.next) ? d.next : [];
+    next.forEach((n) => {
+      const li = el('li'); const div = el('div', null, n.text);
+      if (n.small) div.appendChild(el('small', null, n.small));
+      li.appendChild(div); els.wcSteps.appendChild(li);
+    });
+    // Buttons, as drawn: frame 3 (Try next shown) puts them under the steps; frame 4
+    // (boot files damaged, nothing else) under the findings, on the right.
+    const o = (st.plan && st.plan.options) || {};
+    const likely = v.kind === 'likely';
+    if (likely && o.canRepair) { els.wcRepair.textContent = 'Repair boot files'; els.wcRepair.className = 'btn btn--primary'; setHidden(els.wcRepair, false); }
+    else if (likely && o.canFormat) { els.wcRepair.textContent = 'Format the EFI partition and rebuild…'; els.wcRepair.className = 'btn br-btn--danger'; setHidden(els.wcRepair, false); }
+    else setHidden(els.wcRepair, true);
+    setHidden(els.wcAnyway, likely || !(o.canRepair || o.canFormat));
+    const frame4 = next.length === 0;
+    setHidden(els.wcFindsHead, frame4);
+    setHidden(els.wcLegend, frame4);
+    els.wcView.classList.toggle('br-wc--narrow', frame4);
+    if (frame4) { els.wcActions.className = 'br-row br-row--end'; els.wcFinds.appendChild(els.wcActions); }
+    else { els.wcActions.className = 'br-row br-row--top'; els.wcNext.appendChild(els.wcActions); }
+    setHidden(els.wcActions, false);
+    setHidden(els.wcProgCard, true);
+    setHidden(els.wcVerdict, false);
+    setHidden(els.wcFinds, false);
+    setHidden(els.wcNext, frame4);
+    try { els.wcVerdict.focus(); } catch { /* ignore */ }
+  }
+
+  // Repair from the check's result: the plan's own button, so main asks in its own dialog as usual.
+  function repairFromCheck() {
+    if (st.running || st.waiting || st.checking) return;
+    hideError();
+    show('plan');
+    const o = (st.plan && st.plan.options) || {};
+    if (o.canRepair) startRun('repair'); else if (o.canFormat) openFormat();
+  }
+
+  // The ticket note: main's sentences, every value escaped, sent only on the button.
+  function wcNoteHtml() {
+    const d = st.wc;
+    if (!d || !d.noteLines) return '';
+    const esc = window.tmEsc || ((s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+    const n = d.noteLines;
+    const when = new Date().toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+    const out = ['<p><strong>TM Toolset — Check this Windows</strong><br>' + esc(when) + '</p>'];
+    out.push('<p>' + esc(n.opening) + '</p>');
+    out.push('<p><strong>' + esc(n.verdict) + '</strong> ' + esc(n.verdictSub) + '</p>');
+    const rows = (Array.isArray(d.rows) ? d.rows : []).filter((r) => r && r.note);
+    if (rows.length) out.push('<p>' + rows.map((r) => esc(r.note)).join('<br>') + '</p>');
+    out.push('<p>' + esc(n.closing) + '</p>');
+    return out.join('');
+  }
+  function wcPostNote(btn) {
+    if (!window.tmSyncroPost) { toast('Syncro notes are not available in this copy of TM Toolset.', true); return; }
+    const html = wcNoteHtml();
+    if (!html) return;
+    window.tmSyncroPost(btn, 'TM Toolset — Check this Windows', html);
+  }
 
   // ---------- Syncro note (only when the technician presses the button) ----------
   function noteHtml() {
@@ -957,6 +1160,9 @@
       certRow: 'brCertRow', cert: 'brCert', certNote: 'brCertNote', planNote: 'brPlanNote', back: 'brBack', fresh: 'brFresh', go: 'brGo',
       runView: 'brRun', progCard: 'brProgCard', prog: 'brProg', live: 'brLive', cancel: 'brCancel', cancelNote: 'brCancelNote', result: 'brResult',
       fmt: 'brFormat', fmtText: 'brFmtText', fmtLabel: 'brFmtLabel', fmtInput: 'brFmtInput', fmtCancel: 'brFmtCancel', fmtGo: 'brFmtGo',
+      wcOffer: 'brWcOffer', wcNew: 'brWcNew', wcGo: 'brWcGo', wcView: 'brWc', wcProgCard: 'brWcProgCard', wcTitle: 'brWcTitle', wcProg: 'brWcProg', wcLive: 'brWcLive',
+      wcStopNote: 'brWcStopNote', wcStop: 'brWcStop', wcVerdict: 'brWcVerdict', wcHead: 'brWcHead', wcHeadSub: 'brWcHeadSub', wcFinds: 'brWcFinds', wcFindsHead: 'brWcFindsHead',
+      wcSub: 'brWcSub', wcLegend: 'brWcLegend', wcStopped: 'brWcStopped', wcList: 'brWcList', wcNext: 'brWcNext', wcSteps: 'brWcSteps', wcActions: 'brWcActions', wcNote: 'brWcNote', wcRepair: 'brWcRepair', wcAnyway: 'brWcAnyway',
     };
     for (const k of Object.keys(ids)) els[k] = $(ids[k]);
     if (!els.scan || !els.cands) return;
@@ -994,6 +1200,16 @@
     els.fmt.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !st.running) { ev.preventDefault(); closeFormat(); } });
     els.fmtGo.addEventListener('click', () => startRun('format'));
     els.fmtCancel.addEventListener('click', () => { if (!st.running) closeFormat(); });
+    if (els.wcGo) {
+      els.wcGo.addEventListener('click', startCheck);
+      els.wcStop.addEventListener('click', stopCheck);
+      els.wcNote.addEventListener('click', () => wcPostNote(els.wcNote));
+      els.wcRepair.addEventListener('click', repairFromCheck);
+      els.wcAnyway.addEventListener('click', repairFromCheck);
+      // NEW beside the offer until the check has been run once.
+      let wcSeenOnce = false; try { wcSeenOnce = localStorage.getItem(WC_SEEN) === '1'; } catch { /* ignore */ }
+      setHidden(els.wcNew, wcSeenOnce);
+    }
     if (window.bootRepair && typeof window.bootRepair.onProgress === 'function') window.bootRepair.onProgress(onProgress);
 
     // NEW in the menu until the screen has been opened once.

@@ -2107,6 +2107,29 @@ body { display: flex; flex-direction: column; min-height: 100vh; }
 .drv-fold__note { margin: 8px 0 4px; font-size: 12px; }
 .drv-fold .drv-class { margin-top: 10px; }
 
+/* --- Drivers > Scan & Fix: Start-up drivers card (approved sample, frame 6) --- */
+.drv-start { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-top: 14px; }
+.drv-start .drv-class__head { flex-wrap: wrap; margin-bottom: 0; }
+.drv-new { flex: 0 0 auto; margin-left: 4px; font-size: 10px; font-weight: 700; letter-spacing: .05em; color: var(--accent-text, var(--accent)); border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; line-height: 16px; vertical-align: 1px; }
+.drv-new[hidden] { display: none; }
+.drv-start__note { font-size: 12.5px; margin: 0; }
+.drv-start__banners { display: flex; flex-direction: column; gap: 4px; }
+.drv-start__banners[hidden] { display: none; }
+.drv-start__banner { font-size: 12.5px; margin: 0; color: var(--warn-text, #f6c871); }
+.drv-start__banner--bad { color: var(--bad-text, #ff9aa5); }
+.drv-start__list { display: flex; flex-direction: column; gap: 8px; }
+.drv-start__list:empty { display: none; }
+.drv-start .drv-dev { align-items: flex-start; flex-wrap: wrap; gap: 6px 12px; border-top: none; border-radius: 8px; }
+.drv-start .drv-dev__info { flex: 1 1 260px; }
+.drv-start .drv-dev__name { overflow-wrap: anywhere; }
+.drv-start .drv-dev__meta { color: var(--text-dim); }
+.drv-start .drv-tag { white-space: nowrap; }
+.drv-dev__do { font-size: 12px; margin-top: 2px; color: var(--warn-text, #f6c871); font-weight: 600; }
+.drv-start__lead { font-size: 12px; margin: 0; }
+.drv-start__lead[hidden] { display: none; }
+.drv-start__foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.drv-start__footnote { flex: 1 1 260px; min-width: 0; font-size: 12.5px; }
+
 /* --- System Information: Insights & recommendations panel --- */
 .insights { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; }
 .insights__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; flex-wrap: wrap; }
@@ -4252,6 +4275,36 @@ body[data-present="customer"] .jobbar__quote { display: none !important; }
 .br-field { background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 6px 10px; font: inherit; font-size: 13px; color: var(--text); min-width: 60px; }
 .br-typed { font-family: ui-monospace, Consolas, monospace; flex: 1 1 140px; }
 .br-field:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Check this Windows (approved sample, FOLLOWUPS section 33): the offer in the
+   plan card, the progress card, the verdict box (green, amber, or plain when the
+   boot files could not be read), the findings as rows with a pill each, the
+   legend, and "Try next". */
+.br-state--new { border-color: var(--accent); }
+.br-state[hidden] { display: none; }
+.br-new { flex: 0 0 auto; font-size: 10px; font-weight: 700; letter-spacing: .05em; color: var(--accent-text, var(--accent)); border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; line-height: 16px; }
+.br-new[hidden] { display: none; }
+.br-card--narrow, .br-wc--narrow > .br-result, .br-wc--narrow > .br-card { max-width: 640px; width: 100%; }
+.br-row--top { align-items: flex-start; }
+.br-row[hidden] { display: none; }
+.br-result--warn { background: color-mix(in srgb, #4a4136 70%, var(--bg)); border-color: color-mix(in srgb, #f3b23c 60%, var(--border)); }
+.br-result--warn h3 { color: var(--br-warn); }
+:root[data-tone="light"] .br-result--warn { background: color-mix(in srgb, #f3b23c 14%, var(--bg)); }
+.br-finds { display: grid; }
+.br-find { display: grid; grid-template-columns: 132px minmax(0, 1fr) 108px; grid-template-areas: "name text pill"; gap: 2px 12px; align-items: start; padding: 9px 0; border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); font-size: 13px; }
+.br-find:first-child { border-top: 0; padding-top: 0; }
+.br-find:last-child { padding-bottom: 0; }
+.br-find__name { grid-area: name; font-weight: 600; }
+.br-find__text { grid-area: text; min-width: 0; overflow-wrap: anywhere; }
+.br-find__text--muted { color: var(--text-dim); }
+.br-find__text small { display: block; color: var(--text-dim); font-size: 12px; }
+.br-find__text code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: .92em; overflow-wrap: anywhere; }
+.br-find__pill { grid-area: pill; }
+.br-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--text-dim); border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); padding-top: 10px; }
+.br-legend > span { display: inline-flex; gap: 6px; align-items: center; }
+.br-legend[hidden] { display: none; }
+@media (max-width: 600px) {
+  .br-find { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name pill" "text text"; }
+}
 /* Menu: a small NEW mark until the screen has been opened once. */
 .nav-new { margin-left: 8px; font-size: 10px; font-weight: 700; color: var(--accent-text, var(--accent)); letter-spacing: .02em; }
 body.nav-rail .nav-new { display: none; }

@@ -17,6 +17,8 @@
 //   parseProgress(line)          '@@STEP@@' text to { step, msg } or a '#' marker
 //   isWinPE(platform, env, exists)
 //   launcherCmd()                the small TM-BootFix.cmd placed next to TM Toolset.exe
+//   publicCheck(r, plan, extras) Check this Windows: the page's view, rebuilt from fixed codes only
+//   checkText / checkVerdict / checkNext / checkLog   its sentences, steps and log fields
 
 const crypto = require('node:crypto');
 // The drive health bands and the "worse of two readings" rule, shared with the
@@ -111,7 +113,26 @@ const MESSAGES = {
   'stale-key': 'That choice is out of date. Press Look again and choose the drive again.',
   'not-offered': 'That drive cannot be repaired here.',
   'no-dialog': 'The app could not ask you to confirm, so nothing was changed. Restart TM Toolset and try again.',
+  // Check this Windows (bench, reads only)
+  'check-bench-only': 'Check this Windows only works on a bench PC, with the customer\'s drive in a caddy or dock. It can\'t run from the rescue stick.',
+  'check-failed': 'The check stopped unexpectedly. Nothing on the customer\'s disk was changed. Press Look again, then try the check again.',
+  'check-no-temp': 'This PC has nowhere safe to keep the check\'s working files, so the check was not started. Nothing was changed.',
+  'check-no-space': 'This PC\'s own drive has less than 1 GB free, so the check was not started. Free some space on this PC and try again.',
+  'check-left-over': 'Part of an earlier check is still loaded on this PC and could not be cleared, so the check was not started. Nothing was changed. Restart this PC, then try again.',
+  'no-lock': 'TM Toolset\'s data folder could not be written to, so nothing was started. Check the stick is not write-protected.',
 };
+// The same codes, where the check needs its own words.
+const CHECK_MESSAGES = {
+  timeout: 'The check took too long and was stopped. Nothing on the customer\'s disk was changed. The drive may be slow or failing.',
+  cancelled: 'Stopped. Nothing was changed.',
+  busy: 'A boot repair or a Windows check is already running, here or in a TM-BootFix command window. Wait for it to finish, then try again.',
+};
+function checkMessage(code) {
+  const c = String(code || '');
+  if (CHECK_MESSAGES[c]) return CHECK_MESSAGES[c];
+  if (MESSAGES[c]) return MESSAGES[c];
+  return MESSAGES['check-failed'];
+}
 
 // Which part of the temporary letter check failed (the engine's fixed label), as
 // one more sentence in the letter-mismatch message. Never a letter, GUID or serial.
@@ -218,7 +239,8 @@ function phraseMatches(typed, phrase) {
 
 // What a log line may say: short codes, counts, sizes, build numbers, mode and the
 // disk NUMBER. Anything else (labels, models, serials, paths, keys) is dropped.
-const LOG_KEYS = ['mode', 'code', 'detail', 'how', 'recovery', 'health', 'smart', 'failing', 'disk', 'build', 'kind', 'firmware', 'cert', 'installs', 'offered', 'skipped', 'protected', 'files', 'bytes', 'exit', 'verified', 'fresh', 'api', 'ms'];
+const LOG_KEYS = ['mode', 'code', 'detail', 'how', 'recovery', 'health', 'smart', 'failing', 'disk', 'build', 'kind', 'firmware', 'cert', 'installs', 'offered', 'skipped', 'protected', 'files', 'bytes', 'exit', 'verified', 'fresh', 'api',
+  'verdict', 'why', 'states', 'oks', 'leads', 'problems', 'unread', 'limited', 'gate', 'stopped', 'hives', 'folders', 'left', 'ms'];
 function logDetail(fields) {
   const out = [];
   for (const k of LOG_KEYS) {
@@ -407,7 +429,10 @@ function buildPlan(entry, opts) {
     cert, firmware, options,
     formatPhrase: options.canFormat ? formatPhrase(id.diskNumber) : '',
   };
-  return { ok: true, plan: { public: pub, engine, options, formatPhrase: pub.formatPhrase, confirm, mode: o.mode === 'rescue' ? 'rescue' : 'bench' } };
+  // For Check this Windows (main only): the words for its sub line and ticket note.
+  const signer = entry.cert && ['2011', '2023'].includes(String(entry.cert.existing)) ? String(entry.cert.existing) : 'unknown';
+  const facts = { model: cleanShown(disk.model), sizeGB: Number(disk.sizeGB) || 0, bus: cleanShown(disk.bus), winName: cleanShown(win.name), letter: W, style: id.style, firmware, signer };
+  return { ok: true, plan: { public: pub, engine, options, formatPhrase: pub.formatPhrase, confirm, facts, mode: o.mode === 'rescue' ? 'rescue' : 'bench' } };
 }
 
 // The start confirmation's text with the failing-drive line for health h (the
@@ -422,7 +447,9 @@ function confirmDetail(confirm, h) {
 // The engine's command line for a plan. Every value is checked again here.
 function engineArgs(engine, extra) {
   const e = engine || {}; const x = extra || {};
-  const mode = x.mode === 'format' ? 'format' : 'run';
+  // No mode means a repair (as before); any mode not listed here is refused.
+  const mode = x.mode == null || x.mode === '' ? 'run' : String(x.mode);
+  if (!['run', 'format', 'check'].includes(mode)) throw new Error('bad mode');
   const a = ['-Mode', mode];
   if (e.style === 'GPT' && GUID.test(e.diskGuid)) a.push('-DiskGuid', e.diskGuid);
   else if (e.style === 'MBR' && SIG.test(e.diskSig)) a.push('-DiskSig', e.diskSig);
@@ -438,7 +465,7 @@ function engineArgs(engine, extra) {
   if (!['UEFI', 'BIOS'].includes(e.firmware) || !['2011', '2023'].includes(e.cert)) throw new Error('bad plan');
   a.push('-Firmware', e.firmware, '-Cert', e.cert);
   if (e.locale === 'en-GB') a.push('-Locale', 'en-GB');
-  a.push('-Fresh', x.fresh ? '1' : '0', '-Bench', e.bench === '0' ? '0' : '1', '-SameAsWin', e.sameAsWin === '1' ? '1' : '0');
+  a.push('-Fresh', x.fresh && mode !== 'check' ? '1' : '0', '-Bench', e.bench === '0' ? '0' : '1', '-SameAsWin', e.sameAsWin === '1' ? '1' : '0');
   const letters = String(x.appLetters || '');
   if (letters && !/^[A-Z](,[A-Z])*$/.test(letters)) throw new Error('bad letters');
   if (letters) a.push('-AppLetter', letters);
@@ -447,6 +474,326 @@ function engineArgs(engine, extra) {
   // The engine accepts only a drive path here; an absolute POSIX path is let through so the tests can run off Windows.
   if (x.cancelFile) { if (!/^(?:[A-Za-z]:\\|\/)[^"*?<>|]*$/.test(String(x.cancelFile))) throw new Error('bad cancel file'); a.push('-CancelFile', x.cancelFile); }
   return a;
+}
+
+// ---------------------------------------------------------------------------
+// Check this Windows (bench, reads only). The engine returns fixed codes and
+// counts; every sentence the page or the ticket note shows is made here, from
+// those codes only. Anything the engine sends that is not on these lists is
+// dropped (an unknown code, state or reason makes that row "Could not read").
+// ---------------------------------------------------------------------------
+const CHECK_ROWS = [
+  { id: 'boot', name: 'Boot files' },
+  { id: 'start', name: 'Last good start' },
+  { id: 'updates', name: 'Windows updates' },
+  { id: 'files', name: 'Windows files' },
+  { id: 'packages', name: 'Driver packages' },
+  { id: 'drivers', name: 'Start-up drivers' },
+  { id: 'blocked', name: 'Blocked-driver log' },
+  { id: 'version', name: 'Version match' },
+  { id: 'restore', name: 'Restore points' },
+];
+// row id -> code -> the states it may have
+const CHECK_CODES = {
+  boot: { 'boot-ok': ['ok'], 'boot-ok-leads': ['check'], 'boot-unreadable': ['problem'], 'boot-no-bootmgr': ['problem'], 'boot-bad-bootmgr': ['problem'], 'boot-no-bcd': ['problem'], 'boot-no-fallback': ['problem'], 'boot-bcd-unreadable': ['problem'], 'boot-no-loader': ['problem'], 'boot-no-default': ['problem'], 'boot-unread': ['unread'] },
+  start: { 'start-clean': ['ok'], 'start-dirty': ['check'], 'start-asleep': ['check'], 'start-unread': ['unread'] },
+  updates: { 'updates-none': ['ok'], 'updates-failed': ['check'], 'updates-pending': ['check'], 'updates-failed-pending': ['check'], 'updates-unread': ['unread'] },
+  files: { 'files-clean': ['ok'], 'files-no-record': ['ok'], 'files-repaired': ['check'], 'files-damaged': ['problem'], 'files-hive': ['problem'], 'files-missing': ['problem'], 'files-unread': ['unread'] },
+  packages: { 'packages-none': ['ok'], 'packages-removed': ['check'], 'packages-unread': ['unread'] },
+  drivers: { 'drivers-ok': ['ok'], 'drivers-orphan': ['check'], 'drivers-missing': ['problem'], 'drivers-missing-late': ['check'], 'drivers-filter': ['problem', 'check'], 'drivers-unread': ['unread'] },
+  blocked: { 'blocked-none': ['ok'], 'blocked-some': ['check'], 'blocked-unread': ['unread'] },
+  version: { 'version-ok': ['ok'], 'version-older': ['problem'], 'version-behind': ['problem'], 'version-unread': ['unread'] },
+  restore: { 'restore-none': ['note'], 'restore-some': ['ok'], 'restore-unread': ['unread'] },
+};
+const CHECK_REASONS = {
+  missing: 'The file is not on the disk.',
+  denied: 'Windows would not allow it to be read.',
+  io: 'The drive gave a read error. It may be failing.',
+  timeout: 'It took too long, so the check moved on. The drive may be slow or failing.',
+  corrupt: 'The log is damaged.',
+  stopped: 'The check was stopped first.',
+  tool: 'A Windows tool this needs is missing from this PC.',
+  'no-hive': 'Windows\' settings store could not be opened.',
+  'no-volpath': 'Windows gave no way to reach the boot partition without a drive letter.',
+  odd: 'The boot menu is written in a way this check does not understand, so it can\'t tell where it points.',
+};
+const CHECK_LEADS = ['recovery-off', 'other-loader', 'esp-full', 'mbr-code'];
+const CHECK_WHO = ['cleanup', 'update', 'manual'];
+const CHECK_GATES = ['ok', 'older', 'behind', 'too-old', 'unknown'];
+const ISO_UTC = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
+const NAME_OK = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$/;
+const INF_OK = /^oem\d{1,4}\.inf$/i;
+const VERSION_NAME = /^[0-9A-Za-z]{2,6}$/;
+// Stage 2's Start-up drivers check on the Drivers tab is in the build, so
+// "Try next" points at it (after the Startup Settings step).
+const HAS_STARTUP_CHECK = true;
+
+const clampInt = (v, lo, hi, dflt) => { const n = Number(v); if (!Number.isFinite(n)) return dflt; return Math.min(hi, Math.max(lo, Math.round(n))); };
+const isoOrEmpty = (v) => (ISO_UTC.test(String(v == null ? '' : v)) && !Number.isNaN(Date.parse(String(v))) ? String(v) : '');
+
+// One engine row, rebuilt from the whitelists. The result has every field the
+// sentences use, and nothing else.
+function cleanCheckRow(id, raw) {
+  const x = raw && typeof raw === 'object' ? raw : {};
+  const codes = CHECK_CODES[id];
+  const reason = Object.prototype.hasOwnProperty.call(CHECK_REASONS, String(x.reason)) ? String(x.reason) : '';
+  let code = String(x.code || ''); let state = String(x.state || '');
+  if (!Object.prototype.hasOwnProperty.call(codes, code) || !codes[code].includes(state)) { code = id + '-unread'; state = 'unread'; }
+  const r = { id, state, code, reason: state === 'unread' ? reason : '' };
+  if (id === 'boot') r.leads = [...new Set((Array.isArray(x.leads) ? x.leads : []).map(String).filter((l) => CHECK_LEADS.includes(l)))];
+  if (id === 'start') { r.at = isoOrEmpty(x.at); r.stale = x.stale === true; if (state !== 'unread' && !r.at) { r.state = 'unread'; r.code = 'start-unread'; r.reason = 'corrupt'; } }
+  if (['updates', 'files', 'packages', 'drivers', 'blocked', 'restore'].includes(id)) r.n = clampInt(x.n, 0, 9999, 0);
+  if (['updates', 'files', 'packages', 'blocked', 'restore'].includes(id)) r.at = isoOrEmpty(x.at);
+  if (id === 'files') { r.found = clampInt(x.found, 0, 9999, 0); r.fixed = clampInt(x.fixed, 0, 9999, 0); }
+  if (id === 'packages') { r.hours = clampInt(x.hours, -1, 168, -1); r.who = CHECK_WHO.includes(String(x.who)) ? String(x.who) : ''; }
+  if (id === 'drivers') { r.n2 = clampInt(x.n2, 0, 9999, 0); r.total = clampInt(x.total, 0, 9999, 0); }
+  if (id === 'drivers' || id === 'blocked') {
+    r.names = (Array.isArray(x.names) ? x.names : []).slice(0, 5).map((nm) => {
+      // Tested as sent, never after cleaning: a cut or altered name would be a different file.
+      const f = typeof (nm && nm.file) === 'string' ? nm.file : ''; const i = typeof (nm && nm.inf) === 'string' ? nm.inf : '';
+      return { file: NAME_OK.test(f) && f.trim() === f ? f : '', inf: INF_OK.test(i) ? i.toLowerCase() : '' };
+    }).filter((nm) => nm.file);
+  }
+  // A count that is needed for the sentence must be there.
+  if (['updates-failed', 'updates-failed-pending', 'files-missing', 'packages-removed', 'drivers-orphan', 'drivers-missing', 'drivers-missing-late', 'drivers-filter', 'blocked-some', 'restore-some'].includes(r.code) && r.n < 1) { r.state = 'unread'; r.code = id + '-unread'; r.reason = ''; }
+  return r;
+}
+
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// "9 Dec" or "9 Dec 2025" (local time of this PC), from an ISO UTC time.
+function checkDay(iso, now) {
+  if (!isoOrEmpty(iso)) return '';
+  const d = new Date(iso); const n = new Date(typeof now === 'number' ? now : Date.now());
+  return d.getDate() + ' ' + MON[d.getMonth()] + (d.getFullYear() !== n.getFullYear() ? ' ' + d.getFullYear() : '');
+}
+// "9 Dec, 18:30" (year added when it is not this year).
+function checkWhen(iso, now) {
+  const day = checkDay(iso, now);
+  if (!day) return '';
+  const d = new Date(iso);
+  return day + ', ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+function checkSpan(h) {
+  if (h < 1) return 'less than an hour';
+  if (h === 1) return '1 hour';
+  if (h < 48) return h + ' hours';
+  return Math.floor(h / 24) + ' days';
+}
+const ending = (s, add) => (add ? s.replace(/\.$/, '') + ' (' + add + ').' : s);
+
+// Version names for "This PC is on {b}. The customer's Windows is {c}."
+function versionWords(v, withFamily) {
+  const o = v && typeof v === 'object' ? v : {};
+  const fam = [10, 11].includes(Number(o.family)) ? Number(o.family) : 0;
+  const name = VERSION_NAME.test(String(o.name || '')) ? String(o.name) : '';
+  const build = clampInt(o.build, 0, 999999, 0);
+  const core = name || (build ? 'build ' + build : 'an unknown version');
+  return withFamily && fam ? 'Windows ' + fam + ' ' + core : core;
+}
+function versionFull(v) {
+  const o = v && typeof v === 'object' ? v : {};
+  const fam = [10, 11].includes(Number(o.family)) ? Number(o.family) : 0;
+  const name = VERSION_NAME.test(String(o.name || '')) ? String(o.name) : '';
+  if (!fam && !name) return '';
+  return (fam ? 'Windows ' + fam : 'Windows') + (name ? ' ' + name : '');
+}
+
+// The page sentence, its small line and the ticket-note sentence for one row.
+// ctx: { part, b, c, signer, now }
+function checkText(row, ctx) {
+  const c = ctx || {}; const r = row || {};
+  const part = c.part || 'EFI partition';
+  const n = r.n || 0;
+  const pl = (k, one, many) => (k === 1 ? one : many);
+  const reason = CHECK_REASONS[r.reason] || '';
+  const day = checkDay(r.at, c.now); const when = checkWhen(r.at, c.now);
+  const out = (text, small, note) => ({ text, small: small || '', note: note == null ? text : note });
+  const leadText = { 'recovery-off': 'Windows recovery is not linked to this Windows.', 'other-loader': 'Another operating system also starts from this partition.', 'esp-full': 'The ' + part + ' is almost full.' };
+  switch (r.code) {
+    case 'boot-ok':
+    case 'boot-ok-leads': {
+      const leads = (r.leads || []).filter((l) => leadText[l]).map((l) => leadText[l]);
+      const small = (r.code === 'boot-ok-leads' ? leads : []).slice();
+      if ((r.leads || []).includes('mbr-code')) small.push('On this older disk, the start-up code at the very beginning of the disk is not checked.');
+      if (c.signer === '2011') small.push('The boot manager is signed with Microsoft\'s older 2011 certificate. If the PC shows a Secure Boot error, a boot repair can replace it.');
+      return out('Present and pointing at this Windows.', small.join(' '), 'Boot files present and pointing at this Windows.' + (r.code === 'boot-ok-leads' && leads.length ? ' ' + leads.join(' ') : ''));
+    }
+    case 'boot-unreadable': return out('The ' + part + ' cannot be read.', 'It probably needs formatting and rebuilding.', 'The ' + part + ' cannot be read. It probably needs formatting and rebuilding.');
+    case 'boot-no-bcd': return out('The boot menu is missing from the ' + part + '.');
+    case 'boot-no-bootmgr': return out('The boot manager is missing from the ' + part + '.');
+    case 'boot-bad-bootmgr': return out('The boot manager on the ' + part + ' is damaged.');
+    case 'boot-no-fallback': return out('The fallback boot file is missing from the EFI partition.');
+    case 'boot-bcd-unreadable': return out('The boot menu on the ' + part + ' cannot be read.');
+    case 'boot-no-loader': return out('The boot menu has no entry that starts this Windows.');
+    case 'boot-no-default': return out('The boot menu does not start this Windows by default.');
+    case 'boot-unread': return out('Could not read the boot files.', reason, 'Boot files could not be read.');
+    case 'start-clean': return out(when + '. The last shutdown finished cleanly.', r.stale ? 'Windows\' log stops here, but the disk was used after this date.' : '', 'Last good start ' + when + '. The last shutdown finished cleanly.');
+    case 'start-dirty': return out(when + '. The last shutdown did not finish cleanly.', r.stale ? 'Windows\' log stops here, but the disk was used after this date.' : '', 'Last good start ' + when + '. The last shutdown did not finish cleanly.');
+    case 'start-asleep': return out(when + '. Windows was asleep or hibernated, not shut down.', r.stale ? 'Windows\' log stops here, but the disk was used after this date.' : '', 'Last good start ' + when + '. Windows was asleep or hibernated, not shut down.');
+    case 'start-unread': return out('Could not read when Windows last started.', reason, 'Last start could not be read.');
+    case 'updates-none': return out('No failed or unfinished updates found.', '', 'No failed or unfinished Windows updates found.');
+    case 'updates-failed':
+    case 'updates-failed-pending': {
+      const on = day ? ' on ' + day : '';
+      const text = pl(n, '1 update failed to install' + on + '.', n + ' updates failed to install' + on + '.');
+      const note = pl(n, '1 Windows update failed to install' + on + '.', n + ' Windows updates failed to install' + on + '.');
+      if (r.code === 'updates-failed') return out(text, '', note);
+      return out(text, 'An update was also part-way through installing.', note + ' A Windows update was part-way through installing.');
+    }
+    case 'updates-pending': return out('An update was part-way through installing.', 'Windows had changes waiting for its next start.', 'A Windows update was part-way through installing.');
+    case 'updates-unread': return out('Could not read the update history.', reason, 'Update history could not be read.');
+    case 'files-damaged': return out('Windows\' own repair log reports damaged components.', 'Components are the parts Windows is built from.' + (day ? ' Recorded on ' + day + '.' : ''), ending('Windows\' own repair log reports damaged components.', day ? 'recorded ' + day : ''));
+    case 'files-repaired': return out('Windows\' own repair log reports damage that was repaired.', day ? 'Recorded on ' + day + '.' : '', ending('Windows\' own repair log reports damage that was repaired.', day ? 'recorded ' + day : ''));
+    case 'files-clean': return out('Windows\' own repair log reports no damage.', day ? 'Recorded on ' + day + '.' : '', ending('Windows\' own repair log reports no damage.', day ? 'recorded ' + day : ''));
+    case 'files-no-record': return out('No file check is recorded in Windows\' repair log.');
+    case 'files-hive': return out('Windows\' settings store is damaged.', 'This is the registry, where Windows keeps its settings.', 'Windows\' settings store (the registry) is damaged.');
+    case 'files-missing': return out(pl(n, '1 file Windows needs to start is missing.', n + ' files Windows needs to start are missing.'));
+    case 'files-unread': return out('Could not read Windows\' own repair log.', reason, 'Windows\' own repair log could not be read.');
+    case 'packages-removed': {
+      const timed = r.hours >= 0;
+      const tail = timed ? ' ' + checkSpan(r.hours) + ' before the last shutdown.' : (day ? ' on ' + day + '.' : '.');
+      const who = { cleanup: 'Removed by Windows\' automatic clean-up.', update: 'Removed by Windows Update.', manual: 'Removed by a program or by hand.' }[r.who] || '';
+      return out(pl(n, '1 driver package was removed', n + ' driver packages were removed') + tail, who, pl(n, '1 driver package removed', n + ' driver packages removed') + tail);
+    }
+    case 'packages-none': return out('No driver packages were removed in the week before the last shutdown.');
+    case 'packages-unread': return out('Could not read the driver install log.', reason, 'Driver install log could not be read.');
+    case 'drivers-ok': return out('All files present.', r.total ? pl(r.total, '1 start-up driver checked.', r.total + ' start-up drivers checked.') : '', 'Start-up drivers: all files present.');
+    case 'drivers-orphan': return out(pl(n, 'All files present. 1 start-up driver\'s installer package is no longer on the disk.', 'All files present. ' + n + ' start-up drivers\' installer packages are no longer on the disk.'), '', pl(n, 'Start-up drivers: all files present. 1 driver\'s installer package is no longer on the disk.', 'Start-up drivers: all files present. ' + n + ' drivers\' installer packages are no longer on the disk.'));
+    case 'drivers-missing':
+    case 'drivers-missing-late': {
+      const more = r.n2 ? ' ' + pl(r.n2, '1 more has no installer package on the disk.', r.n2 + ' more have no installer package on the disk.') : '';
+      if (r.code === 'drivers-missing') return out(pl(n, '1 start-up driver file is missing.', n + ' start-up driver files are missing.') + more, '', pl(n, 'Start-up drivers: 1 file missing.', 'Start-up drivers: ' + n + ' files missing.'));
+      return out(pl(n, '1 start-up driver has no file on the disk.', n + ' start-up drivers have no file on the disk.') + more,
+        pl(n, 'Windows is set to carry on starting without it. Often left behind by an uninstalled program.', 'Windows is set to carry on starting without them. Often left behind by an uninstalled program.'),
+        pl(n, 'Start-up drivers: 1 has no file on the disk (Windows is set to start without it).', 'Start-up drivers: ' + n + ' have no file on the disk (Windows is set to start without them).'));
+    }
+    case 'drivers-filter': return out(pl(n, '1 filter driver that Windows is told to load is not on the disk.', n + ' filter drivers that Windows is told to load are not on the disk.'), '', pl(n, 'Start-up drivers: 1 listed filter driver is not on the disk.', 'Start-up drivers: ' + n + ' listed filter drivers are not on the disk.'));
+    case 'drivers-unread': return out('Could not read the start-up drivers.', reason, 'Start-up drivers could not be read.');
+    case 'blocked-none': return out('No entries found.', 'This is where Windows records drivers it refused to load.', 'Blocked-driver log: no entries.');
+    case 'blocked-some': {
+      const on = day ? ', ' + (n === 1 ? 'on ' : 'most recently on ') + day : '';
+      return out(pl(n, 'Windows refused to load 1 driver' + on + '.', 'Windows refused to load ' + n + ' drivers' + on + '.'), '', pl(n, 'Blocked-driver log: 1 driver refused' + on + '.', 'Blocked-driver log: ' + n + ' drivers refused' + on + '.'));
+    }
+    case 'blocked-unread': return out('Could not read the blocked-driver log.', (reason ? reason + ' ' : '') + 'This is where Windows records drivers it refused to load.', 'Blocked-driver log could not be read.');
+    case 'version-ok': return out('This PC is on ' + c.b + '. The customer\'s Windows is ' + c.c + '.', 'This PC\'s Windows is new enough to repair it.', 'Bench PC on ' + c.b + ', customer\'s Windows on ' + c.c + '.');
+    case 'version-older': return out('This PC is on ' + c.b + '. The customer\'s Windows is ' + c.c + '.', 'Windows file repair is not available from this PC.', 'Bench PC on ' + c.b + ', customer\'s Windows on ' + c.c + '. Windows file repair not available from the bench.');
+    case 'version-behind': return out('This PC is on ' + c.b + '. The customer\'s Windows is ' + c.c + '.', 'This PC is behind the customer\'s Windows on updates, so Windows file repair is not available from it.', 'Bench PC on ' + c.b + ', customer\'s Windows on ' + c.c + '. Bench PC is behind on updates, so Windows file repair is not available from it.');
+    case 'version-unread': return out('Could not read the customer\'s Windows version.', reason, 'Windows version could not be read.');
+    case 'restore-none': return out('None. There is nothing to roll back to.', '', 'No restore points on the disk.');
+    case 'restore-some': return out(
+      pl(n, '1 saved copy that System Restore may be able to use' + (day ? ', from ' + day : '') + '.', n + ' saved copies that System Restore may be able to use' + (day ? ', newest ' + day : '') + '.'),
+      'System Restore can only be run at the laptop, from its recovery screen. ' + pl(n, 'It may belong to a backup program instead.', 'Some of these may belong to a backup program instead.'),
+      pl(n, '1 saved copy (a possible restore point) on the disk' + (day ? ', from ' + day : '') + '.', n + ' saved copies (possible restore points) on the disk' + (day ? ', newest ' + day : '') + '.'));
+    case 'restore-unread': return out('Could not read the restore points.', reason, 'Restore points could not be read.');
+    default: return out('Could not read this.', '', 'Could not be read.');
+  }
+}
+
+function checkVerdict(verdict, also) {
+  if (verdict === 'likely') return { kind: 'likely', tone: 'ok', headline: 'A boot repair should help', sub: also ? 'The boot files are damaged. Other problems were found too, so the boot repair may not be the only fix needed.' : 'The boot files are damaged.' };
+  if (verdict === 'unlikely') return { kind: 'unlikely', tone: 'warn', headline: 'A boot repair is unlikely to help', sub: 'The boot files look fine, so the fault is probably inside Windows.' };
+  return { kind: 'unclear', tone: 'plain', headline: 'Could not tell if a boot repair will help', sub: 'The boot files could not be read. You can still run the boot repair.' };
+}
+
+// "Try next, in this order" (plan 5.2). Empty when the card is hidden.
+// x: { verdict, also, rows (by id), gate, pendingXml, b, c, now }
+function checkNext(x) {
+  const o = x || {}; const rows = o.rows || {};
+  if (o.verdict === 'likely' && !o.also) return [];
+  const steps = [{ text: 'Copy the customer\'s data or take an image first', small: 'Do this before anything else. It is the only undo.' }];
+  const rs = rows.restore || {};
+  if (rs.code === 'restore-some') {
+    const day = checkDay(rs.at, o.now);
+    steps.push({ text: 'At the laptop, try System Restore from the recovery screen', small: rs.n === 1
+      ? '1 saved copy is on the disk' + (day ? ', from ' + day : '') + '. If it is a restore point, the recovery screen will list it. It can\'t be run from the bench.'
+      : rs.n + ' saved copies are on the disk' + (day ? ', newest ' + day : '') + '. If they are restore points, the recovery screen will list them. It can\'t be run from the bench.' });
+  }
+  const notLikely = o.verdict === 'unlikely' || o.verdict === 'unclear';
+  if (notLikely) {
+    steps.push({ text: 'At the laptop, open Startup Settings. Try Safe Mode, then "Disable driver signature enforcement"', small: 'That option lets Windows load drivers it does not trust, for one start only. If Windows starts that way, a driver is the fault.' });
+    if (HAS_STARTUP_CHECK) steps.push({ text: 'If it starts, run the Start-up drivers check from the stick', small: 'It is on the Drivers tab. It lists the drivers Windows blocked or does not trust.' });
+  }
+  if (o.pendingXml === true) steps.push({ text: 'If an update was part-way through, Windows can be told to undo it', small: 'Only for a Windows that will not start, and only after an image. At the recovery screen\'s Command Prompt: DISM /Image:C:\\ /Cleanup-Image /RevertPendingActions. Check which letter Windows has there first.' });
+  const fs = rows.files || {};
+  if (notLikely || fs.state === 'check' || fs.state === 'problem') {
+    if (o.gate === 'older') steps.push({ text: 'Repair Windows files from a PC with the same or newer Windows', small: 'This PC is on ' + o.b + ', so it can\'t repair a ' + o.c + ' install.' });
+    else if (o.gate === 'behind') steps.push({ text: 'Repair Windows files from a PC with the same or newer Windows', small: 'This PC is behind on updates, so it can\'t repair this install.' });
+    else steps.push({ text: 'Repair Windows files with DISM and SFC from a PC with the same or newer Windows', small: '' });
+  }
+  if (fs.code === 'files-hive') steps.push({ text: 'Windows\' settings store is damaged: plan for a reinstall, or a restore from an image', small: 'A boot repair or a file repair will not mend it.' });
+  if (o.verdict === 'unlikely') steps.push({ text: 'At the laptop, check the firmware (BIOS) settings', small: 'The boot order, and that Secure Boot and UEFI mode have not been changed. The check can\'t see these from the bench.' });
+  return steps;
+}
+
+function sizeWords(gb) {
+  const v = Number(gb);
+  if (!Number.isFinite(v) || v <= 0) return '';
+  if (v >= 1000) { const tb = Math.round(v / 100) / 10; return (tb % 1 === 0 ? tb.toFixed(0) : tb.toFixed(1)) + ' TB'; }
+  return Math.round(v) + ' GB';
+}
+
+// What the page gets for a finished check. r: the engine's JSON; plan: the plan
+// main holds (facts for the sub line, firmware, signer); extras: { now }.
+function publicCheck(r, plan, extras) {
+  const x = r && typeof r === 'object' ? r : {};
+  const p = plan || {}; const f = p.facts || {}; const e = p.engine || {};
+  const now = extras && typeof extras.now === 'number' ? extras.now : Date.now();
+  // Rows by id: the first row with each id; anything else is ignored.
+  const raw = {};
+  (Array.isArray(x.rows) ? x.rows : []).slice(0, 32).forEach((row) => { const id = row && String(row.id); if (CHECK_CODES[id] && !raw[id]) raw[id] = row; });
+  const rows = {};
+  CHECK_ROWS.forEach((d) => { rows[d.id] = cleanCheckRow(d.id, raw[d.id]); });
+  // The verdict comes from the boot files row only (plan 2.5).
+  const bc = rows.boot.code;
+  const kind = rows.boot.state === 'problem' ? 'likely' : (bc === 'boot-ok' || bc === 'boot-ok-leads' ? 'unlikely' : 'unclear');
+  const also = kind === 'likely' && (rows.files.state === 'problem' || rows.drivers.state === 'problem');
+  const vb = x.versions && x.versions.bench; const vc = x.versions && x.versions.customer;
+  const sameFam = vb && vc && Number(vb.family) === Number(vc.family);
+  const b = versionWords(vb, !sameFam); const c = versionWords(vc, !sameFam);
+  const gate = CHECK_GATES.includes(String(x.gate)) ? String(x.gate) : 'unknown';
+  const firmware = f.firmware || e.firmware;
+  const ctx = { part: firmware === 'BIOS' ? 'active partition' : 'EFI partition', b, c, signer: firmware === 'UEFI' ? f.signer : '', now };
+  const LABEL = { ok: 'OK', check: 'Check', problem: 'Problem', unread: 'Not read', note: 'Note' };
+  const stopped = x.stopped === true;
+  const outRows = CHECK_ROWS.map((d) => {
+    const row = rows[d.id];
+    const t = checkText(row, ctx);
+    let note = t.note;
+    if (row.state === 'unread' && row.reason === 'stopped') note = note + ' ' + CHECK_REASONS.stopped;
+    return { id: d.id, name: d.name, state: row.state, text: t.text, small: t.small, names: row.names || [], note: LABEL[row.state] + ' · ' + note };
+  });
+  const verdict = checkVerdict(kind, also);
+  const winWords = versionFull(vc) || f.winName || 'Windows';
+  const L = /^[C-WYZ]$/.test(String(f.letter || e.winLetter || '')) ? String(f.letter || e.winLetter) : '';
+  const drive = [f.model || 'Unnamed drive', sizeWords(f.sizeGB)].filter(Boolean).join(' ');
+  const bus = f.bus === 'USB' ? 'USB caddy' : (f.bus || '');
+  const sub = [winWords + (L ? ' on ' + L + ':' : ''), drive, bus].filter(Boolean).join(' · ');
+  const opening = 'Checked ' + winWords + ' on a ' + drive + ', on the bench with the drive connected to a bench PC. The disk was only read.' + (stopped ? ' The check was stopped before it finished.' : '');
+  const limited = Array.isArray(x.limited) ? [...new Set(x.limited.map(String).filter((id) => CHECK_CODES[id]))].length : 0;
+  return {
+    verdict,
+    sub,
+    rows: outRows,
+    next: checkNext({ verdict: kind, also, rows, gate, pendingXml: x.pendingXml === true, b, c, now }),
+    versions: { bench: versionFull(vb), customer: versionFull(vc) },
+    fileRepair: { shown: false },
+    noteLines: { opening, verdict: verdict.headline + '.', verdictSub: verdict.sub, closing: 'Nothing was changed on the disk.' },
+    stopped,
+    stoppedText: stopped ? 'Stopped. This is what was read before the stop.' : '',
+    limited,
+    // For main's log only (never sent to the page): see checkLog.
+    _log: { verdict: kind, why: kind === 'likely' ? bc : (kind === 'unlikely' ? 'boot-fine' : 'boot-unread'), rows, gate, stopped, limited, build: clampInt(vc && vc.build, 0, 999999, 0) },
+  };
+}
+
+// The log line's fields for a finished check: codes and counts only.
+function checkLog(pub) {
+  const l = (pub && pub._log) || {};
+  const rows = l.rows || {};
+  const letters = { ok: 'o', check: 'c', problem: 'p', unread: 'u', note: 'n' };
+  const st = CHECK_ROWS.map((d) => (rows[d.id] ? letters[rows[d.id].state] || 'u' : 'u'));
+  const count = (s) => st.filter((ch) => ch === s).length;
+  return { verdict: l.verdict, why: l.why, states: st.join(''), oks: count('o'), leads: count('c'), problems: count('p'), unread: count('u'), limited: l.limited || 0, gate: l.gate, stopped: !!l.stopped };
 }
 
 // The small launcher placed next to TM Toolset.exe so it is easy to find from a
@@ -477,4 +824,6 @@ module.exports = {
   cleanHealth, cleanHint, worseHealth, healthWarning, healthConfirm, confirmDetail, recoveryState,
   logDetail, parseProgress, isWinPE, publicScan, buildPlan, engineArgs, bcdbootArgs, launcherCmd,
   GUID, VOLPATH, TEMP_LETTER,
+  CHECK_ROWS, CHECK_CODES, CHECK_REASONS, CHECK_MESSAGES, HAS_STARTUP_CHECK,
+  checkMessage, cleanCheckRow, checkText, checkVerdict, checkNext, publicCheck, checkLog, checkDay, checkWhen, checkSpan, versionWords,
 };

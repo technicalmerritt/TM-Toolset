@@ -565,6 +565,7 @@ contextBridge.exposeInMainWorld('drivers', {
   getLibrary: () => ipcRenderer.invoke('drivers:getLibrary'),
   setLibrary: (path) => ipcRenderer.invoke('drivers:setLibrary', { path }),
   scan: () => ipcRenderer.invoke('drivers:scan'),
+  startupCheck: () => ipcRenderer.invoke('drivers:startupCheck'),
   library: (args) => ipcRenderer.invoke('drivers:library', args),
   wu: (mode) => ipcRenderer.invoke('drivers:wu', { mode }),
   catalogSearch: (query) => ipcRenderer.invoke('drivers:catalogSearch', { query }),
@@ -628,6 +629,8 @@ contextBridge.exposeInMainWorld('bootRepair', {
   plan: (key, opts) => ipcRenderer.invoke('bootRepair:plan', { key: String(key || ''), cert: String((opts && opts.cert) || 'auto'), health: brHealth(opts) }),
   run: (planId, opts) => ipcRenderer.invoke('bootRepair:run', { planId: String(planId || ''), fresh: !!(opts && opts.fresh), health: brHealth(opts) }),
   formatEsp: (planId, confirm, opts) => ipcRenderer.invoke('bootRepair:formatEsp', { planId: String(planId || ''), confirm: String(confirm || ''), health: brHealth(opts) }),
+  // Check this Windows (bench only; reads only). Answers with a fresh plan id.
+  check: (planId, opts) => ipcRenderer.invoke('bootRepair:check', { planId: String(planId || ''), health: brHealth(opts) }),
   cancel: () => ipcRenderer.invoke('bootRepair:cancel'),
   openBackup: () => ipcRenderer.invoke('bootRepair:openBackup'),
   placeConsole: () => ipcRenderer.invoke('bootRepair:placeConsole'),

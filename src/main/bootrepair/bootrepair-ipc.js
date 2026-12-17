@@ -5,6 +5,8 @@
 //   bootRepair:plan          { key, cert, health }  -> the plan (plain words + commands), no changes
 //   bootRepair:run           { planId, fresh, health } -> asks in main's own dialog, then repairs
 //   bootRepair:formatEsp     { planId, confirm, health } -> typed "FORMAT <disk>" + ticked box in main's dialog
+//   bootRepair:check         { planId, health }     -> Check this Windows (bench, reads only): verdict,
+//                                                     nine findings, "Try next"; a fresh plan id
 //   bootRepair:cancel        (none)                 -> { cancelled } or { tooLate } (or { idle })
 //   bootRepair:openBackup    (none)                 -> shows the last backup folder main recorded
 //   bootRepair:placeConsole  (none)                 -> puts TM-BootFix.cmd next to TM Toolset.exe
@@ -38,9 +40,18 @@ const CONSOLE = path.join(__dirname, 'TM-BootFix.cmd');
 const RUN_LIMIT_MS = 15 * 60 * 1000;
 const SCAN_LIMIT_MS = 3 * 60 * 1000;
 const CLEANUP_LIMIT_MS = 60 * 1000;
+// Check this Windows: main's hard cap (the engine stops itself at 3 minutes), the
+// time Stop gives the engine to end itself, and the tidy's own limit.
+const CHECK_LIMIT_MS = 4 * 60 * 1000;
+const STOP_GRACE_MS = 10 * 1000;
+const TIDY_LIMIT_MS = 60 * 1000;
+// A check refused with one of these proved the disk is not the planned one: the plan dies.
+const IDENTITY_CODES = ['changed', 'ambiguous-disk', 'protected-disk', 'esp-type', 'esp-multiple', 'esp-too-big', 'bitlocker-locked'];
 const FOLDER = /^\d{4}-\d\d-\d\d_\d{6}$/;
 
 const fail = (code, extra) => Object.assign({ ok: false, code, error: rules.messageFor(code) }, extra || {});
+const checkFail = (code, extra) => Object.assign({ ok: false, code, error: rules.checkMessage(code) }, extra || {});
+const count = (v) => (Number.isInteger(v) && v >= 0 && v < 100000 ? v : 0);
 
 function register(ipcMain, deps) {
   const d = deps || {};
@@ -51,7 +62,10 @@ function register(ipcMain, deps) {
   const keys = rules.makeStore(rules.TTL_MS, now);
   const plans = rules.makeStore(rules.TTL_MS, now);
   const lastOutcome = new Map();   // identKey -> { next }
-  const state = { busy: false, job: null, lastBackup: '', scanMode: '' };
+  // kind: '' | 'repair' | 'check' (what busy means, for other screens' refusals)
+  const state = { busy: false, kind: '', job: null, lastBackup: '', scanMode: '', tidied: false };
+  const killTree = typeof d.killTree === 'function' ? d.killTree : null;
+  const graceMs = Number.isFinite(d.stopGraceMs) ? d.stopGraceMs : STOP_GRACE_MS;
 
   const unpacked = (p) => p.replace(/app\.asar([\\/])/i, 'app.asar.unpacked$1');
   const consolePath = () => unpacked(CONSOLE);
@@ -212,6 +226,13 @@ function register(ipcMain, deps) {
       const mode = s.mode === 'rescue' ? 'rescue' : 'bench';
       state.scanMode = mode;
       const envInfo = s.env || {};
+      // Once per session, on the bench: clear what a killed check or a closed app
+      // left behind (hive copies in the bench PC's temp folder, the two hive mounts).
+      if (mode === 'bench' && !state.tidied && !state.job && !otherJob()) {
+        state.tidied = true;
+        state.busy = true;
+        try { await checkTidy(); } finally { state.busy = false; }
+      }
       const pub = rules.publicScan(s, (entry) => keys.put({ entry, mode, env: envInfo }));
       pub.consolePath = consolePath();
       pub.busy = state.busy;
@@ -259,7 +280,7 @@ function register(ipcMain, deps) {
       // reached the page after the plan was shown.
       const smart = rules.cleanHint(a && a.health);
       const health = rules.worseHealth(plan.public.health, smart);
-      state.busy = true;
+      state.busy = true; state.kind = 'repair';
       try {
         let yes = false;
         try { yes = typeof d.askDestructive === 'function' && await d.askDestructive(plan.confirm.message, rules.confirmDetail(plan.confirm, health) + (fresh ? '\n\nThe old boot menu is set aside and a fresh one is made.' : ''), fresh ? 'Repair with a fresh boot menu' : 'Repair boot files'); }
@@ -268,8 +289,8 @@ function register(ipcMain, deps) {
         // Asked again: another job may have started while the question was on screen.
         if (otherJob()) return fail('other-job');
         return await runEngine(plan, 'run', { fresh, health, smart });
-      } finally { state.busy = false; }
-    } catch { state.busy = false; return fail('engine-error'); }
+      } finally { state.busy = false; state.kind = ''; }
+    } catch { state.busy = false; state.kind = ''; return fail('engine-error'); }
   });
 
   ipcMain.handle('bootRepair:formatEsp', async (_evt, a) => {
@@ -287,7 +308,7 @@ function register(ipcMain, deps) {
       plans.take(planId);
       const smart = rules.cleanHint(a && a.health);
       const health = rules.worseHealth(plan.public.health, smart);
-      state.busy = true;
+      state.busy = true; state.kind = 'repair';
       try {
         let yes = null;
         try {
@@ -299,14 +320,116 @@ function register(ipcMain, deps) {
         if (!yes) { log('format', 'cancelled', rules.logDetail({ disk: plan.engine.diskNumber })); return { ok: false, cancelled: true, code: 'cancelled', error: rules.messageFor('cancelled') }; }
         if (otherJob()) return fail('other-job');
         return await runEngine(plan, 'format', { health, smart });
-      } finally { state.busy = false; }
-    } catch { state.busy = false; return fail('engine-error'); }
+      } finally { state.busy = false; state.kind = ''; }
+    } catch { state.busy = false; state.kind = ''; return fail('engine-error'); }
+  });
+
+  // -Mode checktidy: unloads the check's hive mounts and removes leftover
+  // workspaces on this bench PC. Counts only in the log.
+  async function checkTidy() {
+    const root = backupRoot();
+    const args = ['-Mode', 'checktidy'];
+    if (root) args.push('-BackupRoot', root);
+    try {
+      const r = await runScript(args, TIDY_LIMIT_MS, null);
+      const ok = !!(r && r.ok === true);
+      log('check tidy', ok ? 'ok' : 'failed', rules.logDetail({ hives: count(r && r.hives), folders: count(r && r.folders), left: count(r && r.left) }));
+      return ok;
+    } catch { log('check tidy', 'failed', ''); return false; }
+  }
+
+  // Check this Windows. Bench only; reads only. The page sends the plan id it
+  // has; the plan is peeked, not taken, and only renewed by a check that proved
+  // the disk is still the same one (plan 2.10).
+  ipcMain.handle('bootRepair:check', async (_evt, a) => {
+    let mine = false;
+    try {
+      const planId = String((a && a.planId) || '');
+      if (state.busy) return checkFail('busy');
+      if (otherJob()) return checkFail('other-job');
+      if (!psCheck()) return checkFail('no-powershell');
+      if (!/^[0-9a-f]{32}$/.test(planId)) return checkFail('no-plan');
+      const plan = plans.peek(planId);
+      if (!plan) return checkFail('no-plan');
+      if (plan.mode !== 'bench') return checkFail('check-bench-only');
+      const root = backupRoot();
+      if (!backupRootOk(root, plan.mode)) return checkFail('backup-on-ram');
+      // Drive Health's reading, as for a repair (kept for the log; the check itself
+      // runs on a failing drive too: it only reads, and every read is time-limited).
+      const health = rules.worseHealth(plan.public.health, rules.cleanHint(a && a.health));
+      const e = plan.engine;
+      const tmp = d.tmpDir || os.tmpdir();
+      const job = { kind: 'check', cancelFile: path.join(tmp, 'tm-wincheck-' + crypto.randomBytes(8).toString('hex') + '.cancel'), writing: false, letter: '', vol: '', removed: true, child: null, quiet: false, done: false, killed: false, graceTimer: null };
+      let args;
+      try { args = rules.engineArgs(e, { mode: 'check', backupRoot: root, cancelFile: job.cancelFile, appLetters: appLetters() }); }
+      catch { return checkFail('bad-args'); }
+      state.busy = true; state.kind = 'check'; state.job = job; mine = true;
+      const t0 = now();
+      log('check start', '', rules.logDetail({ mode: plan.mode, disk: e.diskNumber, build: e.build, health: health.state }));
+      let data = null; let err = null;
+      try { data = await runScript(args, CHECK_LIMIT_MS, job); } catch (x) { err = x; }
+      job.done = true;
+      if (job.graceTimer) { clearTimeout(job.graceTimer); job.graceTimer = null; }
+      // Never err.message: ps-runner quotes the engine's output in it, which can hold driver names.
+      if (err || !data || typeof data !== 'object') {
+        await checkTidy();
+        if (job.killed) {
+          log('check', 'cancelled', rules.logDetail({ disk: e.diskNumber, ms: now() - t0 }));
+          return checkFail('cancelled', { cancelled: true });
+        }
+        const code = err && /Timed out/i.test(String(err.message || '')) ? 'timeout' : 'check-failed';
+        log('check', 'failed', rules.logDetail({ code, disk: e.diskNumber, ms: now() - t0 }));
+        return checkFail(code);
+      }
+      if (data.ok !== true) {
+        const c0 = String(data.code || '');
+        const code = /^[a-z-]{1,30}$/.test(c0) && rules.MESSAGES[c0] && c0 !== 'engine-error' ? c0 : 'check-failed';
+        if (IDENTITY_CODES.includes(code)) plans.take(planId);   // a different disk: this plan is dead
+        log('check', 'failed', rules.logDetail({ code, disk: e.diskNumber, ms: now() - t0 }));
+        return checkFail(code);
+      }
+      // A read was abandoned and the workspace could not be removed: tidy now
+      // that the engine has gone, before answering.
+      if (data.left === true) await checkTidy();
+      const pub = rules.publicCheck(data, plan, { now: now() });
+      const lg = rules.checkLog(pub);
+      delete pub._log;
+      plans.take(planId);
+      const fresh = plans.put(plan);
+      if (pub.stopped) log('check', 'cancelled', rules.logDetail({ disk: e.diskNumber, ms: now() - t0 }));
+      else log('check', 'ok', rules.logDetail(Object.assign({ mode: plan.mode, disk: e.diskNumber, build: (data.versions && data.versions.customer && Number.isInteger(data.versions.customer.build)) ? data.versions.customer.build : e.build }, lg, { ms: now() - t0 })));
+      return { ok: true, data: Object.assign({ planId: fresh, expiresAt: new Date(plans.expiresAt(fresh)).toISOString() }, pub) };
+    } catch {
+      return checkFail('check-failed');
+    } finally {
+      if (mine) {
+        const job = state.job;
+        if (job && job.graceTimer) { clearTimeout(job.graceTimer); job.graceTimer = null; }
+        if (job) { try { await fsp.unlink(job.cancelFile); } catch { /* never written */ } }
+        state.busy = false; state.kind = ''; state.job = null;
+      }
+    }
   });
 
   ipcMain.handle('bootRepair:cancel', async () => {
     try {
       const job = state.job;
       if (!job) return { ok: true, data: { idle: true } };
+      if (job.kind === 'check') {
+        // A check only reads: Stop always works. The engine stops at its next step;
+        // if it has not ended STOP_GRACE_MS later, main ends it (the tidy follows).
+        await fsp.writeFile(job.cancelFile, 'x');
+        log('cancel', 'requested', '');
+        if (!job.graceTimer) {
+          job.graceTimer = setTimeout(() => {
+            job.graceTimer = null;
+            if (job.done || !job.child || !killTree) return;
+            job.killed = true;
+            try { killTree(job.child); } catch { /* already gone */ }
+          }, graceMs);
+        }
+        return { ok: true, data: { cancelled: true } };
+      }
       if (job.writing) return { ok: true, data: { tooLate: true, message: 'Too late to stop safely. Wait a few seconds.' } };
       await fsp.writeFile(job.cancelFile, 'x');
       log('cancel', 'requested', '');
@@ -368,7 +491,7 @@ function register(ipcMain, deps) {
     catch { return { ok: false, error: 'TM-BootFix.cmd could not be written next to TM Toolset.exe. Check the stick is not write-protected.' }; }
   });
 
-  return { isBusy: () => state.busy || !!state.job, placeLauncher };
+  return { isBusy: () => state.busy || !!state.job, busyKind: () => state.kind, placeLauncher };
 }
 
 module.exports = { register };

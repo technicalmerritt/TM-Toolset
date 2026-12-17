@@ -10,7 +10,7 @@
 #   rescue - the customer's PC is started from a WinPE stick (Medicat "Mini
 #            Windows 10" and the like; SystemDrive X:, MiniNT key present).
 #
-# Modes: scan | run | format | cleanup | console
+# Modes: scan | run | format | cleanup | console | check | checktidy
 #   scan     reads only. JSON on stdout. Lists Windows installs and their boot
 #            partition, with an identity record main keeps to itself.
 #   run      re-checks everything against the identity main passes back, then
@@ -20,6 +20,14 @@
 #   cleanup  removes a temporary letter left behind by a killed run, only if
 #            the letter still points at the same volume.
 #   console  the same scan and run, typed at a console (TM-BootFix.cmd).
+#   check    bench only, reads only: "Check this Windows". Re-checks the identity
+#            like run, then reads copies of the customer's boot menu, hives and
+#            event logs in a workspace on the bench PC and returns nine findings
+#            and a verdict (is a boot repair likely to help?). Never writes to
+#            the customer's disk; the only native tools are reg.exe and
+#            bcdedit.exe, on those copies.
+#   checktidy unloads the check's two fixed hive mounts and removes leftover
+#            check workspaces (after a killed or abandoned check). Counts only.
 #
 # Output conventions (ps-runner): one JSON object on stdout; progress on stderr
 # as "@@STEP@@<step>: <plain words>" and markers "@@STEP@@#letter L {guid}",
@@ -457,6 +465,9 @@ function ConvertFrom-BcdeditEnum {
     if ($null -eq $cur) { continue }
     if ($ln -match '^(\S+)\s+(.*)$') {
       $k = $Matches[1].ToLower(); $v = $Matches[2].Trim()
+      # The first element is the identifier, whose name is translated on some
+      # Windows languages (Bezeichner, identificateur ...): kept by position too.
+      if (-not $cur.ContainsKey('_first')) { $cur['_first'] = $v }
       $cur[$k] = $v; $last = $k
     } elseif ($ln -match '^\s+(\S.*)$' -and $last) {
       $cur[$last] = ($cur[$last] + ' ' + $Matches[1].Trim())
@@ -1503,7 +1514,7 @@ function Get-EnvInfo {
   if (('' + $BackupRoot) -match '^([A-Za-z]):\\') { $bl = $Matches[1].ToUpper() }
   $caps = @{ supportsBootex = $false; supportsOffline = $false }
   $ver = ''
-  if (Test-ToolPresent 'bcdboot.exe') {
+  if ((Test-ToolPresent 'bcdboot.exe') -and @('check', 'checktidy') -notcontains $Mode) {
     $h = Invoke-Native 'bcdboot.exe' @('/?')
     $caps = Get-BcdbootCaps ($h.out -join "`n")
     try { $ver = Get-CleanText (Get-Item -LiteralPath ([IO.Path]::Combine($script:Sys32, 'bcdboot.exe'))).VersionInfo.FileVersion } catch { }
@@ -2025,6 +2036,1463 @@ function Invoke-Console {
 }
 
 # ---------------------------------------------------------------------------
+# Check this Windows (modes check and checktidy): bench only, reads only
+# ---------------------------------------------------------------------------
+# Reads a customer's Windows disk (in a caddy on the bench PC) and says whether
+# a boot repair is likely to help. Nothing on the customer's disk is opened for
+# writing: hives, the boot menu and event logs are COPIED to a workspace in the
+# bench PC's own %SystemRoot%\Temp and only the copies are opened; text logs are
+# read in place with read access and full sharing. The only native tools are
+# reg.exe and bcdedit.exe, both on those copies. Every read of the customer's
+# disk is time-limited (Invoke-TimeLimited); after the first one that is given
+# up on, no further read of that disk is tried. Each wrapper below sits at
+# column 0 so the tests can replace it with a stub.
+
+$script:CheckGivenUp = $false      # a read of the customer's disk was abandoned
+$script:CheckThreadLeft = $false   # some other time-limited read was abandoned
+$script:CheckMutex = $null
+$script:CheckDeadline = [DateTime]::MaxValue
+$script:CheckSoftSec = 180
+$script:CheckRowIds = @('boot', 'start', 'updates', 'files', 'packages', 'drivers', 'blocked', 'version', 'restore')
+$script:CheckPattern = '^tm-(wincheck|winfiles)-[0-9a-f]{32}$'
+$script:CheckMounts = @('TMWC_SYS', 'TMWC_SW')
+$script:CheckMinFree = [int64]1073741824
+
+# One check (or tidy) at a time on this whole bench PC, whichever stick it runs
+# from. Released in Invoke-Main's finally, and by Windows when the process ends.
+function Enter-CheckMutex {
+  if ($script:CheckMutex) { return 'ok' }
+  try {
+    $mx = New-Object System.Threading.Mutex($false, 'Global\TMToolset-WinCheck')
+    $got = $false
+    try { $got = $mx.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $got = $true }
+    if (-not $got) { try { $mx.Dispose() } catch { }; return 'busy' }
+    $script:CheckMutex = $mx
+    return 'ok'
+  } catch { return 'none' }
+}
+
+function Exit-CheckMutex {
+  if ($script:CheckMutex) {
+    try { $script:CheckMutex.ReleaseMutex() } catch { }
+    try { $script:CheckMutex.Dispose() } catch { }
+    $script:CheckMutex = $null
+  }
+}
+
+function Get-CheckTempRoot {
+  $r = '' + $env:SystemRoot
+  if (-not $r) { return '' }
+  return [IO.Path]::Combine($r, 'Temp')
+}
+
+# Owned by Administrators, with access for Administrators and SYSTEM only and
+# nothing inherited from %SystemRoot%\Temp. $true when that is set.
+function Protect-CheckDir {
+  param([string]$Dir)
+  try {
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')))
+    foreach ($sid in @('S-1-5-32-544', 'S-1-5-18')) {
+      $id = New-Object System.Security.Principal.SecurityIdentifier($sid)
+      $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($id, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
+    }
+    [IO.Directory]::SetAccessControl($Dir, $acl)
+    return $true
+  } catch { return $false }
+}
+
+# The owner of a folder as a SID ('S-1-5-32-544'), or '' when it cannot be read.
+function Get-CheckDirOwner {
+  param([string]$Dir)
+  try { return ('' + ([IO.Directory]::GetAccessControl($Dir, [System.Security.AccessControl.AccessControlSections]::Owner)).GetOwner([System.Security.Principal.SecurityIdentifier]).Value) } catch { return '' }
+}
+
+# The workspace: %SystemRoot%\Temp\tm-wincheck-<32 hex>, owned by Administrators
+# and readable by administrators and SYSTEM only. '' when it cannot be made that
+# way. Ordinary users may make files in %SystemRoot%\Temp's new folders until
+# the folder is protected, so a folder with anything in it once protected is
+# not used.
+function New-CheckWorkspace {
+  $root = Get-CheckTempRoot
+  if (-not $root) { return '' }
+  $dir = [IO.Path]::Combine($root, 'tm-wincheck-' + [guid]::NewGuid().ToString('N'))
+  try {
+    [void][IO.Directory]::CreateDirectory($dir)
+    if (-not (Protect-CheckDir $dir)) { throw 'not protected' }
+    if (@([IO.Directory]::GetFileSystemEntries($dir)).Count -gt 0) { [void](Remove-CheckWorkspace $dir); return '' }
+    return $dir
+  } catch {
+    try { if ([IO.Directory]::Exists($dir)) { [IO.Directory]::Delete($dir, $false) } } catch { }
+    return ''
+  }
+}
+
+# Deletes the files in a workspace, then the folder. Only a folder directly in
+# %SystemRoot%\Temp whose name matches the pattern and whose owner is
+# Administrators or SYSTEM (ordinary users can make folders there, and could
+# swap one for a link while it is being emptied); never through a link (a link
+# in place of the folder, or inside it, is left alone); never recursive. True
+# when the folder is gone.
+function Remove-CheckWorkspace {
+  param([string]$Dir)
+  try {
+    $d = ('' + $Dir).TrimEnd('\')
+    if (-not $d) { return $false }
+    $name = ($d -split '\\')[-1]
+    if ($name -notmatch $script:CheckPattern) { return $false }
+    $root = Get-CheckTempRoot
+    if (-not $root -or $d.Substring(0, $d.Length - $name.Length).TrimEnd('\') -ne $root.TrimEnd('\')) { return $false }
+    if (-not [IO.Directory]::Exists($d)) { return $true }
+    $di = New-Object IO.DirectoryInfo($d)
+    if (($di.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
+    if (@('S-1-5-32-544', 'S-1-5-18') -notcontains (Get-CheckDirOwner $d)) { return $false }
+    foreach ($f in @($di.GetFileSystemInfos())) {
+      if (($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+      if (($f.Attributes -band [IO.FileAttributes]::Directory) -ne 0) { continue }
+      try { $f.Attributes = [IO.FileAttributes]::Normal; $f.Delete() } catch { }
+    }
+    [IO.Directory]::Delete($d, $false)
+    return (-not [IO.Directory]::Exists($d))
+  } catch { return $false }
+}
+
+function Get-CheckFolders {
+  $root = Get-CheckTempRoot
+  if (-not $root) { return @() }
+  try { return @([IO.Directory]::GetDirectories($root, 'tm-win*') | Where-Object { (($_ -split '\\')[-1]) -match $script:CheckPattern }) } catch { return @() }
+}
+
+# Unloads the two fixed mounts and removes every leftover workspace. Counts only.
+function Invoke-CheckTidy {
+  $r = [ordered]@{ ok = $true; hives = 0; folders = 0; left = 0 }
+  foreach ($h in $script:CheckMounts) {
+    $q = Read-RegLines ('HKLM\' + $h) @()
+    if ($q.exit -ne 0) { continue }
+    if (Dismount-CheckHive $h) { $r.hives++ } else { $r.left++ }
+  }
+  foreach ($f in @(Get-CheckFolders)) {
+    if (Remove-CheckWorkspace $f) { $r.folders++ } else { $r.left++ }
+  }
+  if ($r.left -gt 0) { $r.ok = $false }
+  return $r
+}
+
+function Get-CheckBudget {
+  param([datetime]$Until, [int]$Cap)
+  $ms = [int][math]::Floor(($Until - [DateTime]::UtcNow).TotalMilliseconds)
+  if ($Cap -gt 0 -and $ms -gt $Cap) { $ms = $Cap }
+  if ($ms -lt 1) { $ms = 1 }
+  return $ms
+}
+
+# Copies one file from the customer's disk to the workspace, time-limited.
+# ok | missing | denied | io | timeout. A timeout stops every later read of the disk.
+function Copy-ForCheck {
+  param([string]$Src, [string]$Dst, [int]$TimeoutMs)
+  if ($script:CheckGivenUp) { return 'timeout' }
+  $o = [hashtable]::Synchronized(@{ status = '' })
+  $sc = @'
+  param($Src, $Dst, $Out)
+  try {
+    [IO.File]::Copy($Src, $Dst, $true)
+    [IO.File]::SetAttributes($Dst, [IO.FileAttributes]::Normal)
+    $Out.status = 'ok'
+  } catch {
+    $e = $_.Exception
+    while ($e.InnerException) { $e = $e.InnerException }
+    if ($e -is [IO.FileNotFoundException] -or $e -is [IO.DirectoryNotFoundException]) { $Out.status = 'missing' }
+    elseif ($e -is [UnauthorizedAccessException]) { $Out.status = 'denied' }
+    else { $Out.status = 'io' }
+  }
+'@
+  $done = Invoke-TimeLimited $sc @($Src, $Dst, $o) $TimeoutMs
+  if (-not $done) { $script:CheckGivenUp = $true; return 'timeout' }
+  $s = '' + $o.status
+  if (@('ok', 'missing', 'denied', 'io') -notcontains $s) { return 'io' }
+  return $s
+}
+
+# Existence and length of files on the customer's disk, in one time-limited
+# read: path -> ok | missing | empty | io, or timeout for all.
+function Test-FilesForCheck {
+  param([string[]]$Paths, [int]$TimeoutMs)
+  $r = @{}
+  $list = @(@($Paths) | Where-Object { $_ } | Select-Object -Unique)
+  if ($list.Count -eq 0) { return $r }
+  if ($script:CheckGivenUp) { foreach ($p in $list) { $r[$p] = 'timeout' }; return $r }
+  $o = [hashtable]::Synchronized(@{})
+  $sc = @'
+  param($Paths, $Out)
+  foreach ($p in @($Paths)) {
+    try {
+      $fi = New-Object IO.FileInfo($p)
+      if ($fi.Exists) { if ($fi.Length -gt 0) { $Out[$p] = 'ok' } else { $Out[$p] = 'empty' } }
+      else {
+        # FileInfo.Exists is also false when the read itself failed (a bad
+        # sector, access denied, an unreadable volume). Only "not found" is
+        # 'missing'; any other failure is a read error.
+        $st = 'io'
+        try { $at = [IO.File]::GetAttributes($p); if (($at -band [IO.FileAttributes]::Directory) -ne 0) { $st = 'missing' } }
+        catch [IO.FileNotFoundException] { $st = 'missing' }
+        catch [IO.DirectoryNotFoundException] { $st = 'missing' }
+        catch { $st = 'io' }
+        $Out[$p] = $st
+      }
+    } catch { $Out[$p] = 'io' }
+  }
+'@
+  $done = Invoke-TimeLimited $sc @([string[]]$list, $o) $TimeoutMs
+  if (-not $done) { $script:CheckGivenUp = $true; foreach ($p in $list) { $r[$p] = 'timeout' }; return $r }
+  foreach ($p in $list) {
+    $s = '' + $o[$p]
+    if (@('ok', 'missing', 'empty', 'io') -notcontains $s) { $s = 'io' }
+    $r[$p] = $s
+  }
+  return $r
+}
+
+# The first Count bytes of a file on the customer's disk and its length.
+# @{ state = ok | missing | denied | io | timeout; bytes; length }
+function Read-FileHead {
+  param([string]$Path, [int]$Count, [int]$TimeoutMs)
+  if ($script:CheckGivenUp) { return @{ state = 'timeout'; bytes = $null; length = [int64]-1 } }
+  $o = [hashtable]::Synchronized(@{ state = ''; bytes = $null; length = [int64]-1 })
+  $sc = @'
+  param($Path, $Count, $Out)
+  $fs = $null
+  try {
+    $fs = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+    $buf = New-Object byte[] $Count
+    $got = 0
+    while ($got -lt $Count) { $n = $fs.Read($buf, $got, $Count - $got); if ($n -le 0) { break }; $got += $n }
+    $Out.length = [int64]$fs.Length
+    if ($got -lt $Count) { $b2 = New-Object byte[] $got; [Array]::Copy($buf, $b2, $got); $buf = $b2 }
+    $Out.bytes = $buf
+    $Out.state = 'ok'
+  } catch {
+    $e = $_.Exception
+    while ($e.InnerException) { $e = $e.InnerException }
+    if ($e -is [IO.FileNotFoundException] -or $e -is [IO.DirectoryNotFoundException]) { $Out.state = 'missing' }
+    elseif ($e -is [UnauthorizedAccessException]) { $Out.state = 'denied' }
+    else { $Out.state = 'io' }
+  } finally { if ($fs) { $fs.Dispose() } }
+'@
+  $done = Invoke-TimeLimited $sc @($Path, [int]$Count, $o) $TimeoutMs
+  if (-not $done) { $script:CheckGivenUp = $true; return @{ state = 'timeout'; bytes = $null; length = [int64]-1 } }
+  $s = '' + $o.state
+  if (@('ok', 'missing', 'denied', 'io') -notcontains $s) { $s = 'io' }
+  return @{ state = $s; bytes = $o.bytes; length = [int64]$o.length }
+}
+
+# Another operating system on the boot partition (Test-OtherLoader), time-limited.
+# $true, $false, or $null when it could not be read in time.
+function Test-OtherLoaderForCheck {
+  param([string]$Root, [int]$TimeoutMs)
+  if ($script:CheckGivenUp) { return $null }
+  $o = [hashtable]::Synchronized(@{ v = $null })
+  $fn = '' + ${function:Test-OtherLoader}
+  $sc = @'
+  param($Root, $Fn, $Out)
+  try { $f = [scriptblock]::Create($Fn); $Out.v = [bool](& $f $Root) } catch { }
+'@
+  $done = Invoke-TimeLimited $sc @($Root, $fn, $o) $TimeoutMs
+  if (-not $done) { $script:CheckGivenUp = $true; return $null }
+  return $o.v
+}
+
+function Mount-CheckHive {
+  param([string]$Name, [string]$File)
+  $r = Invoke-Native 'reg.exe' @('load', ('HKLM\' + $Name), $File)
+  return ($r.exit -eq 0)
+}
+
+function Dismount-CheckHive {
+  param([string]$Name)
+  for ($i = 0; $i -lt 3; $i++) {
+    $r = Invoke-Native 'reg.exe' @('unload', ('HKLM\' + $Name))
+    if ($r.exit -eq 0) { return $true }
+    if ($i -lt 2) { Start-Sleep -Milliseconds 500 }
+  }
+  return $false
+}
+
+function Read-RegLines {
+  param([string]$Key, [string[]]$ArgList)
+  $r = Invoke-Native 'reg.exe' (@('query', $Key) + @($ArgList))
+  return @{ exit = $r.exit; out = @($r.out); missing = [bool]$r.missing }
+}
+
+# 'reg query' output -> list of @{ key; values = @{ <name in lower case> = @{ type; data } } }.
+# Key lines start HKEY_LOCAL_MACHINE\; value lines are four spaces, name, four
+# spaces, REG_ type, four spaces, data. Anything else (blank lines, the translated
+# "End of search" line) is ignored. REG_DWORD / REG_QWORD data becomes a number,
+# REG_MULTI_SZ data an array (reg.exe prints the separators as \0).
+function ConvertFrom-RegQuery {
+  param([string[]]$Lines)
+  $res = New-Object System.Collections.ArrayList
+  $cur = $null
+  foreach ($ln0 in @($Lines)) {
+    $ln = ('' + $ln0).TrimEnd("`r", "`n")
+    if ($ln.StartsWith('HKEY_LOCAL_MACHINE\', [StringComparison]::OrdinalIgnoreCase)) { $cur = @{ key = $ln.TrimEnd(); values = @{} }; [void]$res.Add($cur); continue }
+    if ($null -eq $cur) { continue }
+    $m = [regex]::Match($ln, '^\s{4}(.+?)\s{4}(REG_[A-Z_]+)\s{4}(.*)$')
+    if (-not $m.Success) { $m = [regex]::Match($ln, '^\s{4}(.+?)\s{4}(REG_[A-Z_]+)\s*$') }
+    if (-not $m.Success) { continue }
+    $type = $m.Groups[2].Value
+    $raw = ''
+    if ($m.Groups.Count -gt 3) { $raw = $m.Groups[3].Value }
+    $data = $raw
+    if ($type -eq 'REG_DWORD' -or $type -eq 'REG_QWORD') {
+      $data = $null
+      if ($raw.Trim() -match '^0x([0-9A-Fa-f]{1,16})$') { try { $data = [Convert]::ToInt64($Matches[1], 16) } catch { $data = $null } }
+    } elseif ($type -eq 'REG_MULTI_SZ') {
+      $data = @(($raw -split [regex]::Escape('\0')) | Where-Object { $_ -ne '' })
+    }
+    $cur.values[$m.Groups[1].Value.Trim().ToLower()] = @{ type = $type; data = $data }
+  }
+  # Callers wrap the call in @(...): a unary comma here would nest the array.
+  return $res.ToArray()
+}
+
+# One value from a single-key reg query, or $null.
+function Get-RegQueryValue {
+  param([string]$Key, [string]$Name)
+  $q = Read-RegLines $Key @('/v', $Name)
+  if ($q.exit -ne 0) { return $null }
+  foreach ($k in @(ConvertFrom-RegQuery $q.out)) { if ($k.values.ContainsKey($Name.ToLower())) { return $k.values[$Name.ToLower()].data } }
+  return $null
+}
+
+# The script text that reads a saved event log file (runs in a bare runspace,
+# all on its one thread). Never FormatDescription or Message: only the id, the
+# provider, the time (UTC) and the EventData values, each cut to 260 characters.
+function Get-EvtxReadScript {
+  return @'
+  param($Path, $XPath, $Max, $Out)
+  $ErrorActionPreference = 'Stop'
+  $rd = $null; $n = 0
+  try {
+    $q = New-Object System.Diagnostics.Eventing.Reader.EventLogQuery($Path, [System.Diagnostics.Eventing.Reader.PathType]::FilePath, $XPath)
+    $q.ReverseDirection = $true
+    $rd = New-Object System.Diagnostics.Eventing.Reader.EventLogReader($q)
+    for ($i = 0; $i -lt $Max; $i++) {
+      $e = $rd.ReadEvent()
+      if ($null -eq $e) { break }
+      try {
+        $vals = New-Object System.Collections.ArrayList
+        foreach ($p in @($e.Properties)) { $s = '' + $p.Value; if ($s.Length -gt 260) { $s = $s.Substring(0, 260) }; [void]$vals.Add($s) }
+        $t = ''
+        if ($null -ne $e.TimeCreated) { $t = ([DateTime]$e.TimeCreated).ToUniversalTime().ToString('s', [Globalization.CultureInfo]::InvariantCulture) + 'Z' }
+        [void]$Out.records.Add(@{ id = [int]$e.Id; provider = ('' + $e.ProviderName); time = $t; data = @($vals) })
+        $n++
+      } finally { $e.Dispose() }
+    }
+    $Out.state = 'ok'
+  } catch {
+    $x = $_.Exception
+    while ($x.InnerException) { $x = $x.InnerException }
+    $tn = $x.GetType().FullName
+    $h = $x.HResult -band 0xFFFF
+    if ($n -gt 0) { $Out.state = 'partial' }
+    elseif ($tn -match 'EventLogNotFoundException$' -or $x -is [IO.FileNotFoundException] -or $x -is [IO.DirectoryNotFoundException] -or $h -eq 2 -or $h -eq 3) { $Out.state = 'missing' }
+    elseif ($x -is [UnauthorizedAccessException] -or $tn -match 'UnauthorizedAccess' -or $h -eq 5) { $Out.state = 'denied' }
+    elseif ($tn -match 'PSArgumentException$|TypeLoadException$|RuntimeException$|PlatformNotSupportedException$' -or $h -eq 1722 -or $h -eq 1753 -or $h -eq 1717) { $Out.state = 'tool' }
+    else { $Out.state = 'corrupt' }
+  } finally { if ($rd) { try { $rd.Dispose() } catch { } } }
+'@
+}
+
+# Records from a saved event log copy in the workspace, newest first.
+# @{ state = ok | partial | missing | denied | corrupt | tool | timeout; records }
+function Read-EvtxRecords {
+  param([string]$Path, [string]$XPath, [int]$Max, [int]$TimeoutMs)
+  $o = [hashtable]::Synchronized(@{ state = ''; records = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)) })
+  $done = Invoke-TimeLimited (Get-EvtxReadScript) @($Path, $XPath, [int]$Max, $o) $TimeoutMs
+  if (-not $done) { $script:CheckThreadLeft = $true; return @{ state = 'timeout'; records = @() } }
+  $s = '' + $o.state
+  if (@('ok', 'partial', 'missing', 'denied', 'corrupt', 'tool') -notcontains $s) { $s = 'tool' }
+  return @{ state = $s; records = @($o.records.ToArray()) }
+}
+
+# The script text that scans the tail of a text log on the customer's disk for
+# fixed markers (ordinal tests first). It hands back only the marked lines,
+# each with its line number, never the whole log.
+function Get-LogScanScript {
+  return @'
+  param($Path, $MaxBytes, $Kind, $Out)
+  $fs = $null
+  try {
+    $fs = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+    $len = [int64]$fs.Length
+    $start = [int64]0
+    if ($len -gt [int64]$MaxBytes) { $start = $len - [int64]$MaxBytes }
+    [void]$fs.Seek($start, [IO.SeekOrigin]::Begin)
+    $want = [int]($len - $start)
+    $buf = New-Object byte[] $want
+    $got = 0
+    while ($got -lt $want) { $n = $fs.Read($buf, $got, $want - $got); if ($n -le 0) { break }; $got += $n }
+    $text = [Text.Encoding]::UTF8.GetString($buf, 0, $got)
+    $buf = $null
+    $lines = $text -split "`r?`n"
+    $text = $null
+    $first = 0
+    if ($start -gt 0) { $first = 1 }
+    if ($Kind -eq 'cbs') { $marks = @('Total Detected Corruption', 'Total Repaired Corruption', 'STATUS_SXS_COMPONENT_STORE_CORRUPT', '0x80073712', '0x800f0831', '0x800f0830', 'Attempting to mark store corrupt', '[SR]') }
+    else { $marks = @('>>>', '<<<', 'cmd:', 'oem') }
+    $keep = New-Object System.Collections.ArrayList
+    for ($i = $first; $i -lt $lines.Count; $i++) {
+      $ln = $lines[$i]
+      foreach ($mk in $marks) {
+        if ($ln.IndexOf($mk, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+          if ($ln.Length -gt 400) { $ln = $ln.Substring(0, 400) }
+          [void]$keep.Add(@{ n = $i; t = $ln })
+          break
+        }
+      }
+    }
+    $Out.lines = $keep.ToArray()
+    $Out.total = $lines.Count - $first
+    $Out.state = 'ok'
+  } catch {
+    $e = $_.Exception
+    while ($e.InnerException) { $e = $e.InnerException }
+    if ($e -is [IO.FileNotFoundException] -or $e -is [IO.DirectoryNotFoundException]) { $Out.state = 'missing' }
+    elseif ($e -is [UnauthorizedAccessException]) { $Out.state = 'denied' }
+    else { $Out.state = 'io' }
+  } finally { if ($fs) { $fs.Dispose() } }
+'@
+}
+
+# @{ state = ok | missing | denied | io | timeout; lines = @(@{ n; t }); total }
+function Read-LogTail {
+  param([string]$Path, [int64]$MaxBytes, [string]$Kind, [int]$TimeoutMs)
+  if ($script:CheckGivenUp) { return @{ state = 'timeout'; lines = @(); total = 0 } }
+  $o = [hashtable]::Synchronized(@{ state = ''; lines = @(); total = 0 })
+  $done = Invoke-TimeLimited (Get-LogScanScript) @($Path, [int64]$MaxBytes, $Kind, $o) $TimeoutMs
+  if (-not $done) { $script:CheckGivenUp = $true; return @{ state = 'timeout'; lines = @(); total = 0 } }
+  $s = '' + $o.state
+  if (@('ok', 'missing', 'denied', 'io') -notcontains $s) { $s = 'io' }
+  return @{ state = $s; lines = @($o.lines); total = [int]$o.total }
+}
+
+# The last-write date (UTC, yyyy-MM-dd) of a copy in the workspace (a copy keeps
+# its source's date). '' when it cannot be read.
+function Get-CopyDate {
+  param([string]$Path)
+  try { return ([IO.File]::GetLastWriteTimeUtc($Path)).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) } catch { return '' }
+}
+
+# Free bytes on the drive that holds a path (the bench PC's own), or -1.
+function Get-WorkspaceFree {
+  param([string]$Path)
+  try { return [int64](New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($Path))).AvailableFreeSpace } catch { return [int64]-1 }
+}
+
+# A kernel file's build and revision (ntoskrnl.exe), time-limited. @{ kbuild; krev } or $null.
+function Get-KernelVersion {
+  param([string]$Path, [int]$TimeoutMs)
+  $o = [hashtable]::Synchronized(@{ kbuild = 0; krev = -1; done = $false })
+  $sc = @'
+  param($Path, $Out)
+  try { $v = [Diagnostics.FileVersionInfo]::GetVersionInfo($Path); $Out.kbuild = [int]$v.FileBuildPart; $Out.krev = [int]$v.FilePrivatePart; $Out.done = $true } catch { }
+'@
+  $done = Invoke-TimeLimited $sc @($Path, $o) $TimeoutMs
+  if (-not $done) { $script:CheckGivenUp = $true; return $null }
+  if (-not $o.done -or [int]$o.kbuild -le 0) { return $null }
+  return @{ kbuild = [int]$o.kbuild; krev = [int]$o.krev }
+}
+
+# Version facts from one 'reg query' of a CurrentVersion key.
+function ConvertFrom-VersionKey {
+  param($Values)
+  $v = @{ build = 0; ubr = -1; name = ''; edition = '' }
+  if (-not $Values) { return $v }
+  $b = $null
+  if ($Values.ContainsKey('currentbuildnumber')) { $b = $Values['currentbuildnumber'].data }
+  if (-not (('' + $b) -match '^\d{1,6}$') -and $Values.ContainsKey('currentbuild')) { $b = $Values['currentbuild'].data }
+  if (('' + $b) -match '^\d{1,6}$') { $v.build = [int]$b }
+  if ($Values.ContainsKey('ubr') -and $null -ne $Values['ubr'].data -and $Values['ubr'].data -is [long]) { $v.ubr = [int]$Values['ubr'].data }
+  $n = ''
+  if ($Values.ContainsKey('displayversion')) { $n = '' + $Values['displayversion'].data }
+  if (-not $n -and $Values.ContainsKey('releaseid')) { $n = '' + $Values['releaseid'].data }
+  if ($n -match '^[0-9A-Za-z]{2,6}$') { $v.name = $n }
+  if ($Values.ContainsKey('editionid')) { $e = '' + $Values['editionid'].data; if ($e -match '^[A-Za-z0-9]{1,40}$') { $v.edition = $e } }
+  return $v
+}
+
+function Get-VersionValues {
+  param([string]$Key)
+  $q = Read-RegLines $Key @()
+  if ($q.exit -ne 0) { return $null }
+  $ks = @(ConvertFrom-RegQuery $q.out)
+  foreach ($k in $ks) { if ($k.key.TrimEnd('\') -ieq $Key.TrimEnd('\')) { return $k.values } }
+  if ($ks.Count -gt 0) { return $ks[0].values }
+  return $null
+}
+
+function Get-VersionFamily {
+  param([int]$Build)
+  if ($Build -ge 22000) { return 11 }
+  if ($Build -ge 10240) { return 10 }
+  return 0
+}
+
+# This bench PC's version facts, read the same way as the customer's.
+function Get-BenchVersion {
+  $v = ConvertFrom-VersionKey (Get-VersionValues 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion')
+  $k = Get-KernelVersion ([IO.Path]::Combine($script:Sys32, 'ntoskrnl.exe')) 10000
+  $r = [ordered]@{ family = (Get-VersionFamily $v.build); name = $v.name; build = $v.build; ubr = $v.ubr; kbuild = 0; krev = -1; arch = (Get-RunningArch) }
+  if ($k) { $r.kbuild = $k.kbuild; $r.krev = $k.krev }
+  return $r
+}
+
+# The customer's version facts from the loaded SOFTWARE copy and its kernel file.
+function Get-OfflineVersion {
+  param([string]$SwMount, [string]$L, [string]$Cs, [string]$Arch, [int]$TimeoutMs)
+  $v = ConvertFrom-VersionKey (Get-VersionValues ('HKLM\' + $SwMount + '\Microsoft\Windows NT\CurrentVersion'))
+  $r = [ordered]@{ family = (Get-VersionFamily $v.build); name = $v.name; build = $v.build; ubr = $v.ubr; kbuild = 0; krev = -1; arch = $Arch; edition = $v.edition; lang = '' }
+  $k = Get-KernelVersion ($L + ':\Windows\System32\ntoskrnl.exe') $TimeoutMs
+  if ($k) { $r.kbuild = $k.kbuild; $r.krev = $k.krev }
+  if ($Cs) { $lg = Get-RegQueryValue ($Cs + '\Control\Nls\Language') 'InstallLanguage'; if (('' + $lg) -match '^[0-9A-Fa-f]{4}$') { $r.lang = ('' + $lg).ToUpper() } }
+  return $r
+}
+
+# Can this bench PC's Windows repair the customer's? (plan 4.2) ok | older | behind | too-old | unknown
+function Test-VersionGate {
+  param($Bench, $Cust)
+  if (-not $Bench -or -not $Cust) { return 'unknown' }
+  $bk = [int]$Bench.kbuild; $ck = [int]$Cust.kbuild; $bb = [int]$Bench.build; $cb = [int]$Cust.build
+  if ($bk -le 0 -or $ck -le 0 -or $bb -le 0 -or $cb -le 0) { return 'unknown' }
+  if ($ck -lt 10240) { return 'too-old' }
+  if ($bk -lt $ck) { return 'older' }
+  if ($bk -eq $ck -and [int]$Bench.krev -lt [int]$Cust.krev) { return 'behind' }
+  if ($bb -lt $cb) { return 'older' }
+  if ($bb -eq $cb -and [int]$Bench.ubr -lt [int]$Cust.ubr) { return 'behind' }
+  $same = (($bb -ge 22000) -eq ($cb -ge 22000))
+  $bn = '' + $Bench.name; $cn = '' + $Cust.name
+  if ($same -and $bn -match '^\d\dH[12]$' -and $cn -match '^\d\dH[12]$' -and [string]::CompareOrdinal($bn, $cn) -lt 0) { return 'older' }
+  return 'ok'
+}
+
+# Restore points (saved copies of the Windows volume): Win32_ShadowCopy under a
+# time limit, rows whose VolumeName is this volume. @{ state = ok | unread; n; at; reason }
+function Get-ShadowCopyInfo {
+  param([string]$VolPath, [int]$TimeoutMs)
+  if (-not $VolPath) { return @{ state = 'unread'; n = 0; at = ''; reason = 'no-volpath' } }
+  $o = [hashtable]::Synchronized(@{ done = $false; n = 0; at = '' })
+  $sc = @'
+  param($Vol, $Out)
+  $ErrorActionPreference = 'Stop'
+  try {
+    $n = 0; $newest = $null
+    foreach ($s in @(Get-CimInstance -ClassName Win32_ShadowCopy)) {
+      if (('' + $s.VolumeName) -ine $Vol) { continue }
+      $n++
+      $d = $s.InstallDate
+      if ($d -is [DateTime] -and ($null -eq $newest -or $d -gt $newest)) { $newest = $d }
+    }
+    $Out.n = $n
+    if ($newest) { $Out.at = $newest.ToUniversalTime().ToString('s', [Globalization.CultureInfo]::InvariantCulture) + 'Z' }
+    $Out.done = $true
+  } catch { }
+'@
+  $done = Invoke-TimeLimited $sc @($VolPath, $o) $TimeoutMs
+  if (-not $done) { $script:CheckThreadLeft = $true; return @{ state = 'unread'; n = 0; at = ''; reason = 'timeout' } }
+  if (-not $o.done) { return @{ state = 'unread'; n = 0; at = ''; reason = 'tool' } }
+  return @{ state = 'ok'; n = [int]$o.n; at = ('' + $o.at); reason = '' }
+}
+
+# ---- pure logic for the check (tested directly) ----
+
+$script:IsoUtc = '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$'
+
+function ConvertTo-CheckTime {
+  param([string]$Iso)
+  if (('' + $Iso) -notmatch $script:IsoUtc) { return $null }
+  try { return [DateTime]::ParseExact($Iso, "yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal) } catch { return $null }
+}
+
+function ConvertTo-CheckIso {
+  param($T)
+  if ($null -eq $T) { return '' }
+  return ([DateTime]$T).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
+}
+
+# Is a boot manager's first 4 KB (and its length) a whole PE file for this
+# processor? ok | bad. Arch 'unknown' skips the processor test.
+function Test-BootMgrHead {
+  param([byte[]]$Bytes, [int64]$Length, [string]$Arch)
+  if (-not $Bytes -or $Bytes.Length -lt 64) { return 'bad' }
+  $mach = Get-PeMachineFromBytes $Bytes
+  if ($mach -eq 'unknown') { return 'bad' }
+  if ($Arch -and $Arch -ne 'unknown' -and $mach -ne $Arch) { return 'bad' }
+  $pe = [BitConverter]::ToInt32($Bytes, 0x3C)
+  if ($pe + 24 -gt $Bytes.Length) { return 'bad' }
+  $ns = [BitConverter]::ToUInt16($Bytes, $pe + 6)
+  $opt = [BitConverter]::ToUInt16($Bytes, $pe + 20)
+  if ($ns -lt 1 -or $ns -gt 96) { return 'bad' }
+  $tab = $pe + 24 + $opt
+  if ($tab + 40 * $ns -gt $Bytes.Length) { return 'bad' }
+  $end = [int64]0
+  for ($i = 0; $i -lt $ns; $i++) {
+    $o = $tab + 40 * $i
+    $size = [int64][BitConverter]::ToUInt32($Bytes, $o + 16)
+    $ptr = [int64][BitConverter]::ToUInt32($Bytes, $o + 20)
+    if ($size -gt 0 -and $ptr + $size -gt $end) { $end = $ptr + $size }
+  }
+  if ($Length -lt $end) { return 'bad' }
+  return 'ok'
+}
+
+# The boot menu test without a letter for the boot partition (plan 2.4 row 1).
+# A loader: path is winload, device and osdevice are partition=<WinL>:. Default:
+# the boot manager entry's default is one of those loaders. A loader with the
+# right path whose device is in a form the parser does not know makes it 'odd'.
+# A block's identifier: the English element name, or the block's first element
+# when that is an identifier ({bootmgr}, {current}, a GUID).
+function Get-BcdBlockId {
+  param($B)
+  $id = ('' + $B['identifier']).Trim()
+  if (-not $id) { $f = ('' + $B['_first']).Trim(); if ($f -match '^\{[0-9A-Za-z-]{1,40}\}$') { $id = $f } }
+  return $id.ToLower()
+}
+
+function Test-BcdStoreOffline {
+  param($Blocks, [string]$WinL)
+  $want = 'PARTITION=' + $WinL.ToUpper() + ':'
+  $r = @{ loader = $false; default = $false; odd = $false; loaderId = '' }
+  $known = { param($v) $u = ('' + $v).Trim().ToUpper(); return ($u -match '^PARTITION=[A-Z]:$' -or $u -eq 'UNKNOWN') }
+  $good = @(); $odd = $false
+  foreach ($b in @($Blocks)) {
+    if (('' + $b['path']) -notmatch '(?i)\\Windows\\system32\\winload\.(efi|exe)$') { continue }
+    $dev = ('' + $b['device']).Trim().ToUpper(); $osd = ('' + $b['osdevice']).Trim().ToUpper()
+    # Windows recovery (and other RAM-disk entries) start from a .wim, never from this
+    # Windows: they are neither this Windows' loader nor a sign of an odd store.
+    if ($dev.StartsWith('RAMDISK=') -or $osd.StartsWith('RAMDISK=')) { continue }
+    if ($dev -eq $want -and $osd -eq $want) { $good += $b; continue }
+    if (-not (& $known $dev) -or -not (& $known $osd)) { $odd = $true }
+  }
+  if ($good.Count -eq 0) { $r.odd = $odd; return $r }
+  $r.loader = $true
+  $ids = @($good | ForEach-Object { Get-BcdBlockId $_ })
+  $r.loaderId = $ids[0]
+  $mgr = @($Blocks | Where-Object { (Get-BcdBlockId $_) -eq '{9dea862c-5cdd-4e70-acc1-f32b344d4795}' -or (Get-BcdBlockId $_) -eq '{bootmgr}' -or ('' + $_['path']) -match '(?i)\\EFI\\Microsoft\\Boot\\bootmgfw\.efi$' })
+  if ($mgr.Count -gt 0) { $r.default = ($ids -contains ('' + $mgr[0]['default']).Trim().ToLower()) }
+  return $r
+}
+
+# The verdict from row 1's facts only (plan 2.5).
+# B: @{ unreadable; bootmgr; bcdFile; fallback; bcdRead; loader; default; unread }
+#   bootmgr: ok | missing | bad | unread; bcdFile: ok | missing | unread;
+#   fallback: ok | missing | skip | unread; bcdRead: ok | unreadable | unread;
+#   loader / default: $true | $false | $null (not known); unread: reason or ''.
+function Get-BootVerdict {
+  param($B)
+  if ($B.unreadable) { return @{ verdict = 'likely'; why = 'boot-unreadable' } }
+  if ($B.bootmgr -eq 'missing') { return @{ verdict = 'likely'; why = 'boot-no-bootmgr' } }
+  if ($B.bootmgr -eq 'bad') { return @{ verdict = 'likely'; why = 'boot-bad-bootmgr' } }
+  if ($B.bcdFile -eq 'missing') { return @{ verdict = 'likely'; why = 'boot-no-bcd' } }
+  if ($B.fallback -eq 'missing') { return @{ verdict = 'likely'; why = 'boot-no-fallback' } }
+  if ($B.bcdRead -eq 'unreadable') { return @{ verdict = 'likely'; why = 'boot-bcd-unreadable' } }
+  if ($B.loader -eq $false -and -not $B.unread) { return @{ verdict = 'likely'; why = 'boot-no-loader' } }
+  if ($B.loader -eq $true -and $B.default -eq $false) { return @{ verdict = 'likely'; why = 'boot-no-default' } }
+  $allRead = (-not $B.unread) -and $B.bootmgr -eq 'ok' -and $B.bcdFile -eq 'ok' -and ($B.fallback -eq 'ok' -or $B.fallback -eq 'skip') -and $B.bcdRead -eq 'ok' -and $B.loader -eq $true -and $B.default -eq $true
+  if ($allRead) { return @{ verdict = 'unlikely'; why = 'boot-fine' } }
+  return @{ verdict = 'unclear'; why = 'boot-unread' }
+}
+
+function Get-RecTime {
+  param($Rec)
+  return ('' + $Rec.time)
+}
+
+# Row 2 from the filtered System log records (any order) and logEnd.
+function Get-StartSummary {
+  param($Records, [string]$LogEnd, [string]$LastUsed)
+  $r = @{ state = 'unread'; code = 'start-unread'; at = ''; stale = $false; reason = 'corrupt' }
+  $recs = @(@($Records) | Where-Object { $_ -and (('' + $_.time) -match $script:IsoUtc) } | Sort-Object { '' + $_.time } -Descending)
+  $kg = 'Microsoft-Windows-Kernel-General'
+  $starts = @($recs | Where-Object { $_.provider -eq $kg -and [int]$_.id -eq 12 })
+  if ($starts.Count -eq 0) { $starts = @($recs | Where-Object { $_.provider -eq 'EventLog' -and ([int]$_.id -eq 6005 -or [int]$_.id -eq 6009) }) }
+  if ($starts.Count -eq 0) { return $r }
+  $ls = '' + $starts[0].time
+  $r.at = $ls
+  $clean = @($recs | Where-Object { (('' + $_.time) -gt $ls) -and (($_.provider -eq $kg -and [int]$_.id -eq 13) -or ($_.provider -eq 'EventLog' -and [int]$_.id -eq 6006)) })
+  if ($clean.Count -gt 0) { $r.state = 'ok'; $r.code = 'start-clean' }
+  elseif ($recs[0].provider -eq 'Microsoft-Windows-Kernel-Power' -and [int]$recs[0].id -eq 42) { $r.state = 'check'; $r.code = 'start-asleep' }
+  else { $r.state = 'check'; $r.code = 'start-dirty' }
+  $r.reason = ''
+  $le = ConvertTo-CheckTime $LogEnd
+  if ($le -and ('' + $LastUsed) -match '^\d{4}-\d\d-\d\d$') {
+    try {
+      $lu = [DateTime]::ParseExact($LastUsed, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal)
+      $r.stale = ($le -lt $lu.AddDays(-2))
+    } catch { }
+  }
+  return $r
+}
+
+# Row 3, events part: failed updates in the 14 days before logEnd with no later install.
+# @{ n; at }
+function Get-UpdateSummary {
+  param($Records, [string]$LogEnd)
+  $wu = 'Microsoft-Windows-WindowsUpdateClient'
+  $recs = @(@($Records) | Where-Object { $_ -and $_.provider -eq $wu -and ([int]$_.id -eq 19 -or [int]$_.id -eq 20) -and (('' + $_.time) -match $script:IsoUtc) })
+  $res = @{ n = 0; at = '' }
+  if ($recs.Count -eq 0) { return $res }
+  $end = ConvertTo-CheckTime $LogEnd
+  if (-not $end) { $end = ConvertTo-CheckTime ((@($recs | Sort-Object { '' + $_.time } -Descending))[0].time) }
+  $from = ConvertTo-CheckIso ($end.AddDays(-14)); $to = ConvertTo-CheckIso $end
+  $keyOf = {
+    param($x)
+    foreach ($v in @($x.data)) { if (('' + $v) -match '\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}?') { return $Matches[0].Trim('{', '}').ToLower() } }
+    return (@($x.data) -join '|')
+  }
+  $fails = @{}; $installs = @{}
+  foreach ($x in $recs) {
+    $k = & $keyOf $x
+    $t = '' + $x.time
+    if ([int]$x.id -eq 20) { if (-not $fails.ContainsKey($k) -or $fails[$k] -lt $t) { $fails[$k] = $t } }
+    else { if (-not $installs.ContainsKey($k) -or $installs[$k] -lt $t) { $installs[$k] = $t } }
+  }
+  foreach ($k in @($fails.Keys)) {
+    $t = $fails[$k]
+    if ($t -lt $from -or $t -gt $to) { continue }
+    if ($installs.ContainsKey($k) -and $installs[$k] -gt $t) { continue }
+    $res.n++
+    if ($t -gt $res.at) { $res.at = $t }
+  }
+  return $res
+}
+
+# Row 4 (c): CBS.log marker lines -> @{ found; fixed; block; corrupt; cannot; sr; at }
+# at is the record's date as written (local time, 'yyyy-MM-dd HH:mm:ss') or ''.
+function ConvertFrom-CbsScan {
+  param($Lines)
+  $r = @{ found = 0; fixed = 0; block = $false; corrupt = $false; cannot = 0; sr = $false; at = '' }
+  $all = @(@($Lines) | Where-Object { $_ })
+  $bi = -1; $bn = -1
+  for ($i = 0; $i -lt $all.Count; $i++) { if (('' + $all[$i].t).IndexOf('Total Detected Corruption:', [StringComparison]::OrdinalIgnoreCase) -ge 0) { $bi = $i; $bn = [int]$all[$i].n } }
+  $dateOf = { param($t) if (('' + $t) -match '^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)') { return $Matches[1] }; return '' }
+  if ($bi -ge 0) {
+    $r.block = $true
+    if (('' + $all[$bi].t) -match '(?i)Total Detected Corruption:\s*(\d{1,6})') { $r.found = [int]$Matches[1] }
+    for ($j = $bi; $j -lt $all.Count; $j++) { if (('' + $all[$j].t) -match '(?i)Total Repaired Corruption:\s*(\d{1,6})') { $r.fixed = [int]$Matches[1]; break } }
+    $r.at = & $dateOf $all[$bi].t
+  }
+  $markers = @('STATUS_SXS_COMPONENT_STORE_CORRUPT', '0x80073712', '0x800f0831', '0x800f0830', 'Attempting to mark store corrupt')
+  foreach ($x in $all) {
+    if ([int]$x.n -le $bn) { continue }
+    foreach ($mk in $markers) { if (('' + $x.t).IndexOf($mk, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $r.corrupt = $true; break } }
+  }
+  $sr = @($all | Where-Object { ('' + $_.t).IndexOf('[SR]', [StringComparison]::Ordinal) -ge 0 })
+  if ($sr.Count -gt 0) {
+    $r.sr = $true
+    $vi = -1
+    foreach ($x in $sr) { if (('' + $x.t).IndexOf('[SR] Verifying', [StringComparison]::Ordinal) -ge 0) { $vi = [int]$x.n } }
+    $seen = @{}
+    foreach ($x in $sr) {
+      if ([int]$x.n -le $vi) { continue }
+      $t = '' + $x.t
+      $p = $t.IndexOf('Cannot repair member file', [StringComparison]::OrdinalIgnoreCase)
+      if ($p -ge 0) { $seen[$t.Substring($p)] = $true }
+    }
+    $r.cannot = $seen.Count
+    if (-not $r.at) { $r.at = & $dateOf $sr[-1].t }
+  }
+  return $r
+}
+
+# Row 5: setupapi.dev.log marker lines -> driver packages removed in the 7 days
+# before logEnd. BiasMin: ActiveTimeBias (UTC = local + bias) or $null.
+# @{ ok (complete sections seen); n; at; hours; who; infs }
+function ConvertFrom-SetupApiSections {
+  param($Lines, $BiasMin, [string]$LogEnd, [bool]$LogEndOwn)
+  $r = @{ ok = $false; n = 0; at = ''; hours = -1; who = ''; infs = @() }
+  $secs = New-Object System.Collections.ArrayList
+  $cur = $null
+  foreach ($x in @(@($Lines) | Where-Object { $_ })) {
+    $t = '' + $x.t
+    if ($t -match '^>>>\s+\[(.+)\]\s*$') { $cur = @{ title = $Matches[1]; time = ''; cmd = ''; exit = ''; infs = @() }; [void]$secs.Add($cur); $cur.infs += @([regex]::Matches($t, '(?i)\boem\d{1,4}\.inf\b') | ForEach-Object { $_.Value.ToLower() }); continue }
+    if ($null -eq $cur) { continue }
+    if ($t -match '^>>>\s' -and $t.IndexOf('Section start', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $t -match '(\d{4}/\d\d/\d\d \d\d:\d\d:\d\d)\.\d{3}') { if (-not $cur.time) { $cur.time = $Matches[1] }; continue }
+    if ($t -match '^<<<\s+\[Exit status:\s*([A-Za-z_]+)') { $cur.exit = $Matches[1].ToUpper(); $cur = $null; continue }
+    if (-not $cur.cmd -and $t -match '^\s*cmd:\s*(.*)$') { $cur.cmd = $Matches[1] }
+    $cur.infs += @([regex]::Matches($t, '(?i)\boem\d{1,4}\.inf\b') | ForEach-Object { $_.Value.ToLower() })
+  }
+  $complete = @($secs | Where-Object { $_.exit -and $_.time })
+  if ($complete.Count -eq 0) { return $r }
+  $r.ok = $true
+  $bias = 0
+  if ($null -ne $BiasMin) { $bias = [int]$BiasMin }
+  $removed = @()
+  foreach ($s in $complete) {
+    if ($s.title -notmatch '^(Delete|Uninstall) Driver Package' -or $s.exit -ne 'SUCCESS') { continue }
+    try { $lt = [DateTime]::ParseExact($s.time, 'yyyy/MM/dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture) } catch { continue }
+    $u = [DateTime]::SpecifyKind($lt.AddMinutes($bias), [DateTimeKind]::Utc)
+    $removed += @{ utc = $u; cmd = $s.cmd; infs = $s.infs }
+  }
+  if ($removed.Count -eq 0) { return $r }
+  $end = ConvertTo-CheckTime $LogEnd
+  if (-not $end) { $end = (@($removed | Sort-Object { $_.utc } -Descending))[0].utc }
+  $in = @($removed | Where-Object { $_.utc -le $end -and $_.utc -ge $end.AddDays(-7) })
+  if ($in.Count -eq 0) { return $r }
+  $r.n = $in.Count
+  $newest = (@($in | Sort-Object { $_.utc } -Descending))[0].utc
+  $r.at = ConvertTo-CheckIso $newest
+  if ($null -ne $BiasMin -and $LogEndOwn -and (ConvertTo-CheckTime $LogEnd)) {
+    $h = [int][math]::Floor(($end - $newest).TotalHours)
+    if ($h -ge 0 -and $h -le 168) { $r.hours = $h }
+  }
+  $whos = @($in | ForEach-Object {
+    $c = ('' + $_.cmd).ToLower()
+    if ($c -match 'pnpclean|cleanmgr') { 'cleanup' } elseif ($c -match 'tiworker|dism|wuauclt') { 'update' } else { 'manual' }
+  } | Select-Object -Unique)
+  if ($whos.Count -eq 1) { $r.who = $whos[0] }
+  $r.infs = @($in | ForEach-Object { $_.infs } | Select-Object -Unique)
+  return $r
+}
+
+# A driver's ImagePath (registry data, never executed) as a full path on the
+# customer's Windows letter L, or '' when it is in a form that is not allowed.
+function Resolve-OfflineImagePath {
+  param([string]$ImagePath, [string]$Name, [string]$L)
+  if ($L -notmatch '^[C-WYZ]$') { return '' }
+  $ip = ('' + $ImagePath).Trim().Trim('"').Trim()
+  $base = $L.ToUpper() + ':\'
+  $full = ''
+  if (-not $ip) {
+    if (('' + $Name) -notmatch '^[A-Za-z0-9._ -]{1,64}$') { return '' }
+    $full = $base + 'Windows\System32\drivers\' + $Name + '.sys'
+  } elseif ($ip -match '^(?i)\\SystemRoot\\(.+)$') { $full = $base + 'Windows\' + $Matches[1] }
+  elseif ($ip -match '^(?i)%SystemRoot%\\(.+)$') { $full = $base + 'Windows\' + $Matches[1] }
+  elseif ($ip -match '^(?i)System32\\(.+)$') { $full = $base + 'Windows\System32\' + $Matches[1] }
+  elseif ($ip -match '^\\\?\?\\[A-Za-z]:\\(.+)$') { $full = $base + $Matches[1] }
+  else { return '' }
+  if ($full.Contains('..') -or $full.Contains('\\') -or $full.Contains('\.\') -or $full.EndsWith('\')) { return '' }
+  if ($full -match '[^A-Za-z0-9 ._\-\\:()]') { return '' }
+  if ($full.LastIndexOf(':') -ne 1) { return '' }
+  if ([IO.Path]::DirectorySeparatorChar -eq '\') {
+    try { $full = [IO.Path]::GetFullPath($full) } catch { return '' }
+  }
+  if (-not $full.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)) { return '' }
+  return $full
+}
+
+function Get-CheckFileName {
+  param([string]$Path)
+  $n = ('' + $Path).TrimEnd('\')
+  if ($n.Contains('\')) { $n = ($n -split '\\')[-1] }
+  if ($n -match '^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$') { return $n }
+  return ''
+}
+
+# The start-up driver services from the six Services queries.
+# Svc: name -> @{ start; type; image; owners; errorControl }
+function Get-StartupDrivers {
+  param($Svc)
+  $out = @()
+  foreach ($n in @($Svc.Keys | Sort-Object)) {
+    $s = $Svc[$n]
+    if ($null -eq $s.type -or $null -eq $s.start) { continue }
+    if ((([int64]$s.type) -band 3) -eq 0) { continue }
+    if ([int64]$s.start -ne 0 -and [int64]$s.start -ne 1) { continue }
+    $out += $n
+  }
+  return @($out)
+}
+
+# Row 6 (plan 2.4). Svc as above; Classes: @(@{ class; filters = @(names) });
+# Files: path -> ok | missing | empty | io | timeout. Returns the row's fields.
+function Get-StartupDriverFindings {
+  param($Svc, $Classes, $Files, [string]$L)
+  $r = @{ state = 'ok'; code = 'drivers-ok'; n = 0; n2 = 0; total = 0; names = @(); reason = '' }
+  $startup = @(Get-StartupDrivers $Svc)
+  $r.total = $startup.Count
+  $pathOf = @{}
+  foreach ($n in @($Svc.Keys)) { $pathOf[$n] = Resolve-OfflineImagePath $Svc[$n].image $n $L }
+  $fileState = { param($p) if (-not $p) { return 'io' }; $s = '' + $Files[$p]; if (-not $s) { return 'io' }; return $s }
+  $hard = @(); $late = @(); $orph = @(); $tested = 0; $readErr = $false
+  foreach ($n in $startup) {
+    $p = $pathOf[$n]
+    $fs = & $fileState $p
+    if ($fs -eq 'timeout') { $r.state = 'unread'; $r.code = 'drivers-unread'; $r.reason = 'timeout'; $r.total = $startup.Count; return $r }
+    $infs = @(@($Svc[$n].owners) | Where-Object { ('' + $_) -match '^(?i)oem\d{1,4}\.inf$' } | ForEach-Object { ('' + $_).ToLower() })
+    $inf = ''
+    if ($infs.Count -gt 0) { $inf = $infs[0] }
+    $item = @{ file = $(if ($p) { Get-CheckFileName $p } else { Get-CheckFileName ($n + '.sys') }); inf = $inf }
+    if ($fs -eq 'ok') { $tested++ }
+    # A path that resolved but could not be read: never counted as present.
+    if ($p -and $fs -ne 'ok' -and $fs -ne 'missing' -and $fs -ne 'empty') { $readErr = $true }
+    if ($fs -eq 'missing' -or $fs -eq 'empty') {
+      $tested++
+      $ec = $Svc[$n].errorControl
+      if ($null -ne $ec -and ([int64]$ec -eq 2 -or [int64]$ec -eq 3)) { $hard += $item } else { $late += $item }
+      continue
+    }
+    if ($inf) {
+      $ip = $L.ToUpper() + ':\Windows\INF\' + $inf
+      $is = & $fileState $ip
+      if ($is -eq 'missing' -or $is -eq 'empty') { $orph += $item }
+    }
+  }
+  $fBad = @(); $fCheck = @()
+  $diskClasses = @('diskdrive', 'volume', 'scsiadapter', 'hdc', 'system')
+  foreach ($c in @($Classes)) {
+    foreach ($f in @($c.filters)) {
+      $fn = ('' + $f).Trim()
+      if (-not $fn) { continue }
+      $miss = $false
+      if (-not $Svc.ContainsKey($fn)) { $miss = $true }
+      else {
+        $fs = & $fileState $pathOf[$fn]
+        if ($fs -eq 'timeout') { $r.state = 'unread'; $r.code = 'drivers-unread'; $r.reason = 'timeout'; return $r }
+        if ($fs -eq 'missing' -or $fs -eq 'empty') { $miss = $true }
+        elseif ($pathOf[$fn] -and $fs -ne 'ok') { $readErr = $true }
+      }
+      if (-not $miss) { continue }
+      $item = @{ file = (Get-CheckFileName ($fn + '.sys')); inf = '' }
+      if ($pathOf.ContainsKey($fn) -and $pathOf[$fn]) { $item.file = Get-CheckFileName $pathOf[$fn] }
+      if ($diskClasses -contains ('' + $c.class).ToLower()) { $fBad += $item } else { $fCheck += $item }
+    }
+  }
+  if ($startup.Count -gt 0 -and $tested -eq 0) { $r.state = 'unread'; $r.code = 'drivers-unread'; $r.reason = 'io'; return $r }
+  # total is how many were checked (plan 2.4 row 6), not how many there are.
+  $r.total = $tested
+  $pick = $null
+  if ($hard.Count -gt 0) { $r.state = 'problem'; $r.code = 'drivers-missing'; $r.n = $hard.Count; $r.n2 = $orph.Count; $pick = $hard }
+  elseif ($fBad.Count -gt 0) { $r.state = 'problem'; $r.code = 'drivers-filter'; $r.n = $fBad.Count; $pick = $fBad }
+  elseif ($late.Count -gt 0) { $r.state = 'check'; $r.code = 'drivers-missing-late'; $r.n = $late.Count; $r.n2 = $orph.Count; $pick = $late }
+  elseif ($fCheck.Count -gt 0) { $r.state = 'check'; $r.code = 'drivers-filter'; $r.n = $fCheck.Count; $pick = $fCheck }
+  elseif ($orph.Count -gt 0) { $r.state = 'check'; $r.code = 'drivers-orphan'; $r.n = $orph.Count; $pick = $orph }
+  if ($pick) { $r.names = @($pick | Select-Object -First 5 | ForEach-Object { [ordered]@{ file = $_.file; inf = $_.inf } }) }
+  # "All files present" is only said when every file that could be named was read.
+  elseif ($readErr) { $r.state = 'unread'; $r.code = 'drivers-unread'; $r.reason = 'io'; $r.total = 0 }
+  return $r
+}
+
+# Row 7: Code Integrity records -> @{ n; at; names }
+function Get-BlockedSummary {
+  param($Records, [string]$LogEnd)
+  $ids = @(3001, 3002, 3004, 3010, 3023, 3026, 3032, 3033, 3036, 3077)
+  $recs = @(@($Records) | Where-Object { $_ -and $_.provider -eq 'Microsoft-Windows-CodeIntegrity' -and ($ids -contains [int]$_.id) -and (('' + $_.time) -match $script:IsoUtc) })
+  $res = @{ n = 0; at = ''; names = @() }
+  if ($recs.Count -eq 0) { return $res }
+  $end = ConvertTo-CheckTime $LogEnd
+  if (-not $end) { $end = ConvertTo-CheckTime ((@($recs | Sort-Object { '' + $_.time } -Descending))[0].time) }
+  $from = ConvertTo-CheckIso ($end.AddDays(-30)); $to = ConvertTo-CheckIso $end
+  $seen = @{}; $order = @()
+  foreach ($x in @($recs | Sort-Object { '' + $_.time } -Descending)) {
+    $t = '' + $x.time
+    if ($t -lt $from -or $t -gt $to) { continue }
+    $name = ''
+    foreach ($v in @($x.data)) { $s = '' + $v; if ($s.Contains('\') -and $s -match '(?i)\.sys$') { $name = ($s -split '\\')[-1].ToLower(); break } }
+    if (-not $name) { continue }
+    if (-not $seen.ContainsKey($name)) { $seen[$name] = $t; $order += $name }
+    if ($t -gt $res.at) { $res.at = $t }
+  }
+  $res.n = $order.Count
+  $res.names = @($order | Select-Object -First 5 | ForEach-Object { $nm = ''; if ($_ -match '^[A-Za-z0-9._ -]{1,64}$') { $nm = $_ }; [ordered]@{ file = $nm; inf = '' } })
+  return $res
+}
+
+function New-CheckRow {
+  param([string]$Id)
+  $r = [ordered]@{ id = $Id; state = 'unread'; code = ($Id + '-unread'); reason = 'stopped' }
+  switch ($Id) {
+    'boot' { $r.leads = @() }
+    'start' { $r.at = ''; $r.stale = $false }
+    'updates' { $r.n = 0; $r.at = '' }
+    'files' { $r.n = 0; $r.found = 0; $r.fixed = 0; $r.at = '' }
+    'packages' { $r.n = 0; $r.hours = -1; $r.at = ''; $r.who = '' }
+    'drivers' { $r.n = 0; $r.n2 = 0; $r.total = 0; $r.names = @() }
+    'blocked' { $r.n = 0; $r.at = ''; $r.names = @() }
+    'restore' { $r.n = 0; $r.at = '' }
+  }
+  return $r
+}
+
+function Set-RowUnread {
+  param($Row, [string]$Reason)
+  $Row.state = 'unread'; $Row.code = $Row.id + '-unread'; $Row.reason = $Reason
+}
+
+# Local time text ('yyyy-MM-dd HH:mm:ss') with ActiveTimeBias -> ISO UTC, or ''.
+function ConvertFrom-LocalStamp {
+  param([string]$Text, $BiasMin)
+  if (('' + $Text) -notmatch '^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$') { return '' }
+  try {
+    $t = [DateTime]::ParseExact($Text, 'yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
+    if ($null -ne $BiasMin) { $t = $t.AddMinutes([int]$BiasMin) }
+    return ConvertTo-CheckIso ([DateTime]::SpecifyKind($t, [DateTimeKind]::Utc))
+  } catch { return '' }
+}
+
+function Read-ServicesTable {
+  param([string]$Cs)
+  $svc = @{}
+  $re = '^HKEY_LOCAL_MACHINE\\' + [regex]::Escape($Cs.Substring(5)) + '\\Services\\([^\\]+)$'
+  foreach ($v in @('Start', 'Type', 'ImagePath', 'Owners', 'Group', 'ErrorControl')) {
+    $q = Read-RegLines ($Cs + '\Services') @('/s', '/v', $v)
+    if ($q.exit -eq 1) { continue }
+    if ($q.exit -ne 0) { return $null }
+    foreach ($k in @(ConvertFrom-RegQuery $q.out)) {
+      $m = [regex]::Match($k.key, $re, 'IgnoreCase')
+      if (-not $m.Success) { continue }
+      $n = $m.Groups[1].Value
+      if (-not $svc.ContainsKey($n)) { $svc[$n] = @{ start = $null; type = $null; image = ''; owners = @(); group = ''; errorControl = $null } }
+      $lv = $v.ToLower()
+      if (-not $k.values.ContainsKey($lv)) { continue }
+      $d = $k.values[$lv].data
+      switch ($lv) {
+        'start' { $svc[$n].start = $d }
+        'type' { $svc[$n].type = $d }
+        'imagepath' { $svc[$n].image = '' + $d }
+        'owners' { $svc[$n].owners = @($d) }
+        'group' { $svc[$n].group = '' + $d }
+        'errorcontrol' { $svc[$n].errorControl = $d }
+      }
+    }
+  }
+  return $svc
+}
+
+function Read-ClassFilters {
+  param([string]$Cs)
+  $by = @{}
+  $re = '^HKEY_LOCAL_MACHINE\\' + [regex]::Escape($Cs.Substring(5)) + '\\Control\\Class\\(\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\})$'
+  foreach ($v in @('UpperFilters', 'LowerFilters', 'Class')) {
+    $q = Read-RegLines ($Cs + '\Control\Class') @('/s', '/v', $v)
+    if ($q.exit -eq 1) { continue }
+    if ($q.exit -ne 0) { return $null }
+    foreach ($k in @(ConvertFrom-RegQuery $q.out)) {
+      $m = [regex]::Match($k.key, $re, 'IgnoreCase')
+      if (-not $m.Success) { continue }
+      $g = $m.Groups[1].Value.ToLower()
+      if (-not $by.ContainsKey($g)) { $by[$g] = @{ class = ''; filters = @() } }
+      $lv = $v.ToLower()
+      if (-not $k.values.ContainsKey($lv)) { continue }
+      if ($lv -eq 'class') { $by[$g].class = '' + $k.values[$lv].data }
+      else { $by[$g].filters += @($k.values[$lv].data) }
+    }
+  }
+  return @($by.Values)
+}
+
+# ---- the check itself ----
+
+function Invoke-Check {
+  param($P)
+  $ctx = $script:Ctx
+  $t0 = [DateTime]::UtcNow
+  $script:CheckDeadline = $t0.AddSeconds($script:CheckSoftSec)
+  $refuse = { param($c) return [ordered]@{ ok = $false; code = $c } }
+  $rows = [ordered]@{}
+  foreach ($id in $script:CheckRowIds) { $rows[$id] = New-CheckRow $id }
+  $res = [ordered]@{ ok = $true; code = ''; mode = 'bench'; verdict = 'unclear'; why = 'boot-unread'; also = $false; rows = @(); versions = [ordered]@{ bench = $null; customer = $null }; gate = 'unknown'; pendingXml = $false; logEnd = ''; limited = @(); stopped = $false; left = $false; ms = 0 }
+  $ws = ''; $mounted = @(); $limited = New-Object System.Collections.ArrayList
+  $started = $false
+  try {
+    # ---- gates: nothing has been read from the customer's disk yet ----
+    if (-not $ctx.admin) { return (& $refuse 'not-admin') }
+    if ($ctx.mode -ne 'bench') { return (& $refuse 'check-bench-only') }
+    $inv = Get-Inventory
+    if ($inv.code) { return (& $refuse $inv.code) }
+    $m = Test-TargetMatch $P $inv $ctx
+    if (-not $m.ok) { return (& $refuse $m.code) }
+    $bl = Get-BitLockerStates
+    if ($bl -and $bl.ContainsKey($P.WinLetter) -and $bl[$P.WinLetter] -eq 'locked') { return (& $refuse 'bitlocker-locked') }
+    $bc = Test-BackupLocation $BackupRoot $ctx $inv $m.disk (Get-DriveTypeOf $BackupRoot)
+    if ($bc) { return (& $refuse $bc) }
+    # Leftovers from a killed run first (their names are fixed), then a fresh workspace.
+    [void](Invoke-CheckTidy)
+    # A mount name still in use (it would not unload) makes reg load fail on this
+    # PC, which must not read as damage on the customer's disk: refuse instead.
+    foreach ($h in $script:CheckMounts) { if ((Read-RegLines ('HKLM\' + $h) @()).exit -eq 0) { return (& $refuse 'check-left-over') } }
+    $ws = New-CheckWorkspace
+    if (-not $ws) { return (& $refuse 'check-no-temp') }
+    $wl = ''
+    if ($ws -match '^([A-Za-z]):\\') { $wl = $Matches[1].ToUpper() }
+    $onTarget = $false
+    foreach ($pt in @($m.disk.parts)) { if ($wl -and ('' + $pt.letter).ToUpper() -eq $wl) { $onTarget = $true } }
+    if (-not $wl -or $onTarget -or $wl -eq $P.WinLetter) { [void](Remove-CheckWorkspace $ws); $ws = ''; return (& $refuse 'check-no-temp') }
+    $free = Get-WorkspaceFree $ws
+    if ($free -ge 0 -and $free -lt $script:CheckMinFree) { [void](Remove-CheckWorkspace $ws); $ws = ''; return (& $refuse 'check-no-space') }
+    $started = $true
+
+    $L = $P.WinLetter
+    $W = $L + ':\Windows\'
+    $uefi = ($P.Firmware -eq 'UEFI')
+    $B = ''
+    if ($P.SameAsWin -eq '1') { $B = $L + ':\' } elseif (('' + $m.esp.volPath) -match '^\\\\\?\\Volume\{[0-9A-Fa-f-]{36}\}\\$') { $B = '' + $m.esp.volPath }
+    $j = { param($n) return [IO.Path]::Combine($ws, $n) }
+    # Is it time to stop? 'cancelled', 'timeout' or ''.
+    $halt = {
+      if (Test-CancelRequested) { return 'cancelled' }
+      if ($script:CheckGivenUp -or [DateTime]::UtcNow -gt $script:CheckDeadline) { return 'timeout' }
+      return ''
+    }
+    $haltAt = ''
+    $endRows = {
+      param([string[]]$Ids, [string]$Why)
+      foreach ($id in $Ids) {
+        if ($Why -eq 'cancelled') { Set-RowUnread $rows[$id] 'stopped' }
+        else { Set-RowUnread $rows[$id] 'timeout'; if (-not $limited.Contains($id)) { [void]$limited.Add($id) } }
+      }
+    }
+    $arch = 'unknown'
+    $bootFacts = @{ unreadable = $false; bootmgr = 'unread'; bcdFile = 'unread'; fallback = 'unread'; bcdRead = 'unread'; loader = $null; default = $null; unread = 'stopped' }
+
+    # ---- step 1: boot files ----
+    $h = & $halt
+    if ($h) { $haltAt = $h; & $endRows $script:CheckRowIds $h }
+    else {
+      Write-Step 'boot' 'Reading the boot files'
+      $row = $rows['boot']
+      $until = [DateTime]::UtcNow.AddSeconds(15)
+      try {
+        $kh = Read-FileHead ($W + 'System32\ntoskrnl.exe') 4096 (Get-CheckBudget $until 5000)
+        if ($kh.state -eq 'ok') { $arch = Get-PeMachineFromBytes $kh.bytes }
+        if (-not $B) { Set-RowUnread $row 'no-volpath'; $bootFacts.unread = 'no-volpath' }
+        else {
+          $bf = [ordered]@{}
+          if ($uefi) {
+            $bf.bootmgr = $B + 'EFI\Microsoft\Boot\bootmgfw.efi'; $bf.bcd = $B + 'EFI\Microsoft\Boot\BCD'
+            $fb = @{ x64 = 'bootx64.efi'; arm64 = 'bootaa64.efi'; x86 = 'bootia32.efi' }
+            if ($fb.ContainsKey($arch)) { $bf.fallback = $B + 'EFI\Boot\' + $fb[$arch] }
+          } else { $bf.bootmgr = $B + 'bootmgr'; $bf.bcd = $B + 'Boot\BCD' }
+          $ft = Test-FilesForCheck @($bf.Values) (Get-CheckBudget $until 10000)
+          $fstate = { param($k) if (-not $bf.Contains($k)) { return 'skip' }; $s = '' + $ft[$bf[$k]]; if ($s -eq 'empty') { return 'missing' }; return $s }
+          $sm = & $fstate 'bootmgr'; $sb = & $fstate 'bcd'; $sf = & $fstate 'fallback'
+          # The partition itself: FAT on UEFI; NTFS or FAT on BIOS. An empty file
+          # system name with readable boot files is not 'unreadable'.
+          $fsName = ('' + $m.esp.fs).Trim().ToUpper()
+          $readable = ($sm -eq 'ok' -or $sb -eq 'ok' -or $sf -eq 'ok')
+          if ($P.SameAsWin -ne '1') {
+            if ($uefi) { $es = Get-EspStatus $fsName; if ($es -eq 'not-fat' -or ($es -eq 'raw' -and -not $readable)) { $bootFacts.unreadable = $true } }
+            elseif (-not ($fsName -eq 'NTFS' -or (Get-EspStatus $fsName) -eq 'ok') -and -not $readable) { $bootFacts.unreadable = $true }
+          }
+          $why = ''
+          foreach ($s in @($sm, $sb, $sf)) { if (@('io', 'timeout', 'denied') -contains $s -and -not $why) { $why = $s } }
+          $bootFacts.bootmgr = $(if ($sm -eq 'ok' -or $sm -eq 'missing') { $sm } else { 'unread' })
+          $bootFacts.bcdFile = $(if ($sb -eq 'ok' -or $sb -eq 'missing') { $sb } else { 'unread' })
+          $bootFacts.fallback = $(if ($sf -eq 'ok' -or $sf -eq 'missing' -or $sf -eq 'skip') { $sf } else { 'unread' })
+          $bootFacts.unread = $why
+          if ($uefi -and $sm -eq 'ok') {
+            $hd = Read-FileHead $bf.bootmgr 4096 (Get-CheckBudget $until 5000)
+            if ($hd.state -eq 'ok') { if ((Test-BootMgrHead $hd.bytes $hd.length $arch) -eq 'bad') { $bootFacts.bootmgr = 'bad' } }
+            else { $bootFacts.bootmgr = 'unread'; if (-not $bootFacts.unread) { $bootFacts.unread = $(if ($hd.state -eq 'missing') { 'io' } else { $hd.state }) } }
+          }
+          if ($sb -eq 'ok') {
+            $copy = & $j 'BCD'
+            $cs0 = Copy-ForCheck $bf.bcd $copy (Get-CheckBudget $until 10000)
+            if ($cs0 -eq 'ok') {
+              foreach ($lg in @('BCD.LOG', 'BCD.LOG1', 'BCD.LOG2')) { if (-not $script:CheckGivenUp) { [void](Copy-ForCheck ($bf.bcd.Substring(0, $bf.bcd.Length - 3) + $lg) (& $j $lg) (Get-CheckBudget $until 5000)) } }
+              $be = Invoke-Native 'bcdedit.exe' @('/store', $copy, '/enum', 'all', '/v')
+              if ($be.missing) { $bootFacts.unread = 'tool' }
+              elseif ($be.exit -ne 0) { $bootFacts.bcdRead = 'unreadable' }
+              else {
+                $blocks = ConvertFrom-BcdeditEnum $be.out
+                if (@($blocks).Count -eq 0) { $bootFacts.bcdRead = 'unreadable' }
+                else {
+                  $bootFacts.bcdRead = 'ok'
+                  $bt = Test-BcdStoreOffline $blocks $L
+                  if ($bt.odd) { $bootFacts.unread = 'odd' }
+                  else {
+                    $bootFacts.loader = [bool]$bt.loader
+                    if ($bt.loader) { $bootFacts.default = [bool]$bt.default }
+                  }
+                  $leads = @()
+                  if ($bt.loader -and (Test-RecoveryLink $blocks $bt.loaderId) -eq 'recovery-not-linked') { $leads += 'recovery-off' }
+                  if ($uefi -and $P.SameAsWin -ne '1') {
+                    $ol = Test-OtherLoaderForCheck $B (Get-CheckBudget $until 5000)
+                    if ($ol -eq $true) { $leads += 'other-loader' }
+                    if ([int64]$m.esp.free -ge 0 -and [int64]$m.esp.free -lt 33554432) { $leads += 'esp-full' }
+                  }
+                  if ($m.disk.style -eq 'MBR') { $leads += 'mbr-code' }
+                  $row.leads = @($leads)
+                }
+              }
+            } elseif ($cs0 -eq 'missing') { $bootFacts.bcdFile = 'missing' }
+            elseif (-not $bootFacts.unread) { $bootFacts.unread = $cs0 }
+          }
+        }
+      } catch { if (-not $bootFacts.unread) { $bootFacts.unread = 'io' } }
+      if ($script:CheckGivenUp -and -not $bootFacts.unread -and $bootFacts.bcdRead -ne 'ok') { $bootFacts.unread = 'timeout' }
+      $v = Get-BootVerdict $bootFacts
+      $res.verdict = $v.verdict; $res.why = $v.why
+      if ($v.verdict -eq 'likely') { $row.state = 'problem'; $row.code = $v.why; $row.reason = '' }
+      elseif ($v.verdict -eq 'unlikely') {
+        $row.reason = ''
+        $real = @(@($row.leads) | Where-Object { $_ -ne 'mbr-code' })
+        if ($real.Count -gt 0) { $row.state = 'check'; $row.code = 'boot-ok-leads' } else { $row.state = 'ok'; $row.code = 'boot-ok' }
+      } else {
+        $rsn = '' + $bootFacts.unread
+        if (@('missing', 'denied', 'io', 'timeout', 'corrupt', 'stopped', 'tool', 'no-hive', 'no-volpath', 'odd') -notcontains $rsn) { $rsn = 'io' }
+        Set-RowUnread $row $rsn
+        if ($rsn -eq 'timeout' -and -not $limited.Contains('boot')) { [void]$limited.Add('boot') }
+      }
+    }
+
+    # ---- step 2: last start (System.evtx copy) ----
+    $evt = $null; $evtState = 'unread'; $logEndOwn = $false; $logEnd = ''
+    if (-not $haltAt) { $h = & $halt; if ($h) { $haltAt = $h; & $endRows @($script:CheckRowIds | Select-Object -Skip 1) $h } }
+    if (-not $haltAt) {
+      Write-Step 'start' 'Reading the last start and shutdown'
+      $row = $rows['start']
+      try {
+        $copy = & $j 'System.evtx'
+        $cs1 = Copy-ForCheck ($W + 'System32\winevt\Logs\System.evtx') $copy 30000
+        if ($cs1 -ne 'ok') { Set-RowUnread $row $cs1; $evtState = $cs1; if ($cs1 -eq 'timeout') { [void]$limited.Add('start') } }
+        else {
+          $one = Read-EvtxRecords $copy '*' 1 10000
+          if (($one.state -eq 'ok' -or $one.state -eq 'partial') -and @($one.records).Count -gt 0 -and (('' + $one.records[0].time) -match $script:IsoUtc)) { $logEnd = '' + $one.records[0].time; $logEndOwn = $true }
+          $xp = '*[System[(EventID=12 or EventID=13 or EventID=19 or EventID=20 or EventID=41 or EventID=42 or EventID=6005 or EventID=6006 or EventID=6008 or EventID=6009)]]'
+          $evt = Read-EvtxRecords $copy $xp 4000 20000
+          if ($evt.state -eq 'ok' -or $evt.state -eq 'partial') {
+            $evtState = 'ok'
+            if ($evt.state -eq 'partial') { [void]$limited.Add('start') }
+            if (-not $logEnd) {
+              $nw = @(@($evt.records) | Where-Object { ('' + $_.time) -match $script:IsoUtc } | Sort-Object { '' + $_.time } -Descending)
+              if ($nw.Count -gt 0) { $logEnd = '' + $nw[0].time }
+            }
+            $ss = Get-StartSummary $evt.records $logEnd ''
+            $row.state = $ss.state; $row.code = $ss.code; $row.at = $ss.at; $row.reason = $ss.reason
+          } else {
+            $evtState = $evt.state
+            $rs = $evt.state
+            if ($rs -eq 'partial') { $rs = 'corrupt' }
+            Set-RowUnread $row $rs
+            if ($rs -eq 'timeout') { [void]$limited.Add('start') }
+          }
+        }
+      } catch { Set-RowUnread $row 'io' }
+      $res.logEnd = $logEnd
+    }
+
+    # ---- step 3: updates; the hive copies are made and loaded here ----
+    $sysOk = $false; $swOk = $false; $hiveFault = $false; $hiveUnread = ''; $cs = ''; $bias = $null; $swDate = ''
+    if (-not $haltAt) { $h = & $halt; if ($h) { $haltAt = $h; & $endRows @($script:CheckRowIds | Select-Object -Skip 2) $h } }
+    if (-not $haltAt) {
+      Write-Step 'updates' 'Reading Windows updates'
+      $row = $rows['updates']
+      try {
+        $cfg = $W + 'System32\config\'
+        foreach ($hv in @(@{ name = 'SYSTEM'; mount = 'TMWC_SYS'; ms = 30000 }, @{ name = 'SOFTWARE'; mount = 'TMWC_SW'; ms = 60000 })) {
+          if ($script:CheckGivenUp) { if (-not $hiveUnread) { $hiveUnread = 'timeout' }; continue }
+          $until = [DateTime]::UtcNow.AddMilliseconds($hv.ms)
+          $dst = & $j $hv.name
+          $c = Copy-ForCheck ($cfg + $hv.name) $dst (Get-CheckBudget $until 0)
+          if ($c -eq 'missing') { $hiveFault = $true; continue }
+          if ($c -ne 'ok') { if (-not $hiveUnread) { $hiveUnread = $c }; continue }
+          foreach ($lg in @('.LOG1', '.LOG2')) { if (-not $script:CheckGivenUp) { [void](Copy-ForCheck ($cfg + $hv.name + $lg) ($dst + $lg) (Get-CheckBudget $until 0)) } }
+          if ($script:CheckGivenUp) { if (-not $hiveUnread) { $hiveUnread = 'timeout' }; continue }
+          if ((Get-CopyLength $dst) -le 0) { $hiveFault = $true; continue }
+          if ($hv.name -eq 'SOFTWARE') { $swDate = Get-CopyDate $dst }
+          if (Mount-CheckHive $hv.mount $dst) {
+            $mounted += $hv.mount
+            if ($hv.mount -eq 'TMWC_SYS') { $sysOk = $true } else { $swOk = $true }
+          } else { $hiveFault = $true }
+        }
+        if ($sysOk) {
+          $sel = Get-RegQueryValue 'HKLM\TMWC_SYS\Select' 'Default'
+          if ($null -ne $sel -and $sel -is [long] -and $sel -ge 1 -and $sel -le 9) {
+            $cs = 'HKLM\TMWC_SYS\ControlSet00' + $sel
+            $bv = Get-RegQueryValue ($cs + '\Control\TimeZoneInformation') 'ActiveTimeBias'
+            if ($null -ne $bv -and $bv -is [long]) { if ($bv -gt 2147483647) { $bv = $bv - 4294967296 }; if ($bv -ge -1440 -and $bv -le 1440) { $bias = [int]$bv } }
+          } else { $hiveFault = $true; $sysOk = $false }
+        }
+        $pending = $false; $pendUnread = $false
+        $px = $W + 'WinSxS\pending.xml'
+        $pt = Test-FilesForCheck @($px) 5000
+        if ($pt[$px] -eq 'ok' -or $pt[$px] -eq 'empty') { $pending = $true; $res.pendingXml = $true }
+        elseif ($pt[$px] -ne 'missing') { $pendUnread = $true }
+        if ($swOk) {
+          $cbsKey = 'HKLM\TMWC_SW\Microsoft\Windows\CurrentVersion\Component Based Servicing\'
+          foreach ($k in @('RebootPending', 'PackagesPending')) { if ((Read-RegLines ($cbsKey + $k) @()).exit -eq 0) { $pending = $true } }
+        }
+        $fails = @{ n = 0; at = '' }
+        if ($evtState -eq 'ok' -and $evt) { $fails = Get-UpdateSummary $evt.records $logEnd }
+        # Decided on what was read (plan 2.4 row 3), but "none found" needs the
+        # failed-update history: with that log unread, nothing found is unread.
+        if ($evtState -ne 'ok' -and -not $pending) {
+          $rs = $evtState
+          if (@('missing', 'denied', 'io', 'timeout', 'corrupt', 'tool') -notcontains $rs) { $rs = 'io' }
+          Set-RowUnread $row $rs
+        } else {
+          $row.reason = ''; $row.n = [int]$fails.n; $row.at = '' + $fails.at
+          if ($fails.n -gt 0 -and $pending) { $row.state = 'check'; $row.code = 'updates-failed-pending' }
+          elseif ($fails.n -gt 0) { $row.state = 'check'; $row.code = 'updates-failed' }
+          elseif ($pending) { $row.state = 'check'; $row.code = 'updates-pending' }
+          else { $row.state = 'ok'; $row.code = 'updates-none' }
+        }
+      } catch { Set-RowUnread $row 'io' }
+      # The start row's "used after this date" line needs SOFTWARE's date.
+      if ($rows['start'].state -ne 'unread' -and $logEnd -and $swDate) {
+        $st2 = Get-StartSummary $evt.records $logEnd $swDate
+        $rows['start'].stale = [bool]$st2.stale
+      }
+    }
+
+    # ---- step 4: Windows files ----
+    if (-not $haltAt) { $h = & $halt; if ($h) { $haltAt = $h; & $endRows @($script:CheckRowIds | Select-Object -Skip 3) $h } }
+    if (-not $haltAt) {
+      Write-Step 'files' 'Reading Windows'' own repair log'
+      $row = $rows['files']
+      try {
+        $crit = @('ntoskrnl.exe', 'hal.dll', 'ci.dll', 'ntdll.dll', 'smss.exe', 'csrss.exe', 'wininit.exe', 'services.exe', 'lsass.exe', 'winlogon.exe')
+        if ($uefi) { $crit += 'winload.efi' } else { $crit += 'winload.exe' }
+        $paths = @($crit | ForEach-Object { $W + 'System32\' + $_ })
+        $ct = Test-FilesForCheck $paths 10000
+        $missN = 0; $critUnread = ''
+        foreach ($p in $paths) { $s = '' + $ct[$p]; if ($s -eq 'missing' -or $s -eq 'empty') { $missN++ } elseif ($s -ne 'ok' -and -not $critUnread) { $critUnread = $s } }
+        if ($critUnread) { $missN = 0; if ($critUnread -eq 'timeout') { [void]$limited.Add('files') } }
+        $cbs = Read-LogTail ($W + 'Logs\CBS\CBS.log') 33554432 'cbs' 30000
+        $cb = $null
+        if ($cbs.state -eq 'ok') { $cb = ConvertFrom-CbsScan $cbs.lines }
+        elseif ($cbs.state -eq 'timeout' -and -not $limited.Contains('files')) { [void]$limited.Add('files') }
+        $row.reason = ''
+        if ($hiveFault) { $row.state = 'problem'; $row.code = 'files-hive' }
+        elseif ($missN -gt 0) { $row.state = 'problem'; $row.code = 'files-missing'; $row.n = $missN }
+        elseif ($cb) {
+          $row.found = [int]$cb.found; $row.fixed = [int]$cb.fixed
+          $row.at = ConvertFrom-LocalStamp $cb.at $bias
+          if ($cb.found -gt $cb.fixed -or $cb.corrupt -or $cb.cannot -gt 0) { $row.state = 'problem'; $row.code = 'files-damaged' }
+          elseif ($cb.found -gt 0) { $row.state = 'check'; $row.code = 'files-repaired' }
+          elseif ($cb.block -or $cb.sr) { $row.state = 'ok'; $row.code = 'files-clean' }
+          else { $row.state = 'ok'; $row.code = 'files-no-record'; $row.at = '' }
+        } else {
+          $rs = $cbs.state
+          if (@('missing', 'denied', 'io', 'timeout') -notcontains $rs) { $rs = 'io' }
+          Set-RowUnread $row $rs
+        }
+      } catch { Set-RowUnread $row 'io' }
+    }
+
+    # ---- step 5: driver packages and start-up drivers ----
+    if (-not $haltAt) { $h = & $halt; if ($h) { $haltAt = $h; & $endRows @($script:CheckRowIds | Select-Object -Skip 4) $h } }
+    if (-not $haltAt) {
+      Write-Step 'drivers' 'Reading the start-up drivers'
+      $row = $rows['packages']
+      try {
+        $sa = Read-LogTail ($W + 'INF\setupapi.dev.log') 4194304 'setupapi' 10000
+        if ($sa.state -ne 'ok') { Set-RowUnread $row $sa.state; if ($sa.state -eq 'timeout') { [void]$limited.Add('packages') } }
+        else {
+          $pk = ConvertFrom-SetupApiSections $sa.lines $bias $logEnd $logEndOwn
+          if (-not $pk.ok) { Set-RowUnread $row 'corrupt' }
+          elseif ($pk.n -gt 0) { $row.state = 'check'; $row.code = 'packages-removed'; $row.reason = ''; $row.n = [int]$pk.n; $row.hours = [int]$pk.hours; $row.at = '' + $pk.at; $row.who = '' + $pk.who }
+          else { $row.state = 'ok'; $row.code = 'packages-none'; $row.reason = '' }
+        }
+      } catch { Set-RowUnread $row 'io' }
+      $row = $rows['drivers']
+      try {
+        if (-not $cs) { Set-RowUnread $row $(if ($hiveUnread) { $hiveUnread } else { 'no-hive' }) }
+        else {
+          $svc = Read-ServicesTable $cs
+          $cls = Read-ClassFilters $cs
+          if ($null -eq $svc -or $null -eq $cls) { Set-RowUnread $row 'no-hive' }
+          else {
+            $startup = @(Get-StartupDrivers $svc)
+            $want = @{}
+            foreach ($n in $startup) { $want[$n] = $true }
+            foreach ($c in @($cls)) { foreach ($f in @($c.filters)) { if ($f) { $want['' + $f] = $true } } }
+            $paths = @()
+            foreach ($n in @($want.Keys)) {
+              if (-not $svc.ContainsKey($n)) { continue }
+              $p = Resolve-OfflineImagePath $svc[$n].image $n $L
+              if ($p) { $paths += $p }
+              foreach ($o in @($svc[$n].owners)) { if (('' + $o) -match '^(?i)oem\d{1,4}\.inf$') { $paths += ($L.ToUpper() + ':\Windows\INF\' + ('' + $o).ToLower()) } }
+            }
+            $ftest = Test-FilesForCheck $paths 20000
+            $f = Get-StartupDriverFindings $svc $cls $ftest $L
+            foreach ($k in @('state', 'code', 'n', 'n2', 'total', 'reason')) { $row[$k] = $f[$k] }
+            $row.names = @($f.names)
+            if ($f.reason -eq 'timeout') { [void]$limited.Add('drivers') }
+          }
+        }
+      } catch { Set-RowUnread $row 'io' }
+    }
+
+    # ---- step 6: blocked-driver log ----
+    if (-not $haltAt) { $h = & $halt; if ($h) { $haltAt = $h; & $endRows @($script:CheckRowIds | Select-Object -Skip 6) $h } }
+    if (-not $haltAt) {
+      Write-Step 'blocked' 'Reading the blocked-driver log'
+      $row = $rows['blocked']
+      try {
+        $until = [DateTime]::UtcNow.AddSeconds(15)
+        $copy = & $j 'CodeIntegrity.evtx'
+        $c = Copy-ForCheck ($W + 'System32\winevt\Logs\Microsoft-Windows-CodeIntegrity%4Operational.evtx') $copy (Get-CheckBudget $until 10000)
+        if ($c -ne 'ok') { Set-RowUnread $row $c; if ($c -eq 'timeout') { [void]$limited.Add('blocked') } }
+        else {
+          $xp = '*[System[(EventID=3001 or EventID=3002 or EventID=3004 or EventID=3010 or EventID=3023 or EventID=3026 or EventID=3032 or EventID=3033 or EventID=3036 or EventID=3077)]]'
+          $ci = Read-EvtxRecords $copy $xp 1000 (Get-CheckBudget $until 0)
+          if ($ci.state -eq 'ok' -or $ci.state -eq 'partial') {
+            if ($ci.state -eq 'partial') { [void]$limited.Add('blocked') }
+            $bs = Get-BlockedSummary $ci.records $logEnd
+            $row.reason = ''
+            if ($bs.n -gt 0) { $row.state = 'check'; $row.code = 'blocked-some'; $row.n = [int]$bs.n; $row.at = '' + $bs.at; $row.names = @($bs.names) }
+            else { $row.state = 'ok'; $row.code = 'blocked-none' }
+          } else { Set-RowUnread $row $ci.state; if ($ci.state -eq 'timeout') { [void]$limited.Add('blocked') } }
+        }
+      } catch { Set-RowUnread $row 'io' }
+    }
+
+    # ---- step 7: version match and restore points ----
+    if (-not $haltAt) { $h = & $halt; if ($h) { $haltAt = $h; & $endRows @('version', 'restore') $h } }
+    if (-not $haltAt) {
+      Write-Step 'version' 'Comparing the Windows versions'
+      $row = $rows['version']
+      try {
+        $bench = Get-BenchVersion
+        $res.versions.bench = $bench
+        if (-not $swOk) { Set-RowUnread $row $(if ($hiveUnread) { $hiveUnread } else { 'no-hive' }) }
+        else {
+          $cust = Get-OfflineVersion 'TMWC_SW' $L $cs $arch 5000
+          $res.versions.customer = $cust
+          $g = Test-VersionGate $bench $cust
+          $res.gate = $g
+          $row.reason = ''
+          switch ($g) {
+            'ok' { $row.state = 'ok'; $row.code = 'version-ok' }
+            'older' { $row.state = 'problem'; $row.code = 'version-older' }
+            'too-old' { $row.state = 'problem'; $row.code = 'version-older' }
+            'behind' { $row.state = 'problem'; $row.code = 'version-behind' }
+            default { Set-RowUnread $row '' }
+          }
+        }
+      } catch { Set-RowUnread $row 'io' }
+      $row = $rows['restore']
+      try {
+        $sc2 = Get-ShadowCopyInfo ('' + $m.win.volPath) 15000
+        if ($sc2.state -eq 'ok') {
+          $row.reason = ''
+          if ($sc2.n -gt 0) { $row.state = 'ok'; $row.code = 'restore-some'; $row.n = [int]$sc2.n; $row.at = '' + $sc2.at }
+          else { $row.state = 'note'; $row.code = 'restore-none' }
+        } else { Set-RowUnread $row $sc2.reason; if ($sc2.reason -eq 'timeout') { [void]$limited.Add('restore') } }
+      } catch { Set-RowUnread $row 'io' }
+    }
+    if ($haltAt -eq 'cancelled') { $res.stopped = $true; $res.code = 'cancelled' }
+  } finally {
+    # Unload first: a loaded hive holds its file open, so the folder can't go before it.
+    foreach ($mt in @($mounted)) { [void](Dismount-CheckHive $mt) }
+    if ($ws) { if (-not (Remove-CheckWorkspace $ws)) { $res.left = $true } }
+  }
+  if (-not $started) { return (& $refuse 'check-failed') }
+  $res.also = ($res.verdict -eq 'likely' -and ($rows['files'].state -eq 'problem' -or $rows['drivers'].state -eq 'problem'))
+  $res.rows = @($script:CheckRowIds | ForEach-Object { $rows[$_] })
+  $res.limited = @($limited | Select-Object -Unique)
+  $res.ms = [int][math]::Round(([DateTime]::UtcNow - $t0).TotalMilliseconds)
+  return $res
+}
+
+function Get-CopyLength {
+  param([string]$Path)
+  try { return [int64](New-Object IO.FileInfo($Path)).Length } catch { return [int64]-1 }
+}
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
@@ -2040,7 +3508,7 @@ function Write-JsonOut {
 # the process ends, which would hold up the app (or the console window) long after
 # the answer was written. So once the answer is out, end the process here.
 function Stop-IfReadLeftBehind {
-  if (-not $script:HealthGivenUp -and -not $script:RefreshGivenUp) { return }
+  if (-not $script:HealthGivenUp -and -not $script:RefreshGivenUp -and -not $script:CheckGivenUp -and -not $script:CheckThreadLeft) { return }
   try { [Console]::Out.Flush(); [Console]::Error.Flush() } catch { }
   [Environment]::Exit(0)
 }
@@ -2063,11 +3531,35 @@ function Invoke-Main {
       # A run that was just killed (timeout) may take a few seconds to let go.
       'cleanup' { if ((Enter-EngineLock 10000) -eq 'busy') { $r = [ordered]@{ ok = $false; code = 'busy'; removed = $false } } else { $r = Invoke-Cleanup $Letter $VolumeGuid } }
       'console' { Invoke-Console; $consoleDone = $true }
+      # Check this Windows: the same arguments as run; bench only; the stick's
+      # engine lock and the bench-wide mutex for the whole check.
+      'check' {
+        $p = Get-RunParams
+        if (-not (Test-RunParams $p) -or -not $BackupRoot) { $r = [ordered]@{ ok = $false; code = 'bad-args' } }
+        elseif ($script:Ctx.mode -ne 'bench') { $r = [ordered]@{ ok = $false; code = 'check-bench-only' } }
+        else {
+          $lk = Enter-EngineLock 0
+          if ($lk -eq 'busy') { $r = [ordered]@{ ok = $false; code = 'busy' } }
+          elseif ($lk -ne 'ok') { $r = [ordered]@{ ok = $false; code = 'no-lock' } }
+          else {
+            $mx = Enter-CheckMutex
+            if ($mx -eq 'busy') { $r = [ordered]@{ ok = $false; code = 'busy' } }
+            elseif ($mx -ne 'ok') { $r = [ordered]@{ ok = $false; code = 'no-lock' } }
+            else { $r = Invoke-Check $p }
+          }
+        }
+      }
+      'checktidy' {
+        if ((Enter-EngineLock 10000) -eq 'busy') { $r = [ordered]@{ ok = $false; code = 'busy' } }
+        elseif ((Enter-CheckMutex) -ne 'ok') { $r = [ordered]@{ ok = $false; code = 'busy' } }
+        else { $r = Invoke-CheckTidy }
+      }
       default { $r = [ordered]@{ ok = $false; code = 'bad-args' } }
     }
   } catch {
     $r = [ordered]@{ ok = $false; code = 'engine-error' }
   } finally {
+    Exit-CheckMutex
     Exit-EngineLock
   }
   if (-not $consoleDone) { Write-JsonOut $r }
