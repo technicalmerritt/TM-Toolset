@@ -30,6 +30,7 @@
   let techLoaded = false;
   let sentOk = false;     // both posts went on for THIS build
   let finishing = false;  // the checks after Finish are running
+  let attachBusy = false; // the PDF is being added to the ticket through OneDrive
 
   function arr(v) { return Array.isArray(v) ? v : v == null ? [] : [v]; }
   function num(v) { return typeof v === 'number' && Number.isFinite(v) ? v : null; }
@@ -254,7 +255,7 @@
         syncroCustomer: B.syncroCustomerHtml(m), syncroTech: B.syncroTechHtml(m), syncroTechOnly: B.syncroTechHtml(m, { privateOnly: true }),
         // What of THIS build is already on the ticket, so a second press never
         // posts the same note twice.
-        posted: { tech: false, cust: false, privateOnly: false },
+        posted: { tech: false, cust: false, privateOnly: false, pdf: false },
         storedRecord: !!(rec && !rec.memoryOnly),
         timerNote: timerNote(job, steps, rec),
       };
@@ -351,14 +352,24 @@
   }
 
   // ---------- Send to Syncro: a private technician note, then a public summary ----------
-  function setSent(kind, title, body) {
+  function setSent(kind, title, body, actions) {
     const box = els.sent;
     box.textContent = '';
     if (!kind) { box.hidden = true; box.className = 'rep-sent'; return; }
     box.className = 'rep-sent rep-sent--' + kind;
     box.appendChild(el('b', null, title));
     box.appendChild(el('span', null, body));
-    if (kind === 'ok') {
+    if (kind !== 'ok' && Array.isArray(actions) && actions.length) {
+      const row = el('div', 'rep-sent__actions');
+      for (const a of actions) {
+        const b = el('button', 'btn btn--sm ' + (a.primary ? 'btn--primary' : 'btn--ghost'), a.label);
+        b.type = 'button';
+        if (a.id) b.id = a.id;
+        b.addEventListener('click', a.onClick);
+        row.appendChild(b);
+      }
+      box.appendChild(row);
+    } else if (kind === 'ok') {
       const row = el('div', 'rep-sent__actions');
       const b = el('button', 'btn btn--ghost btn--sm', pdfSaved ? 'Show the PDF in its folder' : 'Save as PDF');
       b.type = 'button';
@@ -458,6 +469,73 @@
     if (b && pdfSaved) { b.textContent = 'Show the PDF in its folder'; if (sentOk) reveal(); }
   }
 
+  // ---------- the PDF onto the ticket's Attachments (through OneDrive, in main) ----------
+  // Runs only after the notes are on the ticket. It never posts, repeats or
+  // undoes a note; a failure here only offers Try again or Sign in.
+  const ATTACH_LABEL = 'Add the PDF to the ticket’s attachments (staff only until you make it public in Syncro)';
+  const IN_ATTACHMENTS = 'the PDF is in the ticket’s Attachments (staff only until you tick “Make Public on Customer Portal” in Syncro).';
+  function attachAvailable() {
+    return !!(window.msAccount && typeof window.msAccount.status === 'function' && window.report && typeof window.report.attachToTicket === 'function');
+  }
+  async function msSignedIn() {
+    try { const r = await window.msAccount.status(); return !!(r && r.ok && r.data && r.data.signedIn); } catch { return false; }
+  }
+  function showPdfAction() {
+    return { label: 'Show the PDF in its folder', id: 'reportSentPdf', onClick: () => reveal() };
+  }
+  function attachSent(tk, how) {
+    if (how === 'private') return { title: 'Sent to ticket #' + tk.number + ' as a private note', body: 'Only your detailed copy was posted; the customer cannot see it. ' + IN_ATTACHMENTS.charAt(0).toUpperCase() + IN_ATTACHMENTS.slice(1) };
+    if (how === 'summary') return { title: 'Sent to ticket #' + tk.number, body: 'The customer’s summary is a public comment, and ' + IN_ATTACHMENTS };
+    return { title: 'Sent to ticket #' + tk.number, body: 'Your detailed copy is a private note, the customer’s summary is a public comment, and ' + IN_ATTACHMENTS };
+  }
+  async function startAttach(tk, mine, how) {
+    if (attachBusy || !attachAvailable()) return;
+    attachBusy = true;
+    const here = () => built === mine;
+    if (here()) setSent('warn', 'Adding the PDF to ticket #' + tk.number + '…', 'Your notes are on the ticket. Syncro is collecting the PDF from OneDrive; this usually takes under a minute.');
+    let r;
+    try { r = await window.report.attachToTicket({ ticketNumber: String(tk.number) }); }
+    catch { r = { ok: false, error: 'TM Toolset could not ask for the PDF to be added. Click Try again, or add the PDF to the ticket by hand.', code: 'failed', retry: true }; }
+    attachBusy = false;
+    if (r && r.ok) mine.posted.pdf = true;
+    if (!here()) {
+      if (r && r.ok) toast('The PDF was added to ticket #' + tk.number + '.');
+      else toast('The PDF was not added to ticket #' + tk.number + '. ' + ((r && r.error) || '') + ' Add it to the ticket by hand.', 'error');
+      return;
+    }
+    if (r && r.ok) {
+      sentOk = true;
+      const m = attachSent(tk, how);
+      setSent('ok', m.title, m.body);
+      return;
+    }
+    if (r && r.code === 'signin') {
+      setSent('warn', 'Sign in to Microsoft 365 to add the PDF', 'Your notes are on ticket #' + tk.number + '. To add the PDF too, sign in (it opens your web browser) and TM Toolset carries on by itself.',
+        [{ label: 'Sign in', primary: true, id: 'reportSentSignIn', onClick: () => signInThenAttach(tk, mine, how) }, showPdfAction()]);
+      return;
+    }
+    const body = r && r.code === 'notCollected'
+      ? 'Syncro didn’t collect the PDF within 5 minutes. It may still appear, so refresh the ticket in Syncro. If it isn’t there, press Try again or drag the PDF onto the ticket.'
+      : ((r && r.error) || 'Something went wrong. Press Try again, or drag the PDF onto the ticket in Syncro.');
+    const acts = [];
+    if (!r || r.retry !== false) acts.push({ label: 'Try again', primary: true, id: 'reportSentRetry', onClick: () => startAttach(tk, mine, how) });
+    acts.push(showPdfAction());
+    setSent('warn', 'Notes sent to ticket #' + tk.number + ', but the PDF was not added', body, acts);
+  }
+  async function signInThenAttach(tk, mine, how) {
+    if (attachBusy || !window.msAccount || typeof window.msAccount.signIn !== 'function') return;
+    attachBusy = true;
+    if (built === mine) setSent('warn', 'Waiting for you to sign in to Microsoft 365…', 'Finish signing in in your web browser. TM Toolset then adds the PDF to ticket #' + tk.number + ' by itself. It stops waiting after 5 minutes.');
+    let r;
+    try { r = await window.msAccount.signIn(); } catch { r = { ok: false, error: 'Microsoft 365 sign-in didn’t work. Click Try again.' }; }
+    attachBusy = false;
+    try { if (window.tmMsAccount) window.tmMsAccount.refresh(); } catch { /* the Settings card catches up later */ }
+    if (r && r.ok) { startAttach(tk, mine, how); return; }
+    if (built !== mine) { toast('Microsoft 365 sign-in didn’t finish, so the PDF was not added to ticket #' + tk.number + '.', 'error'); return; }
+    setSent('warn', 'Notes sent to ticket #' + tk.number + ', but the PDF was not added', (r && r.error) || 'Microsoft 365 sign-in didn’t work. Click Try again.',
+      [{ label: 'Try again', primary: true, id: 'reportSentRetry', onClick: () => startAttach(tk, mine, how) }, showPdfAction()]);
+  }
+
   async function doSyncro() {
     if (posting || !built) return;
     if (!builtTicket) {
@@ -506,18 +584,36 @@
       }
       // Unticked by default: the customer's summary goes on as well.
       const privOnly = { label: 'Post a private note only (the customer will not see it)', checked: false };
-      const go = window.tmConfirm ? await window.tmConfirm(techDone ? {
+      // The PDF tick: ticked when signed in to Microsoft 365, greyed out with
+      // the reason when not. Left out once this report's PDF is on the ticket.
+      let attachBox = null;
+      let msReady = false;
+      if (attachAvailable() && !mine.posted.pdf) {
+        msReady = await msSignedIn();
+        attachBox = msReady ? { label: ATTACH_LABEL, checked: true } : { label: ATTACH_LABEL, checked: false, disabled: true, hint: 'Sign in to Microsoft 365 in Settings' };
+      }
+      const byHand = msReady ? '' : '\n\nAttach the saved PDF to the ticket yourself afterwards.';
+      const go = window.tmConfirm ? await window.tmConfirm(techDone ? Object.assign({
         title: 'Post the customer’s summary to ticket #' + tk.number + '?',
         message: '• Your technician copy is already on the ticket as a private note, so it is not posted again.\n• A summary for the customer goes on as a public comment. The customer can see it in the Syncro portal, and Syncro may email it to them, depending on your Syncro settings.',
         okLabel: 'Post summary', cancelLabel: 'Cancel',
-      } : {
+      }, attachBox ? { checks: [attachBox] } : {}) : {
         title: 'Send the report to ticket #' + tk.number + '?',
-        message: '• Your technician copy goes on as a private note.\n• A summary for the customer goes on as a public comment. The customer can see it in the Syncro portal, and Syncro may email it to them, depending on your Syncro settings.\n\nAttach the saved PDF to the ticket yourself afterwards.',
-        checks: [privOnly],
+        message: '• Your technician copy goes on as a private note.\n• A summary for the customer goes on as a public comment. The customer can see it in the Syncro portal, and Syncro may email it to them, depending on your Syncro settings.' + byHand,
+        checks: attachBox ? [attachBox, privOnly] : [privOnly],
         okLabel: 'Send', cancelLabel: 'Cancel',
       }) : true;
       if (!go) return;
       const privateOnly = !techDone && privOnly.checked === true;
+      const wantPdf = !!(attachBox && msReady && attachBox.checked === true);
+      // The PDF goes on the ticket from the saved file, so save it first.
+      if (wantPdf && !pdfSaved) {
+        await doPdf();
+        if (!pdfSaved || built !== mine) {
+          toast('The PDF wasn’t saved, so nothing was posted to ticket #' + tk.number + '. Press Send to Syncro again and save the PDF, or untick “Add the PDF to the ticket’s attachments”.', 'error');
+          return;
+        }
+      }
       // The question named ticket #tk. If the top bar or the report changed while it was open, stop.
       const now2 = ticketNow();
       if (!now2 || String(now2.id) !== String(tk.id) || built !== mine) {
@@ -535,10 +631,11 @@
       if (privateOnly) {
         mine.posted.privateOnly = true;
         markReported('posted', mine);
-        if (built !== mine) { toast('Report sent to ticket #' + tk.number + ' as a private note only.'); return; }
+        if (built !== mine) { toast('Report sent to ticket #' + tk.number + ' as a private note only.'); if (wantPdf) startAttach(tk, mine, 'private'); return; }
+        els.unsent.hidden = true;
+        if (wantPdf) { startAttach(tk, mine, 'private'); return; }
         sentOk = true;
         setSent('ok', 'Sent to ticket #' + tk.number + ' as a private note', 'Only your detailed copy was posted; the customer cannot see it. To attach the PDF, drag it onto the ticket in Syncro.');
-        els.unsent.hidden = true;
         if (pdfSaved) reveal();
         return;
       }
@@ -556,10 +653,11 @@
       mine.posted.cust = true;
       markReported('posted', mine);
       // The ticket was changed or cleared while posting: the report on screen has gone, so say it here.
-      if (built !== mine) { toast('Report sent to ticket #' + tk.number + ': your copy as a private note, the summary as a public comment.'); return; }
+      if (built !== mine) { toast('Report sent to ticket #' + tk.number + ': your copy as a private note, the summary as a public comment.'); if (wantPdf) startAttach(tk, mine, techDone ? 'summary' : 'both'); return; }
+      els.unsent.hidden = true;
+      if (wantPdf) { startAttach(tk, mine, techDone ? 'summary' : 'both'); return; }
       sentOk = true;
       setSent('ok', 'Sent to ticket #' + tk.number, 'Your detailed copy is a private note and the customer’s summary is a public comment. To attach the PDF, drag it onto the ticket in Syncro.');
-      els.unsent.hidden = true;
       if (pdfSaved) reveal();
     } catch (e) {
       toast('Syncro error: ' + ((e && e.message) || e) + '. Try again.', 'error');
