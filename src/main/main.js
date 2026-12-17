@@ -74,9 +74,21 @@ function isElevated() {
 // Is something running that closing the app or installing an update would cut
 // short? A PowerShell script, a driverpack download, or a boot-stick job.
 let isBootBusy = () => false;   // set once the boot drive handlers are registered
+let isBootRepairBusy = () => false;   // set once the boot repair handlers are registered
+let placeBootFixLauncher = async () => ({ ok: false });   // set with them: TM-BootFix.cmd next to the exe
+// A boot repair gives a customer drive's boot partition a temporary letter and
+// writes to it: a backup, an image, a partition change or a stick erase must not
+// run at the same time (boot repair refuses to start while any of those runs).
+const BOOT_REPAIR_RUNNING_MSG = 'A boot repair is running. Wait for it to finish, then try again.';
+const bootRepairRefusal = () => { try { return isBootRepairBusy() ? { ok: false, refused: true, error: BOOT_REPAIR_RUNNING_MSG } : null; } catch { return null; } };
 let _updateBusy = false;        // an update is being downloaded or copied over the app
 function jobsRunning() {
-  try { return psActiveCount() > 0 || !!packChild || !!isBootBusy() || _updateBusy; } catch { return false; }
+  try { return psActiveCount() > 0 || !!packChild || !!isBootBusy() || !!isBootRepairBusy() || _updateBusy; } catch { return false; }
+}
+// The same, leaving out boot repair itself: what a boot repair checks before it starts,
+// and again after its confirm dialog (by then its own busy flag is set).
+function otherJobsRunning() {
+  try { return psActiveCount() > 0 || !!packChild || !!isBootBusy() || _updateBusy; } catch { return true; }
 }
 const JOB_RUNNING_MSG = 'A job is still running. Wait for it to finish, then try again.';
 
@@ -2653,6 +2665,7 @@ function registerIpc() {
   }
 
   ipcMain.handle('bootdrive:make', async (_evt, args) => {
+    { const brBusy = bootRepairRefusal(); if (brBusy) return brBusy; }
     if (bootJob) return { ok: false, error: 'Something else is still running on this tab. Wait for it to finish.' };
     const job = bootNewJob();
     bootJob = job;
@@ -3057,6 +3070,7 @@ function registerIpc() {
     const letter = String((a && a.letter) || '').toUpperCase();
     if (DRIVE_OPT_ACTIONS[action] && !/^[A-Z]$/.test(letter)) return { ok: false, error: 'Choose a drive first.' };
     if (action !== 'info' && driveOptBusy) return { ok: false, error: 'Another drive optimisation is still running.' };
+    if (action !== 'info') { const brBusy = bootRepairRefusal(); if (brBusy) return brBusy; }
     const still = letter && driveOptStill.get(letter);
     if ((action === 'defrag' || action === 'analyse') && still && Date.now() - still < STILL_MS) return { ok: false, error: 'Windows may still be optimising ' + letter + ': from the earlier run. Wait until the drive goes quiet, then try again later.' };
     if (action !== 'info') driveOptBusy = true;
@@ -3160,6 +3174,8 @@ function registerIpc() {
     let maxGB = Number((args && args.maxGB) || 0) || 0;
     if (!(maxGB > 0) || maxGB > 65536) maxGB = 0;
     if (capBusy) return { ok: false, refused: true, error: 'A capacity test is already running. Wait for it to finish, or cancel it first.' };
+    // It fills a drive with test files: never while a boot repair has a partition lettered.
+    { const brBusy = bootRepairRefusal(); if (brBusy) return brBusy; }
     capBusy = true;
     capCancelEarly = false;
     const onProgress = (msg) => {
@@ -3475,6 +3491,7 @@ function registerIpc() {
   };
 
   ipcMain.handle('backup:image', async (_evt, args) => {
+    const brBusy = bootRepairRefusal(); if (brBusy) return brBusy;
     const a = args || {};
     const mode = String(a.mode || '');
     if (!['systemimage', 'capture', 'apply'].includes(mode)) return REFUSED('That imaging action is not recognised.');
@@ -3522,6 +3539,8 @@ function registerIpc() {
       if (!yes) return CANCELLED;
       scriptArgs.push('-Target', a.target, '-ApplyTo', dest + ':', '-Index', String(index), '-Confirm', dest + ':');
     }
+    // Asked again: a boot repair may have started while the question was on screen.
+    { const brLate = bootRepairRefusal(); if (brLate) return brLate; }
     try {
       const data = await runPowerShellScript({
         scriptPath: path.join(__dirname, 'backup', 'image.ps1'),
@@ -3560,6 +3579,7 @@ function registerIpc() {
   });
 
   ipcMain.handle('backup:partition', async (_evt, args) => {
+    const brBusy = bootRepairRefusal(); if (brBusy) return brBusy;
     const a = args || {};
     const action = String(a.action || '');
     if (!['letter', 'label', 'resize', 'format'].includes(action)) return REFUSED('That drive action is not recognised.');
@@ -3602,6 +3622,8 @@ function registerIpc() {
         scriptArgs.push('-FsType', fs_, '-Confirm', letter + ':');
       }
     }
+    // Asked again: a boot repair may have started while the question was on screen.
+    { const brLate = bootRepairRefusal(); if (brLate) return brLate; }
     try {
       const data = await runPowerShellScript({ scriptPath: path.join(__dirname, 'backup', 'partition.ps1'), scriptArgs, timeoutMs: 1200000 });
       tmLog('partition', action, (data && data.ok) ? 'ok' : scriptFailure(data), 'disk ' + disk + ' part ' + part);
@@ -3642,12 +3664,15 @@ function registerIpc() {
   // Restarting the PC is asked about here, in a window of the app's own, so a
   // page can never restart a customer's PC by itself.
   ipcMain.handle('backup:bootRecovery', async () => {
+    // Restarting in the middle of a boot repair would leave the boot partition half written.
+    { const brBusy = bootRepairRefusal(); if (brBusy) return brBusy; }
     try {
       const yes = await askDestructive(
         'Restart this PC into Windows Recovery now?',
         'Save any open work first. The PC restarts a few seconds after you choose Restart.',
         'Restart into recovery');
       if (!yes) return CANCELLED;
+      { const brLate = bootRepairRefusal(); if (brLate) return brLate; }
       const sd = spawn(sys32('shutdown.exe'), ['/r', '/o', '/t', '8'], { detached: true, stdio: 'ignore', windowsHide: true });
       sd.on('error', (e) => tmLog('backup', 'restart to recovery', 'failed', e.message));
       sd.unref();
@@ -3751,6 +3776,7 @@ function registerIpc() {
   });
 
   ipcMain.handle('backup:navFiles', async (_evt, args) => {
+    const brBusy = bootRepairRefusal(); if (brBusy) return brBusy;
     const job = (args && args.job) || {};
     try {
       const data = await backupNas.runFiles(job, backupProgress);
@@ -3761,6 +3787,7 @@ function registerIpc() {
   });
 
   ipcMain.handle('backup:navImage', async (_evt, args) => {
+    const brBusy = bootRepairRefusal(); if (brBusy) return brBusy;
     const job = (args && args.job) || {};
     try {
       const data = await backupNas.runImage(job, backupProgress);
@@ -5640,6 +5667,17 @@ function registerIpc() {
   require('./syncro-asset-ipc').register(ipcMain, { settings, syncro, syncroAgent, tmLog });
   // ---- Settings > Data on this stick (stickdata:summary, stickdata:delete) ----
   require('./stickdata-ipc').register(ipcMain, { getDataDir, askDestructive, tmLog, settings, pcbStore, jobsStore, checklistSerial, historySerial });
+  // ---- Boot repair (bootRepair:*): rebuild a customer drive's boot files, bench or rescue stick ----
+  {
+    const br = require('./bootrepair/bootrepair-ipc').register(ipcMain, {
+      runPowerShellScript, powershellPath, getDataDir, askDestructive, dialog, shell, tmLog, ownLetters,
+      getWindow: () => mainWindow, isPackaged: app.isPackaged, execPath: process.execPath,
+      // Any other job (a backup image, a partition change, a boot stick, a script) blocks a repair.
+      otherDiskJob: () => otherJobsRunning(),
+    });
+    isBootRepairBusy = br.isBusy;
+    placeBootFixLauncher = br.placeLauncher;
+  }
   // ---- Issue Scanner cards: Windows 11 readiness and the security check (scan:card*) ----
   require('./scanner/cards-ipc').register(ipcMain, { settings, syncro, tmLog, scanner, dialog, readConfig, brandName, exportDefaultPath, getWindow: () => mainWindow });
   // ---- Customer report and its per-ticket job record (jobrec:*, report:snapshot/scanFacts/backupHeld/branding/setTechnician) ----
@@ -6158,9 +6196,17 @@ function registerIpc() {
 // cancels UAC we fall through and run non-elevated — the in-app banner still
 // offers a manual retry, so nothing is lost. Wrapped so any failure here can
 // never stop the app from starting.
+// A rescue system (WinPE, such as Medicat's "Mini Windows 10") has no graphics
+// driver stack for Chromium, so draw without the GPU there. It already runs
+// everything as SYSTEM, so the elevation relaunch below is skipped too: that
+// relaunch would otherwise look for powershell.exe, and in a rescue system C: is
+// usually the customer's own Windows.
+const IS_WINPE = (() => { try { return require('./bootrepair/rules').isWinPE(process.platform, process.env, fs.existsSync); } catch { return false; } })();
+if (IS_WINPE) { try { app.disableHardwareAcceleration(); } catch { /* best effort */ } }
+
 let _elevating = false;
 try {
-  if (process.platform === 'win32' && !process.argv.includes('--tm-elevated') && !isElevated()) {
+  if (process.platform === 'win32' && !IS_WINPE && !process.argv.includes('--tm-elevated') && !isElevated()) {
     _elevating = relaunchElevatedSync();
   }
 } catch { _elevating = false; }
@@ -6194,6 +6240,9 @@ if (_elevating) {
     // Stick name and icon: run from a USB stick, add an autorun.inf so File Explorer
     // shows it as "TM Toolset" (label and icon only). Once the window is on screen, never throws.
     try { require('./stick-autorun').afterShow(() => mainWindow, { log: tmLog, isPackaged: app.isPackaged }); } catch { /* never block start-up */ }
+    // Boot repair's console fallback: put TM-BootFix.cmd next to TM Toolset.exe when it
+    // is missing or is an older copy of our own launcher (never anything else). Never throws.
+    if (process.platform === 'win32' && app.isPackaged) setTimeout(() => { try { placeBootFixLauncher().catch(() => {}); } catch { /* never block start-up */ } }, 3000);
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });

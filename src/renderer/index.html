@@ -82,6 +82,7 @@
           <button class="tab" data-tab="bios"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg></span>BIOS / UEFI</button>
           <button class="tab" data-tab="board"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.4"/><circle cx="15.5" cy="15.5" r="1.4"/><path d="M8.5 10v3.5a2 2 0 0 0 2 2h3.5"/><path d="M12 8.5h3.5V12"/></svg></span>Board Repair</button>
           <button class="tab" data-tab="bootdrive"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2"/><path d="M9 9V3h6v6"/><line x1="11" y1="5.5" x2="11" y2="6.5"/><line x1="13" y1="5.5" x2="13" y2="6.5"/></svg></span>Boot drive</button>
+          <button class="tab" data-tab="bootrepair"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><path d="M9.5 10.5l1.8 1.8 3.4-3.6"/></svg></span>Boot repair<span id="brNavNew" class="nav-new" aria-hidden="true" hidden>NEW</span></button>
           <div class="nav-label" data-group="deliver">Deliver</div>
           <button class="tab" data-tab="checklist"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>Checklists</button>
           <button class="tab" data-tab="report"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg></span>Customer Report</button>
@@ -1236,6 +1237,77 @@
               </div>
               <div id="bmDone" class="bd-done" role="status" hidden></div>
             </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= BOOT REPAIR (bootrepair-ui.js) ================= -->
+    <section id="panel-bootrepair" class="panel" hidden>
+      <div class="info-top">
+        <div class="info-top__text">
+          <h1>Boot repair</h1>
+          <p id="brLead" class="muted">Rebuilds a PC's Windows boot files without the command line: the diskpart and bcdboot steps, in the right order, with checks in between.</p>
+        </div>
+        <div class="info-top__actions">
+          <button id="brScan" class="btn" type="button">Look for Windows</button>
+        </div>
+      </div>
+      <div class="br-wrap">
+        <div id="brIntro" class="br-pair">
+          <div class="br-col">
+            <p class="br-cap">On the bench</p>
+            <div class="br-mode"><span class="br-mode__ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span><div><b>Running on this PC's own Windows</b>This PC's drive is protected. Connect the customer's drive with a caddy or dock, then press Look for Windows.</div></div>
+          </div>
+          <div class="br-col">
+            <p class="br-cap">From Medicat</p>
+            <div class="br-mode"><span class="br-mode__ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span><div><b>Running in a rescue environment (Mini Windows 10)</b>Start the customer's PC from the Medicat stick, plug the TM stick in and open TM Toolset from it. The PC's own drives can then be repaired. If TM Toolset will not open there, double-click TM-BootFix.cmd next to TM Toolset.exe on the stick.</div></div>
+          </div>
+        </div>
+        <div id="brMode" class="br-mode" hidden><span class="br-mode__ico" aria-hidden="true"><svg id="brModeBench" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><svg id="brModeRescue" viewBox="0 0 24 24" hidden><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span><div><b id="brModeTitle"></b><span id="brModeText"></span></div></div>
+        <div id="brStatus" class="scan-status" hidden><div class="spinner" aria-hidden="true"></div><p id="brStatusText" class="muted" role="status" aria-live="polite">Looking for Windows on every drive…</p></div>
+        <div id="brError" class="scan-error" role="alert" hidden></div>
+
+        <div id="brPick" class="br-wrap" hidden>
+          <p id="brCandsLabel" class="br-cap">Windows installs found</p>
+          <div id="brCands" class="br-cands" role="radiogroup" aria-labelledby="brCandsLabel"></div>
+          <p id="brProtCap" class="br-cap" hidden>Protected, can't be picked</p>
+          <div id="brProt" class="br-prot" hidden></div>
+          <p id="brSkipped" class="br-note" hidden></p>
+          <div class="br-row"><span class="br-grow br-note">The last-used date helps tell installs apart. It comes from the date Windows last saved its settings.</span><button id="brNext" class="btn btn--primary" type="button" disabled>Next: show the plan</button></div>
+        </div>
+
+        <div id="brPlan" class="br-card" hidden>
+          <div class="br-card__head"><div><h2 id="brPlanTitle" tabindex="-1">Repair the boot files</h2><p id="brPlanSub" class="br-note"></p></div></div>
+          <ol id="brSteps" class="br-steps" aria-label="What the repair does, in order"></ol>
+          <div id="brPlanWarn" class="br-warns"></div>
+          <button id="brCmdToggle" class="br-disclose" type="button" aria-expanded="true" aria-controls="brCmdBox"><span id="brCmdArrow" aria-hidden="true">▾</span><span id="brCmdWord">Hide the commands</span></button>
+          <div id="brCmdBox" class="br-cmdbox">
+            <pre id="brCmds" class="br-cmds" tabindex="0" aria-label="The commands the repair runs"></pre>
+            <div id="brCertRow" class="br-row br-cert" hidden>
+              <label for="brCert">Boot manager certificate</label>
+              <select id="brCert" class="select"></select>
+              <span id="brCertNote" class="br-note br-grow"></span>
+            </div>
+          </div>
+          <div class="br-row"><span id="brPlanNote" class="br-grow br-note"></span><button id="brBack" class="btn btn--ghost" type="button">Back</button><button id="brFresh" class="btn btn--ghost" type="button" hidden>Repair with a fresh boot menu</button><button id="brGo" class="btn btn--primary" type="button">Repair boot files</button></div>
+        </div>
+
+        <div id="brRun" class="br-pair" hidden>
+          <div id="brProgCard" class="br-card">
+            <p class="br-cap">While it runs</p>
+            <ul id="brProg" class="br-prog" aria-label="Repair progress"></ul>
+            <p id="brLive" class="br-sr" role="status" aria-live="polite"></p>
+            <div class="br-row"><span id="brCancelNote" class="br-grow br-note"></span><button id="brCancel" class="btn btn--ghost btn--sm" type="button">Stop</button></div>
+          </div>
+          <div id="brResult" class="br-result" role="region" aria-label="Repair result" tabindex="-1" hidden></div>
+          <div id="brFormat" class="br-card br-dialog" role="group" aria-labelledby="brFmtTitle" hidden>
+            <div class="br-card__head"><div><h3 id="brFmtTitle">Format the EFI partition?</h3></div></div>
+            <p id="brFmtText"></p>
+            <label id="brFmtLabel" class="br-note" for="brFmtInput">Type FORMAT to confirm.</label>
+            <div class="br-row"><input id="brFmtInput" class="br-field br-typed" type="text" autocomplete="off" spellcheck="false"></div>
+            <p class="br-note">TM Toolset then asks once more in its own window, with a box to tick.</p>
+            <div class="br-row br-row--end"><button id="brFmtCancel" class="btn btn--ghost" type="button">Cancel</button><button id="brFmtGo" class="btn br-btn--danger-solid" type="button" disabled>Format and rebuild</button></div>
           </div>
         </div>
       </div>
@@ -2718,6 +2790,7 @@
     <script defer src="job-record.js"></script>
     <script defer src="bootdrive-ui.js"></script>
   <script defer src="bootdrive-make-ui.js"></script>
+    <script defer src="bootrepair-ui.js"></script>
     <script defer src="app.js"></script>
     <script defer src="nav-rail.js"></script>
     <script defer src="storage-ui.js"></script>

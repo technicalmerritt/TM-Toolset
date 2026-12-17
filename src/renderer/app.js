@@ -30,6 +30,7 @@ window.addEventListener('DOMContentLoaded', () => {
     pcbuilder: document.getElementById('panel-pcbuilder'),
     board: document.getElementById('panel-board'),
     bootdrive: document.getElementById('panel-bootdrive'),
+    bootrepair: document.getElementById('panel-bootrepair'),
     logs: document.getElementById('panel-logs'),
     backup: document.getElementById('panel-backup'),
     drivers: document.getElementById('panel-drivers'),
