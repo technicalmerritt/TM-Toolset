@@ -889,6 +889,9 @@
     try { res = await window.drivers.startupCheck(); } catch { res = null; }
     startState.running = false;
     els.startGo.disabled = false;
+    // Disabling the focused button dropped focus to the page; put it back.
+    const ae = document.activeElement;
+    if (!ae || ae === document.body || ae === els.startGo) { try { els.startGo.focus(); } catch { /* ignore */ } }
     if (res && res.ok && res.data) {
       startState.last = res.data;
       startRender(res.data);

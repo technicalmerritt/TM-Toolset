@@ -209,7 +209,15 @@ function Get-SignatureStatuses {
     $r = @{ status = ''; signer = '' }
     try {
       $fi = New-Object IO.FileInfo($p)
-      if (-not $fi.Exists -or $fi.Length -le 0) { $r.status = 'Missing' }
+      if (-not $fi.Exists) {
+        # Exists is also false when the read failed; only "not found" is Missing.
+        $r.status = 'Error'
+        try { $at = [IO.File]::GetAttributes($p); if (($at -band [IO.FileAttributes]::Directory) -ne 0) { $r.status = 'Missing' } }
+        catch [IO.FileNotFoundException] { $r.status = 'Missing' }
+        catch [IO.DirectoryNotFoundException] { $r.status = 'Missing' }
+        catch { $r.status = 'Error' }
+      }
+      elseif ($fi.Length -le 0) { $r.status = 'Missing' }
       else {
         $sig = Get-AuthenticodeSignature -LiteralPath $p
         $r.status = '' + $sig.Status

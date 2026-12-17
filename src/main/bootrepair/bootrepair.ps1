@@ -2228,7 +2228,18 @@ function Test-FilesForCheck {
   foreach ($p in @($Paths)) {
     try {
       $fi = New-Object IO.FileInfo($p)
-      if (-not $fi.Exists) { $Out[$p] = 'missing' } elseif ($fi.Length -gt 0) { $Out[$p] = 'ok' } else { $Out[$p] = 'empty' }
+      if ($fi.Exists) { if ($fi.Length -gt 0) { $Out[$p] = 'ok' } else { $Out[$p] = 'empty' } }
+      else {
+        # FileInfo.Exists is also false when the read itself failed (a bad
+        # sector, access denied, an unreadable volume). Only "not found" is
+        # 'missing'; any other failure is a read error.
+        $st = 'io'
+        try { $at = [IO.File]::GetAttributes($p); if (($at -band [IO.FileAttributes]::Directory) -ne 0) { $st = 'missing' } }
+        catch [IO.FileNotFoundException] { $st = 'missing' }
+        catch [IO.DirectoryNotFoundException] { $st = 'missing' }
+        catch { $st = 'io' }
+        $Out[$p] = $st
+      }
     } catch { $Out[$p] = 'io' }
   }
 '@
@@ -2903,7 +2914,7 @@ function Get-StartupDriverFindings {
   $pathOf = @{}
   foreach ($n in @($Svc.Keys)) { $pathOf[$n] = Resolve-OfflineImagePath $Svc[$n].image $n $L }
   $fileState = { param($p) if (-not $p) { return 'io' }; $s = '' + $Files[$p]; if (-not $s) { return 'io' }; return $s }
-  $hard = @(); $late = @(); $orph = @(); $tested = 0
+  $hard = @(); $late = @(); $orph = @(); $tested = 0; $readErr = $false
   foreach ($n in $startup) {
     $p = $pathOf[$n]
     $fs = & $fileState $p
@@ -2913,6 +2924,8 @@ function Get-StartupDriverFindings {
     if ($infs.Count -gt 0) { $inf = $infs[0] }
     $item = @{ file = $(if ($p) { Get-CheckFileName $p } else { Get-CheckFileName ($n + '.sys') }); inf = $inf }
     if ($fs -eq 'ok') { $tested++ }
+    # A path that resolved but could not be read: never counted as present.
+    if ($p -and $fs -ne 'ok' -and $fs -ne 'missing' -and $fs -ne 'empty') { $readErr = $true }
     if ($fs -eq 'missing' -or $fs -eq 'empty') {
       $tested++
       $ec = $Svc[$n].errorControl
@@ -2937,6 +2950,7 @@ function Get-StartupDriverFindings {
         $fs = & $fileState $pathOf[$fn]
         if ($fs -eq 'timeout') { $r.state = 'unread'; $r.code = 'drivers-unread'; $r.reason = 'timeout'; return $r }
         if ($fs -eq 'missing' -or $fs -eq 'empty') { $miss = $true }
+        elseif ($pathOf[$fn] -and $fs -ne 'ok') { $readErr = $true }
       }
       if (-not $miss) { continue }
       $item = @{ file = (Get-CheckFileName ($fn + '.sys')); inf = '' }
@@ -2945,6 +2959,8 @@ function Get-StartupDriverFindings {
     }
   }
   if ($startup.Count -gt 0 -and $tested -eq 0) { $r.state = 'unread'; $r.code = 'drivers-unread'; $r.reason = 'io'; return $r }
+  # total is how many were checked (plan 2.4 row 6), not how many there are.
+  $r.total = $tested
   $pick = $null
   if ($hard.Count -gt 0) { $r.state = 'problem'; $r.code = 'drivers-missing'; $r.n = $hard.Count; $r.n2 = $orph.Count; $pick = $hard }
   elseif ($fBad.Count -gt 0) { $r.state = 'problem'; $r.code = 'drivers-filter'; $r.n = $fBad.Count; $pick = $fBad }
@@ -2952,6 +2968,8 @@ function Get-StartupDriverFindings {
   elseif ($fCheck.Count -gt 0) { $r.state = 'check'; $r.code = 'drivers-filter'; $r.n = $fCheck.Count; $pick = $fCheck }
   elseif ($orph.Count -gt 0) { $r.state = 'check'; $r.code = 'drivers-orphan'; $r.n = $orph.Count; $pick = $orph }
   if ($pick) { $r.names = @($pick | Select-Object -First 5 | ForEach-Object { [ordered]@{ file = $_.file; inf = $_.inf } }) }
+  # "All files present" is only said when every file that could be named was read.
+  elseif ($readErr) { $r.state = 'unread'; $r.code = 'drivers-unread'; $r.reason = 'io'; $r.total = 0 }
   return $r
 }
 
@@ -3297,7 +3315,9 @@ function Invoke-Check {
         }
         $fails = @{ n = 0; at = '' }
         if ($evtState -eq 'ok' -and $evt) { $fails = Get-UpdateSummary $evt.records $logEnd }
-        if ($evtState -ne 'ok' -and -not $swOk -and -not $pending) {
+        # Decided on what was read (plan 2.4 row 3), but "none found" needs the
+        # failed-update history: with that log unread, nothing found is unread.
+        if ($evtState -ne 'ok' -and -not $pending) {
           $rs = $evtState
           if (@('missing', 'denied', 'io', 'timeout', 'corrupt', 'tool') -notcontains $rs) { $rs = 'io' }
           Set-RowUnread $row $rs
@@ -3439,7 +3459,7 @@ function Invoke-Check {
             'older' { $row.state = 'problem'; $row.code = 'version-older' }
             'too-old' { $row.state = 'problem'; $row.code = 'version-older' }
             'behind' { $row.state = 'problem'; $row.code = 'version-behind' }
-            default { Set-RowUnread $row 'missing' }
+            default { Set-RowUnread $row '' }
           }
         }
       } catch { Set-RowUnread $row 'io' }
