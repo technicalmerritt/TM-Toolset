@@ -26,7 +26,11 @@
   // Words in upper case with punctuation removed ("RTX 4060 Ti" -> RTX, 4060, TI).
   function words(s) { return str(s, 300).toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim().split(' ').filter(Boolean); }
   // Things that are not a model number: sizes, speeds, memory types, sockets.
-  const NOT_MODEL = /^(\d+(GB|TB|MB|MHZ|MT|MTS|W|MM|CM|HZ|NM|V|L)|\d+X\d+GB|\dX|DDR\d|LPDDR\d|GDDR\d\w?|AM\d|LGA\d+|M2|PCIE\d?|GEN\d|NVME\d?|SATA\d?|USB\d?|WIFI\d?\w?|\d{1,2}|X\d)$/;
+  // Supplier titles also carry clock speeds ("3.3GHz" splits into 3 and 3GHZ),
+  // a graphics card's memory as "16G", core and thread counts ("20C/28T") and
+  // an M.2 drive's length ("2280"); none of these is in what Windows reports.
+  // 5600G and 13400T (4-5 digits) are still model numbers.
+  const NOT_MODEL = /^(\d+(GB|TB|MB|MHZ|GHZ|MT|MTS|W|MM|CM|HZ|NM|V|L)|\d{1,2}G|\d{1,3}[CT]|22(30|42|60|80|110)|\d+X\d+GB|\dX|DDR\d|LPDDR\d|GDDR\d\w?|AM\d|LGA\d+|M2|PCIE\d?|GEN\d|NVME\d?|SATA\d?|USB\d?|WIFI\d?\w?|\d{1,2}|X\d)$/;
   const SUFFIX = new Set(['TI', 'SUPER', 'XT', 'XTX', 'X3D', 'GRE']);
   // The model numbers in a part's title: words with a digit (3+ characters),
   // plus a suffix that changes the model (4060 Ti is not 4060).
