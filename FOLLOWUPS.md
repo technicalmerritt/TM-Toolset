@@ -2186,7 +2186,7 @@ own check only, and says so.
 Bench: the 30i steps, plus one check that the new line shows on the result
 card and that F8 on the laptop's error screen opens Startup Settings.
 
-## 31. Group C: NAS backups, more guided jobs, hand-over and tickets
+## 31. Group C: NAS backups, more guided jobs, hand-over and tickets (0.89.0)
 
 Built on branch `feat/groupc` from the approved Group C designs
 (`groupc-sample.html`, `groupc/bk.html`), taking the drawn choice each time.
@@ -2702,6 +2702,29 @@ only. Regression tests: the "design fidelity" section of `rv-groupc.test.js`
   test: both say a boot repair is running, and nothing is copied or started.
 - Start the load test, then try a boot repair: it says another job is
   running. Stop the load test and the repair starts.
+
+### Release 0.89.0
+
+0.89.0 is Group C (this section) built on 0.88.2: stored backups on the NAS
+and Restore files, the Virus clean-up and Windows reinstall jobs, the part
+swap, custom build check and 3-minute load test, Hand it over, Quote from
+the ticket box and Create ticket for a walk-in. It carries everything in
+0.88.1 and 0.88.2 (sections 30f to 30j) unchanged.
+
+- Boot repair 0.88.2 was merged into the Group C branch. Only this file
+  conflicted; the code merged cleanly and keeps both sides: Group C's guards
+  (see "Merged onto 0.88.0" above) and 0.88.2's letter check, health
+  warning, wait for the Drive Health reading and recovery next step.
+- While Boot repair's Start waits for the Drive Health reading (up to 65
+  seconds), a load test or a restore can still be started. The repair then
+  refuses with the "another job" message and nothing is changed.
+- The version is bumped to 0.89.0. No zip is built yet and
+  `update/latest.json` still says 0.88.2, so the fleet is not offered it.
+  **Releasing still needs the owner's own go-ahead.**
+
+Built and tested in a Linux container only. Bench: the 30b, 30f, 30g and
+30i steps, then the Group C bench checks above, before using it on a
+customer's PC.
 
 ## 32. Report PDF attached to the Syncro ticket through OneDrive (0.88.0)
 
