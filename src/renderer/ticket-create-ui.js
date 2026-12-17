@@ -157,7 +157,7 @@
       top.appendChild(el('h4', null, c.name));
       const pills = el('div', 'bk-marks');
       if (c.thisPc) pills.appendChild(el('span', 'bk-badge bk-badge--ok', 'This PC is saved under them'));
-      else if (c.sameName) pills.appendChild(el('span', 'bk-badge', 'Same name'));
+      else if (c.sameName) pills.appendChild(el('span', 'bk-badge bk-badge--sys', 'Same name'));
       top.appendChild(pills);
       const dl = el('dl', 'bk-dl');
       dl.appendChild(el('dt', null, 'Earlier tickets'));
@@ -387,7 +387,7 @@
     host.textContent = '';
     if (!S || !S.outcome) { if (S && S.busy) host.appendChild(el('p', 'tkp__state', S.requestId ? 'Talking to Syncro…' : '')); return; }
     const o = S.outcome;
-    const box = el('div', 'bk-result ' + (o.kind === 'ok' ? 'bk-result--ok' : o.kind === 'none' ? 'bk-result--warn' : 'bk-result--bad'));
+    const box = el('div', 'bk-panel bk-result tkc-res ' + (o.kind === 'ok' ? 'bk-result--ok' : o.kind === 'none' ? 'bk-result--warn' : 'bk-result--bad'));
     const who = whoName();
     if (o.kind === 'ok') {
       box.appendChild(el('h4', null, o.found ? 'Found ticket #' + o.number + ' in Syncro and loaded it' : 'Ticket #' + o.number + ' created and loaded'));

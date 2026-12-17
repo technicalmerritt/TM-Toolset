@@ -4427,3 +4427,9 @@ body[data-present-from="report"] #reportPreview { zoom: 1.25; margin-top: 0; }
 .th-typed__num { width: 64px; background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: 8px; color: var(--text); padding: 6px 9px; font: inherit; font-variant-numeric: tabular-nums; }
 .th-typed__num:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 1px; }
 @media (max-width: 640px) { .th-runs { grid-template-columns: minmax(0, 1fr); } }
+/* The Create ticket confirm and its messages sit above the slide-in panel. */
+body:has(#ticketCreateWrap:not([hidden])) #tmPromptModal { z-index: 950; }
+body:has(#ticketCreateWrap:not([hidden])) .toast { z-index: 960; }
+.tkc-res { margin: 0; }
+.tkc-res--bad, .tkc .bk-result--bad { background: color-mix(in srgb, #ff5c6c 9%, var(--bg-elev)); }
+.tkc .bk-result--ok { background: color-mix(in srgb, #3ec07a 9%, var(--bg-elev)); }
