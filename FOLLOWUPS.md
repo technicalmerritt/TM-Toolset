@@ -3296,3 +3296,31 @@ are the plan's; 57 and 58 are new (31 to 56 are taken by Stages 1 and 3).
 - Two bugs found by these were fixed: a test helper's variable shadowing hid
   part of the start-kind cases, and the card would have said "none were
   blocked" when the blocked-driver log could not be read.
+
+### 33i. Safety review fixes (Linux container only)
+
+- **Leftover folders are only tidied when Administrators or SYSTEM own
+  them.** Ordinary users can make folders in `%SystemRoot%\Temp`. The tidy
+  runs as administrator and deleted the files in every folder whose name
+  matched, so a user could make a matching folder and swap it for a link to
+  another folder while it was being emptied. The check's own workspace is
+  now made with Administrators as its owner (`Protect-CheckDir`), and a
+  workspace that already has anything in it once protected is not used.
+  `Remove-CheckWorkspace` reads the owner through `Get-CheckDirOwner` and
+  leaves any other folder alone (the tidy counts it as `left`).
+- **A hive mount the tidy could not clear refuses the check** with
+  `check-left-over` ("Part of an earlier check is still loaded on this PC
+  and could not be cleared, so the check was not started. Nothing was
+  changed. Restart this PC, then try again."). Before, `reg load` then failed
+  on the bench PC and the check reported the customer's registry as damaged,
+  with "plan for a reinstall" in Try next.
+- Windows bench steps to add to 33c: during a check, `icacls
+  %SystemRoot%\Temp\tm-wincheck-*` shows owner Administrators and only
+  Administrators and SYSTEM; as an ordinary user, make
+  `%SystemRoot%\Temp\tm-wincheck-` plus 32 hex characters with a file in it,
+  then run a check: the folder and file are still there and the tidy log
+  line says `left 1`; load a hive as `HKLM\TMWC_SYS` by hand, open a handle
+  to it in regedit so it cannot unload, then run a check: it is refused with
+  the sentence above and nothing is copied.
+- Tests: `sec-wincheck.test.js` (`wc-tests/wc-sec-cases.ps1`), 20 cases;
+  `wc-adv-cases.ps1` now says Administrators own its scratch folders.

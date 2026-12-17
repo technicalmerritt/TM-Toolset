@@ -2086,21 +2086,42 @@ function Get-CheckTempRoot {
   return [IO.Path]::Combine($r, 'Temp')
 }
 
-# The workspace: %SystemRoot%\Temp\tm-wincheck-<32 hex>, readable by
-# administrators and SYSTEM only. '' when it cannot be made that way.
+# Owned by Administrators, with access for Administrators and SYSTEM only and
+# nothing inherited from %SystemRoot%\Temp. $true when that is set.
+function Protect-CheckDir {
+  param([string]$Dir)
+  try {
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')))
+    foreach ($sid in @('S-1-5-32-544', 'S-1-5-18')) {
+      $id = New-Object System.Security.Principal.SecurityIdentifier($sid)
+      $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($id, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
+    }
+    [IO.Directory]::SetAccessControl($Dir, $acl)
+    return $true
+  } catch { return $false }
+}
+
+# The owner of a folder as a SID ('S-1-5-32-544'), or '' when it cannot be read.
+function Get-CheckDirOwner {
+  param([string]$Dir)
+  try { return ('' + ([IO.Directory]::GetAccessControl($Dir, [System.Security.AccessControl.AccessControlSections]::Owner)).GetOwner([System.Security.Principal.SecurityIdentifier]).Value) } catch { return '' }
+}
+
+# The workspace: %SystemRoot%\Temp\tm-wincheck-<32 hex>, owned by Administrators
+# and readable by administrators and SYSTEM only. '' when it cannot be made that
+# way. Ordinary users may make files in %SystemRoot%\Temp's new folders until
+# the folder is protected, so a folder with anything in it once protected is
+# not used.
 function New-CheckWorkspace {
   $root = Get-CheckTempRoot
   if (-not $root) { return '' }
   $dir = [IO.Path]::Combine($root, 'tm-wincheck-' + [guid]::NewGuid().ToString('N'))
   try {
     [void][IO.Directory]::CreateDirectory($dir)
-    $acl = New-Object System.Security.AccessControl.DirectorySecurity
-    $acl.SetAccessRuleProtection($true, $false)
-    foreach ($sid in @('S-1-5-32-544', 'S-1-5-18')) {
-      $id = New-Object System.Security.Principal.SecurityIdentifier($sid)
-      $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($id, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
-    }
-    [IO.Directory]::SetAccessControl($dir, $acl)
+    if (-not (Protect-CheckDir $dir)) { throw 'not protected' }
+    if (@([IO.Directory]::GetFileSystemEntries($dir)).Count -gt 0) { [void](Remove-CheckWorkspace $dir); return '' }
     return $dir
   } catch {
     try { if ([IO.Directory]::Exists($dir)) { [IO.Directory]::Delete($dir, $false) } } catch { }
@@ -2109,7 +2130,9 @@ function New-CheckWorkspace {
 }
 
 # Deletes the files in a workspace, then the folder. Only a folder directly in
-# %SystemRoot%\Temp whose name matches the pattern; never through a link (a link
+# %SystemRoot%\Temp whose name matches the pattern and whose owner is
+# Administrators or SYSTEM (ordinary users can make folders there, and could
+# swap one for a link while it is being emptied); never through a link (a link
 # in place of the folder, or inside it, is left alone); never recursive. True
 # when the folder is gone.
 function Remove-CheckWorkspace {
@@ -2124,6 +2147,7 @@ function Remove-CheckWorkspace {
     if (-not [IO.Directory]::Exists($d)) { return $true }
     $di = New-Object IO.DirectoryInfo($d)
     if (($di.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
+    if (@('S-1-5-32-544', 'S-1-5-18') -notcontains (Get-CheckDirOwner $d)) { return $false }
     foreach ($f in @($di.GetFileSystemInfos())) {
       if (($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
       if (($f.Attributes -band [IO.FileAttributes]::Directory) -ne 0) { continue }
@@ -3066,6 +3090,9 @@ function Invoke-Check {
     if ($bc) { return (& $refuse $bc) }
     # Leftovers from a killed run first (their names are fixed), then a fresh workspace.
     [void](Invoke-CheckTidy)
+    # A mount name still in use (it would not unload) makes reg load fail on this
+    # PC, which must not read as damage on the customer's disk: refuse instead.
+    foreach ($h in $script:CheckMounts) { if ((Read-RegLines ('HKLM\' + $h) @()).exit -eq 0) { return (& $refuse 'check-left-over') } }
     $ws = New-CheckWorkspace
     if (-not $ws) { return (& $refuse 'check-no-temp') }
     $wl = ''

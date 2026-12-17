@@ -118,6 +118,7 @@ const MESSAGES = {
   'check-failed': 'The check stopped unexpectedly. Nothing on the customer\'s disk was changed. Press Look again, then try the check again.',
   'check-no-temp': 'This PC has nowhere safe to keep the check\'s working files, so the check was not started. Nothing was changed.',
   'check-no-space': 'This PC\'s own drive has less than 1 GB free, so the check was not started. Free some space on this PC and try again.',
+  'check-left-over': 'Part of an earlier check is still loaded on this PC and could not be cleared, so the check was not started. Nothing was changed. Restart this PC, then try again.',
   'no-lock': 'TM Toolset\'s data folder could not be written to, so nothing was started. Check the stick is not write-protected.',
 };
 // The same codes, where the check needs its own words.
