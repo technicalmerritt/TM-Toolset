@@ -10,9 +10,10 @@
 //     → resolves true / false. Cancel has the focus when it opens, so a held
 //       or repeated Enter can never confirm by accident. (focusCancel: true is
 //       still accepted; it is now the default for every question.)
-//     checks: [{ label, checked }] adds a tick box under the message for each
-//       one. When the question closes, each one's `checked` says whether it
-//       was ticked.
+//     checks: [{ label, checked, disabled, hint }] adds a tick box under the
+//       message for each one. When the question closes, each one's `checked`
+//       says whether it was ticked. `disabled` greys it out (it cannot be
+//       ticked); `hint` adds a short line under its label saying why.
 //
 // The app's other modal dialogs (the ones written into index.html) share the
 // same keyboard rules through window.tmModal: Tab stays inside the dialog,
@@ -137,13 +138,25 @@
       if (o.message) panel.appendChild(el('p', 'muted tmprompt-msg', o.message));
 
       const boxes = [];
+      let hintN = 0;
       for (const c of (isConfirm && Array.isArray(o.checks) ? o.checks : [])) {
         if (!c || !c.label) continue;
-        const row = el('label', 'drv-auto');
+        const row = el('label', 'drv-auto' + (c.disabled ? ' drv-auto--off' : ''));
         const box = el('input');
         box.type = 'checkbox';
-        box.checked = !!c.checked;
-        row.append(box, el('span', null, String(c.label)));
+        box.disabled = !!c.disabled;
+        box.checked = !c.disabled && !!c.checked;
+        const text = el('span', null, String(c.label));
+        if (c.hint) {
+          const hint = el('span', 'tmprompt-hint', String(c.hint));
+          hint.id = 'tmPromptHint' + (++hintN);
+          // Read once, as the box's description, not a second time as part of
+          // its name (the hint sits inside the label so it shows under it).
+          hint.setAttribute('aria-hidden', 'true');
+          box.setAttribute('aria-describedby', hint.id);
+          text.appendChild(hint);
+        }
+        row.append(box, text);
         panel.appendChild(row);
         boxes.push({ c, box });
       }

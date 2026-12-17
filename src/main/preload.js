@@ -143,6 +143,19 @@ contextBridge.exposeInMainWorld('report', {
   // The customer copy as a PDF (main names it after the ticket), then show it in its folder.
   savePdf: (a) => ipcRenderer.invoke('report:savePdf', { html: String((a && a.html) == null ? '' : a.html), ticket: String((a && a.ticket) == null ? '' : a.ticket) }),
   revealPdf: () => ipcRenderer.invoke('report:revealPdf'),
+  // Add the PDF just saved to that ticket's Attachments (through OneDrive). Only
+  // the ticket number goes to main, never a path or a link.
+  attachToTicket: (a) => ipcRenderer.invoke('report:attachToTicket', { ticketNumber: String((a && a.ticketNumber) == null ? '' : a.ticketNumber) }),
+});
+
+// Microsoft 365 sign-in for the report PDF (Settings → Connections). Main keeps
+// the IDs and the sign-in; the page only ever learns whether each is set.
+contextBridge.exposeInMainWorld('msAccount', {
+  status: () => ipcRenderer.invoke('ms:status'),
+  saveIds: (a) => ipcRenderer.invoke('ms:saveIds', { clientId: String((a && a.clientId) == null ? '' : a.clientId), tenantId: String((a && a.tenantId) == null ? '' : a.tenantId) }),
+  signIn: () => ipcRenderer.invoke('ms:signIn'),
+  signOut: () => ipcRenderer.invoke('ms:signOut'),
+  test: () => ipcRenderer.invoke('ms:test'),
 });
 
 // The job record behind the customer report, kept per Syncro ticket on the

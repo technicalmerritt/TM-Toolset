@@ -4253,3 +4253,11 @@ body.nav-rail .nav-new { display: none; }
   .br-cand__pills { grid-column: 2; align-items: flex-start; flex-direction: row; flex-wrap: wrap; }
 }
 /* ================= end of Boot repair ================= */
+
+
+/* Microsoft 365 (report PDFs): a tick box that is not available yet, with the
+   reason under it, and the setup steps dialog. */
+.drv-auto--off { cursor: default; color: var(--text-dim); }
+.tmprompt-hint { display: block; font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+.ms-help { max-width: 640px; }
+.ms-help__steps { margin: 0 0 12px; padding-left: 1.3rem; display: grid; gap: 7px; font-size: 13px; line-height: 1.5; }

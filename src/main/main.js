@@ -2516,8 +2516,19 @@ function registerIpc() {
     await fsp.mkdir(data, { recursive: true });
     const tmp = path.join(data, 'tools.json.' + crypto.randomUUID().slice(0, 8) + '.tmp');
     try {
-      await fsp.copyFile(getConfigPath(), tmp);
-      if ((await fsp.stat(tmp)).size !== (await fsp.stat(getConfigPath())).size) { const e = new Error('the copy is not the same size'); e.code = 'EVERIFY'; throw e; }
+      // The Microsoft 365 sign-in stays on this stick only: the copy has the
+      // IDs but not the sign-in, so the other stick signs in for itself.
+      const raw = await fsp.readFile(getConfigPath(), 'utf8');
+      let cfg = null;
+      try { cfg = JSON.parse(raw); } catch { cfg = null; }
+      if (cfg && typeof cfg === 'object' && cfg.msGraph && typeof cfg.msGraph === 'object' && 'refresh' in cfg.msGraph) {
+        const text = JSON.stringify(require('./ms-auth').withoutSignIn(cfg), null, 2);
+        await fsp.writeFile(tmp, text, 'utf8');
+        if ((await fsp.readFile(tmp, 'utf8')) !== text) { const e = new Error('the copy is not the same'); e.code = 'EVERIFY'; throw e; }
+      } else {
+        await fsp.writeFile(tmp, raw, 'utf8');
+        if ((await fsp.stat(tmp)).size !== Buffer.byteLength(raw, 'utf8')) { const e = new Error('the copy is not the same size'); e.code = 'EVERIFY'; throw e; }
+      }
       await fsp.rename(tmp, path.join(data, 'tools.json'));
     } finally { await fsp.rm(tmp, { force: true }).catch(() => {}); }
   }
@@ -2558,7 +2569,10 @@ function registerIpc() {
       if (!theirs || !theirs.isFile()) x.settings = { state: 'none', pc };
       else if (!pc) x.settings = { state: 'stickOnly', pc };
       else {
-        const same = mine.size === theirs.size && theirs.size < 5 * 1048576 && await sha256File(getConfigPath()) === await sha256File(there);
+        // The copy never holds the Microsoft 365 sign-in (bootCopyKeys), so that
+        // alone does not make the stick's settings "not the same".
+        const same = theirs.size < 5 * 1048576 && mine.size < 5 * 1048576 && ((mine.size === theirs.size && await sha256File(getConfigPath()) === await sha256File(there))
+          || require('./ms-auth').sameSettingsApartFromSignIn(await fsp.readFile(getConfigPath(), 'utf8'), await fsp.readFile(there, 'utf8')));
         // FAT keeps times to two seconds, so a small difference is not "newer".
         x.settings = { state: same ? 'same' : theirs.mtimeMs > mine.mtimeMs + 3000 ? 'stickNewer' : 'pcNewer', pc, when: new Date(theirs.mtimeMs).toISOString() };
       }
@@ -5680,8 +5694,13 @@ function registerIpc() {
   }
   // ---- Issue Scanner cards: Windows 11 readiness and the security check (scan:card*) ----
   require('./scanner/cards-ipc').register(ipcMain, { settings, syncro, tmLog, scanner, dialog, readConfig, brandName, exportDefaultPath, getWindow: () => mainWindow });
-  // ---- Customer report and its per-ticket job record (jobrec:*, report:snapshot/scanFacts/backupHeld/branding/setTechnician) ----
-  require('./report-ipc').register(ipcMain, { getDataDir, getMachineId, readConfig, updateConfig, readPcbSettings, brandName, exportDefaultPath, dialog, BrowserWindow, app, shell, scanner, runPowerShellScript, tmLog, getWindow: () => mainWindow });
+  // ---- Microsoft 365 sign-in, only for adding report PDFs to Syncro tickets (ms:*) ----
+  // Inert until the client and tenant IDs are saved and someone signs in.
+  const msAuth = require('./ms-auth').createMsAuth({ readConfig, updateConfig, openExternal: (u) => shell.openExternal(u), log: tmLog });
+  require('./ms-auth').register(ipcMain, msAuth, { log: tmLog });
+  // ---- Customer report and its per-ticket job record (jobrec:*, report:snapshot/scanFacts/backupHeld/branding/setTechnician/attachToTicket) ----
+  require('./report-ipc').register(ipcMain, { getDataDir, getMachineId, readConfig, updateConfig, readPcbSettings, brandName, exportDefaultPath, dialog, BrowserWindow, app, shell, scanner, runPowerShellScript, tmLog, getWindow: () => mainWindow,
+    msAuth, getSyncro: () => settings.getForApi(), lookupTicket: (o) => syncro.lookupTicket(o), syncro });
 
   // ---- Look up a ticket by its human number (→ id + customer) ----
   ipcMain.handle('syncro:lookup', async (_evt, args) => {

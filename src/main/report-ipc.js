@@ -12,6 +12,11 @@
 //   report:setTechnician { name }                         remember the technician's name on this stick
 //   report:savePdf       { html, ticket }                 turn the customer copy into a PDF and save it
 //   report:revealPdf     (no arguments)                   show the PDF just saved in its folder
+//   report:attachToTicket { ticketNumber }                add that PDF to the ticket's Attachments
+//                                                         through OneDrive (report-attach.js). The page
+//                                                         never sends a path or a link: main uses the
+//                                                         last PDF it saved, and only for the ticket it
+//                                                         was saved for.
 //
 // Every handler returns { ok: true, data } or { ok: false, error }, with the
 // error in plain words saying what to do. The log gets counts only: never a
@@ -297,6 +302,8 @@ function register(ipcMain, deps) {
   // (exportDefaultPath), never the customer.
   let pdfBusy = false;
   let lastPdfPath = '';
+  let lastPdfTicket = '';
+  let lastPdfSha = ''; // SHA-256 of the bytes written, so only that very PDF goes to a ticket
   // Nothing is being made at start-up, so any page left in the temp folder is
   // from a run that was cut off.
   try { sweepTmpPages(os.tmpdir()).catch(() => {}); } catch { /* best effort */ }
@@ -340,6 +347,8 @@ function register(ipcMain, deps) {
       if (!picked || picked.canceled || !picked.filePath) return { ok: false, cancelled: true, error: 'The PDF was not saved.' };
       await fsp.writeFile(picked.filePath, pdf);
       lastPdfPath = picked.filePath;
+      lastPdfTicket = ticket;
+      lastPdfSha = crypto.createHash('sha256').update(pdf).digest('hex');
       log('report', 'pdf', 'saved', '1 file');
       return { ok: true, data: { name: path.basename(picked.filePath) } };
     } catch (e) {
@@ -362,7 +371,36 @@ function register(ipcMain, deps) {
     }
   });
 
-  return { records };
+  // ---- the saved PDF onto the ticket, through OneDrive ----
+  // Inert until Microsoft 365 is set up and signed in (report-attach checks).
+  let attacher = null;
+  if (d.msAuth && typeof d.getSyncro === 'function') {
+    attacher = require('./report-attach').createAttacher({
+      auth: d.msAuth,
+      getSyncro: d.getSyncro,
+      lookupTicket: d.lookupTicket,
+      syncro: d.syncro,
+      getPdf: () => ({ path: lastPdfPath, ticket: lastPdfTicket, sha256: lastPdfSha }),
+      log,
+      bases: d.attachBases,
+      timing: d.attachTiming,
+    });
+    // Copies left in OneDrive by a run that was cut off: once, a little after start-up.
+    if (d.sweepDelayMs !== 0) {
+      try {
+        const tm = setTimeout(() => { attacher.sweep().catch(() => {}); }, Number(d.sweepDelayMs) > 0 ? Number(d.sweepDelayMs) : 30000);
+        if (tm && typeof tm.unref === 'function') tm.unref();
+      } catch { /* best effort */ }
+    }
+  }
+  ipcMain.handle('report:attachToTicket', async (_evt, args) => {
+    if (!attacher) return { ok: false, error: 'Adding the PDF to the ticket is not available. Restart TM Toolset and try again.', code: 'failed', retry: false };
+    const n = own(args, 'ticketNumber');
+    if (typeof n !== 'string' || n.length > 12) return Object.assign({}, BAD, { code: 'bad', retry: false });
+    return attacher.attach({ ticketNumber: n });
+  });
+
+  return { records, attacher };
 }
 
 module.exports = { register, scanFacts, cleanSnapshot, isPageUrl, sweepTmpPages, DEFAULT_BRAND };
