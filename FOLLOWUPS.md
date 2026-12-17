@@ -1759,8 +1759,10 @@ releasing still need the owner's own go-ahead.** No version bump, no zip.
 - The carry-on line shows when a ticket is loaded and no job is open (or the
   job picker is open). "Not now" hides it for this session only.
 - The old "Verify" step is kept in the data list for Stage 2.
-- The confirm's OK button uses the app's existing danger style.
-- The app is dark-only, so only dark screenshots were compared.
+- The confirm's Delete button is the red one drawn (`deleteStyle` in
+  `tmConfirm`, class `btn--destroy`), not the orange primary button.
+- The app has a light theme as well as the dark one (Settings > Appearance);
+  both are now compared (see "Design fidelity and accessibility review").
 
 **Bench checks on Windows (not possible in the Linux container)**
 1. Stored backups on the real NAS share: the list, sizes and marks match what
@@ -2118,3 +2120,59 @@ its fix.
 **Bench checks on Windows (add to the list above)**
 8. Custom build check against a real build with a supplier title that has a
    GHz figure: every part that is right must show Matches.
+
+### Design fidelity and accessibility review (whole branch)
+
+Compared screens 1-25 of the approved drawings with the real screens (stubbed
+bridge, placeholder names) in the dark and light themes, at 1280 px and at the
+app's smallest width (820 px), and used each new screen with the keyboard
+only. Regression tests: the "design fidelity" section of `rv-groupc.test.js`
+(scratchpad); 20 of its checks fail without the fixes.
+
+**Fixed to match the drawings**
+- Stored backups (screen 2): the ticket number is bold and "in N days" on a
+  backup that is not due yet is green, as drawn. At 820 px the PC name and
+  the dates broke one letter per line; they now stay on one line.
+- Delete confirm (screen 3): the Delete button was the orange primary button;
+  it is now the red one drawn.
+- Restore files (screens 5 and 7): "Runs of the backup you picked" is open, as
+  drawn. Newer files were shown as "alexr\Documents → alexr\Documents\
+  Budget 2027.xlsx"; they are now shown as where they are on this PC, as drawn.
+- Scan compare (screen 11): one problem left said "They are listed below"; it
+  now says "It is listed below".
+- Carry on after a reinstall (screen 16): the offer said "3 of 17 steps done"
+  and the job it opened said "3 of 19 done". Both now count every step.
+- Part swap (screen 13): the re-test line said only "100% health"; it now
+  names the test ("Drive health: 100% health").
+
+**Fixed for the keyboard**
+- After deleting backups, after Create ticket (made, or no answer) and after
+  "Record this part", the focus fell back to the top of the page. It now goes
+  to the result heading (or back to the step's button). Esc on a finished
+  Create ticket panel returns the focus to the ticket box.
+
+**Fixed in the light theme (text now 4.5:1 or better)**
+- "Delete N backups…" and the confirm's Delete button (dark text on red,
+  2.9:1), the NEW tags and pills (2.6-2.9:1), the green "ok" badge (4.1:1) and
+  the small grey text in the new panels (3.2-4.0:1).
+
+**Checked and as drawn**
+- Focus order and labels in every new panel; Cancel has the focus when a
+  confirm opens and Esc returns to the button that opened it; the results
+  have role="status"/aria-live; Next and Copy in Restore files move the focus
+  to the new step's heading; the Won't start and Carry on buttons keep focus.
+- Wording is plain UK English throughout.
+
+**Choices (the drawing doesn't settle these; safer or simpler kept)**
+- At 820 px the Stored backups table is wider than the window; it scrolls
+  sideways inside its own box (Marks and Delete are off to the right; Tab
+  brings them into view). The page itself never scrolls sideways.
+- The ticket nudge uses the app's existing amber warning colour (a shade less
+  orange than the drawing) and the selects use the app's own style.
+
+**Not Group C, seen during the review (for the owner)**
+- Light theme, app-wide: the dim grey text (`--text-dim`) is about 4.0:1 on
+  many older screens (the menu, job cards, sub-tabs). The new panels override
+  it; the rest of the app does not.
+- The customer report's orange section headings are 3.2:1 on white in both
+  themes (0.86 work). Say if they should be darker.
