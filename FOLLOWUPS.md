@@ -1299,7 +1299,7 @@ report rework. Group C needs mock-ups first.
   Syncro `attach_file_url`); still to confirm whether it is reachable from the
   internet. OneDrive Graph download URLs are the fallback.
 
-## 29. Customer report filled in by the job (feat/report-rework, stages A, B and C)
+## 29. Customer report filled in by the job (0.86.0)
 
 Stage A records what a guided job did, so the customer report (stages B and
 C) can say it. Nothing on screen changes yet apart from two new optional job
@@ -1668,3 +1668,28 @@ What was fixed so the report never claims more than was measured:
 TM Toolset runs on a bench PC rather than the customer's (for example, copying
 files from a customer's drive on a USB caddy), "Health now" describes the bench
 PC. Should those jobs' reports leave out Health now and the advisories?
+
+### 29g. Release 0.86.0
+
+0.86.0 ships the whole report rework (sections 29 to 29f) on top of 0.85.5.
+Both reviews passed: privacy and security (four fixes), then correctness
+(fifteen fixes). Built and tested in a Linux container only.
+
+**Bench test on Windows before relying on it (one test ticket is enough):**
+1. Load a test ticket, pick a Tune-up job, do two or three steps (switch off a
+   start-up item, run Clear Temp, apply a privacy setting).
+2. Press Finish. The after-checks run and the report opens with "When it came
+   in" and "Now" columns that match what you did.
+3. Save as PDF: an A4 PDF named after the ticket, with the shop footer and no
+   trade prices.
+4. Send to Syncro: one private note (technician copy) and one public comment
+   (customer summary). Check both in Syncro and on the customer portal, and
+   whether Syncro emailed the customer. Then try again with "Post a private
+   note only" ticked on another ticket.
+5. Drag the PDF onto the ticket by hand.
+
+**Still open for the owner:**
+- Report title: by job type as in 0.85.5 (New PC Handover, Health Check
+  Report and so on), or "Service Report" for every job as in the sample?
+- Data and Won't start jobs on a bench PC: leave out Health now (29f)?
+- The record follows the first ticket loaded after a job starts (29e).
