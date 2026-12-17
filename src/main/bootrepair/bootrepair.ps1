@@ -2314,7 +2314,8 @@ function ConvertFrom-RegQuery {
     }
     $cur.values[$m.Groups[1].Value.Trim().ToLower()] = @{ type = $type; data = $data }
   }
-  return , $res.ToArray()
+  # Callers wrap the call in @(...): a unary comma here would nest the array.
+  return $res.ToArray()
 }
 
 # One value from a single-key reg query, or $null.
@@ -2620,6 +2621,9 @@ function Test-BcdStoreOffline {
   foreach ($b in @($Blocks)) {
     if (('' + $b['path']) -notmatch '(?i)\\Windows\\system32\\winload\.(efi|exe)$') { continue }
     $dev = ('' + $b['device']).Trim().ToUpper(); $osd = ('' + $b['osdevice']).Trim().ToUpper()
+    # Windows recovery (and other RAM-disk entries) start from a .wim, never from this
+    # Windows: they are neither this Windows' loader nor a sign of an odd store.
+    if ($dev.StartsWith('RAMDISK=') -or $osd.StartsWith('RAMDISK=')) { continue }
     if ($dev -eq $want -and $osd -eq $want) { $good += $b; continue }
     if (-not (& $known $dev) -or -not (& $known $osd)) { $odd = $true }
   }
