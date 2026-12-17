@@ -3350,3 +3350,16 @@ verdict on a customer's PC until the 33c bench steps pass on a scrap disk, and
 the 33g steps on a working PC.** The check only reads, so running it is safe;
 the risk is a wrong verdict, which is why "Start boot repair anyway" stays.
 
+
+## 34. Boot repair on ARM PCs: the right fallback boot file
+
+The scan and the check after a repair looked only for `\EFI\Boot\bootx64.efi`. On an
+ARM PC (Snapdragon), bcdboot writes `bootaa64.efi` instead, so a good repair was marked
+"One or more boot files are missing" and the scan said the fallback file was absent.
+Both now look for the file that matches the Windows being repaired (`Test-FallbackBootFile`
+in `bootrepair.ps1`); when that Windows' CPU type can't be read, any of the three names
+counts. Check this Windows already did this.
+
+- **Tested here:** parse check; a logic test of the new helper against sample folders (9/0).
+- **Not tested:** an ARM laptop. First bench step: run Boot repair on one and check the
+  result card says the fallback boot file is there.
