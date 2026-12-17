@@ -241,7 +241,11 @@
   // added when it arrives. Only a state and a percentage are kept: the records
   // (which carry serial numbers) are dropped straight away, and nothing about
   // them is shown or logged here.
-  const START_WAIT_MS = 8000;
+  // Start waits for a reading still on its way for as long as drives:list itself
+  // may take (drives.js stops drives.ps1 after 60 seconds), plus a margin. A
+  // failing drive is often the one that makes the SMART read slow, so giving up
+  // sooner would start the repair without the warning on exactly that drive.
+  const START_WAIT_MS = 65000;
   function verdictApi() { return window.TMDriveVerdict || null; }
   function listOf(v) { return Array.isArray(v) ? v : (v == null ? [] : [v]); }
   // The same disk: same disk number, and the same size (Drive Health gives GiB,
@@ -641,15 +645,15 @@
       typed = els.fmtInput.value;
       if (!phraseOk(typed, p.formatPhrase)) { els.fmtInput.focus(); return; }
     }
-    // Drive Health's reading still on its way: give it a few seconds, so the
-    // start confirmation has the latest drive health.
+    // Drive Health's reading still on its way: wait for it, so the start
+    // confirmation has the latest drive health.
     if (st.smart && !st.smart.done) {
       st.waiting = true; busyButtons();
       els.go.disabled = true; els.fresh.disabled = true; els.back.disabled = true;
       if (kind === 'format') { els.fmtGo.disabled = true; els.fmtCancel.disabled = true; }
       const box = kind === 'format' ? els.fmtErr : els.planNote;
       const was = box.textContent; const wasHidden = box.hidden;
-      box.textContent = 'Reading the drive\'s health first. This takes a few seconds at most…'; box.hidden = false;
+      box.textContent = 'Reading the drive\'s health first. This can take up to a minute…'; box.hidden = false;
       await waitReading(START_WAIT_MS);
       box.textContent = was; box.hidden = wasHidden;
       st.waiting = false;
@@ -911,7 +915,7 @@
     // The health the start confirmation used (main sends it back), else the install's.
     const hn = healthNote(d.health && typeof d.health === 'object' ? d.health : effHealth(e));
     const smartUsed = !!(st.runHint && st.runHint.state !== 'unknown');
-    if (hn) out.push('<p>Drive health (' + (smartUsed ? 'full SMART and Windows\' own check' : 'as Windows reads it') + '): ' + esc(hn) + '</p>');
+    if (hn) out.push('<p>Drive health (' + (smartUsed ? 'Drive Health and Windows\' own check' : 'as Windows reads it') + '): ' + esc(hn) + '</p>');
     out.push('<p>Windows recovery: ' + esc(d.recovery === 'recovery-linked' ? 'still linked to this Windows.' : 'may not be linked any more. ' + RECOVERY_NEXT) + '</p>');
     const warns = (Array.isArray(d.warnings) ? d.warnings : []).filter((w) => w && w.text);
     if (warns.length) out.push('<p>Notes:<br>' + warns.map((w) => esc(w.text)).join('<br>') + '</p>');
@@ -941,6 +945,9 @@
     // Focus goes to the progress list when a run starts; the lead line is read out after each look.
     els.prog.tabIndex = -1;
     els.lead.setAttribute('aria-live', 'polite');
+    // The line beside Repair is read out too: Start can wait up to a minute for the
+    // drive's health with the buttons disabled, and that line says why.
+    els.planNote.setAttribute('aria-live', 'polite');
 
     els.scan.addEventListener('click', doScan);
     els.next.addEventListener('click', doPlan);

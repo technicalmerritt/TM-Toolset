@@ -2087,12 +2087,14 @@ happened on the bench: a repair was tried on a drive the Drives tab showed at
 - Timing: the plan shows at once; when the reading arrives (`drives:list` can
   take a while) the plan is made again with it and the warning appears. If
   Start is pressed while the reading is still on its way, the screen says
-  "Reading the drive's health first" and waits for it for up to 8 seconds,
-  then main's confirmation uses the latest verdict. A reading that never comes
-  does not stop the repair; Windows' own check stands.
-- The ticket note says where the health came from: "(full SMART and Windows'
-  own check)" when Drive Health's reading was used, "(as Windows reads it)"
-  otherwise. The app log adds `smart failing` (or ok, worn) beside `health`
+  "Reading the drive's health first. This can take up to a minute" and waits
+  for it (up to 65 seconds: `drives:list` itself is stopped after 60), then
+  main's confirmation uses the latest verdict. A reading that fails or never
+  comes does not stop the repair; Windows' own check stands.
+- The ticket note says where the health came from: "(Drive Health and
+  Windows' own check)" when Drive Health's reading was used, "(as Windows
+  reads it)" otherwise. (Not "full SMART": Drive Health's reading can come
+  from Windows' reliability counters or a surface read test alone.) The app log adds `smart failing` (or ok, worn) beside `health`
   on the plan and start lines: state codes only.
 - TM-BootFix.cmd (no app, no Drive Health) keeps Windows' own check and now
   says so under the list: "Drive health here is Windows' own check only (not
@@ -2112,9 +2114,11 @@ happened on the bench: a repair was tried on a drive the Drives tab showed at
   again, the plan can show the new drive's reading. The repair itself is still
   safe: the engine re-checks the disk ID before writing and refuses a changed
   drive, and Look again reads both again.
-- 8 seconds at Start is a trade-off: long enough for a normal `drives:list`,
-  short enough not to hold the bench up. The read can still be running while
-  the repair runs (both only read SMART; Drive Health can do the same today).
+- Start waits for the whole of `drives:list` (review fix: it first gave up
+  after 8 seconds). A failing drive is often what makes the SMART read slow,
+  so giving up early would have dropped the warning on exactly that drive.
+  The wait only happens when Start is pressed before the reading is back,
+  and the reading starts as soon as the plan is shown.
 
 **Tests (Linux, stubbed IPC).** `scratchpad/fix-brsmart.test.js`: 100 checks
 on the branch; on c204bfe 60 fail (the new checks). Boot repair suites as
@@ -2132,7 +2136,9 @@ its own and need drive-verdict.js loaded first (adapted copies pass).
    start confirmation must have the failing line. Cancel there. Check the log
    line `plan ok ... health failing, smart failing`.
 2. A good drive in a caddy: no pill, no warning; the plan shows as quickly as
-   before. Note how long `drives:list` takes on that PC (Drives tab Refresh).
+   before. Note how long `drives:list` takes on that PC (Drives tab Refresh),
+   and in the rescue system (Medicat): Start waits for it when pressed
+   straight after the plan shows, for up to a minute.
 3. A caddy that hides SMART: no warning, and the note says "(as Windows reads
    it)".
 4. Compare the model names: note whether the Drives tab and Boot repair show
