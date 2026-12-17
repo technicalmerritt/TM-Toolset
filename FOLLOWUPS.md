@@ -1693,3 +1693,118 @@ Both reviews passed: privacy and security (four fixes), then correctness
   Report and so on), or "Service Report" for every job as in the sample?
 - Data and Won't start jobs on a bench PC: leave out Health now (29f)?
 - The record follows the first ticket loaded after a job starts (29e).
+
+## 30. Boot repair screen (feat/boot-repair-ui)
+
+A new **Boot repair** item in the menu, under Boot drive. It rebuilds a PC's
+Windows boot files (the diskpart and bcdboot steps) without the command line.
+It is built on the boot repair engine (`src/main/bootrepair/`: the PowerShell
+engine, `rules.js`, `bootrepair-ipc.js` and `TM-BootFix.cmd`), merged here on
+top of 0.86.0. The screen follows the approved sample as drawn. Not released
+yet and not bumped: built and tested in a Linux container only, so nothing here
+has run against a real disk.
+
+### 30a. What was built
+
+- **Where it is running.** Before the first look, two cards explain the bench
+  (customer's drive in a caddy or dock) and the rescue stick (Medicat's Mini
+  Windows 10). After a look, one card says which it is and what is protected.
+- **Pick the Windows install.** Each install is a radio card: Windows name,
+  build and letter; the drive (model, size, USB caddy or dock, GPT or MBR); the
+  Windows partition (size, used, last used); and the boot partition's state.
+  Pills say "Boot files missing", "Not locked", "BitLocker on", "Older install"
+  and so on. Nothing is picked for you. Installs that cannot be repaired are
+  shown greyed out with the reason in plain words.
+- **Protected, can't be picked.** The drives the app will never touch (this
+  PC's own drive, the TM Toolset stick, a Ventoy or Medicat stick, clones,
+  offline or read-only drives) are listed with a padlock. The engine now
+  reports these drives (model, size, letters and a fixed reason); nothing from
+  that list is logged.
+- **The plan.** Numbered steps in plain words, any warnings, and the commands
+  (shown by default; "Hide the commands" is remembered). A "Boot manager
+  certificate" choice sits under the commands: Automatic (same family as the
+  current boot manager; 2011 with a warning when it cannot be read), 2011, or
+  2023 when this system can write it.
+- **Repair.** Main asks in its own dialog first. The progress list ticks off
+  each step with its time; "Stop" works until writing starts, then says it is
+  too late to stop safely. The result card always comes from the repair itself.
+- **After a repair.** "Boot files rebuilt and checked", what to do next (bench:
+  put the drive back; rescue: take the stick out and restart), "Show the
+  checks", "Add a note to the ticket" (only when pressed, through the shared
+  Syncro note helper) and "Show the backup".
+- **When it fails.** The reason, the checks, "Show what Windows said", and only
+  when the engine offers them: "Try again with a fresh boot menu" and "Format
+  the EFI partition and rebuild…". The format card asks for `FORMAT <disk
+  number>` to be typed, then main asks once more with a box to tick. When the
+  boot partition cannot be read at all, the plan offers the same format card
+  instead of a repair.
+- **BitLocker.** A locked drive's card says it is locked and to unlock it with
+  the 48-digit recovery key first, then press Look again. Unlocking inside the
+  app is not built (owner's decision).
+- **Another operating system on the boot partition.** When the scan finds a
+  Linux or other boot loader (for example `\EFI\ubuntu`, `shimx64.efi`,
+  `grubx64.efi`), the plan warns that Windows will probably start by default
+  afterwards and the other system may need choosing from the boot menu. OEM
+  folders such as `\EFI\HP` do not count. Folder names are never shown or
+  logged.
+- **TM-BootFix.cmd on the stick.** At start-up the packaged app puts a small
+  `TM-BootFix.cmd` next to `TM Toolset.exe` when it is missing, or when it is
+  an older copy of TM Toolset's own launcher. Any other file of that name is
+  left alone. The launcher calls the real script inside the app folder, which
+  the code-only update zip carries, so updating to this version and starting
+  the app once puts it on the stick.
+- **One job at a time.** NAS and USB backups, system images, partition changes
+  and the boot stick maker (which erases the stick) now refuse to start while a
+  boot repair is running ("A boot repair is running. Wait for it to finish,
+  then try again."). Boot repair already refused to start while any of those
+  ran.
+- Customer view lives only inside PC Builder, so it can never be on screen at
+  the same time as this page; nothing extra was needed.
+
+### 30b. Windows bench test (in this order; scrap disk for the format test)
+
+1. **Bench PC, customer disk on a caddy.** Connect a Windows 10 or 11 disk
+   whose boot files have been deleted (copy them off first). Open Boot repair
+   and press Look for Windows. Check: the bench PC's own drive and the TM stick
+   are under "Protected, can't be picked"; the customer disk shows "Boot files
+   missing"; the drive model, size and last-used date look right.
+2. Pick it, press Next, read the plan and the commands, then Repair boot
+   files. Check the progress ticks, the result card and "Show the checks".
+   Then check `bcdedit /enum firmware` on the bench PC is unchanged and the
+   bench PC still starts normally.
+3. Put the disk back in its PC and start it. It should start Windows.
+4. "Show the backup" opens the dated folder under
+   `TM-Toolset-Data\boot-repair-backups`, with `manifest.json` and
+   `README.txt`. "Add a note to the ticket" on a test ticket posts one private
+   note.
+5. While a repair runs, try to start a NAS backup and to make a boot stick:
+   both must refuse with the boot repair message.
+6. **Mini Windows 10 from the Ventoy/Medicat stick.** Start a test PC from the
+   Medicat stick, plug in the TM stick and open TM Toolset from it. Note:
+   whether it opens at all; whether the screen says "Running in a rescue
+   environment"; that the Medicat stick and the TM stick are protected; whether
+   PowerShell, the Storage cmdlets, manage-bde and mountvol are there (the
+   engine reports what is missing). Repair a PC whose boot files were deleted
+   and check it starts without choosing anything in its boot menu.
+7. **TM-BootFix.cmd fallback.** On the stick, check `TM-BootFix.cmd` is next to
+   `TM Toolset.exe`. In Mini Windows 10, double-click it: it should list the
+   Windows installs, show the plan, and repair after typing REPAIR. If
+   PowerShell is missing there, it should print the manual steps and run
+   nothing.
+8. **Format path, scrap disk only.** On a scrap disk, wipe the EFI partition's
+   file system (for example with diskpart `format fs=ntfs quick` on that
+   partition only). Look again: the card should say the boot partition cannot
+   be read and offer "Format the EFI partition and rebuild…". Type
+   `FORMAT <disk number>`, tick the box in the dialog, and check the partition
+   is FAT32 again and Windows on that disk starts.
+9. A dual-boot disk with Linux: the plan shows the other-system warning. After
+   the repair, check Linux can still be chosen from the PC's boot menu.
+10. A BitLocker-locked disk: the card says it is locked and offers nothing.
+    Unlock it (double-click on the bench PC, recovery key), press Look again:
+    it is offered, with the warning that the PC may ask for the recovery key
+    once.
+
+**Still needs Windows from the engine notes:** `\\?\Volume{...}\` paths in
+PowerShell 5.1, `Add-PartitionAccessPath` on a USB-caddy ESP, real diskpart
+output for the fallback tier, `format.com` on a volume GUID path, and
+`Get-SecureBootUEFI -Name dbx` in Mini Windows 10.
