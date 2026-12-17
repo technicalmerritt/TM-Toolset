@@ -153,7 +153,17 @@
   function planSteps(rec) {
     const D = window.TMJobsData;
     const p = D && D.plan ? D.plan(rec.job, rec.answers || {}) : null;
-    return p ? p.steps.map((s) => ({ id: s.id, title: s.title, optional: !!s.optional })) : [];
+    const out = p ? p.steps.map((s) => ({ id: s.id, title: s.title, optional: !!s.optional })) : [];
+    // Steps added from another job (Won't start → quote and repair) are in the
+    // record's ticks but not in the job's own plan: list them too.
+    const have = new Set(out.map((s) => s.id));
+    const recSteps = rec.steps && typeof rec.steps === 'object' ? rec.steps : {};
+    for (const id of Object.keys(recSteps)) {
+      if (have.has(id) || !D || !D.STEPS || !Object.prototype.hasOwnProperty.call(D.STEPS, id)) continue;
+      out.push({ id, title: D.STEPS[id].title, optional: false });
+      have.add(id);
+    }
+    return out;
   }
 
   // The Notes text offered when the labour timer is stopped from the Sent box.
@@ -220,13 +230,15 @@
       if (seq !== buildSeq) return; // the ticket changed while reading
       const { live, nowSnap } = digest({ inf: infRes, dr, bat, cr, dev, priv, bios, net, snap, scan });
       const f = window.TMJobs && window.TMJobs.forReport ? window.TMJobs.forReport() : null;
-      let job = null, steps = null;
+      let job = null, steps = null, part = null;
       if (rec) {
         job = { id: rec.job, name: jobName(rec.job) };
         steps = f && f.run === rec.run ? flatSteps(f) : planSteps(rec);
+        if (f && f.run === rec.run) part = f.part || null;
       } else if (f && !t) {
         job = { id: f.id, name: f.name };
         steps = flatSteps(f);
+        part = f.part || null;
       }
       let qc = null, intake = null;
       try { qc = window.tmChecklist && window.tmChecklist.getForReport ? window.tmChecklist.getForReport('qc') : null; } catch { qc = null; }
@@ -235,7 +247,7 @@
       const fieldNum = (els.ticket.value || '').trim();
       const ticketNumber = /^\d{1,10}$/.test(fieldNum) ? fieldNum : (t && t.number != null ? String(t.number) : '');
       const data = {
-        now: Date.now(), job, record: rec, steps,
+        now: Date.now(), job, record: rec, steps, part,
         customer: (els.customer.value || '').trim() || (t && t.customerName) || '',
         ticketNumber, technician: (els.tech.value || '').trim() || (rec && rec.tech) || '',
         notes: (els.notes.value || '').trim(),
@@ -295,7 +307,11 @@
         window.jobRecord.update({ ticketId: String(bt.id), ticketNumber: String(bt.number), ops: [{ op: 'reported', how, step: true }] }).catch(() => {});
       }
     } catch { /* the report itself is done; the record is best effort */ }
-    if ((mine || !cur) && window.TMJobs) window.TMJobs.signal('report', { text: 'Report made', kind: 'ok' });
+    if ((mine || !cur) && window.TMJobs) {
+      window.TMJobs.signal('report', { text: 'Report made', kind: 'ok' });
+      // "Post the summary to the ticket" (after Finish) is the report sent to Syncro.
+      if (how === 'posted') window.TMJobs.signal('posted', { text: 'Sent to Syncro', kind: 'ok' });
+    }
   }
 
   function doPrint() {

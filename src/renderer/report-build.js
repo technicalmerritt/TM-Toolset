@@ -346,11 +346,14 @@
     // Parts swapped.
     const bD = sysDrive(before), aD = sysDrive(cmp);
     const driveIdChanged = !!(bD && aD && partChanged(bD, aD));
-    const driveReplaced = done('newdrive') || driveIdChanged;
+    // A part swap on a Repair (Group C): "Record the part fitted" keeps the kind.
+    // The step's note is the kind's label ("Storage"), so it survives Finish.
+    const partKind = !done('partrec') ? '' : (isObj(d.part) && d.part.kind ? String(d.part.kind) : String((stepOf('partrec') || {}).note || '').trim().toLowerCase());
+    const driveReplaced = done('newdrive') || driveIdChanged || partKind === 'storage';
     const bB = before && isObj(before.battery) ? before.battery : null;
     const aB = isObj(cmp.battery) ? cmp.battery : null;
     const batIdChanged = !!(bB && aB && bB.idh && aB.idh && bB.idq === aB.idq && bB.idh !== aB.idh);
-    const batReplaced = done('newbattery') || batIdChanged;
+    const batReplaced = done('newbattery') || batIdChanged || partKind === 'battery';
 
     // Facts used by the advice and the checks.
     const ram = isObj(live.ram) ? live.ram : (isObj(cur.ram) ? cur.ram : {});
@@ -583,6 +586,11 @@
       parts.push('checked');
       base = 'Your computer has been ' + listJoin(parts) + '.';
     } else if (jid === 'data') base = flags.backup || held ? 'We have backed up your files.' : 'We have checked your computer.';
+    else if (jid === 'virus') {
+      // "Checked it is clear" only when the second scan ran and found no problems.
+      const clear = done('rescan') && scanAfter && (scanAfter.critical || 0) + (scanAfter.warning || 0) === 0;
+      base = 'We have cleaned up your computer and ' + (clear ? 'checked it is clear.' : done('rescan') ? 'checked it again.' : 'checked it.');
+    } else if (jid === 'reinstall') base = done('install') ? 'We have reinstalled Windows' + (done('restore') ? ', put your files back' : '') + ' and checked your computer.' : 'We have checked your computer.';
     else base = 'We have checked your computer.';
     const critical = scanNow && scanNow.critical > 0;
     const warn = anyBad || qcIssue || !!critical;
@@ -675,7 +683,7 @@
       // 0.85.5: intake said a backup was required before work, but the job's
       // backup step was skipped, not done, or left out ("Customer's files on
       // it: No"). Technician copy only; it was in the old job summary.
-      const bkStep = jid === 'repair' ? 'backup' : jid === 'data' ? 'copy' : '';
+      const bkStep = jid === 'repair' || jid === 'virus' || jid === 'reinstall' ? 'backup' : jid === 'data' ? 'copy' : '';
       if (bkStep && items.some((i) => i.id === 'backup' && i.state === 'ok')) {
         const s = stepOf(bkStep);
         const lead = 'The intake checklist says a backup was required before work, but ';
@@ -722,6 +730,10 @@
         case 'newbattery':
           if (s.st === 'done') detail = (bB ? 'old ' + (isNum(bB.health) ? bB.health + '%' : 'health unknown') : 'old battery') + ' → new' + (aB && isNum(aB.health) ? ' ' + aB.health + '%' : '') + (batIdChanged ? ' · battery identity changed' : '') + ' · ticked by hand';
           else if (batIdChanged) detail = 'The battery changed, but this step was not ticked';
+          break;
+        case 'partrec':
+          // The part's name is known only in the session it was chosen in (never on the stick).
+          if (s.st === 'done' && isObj(d.part) && text(d.part.name, 120)) detail = text(d.part.name, 120);
           break;
         case 'emsisoft':
           if (s.st !== 'done' && flags.emsisoft) detail = 'Install links made; not confirmed installed';

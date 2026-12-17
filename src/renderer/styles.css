@@ -3696,21 +3696,24 @@ body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .present-back { d
 .job-pick__title, .job-plan__title { margin: 0 auto 0 0; font-size: 18px; font-weight: 600; }
 .job-pick__title:focus, .job-plan__title:focus { outline: none; }
 .job-pick__sub { margin: -6px 0 2px; max-width: 70ch; }
-.job-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.job-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-height: 118px; padding: 12px 12px 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.job-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 10px; }
+.job-card { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-height: 118px; padding: 12px 12px 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .job-card:hover { border-color: var(--accent); }
 .job-card--on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .job-card__ico { width: 22px; height: 22px; color: var(--accent); }
 .job-card__name { font-size: 14px; font-weight: 600; }
 .job-card__blurb { color: var(--text-dim); font-size: 12.5px; line-height: 1.35; }
 .job-card__meta { margin-top: auto; color: var(--text-dim); font-size: 11.5px; font-variant-numeric: tabular-nums; }
-@media (max-width: 1100px) { .job-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.job-card--new { border-color: color-mix(in srgb, var(--accent) 70%, var(--border)); }
+.job-card__new { position: absolute; top: 10px; right: 10px; font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); }
+@media (max-width: 560px) { .job-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .job-plan__opts { display: flex; flex-wrap: wrap; gap: 6px; }
 .job-opt { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg); color: var(--text-dim); font: inherit; font-size: 12px; }
 .job-opt strong { color: var(--text); font-weight: 600; }
 .job-opt--btn { cursor: pointer; }
 .job-opt--btn:hover { border-color: var(--accent); }
+.job-opt--on { border-color: var(--accent); }
 .job-prog { display: flex; align-items: center; gap: 10px; color: var(--text-dim); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .job-prog__bar { flex: 1; height: 6px; border-radius: 6px; background: var(--bg-elev-2); overflow: hidden; }
 .job-prog__bar i { display: block; height: 100%; background: var(--accent); border-radius: 6px; }
@@ -3718,6 +3721,7 @@ body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .present-back { d
 .job-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .job-step { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 9px; background: var(--bg); border: 1px solid var(--border); }
 .job-step--now { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--bg)); }
+.job-step--added { border-style: dashed; }
 .job-step--skip .job-step__title { font-weight: 500; text-decoration: line-through; text-decoration-color: var(--text-dim); }
 .job-dot { width: 24px; height: 24px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1.5px solid var(--border); color: var(--text-dim); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
 .job-dot:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
@@ -3729,6 +3733,9 @@ body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .present-back { d
 .job-step__title { font-weight: 600; }
 .job-step__why { color: var(--text-dim); font-size: 12.5px; }
 .job-tag { margin-left: 6px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-dim); font-size: 10.5px; font-weight: 400; white-space: nowrap; }
+.job-tag--warn { border-color: color-mix(in srgb, #f3b23c 60%, var(--border)); color: var(--warn-text, #f3b23c); }
+.job-tag--new { border-color: var(--accent); color: var(--accent); }
+.job-group .job-tag { text-transform: none; letter-spacing: 0; }
 .job-step__res { color: var(--text-dim); font-size: 12.5px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .job-step__res--ok { color: var(--ok-text, #7fd6a0); }
 .job-step__res--warn { color: var(--warn-text, #f3b23c); }
@@ -4243,3 +4250,74 @@ body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .jobbar__quote { 
   .bk-frow > span:nth-child(3) { display: none; }
   .bk-dl { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ================= Guided jobs, Group C stage 2 ==========
+   Virus clean-up warning on Backup, the scan compare panel, the custom-build
+   check on Information, the part-swap dialogs and the "Add steps" question.
+   Status colours use --ok-text / --warn-text / --bad-text, which the light
+   themes darken. */
+.db-preset--warn { border-style: solid; border-color: color-mix(in srgb, #f3b23c 60%, var(--border)); background: color-mix(in srgb, #f3b23c 10%, var(--bg-elev)); }
+.db-preset--warn strong { color: var(--warn-text, #f3b23c); }
+.bk-virus-warn { margin: 0 0 12px; }
+:root[data-tone="light"] .db-preset--warn { background: color-mix(in srgb, #f3b23c 12%, var(--bg)); }
+
+.tmprompt-check { align-items: flex-start; }
+.tmprompt-check input { margin-top: 2px; flex: 0 0 auto; }
+.tmprompt-check__text { display: grid; gap: 2px; min-width: 0; }
+.tmprompt-check__detail { font-size: 12px; color: var(--text-dim); overflow-wrap: anywhere; }
+
+.scmp { margin: 0 0 14px; }
+.scmp__title { margin: 0; font-size: 15px; font-weight: 600; }
+.scmp__sub { margin: 2px 0 10px; font-size: 12.5px; }
+.scmp__table { width: 100%; max-width: 420px; border-collapse: collapse; font-size: 13px; }
+.scmp__table th, .scmp__table td { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--border); text-align: left; font-weight: 400; }
+.scmp__table thead th { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-dim); }
+.scmp__table tr:last-child th, .scmp__table tr:last-child td { border-bottom: 0; }
+.scmp__table .scmp__num { text-align: right; width: 64px; font-variant-numeric: tabular-nums; font-weight: 600; }
+.scmp__verdict { margin: 12px 0 6px; }
+.scmp__verdict p { margin: 4px 0 0; font-size: 13px; color: var(--text-dim); }
+.scmp__note { margin: 0; font-size: 12.5px; }
+
+.bchk { margin: 0 0 14px; }
+.bchk__head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.bchk__headtext { flex: 1 1 260px; min-width: 0; }
+.bchk__title { margin: 0; font-size: 15px; font-weight: 600; }
+.bchk__title:focus { outline: none; }
+.bchk__sub, .bchk__msg { margin: 2px 0 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.bchk__wrap { overflow-x: auto; }
+.bchk__table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.bchk__table th, .bchk__table td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.bchk__table thead th { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-dim); }
+.bchk__table tbody th { font-weight: 600; white-space: nowrap; }
+.bchk__table td small { display: block; color: var(--text-dim); font-size: 11.5px; }
+.bchk__table td.bchk__eye { color: var(--text-dim); }
+.bchk__table .bk-badge { white-space: nowrap; }
+.bchk__issues { margin: 12px 0 0; }
+.bchk__issues p { margin: 4px 0 0; font-size: 13px; }
+
+.psw { max-width: 520px; display: flex; flex-direction: column; gap: 10px; }
+.psw h2 { margin: 0; }
+.psw__msg, .psw__status { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.psw__error { margin: 0; font-size: 13px; color: var(--bad-text, #ff7a88); }
+.psw-lines { display: grid; gap: 6px; max-height: 46vh; overflow-y: auto; }
+.psw-line { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); font-size: 13px; cursor: pointer; }
+.psw-line input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+.psw-line--pick { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.psw-line--off { color: var(--text-dim); cursor: default; }
+.psw-line__text { min-width: 0; overflow-wrap: anywhere; }
+.psw-line small { display: block; color: var(--text-dim); font-size: 11.5px; }
+.psw-kind { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.psw-kind__sel { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; }
+.psw-kind__note { color: var(--text-dim); font-size: 12px; }
+.psw-diff { display: grid; gap: 0; margin: 0; font-size: 13px; }
+.psw-diff__row { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 4px 10px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.psw-diff__row:last-child { border-bottom: 0; }
+.psw-diff dt { color: var(--text-dim); }
+.psw-diff dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.psw-diff__row--new dd > span:first-child { color: var(--ok-text, #3ec07a); }
+.psw-diff__mark { margin-left: 8px; }
+.psw-result { margin: 0; padding: 10px 12px; }
+.psw-result p { margin: 0; font-size: 13px; }
+.psw-foot__note { font-size: 12.5px; }
+/* The customer must never see these technician panels or dialogs. */
+body:has(#panel-pcbuilder:not([hidden])[data-view="customer"]) .psw-modal { display: none !important; }

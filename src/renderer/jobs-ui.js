@@ -30,6 +30,20 @@
   const carryHidden = new Set();  // ticket numbers "Not now" was pressed for
   let carryBusy = false;
   const STALE_MS = 12 * 3600 * 1000;
+  // The part fitted on a part swap: its name from the ticket line, for this
+  // session's report only. Only the kind of part is saved on the stick.
+  let partName = '';
+  // Which step the last Issue scan ticked ('scan' or 'rescan'), so the cards'
+  // follow-up note goes to the same step.
+  let lastScanTarget = '';
+  // PC Builder has a saved build for the ticket in the top bar: { number, has }.
+  let buildFact = null;
+  let buildBusy = '';
+  // Windows was reinstalled: a job for this PC and this ticket saved under the
+  // old Windows. ticket number -> { entry } or null; "Start a new job" hides it.
+  const movedChecked = new Map();
+  const movedHidden = new Set();
+  let movedBusy = '';
 
   function $(s) { return document.querySelector(s); }
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
@@ -66,7 +80,11 @@
       if (job.asks.includes('data') && typeof a.data !== 'boolean') a.data = true;
       if (job.asks.includes('managed') && typeof a.managed !== 'boolean') a.managed = false;
       if (job.asks.includes('move') && typeof a.move !== 'boolean') a.move = false;
+      if (job.asks.includes('swap') && typeof a.swap !== 'boolean') a.swap = false;
+      // "Custom build: Yes" only when PC Builder has a build saved against this ticket.
+      if (job.asks.includes('build') && typeof a.build !== 'boolean') a.build = !!(buildFact && buildFact.has && ticket() && String(ticket().number) === buildFact.number);
     }
+    if (entry && Array.isArray(entry.added) && entry.added.length) a.added = entry.added.slice();
     return a;
   }
   function replan() { planned = (entry && entry.job) ? D.plan(entry.job, answers()) : null; }
@@ -95,7 +113,7 @@
     document.querySelectorAll('#appMain > .panel, #appMain .panel').forEach((p) => { if (!p.hidden && p.id && p.id.indexOf('panel-') === 0) out.add(p.id.slice(6)); });
     return out;
   }
-  function stepTab(step) { return (step.go && step.go.tab) || ''; }
+  function stepTab(step) { const g = goOf(step); return (g && g.tab) || ''; }
   // The step the bar talks about: an unfinished step for the tool on screen if
   // there is one, otherwise the first unfinished step in the list.
   function currentStep() {
@@ -123,7 +141,8 @@
     clearTimeout(saveTimer); saveTimer = null;
     if (!entry || !(window.jobs && window.jobs.save)) return;
     try {
-      const res = await window.jobs.save({ data: entry });
+      const t = ticket();
+      const res = await window.jobs.save({ data: entry, ticketId: t && t.id != null ? String(t.id) : '' });
       if (!res || !res.ok) toast((res && res.error) || 'The job could not be saved on the USB stick.', 'error');
     } catch (e) { toast('The job could not be saved: ' + ((e && e.message) || e), 'error'); }
     jobRecord('onSave');
@@ -137,6 +156,7 @@
   function setStep(step, st, extra) {
     if (!entry || !entry.job) return;
     if (step.live && st === 'done') return;
+    if (st === 'done' && lockedBy(step).length) { toast(step.title + ' can’t be ticked until ' + quoteList(lockedBy(step)) + ' ' + (lockedBy(step).length > 1 ? 'are' : 'is') + ' done or skipped.', 'error'); return; }
     stale = 0;
     entry.steps = entry.steps || {};
     const cur = entry.steps[step.id] || {};
@@ -179,10 +199,25 @@
     if (i && !i.closest('[hidden]')) { i.focus(); return true; }
     return false;
   }
+  // The re-test for the kind of part recorded, or null when there is none.
+  function retestFor() { const k = entry && entry.part && entry.part.kind; return k && D.RETEST[k] ? D.RETEST[k] : null; }
+  function goOf(step) {
+    if (step.action === 'retest') { const r = retestFor(); return r ? r.go : (entry && entry.part ? null : { action: 'retest' }); }
+    if (step.action) return { action: step.action };
+    return step.go;
+  }
   function go(step) {
-    const g = step.go;
+    const g = goOf(step);
     if (!g) return;
     target = step.id;
+    if (g.action) {
+      if (step.needsTicket && !ticket()) { toast('Pick the ticket first, in the box at the top.', 'error'); focusTicket(); return; }
+      if (g.action === 'retest') { toast('Record the part fitted first, so the app knows which test to open.', 'error'); return; }
+      const P = window.tmPartSwap;
+      if (g.action === 'partrec' && P && P.choose) P.choose();
+      else if (g.action === 'assetupd' && P && P.updateAsset) P.updateAsset();
+      return;
+    }
     if (g.focus === 'ticket') {
       if (ticket()) toast('Ticket #' + ticket().number + ' is already chosen. Clear it in the top bar to pick another.');
       else if (!focusTicket()) toast('Type the ticket number in the box at the top.');
@@ -203,12 +238,14 @@
     if (g.tab) openTab(g.tab, g.sub);
   }
   function openLabel(step) { return step.open || 'Open'; }
+  function hasGo(step) { return !!goOf(step); }
   // After "Done, next step": move to the next tool, but never START anything.
   // A step that opens a Windows page or begins an install waits for its own
   // button in the bar.
   function advance(next) {
     if (!next) { openTab('overview'); return; }
-    if (next.go && next.go.tab) go(next);
+    const g = goOf(next);
+    if (g && g.tab) go(next);
   }
 
   // ---------- job lifecycle ----------
@@ -222,6 +259,7 @@
       if (!ok) return false;
     }
     entry = { job: jobId, opts: Object.assign({}, opts || {}), steps: {}, startedAt: Date.now() };
+    partName = ''; lastScanTarget = '';
     if (!opts) carried = null;
     pickerOpen = false; stale = 0; target = '';
     replan();
@@ -229,6 +267,8 @@
     // straight away. Only the Overview's quick checks count as done; every
     // other step still has to be opened and looked at.
     for (const k of Object.keys(seen)) apply(k, Object.assign({}, seen[k], { done: k === 'overview' && seen[k].done !== false }));
+    // A scan run before this job started is its first scan.
+    if (seen.scan && !seen.scan.hint && rescanStep()) { lastScanTarget = 'scan'; afterScan('scan'); }
     await saveNow();
     jobRecord('onStart', active());
     render();
@@ -344,8 +384,15 @@
     render();
     const t = document.getElementById('jobPlanTitle'); if (t) t.focus();
   }
-  // Steps other than the report itself: the report is made after Finish.
-  function workSteps() { return planned ? planned.steps.filter((s) => s.id !== 'report') : []; }
+  // Steps other than the report and posting it: those are done after Finish.
+  function workSteps() { return planned ? planned.steps.filter((s) => s.id !== 'report' && !s.afterFinish) : []; }
+  // "Install Windows" waits for the backup and the copy check, unless the
+  // customer's files are not on this PC. The titles of the steps it waits for.
+  function lockedBy(step) {
+    if (!planned || !step || !Array.isArray(step.lock) || planned.answers.data === false) return [];
+    return step.lock.map((id) => planned.steps.find((x) => x.id === id)).filter((x) => x && isOpen(x)).map((x) => x.title);
+  }
+  function quoteList(titles) { const q = titles.map((t) => '“' + t + '”'); return q.length > 1 ? q.slice(0, -1).join(', ') + ' and ' + q[q.length - 1] : q[0] || ''; }
   function customerView() { const p = document.getElementById('panel-pcbuilder'); return !!(p && !p.hidden && p.getAttribute('data-view') === 'customer'); }
   let finishing = false;
   async function finish() {
@@ -401,9 +448,102 @@
 
   // ---------- rendering: picker ----------
   function cardMeta(job) {
-    const n = D.plan(job.id, { laptop: true, managed: true, data: true, move: true }).steps.length;
     // The most the job can have; a desktop or a one-off customer gets fewer.
-    return 'Up to ' + n + ' steps' + (job.mins ? ' · about ' + job.mins + ' min' : '');
+    const n = D.maxSteps(job);
+    const nb = job.asks.includes('build') ? D.maxSteps(job, { build: true }) : n;
+    return 'Up to ' + n + ' steps' + (nb > n ? ' (' + nb + ' for a custom build)' : '') + (job.minsText ? ' · ' + job.minsText : job.mins ? ' · about ' + job.mins + ' min' : '');
+  }
+
+  // ---------- carry on after a fresh Windows install ----------
+  function movedWanted() {
+    const t = ticket();
+    if (!ready || !t || t.id == null || !t.number || customerView()) return null;
+    if (entry && entry.job) return null;
+    if (movedHidden.has(String(t.number))) return null;
+    return t;
+  }
+  async function movedCheck() {
+    const t = movedWanted();
+    if (!t) return;
+    const number = String(t.number);
+    if (movedChecked.has(number) || movedBusy === number || !(window.jobs && window.jobs.findMoved)) return;
+    movedBusy = number;
+    let hit = null;
+    try {
+      const res = await window.jobs.findMoved({ ticketId: String(t.id) });
+      const d = res && res.ok ? res.data : null;
+      if (d && d.found && d.entry && d.entry.job && D.JOBS.some((j) => j.id === d.entry.job)) hit = { entry: d.entry };
+    } catch { hit = null; }
+    movedBusy = '';
+    movedChecked.set(number, hit);
+    if (hit && movedWanted()) render();
+  }
+  function movedCounts(e) {
+    const p = D.plan(e.job, Object.assign({}, facts, e.opts || {}, Array.isArray(e.added) ? { added: e.added } : {}));
+    const steps = p ? p.steps.filter((s) => s.id !== 'report' && !s.afterFinish) : [];
+    return { done: steps.filter((s) => e.steps && e.steps[s.id] && e.steps[s.id].st === 'done').length, total: steps.length, job: p ? p.job : null };
+  }
+  function renderMoved(host) {
+    const t = movedWanted();
+    const hit = t ? movedChecked.get(String(t.number)) : null;
+    if (!hit) return;
+    const c = movedCounts(hit.entry);
+    if (!c.job) return;
+    const note = el('div', 'db-preset job-moved'); note.id = 'jobMoved'; note.setAttribute('role', 'status');
+    const txt = el('span', 'db-preset__text');
+    txt.appendChild(el('strong', null, 'Carry on the ' + c.job.name + ' job for ticket #' + t.number + '?'));
+    txt.appendChild(document.createTextNode(' This PC was part way through it before Windows was reinstalled: ' + c.done + ' of ' + c.total + ' steps done, last on ' + dayStr(hit.entry.updatedAt) + '. The ticks and results come across, and the summary covers the whole job.'));
+    const a = btn('btn btn--sm btn--primary', 'Carry on the job'); a.dataset.fkey = 'moved:carry'; a.id = 'jobMovedCarry';
+    a.addEventListener('click', () => movedAdopt(t));
+    const b = btn('btn btn--sm btn--ghost', 'Start a new job'); b.dataset.fkey = 'moved:new'; b.id = 'jobMovedNew';
+    b.addEventListener('click', () => { movedHidden.add(String(t.number)); render(); const h = document.getElementById('jobPickTitle'); if (h) h.focus(); });
+    note.append(txt, a, b);
+    host.appendChild(note);
+  }
+  let adopting = false;
+  async function movedAdopt(t) {
+    if (adopting || !(window.jobs && window.jobs.adoptMoved)) return;
+    adopting = true;
+    let res = null;
+    try { res = await window.jobs.adoptMoved({ ticketId: String(t.id) }); } catch (e) { res = { ok: false, error: (e && e.message) || '' }; }
+    adopting = false;
+    const d = res && res.ok ? res.data : null;
+    if (!d || !d.job || !D.JOBS.some((j) => j.id === d.job)) {
+      movedChecked.delete(String(t.number));
+      toast((res && res.error) || 'The earlier job could not be carried on. Start a new job instead.', 'error');
+      render();
+      return;
+    }
+    entry = { job: d.job, opts: d.opts || {}, steps: d.steps || {}, startedAt: d.startedAt, surface: Array.isArray(d.surface) ? d.surface : [] };
+    for (const k of ['scan1', 'part', 'added']) if (d[k]) entry[k] = d[k];
+    movedHidden.add(String(t.number));
+    pickerOpen = false; stale = 0; target = ''; partName = ''; lastScanTarget = '';
+    replan();
+    jobRecord('onResume', active());
+    render();
+    checkBuild();
+    try { window.dispatchEvent(new CustomEvent('tm-job-ready')); } catch { /* ignore */ }
+    toast('Carried on. The ticks from before Windows was reinstalled keep their dates.');
+    const h = document.getElementById('jobPlanTitle'); if (h) h.focus();
+  }
+
+  // ---------- "Custom build: Yes" when PC Builder has a build for this ticket ----------
+  async function checkBuild() {
+    const t = ticket();
+    const job = entry && entry.job && D.JOBS.find((j) => j.id === entry.job);
+    if (!t || !t.number || !job || !job.asks.includes('build')) return;
+    const number = String(t.number);
+    if ((buildFact && buildFact.number === number) || buildBusy === number || !(window.pcb && window.pcb.builds && window.pcb.builds.list)) return;
+    buildBusy = number;
+    let has = false;
+    try {
+      const r = await window.pcb.builds.list();
+      // Only whether one exists: no build name, part or price is kept here.
+      has = !!(r && r.ok && r.data && Array.isArray(r.data.saved) && r.data.saved.some((b) => b && String(b.ticket || '') === number));
+    } catch { has = false; }
+    buildBusy = '';
+    buildFact = { number, has };
+    if (entry && entry.job) { replan(); render(); }
   }
   function renderPicker(host) {
     const head = el('div', 'job-pick__head');
@@ -423,6 +563,7 @@
       skip.addEventListener('click', () => { if (entry && entry.job) { pickerOpen = false; render(); const t = document.getElementById('jobPlanTitle'); if (t) t.focus(); } else noJob(); });
       head.appendChild(skip);
     }
+    renderMoved(host);
     host.appendChild(head);
     host.appendChild(el('p', 'muted job-pick__sub', 'Pick one and the app lines up the right tools in the right order for this PC. You can skip any step.'));
     const grid = el('div', 'job-cards');
@@ -431,6 +572,7 @@
       const c = btn('job-card' + (on ? ' job-card--on' : ''));
       c.dataset.fkey = 'card:' + job.id;
       if (on) c.setAttribute('aria-current', 'true');
+      if (job.isNew) { c.classList.add('job-card--new'); c.appendChild(el('span', 'job-card__new', 'New')); }
       c.appendChild(icon(job.ico, 'job-card__ico'));
       c.appendChild(el('span', 'job-card__name', job.name));
       c.appendChild(el('span', 'job-card__blurb', job.blurb));
@@ -454,6 +596,8 @@
     chip.appendChild(el('strong', null, text));
     if (key === 'laptop' && typeof facts.laptop === 'boolean' && !(entry.opts && typeof entry.opts.laptop === 'boolean')) chip.appendChild(document.createTextNode(' (detected)'));
     if (key === 'data' && !fixed && typeof facts.data === 'boolean' && !(entry.opts && typeof entry.opts.data === 'boolean')) chip.appendChild(document.createTextNode(' (from intake)'));
+    if (key === 'build' && val === true && !(entry.opts && typeof entry.opts.build === 'boolean') && buildFact && buildFact.has) chip.appendChild(document.createTextNode(' (saved build for ticket #' + buildFact.number + ')'));
+    if ((key === 'swap' || key === 'build') && val === true) chip.classList.add('job-opt--on');
     if (!fixed) {
       chip.dataset.fkey = 'opt:' + key;
       chip.title = 'Change';
@@ -468,25 +612,28 @@
     if (step === cur) li.setAttribute('aria-current', 'step');
 
     // Status button: tick or untick by hand (the ticket step follows the top bar).
+    if (step.added) li.classList.add('job-step--added');
     const dot = btn('job-dot' + (st.st === 'done' ? ' job-dot--done' : ''));
     if (st.st === 'done') { dot.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>'; }
     else dot.textContent = st.st === 'skip' ? '–' : String(n);
     dot.setAttribute('aria-pressed', String(st.st === 'done'));
     dot.setAttribute('aria-label', step.title + (st.st === 'done' ? ': done. Press to untick.' : ': not done. Press to tick.'));
+    const lock = st.st === 'done' ? [] : lockedBy(step);
     if (step.live) { dot.disabled = true; dot.removeAttribute('aria-pressed'); dot.setAttribute('aria-label', step.title + (st.st === 'done' ? ': done' : st.st === 'skip' ? ': skipped' : ': not done')); }
+    else if (lock.length) { dot.disabled = true; dot.removeAttribute('aria-pressed'); dot.setAttribute('aria-label', step.title + ': can’t be ticked until ' + quoteList(lock) + (lock.length > 1 ? ' are' : ' is') + ' done or skipped.'); }
     else dot.addEventListener('click', () => setStep(step, st.st === 'done' ? '' : 'done'));
     dot.dataset.fkey = step.id + ':dot';
     li.appendChild(dot);
 
     const text = el('div', 'job-step__text');
     const title = el('div', 'job-step__title', step.title);
+    // Answers that are fixed by the job's own tag (Part swap, Custom build) are not tagged twice.
     const WHEN_TAGS = { laptop: 'Laptop', managed: 'Managed clients', data: 'Their files', move: 'Files from another PC' };
     if (step.when && WHEN_TAGS[step.when]) title.appendChild(el('span', 'job-tag', WHEN_TAGS[step.when]));
+    if (step.tag) title.appendChild(el('span', 'job-tag' + (step.tagKind ? ' job-tag--' + step.tagKind : ''), step.tag));
     if (step.optional) title.appendChild(el('span', 'job-tag', 'Optional'));
     text.appendChild(title);
-    // Carried on from the old PC: say where the copy was made (this session only).
-    const why = (step.id === 'copy' && carried && planned.answers.dest === true && carried.pc) ? 'Done on ' + carried.pc + '. Ticked from the backup’s manifest on the NAS.' : step.why;
-    text.appendChild(el('div', 'job-step__why', why));
+    text.appendChild(el('div', 'job-step__why', whyOf(step, lock)));
     li.appendChild(text);
 
     const res = el('div', 'job-step__res' + (st.kind ? ' job-step__res--' + st.kind : ''));
@@ -502,7 +649,7 @@
       sk.addEventListener('click', () => setStep(step, st.st === 'skip' ? '' : 'skip'));
       acts.appendChild(sk);
     }
-    if (step.go) {
+    if (hasGo(step)) {
       const o = btn('btn btn--sm ' + (step === cur ? 'btn--primary' : 'btn--ghost'), openLabel(step));
       o.setAttribute('aria-label', openLabel(step) + ': ' + step.title);
       o.dataset.fkey = step.id + ':open';
@@ -512,6 +659,75 @@
     li.appendChild(acts);
     return li;
   }
+  // A step's explanation, with what only this job knows (ticket number, part kind).
+  function whyOf(step, lock) {
+    let why = step.why;
+    const t = ticket();
+    // Carried on from the old PC: say where the copy was made (this session only).
+    if (step.id === 'copy' && carried && planned.answers.dest === true && carried.pc) why = 'Done on ' + carried.pc + '. Ticked from the backup’s manifest on the NAS.';
+    else if (step.id === 'partrec') why = 'Pick it from the lines on ' + (t ? 'ticket #' + t.number : 'the ticket in the top bar') + '. Only the kind of part is kept on the USB stick.';
+    else if (step.id === 'retest' && retestFor()) why = retestFor().why;
+    else if (step.id === 'retest' && entry && entry.part) why = 'There is no test in the app for this kind of part. Check it by hand, then tick it.';
+    else if (step.id === 'summary' && t) why = 'After Finish, the customer report’s Send to Syncro posts the technician copy to ticket #' + t.number + ' as a private note.';
+    if (lock && lock.length) why += ' Can’t be ticked until ' + quoteList(lock) + (lock.length > 1 ? ' are' : ' is') + ' done or skipped.';
+    return why;
+  }
+
+  // ---------- Won't start: carry on into the repair, or add steps ----------
+  function addGroups(keys) {
+    if (!entry || !entry.job || stale) return;
+    const before = planned ? planned.steps.length : 0;
+    const next = (Array.isArray(entry.added) ? entry.added : []).slice();
+    for (const k of keys) if (D.ADD_GROUPS[k] && !next.includes(k)) next.push(k);
+    entry.added = next;
+    replan(); scheduleSave(); render();
+    const n = (planned ? planned.steps.length : 0) - before;
+    toast(n > 0 ? 'Added ' + n + ' step' + (n === 1 ? '' : 's') + ' before Hand it over.' : 'Those steps are already in this job.');
+    const first = planned && planned.steps.find((x) => x.added && isOpen(x));
+    const d = first && els.host && els.host.querySelector('[data-fkey="' + first.id + ':dot"]');
+    if (d) d.focus();
+  }
+  async function addFromOther() {
+    if (!entry || !entry.job || !window.tmConfirm) return;
+    const have = new Set(planned ? planned.steps.map((x) => x.id) : []);
+    const offer = D.ADD_OFFER.filter((k) => !(entry.added || []).includes(k));
+    if (!offer.length) { toast('Every group that can be added is already in this job.'); return; }
+    const checks = offer.map((k) => {
+      const g = D.ADD_GROUPS[k];
+      const titles = g.items.map((it) => { const id = typeof it === 'string' ? it : it.id; return (typeof it !== 'string' && it.title) || (D.STEPS[id] || {}).title; }).filter(Boolean);
+      const fresh = g.items.filter((it) => !have.has(typeof it === 'string' ? it : it.id)).length;
+      return { key: k, label: g.label, detail: titles.join(', '), checked: false, fresh };
+    });
+    const ok = await window.tmConfirm({
+      title: 'Add steps from another job',
+      message: 'Tick the groups to add to the end of ' + planned.job.name + ', before Hand it over. Steps already in this job are not added twice.',
+      checks,
+      okLabel: 'Add steps',
+      okLabelFor: (list) => { const n = list.reduce((a, c) => a + (c.checked ? c.fresh : 0), 0); return n > 0 ? 'Add ' + n + ' step' + (n === 1 ? '' : 's') : ''; },
+    });
+    if (!ok) return;
+    const keys = checks.filter((c) => c.checked).map((c) => c.key);
+    if (keys.length) addGroups(keys);
+  }
+  function renderCarryPrompt(host, g) {
+    if (!planned.job.carryAfter || g.title !== planned.job.carryAfter || g.added || stale) return;
+    if (g.steps.some(isOpen)) return;
+    const note = el('div', 'db-preset job-found'); note.id = 'jobFound'; note.setAttribute('role', 'group'); note.setAttribute('aria-label', 'Found the fault?');
+    const t = el('span', 'db-preset__text');
+    t.appendChild(el('strong', null, 'Found the fault?'));
+    t.appendChild(document.createTextNode(' Carry on with this job to quote and fix it, or add steps from another job.'));
+    note.appendChild(t);
+    if (!(entry.added || []).includes('repair:fix')) {
+      const a = btn('btn btn--sm btn--primary', D.ADD_GROUPS['repair:fix'].label); a.dataset.fkey = 'found:repair'; a.id = 'jobFoundRepair';
+      a.addEventListener('click', () => addGroups(['repair:fix']));
+      note.appendChild(a);
+    }
+    const b = btn('btn btn--sm btn--ghost', 'Add steps from another job…'); b.dataset.fkey = 'found:add'; b.id = 'jobFoundAdd';
+    b.addEventListener('click', addFromOther);
+    note.appendChild(b);
+    host.appendChild(note);
+  }
+
   function renderPlan(host) {
     const c = counts();
     const cur = currentStep();
@@ -559,10 +775,14 @@
 
     let n = 0;
     for (const g of planned.groups) {
-      host.appendChild(el('h3', 'job-group', g.title));
+      const h3 = el('h3', 'job-group', g.title);
+      if (g.added) h3.appendChild(el('span', 'job-tag job-tag--new', 'Added'));
+      else if (g.tag) h3.appendChild(el('span', 'job-tag job-tag--new', g.tag));
+      host.appendChild(h3);
       const ol = el('ol', 'job-steps');
       for (const s of g.steps) { n++; ol.appendChild(stepRow(s, n, cur)); }
       host.appendChild(ol);
+      renderCarryPrompt(host, g);
     }
 
     const fin = el('div', 'job-finish');
@@ -593,7 +813,7 @@
     const tk = ending ? ticket() : null;
     const work = ending ? workSteps() : [];
     const workDone = work.filter((s) => stepState(s).st === 'done').length;
-    const sig = !show ? 'off' : [planned.job.id, c.total, cur ? cur.id : '', nxt ? nxt.id : '', cur && stepTab(cur) && vis.has(stepTab(cur)) ? 1 : 0, cur && cur.live ? stepState(cur).st : '', ending ? workDone + '/' + work.length + '#' + (tk ? tk.number : '') : ''].join('|');
+    const sig = !show ? 'off' : [planned.job.id, c.total, cur ? cur.id : '', nxt ? nxt.id : '', cur && stepTab(cur) && vis.has(stepTab(cur)) ? 1 : 0, cur && cur.live ? stepState(cur).st : '', cur ? lockedBy(cur).length : 0, ending ? workDone + '/' + work.length + '#' + (tk ? tk.number : '') : ''].join('|');
     if (sig === barSig) return;
     barSig = sig;
     const had = focusKey(bar);
@@ -622,7 +842,7 @@
     step.appendChild(el('span', 'jobbar__next', nx ? ' Next: ' + nx.title : ' Last step'));
     bar.appendChild(step);
     const here = stepTab(cur) && vis.has(stepTab(cur));
-    if (!here && cur.go) {
+    if (!here && hasGo(cur)) {
       const o = btn('btn btn--sm btn--ghost', openLabel(cur)); o.dataset.fkey = 'bar:open'; o.addEventListener('click', () => go(cur)); bar.appendChild(o);
     }
     const all = btn('btn btn--sm btn--ghost', 'All steps'); all.dataset.fkey = 'bar:all'; all.addEventListener('click', () => openTab('overview'));
@@ -635,11 +855,11 @@
       sk.addEventListener('click', () => { const next = nextAfter(cur); setStep(cur, 'skip'); advance(next); });
       bar.appendChild(sk);
     }
-    if (!cur.live) {
+    if (!cur.live && !lockedBy(cur).length) {
       const dn = btn('btn btn--sm btn--primary', nx ? 'Done, next step' : 'Done');
       // Starts with the words on the button, and only promises to open the
       // next step when that step is a tool the app can open.
-      dn.setAttribute('aria-label', (nx ? 'Done, next step' : 'Done') + ': mark ' + cur.title + ' done' + (nx && nx.go && nx.go.tab ? ', then open ' + nx.title : ''));
+      dn.setAttribute('aria-label', (nx ? 'Done, next step' : 'Done') + ': mark ' + cur.title + ' done' + (nx && stepTab(nx) ? ', then open ' + nx.title : ''));
       dn.dataset.fkey = 'bar:done';
       dn.addEventListener('click', () => { const next = nextAfter(cur); setStep(cur, 'done'); advance(next); });
       bar.appendChild(dn);
@@ -693,6 +913,8 @@
     }
     renderBar();
     carryCheck();
+    movedCheck();
+    checkBuild();
   }
 
   // ---------- API for the tools ----------
@@ -701,6 +923,8 @@
     if (typeof key !== 'string' || !key) return;
     const i = info || {};
     const keep = { done: i.done !== false };
+    // The Issue scan tab's own signal (not its cards' follow-up note).
+    const fresh = key === 'scan' && i.fresh === true;
     if (i.text != null) keep.text = cleanNote(i.text);
     if (i.kind != null) keep.kind = KINDS.has(i.kind) ? i.kind : '';
     // hint: a quick look from another screen (the Overview tiles). It may fill
@@ -709,8 +933,48 @@
     if (!(keep.hint && seen[key] && !seen[key].hint)) seen[key] = keep;
     // A tool calls this from inside its own success path: it must never throw
     // there, or the tool would report a failure that did not happen.
-    try { if (apply(key, keep)) { scheduleSave(); render(); } } catch { /* ignore */ }
+    try { if (apply(key, Object.assign({}, keep, fresh ? { fresh: true } : {}))) { scheduleSave(); render(); } } catch { /* ignore */ }
+    if (fresh) afterScan(lastScanTarget);
     jobRecord('onSignal', key, keep);
+  }
+
+  // ---------- the first and second Issue scan (virus clean-up) ----------
+  function rescanStep() { return planned ? planned.steps.find((x) => x.rescan) : null; }
+  // A scan counts as the second one when the first scan is done and at least
+  // one step in the group before the second scan is done or skipped.
+  function scanTarget() {
+    const r = rescanStep();
+    if (!r) return 'scan';
+    const first = planned.steps.find((x) => x.id === 'scan');
+    if (!first || stepState(first).st !== 'done') return 'scan';
+    const gi = planned.groups.findIndex((g) => g.steps.includes(r));
+    const prev = gi > 0 ? planned.groups[gi - 1] : null;
+    return prev && prev.steps.some((x) => !isOpen(x)) ? 'rescan' : 'scan';
+  }
+  const sumCats = (c) => Object.keys(c || {}).reduce((n, k) => n + (Number(c[k]) || 0), 0);
+  function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
+  // Read the scan's counts per area (numbers only, from main). The first scan
+  // keeps them with the job; the second compares with them.
+  async function afterScan(which) {
+    if (!rescanStep() || !(window.report && window.report.scanFacts)) return;
+    const run = active() && active().run;
+    let f = null;
+    try { const r = await window.report.scanFacts(); f = r && r.ok ? r.data : null; } catch { f = null; }
+    if (!f || !entry || !entry.job || !active() || active().run !== run) return;
+    const cats = {};
+    for (const k of Object.keys(f.cats || {})) { const v = Number(f.cats[k]); if (Number.isInteger(v) && v >= 0 && v <= 999) cats[k] = v; }
+    const at = Number(f.at) || Date.now();
+    if (which === 'scan') { entry.scan1 = { cats, at }; scheduleSave(); return; }
+    if (which !== 'rescan' || !entry.scan1) return;
+    const before = sumCats(entry.scan1.cats), now = sumCats(cats);
+    const r = rescanStep();
+    const st = entry.steps && entry.steps[r.id];
+    if (st) {
+      st.note = cleanNote(plural(before, 'problem') + ' before, ' + now + ' now') || st.note;
+      st.kind = now ? 'warn' : 'ok';
+      scheduleSave(); render();
+    }
+    try { window.dispatchEvent(new CustomEvent('tm-scan-compare', { detail: { first: { cats: Object.assign({}, entry.scan1.cats), at: entry.scan1.at }, now: { cats, at } } })); } catch { /* ignore */ }
   }
   // The same rule the stick uses (known words and small numbers only), so what
   // is shown, saved and posted to the ticket is always the same text.
@@ -720,8 +984,20 @@
     if (!planned || !entry || !entry.job) return false;
     const i = info || {};
     let changed = false;
+    // A job with a second Issue scan: one scan ticks one of the two steps.
+    let scanOnly = '';
+    if (key === 'scan' && rescanStep()) {
+      if (i.hint) scanOnly = 'scan';
+      else if (i.fresh) { scanOnly = scanTarget(); lastScanTarget = scanOnly; }
+      else scanOnly = lastScanTarget || scanTarget();
+      // The cards' follow-up note would replace "7 problems before, 1 now".
+      if (scanOnly === 'rescan' && !i.fresh) return false;
+    }
+    const kindSignal = (retestFor() || {}).signal || '';
     for (const s of planned.steps) {
-      if (s.auto !== key || s.live) continue;
+      const auto = s.autoKind ? kindSignal : s.auto;
+      if (!auto || auto !== key || s.live) continue;
+      if (scanOnly && (scanOnly === 'rescan') !== !!s.rescan) continue;
       entry.steps = entry.steps || {};
       const cur = entry.steps[s.id] || { st: '', at: Date.now() };
       if (i.hint && cur.st === 'done') continue;
@@ -776,7 +1052,8 @@
   // The short results the tools have reported in this run, for "Diagnosis and
   // quote": [{ key, label, text, kind }]. Each text has already been through
   // cleanNote. A fresh copy every time, so a caller cannot change what is kept here.
-  const RESULT_LABELS = { drives: 'Drive health', scan: 'Issue scan', battery: 'Battery', crash: 'Crash history', devices: 'Device problems', overview: 'Quick checks', startup: 'Startup items', debloat: 'Bloatware', privacy: 'Privacy settings', cleanup: 'Junk files', backup: 'Backup', av: 'Antivirus', repair: 'Windows repairs', bkcheck: 'Backup check', restore: 'Files restored' };
+  const RESULT_LABELS = { drives: 'Drive health', scan: 'Issue scan', battery: 'Battery', crash: 'Crash history', devices: 'Device problems', overview: 'Quick checks', startup: 'Startup items', debloat: 'Bloatware', privacy: 'Privacy settings', cleanup: 'Junk files', backup: 'Backup', av: 'Antivirus', repair: 'Windows repairs', bkcheck: 'Backup check', restore: 'Files restored',
+    partrec: 'Part fitted', memtest: 'Memory test', buildcheck: 'Build check', xmp: 'Memory speed', posted: 'Report sent' };
   function resultLabel(key) {
     if (Object.prototype.hasOwnProperty.call(RESULT_LABELS, key)) return RESULT_LABELS[key];
     const ids = Object.keys(D.STEPS || {});
@@ -809,6 +1086,8 @@
           return { id: s.id, title: s.title, st: st.st || '', at: Number(st.at) || 0, note: st.note || '', kind: st.kind || '', optional: !!s.optional, live: !!st.live };
         }),
       })),
+      // The part fitted on a part swap; its name only for this session.
+      part: entry.part && entry.part.kind ? { kind: entry.part.kind, name: partName } : null,
     };
   }
 
@@ -816,15 +1095,40 @@
   // the app does not lose them. Only Drive Health's surface read tests today,
   // numbers only (jobs-store.js rebuilds them). Nothing is kept without a job,
   // or for an old job nobody has said to carry on with.
+  // Also 'part' ({ kind }, from "Which part did you fit?") and 'scan1' (the
+  // first Issue scan's counts per area); both rebuilt by jobs-store.js too.
   function keep(key, list) {
-    if (key !== 'surface' || !entry || !entry.job || stale) return false;
-    entry.surface = (Array.isArray(list) ? list : []).slice(0, 16);
+    if (!entry || !entry.job || stale) return false;
+    if (key === 'surface') entry.surface = (Array.isArray(list) ? list : []).slice(0, 16);
+    else if (key === 'part' && list && D.PART_KINDS.some((k) => k.id === list.kind)) entry.part = { kind: list.kind };
+    else return false;
     scheduleSave();
     return true;
   }
   function kept(key) {
-    if (key !== 'surface' || !entry || !entry.job || stale || !Array.isArray(entry.surface)) return [];
-    return entry.surface.map((x) => Object.assign({}, x));
+    if (!entry || !entry.job || stale) return key === 'surface' ? [] : null;
+    if (key === 'surface') return Array.isArray(entry.surface) ? entry.surface.map((x) => Object.assign({}, x)) : [];
+    if (key === 'part') return entry.part ? { kind: entry.part.kind } : null;
+    if (key === 'scan1') return entry.scan1 ? { cats: Object.assign({}, entry.scan1.cats), at: entry.scan1.at } : null;
+    return null;
+  }
+  // "Which part did you fit?" (part-swap-ui.js): keep the kind on the stick,
+  // the name for this session only, and tick the step.
+  function recordPart(kind, name) {
+    const k = D.PART_KINDS.find((x) => x.id === kind);
+    if (!k || !keep('part', { kind })) return false;
+    partName = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+    signal('partrec', { text: k.label, kind: 'ok' });
+    replan(); render();
+    return true;
+  }
+  // A step of the running job: { st, note, kind } or null when it is not in the job.
+  function stepInfo(id) {
+    if (!planned || stale) return null;
+    const s = planned.steps.find((x) => x.id === id);
+    if (!s) return null;
+    const st = stepState(s);
+    return { st: st.st || '', note: st.note || '', kind: st.kind || '', title: s.title };
   }
 
   // What a tool recorded in this visit, for the customer report: the result it
@@ -843,14 +1147,17 @@
     return null;
   }
 
-  window.TMJobs = { signal, fact, presetFor, active, results, keep, kept, recorded, forReport };
+  window.TMJobs = { signal, fact, presetFor, active, results, keep, kept, recorded, forReport, recordPart, stepInfo, partName: () => partName };
 
   // ---------- start-up ----------
   async function load() {
     let res = null;
     try { res = (window.jobs && window.jobs.get) ? await window.jobs.get() : null; } catch { res = null; }
     const data = res && res.ok ? res.data : null;
-    if (data && data.job && D.JOBS.some((j) => j.id === data.job)) entry = { job: data.job, opts: data.opts || {}, steps: data.steps || {}, startedAt: data.startedAt, surface: Array.isArray(data.surface) ? data.surface : [] };
+    if (data && data.job && D.JOBS.some((j) => j.id === data.job)) {
+      entry = { job: data.job, opts: data.opts || {}, steps: data.steps || {}, startedAt: data.startedAt, surface: Array.isArray(data.surface) ? data.surface : [] };
+      for (const k of ['scan1', 'part', 'added']) if (data[k]) entry[k] = data[k];
+    }
     else if (data && data.dismissed) entry = { job: null, dismissed: true, opts: {}, steps: {} };
     else entry = null;
     stale = 0;

@@ -14,7 +14,10 @@
 //       a delete, every folder that goes), and note: adds a line under it.
 //     checks: [{ label, checked }] adds a tick box under the message for each
 //       one. When the question closes, each one's `checked` says whether it
-//       was ticked.
+//       was ticked. A check with `detail` shows its label in bold with the
+//       detail on a dim line under it.
+//     okLabelFor(checks): called whenever a box changes; returns the OK
+//       button's text, or '' to turn OK off until something else is ticked.
 //
 // The app's other modal dialogs (the ones written into index.html) share the
 // same keyboard rules through window.tmModal: Tab stays inside the dialog,
@@ -156,11 +159,17 @@
       const boxes = [];
       for (const c of (isConfirm && Array.isArray(o.checks) ? o.checks : [])) {
         if (!c || !c.label) continue;
-        const row = el('label', 'drv-auto');
+        const row = el('label', 'drv-auto' + (c.detail ? ' tmprompt-check' : ''));
         const box = el('input');
         box.type = 'checkbox';
         box.checked = !!c.checked;
-        row.append(box, el('span', null, String(c.label)));
+        if (c.detail) {
+          const txt = el('span', 'tmprompt-check__text');
+          txt.append(el('strong', null, String(c.label)), el('span', 'tmprompt-check__detail', String(c.detail)));
+          row.append(box, txt);
+        } else {
+          row.append(box, el('span', null, String(c.label)));
+        }
         panel.appendChild(row);
         boxes.push({ c, box });
       }
@@ -182,6 +191,17 @@
       ok.type = 'button';
       foot.append(cancel, ok);
       panel.appendChild(foot);
+      // The OK text can follow the ticks ("Add 3 steps"); '' turns OK off.
+      if (isConfirm && typeof o.okLabelFor === 'function' && boxes.length) {
+        const sync = () => {
+          let label = '';
+          try { label = o.okLabelFor(boxes.map((b) => Object.assign({}, b.c, { checked: b.box.checked }))); } catch { label = ''; }
+          ok.textContent = label || o.okLabel || 'OK';
+          ok.disabled = !label;
+        };
+        for (const b of boxes) b.box.addEventListener('change', sync);
+        sync();
+      }
       overlay.appendChild(panel);
 
       let keydown = null;
@@ -193,7 +213,7 @@
         resolve(result);
       }
       const cancelVal = isConfirm ? false : null;
-      ok.addEventListener('click', () => close(isConfirm ? true : input.value));
+      ok.addEventListener('click', () => { if (!ok.disabled) close(isConfirm ? true : input.value); });
       cancel.addEventListener('click', () => close(cancelVal));
       overlay.addEventListener('click', (e) => { if (e.target === overlay) close(cancelVal); });
 

@@ -413,6 +413,9 @@
   function render(d, opts) {
     opts = opts || {};
     const partial = !!opts.partial;
+    // The custom build check (build-check-ui.js) and the part swap's asset
+    // update (part-swap-ui.js) read the same facts.
+    setTimeout(() => { try { window.dispatchEvent(new CustomEvent('tm-inform', { detail: { partial } })); } catch { /* ignore */ } }, 0);
     els.status.hidden = true;
     els.error.hidden = true;
     els.content.hidden = false;
@@ -707,6 +710,46 @@
   // The address to record on a Syncro asset: one from an adapter that is connected,
   // never a self-assigned 169.254 address, and a real adapter before a virtual one.
   // Empty when nothing qualifies, so that no wrong address is saved.
+  // The details "Save this PC to Syncro" sends, from the Information facts.
+  // Keys must match Syncro's Computer asset field names exactly to populate.
+  function assetProperties(d) {
+    const os = d.os || {};
+    const c = d.computer || {};
+    const cpu = d.cpu || {};
+    const mem = d.memory || {};
+    const board = d.board || {};
+    const gpus = arr(d.graphics).map((x) => x.name).filter(Boolean).join('; ');
+    const disks = arr(d.disks)
+      .map((x) => [x.model, x.sizeGB ? x.sizeGB + ' GB' : '', x.media].filter(Boolean).join(' '))
+      .join('; ');
+    const ip = assetIp(d.network && d.network.adapters);
+    const osStr = [os.name, os.displayVersion].filter(Boolean).join(' ');
+
+    // Keys must match Syncro's Computer asset field names exactly to populate.
+    // "Serial" / "Serial Number" = the BIOS/system serial (Dell/Lenovo service tag).
+    const properties = {
+      'Serial Number': c.serial,
+      Serial: c.serial,
+      OS: osStr ? osStr + (os.build ? ` (build ${os.build})` : '') : undefined,
+      CPU: cpu.name,
+      RAM: mem.totalGB != null
+        ? mem.totalGB + ' GB' + (() => {
+            const g = [...new Set(arr(mem.modules).map((m) => m.generation).filter(Boolean))];
+            return g.length ? ' ' + g.join('/') : '';
+          })()
+        : undefined,
+      Video: gpus,
+      Disks: disks,
+      Board: [board.manufacturer, board.product].filter(Boolean).join(' '),
+      BIOS: [board.biosVersion, board.biosDate].filter(Boolean).join('  '),
+      Installed: os.installDate,
+      Licenses: os.activation,
+      IP: ip,
+    };
+    Object.keys(properties).forEach((k) => (properties[k] == null || properties[k] === '') && delete properties[k]);
+    return properties;
+  }
+
   function assetIp(adapters) {
     const live = arr(adapters).filter((a) => a && a.status === 'Up' && a.ipv4 && !/^169\.254\./.test(String(a.ipv4)));
     const isVirtual = (a) => /^vEthernet/i.test(String(a.name || '')) || /virtualbox|vmware|hyper-v/i.test(String(a.name || '') + ' ' + String(a.desc || ''));
@@ -715,7 +758,16 @@
   }
   // computeInsights and isDiscreteGpu are shared with the customer report (each
   // insight has a fixed id the report words for the customer).
-  window.TMInform = { summarySyncroHtml: summarySyncroHtml, assetIp: assetIp, computeInsights: computeInsights, isDiscreteGpu: isDiscreteGpu };
+  window.TMInform = {
+    summarySyncroHtml: summarySyncroHtml, assetIp: assetIp, computeInsights: computeInsights, isDiscreteGpu: isDiscreteGpu,
+    assetProperties: assetProperties,
+    // The facts read so far (null until the Information tab has read this PC).
+    facts: () => data,
+    // Start reading this PC if the Information tab has not been opened yet.
+    ensure: () => { if (!data && !loading) load(); },
+    // "Save this PC to Syncro", for the part swap when it cannot update the asset itself.
+    openAssetSave: () => openAssetModal(),
+  };
 
   // ---- Save this PC to Syncro: find it, then update it or create it, and link it to the ticket ----
   // The state part of the dialog (Checking Syncro, Not in Syncro yet, Already saved,
@@ -823,40 +875,8 @@
     const my = assetCtl.session();
     const stale = () => assetCtl.session() !== my;
     const name = (els.assetName.value || '').trim() || 'PC';
-    const os = data.os || {};
     const c = data.computer || {};
-    const cpu = data.cpu || {};
-    const mem = data.memory || {};
-    const board = data.board || {};
-    const gpus = arr(data.graphics).map((x) => x.name).filter(Boolean).join('; ');
-    const disks = arr(data.disks)
-      .map((x) => [x.model, x.sizeGB ? x.sizeGB + ' GB' : '', x.media].filter(Boolean).join(' '))
-      .join('; ');
-    const ip = assetIp(data.network && data.network.adapters);
-    const osStr = [os.name, os.displayVersion].filter(Boolean).join(' ');
-
-    // Keys must match Syncro's Computer asset field names exactly to populate.
-    // "Serial" / "Serial Number" = the BIOS/system serial (Dell/Lenovo service tag).
-    const properties = {
-      'Serial Number': c.serial,
-      Serial: c.serial,
-      OS: osStr ? osStr + (os.build ? ` (build ${os.build})` : '') : undefined,
-      CPU: cpu.name,
-      RAM: mem.totalGB != null
-        ? mem.totalGB + ' GB' + (() => {
-            const g = [...new Set(arr(mem.modules).map((m) => m.generation).filter(Boolean))];
-            return g.length ? ' ' + g.join('/') : '';
-          })()
-        : undefined,
-      Video: gpus,
-      Disks: disks,
-      Board: [board.manufacturer, board.product].filter(Boolean).join(' '),
-      BIOS: [board.biosVersion, board.biosDate].filter(Boolean).join('  '),
-      Installed: os.installDate,
-      Licenses: os.activation,
-      IP: ip,
-    };
-    Object.keys(properties).forEach((k) => (properties[k] == null || properties[k] === '') && delete properties[k]);
+    const properties = assetProperties(data);
 
     if (window.tmTicketGuard && !(await window.tmTicketGuard.confirm('Save this PC to Syncro'))) return;
     // The question may have taken a while: check the ticket again.

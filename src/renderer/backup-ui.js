@@ -713,7 +713,34 @@
     let n = 0;
     try { n = (window.tmScanSigns && window.tmScanSigns.malware) ? Number(window.tmScanSigns.malware()) || 0 : 0; } catch { n = 0; }
     if (n > 0) why.push('the issue scan found ' + n + ' sign' + (n === 1 ? '' : 's') + ' of malware');
+    if (virusJob()) why.push('this is a virus clean-up job');
     return why;
+  }
+  // The guided job running on this PC is a virus clean-up.
+  function virusJob() {
+    try { const a = window.TMJobs && window.TMJobs.active ? window.TMJobs.active() : null; return !!(a && a.id === 'virus'); } catch { return false; }
+  }
+  // The amber box above "Backing up for" while a virus clean-up job is running.
+  function updateVirusWarn() {
+    const job = document.querySelector('#panel-backup .bk-nas-job');
+    if (!job) return;
+    let box = document.getElementById('bkVirusWarn');
+    const on = virusJob();
+    if (!on) { if (box) box.hidden = true; return; }
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'bkVirusWarn';
+      box.className = 'db-preset db-preset--warn bk-virus-warn';
+      box.setAttribute('role', 'note');
+      const t = document.createElement('span');
+      t.className = 'db-preset__text';
+      const b = document.createElement('strong');
+      b.textContent = 'This PC may be infected.';
+      t.append(b, document.createTextNode(' The copy includes Downloads and browser profiles, where infections usually sit. Keep it on the NAS, and scan anything before it goes back on a PC.'));
+      box.appendChild(t);
+      job.parentNode.insertBefore(box, job);
+    }
+    box.hidden = false;
   }
 
   // Is the drive the customer's files are on failing? The Drives tab's SMART
@@ -1306,6 +1333,11 @@
     if (els.nasImageStart) els.nasImageStart.addEventListener('click', () => startNasStage('image'));
     if (window.activeTicket && window.activeTicket.onChange) window.activeTicket.onChange(updateNasJob);
     updateNasJob();
+    // The virus clean-up warning: each time Backup is shown, and when a job is picked up.
+    updateVirusWarn();
+    window.addEventListener('tm-job-ready', updateVirusWarn);
+    const bkPanel = document.getElementById('panel-backup');
+    if (bkPanel && window.MutationObserver) new MutationObserver(() => { if (!bkPanel.hidden) updateVirusWarn(); }).observe(bkPanel, { attributes: true, attributeFilter: ['hidden'] });
 
     if (window.backup && window.backup.onProgress) {
       window.backup.onProgress((msg) => {
