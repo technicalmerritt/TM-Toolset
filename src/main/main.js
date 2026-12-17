@@ -2510,8 +2510,7 @@ function registerIpc() {
       let cfg = null;
       try { cfg = JSON.parse(raw); } catch { cfg = null; }
       if (cfg && typeof cfg === 'object' && cfg.msGraph && typeof cfg.msGraph === 'object' && 'refresh' in cfg.msGraph) {
-        delete cfg.msGraph.refresh;
-        const text = JSON.stringify(cfg, null, 2);
+        const text = JSON.stringify(require('./ms-auth').withoutSignIn(cfg), null, 2);
         await fsp.writeFile(tmp, text, 'utf8');
         if ((await fsp.readFile(tmp, 'utf8')) !== text) { const e = new Error('the copy is not the same'); e.code = 'EVERIFY'; throw e; }
       } else {
@@ -2558,7 +2557,10 @@ function registerIpc() {
       if (!theirs || !theirs.isFile()) x.settings = { state: 'none', pc };
       else if (!pc) x.settings = { state: 'stickOnly', pc };
       else {
-        const same = mine.size === theirs.size && theirs.size < 5 * 1048576 && await sha256File(getConfigPath()) === await sha256File(there);
+        // The copy never holds the Microsoft 365 sign-in (bootCopyKeys), so that
+        // alone does not make the stick's settings "not the same".
+        const same = theirs.size < 5 * 1048576 && mine.size < 5 * 1048576 && ((mine.size === theirs.size && await sha256File(getConfigPath()) === await sha256File(there))
+          || require('./ms-auth').sameSettingsApartFromSignIn(await fsp.readFile(getConfigPath(), 'utf8'), await fsp.readFile(there, 'utf8')));
         // FAT keeps times to two seconds, so a small difference is not "newer".
         x.settings = { state: same ? 'same' : theirs.mtimeMs > mine.mtimeMs + 3000 ? 'stickNewer' : 'pcNewer', pc, when: new Date(theirs.mtimeMs).toISOString() };
       }

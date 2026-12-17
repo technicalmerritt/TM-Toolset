@@ -1811,3 +1811,36 @@ mid-send leaves a file that the next start deletes after 15 minutes.
 remembered on the stick (base64), AppFolder permission only, a separate
 reports@ account recommended. **Not built:** the Files.ReadWrite fallback
 folder (the app says "Ask the developer" if the app folder is refused).
+
+### 32d. Security and privacy review (fixed on the branch)
+
+An adversarial review of the sign-in, token storage, download link, OneDrive
+clean-up and IPC found no leak of tokens, the download link, the tenant ID or
+customer data to the page, the log, Syncro notes or a stick copy. It fixed:
+
+- **Sign out (or a change of IDs) while a sign-in was still open in the
+  browser** left the listener running, so finishing that old sign-in later
+  stored it anyway (beside new IDs, if they had changed). Sign out and a
+  change of IDs now stop the listener at once, and a sign-in that finishes
+  after either is dropped.
+- **Syncro answering 5xx after taking the file** (a gateway timing out)
+  made Try again send a second copy under a new name. Only a 4xx now counts
+  as a certain refusal; after a 5xx, Try again first looks for the name it
+  sent.
+- **The PDF is checked before it leaves the PC:** main records the SHA-256
+  of the bytes it writes when it saves the PDF, and the attach refuses
+  ("changed since TM Toolset saved it") if the file no longer matches, before
+  any lookup or upload.
+- **Upload answer lost, or a 2xx/5xx without the item's ids:** the copy
+  could sit in OneDrive until the next start-up. The random name is now
+  looked up and the copy deleted straight away.
+- **Make boot stick** always showed the keys as "not the same" once a
+  sign-in existed (the copy leaves it out). The comparison now ignores the
+  sign-in only.
+- The `::1` listener got an error handler, so a late socket error can't
+  stop the app.
+
+Left as designed: the listener also answers on `::1` (loopback) when the
+port is free; any first request that is not the right one ends the sign-in
+(another program on the PC can cancel it but never complete it); the
+start-up clean-up reads the first 200 items of the app folder only.

@@ -93,6 +93,7 @@ const MSG = {
   busy: 'A sign-in is already open in your web browser. Finish it there, or wait 5 minutes for it to cancel itself.',
   noRefresh: 'Microsoft 365 signed you in but didn’t allow the sign-in to be remembered. Check the app has the Files.ReadWrite.AppFolder permission with admin consent, then sign in again.',
   stick: 'The sign-in could not be saved on the USB stick. Check the stick is plugged in and not full, then sign in again.',
+  changed: 'Sign-in was stopped because you signed out or changed the IDs while it was open, so nothing was kept. Press Save and sign in to start again.',
 };
 function idsMsg(code) { return 'Microsoft 365 didn’t recognise the app or its redirect address (AADSTS' + code + '). Check the client ID and tenant ID in Settings and that http://localhost is listed under Mobile and desktop applications in Entra, then sign in again.'; }
 function failMsg(what) { return 'Microsoft 365 sign-in didn’t work (' + what + '). Try again; if it keeps happening, check the Setup steps in Settings → Connections.'; }
@@ -198,7 +199,11 @@ function startLoopback(opts) {
         resolveStart({ port, redirectUri: 'http://localhost:' + port, result, close: () => { finish({ error: 'closed' }); closeAll(); } });
       };
       six.once('error', () => { go(); });
-      six.listen(port, '::1', () => { servers.push(six); go(); });
+      six.listen(port, '::1', () => {
+        // An error after it is listening must never take the app down.
+        six.on('error', () => { /* ignored: 127.0.0.1 still answers */ });
+        servers.push(six); go();
+      });
     });
   });
 }
@@ -229,6 +234,11 @@ function createMsAuth(deps) {
   let gen = 0;           // goes up on every sign-in, sign-out and change of IDs
   let refreshing = null; // one renewal at a time (each one replaces the refresh token)
   let signingIn = null;
+  let openLoopback = null; // the listener of the sign-in waiting in the browser, if any
+  let resets = 0;          // goes up on Sign out and on a change of IDs only
+  // Sign out, or a change of IDs, while a sign-in is still waiting in the
+  // browser: stop listening at once, so it can never finish and be kept.
+  const stopSignIn = () => { resets++; const lb = openLoopback; openLoopback = null; if (lb) { try { lb.close(); } catch { /* already closed */ } } };
 
   async function readBlock() {
     let cfg = {};
@@ -266,7 +276,7 @@ function createMsAuth(deps) {
       if (before !== after) { changed = true; delete b.refresh; }
       cfg[KEY] = b;
     });
-    if (changed) { gen++; access = null; log('ms365', 'ids', 'saved', 'sign-in reset'); }
+    if (changed) { gen++; access = null; stopSignIn(); log('ms365', 'ids', 'saved', 'sign-in reset'); }
     return status();
   }
 
@@ -281,9 +291,10 @@ function createMsAuth(deps) {
     });
     return kept;
   }
-  async function forget(reason) {
+  async function forget(reason, explicit) {
     gen++;
     access = null;
+    if (explicit) stopSignIn();
     try {
       await d.updateConfig((cfg) => { if (isObj(cfg[KEY]) && 'refresh' in cfg[KEY]) delete cfg[KEY].refresh; });
     } catch { log('ms365', 'sign-in', 'not removed', 'stick not writable'); throw new MsError('stick', 'The sign-in could not be removed from the USB stick. Check the stick is plugged in and not write-protected, then try again.'); }
@@ -322,12 +333,15 @@ function createMsAuth(deps) {
   };
 
   async function doSignIn() {
+    const startResets = resets;
     const i = await ids();
     if (!i.clientId || !i.tenantId) throw new MsError('notSetUp');
     const { verifier, challenge } = pkce();
     const state = newState();
     const lb = await startLoopback({ state, timeoutMs: signInTimeoutMs });
+    openLoopback = lb;
     try {
+      if (resets !== startResets) throw new MsError('cancelled', MSG.changed);
       const url = authorizeUrl(bases.login, { tenantId: i.tenantId, clientId: i.clientId, redirectUri: lb.redirectUri, state, challenge });
       // Only ever the Microsoft authorize page for this organisation.
       if (!url.startsWith(bases.login + '/' + i.tenantId + '/oauth2/v2.0/authorize?') || (!bases.test && !url.startsWith(LOGIN + '/'))) throw new MsError('msfail', failMsg('bad address'));
@@ -336,13 +350,16 @@ function createMsAuth(deps) {
       const r = await lb.result;
       if (r.timeout) { log('ms365', 'sign-in', 'cancelled', 'step redirect, timed out'); throw new MsError('cancelled'); }
       if (r.error === 'state_mismatch' || r.error === 'bad_request') { log('ms365', 'sign-in', 'refused', 'step redirect, ' + r.error); throw new MsError('mismatch'); }
-      if (r.error === 'closed') throw new MsError('cancelled');
+      if (r.error === 'closed') throw new MsError('cancelled', resets !== startResets ? MSG.changed : MSG.cancelled);
       if (r.error) { log('ms365', 'sign-in', 'failed', 'step redirect, ' + r.error + (r.aadsts ? ', AADSTS' + r.aadsts : '')); throw classify(r.error, r.aadsts); }
       const j = await tokenRequest(i.tenantId, {
         client_id: i.clientId, grant_type: 'authorization_code', code: r.code,
         redirect_uri: lb.redirectUri, code_verifier: verifier, scope: SCOPE,
       }, 'sign-in');
       if (typeof j.refresh_token !== 'string' || !j.refresh_token) { log('ms365', 'sign-in', 'failed', 'step token, no refresh token'); throw new MsError('noRefresh'); }
+      // Signed out, or the IDs changed, while this sign-in was open: it
+      // belongs to what was there before, so nothing of it is kept.
+      if (resets !== startResets) { log('ms365', 'sign-in', 'dropped', 'signed out or IDs changed meanwhile'); throw new MsError('cancelled', MSG.changed); }
       gen++;
       const g = gen;
       keep(j);
@@ -352,6 +369,7 @@ function createMsAuth(deps) {
       log('ms365', 'sign-in', 'ok');
       return { signedIn: true };
     } finally {
+      if (openLoopback === lb) openLoopback = null;
       lb.close();
     }
   }
@@ -438,11 +456,30 @@ function createMsAuth(deps) {
   }
 
   async function signOut() {
-    await forget('signed out');
+    await forget('signed out', true);
     return status();
   }
 
   return { status, saveIds, signIn, signOut, test, getAccessToken, graph, bases };
+}
+
+// ---- settings copied to another stick ----
+// The sign-in stays on the stick it was made on. A copy of tools.json for
+// another stick keeps the IDs but never msGraph.refresh.
+function withoutSignIn(cfg) {
+  if (!isObj(cfg)) return cfg;
+  const out = JSON.parse(JSON.stringify(cfg));
+  if (isObj(out[KEY]) && 'refresh' in out[KEY]) delete out[KEY].refresh;
+  return out;
+}
+// Are two tools.json texts the same settings, apart from the sign-in? (A copy
+// made by Make boot stick never has the sign-in, so it would otherwise always
+// look different from this PC's.)
+function sameSettingsApartFromSignIn(aText, bText) {
+  let a; let b;
+  try { a = JSON.parse(String(aText)); b = JSON.parse(String(bText)); } catch { return false; }
+  if (!isObj(a) || !isObj(b)) return false;
+  return JSON.stringify(withoutSignIn(a)) === JSON.stringify(withoutSignIn(b));
 }
 
 // ---- IPC ----
@@ -480,4 +517,4 @@ function register(ipcMain, auth, deps) {
   });
 }
 
-module.exports = { createMsAuth, register, startLoopback, authorizeUrl, pkce, newState, isGuid, aadstsOf, classify, pack, unpack, MsError, MSG, SCOPE, KEY, LOGIN, GRAPH };
+module.exports = { createMsAuth, register, withoutSignIn, sameSettingsApartFromSignIn, startLoopback, authorizeUrl, pkce, newState, isGuid, aadstsOf, classify, pack, unpack, MsError, MSG, SCOPE, KEY, LOGIN, GRAPH };

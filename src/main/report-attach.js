@@ -12,9 +12,13 @@
 //   5. the ticket is read every 15 seconds for up to 5 minutes until the file
 //      shows (same name, or one more attachment than before);
 //   6. the OneDrive copy is deleted for good (permanentDelete, or DELETE when
-//      that is refused), whatever happened, in a finally.
+//      that is refused), whatever happened, in a finally. If the upload's
+//      answer was lost, the random name is looked up so a stored copy goes too.
+// Before anything leaves the PC, the PDF's bytes must still match the SHA-256
+// main recorded when it saved them (report-ipc), so only that PDF is sent.
 // Nothing is ever retried by itself: a slow success plus a retry would give
-// two copies. Try again first reads the ticket for the name sent last time.
+// two copies. Try again first reads the ticket for the name sent last time
+// (also after a 5xx from Syncro, which does not prove the file wasn't taken).
 // No sharing link is made. The download link, tokens and the customer's name
 // never reach the renderer or the log; the log gets step names and HTTP
 // status only.
@@ -44,6 +48,7 @@ const MSG = {
   notCollected: 'Syncro didn’t pick up the report within 5 minutes. It may still appear. Refresh the ticket in Syncro. If it isn’t there, add the PDF by hand.',
   noPdf: 'Save this report as a PDF first, so the right PDF goes on the ticket.',
   pdfGone: 'The saved PDF could not be found. It may have been moved or deleted. Save it again, then click Try again.',
+  pdfChanged: 'The saved PDF has been changed since TM Toolset saved it, so it wasn’t sent. Save the report as a PDF again, then click Try again.',
   busy: 'The PDF is already being added to a ticket. Wait for that to finish.',
   bad: 'That request was not understood, so nothing was sent. Try again.',
   appfolder: 'OneDrive refused the app folder. Ask the developer to switch to the Files.ReadWrite fallback.',
@@ -135,6 +140,20 @@ function createAttacher(deps) {
       return 'left';
     } catch { return 'left'; }
   }
+  // The upload's answer was lost: look the random name up in the app folder,
+  // so a copy that did get stored is deleted now, not at the next start-up.
+  // Returns the item, null when it is not there, or 'unknown'.
+  async function findTemp(name) {
+    if (!TEMP_RE.test(String(name || ''))) return 'unknown';
+    try {
+      const r = await auth.graph('GET', '/me/drive/special/approot:/' + name + '?$select=id,name,parentReference', { step: 'delete' });
+      if (r.status === 404) return null;
+      const j = r.status === 200 && isObj(r.json) ? r.json : null;
+      const driveId = j && j.parentReference && j.parentReference.driveId;
+      if (j && j.name === name && ID_RE.test(String(j.id || '')) && ID_RE.test(String(driveId || ''))) return { id: String(j.id), driveId: String(driveId) };
+      return 'unknown';
+    } catch { return 'unknown'; }
+  }
   function logRemoved(how) {
     if (how === 'deleted') log('report attach', 'temp file deleted', 'ok');
     else if (how === 'recycled') log('report attach', 'temp file deleted', 'recycle bin', 'permanent delete refused; it stays in the OneDrive recycle bin until emptied');
@@ -149,6 +168,13 @@ function createAttacher(deps) {
     try { stat = await fsp.stat(pdf.path); } catch { throw new StepError('noPdf', MSG.pdfGone, 'check', 0); }
     if (!stat.isFile()) throw new StepError('noPdf', MSG.pdfGone, 'check', 0);
     if (stat.size >= MAX_BYTES) throw new StepError('tooLarge', MSG.tooLarge, 'check', 0, false);
+    // Only the very PDF main made for this ticket goes out: its bytes must
+    // still match what was written when it was saved.
+    let bytes;
+    try { bytes = await fsp.readFile(pdf.path); } catch { throw new StepError('noPdf', MSG.pdfGone, 'check', 0); }
+    if (bytes.length >= MAX_BYTES) throw new StepError('tooLarge', MSG.tooLarge, 'check', 0, false);
+    const sha = crypto.createHash('sha256').update(bytes).digest('hex');
+    if (typeof pdf.sha256 !== 'string' || !pdf.sha256 || pdf.sha256 !== sha) throw new StepError('noPdf', MSG.pdfChanged, 'check', 0);
     const st = await auth.status();
     if (!st.configured) throw new MsError('notSetUp');
     if (!st.signedIn) throw new MsError('signin');
@@ -172,7 +198,7 @@ function createAttacher(deps) {
     if (!/^\d{1,12}$/.test(id) || String(lk.ticket.number) !== ticketNumber) throw new StepError('notFound', notFound(ticketNumber), 'lookup', 0, false);
 
     // ---- what is on the ticket now; did the last send arrive late? ----
-    const pdfKey = [pdf.path, stat.size, Math.round(stat.mtimeMs)].join('|');
+    const pdfKey = [pdf.path, sha].join('|');
     const prev = pending.get(id);
     const same = !!(prev && prev.pdfKey === pdfKey);
     const before = await readAttachments(base, syn.token, id, 'recheck', ticketNumber);
@@ -185,14 +211,19 @@ function createAttacher(deps) {
 
     // ---- 2. into the app folder ----
     await auth.getAccessToken();
-    let bytes;
-    try { bytes = await fsp.readFile(pdf.path); } catch { throw new StepError('noPdf', MSG.pdfGone, 'check', 0); }
-    if (bytes.length >= MAX_BYTES) throw new StepError('tooLarge', MSG.tooLarge, 'check', 0, false);
     let item = null;
+    // Set once the upload was sent and its answer did not say for certain
+    // that nothing was stored (answer lost, or a 2xx without the item's ids).
+    let maybeStored = false;
+    const tempName = crypto.randomUUID() + '.pdf';
     try {
-      const up = await auth.graph('PUT', '/me/drive/special/approot:/' + crypto.randomUUID() + '.pdf:/content?@microsoft.graph.conflictBehavior=fail', {
-        step: 'upload', body: bytes, headers: { 'Content-Type': 'application/pdf' }, timeoutMs: 120000,
-      });
+      let up;
+      try {
+        up = await auth.graph('PUT', '/me/drive/special/approot:/' + tempName + ':/content?@microsoft.graph.conflictBehavior=fail', {
+          step: 'upload', body: bytes, headers: { 'Content-Type': 'application/pdf' }, timeoutMs: 120000,
+        });
+      } catch (e) { if (e && e.code === 'offline') maybeStored = true; throw e; }
+      if (up.status === 200 || up.status === 201 || up.status >= 500) maybeStored = true;
       if (up.status === 200 || up.status === 201) {
         const j = up.json || {};
         const driveId = j.parentReference && j.parentReference.driveId;
@@ -225,7 +256,10 @@ function createAttacher(deps) {
       pending.set(id, { filename, pdfKey });
       const post = await syncroCall(base, syn.token, 'POST', '/tickets/' + id + '/attach_file_url', { files: [{ url, filename }] }, 'syncro');
       if (post.status < 200 || post.status >= 300) {
-        pending.delete(id);
+        // A 5xx (often a gateway timing out) does not say Syncro didn't take
+        // it, so Try again must still look for this name first. Only a
+        // refusal (4xx) means for certain that nothing was taken.
+        if (post.status < 500) pending.delete(id);
         if (post.status === 401 || post.status === 403) throw new StepError('syncroAuth', MSG.syncroAuth, 'syncro', post.status);
         if (post.status === 404) throw new StepError('notFound', notFound(ticketNumber), 'syncro', post.status, false);
         if (post.status === 429) throw new StepError('syncroBusy', MSG.syncroBusy, 'syncro', post.status);
@@ -254,6 +288,11 @@ function createAttacher(deps) {
       throw new StepError('notCollected', MSG.notCollected, 'confirm', 0);
     } finally {
       // ---- 6. the OneDrive copy goes, whatever happened ----
+      if (!item && maybeStored) {
+        const found = await findTemp(tempName);
+        if (found === 'unknown') logRemoved('left');
+        else if (found) item = found;
+      }
       if (item) logRemoved(await removeTemp(item));
     }
   }

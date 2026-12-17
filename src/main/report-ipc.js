@@ -303,6 +303,7 @@ function register(ipcMain, deps) {
   let pdfBusy = false;
   let lastPdfPath = '';
   let lastPdfTicket = '';
+  let lastPdfSha = ''; // SHA-256 of the bytes written, so only that very PDF goes to a ticket
   // Nothing is being made at start-up, so any page left in the temp folder is
   // from a run that was cut off.
   try { sweepTmpPages(os.tmpdir()).catch(() => {}); } catch { /* best effort */ }
@@ -347,6 +348,7 @@ function register(ipcMain, deps) {
       await fsp.writeFile(picked.filePath, pdf);
       lastPdfPath = picked.filePath;
       lastPdfTicket = ticket;
+      lastPdfSha = crypto.createHash('sha256').update(pdf).digest('hex');
       log('report', 'pdf', 'saved', '1 file');
       return { ok: true, data: { name: path.basename(picked.filePath) } };
     } catch (e) {
@@ -378,7 +380,7 @@ function register(ipcMain, deps) {
       getSyncro: d.getSyncro,
       lookupTicket: d.lookupTicket,
       syncro: d.syncro,
-      getPdf: () => ({ path: lastPdfPath, ticket: lastPdfTicket }),
+      getPdf: () => ({ path: lastPdfPath, ticket: lastPdfTicket, sha256: lastPdfSha }),
       log,
       bases: d.attachBases,
       timing: d.attachTiming,
