@@ -1,6 +1,6 @@
 {
-  "version": "0.86.0",
-  "notes": "Customer report rework: the job records what it did, Finish runs the after-checks and opens a before-and-after report, Save as PDF, and Send to Syncro posts a private technician note plus a customer summary (or a private note only).",
-  "zip": "tmtoolset-app-0.86.0.zip",
-  "sha256": "b375bd9d3398a341c6a7e421d81c1ae6d528c45a43df1d0a18e6ba21bdeeefa1"
+  "version": "0.87.0",
+  "notes": "Boot repair screen: rebuilds a PC's Windows boot files from a menu instead of the command line (bench mode or rescue stick), with a plan to check first, live progress, a backup of the old boot files and an optional Syncro note. Not for customer PCs until the Windows bench tests pass.",
+  "zip": "tmtoolset-app-0.87.0.zip",
+  "sha256": "d721fdd91a8ff9be155312baff19ae09b0bec47fe4e02db540b1ea6189223eb4"
 }
