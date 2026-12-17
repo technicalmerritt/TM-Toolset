@@ -2,15 +2,19 @@
 // IPC for Boot repair (the Boot repair screen, bootrepair-ui.js).
 //
 //   bootRepair:scan          (none)                 -> installs, each with an opaque key
-//   bootRepair:plan          { key, cert }          -> the plan (plain words + commands), no changes
-//   bootRepair:run           { planId, fresh }      -> asks in main's own dialog, then repairs
-//   bootRepair:formatEsp     { planId, confirm }    -> typed "FORMAT <disk>" + ticked box in main's dialog
+//   bootRepair:plan          { key, cert, health }  -> the plan (plain words + commands), no changes
+//   bootRepair:run           { planId, fresh, health } -> asks in main's own dialog, then repairs
+//   bootRepair:formatEsp     { planId, confirm, health } -> typed "FORMAT <disk>" + ticked box in main's dialog
 //   bootRepair:cancel        (none)                 -> { cancelled } or { tooLate } (or { idle })
 //   bootRepair:openBackup    (none)                 -> shows the last backup folder main recorded
 //   bootRepair:placeConsole  (none)                 -> puts TM-BootFix.cmd next to TM Toolset.exe
 //   event bootRepair:progress { step, msg, canCancel }
 //
 // Every handler returns { ok: true, data } or { ok: false, error[, code, cancelled] }.
+//
+// health (optional) is Drive Health's reading of the same disk as the page has it:
+// { state, pct } only (rules.cleanHint). It can only make the drive health worse
+// than the engine's own check, never better (rules.worseHealth).
 //
 // The page never sends a disk number, letter, GUID or path: only a key from the
 // last scan (10 minutes) or a plan id (10 minutes, single use). The engine
@@ -128,7 +132,7 @@ function register(ipcMain, deps) {
     const warnings = [...new Set((Array.isArray(x.warnings) ? x.warnings : []).filter((w) => rules.WARNINGS[w]))].map((w) => ({ id: w, text: rules.warningText(w) }));
     const b = x.backup && FOLDER.test(String(x.backup.folder || '')) ? { folder: x.backup.folder, files: Number(x.backup.files) || 0, bytes: Number(x.backup.bytes) || 0 } : null;
     return {
-      ok: !!x.ok, verified: !!x.verified, code: String(x.code || ''), message: x.ok ? (x.verified ? 'The boot files were rebuilt and checked.' : '') : rules.messageFor(x.code),
+      ok: !!x.ok, verified: !!x.verified, code: String(x.code || ''), detail: rules.letterDetail(x.detail), how: rules.letterHow(x.how), recovery: rules.recoveryState(x.recovery), message: x.ok ? (x.verified ? 'The boot files were rebuilt and checked.' : '') : rules.messageFor(x.code, x.detail),
       checks, warnings, backup: b,
       bcdbootExit: Number.isInteger(x.bcdbootExit) ? x.bcdbootExit : null,
       output: String(x.output || '').replace(/[^\x09\x0A\x20-\x7E]/g, ' ').slice(0, 2000),
@@ -149,7 +153,8 @@ function register(ipcMain, deps) {
     try { args = rules.engineArgs(e, { mode, fresh: !!(opts && opts.fresh), backupRoot: root, cancelFile: job.cancelFile, appLetters: appLetters() }); }
     catch { state.job = null; return fail('bad-args'); }
     const t0 = now();
-    log(mode === 'format' ? 'format start' : 'repair start', '', rules.logDetail({ mode: plan.mode, disk: e.diskNumber, build: e.build, firmware: e.firmware.toLowerCase(), cert: e.cert, fresh: !!(opts && opts.fresh) }));
+    const health = rules.cleanHealth(opts && opts.health ? opts.health : plan.public.health);
+    log(mode === 'format' ? 'format start' : 'repair start', '', rules.logDetail({ mode: plan.mode, disk: e.diskNumber, build: e.build, firmware: e.firmware.toLowerCase(), cert: e.cert, fresh: !!(opts && opts.fresh), health: health.state, smart: opts && opts.smart ? opts.smart.state : undefined }));
     let data = null; let err = null;
     try { data = await runScript(args, RUN_LIMIT_MS, job); } catch (x) { err = x; }
     let letterLeft = false;
@@ -165,10 +170,12 @@ function register(ipcMain, deps) {
       return fail(code, letterLeft ? { warning: rules.warningText('letter-left') } : undefined);
     }
     const res = cleanResult(data);
+    // The health the start confirmation used, for the ticket note (state and % only).
+    res.health = health;
     if (letterLeft) res.warnings.push({ id: 'letter-left', text: rules.warningText('letter-left') });
     if (res.backup) state.lastBackup = win32.join(root, res.backup.folder);
     lastOutcome.set(e.identKey, { next: res.next });
-    log(mode === 'format' ? 'format' : 'repair', res.ok && res.verified ? 'ok' : 'failed', rules.logDetail({ mode: plan.mode, code: res.code || '', disk: e.diskNumber, build: e.build, verified: res.verified, files: res.backup ? res.backup.files : 0, bytes: res.backup ? res.backup.bytes : 0, exit: res.bcdbootExit == null ? undefined : res.bcdbootExit, ms: now() - t0 }));
+    log(mode === 'format' ? 'format' : 'repair', res.ok && res.verified ? 'ok' : 'failed', rules.logDetail({ mode: plan.mode, code: res.code || '', detail: res.detail || undefined, how: res.how || undefined, recovery: res.recovery || undefined, disk: e.diskNumber, build: e.build, verified: res.verified, files: res.backup ? res.backup.files : 0, bytes: res.backup ? res.backup.bytes : 0, exit: res.bcdbootExit == null ? undefined : res.bcdbootExit, ms: now() - t0 }));
     if (res.code === 'cancelled') return { ok: false, cancelled: true, code: 'cancelled', error: rules.messageFor('cancelled'), data: res };
     if (!res.ok) return { ok: false, code: res.code || 'engine-error', error: res.message, data: res };
     return { ok: true, data: res };
@@ -210,7 +217,7 @@ function register(ipcMain, deps) {
       pub.busy = state.busy;
       pub.backupOk = backupRootOk(root, mode);
       if (!pub.backupOk) pub.backupProblem = rules.messageFor('backup-on-ram');
-      log('scan', 'ok', rules.logDetail({ mode, api: String(envInfo.storageApi || ''), installs: pub.installs.length, offered: pub.installs.filter((i) => i.offered).length, protected: pub.protectedCount, skipped: pub.skipped.reduce((n, x) => n + x.count, 0) }));
+      log('scan', 'ok', rules.logDetail({ mode, api: String(envInfo.storageApi || ''), installs: pub.installs.length, offered: pub.installs.filter((i) => i.offered).length, protected: pub.protectedCount, skipped: pub.skipped.reduce((n, x) => n + x.count, 0), failing: pub.installs.filter((i) => i.health && i.health.state === 'failing').length }));
       return { ok: true, data: pub };
     } catch (e) {
       log('scan', 'failed', /Timed out/i.test(String(e && e.message)) ? 'code timeout' : 'code engine-error');
@@ -226,10 +233,11 @@ function register(ipcMain, deps) {
       const k = keys.peek(key);
       if (!k) return fail('stale-key');
       if (!k.entry.offered) return fail(k.entry.why && rules.MESSAGES[k.entry.why] ? k.entry.why : 'not-offered');
-      const r = rules.buildPlan(k.entry, { cert, mode: k.mode, env: k.env, last: lastOutcome.get(rules.identKey(k.entry.ident)) || null });
+      const smart = rules.cleanHint(a && a.health);
+      const r = rules.buildPlan(k.entry, { cert, mode: k.mode, env: k.env, last: lastOutcome.get(rules.identKey(k.entry.ident)) || null, smart });
       if (!r.ok) return fail(r.code);
       const planId = plans.put(r.plan);
-      log('plan', 'ok', rules.logDetail({ mode: k.mode, disk: r.plan.engine.diskNumber, build: r.plan.engine.build, firmware: r.plan.engine.firmware.toLowerCase(), cert: r.plan.engine.cert }));
+      log('plan', 'ok', rules.logDetail({ mode: k.mode, disk: r.plan.engine.diskNumber, build: r.plan.engine.build, firmware: r.plan.engine.firmware.toLowerCase(), cert: r.plan.engine.cert, health: r.plan.public.health.state, smart: smart ? smart.state : undefined }));
       return { ok: true, data: Object.assign({ planId, expiresAt: new Date(plans.expiresAt(planId)).toISOString() }, r.plan.public) };
     } catch { return fail('engine-error'); }
   });
@@ -247,15 +255,19 @@ function register(ipcMain, deps) {
       if (!plan.options.canRepair) return fail('no-repair');
       if (fresh && !plan.options.canFresh) return fail('no-fresh');
       plans.take(planId);   // single use from here on
+      // The latest health: the plan's, made worse by a Drive Health reading that
+      // reached the page after the plan was shown.
+      const smart = rules.cleanHint(a && a.health);
+      const health = rules.worseHealth(plan.public.health, smart);
       state.busy = true;
       try {
         let yes = false;
-        try { yes = typeof d.askDestructive === 'function' && await d.askDestructive(plan.confirm.message, plan.confirm.detail + (fresh ? '\n\nThe old boot menu is set aside and a fresh one is made.' : ''), fresh ? 'Repair with a fresh boot menu' : 'Repair boot files'); }
+        try { yes = typeof d.askDestructive === 'function' && await d.askDestructive(plan.confirm.message, rules.confirmDetail(plan.confirm, health) + (fresh ? '\n\nThe old boot menu is set aside and a fresh one is made.' : ''), fresh ? 'Repair with a fresh boot menu' : 'Repair boot files'); }
         catch { return fail('no-dialog'); }
         if (!yes) { log('repair', 'cancelled', rules.logDetail({ disk: plan.engine.diskNumber })); return { ok: false, cancelled: true, code: 'cancelled', error: rules.messageFor('cancelled') }; }
         // Asked again: another job may have started while the question was on screen.
         if (otherJob()) return fail('other-job');
-        return await runEngine(plan, 'run', { fresh });
+        return await runEngine(plan, 'run', { fresh, health, smart });
       } finally { state.busy = false; }
     } catch { state.busy = false; return fail('engine-error'); }
   });
@@ -273,18 +285,20 @@ function register(ipcMain, deps) {
       if (!plan.options.canFormat || !plan.formatPhrase) return fail('no-format');
       if (!rules.phraseMatches(typed, plan.formatPhrase)) return { ok: false, code: 'phrase', error: 'Type ' + plan.formatPhrase + ' exactly to confirm formatting the boot partition. Nothing was changed.' };
       plans.take(planId);
+      const smart = rules.cleanHint(a && a.health);
+      const health = rules.worseHealth(plan.public.health, smart);
       state.busy = true;
       try {
         let yes = null;
         try {
           yes = await askChecked('Format the boot partition on disk ' + plan.engine.diskNumber + ' and rebuild it?',
-            plan.confirm.detail.replace(/\n\nIts current files[\s\S]*$/, '') + '\n\nEverything on this boot partition is erased, then fresh boot files are written from Windows. A copy of anything readable is taken first. Windows itself is not touched.',
+            rules.confirmDetail(plan.confirm, health).replace(/\n\nIts current files[\s\S]*$/, '') + '\n\nEverything on this boot partition is erased, then fresh boot files are written from Windows. A copy of anything readable is taken first. Windows itself is not touched.',
             'Format and rebuild', 'I understand everything on this boot partition will be erased');
         } catch { yes = null; }
         if (yes === null) return fail('no-dialog');
         if (!yes) { log('format', 'cancelled', rules.logDetail({ disk: plan.engine.diskNumber })); return { ok: false, cancelled: true, code: 'cancelled', error: rules.messageFor('cancelled') }; }
         if (otherJob()) return fail('other-job');
-        return await runEngine(plan, 'format', {});
+        return await runEngine(plan, 'format', { health, smart });
       } finally { state.busy = false; }
     } catch { state.busy = false; return fail('engine-error'); }
   });

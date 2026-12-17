@@ -60,6 +60,11 @@ $script:BasicDataType = '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'
 $script:MaxEspBytes = [int64]2147483648
 $script:ConsoleMode = $false
 $script:Writing = $false
+$script:RefreshTimeoutSec = 15
+$script:RefreshGivenUp = $false
+$script:LetterHow = ''
+$script:HealthTimeoutMs = 20000
+$script:HealthGivenUp = $false
 
 # ---------------------------------------------------------------------------
 # Output helpers
@@ -491,6 +496,72 @@ function Find-FirmwareEntry {
   return (@($Blocks | Where-Object { ('' + $_['device']).ToUpper() -eq $want }).Count -gt 0)
 }
 
+# Is Windows recovery (WinRE) still linked to this Windows' boot entry? From the
+# same read-only 'bcdedit /store <boot partition>\...\BCD /enum all /v' the check
+# already makes: the loader's 'recoverysequence' must name an entry in the store
+# whose device is a RAM disk from a .wim file (how a WinRE entry starts). Element
+# names are not translated; values that are (Yes/No) are never read. bcdboot
+# erases an existing entry's values for this Windows unless /m is used
+# (Microsoft's BCDBoot options), so a repair can drop the link.
+# Returns recovery-linked | recovery-not-linked | recovery-unknown (fixed labels).
+function Test-RecoveryLink {
+  param($Blocks, [string]$LoaderId)
+  $g = '^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$'
+  $id = ('' + $LoaderId).Trim().ToLower()
+  if ($id -notmatch $g) { return 'recovery-unknown' }
+  $ld = @($Blocks | Where-Object { ('' + $_['identifier']).Trim().ToLower() -eq $id })
+  if ($ld.Count -ne 1) { return 'recovery-unknown' }
+  $rs = ('' + $ld[0]['recoverysequence']).Trim().ToLower()
+  if (-not $rs) { return 'recovery-not-linked' }
+  if ($rs -notmatch $g) { return 'recovery-unknown' }
+  $re = @($Blocks | Where-Object { ('' + $_['identifier']).Trim().ToLower() -eq $rs })
+  if ($re.Count -eq 0) { return 'recovery-not-linked' }
+  if ($re.Count -gt 1) { return 'recovery-unknown' }
+  $dev = ('' + $re[0]['device']) + ' ' + ('' + $re[0]['osdevice'])
+  if ($dev -match '(?i)\bramdisk=\S*\.wim\b') { return 'recovery-linked' }
+  return 'recovery-unknown'
+}
+
+# Drive health in the same terms as the Drives tab (renderer/drives-ui.js) when
+# only Windows' own readings are there (no ATA or NVMe pass-through here): health
+# is 100 minus wear, capped at 40 when Windows' health is anything but Healthy
+# (Warning, Unhealthy, or Unknown with live readings on an internal drive, as the
+# Drives tab does); below 55 is Failing, below 85 Caution ('worn'). When only
+# Windows' failure flag says failing, no higher percentage is shown beside it.
+# A USB bridge that does not pass SMART on (no live temperature or power-on
+# hours) gives placeholder zeros, so its wear is never trusted: 'unknown', never
+# a false alarm. Windows' own failure flags (Unhealthy, Warning, Predictive
+# Failure, SMART PredictFailure) make it 'failing' even without a percentage.
+# 'Unknown' health alone (no wear reading) is not a fault.
+# The engine never reads serial numbers, so a bridged drive's wear counts only
+# with live readings (temperature or power-on hours), like the Drives tab's check.
+# R: @{ hs; op; wear; temp; poh; bus; predict }. Returns @{ state; pct }
+# with state ok | worn | failing | unknown and pct 1..100, or -1 when not known.
+function Get-HealthVerdict {
+  param($R)
+  $v = @{ state = 'unknown'; pct = -1 }
+  if (-not $R) { return $v }
+  $num = { param($x) $n = [double]-1; try { if ($null -ne $x -and ('' + $x) -match '^\s*\d+(\.\d+)?\s*$') { $n = [double]$x } } catch { }; return $n }
+  $hs = ('' + $R.hs).Trim().ToLower()
+  if ($hs -eq '0') { $hs = 'healthy' } elseif ($hs -eq '1') { $hs = 'warning' } elseif ($hs -eq '2') { $hs = 'unhealthy' } elseif ($hs -eq '5') { $hs = 'unknown' }
+  $ops = @((('' + $R.op) -split ',') | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
+  $flag = ($R.predict -eq $true) -or ($ops -contains 'predictive failure') -or ($ops -contains '5') -or $hs -eq 'unhealthy' -or $hs -eq 'warning'
+  $bus = ConvertTo-BusName $R.bus
+  $bridged = ($bus -eq 'USB' -or $bus -eq 'SCSI')
+  $live = ((& $num $R.temp) -gt 0) -or ((& $num $R.poh) -gt 0)
+  $placeholder = ($bridged -and -not $live)
+  $wear = & $num $R.wear
+  if ($wear -ge 0 -and $wear -le 255 -and -not $placeholder) {
+    $h = 100 - [math]::Round($wear)
+    if ($hs -eq 'unhealthy' -or $hs -eq 'warning' -or ($hs -and $hs -ne 'healthy' -and $live -and -not $bridged)) { $h = [math]::Min($h, 40) }
+    $v.pct = [int][math]::Max(1, [math]::Min(100, $h))
+  }
+  if ($flag -and $v.pct -ge 55) { $v.pct = -1 }
+  if ($flag) { $v.state = 'failing' }
+  elseif ($v.pct -ge 0) { if ($v.pct -lt 55) { $v.state = 'failing' } elseif ($v.pct -lt 85) { $v.state = 'worn' } else { $v.state = 'ok' } }
+  return $v
+}
+
 # manage-bde -status (English) -> letter -> locked|on|off
 function ConvertFrom-ManageBdeStatus {
   param([string[]]$Lines)
@@ -570,15 +641,66 @@ function New-BackupFolderName {
   return $Now.ToString('yyyy-MM-dd_HHmmss', [Globalization.CultureInfo]::InvariantCulture)
 }
 
-# The partition a letter points at in an inventory, if it is the planned boot
-# partition (same disk identity, offset and partition GUID). Else $null.
-function Find-LetterTarget {
-  param($Inv, [string]$L, $Disk, $Esp)
-  $hit = $null; $n = 0
-  foreach ($d2 in @($Inv.disks)) { foreach ($p2 in @($d2.parts)) { if (('' + $p2.letter) -eq $L) { $hit = @{ d = $d2; p = $p2 }; $n++ } } }
-  if ($n -ne 1) { return $null }
-  if ((Get-DiskIdentity $hit.d) -ne (Get-DiskIdentity $Disk) -or [int64]$hit.p.offset -ne [int64]$Esp.offset -or [int64]$hit.p.size -ne [int64]$Esp.size -or ('' + $hit.p.guid) -ne ('' + $Esp.guid)) { return $null }
-  return $hit
+# Is partition P2 on disk D2 exactly the planned boot partition?
+function Test-IsPlannedPart {
+  param($D2, $P2, $Disk, $Esp)
+  $id = Get-DiskIdentity $Disk
+  if (-not $id -or (Get-DiskIdentity $D2) -ne $id) { return $false }
+  if ([int64]$P2.offset -ne [int64]$Esp.offset -or [int64]$P2.size -ne [int64]$Esp.size) { return $false }
+  return ((('' + $P2.guid).ToUpper()) -eq (('' + $Esp.guid).ToUpper()))
+}
+
+# Does letter L point at exactly the planned boot partition, and nothing else?
+# Two ways to know, and they must not disagree:
+#   1. the inventory lists L on one partition, and it is the planned one;
+#   2. the mount manager says L is volume MountVol (mountvol L:\ /L), that is the
+#      planned boot partition's volume, and the inventory lists that volume on
+#      exactly one partition: the planned one.
+# The Storage service's inventory can lag behind the mount manager (a letter
+# given by mountvol or diskpart, or one it has not caught up with yet), so the
+# letter may be missing from it; the volume GUID path does not change with the
+# letter, so route 2 still holds. A letter the inventory shows on another
+# partition, or on two, is always refused.
+# A clone of the planned disk (same disk ID, partition IDs, offsets and sizes)
+# cannot be told apart from it, so while two disks carry the planned disk ID
+# nothing is accepted.
+# Returns @{ ok; detail; d; p }. detail ('' when ok): not-seen, points-elsewhere,
+# seen-twice, no-volume-id, two-disks. Fixed labels only, never a GUID or a letter.
+function Test-LetterTarget {
+  param($Inv, [string]$L, $Disk, $Esp, [string]$MountVol)
+  $no = { param($why) return @{ ok = $false; detail = $why; d = $null; p = $null } }
+  $id = Get-DiskIdentity $Disk
+  if (-not $id -or @($Inv.disks | Where-Object { (Get-DiskIdentity $_) -eq $id }).Count -ne 1) { return (& $no 'two-disks') }
+  $byL = @()
+  foreach ($d2 in @($Inv.disks)) { foreach ($p2 in @($d2.parts)) { if (('' + $p2.letter) -eq $L) { $byL += , @{ d = $d2; p = $p2 } } } }
+  if ($byL.Count -gt 1) { return (& $no 'seen-twice') }
+  $invHit = $null
+  if ($byL.Count -eq 1) {
+    if (-not (Test-IsPlannedPart $byL[0].d $byL[0].p $Disk $Esp)) { return (& $no 'points-elsewhere') }
+    $invHit = $byL[0]
+  }
+  $mv = ('' + (Get-VolGuidPath @($MountVol))).ToUpper()
+  $planVol = ('' + (Get-VolGuidPath @($Esp.volPath))).ToUpper()
+  if ($mv) {
+    if ($planVol -and $mv -ne $planVol) { return (& $no 'points-elsewhere') }
+    $byV = @()
+    foreach ($d2 in @($Inv.disks)) { foreach ($p2 in @($d2.parts)) { if ($p2.volPath -and ('' + $p2.volPath).ToUpper() -eq $mv) { $byV += , @{ d = $d2; p = $p2 } } } }
+    if ($byV.Count -gt 1) { return (& $no 'seen-twice') }
+    if ($byV.Count -eq 1) {
+      if (-not (Test-IsPlannedPart $byV[0].d $byV[0].p $Disk $Esp)) { return (& $no 'points-elsewhere') }
+      $h = $byV[0]
+      if ($invHit) { $h = $invHit }
+      return @{ ok = $true; detail = ''; d = $h.d; p = $h.p }
+    }
+    # The mount manager knows the volume but the inventory lists it nowhere: only
+    # the letter in the inventory can say which partition it is (and it agrees,
+    # or the planned volume above would have differed).
+    if ($invHit) { return @{ ok = $true; detail = ''; d = $invHit.d; p = $invHit.p } }
+    return (& $no 'no-volume-id')
+  }
+  # The mount manager was not asked or did not answer: the inventory alone.
+  if ($invHit) { return @{ ok = $true; detail = ''; d = $invHit.d; p = $invHit.p } }
+  return (& $no 'not-seen')
 }
 
 function Limit-Output {
@@ -641,7 +763,7 @@ function Get-InventoryCim {
       $parts += @{
         number = [int]$p.PartitionNumber; guid = $pg; gptType = ('' + $p.GptType).ToLower(); mbrType = $mbr
         isActive = [bool]$p.IsActive; offset = [int64]$p.Offset; size = [int64]$p.Size; letter = $l.ToUpper()
-        volPath = (Get-VolGuidPath $p.AccessPaths)
+        volPath = $(if (Get-VolGuidPath $p.AccessPaths) { Get-VolGuidPath $p.AccessPaths } elseif ($vol) { Get-VolGuidPath @($vol.Path) } else { '' })
         fs = $(if ($vol) { ('' + $vol.FileSystem).Trim().ToUpper() } else { '' })
         free = $(if ($vol -and $null -ne $vol.SizeRemaining) { [int64]$vol.SizeRemaining } else { [int64]-1 })
       }
@@ -734,16 +856,104 @@ function Test-LetterPresent {
   return (@(Get-UsedLetters $null) -contains $L)
 }
 
+# The volume a letter points at, as the mount manager says (mountvol <L>:\ /L).
+# mountvol sees the letter the way this process (and so bcdboot) sees it, so when
+# it runs and does not name a volume, that is the answer: ''. Windows' own volume
+# list (Win32_Volume, the system-wide view) is asked only when this system has no
+# mountvol at all. Never the Storage service's cached view.
+# mountvol's exit code is not documented, so the output decides. It must name
+# exactly one volume (its usage text lists every volume, and that is never an
+# answer), and with a non-zero exit code that volume must be all it printed.
 function Resolve-LetterVolumeGuid {
   param([string]$L)
   $r = Invoke-Native 'mountvol.exe' @(($L + ':\'), '/L')
-  if ($r.exit -ne 0) { return '' }
-  foreach ($ln in $r.out) { $g = Get-VolGuidPath ($ln.Trim()); if ($g) { return $g } }
-  return ''
+  if ($r.missing) { return (Get-LetterVolumeFromWmi $L) }
+  $lines = @(@($r.out) | ForEach-Object { ('' + $_).Trim() } | Where-Object { $_ -ne '' })
+  $vols = @($lines | ForEach-Object { Get-VolGuidPath $_ } | Where-Object { $_ } | ForEach-Object { $_.ToUpper() } | Select-Object -Unique)
+  $any = @($lines | Where-Object { $_ -match '\\\\\?\\Volume\{' })
+  if ($vols.Count -ne 1 -or $any.Count -ne 1) { return '' }
+  if ($r.exit -ne 0 -and $lines.Count -ne 1) { return '' }
+  return (Get-VolGuidPath $any[0])
+}
+
+function Get-LetterVolumeFromWmi {
+  param([string]$L)
+  if ($L -notmatch '^[A-Za-z]$') { return '' }
+  if (-not (Get-Command Get-CimInstance -ErrorAction SilentlyContinue)) { return '' }
+  try {
+    $v = @(Get-CimInstance -ClassName Win32_Volume -Filter ("DriveLetter = '" + $L.ToUpper() + ":'") -ErrorAction Stop)
+    if ($v.Count -ne 1) { return '' }
+    return (Get-VolGuidPath @($v[0].DeviceID))
+  } catch { return '' }
+}
+
+# Asks the Storage service to read the disks again (its view can lag behind the
+# mount manager: a letter given by mountvol or diskpart, or one it has not caught
+# up with yet). Not every system has it (older or cut-down rescue systems).
+# Each refresh is given at most RefreshTimeoutSec (15 s); one that runs over (a dying
+# drive can make the rescan crawl) is stopped and no more are asked for in this run.
+function Update-StorageCache {
+  if ($script:Ctx.storageApi -ne 'cim' -or $script:RefreshGivenUp) { return }
+  if (-not (Get-Command Update-HostStorageCache -ErrorAction SilentlyContinue)) { return }
+  $limit = 15
+  if ($script:RefreshTimeoutSec -is [int] -and $script:RefreshTimeoutSec -gt 0) { $limit = $script:RefreshTimeoutSec }
+  $j = $null
+  try {
+    $j = Update-HostStorageCache -AsJob -ErrorAction Stop
+    if (-not $j) { return }
+    if (-not (Wait-Job -Job $j -Timeout $limit)) {
+      $script:RefreshGivenUp = $true
+      try { Stop-Job -Job $j -ErrorAction SilentlyContinue } catch { }
+    }
+  } catch {
+  } finally {
+    if ($j) { try { Remove-Job -Job $j -Force -ErrorAction SilentlyContinue } catch { } }
+  }
+}
+
+function Wait-Ms {
+  param([int]$Ms)
+  Start-Sleep -Milliseconds $Ms
+}
+
+# Up to about 3 seconds for a removed letter to go (letters change a moment after the call).
+function Wait-LetterGone {
+  param([string]$L)
+  for ($i = 0; $i -lt 6; $i++) {
+    if (-not (Test-LetterPresent $L)) { return $true }
+    Wait-Ms 500
+  }
+  return (-not (Test-LetterPresent $L))
+}
+
+# diskpart by disk and partition number, only after the disk's identity is read
+# again and diskpart shows that partition number is the planned partition (offset
+# and partition ID). Verb: assign or remove. remove only goes ahead while diskpart
+# shows L on that partition: its docs only say it removes "from the volume with
+# focus", so a letter held by anything else is never handed to it.
+function Invoke-DiskpartLetter {
+  param($Disk, $Part, [string]$L, [string]$Verb)
+  if (@('assign', 'remove') -notcontains $Verb) { return $false }
+  if ($L -notmatch '^[A-Za-z]$') { return $false }
+  $dd = Invoke-Diskpart @("select disk $($Disk.number)", 'detail disk')
+  $det = ConvertFrom-DiskpartDetailDisk $dd.out
+  $want = $Disk.guid
+  if (-not $want) { $want = $Disk.signature }
+  if (-not $want -or -not $det.ok -or $det.diskId -ne ('' + $want).ToUpper()) { return $false }
+  $dp = Invoke-Diskpart @("select disk $($Disk.number)", "select partition $($Part.number)", 'detail partition')
+  if ($dp.exit -ne 0) { return $false }
+  $pd = ConvertFrom-DiskpartDetailPartition $dp.out
+  if (-not $pd.ok -or [int64]$pd.offset -ne [int64]$Part.offset) { return $false }
+  if ($Part.guid -and ('' + $pd.partId).ToUpper() -ne ('' + $Part.guid).ToUpper()) { return $false }
+  if ($Verb -eq 'remove' -and $pd.letter -ne $L.ToUpper()) { return $false }
+  $r = Invoke-Diskpart @("select disk $($Disk.number)", "select partition $($Part.number)", "$Verb letter=$L")
+  return ($r.exit -eq 0)
 }
 
 function Add-TempLetter {
   param($Disk, $Part, [string]$L)
+  $script:LetterHow = ''
+  $claimed = ''
   if ($script:Ctx.storageApi -eq 'cim') {
     try {
       $dk = Get-Disk -Number $Disk.number -ErrorAction Stop
@@ -756,9 +966,20 @@ function Add-TempLetter {
       if ([int64]$p.Offset -ne [int64]$Part.offset -or [int64]$p.Size -ne [int64]$Part.size) { return $false }
       if ($Part.guid) { $pg = ''; if (('' + $p.Guid) -match '^\{?[0-9A-Fa-f-]{36}\}?$') { $pg = ('{' + ('' + $p.Guid).Trim('{', '}') + '}').ToUpper() }; if ($pg -ne ('' + $Part.guid).ToUpper()) { return $false } }
       Add-PartitionAccessPath -InputObject $p -AccessPath ($L + ':\') -ErrorAction Stop
-      return $true
+      $claimed = 'storage'
+      if (Test-LetterPresent $L) { $script:LetterHow = 'storage'; return $true }
     } catch { }
-    if ($Part.volPath) { $r = Invoke-Native 'mountvol.exe' @(($L + ':\'), $Part.volPath); return ($r.exit -eq 0) }
+    # The Storage service can refuse a letter for an EFI system partition: give it
+    # by the volume's own name instead, then (Microsoft's documented way for an ESP)
+    # by diskpart. A way that reports success but leaves no letter (mountvol's exit
+    # code is not documented) does not stop the next one being tried. Whichever gave
+    # it, the letter is checked before anything is read or written.
+    if ($Part.volPath) {
+      $r = Invoke-Native 'mountvol.exe' @(($L + ':\'), $Part.volPath)
+      if ($r.exit -eq 0) { $claimed = 'mountvol'; if (Test-LetterPresent $L) { $script:LetterHow = 'mountvol'; return $true } }
+    }
+    if (Invoke-DiskpartLetter $Disk $Part $L 'assign') { $script:LetterHow = 'diskpart'; return $true }
+    if ($claimed) { $script:LetterHow = $claimed; return $true }
     return $false
   }
   # diskpart: by number, only after the disk's identity is read again.
@@ -768,6 +989,7 @@ function Add-TempLetter {
   if (-not $want) { $want = $Disk.signature }
   if (-not $det.ok -or $det.diskId -ne $want) { return $false }
   $r = Invoke-Diskpart @("select disk $($Disk.number)", "select partition $($Part.number)", "assign letter=$L")
+  if ($r.exit -eq 0) { $script:LetterHow = 'diskpart' }
   return ($r.exit -eq 0)
 }
 
@@ -775,21 +997,49 @@ function Remove-TempLetter {
   param($Disk, $Part, [string]$L)
   if ($script:Ctx.storageApi -eq 'cim') {
     try {
+      Update-StorageCache
       $p = Get-Partition -DiskNumber $Disk.number -PartitionNumber $Part.number -ErrorAction Stop
       Remove-PartitionAccessPath -InputObject $p -AccessPath ($L + ':\') -ErrorAction Stop
-      return $true
+      if (Wait-LetterGone $L) { return $true }
     } catch { }
   }
   if ($script:Ctx.storageApi -ne 'cim') {
-    $r = Invoke-Diskpart @("select disk $($Disk.number)", "select partition $($Part.number)", "remove letter=$L")
-    if ($r.exit -eq 0) { return $true }
+    if (Invoke-DiskpartLetter $Disk $Part $L 'remove') { return $true }
   }
-  # Last resort: mountvol, only while the letter still points at the boot partition.
-  if (-not $Part.volPath) { return $false }
-  $now = Resolve-LetterVolumeGuid $L
-  if (-not $now -or $now.ToUpper() -ne ('' + $Part.volPath).ToUpper()) { return $false }
-  $r = Invoke-Native 'mountvol.exe' @(($L + ':\'), '/D')
-  return ($r.exit -eq 0)
+  # mountvol, only while the letter still points at the boot partition (whichever way it was given).
+  if ($Part.volPath) {
+    $now = Resolve-LetterVolumeGuid $L
+    if ($now -and $now.ToUpper() -eq ('' + $Part.volPath).ToUpper()) {
+      $r = Invoke-Native 'mountvol.exe' @(($L + ':\'), '/D')
+      if ($r.exit -eq 0 -and (Wait-LetterGone $L)) { return $true }
+    }
+  }
+  # Storage service tier, last: diskpart takes L off that one partition only.
+  if ($script:Ctx.storageApi -eq 'cim' -and (Invoke-DiskpartLetter $Disk $Part $L 'remove')) { return (Wait-LetterGone $L) }
+  return $false
+}
+
+# Checks letter L points at exactly the planned boot partition (Test-LetterTarget),
+# asking again for up to about 10 seconds: a letter shows up a moment after it is
+# given, and the Storage service's view is refreshed before each new look. A letter
+# seen on another partition, or on two, is refused at once. FirstInv: an inventory
+# just read (used for the first look). Returns @{ ok; detail; d; p }.
+function Confirm-LetterTarget {
+  param([string]$L, $Disk, $Esp, $FirstInv)
+  $waits = @(0, 500, 1000, 1500, 2000, 2500, 2500)
+  $last = 'not-seen'
+  for ($i = 0; $i -lt $waits.Count; $i++) {
+    if ($waits[$i] -gt 0) { Wait-Ms $waits[$i] }
+    $inv = $null
+    if ($i -eq 0 -and $FirstInv) { $inv = $FirstInv } else { if ($i -gt 0) { Update-StorageCache }; $inv = Get-Inventory }
+    if (-not $inv -or $inv.code) { continue }
+    if (-not (Test-LetterPresent $L)) { $last = 'not-seen'; continue }
+    $t = Test-LetterTarget $inv $L $Disk $Esp (Resolve-LetterVolumeGuid $L)
+    if ($t.ok) { return $t }
+    $last = $t.detail
+    if ($t.detail -eq 'points-elsewhere' -or $t.detail -eq 'seen-twice') { return $t }
+  }
+  return @{ ok = $false; detail = $last; d = $null; p = $null }
 }
 
 function Test-CancelRequested {
@@ -1067,6 +1317,89 @@ function Get-SecureBootDbx {
   try { return [byte[]](Get-SecureBootUEFI -Name dbx -ErrorAction Stop).Bytes } catch { return $null }
 }
 
+# Runs Script (text) in a separate runspace of this process with ArgList, and waits
+# at most TimeoutMs. True when it finished in time. One that runs over (a dying
+# drive or a stuck WMI provider can hang a read) is asked to stop and left behind;
+# it never holds up the scan, and it ends with the process.
+function Invoke-TimeLimited {
+  param([string]$Script, [object[]]$ArgList, [int]$TimeoutMs)
+  $ps = $null; $rs = $null
+  try {
+    $rs = [runspacefactory]::CreateRunspace()
+    $rs.Open()
+    $ps = [powershell]::Create()
+    $ps.Runspace = $rs
+    [void]$ps.AddScript($Script)
+    foreach ($a in @($ArgList)) { [void]$ps.AddArgument($a) }
+    $h = $ps.BeginInvoke()
+    if ($h.AsyncWaitHandle.WaitOne([math]::Max(1, $TimeoutMs))) {
+      try { [void]$ps.EndInvoke($h) } catch { }
+      try { $ps.Dispose(); $rs.Dispose() } catch { }
+      return $true
+    }
+    try { [void]$ps.BeginStop($null, $null) } catch { }
+    return $false
+  } catch {
+    try { if ($ps) { $ps.Dispose() }; if ($rs) { $rs.Dispose() } } catch { }
+    return $false
+  }
+}
+
+# The health read itself (run by Read-DiskHealth in its own runspace). Per disk
+# number: Windows' health and operational status, the reliability counter (wear,
+# temperature, power-on hours), the bus, and SMART's failure prediction
+# (MSStorageDriver_FailurePredictStatus, matched to a disk number through
+# Win32_DiskDrive's device path, or Win32_DiskDrive saying 'Pred Fail'). Serial
+# numbers are never read; device paths stay inside this script. Each
+# disk's record is stored as soon as it is read, so a later read that hangs only
+# leaves the disks after it unknown. Any part that is missing (WinPE, a USB bridge)
+# is simply left out.
+function Get-HealthReadScript {
+  return @'
+  param($Numbers, $Out)
+  $ErrorActionPreference = 'Stop'
+  $ProgressPreference = 'SilentlyContinue'
+  $pds = @{}
+  try { foreach ($pd in @(Get-PhysicalDisk)) { $pds[('' + $pd.DeviceId)] = $pd } } catch { }
+  foreach ($n in @($Numbers)) {
+    $k = '' + $n
+    $pd = $pds[$k]
+    if (-not $pd) { continue }
+    $r = @{ hs = ('' + $pd.HealthStatus); op = ((@($pd.OperationalStatus) | ForEach-Object { '' + $_ }) -join ','); bus = ('' + $pd.BusType); wear = $null; temp = $null; poh = $null; predict = $null }
+    try {
+      $rc = $pd | Get-StorageReliabilityCounter
+      if ($rc) { $r.wear = $rc.Wear; $r.temp = $rc.Temperature; $r.poh = $rc.PowerOnHours }
+    } catch { }
+    $Out[$k] = $r
+  }
+  try {
+    $byPnp = @{}
+    foreach ($d in @(Get-CimInstance -ClassName Win32_DiskDrive)) {
+      $byPnp[('' + $d.PNPDeviceID).ToUpper()] = '' + $d.Index
+      if (('' + $d.Status) -eq 'Pred Fail' -and $Out.ContainsKey('' + $d.Index)) { $Out['' + $d.Index].predict = $true }
+    }
+    foreach ($s in @(Get-CimInstance -Namespace 'root\wmi' -ClassName MSStorageDriver_FailurePredictStatus)) {
+      $inst = (('' + $s.InstanceName).ToUpper()) -replace '_\d+$', ''
+      if ($byPnp.ContainsKey($inst)) { $k = $byPnp[$inst]; if ($Out.ContainsKey($k) -and [bool]$s.PredictFailure) { $Out[$k].predict = $true } }
+    }
+  } catch { }
+'@
+}
+
+# Health readings for these disk numbers: number (text) -> raw record. Given at
+# most HealthTimeoutMs (20 s) in all; what was read by then is kept, the rest is
+# unknown, and no more reads are asked for in this run.
+function Read-DiskHealth {
+  param([int[]]$Numbers)
+  $out = [hashtable]::Synchronized(@{})
+  if (-not $Numbers -or $script:HealthGivenUp) { return $out }
+  $limit = 20000
+  if ($script:HealthTimeoutMs -is [int] -and $script:HealthTimeoutMs -gt 0) { $limit = $script:HealthTimeoutMs }
+  $done = Invoke-TimeLimited (Get-HealthReadScript) @([int[]]$Numbers, $out) $limit
+  if (-not $done) { $script:HealthGivenUp = $true }
+  return $out
+}
+
 function Get-DriveTypeOf {
   param([string]$Root)
   try { return ('' + (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($Root))).DriveType) } catch { return '' }
@@ -1318,6 +1651,18 @@ function Invoke-Scan {
       }
     }
   }
+  # Drive health for each drive holding a Windows install (best effort, time-limited).
+  if ($installs.Count) {
+    Write-Step 'scan' 'Reading drive health'
+    $hr = $null
+    try { $hr = Read-DiskHealth ([int[]]@($installs | ForEach-Object { [int]$_.disk.number } | Select-Object -Unique)) } catch { $hr = $null }
+    foreach ($i in $installs) {
+      $k = '' + $i.disk.number
+      $hv = @{ state = 'unknown'; pct = -1 }
+      if ($hr -and $hr.ContainsKey($k)) { try { $hv = Get-HealthVerdict $hr[$k] } catch { } }
+      $i['health'] = [ordered]@{ state = $hv.state; pct = $hv.pct }
+    }
+  }
   $out.installs = @($installs)
   $out.skipped = @($skip.Keys | Sort-Object | ForEach-Object { [ordered]@{ reason = $_; count = $skip[$_] } })
   return $out
@@ -1336,7 +1681,7 @@ function Add-Check {
 function Invoke-Repair {
   param($P, [string]$Kind)
   $ctx = $script:Ctx
-  $res = [ordered]@{ ok = $false; code = ''; verified = $false; checks = @(); backup = $null; bcdbootExit = $null; output = ''; warnings = @(); next = @(); formatted = $false }
+  $res = [ordered]@{ ok = $false; code = ''; detail = ''; how = ''; recovery = ''; verified = $false; checks = @(); backup = $null; bcdbootExit = $null; output = ''; warnings = @(); next = @(); formatted = $false }
   $assigned = $false; $L = ''; $disk = $null; $esp = $null; $vol = ''
   $fwBefore = $null
   $script:Writing = $false
@@ -1369,13 +1714,23 @@ function Invoke-Repair {
       Write-InProgress $L $esp.volPath
       Write-Marker ('letter ' + $L + ' ' + $esp.volPath)
       $assigned = $true
-      if (-not (Add-TempLetter $disk $esp $L)) {
-        if (-not (Test-LetterPresent $L)) { $assigned = $false; Clear-InProgress; Write-Marker 'letter-removed' }
-        $res.code = 'letter-mismatch'; return $res
+      $added = Add-TempLetter $disk $esp $L
+      $res.how = $script:LetterHow
+      if (-not $added -and -not (Test-LetterPresent $L)) {
+        # A letter can show up a moment after the call that gave it.
+        Wait-Ms 1000
+        if (-not (Test-LetterPresent $L)) { $assigned = $false; Clear-InProgress; Write-Marker 'letter-removed'; $res.code = 'letter-mismatch'; $res.detail = 'assign-failed'; return $res }
       }
-      $inv2 = Get-Inventory
-      $hit = Find-LetterTarget $inv2 $L $disk $esp
-      if (-not $hit) { $res.code = 'letter-mismatch'; return $res }
+      # Given (or there anyway): it must point at exactly the planned boot partition before anything is read or written.
+      $hit = Confirm-LetterTarget $L $disk $esp $null
+      if (-not $hit.ok) {
+        $res.code = 'letter-mismatch'; $res.detail = $hit.detail
+        if (-not $added -and ($hit.detail -eq 'points-elsewhere' -or $hit.detail -eq 'seen-twice')) {
+          # Windows said no and the letter belongs to something else: not ours to remove.
+          $res.detail = 'letter-in-use'; $assigned = $false; Clear-InProgress; Write-Marker 'letter-removed'
+        }
+        return $res
+      }
       $disk = $hit.d; $esp = $hit.p
     }
     # The file system as Windows sees it through the letter (the inventory may not have said).
@@ -1417,7 +1772,10 @@ function Invoke-Repair {
     if ($inv3.code) { $res.code = $inv3.code; return $res }
     $m3 = Test-TargetMatch $P $inv3 $ctx
     if (-not $m3.ok) { $res.code = $m3.code; return $res }
-    if ($P.SameAsWin -ne '1' -and -not (Find-LetterTarget $inv3 $L $disk $esp)) { $res.code = 'letter-mismatch'; return $res }
+    if ($P.SameAsWin -ne '1') {
+      $hit3 = Confirm-LetterTarget $L $disk $esp $inv3
+      if (-not $hit3.ok) { $res.code = 'letter-mismatch'; $res.detail = $hit3.detail; return $res }
+    }
 
     # Point of no return. The marker goes first and the cancel file is read once more after it, so a
     # stop that main accepted just before it saw the marker is still honoured.
@@ -1455,7 +1813,8 @@ function Invoke-Repair {
       $f1 = Test-PathFile ($L + ':\bootmgr'); $f2 = Test-PathFile ($L + ':\Boot\BCD')
       Add-Check $res 'files' ($f1 -and $f2) $(if ($f1 -and $f2) { 'bootmgr and the boot menu are there.' } else { 'bootmgr or the boot menu is missing.' })
     }
-    $bt = Test-BcdStore (ConvertFrom-BcdeditEnum (Get-BcdStoreLines $L $P.Firmware)) $P.WinLetter $L $P.Firmware
+    $blocks = ConvertFrom-BcdeditEnum (Get-BcdStoreLines $L $P.Firmware)
+    $bt = Test-BcdStore $blocks $P.WinLetter $L $P.Firmware
     Add-Check $res 'bcd-loader' $bt.loader $(if ($bt.loader) { 'The boot menu has an entry that starts this Windows.' } else { 'The boot menu has no entry for this Windows.' })
     Add-Check $res 'bcd-default' $bt.default $(if ($bt.default) { 'That entry is the default.' } else { 'That entry is not the default, or the boot manager points elsewhere.' })
     if ($P.Firmware -eq 'UEFI') {
@@ -1463,6 +1822,11 @@ function Invoke-Repair {
       if ($fam -eq 'unknown') { Add-Check $res 'signer' $true 'The boot manager''s certificate could not be read on this system, so it was not checked.'; $res.warnings += 'signer-unchecked' }
       else { Add-Check $res 'signer' ($fam -eq $P.Cert) $(if ($fam -eq $P.Cert) { "Boot manager signed with Microsoft's $fam certificate, as planned." } else { "Boot manager signed with Microsoft's $fam certificate, but $($P.Cert) was planned." }) }
     }
+    # Windows recovery (WinRE), from the same read of the new boot menu. Not a failed
+    # check when the link is gone: Windows starts without it. The page, the ticket
+    # note and the console then say how to switch it back on (reagentc /disable, then /enable).
+    $res.recovery = Test-RecoveryLink $blocks $bt.loaderId
+    if ($res.recovery -eq 'recovery-linked') { Add-Check $res 'recovery' $true 'Windows recovery (the blue recovery screen) is still linked to this Windows.' }
     $bm2 = Test-BackupManifest $dest
     Add-Check $res 'backup' $bm2.ok $(if ($bm2.ok) { 'The copy of the old boot files is complete.' } else { 'The copy of the old boot files could not be checked again.' })
     if ($ctx.mode -eq 'bench' -and $P.Firmware -eq 'UEFI' -and $null -ne $fwBefore) {
@@ -1547,6 +1911,35 @@ function Get-ConsoleBackupRoot {
   return ''
 }
 
+# The drive health line for the console list and the warning before REPAIR (the
+# same words as the app's plan). Only the fixed state and the percentage. In the
+# console this is Windows' own check only; the app also uses Drive Health's full
+# SMART reading (FOLLOWUPS 30i).
+function Get-ConsoleHealthTag {
+  param($H)
+  if (-not $H) { return '' }
+  $p = [int]$H.pct
+  if ($H.state -eq 'failing') { return $(if ($p -ge 0) { ' DRIVE FAILING (' + $p + '% health)' } else { ' DRIVE FAILING' }) }
+  if ($H.state -eq 'worn' -and $p -ge 0) { return (' drive worn (' + $p + '% health)') }
+  return ''
+}
+
+function Get-HealthWarningText {
+  param($H)
+  if (-not $H -or $H.state -ne 'failing') { return '' }
+  $p = [int]$H.pct
+  $head = $(if ($p -ge 0) { 'This drive is failing (' + $p + '% health left).' } else { 'Windows reports this drive as failing.' })
+  return ($head + ' Copy the customer''s data off first: a boot repair writes to the drive and could fail partway on a failing drive.')
+}
+
+function Write-RecoveryNextStep {
+  param($R)
+  if (-not $R -or -not $R.ok -or -not $R.verified -or $R.recovery -eq 'recovery-linked') { return }
+  Write-Host ''
+  Write-Host 'Next step (Windows recovery may not be linked any more):'
+  Write-Host '  When Windows starts, open Command Prompt as administrator and type reagentc /disable, then reagentc /enable. That switches Windows recovery back on: reagentc /info should then say Enabled.'
+}
+
 function Invoke-Console {
   $script:ConsoleMode = $true
   Write-Host ''
@@ -1574,8 +1967,12 @@ function Invoke-Console {
   }
   for ($i = 0; $i -lt $list.Count; $i++) {
     $x = $list[$i]
-    Write-Host ('  {0}. {1} (build {2}) on {3}:  disk {4}, {5} {6} GB, boot partition {7} MB [{8}]' -f ($i + 1), $x.windows.name, $x.windows.build, $x.windows.letter, $x.disk.number, $x.disk.model, $x.disk.sizeGB, $x.boot.sizeMB, $x.boot.status)
+    Write-Host ('  {0}. {1} (build {2}) on {3}:  disk {4}, {5} {6} GB, boot partition {7} MB [{8}]{9}' -f ($i + 1), $x.windows.name, $x.windows.build, $x.windows.letter, $x.disk.number, $x.disk.model, $x.disk.sizeGB, $x.boot.sizeMB, $x.boot.status, (Get-ConsoleHealthTag $x.health))
   }
+  # Only Windows' own health check runs here (no full SMART read, unlike TM
+  # Toolset's Drive Health), so say so rather than imply a drive is fine.
+  Write-Host '  Drive health here is Windows'' own check only (not full SMART), so a failing'
+  Write-Host '  drive can show no warning. If in doubt, copy the customer''s data off first.'
   $pick = Read-Host 'Type the number of the Windows to repair (or press Enter to stop)'
   if ($pick -notmatch '^\d+$' -or [int]$pick -lt 1 -or [int]$pick -gt $list.Count) { Write-Host 'Stopped. Nothing was changed.'; return }
   $x = $list[[int]$pick - 1]
@@ -1596,6 +1993,8 @@ function Invoke-Console {
   Write-Host ('  4. bcdboot ' + (@(Get-BcdbootArgs $P.WinLetter '<letter>' $P.Firmware $P.Locale $P.Cert $script:Ctx.bcdboot) -join ' '))
   Write-Host '  5. Check the new boot menu points at this Windows, then remove the temporary letter.'
   foreach ($w in $x.warnings) { Write-Host ('  Note: ' + $w) }
+  $hw = Get-HealthWarningText $x.health
+  if ($hw) { Write-Host ''; Write-Host ('  WARNING: ' + $hw) }
   $t = Read-Host 'Type REPAIR to go ahead (anything else stops)'
   if ($t.Trim().ToUpper() -ne 'REPAIR') { Write-Host 'Stopped. Nothing was changed.'; return }
   $kind = 'run'
@@ -1604,8 +2003,9 @@ function Invoke-Console {
   if ($kind -eq 'run') {
     $r = Invoke-Repair $P 'run'
     Write-Host ''
-    Write-Host ('Result: ' + $(if ($r.ok -and $r.verified) { 'repaired and checked' } else { 'not repaired (' + $r.code + ')' }))
+    Write-Host ('Result: ' + $(if ($r.ok -and $r.verified) { 'repaired and checked' } else { 'not repaired (' + $r.code + $(if ($r.detail) { ', ' + $r.detail } else { '' }) + $(if ($r.detail -and $r.how) { ', given by ' + $r.how } else { '' }) + ')' }))
     foreach ($c in $r.checks) { Write-Host ('  [' + $(if ($c.ok) { 'ok' } else { '!!' }) + '] ' + $c.text) }
+    Write-RecoveryNextStep $r
     if ($r.output) { Write-Host ''; Write-Host 'bcdboot said:'; Write-Host $r.output }
   }
   $canFormat = ($x.firmware -eq 'UEFI' -and $x.disk.style -eq 'GPT' -and $P.SameAsWin -ne '1') -and (($kind -eq '') -or ($r -and (@($r.next) -contains 'format')))
@@ -1619,8 +2019,9 @@ function Invoke-Console {
   $t = Read-Host 'Are you sure? Type YES'
   if ($t.Trim().ToUpper() -ne 'YES') { Write-Host 'Stopped. Nothing more was changed.'; return }
   $r = Invoke-Repair $P 'format'
-  Write-Host ('Result: ' + $(if ($r.ok -and $r.verified) { 'formatted, rebuilt and checked' } else { 'not repaired (' + $r.code + ')' }))
+  Write-Host ('Result: ' + $(if ($r.ok -and $r.verified) { 'formatted, rebuilt and checked' } else { 'not repaired (' + $r.code + $(if ($r.detail) { ', ' + $r.detail } else { '' }) + $(if ($r.detail -and $r.how) { ', given by ' + $r.how } else { '' }) + ')' }))
   foreach ($c in $r.checks) { Write-Host ('  [' + $(if ($c.ok) { 'ok' } else { '!!' }) + '] ' + $c.text) }
+  Write-RecoveryNextStep $r
 }
 
 # ---------------------------------------------------------------------------
@@ -1634,6 +2035,16 @@ function Write-JsonOut {
   [Console]::Out.WriteLine($j)
 }
 
+# A health read that was given up on (Read-DiskHealth) can still be stuck in a
+# driver or WMI call on its own thread, and PowerShell waits for that thread before
+# the process ends, which would hold up the app (or the console window) long after
+# the answer was written. So once the answer is out, end the process here.
+function Stop-IfReadLeftBehind {
+  if (-not $script:HealthGivenUp -and -not $script:RefreshGivenUp) { return }
+  try { [Console]::Out.Flush(); [Console]::Error.Flush() } catch { }
+  [Environment]::Exit(0)
+}
+
 function Invoke-Main {
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue'
@@ -1642,7 +2053,7 @@ function Invoke-Main {
   $script:Sys32 = [IO.Path]::Combine($root, 'System32')
   if ($BackupRoot -and $BackupRoot -notmatch '^[A-Za-z]:\\[^"*?<>|]*$') { Write-JsonOut ([ordered]@{ ok = $false; code = 'bad-args' }); return }
   if ($CancelFile -and $CancelFile -notmatch '^[A-Za-z]:\\[^"*?<>|]*$') { Write-JsonOut ([ordered]@{ ok = $false; code = 'bad-args' }); return }
-  $r = $null
+  $r = $null; $consoleDone = $false
   try {
     $script:Ctx = Get-EnvInfo
     switch ($Mode) {
@@ -1651,7 +2062,7 @@ function Invoke-Main {
       'format' { $p = Get-RunParams; if (-not (Test-RunParams $p) -or -not $BackupRoot) { $r = [ordered]@{ ok = $false; code = 'bad-args' } } elseif ((Enter-EngineLock 0) -eq 'busy') { $r = [ordered]@{ ok = $false; code = 'busy' } } else { $r = Invoke-Repair $p 'format' } }
       # A run that was just killed (timeout) may take a few seconds to let go.
       'cleanup' { if ((Enter-EngineLock 10000) -eq 'busy') { $r = [ordered]@{ ok = $false; code = 'busy'; removed = $false } } else { $r = Invoke-Cleanup $Letter $VolumeGuid } }
-      'console' { Invoke-Console; return }
+      'console' { Invoke-Console; $consoleDone = $true }
       default { $r = [ordered]@{ ok = $false; code = 'bad-args' } }
     }
   } catch {
@@ -1659,7 +2070,8 @@ function Invoke-Main {
   } finally {
     Exit-EngineLock
   }
-  Write-JsonOut $r
+  if (-not $consoleDone) { Write-JsonOut $r }
+  Stop-IfReadLeftBehind
 }
 
 if ($MyInvocation.InvocationName -ne '.') { Invoke-Main }

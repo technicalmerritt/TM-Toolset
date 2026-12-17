@@ -1,6 +1,6 @@
 {
-  "version": "0.88.0",
-  "notes": "Report PDF to the Syncro ticket: Send to Syncro can now add the report PDF to the ticket's attachments, through a temporary OneDrive copy that is deleted straight after. Needs a one-off Microsoft 365 setup in Settings; until then nothing changes. Try it on a dummy ticket first.",
-  "zip": "tmtoolset-app-0.88.0.zip",
-  "sha256": "d7962c1d7aba73c894af3d02d00ba913b1632097bdbb12fa65ed913dbe11937c"
+  "version": "0.88.2",
+  "notes": "Boot repair now uses the Drives tab's full drive health reading as well as Windows' own, so a drive the Drives tab shows as failing is always warned about before a repair. After a repair, it also says what to try if Windows starts and then stops with a blue screen.",
+  "zip": "tmtoolset-app-0.88.2.zip",
+  "sha256": "0bf19efe0cf9c31f3e0bd3f5adac63280736ab0c2c7d96c1c79e78bf3edac489"
 }

@@ -210,7 +210,7 @@
       return { level: /(fail|bad|unhealth|pred)/.test(wl) ? 'crit' : 'warn', why: 'drive status: ' + h };
     }
     // The same bands as Drive Health: health is 100 minus wear, below 85% is
-    // Caution and below 55% is Failing (drives-ui.js; rules.js uses them too).
+    // Caution and below 55% is Failing (drive-verdict.js; rules.js uses them too).
     if (x.wearPct != null && Number.isFinite(Number(x.wearPct))) {
       const w = Number(x.wearPct);
       if (w >= 46) return { level: 'crit', why: 'wear ' + w + '% (Drive Health: Failing)' };

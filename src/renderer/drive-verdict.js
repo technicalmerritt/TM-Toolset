@@ -1,0 +1,167 @@
+'use strict';
+
+// Drive health verdict: the ONE place the health percentage and its bands are
+// worked out, so Drive Health (drives-ui.js) and Boot repair (bootrepair-ui.js)
+// can never disagree about the same drive. Pure functions only: no DOM, no IPC.
+//
+// Loaded by a <script> tag before drives-ui.js and bootrepair-ui.js, as
+// window.TMDriveVerdict. Main's boot repair rules require the same file for
+// worse() (src/main/bootrepair/rules.js).
+//
+// A serial number is only ever looked at to tell an all-zero placeholder from a
+// real one (serialIsPlaceholder). It is never returned, kept or shown here.
+(function (root) {
+  function arr(v) { return Array.isArray(v) ? v : v == null ? [] : [v]; }
+  function num(v, d = 0) { return typeof v === 'number' && Number.isFinite(v) ? v : d; }
+
+  function attrMap(dr) {
+    const m = {};
+    for (const a of arr(dr.smartAttributes)) if (a && a.id != null) m[a.id] = a;
+    return m;
+  }
+  function rawOf(m, id) { return m[id] ? num(m[id].raw) : 0; }
+
+  // A drive is "bridged" when it's reached through a USB enclosure/adapter or a
+  // SCSI translation layer. Those commonly block the drive's real SMART, so
+  // Windows hands back placeholder telemetry instead.
+  function looksBridged(dr) {
+    const bus = (dr.busType || '').toLowerCase();
+    const iface = (dr.interface || '').toLowerCase();
+    const model = (dr.model || '').toLowerCase();
+    return bus === 'usb' || bus === 'scsi' || iface === 'scsi' ||
+      /\busb\b|scsi disk device|nvme ?& ?sata|sata.?bridge|external/.test(model);
+  }
+  function serialIsPlaceholder(s) {
+    s = (s || '').trim();
+    return !s || /^0+$/.test(s) || /^[Ff]+$/.test(s);
+  }
+  // When a USB bridge blocks SMART, Windows' reliability counters return
+  // placeholder zeros — 0% wear, an all-zero serial, a generic "...SCSI Disk
+  // Device" model. Reading that as a genuine 0% wear / 100% health hides a worn
+  // drive behind a false green ring (exactly what HD Sentinel catches and we
+  // missed). Detect it so we can honestly say "can't read" instead of inventing
+  // a number. Real NVMe-log or ATA-passthrough data is never a placeholder.
+  function smartIsPlaceholder(dr) {
+    if (dr.nvme) return false;
+    if (arr(dr.smartAttributes).length > 0) return false;
+    const src = (dr.smartSource || '').toLowerCase();
+    if (src !== 'reliability-counter' && src !== 'none') return false;
+    const noLiveTelemetry = dr.temperatureC == null && !(num(dr.powerOnHours) > 0);
+    const ph = serialIsPlaceholder(dr.serial);
+    if (looksBridged(dr) && (ph || noLiveTelemetry)) return true; // bridge not passing SMART
+    if (ph && noLiveTelemetry) return true;                       // nothing real at all
+    return false;
+  }
+
+  // ---- Health %: data-integrity focused ----
+  function healthPct(dr, m) {
+    const nv = dr.nvme;
+    if (nv) {
+      let h = 100 - num(nv.percentageUsed);
+      // Available spare is a normalised 0–100 % (validated in drives.ps1), present
+      // only when real NVMe telemetry was read — so a reported 0 is a dead drive,
+      // not an absent field. The old `> 0` guard excluded exactly that worst case,
+      // leaving a spent-spare drive showing ~100% health (green). Catch spare at or
+      // below the drive's own threshold, AND treat 0% spare as effectively dead.
+      if (num(nv.spareThreshold) > 0 && num(nv.availableSpare) <= num(nv.spareThreshold)) h = Math.min(h, 20);
+      if (num(nv.availableSpare) <= 0) h = Math.min(h, 10);
+      if (num(nv.mediaErrors) > 0) h -= Math.min(45, 10 + num(nv.mediaErrors));
+      if (num(nv.criticalWarning) !== 0) h = Math.min(h, 25);
+      const hs = (dr.health || '').toLowerCase();
+      if (hs && hs !== 'healthy') h = Math.min(h, 40);
+      return Math.max(1, Math.min(100, Math.round(h)));
+    }
+    let h = 100;
+    const re = rawOf(m, 5), pend = rawOf(m, 197), unc = rawOf(m, 198) + rawOf(m, 187), crc = rawOf(m, 199);
+    if (re > 0) h -= Math.min(55, 8 + re * 2);
+    if (pend > 0) h -= Math.min(45, 12 + pend * 3);
+    if (unc > 0) h -= Math.min(55, 15 + unc * 3);
+    if (crc > 0) h -= Math.min(12, 2 + crc);
+    // Normalised value vs prefail threshold. The 0xD1 READ THRESHOLDS command is
+    // obsolete; SSDs, NVMe-behind-RAID/VMD and USB bridges routinely return
+    // absent or garbage thresholds, so a HEALTHY attribute can look "<= threshold"
+    // and used to pin health to a false 10%. Only trust a threshold that is a
+    // real prefail band value (1..253) AND is backed by the worst-ever value, and
+    // never hard-fail a drive Windows itself still calls Healthy.
+    const hs = (dr.health || '').toLowerCase();
+    const winHealthy = hs === 'healthy';
+    for (const a of arr(dr.smartAttributes)) {
+      if (a.threshold != null && a.value != null && a.threshold > 0 && a.threshold < 254) {
+        if (a.value <= a.threshold && a.worst != null && a.worst <= a.threshold) {
+          h = Math.min(h, winHealthy ? 56 : 10); // Caution, not Failing, when Windows says Healthy
+        } else if (a.value - a.threshold <= 12) h -= 12;
+      }
+    }
+    h -= num(dr.wearPct);
+    if (hs && hs !== 'healthy') h = Math.min(h, 40);
+    return Math.max(1, Math.min(100, Math.round(h)));
+  }
+
+  // Does this drive actually report SMART we can trust? USB enclosures usually
+  // don't, so we must NOT present a confident "100%" built on nothing.
+  function smartIsKnown(dr) {
+    if (smartIsPlaceholder(dr)) return false;
+    if (dr.nvme) return true;
+    if (arr(dr.smartAttributes).length > 0) return true;
+    const src = (dr.smartSource || '').toLowerCase();
+    if (src === 'nvme-log' || src === 'ata-passthrough') return true;
+    // Reliability counters only count as real if the drive is actually giving
+    // live telemetry. The USB-bridge placeholder (0% wear, all-zero serial, no
+    // temperature/hours) is already excluded by smartIsPlaceholder above; here
+    // we accept genuine live temperature/hours, or a wear figure backed by a
+    // real (non-placeholder) serial.
+    if (src === 'reliability-counter') {
+      if (dr.temperatureC != null || num(dr.powerOnHours) > 0) return true;
+      if (dr.wearPct != null && !serialIsPlaceholder(dr.serial)) return true;
+    }
+    return false;
+  }
+
+  // The bands: 85 and up Healthy, 55 to 84 Caution, below 55 Failing.
+  function healthClass(p) { return p >= 85 ? 'good' : p >= 55 ? 'warn' : 'bad'; }
+  function bandLabel(p) { return p >= 85 ? 'Healthy' : p >= 55 ? 'Caution' : 'Failing'; }
+
+  // The same bands as fixed state codes (Boot repair's words): ok, worn,
+  // failing, or unknown when there is no percentage. pct is -1 when unknown.
+  function stateOf(pct) {
+    if (typeof pct !== 'number' || !Number.isFinite(pct)) return { state: 'unknown', pct: -1 };
+    const p = Math.max(1, Math.min(100, Math.round(pct)));
+    return { state: p >= 85 ? 'ok' : p >= 55 ? 'worn' : 'failing', pct: p };
+  }
+
+  // SMART only (no surface read test): what Drive Health shows for a drive it
+  // has not tested. pct is null when nothing trustworthy could be read.
+  function smart(dr) {
+    const d = dr || {};
+    const placeholder = smartIsPlaceholder(d);
+    const known = !placeholder && smartIsKnown(d);
+    const pct = known ? healthPct(d, attrMap(d)) : null;
+    return { pct, label: pct == null ? (placeholder ? 'Can’t read' : 'Unknown') : bandLabel(pct), known, placeholder };
+  }
+
+  // Two readings of the same drive, as { state, pct }: the worse one wins.
+  // Unknown never hides a known reading; for the same state, the lower known
+  // percentage is kept. Always returns a fresh, cleaned object.
+  const RANK = { unknown: 0, ok: 1, worn: 2, failing: 3 };
+  function cleanState(h) {
+    const st = h && Object.prototype.hasOwnProperty.call(RANK, String(h.state)) ? String(h.state) : 'unknown';
+    const n = Number(h && h.pct);
+    const pct = Number.isInteger(n) && n >= 0 && n <= 100 ? n : -1;
+    return { state: st, pct: st === 'unknown' ? -1 : pct };
+  }
+  function worse(a, b) {
+    const x = cleanState(a), y = cleanState(b);
+    if (RANK[x.state] !== RANK[y.state]) return RANK[x.state] > RANK[y.state] ? x : y;
+    if (x.state === 'unknown') return x;
+    if (x.pct < 0) return y;
+    if (y.pct < 0) return x;
+    return x.pct <= y.pct ? x : y;
+  }
+
+  const api = Object.freeze({
+    arr, num, attrMap, rawOf, looksBridged, serialIsPlaceholder, smartIsPlaceholder, smartIsKnown,
+    healthPct, healthClass, bandLabel, stateOf, smart, cleanState, worse,
+  });
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+  if (root) root.TMDriveVerdict = api;
+})(typeof window !== 'undefined' ? window : null);

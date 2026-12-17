@@ -1694,7 +1694,7 @@ Both reviews passed: privacy and security (four fixes), then correctness
 - Data and Won't start jobs on a bench PC: leave out Health now (29f)?
 - The record follows the first ticket loaded after a job starts (29e).
 
-## 30. Boot repair screen (0.87.0)
+## 30. Boot repair screen (0.87.0 to 0.88.2)
 
 A new **Boot repair** item in the menu, under Boot drive. It rebuilds a PC's
 Windows boot files (the diskpart and bcdboot steps) without the command line.
@@ -1909,6 +1909,282 @@ failed step). Built and tested in a Linux container only.
 **Do not use it on a customer's PC until bench tests 1 to 12 in 30b pass on a
 scrap disk.** Until then, keep using the command line or TM-BootFix.cmd's
 manual steps for real jobs.
+
+### 30f. Temporary letter check (fix after the first bench run)
+
+**What went wrong.** On the first real bench run (0.87.0/0.88.0) "Drive
+checked, still the same one" ticked, then "Give the boot partition a
+temporary drive letter" failed with "The temporary drive letter did not point
+at the boot partition, so nothing was written." Nothing was written, as
+designed.
+
+**Cause (inferred, not yet confirmed on Windows).** The engine checked the
+new letter in one place only: Windows' partition list from the Storage
+cmdlets (Get-Partition), read once, straight after the letter was given.
+Microsoft's documentation says that list is a cache (Update-HostStorageCache
+"re-enumerates Disk, Partition and Volume objects"), and that the Storage
+service may refuse a letter for an EFI partition, in which case the engine
+gives it with mountvol instead. A letter given that way, or one Windows has
+not finished adding, is not in the cached list, so a correct letter looked
+missing. The same check ran again after the backup.
+
+**What changed** (branch fix/bootrepair-letter):
+- The letter is accepted if the partition list shows it on exactly the
+  planned boot partition, **or** if Windows' own drive-letter list (mountvol;
+  Win32_Volume only on a system with no mountvol) says it is the planned
+  partition's volume and the
+  partition list has that volume on exactly the planned partition (same disk
+  ID, offset, size and partition ID). The two must agree. A letter shown on
+  another partition, or on two, is still refused at once.
+- It asks again for up to about 10 seconds, refreshing the Storage list
+  first (when the system has Update-HostStorageCache). Same check after the
+  backup. The diskpart fallback tier is unchanged (no volume IDs there).
+- If giving the letter reports failure but the letter is on the planned
+  partition, the repair carries on; if it is on something else, it is left
+  alone. Removing the letter waits for it to go and still only uses
+  mountvol /D while the letter points at the planned partition. If the
+  Storage cmdlets and mountvol both refuse, diskpart gives the letter (disk
+  ID read again first).
+- Safety review on the same branch: while two connected drives carry the
+  planned disk ID (a clone), no letter is accepted (label `two-disks`).
+  diskpart only gives or removes the letter after `detail partition` shows
+  that partition number is the planned partition (offset and partition ID),
+  and only removes it while diskpart shows the letter on it, in both tiers.
+  Each Update-HostStorageCache is run as a job and given 15 seconds; one that
+  runs over is stopped and no more refreshes are asked for in that run.
+- A failure now adds one sentence saying which part failed, for example
+  "Windows did not show the new letter on the boot partition in time." or
+  "That letter was already in use by another drive." The app log and
+  TM-BootFix.cmd show the same short label (never a letter or an ID).
+
+- Correctness review on the same branch: mountvol's exit code is not
+  documented, so its answer is read from what it prints (exactly one volume;
+  its usage text, which lists every volume, never counts). A way of giving
+  the letter that reports success but leaves no letter no longer stops the
+  next way (Storage cmdlet, then mountvol, then diskpart). The log and
+  TM-BootFix.cmd now also say which way gave the letter (`how storage`,
+  `how mountvol` or `how diskpart`). If the check after the backup fails, the
+  progress list shows the backup as done (it finished) and the letter step as
+  the failed one.
+
+**Re-test on the same PC:** bench tests 1 to 6 in 30b again. If the letter
+step fails again, note the extra sentence on the failure card (or the label
+in the log, for example `detail not-seen, how mountvol`): it says which part
+failed and which way the letter was given. Even when it works, the `how`
+label in the log confirms which cause it was.
+
+### 30g. Failing-drive warning and Windows recovery after a repair
+
+**Failing drive.** The scan now reads the health of each drive that holds a
+Windows install: Windows' health and operational status, the reliability
+counter (wear, temperature, power-on hours) and SMART's failure prediction.
+It is given 20 seconds in all; a read that hangs is left behind and the drive
+shows as unknown. Serial numbers are never read.
+- Same bands as the Drives tab: health is 100 minus wear, capped at 40 when
+  Windows' health is anything but Healthy (as the Drives tab does; for
+  "Unknown" only with live readings on an internal drive, so a USB caddy is
+  never a false alarm). **Below 55% is failing** (the Drives tab's Failing
+  band), 55 to 84% is worn. Windows' own failure flags (Unhealthy, Warning,
+  Predictive Failure, SMART PredictFailure) also count as failing; when only
+  a flag says so, no percentage is shown (never "failing, 98% health").
+- A USB caddy that does not pass SMART on (no temperature or power-on hours)
+  is unknown: no warning, no pill.
+- Failing: a warning first on the plan ("This drive is failing (1% health
+  left). Copy the customer's data off first: ..."), one line in the start
+  confirmation (and the format dialog), a red pill on the install card, a
+  line in the ticket note, and the same in TM-BootFix.cmd. Worn: an amber
+  pill and a note line only. The repair is never blocked.
+- The page and the log only get the state and a whole percentage.
+- A health read stuck in a driver or WMI call is left on its own thread, and
+  PowerShell would wait for it before the process ends. So when a read was
+  given up on, the engine ends its process as soon as its answer is written
+  (scan and TM-BootFix.cmd).
+- The Drives tab also uses full SMART (ATA attributes, NVMe spare, media
+  errors), so its percentage can differ from this one on the same drive.
+  Fixed in the app by 30i (the worse of the two counts); TM-BootFix.cmd still
+  uses this check only and now says so.
+
+**Windows recovery (WinRE).** Microsoft's BCDBoot page says bcdboot erases an
+existing boot entry for that Windows and its values unless /m is used, so a
+repair can unlink Windows recovery. Not automated, on purpose: `/m` merges
+from "the current BCD store" (unclear which store on a bench PC, and old values
+may carry the fault), and `reagentc /enable` or `/setreimage` act on the
+running PC's own boot menu and firmware, not the customer's drive. Microsoft
+documents that a lone `reagentc /enable` does not put back a deleted recovery
+boot entry while reagentc still thinks recovery is on (the push-button reset
+article: the first run cleans up, the second enables), and its "Add an update
+package to Windows RE" page uses `reagentc /disable` then `reagentc /enable`
+so recovery is "correctly configured for your Windows installation". Instead,
+the check after bcdboot reads the same `bcdedit /store` output it already
+reads (no new command, still on the checked temporary letter). It looks for the
+Windows entry's `recoverysequence` pointing at a RAM-disk `.wim` entry. Linked:
+a passed check. Not linked or unclear: the result card, the ticket note and
+TM-BootFix.cmd say "When Windows starts, open Command Prompt as administrator
+and type reagentc /disable, then reagentc /enable. That switches Windows
+recovery back on: reagentc /info should then say Enabled." It is never a
+failed check. The log says `recovery recovery-linked`, `-not-linked` or
+`-unknown`.
+
+**Bench test (Windows):**
+1. A good drive in a caddy, then a USB stick or caddy known to hide SMART:
+   look for no health pill and no warning. Check the scan time is no
+   longer than before. The log line `scan ok ... failing 0`.
+2. A worn or failing drive (or a scrap one the Drives tab shows as Caution or
+   Failing): the pill and percentage should match the Drives tab, give or take
+   the full-SMART difference. On a failing drive, check the plan warning, the
+   start confirmation line, the note and `health failing` in the plan log
+   line. Do not repair a customer drive to test this.
+3. Repair a drive whose Windows has recovery on (`reagentc /info` on that PC
+   said Enabled). After the repair, note what the result card says about
+   recovery. Start the PC and run `reagentc /info` (note the status and the
+   BCD identifier), then try the recovery screen (Shift + Restart). Run
+   `reagentc /disable` then `reagentc /enable` and check `reagentc /info`
+   says Enabled and recovery starts. Report all of it, so the check
+   can be confirmed (or the wording changed) against real bcdboot behaviour.
+4. Same with "Repair with a fresh boot menu" (expect the next step every time)
+   and in TM-BootFix.cmd (same lines in the console).
+
+### 30h. Release 0.88.1
+
+0.88.1 is a fix release for Boot repair on top of 0.88.0 (sections 30f and
+30g). Both reviews passed (SAFE_TO_MERGE).
+
+- The temporary drive letter is accepted when Windows' disk list lags behind,
+  but only when it points at exactly the planned boot partition (30f).
+- The plan warns when the drive holding Windows is failing or worn, using
+  the Drives tab's sums. It does not block the repair (30g).
+- After a repair, if Windows recovery is no longer linked, the result card,
+  ticket note and console say to run reagentc /disable then reagentc /enable
+  once Windows starts (30g).
+
+Known gap: the health check reads only Windows' own counters, not full SMART.
+A hard drive the Drives tab marks as failing from reallocated or pending
+sectors can still show no warning here. Reusing the Drives tab's SMART read
+is the next fix.
+
+Bench: re-run 30b tests 1 to 6, then the 30f and 30g bench steps, on a scrap
+disk before using it on a customer's PC.
+
+### 30i. Boot repair uses the Drives tab's full SMART reading (fix/bootrepair-smart)
+
+**What went wrong.** Boot repair's failing-drive warning (30g) read only
+Windows' own counters. The Drives tab (Drive Health) also reads full SMART:
+reallocated and pending sectors on a hard drive, spare and media errors on an
+NVMe drive. So a drive the Drives tab showed as 1% Failing could get no
+warning in Boot repair, and the ticket note could even say 100%. This
+happened on the bench: a repair was tried on a drive the Drives tab showed at
+1%.
+
+**What changed.**
+- The health sums and bands moved out of `drives-ui.js` into one shared file,
+  `src/renderer/drive-verdict.js` (`window.TMDriveVerdict`, loaded by a
+  script tag just before `drives-ui.js`). Drive Health uses it, Boot repair
+  uses it, and main's boot repair rules require the same file for the "worse
+  of two readings" rule. The code was moved, not rewritten: Drive Health gives
+  exactly the same answers and the same page (checked on 2,500 drives and in
+  Chromium, before and after).
+- When a plan is shown, Boot repair reads Drive Health's view of every disk in
+  that scan through the existing `drives:list` (once per scan; Look again reads
+  again). No new IPC channel. A record counts only if it has the same disk
+  number and the same size (Drive Health gives GiB, the scan GB; within
+  1.5 GB). Only when a size is missing does the model have to match. Its
+  verdict is Drive Health's own (`tmDriveAssess`): SMART plus any surface read
+  test Drive Health already has of that very drive. Drive Health only reuses a
+  surface test for the same number, size and its own drive hash, so a test of
+  another drive in the same bay is never used. The records are reduced to a
+  state and a percentage straight away; Boot repair never reads, keeps, shows
+  or logs a serial number.
+- The worse of the two verdicts counts (Windows' own check from the scan, and
+  Drive Health's). Unknown never hides a known reading; both unknown means no
+  warning, as before. For the same state the lower percentage is shown.
+  Failing in either: the plan warning, the start confirmation line (and the
+  format dialog), the red pill and the ticket line, with the same words as 30g.
+  Worn: the amber pill. A better Drive Health reading never removes Windows'
+  failing warning.
+- Main words everything: the page sends the reading with the plan, start and
+  format requests (`health: { state, pct }` only, coerced in the preload);
+  main keeps the worse of it and its own, so the page can only make the
+  warning stronger. The ticket note uses the health main confirmed with.
+- Timing: the plan shows at once; when the reading arrives (`drives:list` can
+  take a while) the plan is made again with it and the warning appears. If
+  Start is pressed while the reading is still on its way, the screen says
+  "Reading the drive's health first. This can take up to a minute" and waits
+  for it (up to 65 seconds: `drives:list` itself is stopped after 60), then
+  main's confirmation uses the latest verdict. A reading that fails or never
+  comes does not stop the repair; Windows' own check stands.
+- The ticket note says where the health came from: "(Drive Health and
+  Windows' own check)" when Drive Health's reading was used, "(as Windows
+  reads it)" otherwise. (Not "full SMART": Drive Health's reading can come
+  from Windows' reliability counters or a surface read test alone.) The app log adds `smart failing` (or ok, worn) beside `health`
+  on the plan and start lines: state codes only.
+- TM-BootFix.cmd (no app, no Drive Health) keeps Windows' own check and now
+  says so under the list: "Drive health here is Windows' own check only (not
+  full SMART), so a failing drive can show no warning. If in doubt, copy the
+  customer's data off first."
+
+**Choices made.**
+- A Drive Health reading from earlier in the session (before this scan) is
+  not used on its own: without the serial, Boot repair cannot prove it is the
+  same physical drive (disk numbers move when caddies are swapped). The fresh
+  read is matched by number and size instead, and Drive Health's kept surface
+  tests are matched by its own drive hash.
+- Matching is by disk number and size, not model: the scan's model comes from
+  the Storage cmdlets and the Drives tab's from Win32_DiskDrive or the USB
+  bridge, and they may not match word for word (not checked on Windows). So if
+  a drive is swapped for another of the same size in the same bay after Look
+  again, the plan can show the new drive's reading. The repair itself is still
+  safe: the engine re-checks the disk ID before writing and refuses a changed
+  drive, and Look again reads both again.
+- Start waits for the whole of `drives:list` (review fix: it first gave up
+  after 8 seconds). A failing drive is often what makes the SMART read slow,
+  so giving up early would have dropped the warning on exactly that drive.
+  The wait only happens when Start is pressed before the reading is back,
+  and the reading starts as soon as the plan is shown.
+
+**Tests (Linux, stubbed IPC).** `scratchpad/fix-brsmart.test.js`: 100 checks
+on the branch; on c204bfe 60 fail (the new checks). Boot repair suites as
+before (only the known version and FOLLOWUPS checks fail); the old preload
+check in rv-bootrepair fails because plan/run/formatEsp now also send the
+reading (an adapted copy passes). Two Drive Health suites read drives-ui.js on
+its own and need drive-verdict.js loaded first (adapted copies pass).
+
+**Bench test (Windows).**
+1. A drive the Drives tab shows as Failing because of reallocated or pending
+   sectors while Windows still calls it Healthy (a scrap drive). In Boot
+   repair, pick it: the plan should show "This drive is failing (N% health
+   left)" within a few seconds, with the same N as the Drives tab. Press Back:
+   the card has the red pill. Press Repair at once after the plan shows: the
+   start confirmation must have the failing line. Cancel there. Check the log
+   line `plan ok ... health failing, smart failing`.
+2. A good drive in a caddy: no pill, no warning; the plan shows as quickly as
+   before. Note how long `drives:list` takes on that PC (Drives tab Refresh),
+   and in the rescue system (Medicat): Start waits for it when pressed
+   straight after the plan shows, for up to a minute.
+3. A caddy that hides SMART: no warning, and the note says "(as Windows reads
+   it)".
+4. Compare the model names: note whether the Drives tab and Boot repair show
+   the same model for the same drive (internal and in a caddy). If they
+   always match, matching could also require the model (see Choices).
+5. TM-BootFix.cmd: the new line under the list reads correctly at 80 columns.
+
+### 30j. Release 0.88.2
+
+0.88.2 adds section 30i on top of 0.88.1: Boot repair's drive health verdict
+is now the worse of Windows' own check and the Drives tab's reading, so a
+drive the Drives tab calls Failing is always warned about. Review passed
+(SAFE_TO_MERGE) after one fix: Start now waits up to 65 seconds for the Drive
+Health reading, where it used to give up after 8.
+
+It also adds one line to the result card after a repair: if Windows begins to
+start and then stops with a blue screen, try Safe Mode and then "Disable
+driver signature enforcement" from Startup Settings. This came from a real
+job where the fault was a start-up driver, not the boot files.
+
+This closes the known gap listed in 30h. TM-BootFix.cmd still uses Windows'
+own check only, and says so.
+
+Bench: the 30i steps, plus one check that the new line shows on the result
+card and that F8 on the laptop's error screen opens Startup Settings.
 
 ## 31. Group C: NAS backups, more guided jobs, hand-over and tickets
 

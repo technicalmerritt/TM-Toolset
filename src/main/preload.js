@@ -620,12 +620,14 @@ contextBridge.exposeInMainWorld('bootdrive', {
 });
 
 // Boot repair: rebuild a customer drive's Windows boot files (bench PC or rescue stick).
-// The page only ever sends back a key from the last scan or a plan id.
+// The page only ever sends back a key from the last scan or a plan id, plus Drive
+// Health's reading of the same disk as a state and a percentage (never a serial).
+const brHealth = (opts) => (opts && opts.health && typeof opts.health === 'object' ? { state: String(opts.health.state || ''), pct: Number(opts.health.pct) } : null);
 contextBridge.exposeInMainWorld('bootRepair', {
   scan: () => ipcRenderer.invoke('bootRepair:scan'),
-  plan: (key, opts) => ipcRenderer.invoke('bootRepair:plan', { key: String(key || ''), cert: String((opts && opts.cert) || 'auto') }),
-  run: (planId, opts) => ipcRenderer.invoke('bootRepair:run', { planId: String(planId || ''), fresh: !!(opts && opts.fresh) }),
-  formatEsp: (planId, confirm) => ipcRenderer.invoke('bootRepair:formatEsp', { planId: String(planId || ''), confirm: String(confirm || '') }),
+  plan: (key, opts) => ipcRenderer.invoke('bootRepair:plan', { key: String(key || ''), cert: String((opts && opts.cert) || 'auto'), health: brHealth(opts) }),
+  run: (planId, opts) => ipcRenderer.invoke('bootRepair:run', { planId: String(planId || ''), fresh: !!(opts && opts.fresh), health: brHealth(opts) }),
+  formatEsp: (planId, confirm, opts) => ipcRenderer.invoke('bootRepair:formatEsp', { planId: String(planId || ''), confirm: String(confirm || ''), health: brHealth(opts) }),
   cancel: () => ipcRenderer.invoke('bootRepair:cancel'),
   openBackup: () => ipcRenderer.invoke('bootRepair:openBackup'),
   placeConsole: () => ipcRenderer.invoke('bootRepair:placeConsole'),
