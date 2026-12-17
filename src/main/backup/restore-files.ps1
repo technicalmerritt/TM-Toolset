@@ -20,7 +20,11 @@
 # and never replaces a file that is newer on this PC (/XO). Permissions from
 # the old PC are not copied (/COPY:DAT): files take the new folder's own. The
 # backup on the NAS is only read. Nothing is written outside the chosen
-# account's folder under C:\Users, and never through a junction or link.
+# account's folder under C:\Users, and never through a junction or link:
+# robocopy's /XJ only covers the backup's side, and it writes through a link
+# that is already on this PC, so every link inside a folder restored to is
+# found first and the backup's folder or file at that place is left out
+# (/XD, /XF). The older copies put to one side are checked the same way.
 #
 # PRIVACY: account and folder names go in progress lines for the technician's
 # screen only (main does not log them). File names go back in the JSON only
@@ -121,7 +125,7 @@ $u = $env:TM_BK_USER
 $pw = $env:TM_BK_PASS
 $remote = "\\$NasHost\$Share"
 $baseSegs = Segs $Base
-foreach ($s in $baseSegs) { if (-not (GoodSeg $s)) { throw 'The backups folder in the NAS settings is not a plain folder path. Open “Edit target…” and save it again.' } }
+foreach ($s in $baseSegs) { if (-not (GoodSeg $s)) { throw 'The backups folder in the NAS settings is not a plain folder path. Open "Edit target..." and save it again.' } }
 
 Step 'Connecting to NAS'
 Safe { Remove-SmbMapping -RemotePath $remote -Force -ErrorAction SilentlyContinue | Out-Null }
@@ -197,6 +201,61 @@ function PairPaths {
 #   Newer / Changed this PC's copy is older or odd  -> replaced by the backup's
 #   Older           this PC's copy is newer         -> kept (/XO)
 #   same / Tweaked  already here and the same       -> skipped
+# Links (junctions, symbolic links) inside a folder on THIS PC, found without
+# following any. Robocopy would write through them, so the backup's folder or
+# file at the same place is left out of the copy: the result is the /XD and
+# /XF arguments, and how many files of the backup that leaves out.
+$maxLinks = 100
+function DestLinks {
+  param($pp)
+  $res = @{ args = @(); count = 0; files = [int64]0; tooMany = $false }
+  if (-not (Test-Path -LiteralPath $pp.dest -PathType Container)) { return $res }
+  $root = $pp.dest.TrimEnd('\', '/')
+  $dirs = @(); $files = @()
+  $stack = New-Object System.Collections.Stack
+  $stack.Push($pp.dest)
+  while ($stack.Count) {
+    $d = $stack.Pop()
+    $kids = Safe { ([IO.DirectoryInfo]$d).GetFileSystemInfos() }
+    foreach ($c in @($kids)) {
+      if (-not $c) { continue }
+      if ($c.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        $rel = $c.FullName.Substring($root.Length).TrimStart('\', '/')
+        if (-not $rel) { continue }
+        # Only a place the backup has something for matters.
+        $src = Join-Path $pp.src $rel
+        if (-not (Test-Path -LiteralPath $src)) { continue }
+        if ($c -is [IO.DirectoryInfo]) { $dirs += $src } else { $files += $src }
+        $res.count++
+        continue
+      }
+      if ($c -is [IO.DirectoryInfo]) { $stack.Push($c.FullName) }
+    }
+  }
+  if ($res.count -gt $maxLinks) { $res.tooMany = $true; return $res }
+  foreach ($x in $dirs) { if (Test-Path -LiteralPath $x -PathType Container) { $res.files += (CountFiles $x -Pst:$pp.pst) } }
+  foreach ($x in $files) {
+    $fi = Safe { Get-Item -LiteralPath $x -Force -ErrorAction Stop }
+    if ($fi -and -not $fi.PSIsContainer -and -not ($fi.Attributes -band [IO.FileAttributes]::ReparsePoint) -and (-not $pp.pst -or $fi.Extension -eq '.pst')) { $res.files++ }
+  }
+  if ($dirs.Count) { $res.args += @('/XD') + $dirs }
+  if ($files.Count) { $res.args += @('/XF') + $files }
+  return $res
+}
+# True when no folder on the way from $base down to $path (both on this PC)
+# is a link.
+function NoLinkBelow {
+  param([string]$base, [string]$path)
+  $p = $base.TrimEnd('\', '/')
+  if ($path.TrimEnd('\', '/') -eq $p) { return $true }
+  if (-not (Inside $path $base)) { return $false }
+  foreach ($s in (Segs $path.Substring($p.Length))) {
+    $p = Join-Path $p $s
+    if ((Test-Path -LiteralPath $p) -and (IsLink $p)) { return $false }
+  }
+  return $true
+}
+
 function ListOnly {
   param($pp)
   $res = @{ newC = [int64]0; same = [int64]0; newerPc = [int64]0; olderPc = [int64]0; bytes = [int64]0; names = (New-Object System.Collections.Generic.List[string]); known = $false; code = $null }
@@ -204,6 +263,7 @@ function ListOnly {
   $rc = @($pp.src, $pp.dest)
   if ($pp.pst) { $rc += '*.pst' }
   $rc += @('/L', '/E', '/XO', '/XJ', '/V', '/FP', '/NDL', '/NJH', '/NJS', '/NP', '/BYTES', '/R:0', '/W:0')
+  if ($pp.excl) { $rc += $pp.excl }
   $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
   $lines = & robocopy.exe @rc 2>&1
   $res.code = $LASTEXITCODE
@@ -246,6 +306,9 @@ if ($Action -eq 'check') {
   Step 'Checking this PC against the backup'
   $names = New-Object System.Collections.Generic.List[string]
   foreach ($c in $checked) {
+    $lk = DestLinks $c.pp
+    if ($lk.tooMany) { throw ('A folder on this PC has more than ' + $maxLinks + ' links in it, so nothing was copied. Copy that folder by hand.') }
+    $c.pp.excl = $lk.args
     $l = ListOnly $c.pp
     if (-not $l.known) { $out.known = $false }
     $out.perItem += [ordered]@{ item = ('' + $c.pr.item); newC = $l.newC; same = $l.same; newerPc = $l.newerPc; olderPc = $l.olderPc; bytes = $l.bytes }
@@ -270,6 +333,15 @@ if ($Action -eq 'check') {
       $out.perItem += $res
       continue
     }
+    # Links already inside the folder on this PC: never written through.
+    $lk = DestLinks $pp
+    if ($lk.tooMany) {
+      Step ($label + ': not copied, the folder on this PC has more than ' + $maxLinks + ' links in it')
+      $res.ok = $false; $res.pc = $null
+      $out.perItem += $res
+      continue
+    }
+    $pp.excl = $lk.args
     # Files newer on this PC: kept. Their backup copies go to one side if asked.
     $before = ListOnly $pp
     $res.keptNewer = $before.newerPc
@@ -280,6 +352,7 @@ if ($Action -eq 'check') {
         $to = Join-Path $pp.older $rel
         if (-not (Inside $from $pp.src) -or -not (Inside $to $pp.older)) { continue }
         if (Test-Path -LiteralPath $to) { continue }
+        if (-not (NoLinkBelow $pp.older (Split-Path -Parent $to))) { continue }
         $ok = Safe {
           New-Item -ItemType Directory -Path (Split-Path -Parent $to) -Force -ErrorAction Stop | Out-Null
           [IO.File]::Copy($from, $to, $false)
@@ -294,6 +367,7 @@ if ($Action -eq 'check') {
     $rc = @($pp.src, $pp.dest)
     if ($pp.pst) { $rc += '*.pst' }
     $rc += @('/E', '/XO', '/XJ', '/R:1', '/W:1', '/MT:8', '/COPY:DAT', '/DCOPY:DAT', '/NP', '/NFL', '/NDL', '/NJH', '/BYTES')
+    if ($pp.excl) { $rc += $pp.excl }
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     $null = & robocopy.exe @rc 2>&1
     $code = $LASTEXITCODE
@@ -302,9 +376,14 @@ if ($Action -eq 'check') {
     if ($code -ge 8) { $res.ok = $false }
     # What is on this PC now, of the backup's files: everything except what a
     # list-only run would still copy as new.
+    # Files left out because their place on this PC is a link are not there.
     $after = ListOnly $pp
-    $res.pc = [Math]::Max([int64]0, [int64]($nas - $after.newC))
+    $res.pc = [Math]::Max([int64]0, [int64]($nas - $after.newC - $lk.files))
     if (-not $after.known) { $res.pc = $null; $out.known = $false }
+    if ($lk.count -gt 0) {
+      Step ($label + ': ' + $lk.count + ' place' + $(if ($lk.count -eq 1) { ' is a link' } else { 's are links' }) + ' on this PC, so nothing was copied into ' + $(if ($lk.count -eq 1) { 'it' } else { 'them' }))
+      if ($lk.files -gt 0) { $res.ok = $false }
+    }
     $total += [int64]$res.pc
     $extra = ''
     if ($res.keptNewer -gt 0) { $extra = ' (' + $res.keptNewer + ' newer on this PC kept)' }

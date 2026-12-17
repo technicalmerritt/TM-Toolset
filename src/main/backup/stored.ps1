@@ -164,9 +164,13 @@ function BackupDir {
   return @{ path = $p }
 }
 # Deletes a folder and everything in it without following any link inside it.
+# A folder that is itself a link (swapped in after the checks) is refused, so
+# what it points at is never emptied.
 function RemoveTree {
   param([string]$dir)
-  $kids = ([IO.DirectoryInfo]$dir).GetFileSystemInfos()
+  $self = [IO.DirectoryInfo]$dir
+  if (-not $self.Exists -or ($self.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'link' }
+  $kids = $self.GetFileSystemInfos()
   foreach ($c in @($kids)) {
     if (-not $c) { continue }
     if ($c.Attributes -band [IO.FileAttributes]::ReparsePoint) {
@@ -192,7 +196,7 @@ $pw = $env:TM_BK_PASS
 $remote = "\\$NasHost\$Share"
 $baseSegs = @()
 if ($Base) { $baseSegs = @($Base -split '[\\/]' | Where-Object { $_ }) }
-foreach ($s in $baseSegs) { if (-not (GoodSeg $s)) { throw 'The backups folder in the NAS settings is not a plain folder path. Open “Edit target…” and save it again.' } }
+foreach ($s in $baseSegs) { if (-not (GoodSeg $s)) { throw 'The backups folder in the NAS settings is not a plain folder path. Open "Edit target..." and save it again.' } }
 
 Step 'Connecting to NAS'
 Safe { Remove-SmbMapping -RemotePath $remote -Force -ErrorAction SilentlyContinue | Out-Null }
@@ -316,7 +320,7 @@ if ($rootLink) {
       RemoveTree $bd.path
       $deleted += [ordered]@{ id = $id }
     } catch {
-      $failed += [ordered]@{ id = $id; reason = 'refused' }
+      $failed += [ordered]@{ id = $id; reason = $(if ($_.Exception.Message -eq 'link') { 'link' } else { 'refused' }) }
       continue
     }
     # Empty parents go too: the Files or Image folder, the PC folder, the job folder.
