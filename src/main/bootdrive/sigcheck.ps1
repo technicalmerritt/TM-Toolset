@@ -116,7 +116,7 @@ function Test-SignerChain($Cert, $Extra) {
   $p = $chain.ChainPolicy
   [void]$p.ApplicationPolicy.Add((New-Object System.Security.Cryptography.Oid $CODE_SIGNING))
   $p.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::Online
-  $p.RevocationFlag = [System.Security.Cryptography.X509Certificates.X509RevocationFlag]::EntireChainExcludeRoot
+  $p.RevocationFlag = [System.Security.Cryptography.X509Certificates.X509RevocationFlag]::ExcludeRoot
   $p.UrlRetrievalTimeout = [TimeSpan]::FromSeconds(15)
   foreach ($c in @($Extra)) { if ($null -ne $c) { [void]$p.ExtraStore.Add($c) } }
   $built = $chain.Build($Cert)
@@ -166,8 +166,11 @@ function Get-XmlSignatureResult([string]$P) {
     if ($refs.Count -ne 1) { $r.reason = 'reference count'; return $r }
     $ref = $refs[0]
     if ("$($ref.Uri)" -ne '') { $r.reason = 'reference uri'; return $r }
-    foreach ($t in $ref.TransformChain) {
-      if ($ALLOWED_TRANSFORMS -notcontains "$($t.Algorithm)") { $r.reason = 'transform'; return $r }
+    # TransformChain is not IEnumerable, so PowerShell's foreach would see one object:
+    # walk it by index.
+    $tc = $ref.TransformChain
+    for ($i = 0; $i -lt $tc.Count; $i++) {
+      if ($ALLOWED_TRANSFORMS -notcontains "$($tc[$i].Algorithm)") { $r.reason = 'transform'; return $r }
     }
 
     $certs = New-Object System.Collections.Generic.List[object]
