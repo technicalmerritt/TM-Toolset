@@ -2974,7 +2974,7 @@ function registerIpc() {
           await bootStick.plainOrMissing(path.join(v0.letter + ':\\', 'ventoy'), true);
           await bootStick.plainOrMissing(path.join(v0.letter + ':\\', 'ventoy', bootStick.MARKER), false);
           await fsp.mkdir(path.join(v0.letter + ':\\', 'ventoy'), { recursive: true });
-          await fsp.writeFile(path.join(v0.letter + ':\\', 'ventoy', bootStick.MARKER), JSON.stringify({ ventoy: V.version, made: new Date().toISOString(), by: 'TM Toolset ' + app.getVersion() }, null, 2) + '\n', 'utf8');
+          await fsp.writeFile(path.join(v0.letter + ':\\', 'ventoy', bootStick.MARKER), JSON.stringify({ ventoy: V.version, made: new Date().toISOString(), by: 'TM Toolset ' + app.getVersion(), localAccount: !!a.localAccount, skipChecks: !!a.skipChecks, brandMenu: wantBrand }, null, 2) + '\n', 'utf8');
         }
       }
 
