@@ -650,6 +650,7 @@ contextBridge.exposeInMainWorld('bootRepair', {
   cancel: () => ipcRenderer.invoke('bootRepair:cancel'),
   openBackup: () => ipcRenderer.invoke('bootRepair:openBackup'),
   placeConsole: () => ipcRenderer.invoke('bootRepair:placeConsole'),
+  loadDrivers: () => ipcRenderer.invoke('bootRepair:loadDrivers'),
   onProgress: (cb) => {
     const handler = (_e, payload) => cb(payload);
     ipcRenderer.on('bootRepair:progress', handler);

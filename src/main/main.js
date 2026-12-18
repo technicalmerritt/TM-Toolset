@@ -77,7 +77,7 @@ function isElevated() {
 // short? A PowerShell script, a driverpack download, or a boot-stick job.
 let isBootBusy = () => false;   // set once the boot drive handlers are registered
 let isBootRepairBusy = () => false;   // set once the boot repair handlers are registered
-let bootRepairBusyKind = () => '';     // 'repair' or 'check' (Check this Windows) while busy
+let bootRepairBusyKind = () => '';     // 'repair', 'check' (Check this Windows) or 'drivers' (loading storage drivers) while busy
 let isRestoreBusy = () => false;      // set once Restore files is registered (true from its first check, before PowerShell starts)
 let placeBootFixLauncher = async () => ({ ok: false });   // set with them: TM-BootFix.cmd next to the exe
 // A boot repair gives a customer drive's boot partition a temporary letter and
@@ -87,12 +87,13 @@ let placeBootFixLauncher = async () => ({ ok: false });   // set with them: TM-B
 // loads them: the same jobs wait for it.
 const BOOT_REPAIR_RUNNING_MSG = 'A boot repair is running. Wait for it to finish, then try again.';
 const WIN_CHECK_RUNNING_MSG = 'A Windows check is running on the Boot repair screen. Wait for it to finish, or stop it there, then try again.';
+const DRIVERS_LOADING_MSG = 'Boot repair is loading storage drivers. Wait for it to finish, then try again.';
 const bootRepairRefusal = () => {
   try {
     if (!isBootRepairBusy()) return null;
     let kind = '';
     try { kind = bootRepairBusyKind(); } catch { kind = ''; }
-    return { ok: false, refused: true, error: kind === 'check' ? WIN_CHECK_RUNNING_MSG : BOOT_REPAIR_RUNNING_MSG };
+    return { ok: false, refused: true, error: kind === 'check' ? WIN_CHECK_RUNNING_MSG : kind === 'drivers' ? DRIVERS_LOADING_MSG : BOOT_REPAIR_RUNNING_MSG };
   } catch { return null; }
 };
 let _updateBusy = false;        // an update is being downloaded or copied over the app
@@ -5917,6 +5918,9 @@ function registerIpc() {
       getWindow: () => mainWindow, isPackaged: app.isPackaged, execPath: process.execPath,
       // Any other job (a backup image, a partition change, a boot stick, a script) blocks a repair.
       otherDiskJob: () => otherJobsRunning(),
+      // Load storage drivers: refused while a Boot drive job runs; its list goes in a locked temp folder.
+      isBootBusy: () => isBootBusy(),
+      lockedDir: () => bootLockedDir('tm-drv-'),
     });
     isBootRepairBusy = br.isBusy;
     bootRepairBusyKind = br.busyKind;
