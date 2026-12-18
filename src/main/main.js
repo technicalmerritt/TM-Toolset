@@ -5966,6 +5966,8 @@ function registerIpc() {
   require('./syncro-thispc-ipc').register(ipcMain, { syncro, syncroAgent, settings, tmLog });
   // ---- Ticket panel and labour timer (syncro:ticket*, syncro:timer*) ----
   require('./syncro-ticket-ipc').register(ipcMain, { settings, syncro, tmLog });
+  // ---- TM Rescue home (rescue:*): TM Toolset inside WinPE ----
+  require('./rescue/rescue-ipc').register(ipcMain, { app, shell, settings, syncro, tmLog, runPowerShellScript, sys32, jobsRunning, isWinPE: IS_WINPE });
   // Create ticket for a walk-in (Group C): search first, create on confirm, one ticket per request.
   require('./syncro-create-ipc').register(ipcMain, { settings, syncro, tmLog });
   // ---- Save this PC to Syncro without duplicates (syncro:findAssets, syncro:saveAsset) ----

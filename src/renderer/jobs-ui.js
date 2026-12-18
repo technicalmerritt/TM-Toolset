@@ -1193,8 +1193,8 @@
     try { window.dispatchEvent(new CustomEvent('tm-job-ready')); } catch { /* ignore */ }
     // A PC the stick has not seen, or an old job to ask about: open on the
     // Overview so the question is the first thing shown. Otherwise leave the
-    // technician where they were.
-    if (!entry || stale) { const o = document.querySelector('.tab[data-tab="overview"]'); if (o && !o.classList.contains('tab--active')) o.click(); }
+    // technician where they were. Inside TM Rescue the Rescue home stays first.
+    if ((!entry || stale) && !document.body.classList.contains('tm-rescue')) { const o = document.querySelector('.tab[data-tab="overview"]'); if (o && !o.classList.contains('tab--active')) o.click(); }
   }
 
   window.addEventListener('DOMContentLoaded', () => {
