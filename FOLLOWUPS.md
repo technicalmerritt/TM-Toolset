@@ -3486,28 +3486,40 @@ branding sample (frames 1 and 2: navy menu at 1024 x 768, full logo, accent high
 - `bootdrive/ventoy-theme.js` writes a GRUB gfxmenu theme to `<stick>\ventoy\theme\tm\`:
   `theme.txt`, a gradient `background.png`, `logo.png`, the accent rule, the 9-slice highlight
   (`select_*`), see-through `item_*`, the countdown bar (`bar_*`, `hl_*`), the scroll thumb
-  (`slider_*`), five GRUB fonts and seven icons. It also gives the `ventoy.json` keys `theme`
-  (file, gfxmode 1024x768, display_mode GUI, fonts, version-text colour), `menu_class`
-  (Windows folder, each known tool by file-name key, Tools folder fallback) and `menu_tip`
-  (colour set; the Windows tip on the folder and on every Windows ISO; one tip per known tool).
+  (`slider_*`), six GRUB fonts with their licence (`FONTS-LICENSE.txt`, which the Bitstream
+  Vera licence asks to go with every copy) and seven icons. It also gives the `ventoy.json`
+  keys `theme` (file, gfxmode 1024x768, display_mode GUI, fonts, version-text colour),
+  `menu_class` (Windows folder, each known tool by file-name key, Tools folder fallback) and
+  `menu_tip` (colour set; the Windows tip on the folder and on every Windows ISO; one tip per
+  known tool).
 - White-label: the logo, name and accent come from Settings > Branding (`cleanTheme`). The
-  background is the theme's only when white text reads well on it (7:1), otherwise navy. The
+  background is the theme's only when white text reads well on it (7:1), otherwise navy. An
+  accent too dark to stand out from the menu's background (under 3:1, for example a navy
+  brand colour) is lightened until it does, so the selected row is always visible. The
   selected-row text is dark on a light accent and light on a dark accent. Icons are recoloured
   to the accent. The TM name and TM logo only appear together (same rule as the report). With
   no usable logo, or a logo whose outline is too dark for the navy menu (for example the
-  Oaklands logo), the shop name is shown as text in its place.
+  Oaklands logo), the shop name is shown as text in its place; with no shop name either, the
+  heading reads "Boot menu" so the top of the menu is never empty.
 - `bootdrive/logo-png.js` draws the logo to a 340 x 71 PNG in a hidden offscreen window:
-  sandboxed, JavaScript off, its own in-memory session that refuses everything but `data:`,
-  8-second timeout, always destroyed. If it fails, the name is shown as text.
+  sandboxed, JavaScript off, its own in-memory session that refuses everything but `data:`
+  and the one page written for it, 8-second timeout, always destroyed. The page is a small
+  temporary file (removed afterwards), not a `data:` URL, because Chromium refuses URLs over
+  2 MB and a shop's own logo can be up to 2 MB on its own (tested under Electron up to 2.94
+  million characters). Only drawn logos and "too faint" verdicts are remembered for the
+  session; a timeout or error is tried again on the next stick. If it fails, the name is
+  shown as text.
 - Every text that goes into `theme.txt` or `ventoy.json` is cut to plain ASCII without quotes,
   backslashes, braces, `%` or `@` (GRUB labels are printf templates; `@@` reads a GRUB
   variable), 60 characters for the name and 70 for tips.
 - Both places that write `ventoy.json` (Make, and the menu rewrite used by tools, drivers and
   a stick running TM Toolset) write the theme files first, never through a link, and add the
   theme keys only if that worked. If the files can't be written, a code is logged and the stick
-  keeps Ventoy's own menu. The marker gains `brandMenu`; the Make screen has a new tick box,
-  "Show my logo and colours on the boot menu", on by default. Unticked, `ventoy.json` is
-  byte-identical to 0.91.0 (old theme files stay on the stick but are not used).
+  keeps Ventoy's own menu. The marker gains `brandMenu` (also in the marker written straight
+  after Ventoy installs, so a Make that stops early keeps the technician's choice); the Make
+  screen has a new tick box, "Show my logo and colours on the boot menu", on by default.
+  Unticked, `ventoy.json` is byte-identical to 0.91.0 (old theme files stay on the stick but
+  are not used).
 - Fonts: DejaVu made with `grub-mkfont -r 0x20-0x7E` (DejaVu Sans Regular 12, 14, 18, DejaVu
   Sans Bold 18, DejaVu Sans Mono Regular 16 for GRUB's command line and Ventoy's text screens,
   and `label-16.pf2`: DejaVu Sans 16 named "Unknown Regular 16"), 18 KB in total, licence in
@@ -3522,10 +3534,13 @@ branding sample (frames 1 and 2: navy menu at 1024 x 768, full logo, accent high
 
 **Tested here (Linux container)**
 
-- 18 new Node tests (theme contents and syntax, fonts, every referenced file produced, ASCII
+- 29 new Node tests (theme contents and syntax, fonts, every referenced file produced, ASCII
   output, hostile shop names, colour fallbacks, PNG decoding and accent pixmaps, `ventoy.json`
   unchanged without the theme, the documented keys with it, SystemRescue, main.js wiring, the
-  theme writer run against a folder with links in it, preload/handler parity). The existing
+  theme writer run against a folder with links in it, preload/handler parity, and from the
+  review: big logos, failures not cached, dark accents, the font licence, the empty heading,
+  the early marker, and `bootStickMenuWrite` run against markers with `brandMenu` false,
+  missing and true). The existing
   storage-drivers suites still pass (1,840 tests; one static check updated for the new
   `theme` argument).
 - The theme was booted in **upstream GRUB 2.12 under QEMU, BIOS and UEFI (OVMF)**, with the
@@ -3549,7 +3564,7 @@ branding sample (frames 1 and 2: navy menu at 1024 x 768, full logo, accent high
 
 **Still to do on Windows and the bench**
 
-1. Make a stick on Windows with the tick on. Check `ventoy\theme\tm\` (62 files with a logo)
+1. Make a stick on Windows with the tick on. Check `ventoy\theme\tm\` (63 files with a logo)
    and the `theme`, `menu_class` and `menu_tip` blocks in `ventoy\ventoy.json`. Check the log
    says `theme ok ... logo`.
 2. Boot it on a **BIOS** PC, a **UEFI** PC and a **UEFI PC with Secure Boot** on. On each: the
@@ -3557,7 +3572,8 @@ branding sample (frames 1 and 2: navy menu at 1024 x 768, full logo, accent high
    changes with the highlighted entry, F1 to F6 still work, and the "Boot in normal mode" menu
    picks up the theme. On Secure Boot, note the key enrolment screens the first time.
 3. With a custom shop name and accent in Settings > Branding, make again: the name, colours and
-   icons follow. With a dark logo, the name shows as text.
+   icons follow. With a dark logo, the name shows as text. Also try your own logo picture of
+   1.5 to 2 MB: it should still appear on the menu (the log says `theme ok ... logo`).
 4. Untick the box and make again: Ventoy's default menu, and `ventoy.json` has no theme keys.
 5. Add SystemRescue from its card (amd64 ISO), put it on the stick and boot it, including once
    with Secure Boot on (Ventoy asks to enrol its key the first time).
