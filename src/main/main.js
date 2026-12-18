@@ -2932,16 +2932,12 @@ function registerIpc() {
         const r = libTools[name] && typeof libTools[name] === 'object' && libTools[name].size === size ? libTools[name] : null;
         srcs.push({ name, path: p, size, rec: r, tool: true });
       }
+      let rescueCheck = null;   // the picked TM Rescue ISO, hashed once the cheap checks below pass
       if (wantRescue) {
         const pick = rescueBuilds.pickForSticks(await rescueBuilds.listBuilds(ctx.dir, lib));
-        if (!pick) throw new Error('There is no TM Rescue build in the library yet. Build one on the TM Rescue card first, or untick TM Rescue.');
+        if (!pick) throw new Error('There is no TM Rescue build in the library that can go on a stick yet. Build one on the TM Rescue card first, or untick TM Rescue.');
         const p = path.join(rescueBuilds.rescueDir(ctx.dir), pick.file);
-        // Checked against the builder's SHA-256 before the stick is touched (Ventoy
-        // erases it first), and again as it is copied (hashAndCopy below).
-        bootSend({ phase: 'make', text: 'Checking the TM Rescue ISO is the one that was built…', pct: -1 });
-        const chk = await rescueBuilds.checkIso(p, pick, job, (x, total) => { if (!job.cancelled) bootSend({ phase: 'make', text: 'Checking the TM Rescue ISO is the one that was built · ' + gbText(x) + ' of ' + gbText(total), pct: total ? Math.round((x / total) * 100) : -1 }); });
-        if (!chk.ok) { tmLog('bootdrive', 'rescue-check', 'failed', chk.code); throw new Error(chk.why); }
-        stop();
+        rescueCheck = { p, pick };
         srcs.push({ name: bootStick.rescueStickName(pick.file), path: p, size: pick.size, rec: { sha256: pick.sha256, size: pick.size, from: pick.file, variant: pick.variant }, rescue: true });
       }
       const appInfo = wantApp ? await bootAppInfo() : null;
@@ -2958,6 +2954,24 @@ function registerIpc() {
       if (mode === 'erase') {
         const typed = String(a.confirm || '').trim().replace(/\s+/g, ' ').toUpperCase();
         if (typed !== target.info.phrase) throw new Error('Type ' + target.info.phrase + ' exactly to confirm erasing the stick.');
+      }
+      // Room: the whole stick when it is being erased, its free space otherwise.
+      const drvBytes = wantDrivers ? drvLib.index.files.bytes : 0;
+      const need = srcs.reduce((n, s) => n + s.size, 0) + (appInfo ? appInfo.bytes : 0) + drvBytes + (wantAuto ? 30 * 1048576 : 0);
+      if (mode === 'erase' && need > target.disk.sizeBytes - 300 * 1048576) throw new Error('That is more than the stick can hold: ' + gbText(need) + ' chosen, and the stick is ' + gbText(target.disk.sizeBytes) + '. Untick something.');
+
+      // TM Rescue: checked against the builder's SHA-256 after the quick checks above
+      // (so a typing mistake or a replugged stick doesn't cost a read of the whole ISO)
+      // and before main asks to erase, Ventoy runs or anything is written; checked
+      // again as it is copied (hashAndCopy below).
+      if (rescueCheck) {
+        const { p, pick } = rescueCheck;
+        bootSend({ phase: 'make', text: 'Checking the TM Rescue ISO is the one that was built…', pct: -1 });
+        const chk = await rescueBuilds.checkIso(p, pick, job, (x, total) => { if (!job.cancelled) bootSend({ phase: 'make', text: 'Checking the TM Rescue ISO is the one that was built · ' + gbText(x) + ' of ' + gbText(total), pct: total ? Math.round((x / total) * 100) : -1 }); });
+        if (!chk.ok) { tmLog('bootdrive', 'rescue-check', 'failed', chk.code); throw new Error(chk.why); }
+        stop();
+      }
+      if (mode === 'erase') {
         // The typed phrase comes from the page, so it is not enough on its own: ask
         // again here, in a window of main's own, naming the stick as main sees it.
         const i = target.info;
@@ -2973,11 +2987,6 @@ function registerIpc() {
       }
       const upgrade = mode === 'update' && target.info.ventoyVersion && bootStick.cmpVer(target.info.ventoyVersion, V.version) < 0;
       const runVentoy = mode === 'erase' || upgrade;
-
-      // Room: the whole stick when it is being erased, its free space otherwise.
-      const drvBytes = wantDrivers ? drvLib.index.files.bytes : 0;
-      const need = srcs.reduce((n, s) => n + s.size, 0) + (appInfo ? appInfo.bytes : 0) + drvBytes + (wantAuto ? 30 * 1048576 : 0);
-      if (mode === 'erase' && need > target.disk.sizeBytes - 300 * 1048576) throw new Error('That is more than the stick can hold: ' + gbText(need) + ' chosen, and the stick is ' + gbText(target.disk.sizeBytes) + '. Untick something.');
 
       stages = (runVentoy ? 2 : 0) + (srcs.length ? 1 : 0) + (wantDrivers ? 1 : 0) + (keys ? 1 : 0) + (wantApp ? 1 : 0) + 1;
 

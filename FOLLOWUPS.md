@@ -3967,7 +3967,8 @@ stick with one start-up menu (Microsoft's boot manager): "TM Rescue - <shop> (20
   `"rescue"` (`builds.checkIso()`). This happens after the cheap checks and before main's own
   Erase question, the last `sticks.ps1 -Only` disk check and `menustick.ps1 prepare`. While it
   runs the progress line reads "Checking the TM Rescue ISO is the one that was built: x GB of y
-  GB" (text only; the step list is unchanged), and Cancel stops it ("Cancelled. Nothing was
+  GB" (the step list shows every step as not started; see the second review below), and Cancel
+  stops it ("Cancelled. Nothing was
   changed."). A mismatch is refused with "TM-Rescue-….iso has changed since it was built (its
   checksum doesn't match the one recorded then), so it was not used. Build TM Rescue again on the
   TM Rescue card, then choose the new build. Nothing on the stick was changed." The log records
@@ -3991,6 +3992,45 @@ stick with one start-up menu (Microsoft's boot manager): "TM Rescue - <shop> (20
     with a hex editor on a copy you then rename back): Make must refuse with the "has changed since
     it was built" message, before the Erase window, and the stick must be untouched.
 20. Press Cancel while it is checking: "Cancelled. Nothing was changed."
+
+**Integration review 2: the ISO checked again when it is copied, and the step list**
+
+- *Checked again at copy time.* Main's check runs before the Erase window, which can stay open for
+  minutes, and the fill script then mounted the ISO again by its path, so the bytes checked were
+  not shown to be the bytes copied. `menustick.ps1 -Mode fill` is now given the recorded checksum
+  (`rescueSha256` in the job) and, straight after mounting the TM Rescue ISO and before copying
+  anything from it, hashes the ISO file (`Assert-RescueHash`, SHA-256, 4 MB at a time, Cancel
+  checked each time). Windows keeps a mounted ISO open, so it can't be changed or replaced until
+  it is dismounted: what was hashed is what the boot files and `boot.wim` come from. A missing or
+  malformed checksum, or one that doesn't match, stops it with nothing copied: "The TM Rescue ISO
+  changed after it was checked (its checksum no longer matches the one recorded when it was
+  built), so it was not copied. The stick was erased but nothing was copied to it. Build TM
+  Rescue again on the TM Rescue card, then make the stick again." Both ISOs are dismounted as
+  before. Progress goes to stderr as `ms|isocheck|<done>|<total>`; main shows "Checking the TM
+  Rescue ISO again before copying it: x GB of y GB" with Erase done and the other steps not
+  started. Main's first check stays, so a damaged ISO still never costs an erase; the cost is a
+  second read of the TM Rescue ISO (about 1 to 2 GB) during the make.
+- *Step list while checking.* Pressing Make marked "Erase and partition" as in progress (screen
+  readers heard "In progress: Erase and partition") all through the first check and the Erase
+  window, before anything had been touched. The page now starts with every step "Not started",
+  and main's checking messages carry the same all-waiting step list. "Erase and partition" turns
+  to in progress only when the prepare script starts.
+- Tests: 6 more in `scratchpad/rescue-tests/integ/sticks/` (87): the fill stub hashes after the
+  mount and before the first copy and reads the whole file; an ISO replaced after main's check is
+  refused with nothing on part 1, no bcdedit and both ISOs dismounted; a missing or malformed
+  checksum is refused (upper-case hex still matches); Cancel during the hash copies nothing; the
+  fill job carries `rescueSha256` (prepare's doesn't) and main turns `ms|isocheck` lines into the
+  "again" text; every checking message has all steps waiting; the page's start-up step list has
+  no step in progress. None of the PowerShell has run on Windows.
+
+21. Make a menu stick from a good build: after "Erasing the stick", the progress line shows
+    "Checking the TM Rescue ISO again before copying it" with GB counts, then "Copying the boot
+    menu". Note how long the second check takes on your library.
+22. Start a make and, while the fill script is copying (the ISO is mounted), try to rename or
+    overwrite the TM Rescue ISO in `<library>\Rescue` from Explorer: Windows must refuse ("open
+    in System"). If it is allowed, report it: the second check would then not cover the copy.
+23. Press Make and watch the step list before the Erase window appears: no step may show as in
+    progress until you press Erase.
 
 ## 39. Rescue builder
 
@@ -4206,8 +4246,8 @@ send the results; then a Prepare the build folder button appears here." Main ref
 **Integration review fixes**
 
 - *TM Rescue's checksum on the Make screen.* When TM Rescue is ticked, main hashes the picked
-  ISO against the builder's record before it looks at the stick, asks to erase, runs Ventoy or
-  writes anything ("Checking the TM Rescue ISO is the one that was built · x GB of y GB" on the
+  ISO against the builder's record before it asks to erase, runs Ventoy or writes anything
+  (since the second review, after the quick checks on the stick; see below) ("Checking the TM Rescue ISO is the one that was built · x GB of y GB" on the
   progress line; Cancel stops it). A mismatch or a record with no checksum is refused with what
   to do ("Build TM Rescue again on the TM Rescue card…"), and nothing on the stick is changed.
   The copy step still checks the copied file against the same record. Same check as Menu
@@ -4245,10 +4285,15 @@ send the results; then a Prepare the build folder button appears here." Main ref
   4. only when no labelled drive was found, the marker alone, then TM Toolset alone.
   Drives are looked at D: to Z: first and C: last; X: never. Which rule picked the drive (and the
   boot drive value) is appended to `X:\TM-Startup.log`, TM Rescue's RAM drive, never the stick.
-  The label match is the end of the `vol` line, so it works whatever the language; a customer
-  drive whose label ends in " TMBOOT" and holds a planted marker would still pass rule 2 (the
-  limit of what cmd.exe can check). Rule 4 is the old behaviour, kept so an unlabelled stick
-  still works.
+  The label is matched at the end of the `vol` line (`Volume in drive E is TMBOOT` in English).
+  That is not true of every language (corrected in the second review): Japanese Windows PE, for
+  one, prints the label in the middle of the line, followed by a closing word, so rules 2 and 3
+  never match there and the stick is found by rule 1 or else rule 4 (the marker alone), which a
+  planted file can also meet; the log line shows "marker only, no labelled drive" when that
+  happens. TM Rescue is built here from en-GB Windows, so the risk is low; bench step 22 checks
+  the `vol` output. A customer drive whose label ends in " TMBOOT" and holds a planted marker
+  would still pass rule 2 (the limit of what cmd.exe can check). Rule 4 is the old behaviour,
+  kept so an unlabelled stick still works.
 - Tests: 25 more in `scratchpad/rescue-tests/integ/builder/` (123): `slt.test.js` (8: real
   listings, Windows form, evil entries, every malformed form, unpack with 7-Zip lists without
   `-ba`, extracts a good archive, refuses a `../` entry and never extracts a malformed listing),
@@ -4273,8 +4318,9 @@ send the results; then a Prepare the build folder button appears here." Main ref
     TM stick: TM Toolset must start from the stick, and the log must name the stick with "label
     and marker" or "boot drive …".
 22. Run `vol` on the stick's letters in TM Rescue (English and, if you have one, a non-English
-    build): the label must be the last thing on the first line. If it isn't, rule 2 never matches
-    and the log shows "marker only"; report the `vol` output.
+    build): the label must be the last thing on the first line. If it isn't (Japanese puts it
+    mid-line), rule 2 never matches and the log shows "marker only"; report the `vol` output and
+    the language.
 23. Rename a stick's label to something else (for example `KINGSTON`) and boot it: the log must
     show "marker only, no labelled drive" and TM Toolset still starts.
 24. In the menu (wait for it, or close TM Toolset), press R: the log gets a second line.
@@ -4284,3 +4330,43 @@ send the results; then a Prepare the build folder button appears here." Main ref
 26. Copy to sticks with a TM Rescue ISO changed by one byte: the Make screen must refuse before
     the Erase window (or before anything is written on an update) with "has changed since it was
     built".
+
+**Integration review 2 (section 39 side)**
+
+- *Make screen: quick checks before the ISO is read.* The TM Rescue hash ran before the checks on
+  the stick, so a mistyped ERASE phrase, a stick that was unplugged or replugged (its "seen" value
+  changed), one no longer offered, or too much chosen for the stick each cost a full read of the
+  ISO before the error appeared, and again after fixing it. Main now looks up the stick and checks
+  it is plugged in, offered and unchanged, the typed phrase and the room on the stick first, then
+  hashes the ISO, then asks to erase (or asks about keys on an update), runs Ventoy and copies.
+  The copy step still checks the copied file against the same record. The room check moved from
+  after the Erase window to before it, so that mistake is also reported without asking first.
+- *Make screen: builds without a checksum.* `pickForSticks()` (used by the Boot drive list and
+  by Make) now skips a build whose record has no valid SHA-256, so the Make screen never offers a
+  build that Make would refuse; it picks the next usable one by the same rule (2023 first,
+  bench-passed first), or shows no TM Rescue build. With none usable, Make says "There is no TM
+  Rescue build in the library that can go on a stick yet. Build one on the TM Rescue card first,
+  or untick TM Rescue." A build whose checksum doesn't match can only be found by reading the
+  whole ISO, so it is still offered and Make refuses it with the reason and what to do; it does
+  not quietly use an older build instead.
+- *7-Zip and tar listings cut short.* The listing for the zip-slip check was kept up to about
+  8 MB and anything after was dropped without a sign. A cut that fell on a line boundary left a
+  listing that still parsed, so later entries were never checked (shown with a cut just before a
+  `../` entry). `runProg()` now says `truncated: true` when it drops output, the listing step is
+  allowed up to 64 MB (other programs keep 8 MB), and a truncated listing, from 7-Zip or tar, is
+  refused and nothing is unpacked ("…'s list of the archive was too long to check"). The archive is
+  still pinned by SHA-256 when it is downloaded.
+- Tests: 7 more in `scratchpad/rescue-tests/integ/builder/` (130): `runProg` drops output past
+  the cap and says so (maxOut is not passed to spawn); a 64 MB 7-Zip listing cut on a blank line
+  before a `../` entry parses on its own but is refused before extracting; the same for tar; the
+  listing uses the bigger cap and checks `truncated` first (source); `pickForSticks` skips records
+  without a checksum. `rescue-hash.test.js` now checks the quick checks come before the hash and
+  that the Boot drive list uses the same pick; `builds.test.js` gives its fake builds a checksum.
+  The `vol` wording in this section was corrected (no code change); `stickfind.test.js` checks the
+  notes no longer claim it works in every language and still match the code's end-of-line match.
+
+27. On the Make screen with TM Rescue ticked, type the ERASE phrase wrongly and press Make: the
+    error must appear straight away, without the "Checking the TM Rescue ISO" line first.
+28. Remove the `sha256` from the newest TM Rescue record in a copy of `bootdrive.json` (on a test
+    library): the Make screen must offer the next build instead, or no TM Rescue build when there
+    is none.

@@ -180,8 +180,10 @@ function removable(groups) {
 
 // The ISO that goes on Ventoy sticks: the 2023 one when there is one (Ventoy's
 // own boot loader starts it), from the newest bench-passed build, else the newest.
+// Only builds whose record has a checksum: checkIso() refuses any other, so one
+// without is never offered on the Make screen (Menu sticks lists it as unusable).
 function pickForSticks(list) {
-  const all = list || [];
+  const all = (list || []).filter((b) => b && typeof b.sha256 === 'string' && /^[0-9a-f]{64}$/.test(b.sha256));
   const pool = all.some((b) => b.variant === '2023') ? all.filter((b) => b.variant === '2023') : all;
   return pool.find((b) => b.tested === 'bench') || pool[0] || null;
 }

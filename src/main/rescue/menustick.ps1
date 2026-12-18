@@ -6,7 +6,9 @@
 #                   partition 2 (exFAT), letters. Nothing is erased before the check.
 #   -Mode fill      copy the Windows ISO and the TM Rescue ISO onto partition 1,
 #                   split install.wim, edit the stick's two BCD stores (only ever
-#                   with /store on partition 1) and write the BIOS boot code.
+#                   with /store on partition 1) and write the BIOS boot code. The
+#                   TM Rescue ISO is hashed again once mounted (rescueSha256)
+#                   before anything is copied from it.
 #   -Mode eject     eject the stick (Windows' own Eject, as in Explorer).
 #
 # The job comes from the app in the TM_MS_JOB environment variable (JSON), never on
@@ -176,6 +178,40 @@ function Mount-Iso([string]$path, [string]$role) {
   throw 'Windows opened an ISO but gave it no drive letter. Close anything else using it and try again.'
 }
 
+# The TM Rescue ISO is hashed again here, once it is mounted, and compared with the
+# SHA-256 the builder recorded (the app checked it once before the stick was erased,
+# but minutes may have passed since). Windows keeps a mounted ISO open, so it can't be
+# changed or replaced until it is dismounted: the bytes checked here are the bytes the
+# boot files and boot.wim are copied from. Progress goes to stderr as
+#   @@STEP@@ms|isocheck|<done bytes>|<total bytes>
+# Nothing is copied when the checksum is missing or doesn't match.
+function Assert-RescueHash($j, [string]$path) {
+  $want = ([string]$j.rescueSha256).ToLower()
+  $again = ' The stick was erased but nothing was copied to it. Build TM Rescue again on the TM Rescue card, then make the stick again.'
+  if ($want -notmatch '^[0-9a-f]{64}$') { throw ("The TM Rescue ISO has no checksum to check it against, so it was not copied." + $again) }
+  $full = (Resolve-Path -LiteralPath $path).ProviderPath
+  $sha = [Security.Cryptography.SHA256]::Create()
+  $have = ''
+  try {
+    $in = [IO.File]::Open($full, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+    try {
+      $total = [int64]$in.Length; $done = [int64]0; $last = [int64]-1000
+      $buf = New-Object byte[] 4194304
+      while (($got = $in.Read($buf, 0, $buf.Length)) -gt 0) {
+        Test-Cancel $j
+        [void]$sha.TransformBlock($buf, 0, $got, $null, 0)
+        $done += $got
+        $now = $script:clock.ElapsedMilliseconds
+        if (($now - $last) -ge 500) { $last = $now; try { [Console]::Error.WriteLine('@@STEP@@ms|isocheck|' + $done + '|' + $total) } catch { } }
+      }
+      [void]$sha.TransformFinalBlock($buf, 0, 0)
+      try { [Console]::Error.WriteLine('@@STEP@@ms|isocheck|' + $done + '|' + $total) } catch { }
+      $have = -join ($sha.Hash | ForEach-Object { $_.ToString('x2') })
+    } finally { $in.Dispose() }
+  } finally { $sha.Dispose() }
+  if ($have -ne $want) { throw ("The TM Rescue ISO changed after it was checked (its checksum no longer matches the one recorded when it was built), so it was not copied." + $again) }
+}
+
 function Rel([string]$full, [string]$root) { return ($full.Substring($root.Length) -replace '/', '\').TrimStart('\') }
 
 # Copy one file to the stick, report progress, and check the copy's size.
@@ -263,6 +299,7 @@ function Invoke-Fill($j) {
   try {
     $W = Mount-Iso ([string]$j.windowsIso) 'win'
     $R = Mount-Iso ([string]$j.rescueIso) 'rescue'
+    Assert-RescueHash $j ([string]$j.rescueIso)
     $WR = Root $W; $RR = Root $R
     $wim = ''
     foreach ($n in @('install.wim', 'install.esd')) { if (Test-Path -LiteralPath (Join-Path $WR ('sources\' + $n))) { $wim = $n; break } }

@@ -17,7 +17,9 @@
 //     been uploaded is never offered;
 //   - the TM Rescue ISO is hashed and compared with the builder's record
 //     (builds.checkIso) before anything is erased; a mismatch or a record with no
-//     checksum is refused;
+//     checksum is refused. menustick.ps1 fill hashes it again once it has mounted it
+//     (Windows keeps a mounted ISO from being changed) and copies nothing from it
+//     unless it still matches;
 //   - menustick.ps1 checks the disk is still the same one before it erases
 //     anything, and every bcdedit command names a store on the stick (checkPlan);
 //   - nothing is written through a link on the stick (bootStick.plainOrMissing);
@@ -166,6 +168,10 @@ function register(ipcMain, deps) {
 
   // ---------- Making ----------
 
+  // The step list before anything has started: every step still to do.
+  const waitSteps = () => M.STEPS.map((s) => ({ id: s.id, label: s.label, state: 'wait', secs: null }));
+  const CHECK_AGAIN = 'Checking the TM Rescue ISO again before copying it';
+
   function progress(weights) {
     const st = { step: null, frac: 0, done: [], secs: {}, at: {}, start: Date.now(), text: '', noCancel: false };
     const label = (id) => (M.STEPS.find((s) => s.id === id) || {}).label || '';
@@ -197,6 +203,8 @@ function register(ipcMain, deps) {
       },
       run(id, done, total) { if (st.step !== id) this.start(id); st.frac = total > 0 ? done / total : 0; st.text = textFor(id, done, total); emit(); },
       end(id) { if (!st.done.includes(id)) { st.done.push(id); st.secs[id] = Math.max(1, Math.round((Date.now() - (st.at[id] || Date.now())) / 1000)); } if (st.step === id) st.frac = 1; emit(); },
+      // Text only, the step list as it is (the fill script's second ISO check).
+      note(text) { st.text = String(text || ''); emit(); },
       line(text) { const p = M.parseStep(text); if (!p) return; if (p.state === 'start') this.start(p.step, p.step === 'erase'); else if (p.state === 'run') this.run(p.step, p.done, p.total); else this.end(p.step); },
       minutes() { return Math.max(1, Math.round((Date.now() - st.start) / 60000)); },
     };
@@ -221,12 +229,16 @@ function register(ipcMain, deps) {
 
   // onMounted(role): the script mounted that ISO itself ("ms|mounted|win" or
   // "ms|mounted|rescue" on stderr), so main may dismount it if the script dies.
+  // "ms|isocheck|<done>|<total>": the fill script hashing the mounted TM Rescue ISO.
   async function runScript(mode, job, j, prog, timeoutMs, onMounted) {
     return d.runPowerShellScript({
       scriptPath: SCRIPT, scriptArgs: ['-Mode', mode], env: { TM_MS_JOB: JSON.stringify(j) }, timeoutMs,
       onProgress: (line) => {
-        const m = /^ms\|mounted\|(win|rescue)$/.exec(String(line || '').trim());
+        const t = String(line || '').trim();
+        const m = /^ms\|mounted\|(win|rescue)$/.exec(t);
         if (m) { if (onMounted) onMounted(m[1]); return; }
+        const c = /^ms\|isocheck\|(\d{1,15})\|(\d{1,15})$/.exec(t);
+        if (c) { if (prog) prog.note(CHECK_AGAIN + ': ' + gbText(Number(c[1])) + ' of ' + gbText(Number(c[2]))); return; }
         if (prog) prog.line(line);
       },
       onChild: (c) => { job.child = c; },
@@ -287,12 +299,14 @@ function register(ipcMain, deps) {
       if (!plan.ok) throw new Error(plan.why);
 
       // The TM Rescue ISO must still be the one the builder recorded (its SHA-256),
-      // checked before anything is erased. Cancel stops it; nothing is changed.
+      // checked before anything is erased. Cancel stops it; nothing is changed. The
+      // step list shows nothing started yet (nothing has been erased). The fill script
+      // hashes it once more after mounting it (rescueSha256), before copying from it.
       {
         const total = res.build.sizeBytes;
-        send({ phase: 'make', pct: 0, noCancel: false, text: 'Checking the TM Rescue ISO is the one that was built' });
+        send({ phase: 'make', pct: 0, noCancel: false, text: 'Checking the TM Rescue ISO is the one that was built', steps: waitSteps() });
         const chk = await builds.checkIso(res.path, { file: res.build.file, size: total, sha256: res.build.sha256 }, job,
-          (done, all) => send({ phase: 'make', pct: 0, noCancel: false, text: 'Checking the TM Rescue ISO is the one that was built: ' + gbText(done) + ' of ' + gbText(all || total) }));
+          (done, all) => send({ phase: 'make', pct: 0, noCancel: false, text: 'Checking the TM Rescue ISO is the one that was built: ' + gbText(done) + ' of ' + gbText(all || total), steps: waitSteps() }));
         if (!chk.ok) { d.tmLog('menustick', 'rescue-check', 'failed', chk.code); throw new Error(chk.why); }
       }
       stop();
@@ -344,7 +358,7 @@ function register(ipcMain, deps) {
       filled = true;
       const fillJob = Object.assign({}, base, {
         disk: { number: after.disk.number, path: after.disk.id, size: after.disk.sizeBytes }, letters,
-        windowsIso: winPath, rescueIso: res.path, winBoot: M.WIN_BOOT, winExclude: M.WIN_EXCLUDE, rescueBoot: M.RESCUE_BOOT, rescueWim: M.RESCUE_WIM,
+        windowsIso: winPath, rescueIso: res.path, rescueSha256: res.build.sha256, winBoot: M.WIN_BOOT, winExclude: M.WIN_EXCLUDE, rescueBoot: M.RESCUE_BOOT, rescueWim: M.RESCUE_WIM,
         bcd, splitMB: M.SPLIT_MB, fat32Max: M.FAT32_MAX_FILE,
       });
       const fill = await runScript('fill', job, fillJob, prog, 3 * 3600000, (role) => mountedByFill.add(role));

@@ -570,17 +570,25 @@ async function freshDir(p, fs) {
 async function readJson(p, fs) { try { return JSON.parse(await fs.readFile(p, 'utf8')); } catch { return null; } }
 
 // Run one program and wait. deps.spawn is node's spawn (or a stub).
+// stdout is kept up to about maxOut characters (8 MB unless given); past that nothing more is
+// kept and the result says truncated: true, so a caller that must see every line (an
+// archive listing for the zip-slip check) can refuse a listing that was cut short.
+const RUN_OUT_MAX = 8 * 1048576;
+const LIST_OUT_MAX = 64 * 1048576;
 function runProg(job, deps, exe, args, opts) {
+  const o = Object.assign({}, opts || {});
+  const maxOut = Number.isSafeInteger(o.maxOut) && o.maxOut > 0 ? o.maxOut : RUN_OUT_MAX;
+  delete o.maxOut;
   return new Promise((resolve) => {
     let child;
-    try { child = deps.spawn(exe, args, Object.assign({ windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], shell: false }, opts || {})); }
-    catch (e) { resolve({ code: -1, out: '', err: String((e && e.message) || e) }); return; }
+    try { child = deps.spawn(exe, args, Object.assign({ windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], shell: false }, o)); }
+    catch (e) { resolve({ code: -1, out: '', err: String((e && e.message) || e), truncated: false }); return; }
     job.child = child;
-    let out = ''; let err = '';
-    if (child.stdout) child.stdout.on('data', (d) => { if (out.length < 8 * 1048576) out += d; });
+    let out = ''; let err = ''; let truncated = false;
+    if (child.stdout) child.stdout.on('data', (d) => { if (truncated) return; const t = String(d); if (out.length + t.length > maxOut) truncated = true; else out += t; });
     if (child.stderr) child.stderr.on('data', (d) => { if (err.length < 65536) err += d; });
-    child.on('error', (e) => { job.child = null; resolve({ code: -1, out, err: String((e && e.code) || e) }); });
-    child.on('close', (code) => { job.child = null; resolve({ code, out, err }); });
+    child.on('error', (e) => { job.child = null; resolve({ code: -1, out, err: String((e && e.code) || e), truncated }); });
+    child.on('close', (code) => { job.child = null; resolve({ code, out, err, truncated }); });
   });
 }
 
@@ -662,9 +670,11 @@ const IMPL = {
       await freshDir(d.phoenix, fs);
       const exe = how === 'tar' ? deps.found.tar : deps.found.sevenZip.path;
       // List first: an archive with a path that would land outside the folder is refused.
-      const ls = await runProg(job, deps, exe, how === 'tar' ? ['-tf', job.out.archive] : ['l', '-slt', job.out.archive]);
+      const ls = await runProg(job, deps, exe, how === 'tar' ? ['-tf', job.out.archive] : ['l', '-slt', job.out.archive], { maxOut: LIST_OUT_MAX });
       if (job.cancelled) throw cancelled();
       if (ls.code !== 0) { lastErr = how + ' could not read the archive (' + ls.code + ')'; continue; }
+      // A listing cut short could end on a whole line and hide entries: never unpacked.
+      if (ls.truncated) { lastErr = how + "'s list of the archive was too long to check"; continue; }
       // 7-Zip: only the entries after the header (the header names the archive itself).
       const names = how === 'tar' ? ls.out.split(/\r?\n/).filter(Boolean) : sltNames(ls.out);
       if (!names) { lastErr = how + "'s list of the archive was not in the expected form"; continue; }
@@ -1027,6 +1037,6 @@ module.exports = {
   PHOENIX, BUILD_DIR_NAME, NEED_BYTES, MIN_7Z, STEP_LABELS, STICK_LIBRARY,
   safeRel, validSetting, readProfile, splitFields, applySetting,
   parse7zVersion, unpackers, pickBuildDir, isoGrade, isoChoices, certVariants, certWords, readiness,
-  planSteps, unsafeEntry, sltNames, findBase, launchArgs, isoWatch, logProgress, menuText, startupText, findStickLines, STICK_LABELS, STARTUP_LOG, LOG_EXT,
+  planSteps, unsafeEntry, sltNames, runProg, RUN_OUT_MAX, LIST_OUT_MAX, findBase, launchArgs, isoWatch, logProgress, menuText, startupText, findStickLines, STICK_LABELS, STARTUP_LOG, LOG_EXT,
   StepError, newJob, runPipeline, cancel, view, IMPL, dirs,
 };

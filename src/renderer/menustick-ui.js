@@ -290,9 +290,10 @@ window.addEventListener('DOMContentLoaded', () => {
       }
     }
   }
+  // Nothing has started yet: main checks the TM Rescue ISO and asks before it erases.
   function startSteps() {
     renderProgress({ pct: 0, text: 'Starting…', steps: [
-      { label: 'Erase and partition', state: 'now' }, { label: 'Copy the boot menu', state: 'wait' }, { label: 'Copy TM Rescue', state: 'wait' },
+      { label: 'Erase and partition', state: 'wait' }, { label: 'Copy the boot menu', state: 'wait' }, { label: 'Copy TM Rescue', state: 'wait' },
       { label: 'Split and copy the Windows installer', state: 'wait' }, { label: 'Copy TM-Toolset and TM-Tools', state: 'wait' }, { label: 'Check every file', state: 'wait' },
     ] });
   }
