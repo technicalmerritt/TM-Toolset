@@ -1,16 +1,23 @@
 Fonts in this folder
 ====================
 
-dejavu-sans-*.pf2 are GRUB bitmap fonts made with grub-mkfont from DejaVu Sans
-and DejaVu Sans Bold (https://dejavu-fonts.github.io/), printable ASCII only
+dejavu-sans-*.pf2 are GRUB bitmap fonts made with grub-mkfont from DejaVu Sans,
+DejaVu Sans Bold and DejaVu Sans Mono (https://dejavu-fonts.github.io/), printable ASCII only
 (0x20-0x7E). They are used by the TM Toolset boot menu theme for Ventoy.
 
     grub-mkfont -s <size> -r 0x20-0x7E -o dejavu-sans-<size>.pf2 DejaVuSans.ttf
     grub-mkfont -s 18 -r 0x20-0x7E -o dejavu-sans-bold-18.pf2 DejaVuSans-Bold.ttf
+    grub-mkfont -s 16 -r 0x20-0x7E -o dejavu-sans-mono-16.pf2 DejaVuSansMono.ttf
+
+label-16.pf2 is DejaVu Sans at 16 px under the family name "Unknown", the name
+Ventoy's tip and version lines ask for:
+
+    grub-mkfont -s 16 -r 0x20-0x7E -n Unknown -o label-16.pf2 DejaVuSans.ttf
 
 Internal font names (as GRUB sees them):
-    DejaVu Sans Regular 12, DejaVu Sans Regular 14, DejaVu Sans Regular 16,
-    DejaVu Sans Regular 18, DejaVu Sans Bold 18
+    DejaVu Sans Regular 12, DejaVu Sans Regular 14, DejaVu Sans Regular 18,
+    DejaVu Sans Bold 18, DejaVu Sans Mono Regular 16,
+    Unknown Regular 16 (label-16.pf2)
 
 DejaVu fonts are based on Bitstream Vera. DejaVu changes are in the public
 domain. The Bitstream Vera licence follows.

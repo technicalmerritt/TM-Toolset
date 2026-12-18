@@ -28,16 +28,24 @@ const DARK = '#16202e';                          // text on the accent
 const DEFAULT_BRAND = 'Technical Merritt Computer Services';
 const WINDOWS_TIP = 'Installs Windows. Nothing is erased until you choose a drive in Setup.';
 
-// The GRUB fonts in theme-assets (grub-mkfont, printable ASCII only). The LAST one
-// loaded is GRUB's fallback font, which Ventoy's tip line uses, so 16 goes last.
+// The GRUB fonts in theme-assets (grub-mkfont, printable ASCII only). Ventoy draws its
+// tip line and its version line with labels that ask for the font "Unknown Regular 16",
+// which is the name of Ventoy's own Unifont: GRUB returns the most recently loaded font
+// with a matching name, so label-16.pf2 is DejaVu Sans 16 under that name and the tip
+// is drawn in DejaVu instead of Unifont (seen when booted in real Ventoy 1.1.19).
+// Characters it lacks still come from Ventoy's Unifont. Kept last, so it is also the
+// fallback for any font name that is not loaded.
 const FONTS = [
   { file: 'dejavu-sans-12.pf2', name: 'DejaVu Sans Regular 12' },
   { file: 'dejavu-sans-14.pf2', name: 'DejaVu Sans Regular 14' },
   { file: 'dejavu-sans-18.pf2', name: 'DejaVu Sans Regular 18' },
   { file: 'dejavu-sans-bold-18.pf2', name: 'DejaVu Sans Bold 18' },
-  { file: 'dejavu-sans-16.pf2', name: 'DejaVu Sans Regular 16' },
+  { file: 'dejavu-sans-mono-16.pf2', name: 'DejaVu Sans Mono Regular 16' },
+  { file: 'label-16.pf2', name: 'Unknown Regular 16' },
 ];
-const F = { small: FONTS[0].name, count: FONTS[1].name, item: FONTS[2].name, sel: FONTS[3].name, tip: FONTS[4].name };
+// term: GRUB's command line and Ventoy's text screens (F5 tools, checksums). It must be
+// a fixed-width font: without one GRUB lays the fallback DejaVu Sans out in wide cells.
+const F = { small: FONTS[0].name, count: FONTS[1].name, item: FONTS[2].name, sel: FONTS[3].name, term: FONTS[4].name, tip: FONTS[5].name };
 
 // Icon classes (icons/<class>.png). Catalogue ids map onto them; anything else is 'tool'.
 const ICONS = ['windows', 'memtest', 'rescue', 'disk', 'linux', 'wipe', 'tool'];
@@ -211,7 +219,7 @@ function themeTxt(p, o) {
   };
   L.push('# TM Toolset boot menu for Ventoy (1024 x 768). Written by TM Toolset; it is', '# rewritten each time the stick is made or its menu is updated.', '');
   L.push('title-text: " "', 'desktop-image: "background.png"', 'desktop-image-scale-method: "stretch"', 'desktop-color: "' + p.bg + '"',
-    'message-color: "' + p.text + '"', 'message-bg-color: "' + p.bg + '"', 'terminal-font: "Unifont Regular 16"',
+    'message-color: "' + p.text + '"', 'message-bg-color: "' + p.bg + '"', 'terminal-font: "' + F.term + '"',
     'menu-tip-left: "164"', 'menu-tip-top: "624"', 'menu-tip-color: "' + p.tip + '"', '');
   if (o.logo) L.push('+ image {', '  left = 342', '  top = 62', '  width = 340', '  height = 71', '  file = "logo.png"', '}', '');
   else if (o.title) label(152, 84, 720, 26, o.title, F.sel, p.text, 'center');
@@ -234,9 +242,10 @@ function themeTxt(p, o) {
     '  text = "@TIMEOUT_NOTIFICATION_LONG@"', '  font = "' + F.count + '"', '  text_color = "' + p.count + '"',
     '  bar_style = "item_*.png"', '  highlight_style = "item_*.png"', '  highlight_overlay = "true"', '}', '');
   // Ventoy's own status labels (they show only while the mode is switched on).
-  label(152, 652, 180, 18, '@VTOY_MEM_DISK@', F.count, p.tip, 'left');
-  label(332, 652, 180, 18, '@VTOY_ISO_RAW@', F.count, p.tip, 'left');
-  label(512, 652, 180, 18, '@VTOY_GRUB2_MODE@', F.count, p.tip, 'left');
+  // Left edges line up with the tip line (164), which Ventoy always draws left-aligned.
+  label(164, 652, 176, 18, '@VTOY_MEM_DISK@', F.count, p.tip, 'left');
+  label(340, 652, 176, 18, '@VTOY_ISO_RAW@', F.count, p.tip, 'left');
+  label(516, 652, 176, 18, '@VTOY_GRUB2_MODE@', F.count, p.tip, 'left');
   label(692, 652, 180, 18, '@VTOY_WIMBOOT_MODE@', F.count, p.tip, 'left');
   label(744, 24, 260, 18, '@VTOY_ISO_UEFI_DRV@', F.count, p.tip, 'left');
   label(0, 684, W, 16, '@VTOY_HOTKEY_TIP@', F.small, p.keys, 'center');

@@ -3508,8 +3508,12 @@ branding sample (frames 1 and 2: navy menu at 1024 x 768, full logo, accent high
   keeps Ventoy's own menu. The marker gains `brandMenu`; the Make screen has a new tick box,
   "Show my logo and colours on the boot menu", on by default. Unticked, `ventoy.json` is
   byte-identical to 0.91.0 (old theme files stay on the stick but are not used).
-- Fonts: DejaVu Sans made with `grub-mkfont -r 0x20-0x7E` (DejaVu Sans Regular 12, 14, 16, 18
-  and DejaVu Sans Bold 18), 15 KB in total, licence in `theme-assets/FONTS-LICENSE.txt`.
+- Fonts: DejaVu made with `grub-mkfont -r 0x20-0x7E` (DejaVu Sans Regular 12, 14, 18, DejaVu
+  Sans Bold 18, DejaVu Sans Mono Regular 16 for GRUB's command line and Ventoy's text screens,
+  and `label-16.pf2`: DejaVu Sans 16 named "Unknown Regular 16"), 18 KB in total, licence in
+  `theme-assets/FONTS-LICENSE.txt`. Ventoy draws its tip and version lines with labels that
+  ask for "Unknown Regular 16", the name of its own Unifont; ours is loaded later, so GRUB
+  picks it and the tip is drawn in DejaVu instead of Unifont.
 - Icons: original flat 32 x 32 glyphs (monitor with download arrow, memory chip, lifebuoy,
   drives, terminal, drive with cross, wrench). No vendor logos and never the cog icon files.
 - New boot tool card: **SystemRescue** (Copy and rescue disks), and a short `tip` on every
@@ -3528,13 +3532,24 @@ branding sample (frames 1 and 2: navy menu at 1024 x 768, full logo, accent high
   Ventoy-only lines swapped for plain labels. It matches the approved frame: logo, rule,
   highlight, icons, countdown bar and text, tip line, hotkey line, footer. A white-label run
   (green accent, white app background, hostile name) fell back to navy and recoloured correctly.
-- Not tested: real Ventoy. Its GRUB is 2.04 with Ventoy changes; the `menu-tip-*` lines, the
-  `@VTOY_*@` labels, `menu_class` and `menu_tip` only work there. A stick-like folder for that
-  test is made by `brand-tests/preview-theme.js` in the scratchpad (kept outside the repo).
+- **Booted in real Ventoy 1.1.19 under QEMU, BIOS and UEFI (OVMF, Secure Boot off).** Ventoy
+  was installed (MBR) on a 1 GB disk image with its own Linux script, and `ventoy.json` and the
+  theme were written by the real code path (bootMenu, bootThemeWrite, ventoyJson) from two
+  small test ISOs (a SystemRescue-named one in Tools, a Windows-named one in Windows). The
+  branded menu loads (no fallback to the text menu): logo, rule, accent highlight, icons via
+  `menu_class`, the per-entry tip via `menu_tip` in the light orange, the hotkey line, the
+  footer, Ventoy's version line bottom left. Also checked: the highlight moving and the tip
+  changing with it, the memdisk / GRUB2 / WIMBOOT status labels (Ctrl+D, Ctrl+R, Ctrl+W), the
+  "Boot in normal mode" menu, F5 Tools, the GRUB command line (C), a countdown (with a
+  test-only `VTOY_MENU_TIMEOUT`, not written by the app) and a white-label shop (name as text,
+  teal accent, icons recoloured).
+- That boot found two problems, both fixed: the tip and version lines were drawn in Ventoy's
+  Unifont (fixed with `label-16.pf2`, above), and GRUB's command line used a proportional font
+  in wide cells (fixed with the mono font as `terminal-font`).
 
 **Still to do on Windows and the bench**
 
-1. Make a stick on Windows with the tick on. Check `ventoy\theme\tm\` (61 files with a logo)
+1. Make a stick on Windows with the tick on. Check `ventoy\theme\tm\` (62 files with a logo)
    and the `theme`, `menu_class` and `menu_tip` blocks in `ventoy\ventoy.json`. Check the log
    says `theme ok ... logo`.
 2. Boot it on a **BIOS** PC, a **UEFI** PC and a **UEFI PC with Secure Boot** on. On each: the
@@ -3554,5 +3569,12 @@ branding sample (frames 1 and 2: navy menu at 1024 x 768, full logo, accent high
 - The countdown only shows if a timeout is set. No timeout was added: a stick that boots a
   Windows installer on its own is risky. The 10-second countdown to TM Rescue in the sample
   waits for TM Rescue itself.
-- The tip line is left-aligned at the list's text (Ventoy has no setting to centre it).
+- The tip line is left-aligned at x 164, in line with the icons. Ventoy 1.1.19 always draws it
+  left-aligned (`VTOY_TIP_ALIGN` is fixed to "left"; `menu_tip` has no align key), so it can't
+  be centred as in the sample. Ventoy's version line uses the same font name, so it is 16 px
+  (the sample shows 12 px).
+- Entry order: Ventoy sorts by file name without case, so the tools (systemrescue, rescuezilla,
+  mt86plus ...) come before the Windows installers (Win11_...). The sample shows Windows first.
+  `VTOY_SORT_CASE_SENSITIVE: "1"` would put the capital-W Windows files first (but also
+  Hiren's HBCD_PE before them); not changed, as it is a menu behaviour change.
 - The footer shows the shop name only; the sample's phone number is not in the theme yet.
