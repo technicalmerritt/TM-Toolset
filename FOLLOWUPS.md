@@ -3469,3 +3469,9 @@ reviews (safety and correctness) found 14 issues, all fixed. **Nothing has run o
 - Not tested anywhere yet: drvload and PnP behaviour in Hiren's and Medicat;
   `Get-AuthenticodeSignature` on the real files; whether `copyPinned` sees the same file identity
   on NTFS (and under a junction) as in the Linux tests.
+
+### 35c. Release 0.91.0
+
+0.91.0 ships the storage drivers (section 35) on top of 0.90.1. The "Load them automatically"
+tick is marked "Bench test first": until bench steps 5 to 9 pass, use the drivers through Load
+driver (the READ-ME steps) and Boot repair's button rather than relying on automatic loading.
