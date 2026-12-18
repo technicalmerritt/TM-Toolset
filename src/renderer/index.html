@@ -1363,9 +1363,9 @@
                   <div class="rsc-parts" aria-hidden="true"><span id="msPart1" class="rsc-parts__p1"></span><span id="msPart2" class="rsc-parts__p2"></span></div>
                   <dl class="rsc-pkv">
                     <dt><span id="msP1Name"></span><small id="msP1Size"></small></dt>
-                    <dd>Start-up menu, TM Rescue, and the Windows installer<small>The installer's biggest file is split in two so it fits on FAT32. Windows Setup joins it back up by itself.</small></dd>
+                    <dd>Start-up menu, TM Rescue, and the Windows installer<small>The installer's biggest file is split into parts under 4 GB when it's too big for FAT32. Windows Setup joins it back up by itself.</small></dd>
                     <dt><span id="msP2Name"></span><small id="msP2Size"></small></dt>
-                    <dd>TM-Toolset, TM-Tools, TM-Jobs<small>What's ticked above, and an empty TM-Jobs folder for job results. No licence keys or activations.</small></dd>
+                    <dd>TM-Toolset, TM-Tools, TM-Jobs<small>What's ticked above, and an empty TM-Jobs folder for job results. TM-Tools\Keys is not copied.</small></dd>
                   </dl>
                   <p id="msTotal" class="bd-step__sum"></p>
                   <p class="muted bd-step__note">Not on menu sticks yet: the "When Windows 11 setup starts" ticks (local account, skip hardware checks) and loading storage drivers automatically. Both need files outside TM-Tools, so they wait for your OK.</p>
@@ -1408,8 +1408,8 @@
                 <dl id="msDoneKv" class="bd-kv rsc-kv"></dl>
                 <div class="rsc-tip"><span id="msTipLabel" class="rsc-label"></span><span id="msTipText"></span></div>
                 <div id="msAct" class="rsc-act" role="group" aria-labelledby="msActH" hidden>
-                  <h4 id="msActH">Not activated on this stick yet</h4>
-                  <p>Licences don't travel with the files. Activate these on the new stick, then tick each one.</p>
+                  <h4 id="msActH">Licensed per stick</h4>
+                  <p>Activate these on the new stick, then tick each one. If a tool kept its licence in its own folder, that copy came across too: check it is allowed on this stick, or remove it.</p>
                   <div id="msActList"></div>
                 </div>
                 <div class="br-row rsc-mt12"><button id="msEject" class="btn btn--ghost btn--sm" type="button">Eject the stick</button><button id="msAgain" class="btn btn--ghost btn--sm" type="button">Make another</button></div>

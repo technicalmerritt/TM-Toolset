@@ -156,13 +156,17 @@ function Invoke-Prepare($j) {
 
 # ---------- Fill: copy, split, BCD ----------
 
-function Mount-Iso([string]$path) {
+# Mounts the ISO unless it is already open (then it is left as it was, and never
+# dismounted here). "@@STEP@@ms|mounted|<role>" tells the app this script mounted it,
+# so the app dismounts only that one if this script is stopped before its own cleanup.
+function Mount-Iso([string]$path, [string]$role) {
   if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw 'An ISO is no longer in the library. Press Look again.' }
   $full = (Resolve-Path -LiteralPath $path).ProviderPath
   $img = Get-DiskImage -ImagePath $full
   if (-not $img.Attached) {
     $null = Mount-DiskImage -ImagePath $full -Access ReadOnly -StorageType ISO -PassThru
     [void]$script:mounted.Add($full)
+    Step 'mounted' $role
   }
   for ($i = 0; $i -lt 30; $i++) {
     $v = Get-DiskImage -ImagePath $full | Get-Volume
@@ -195,6 +199,20 @@ function Copy-One($j, [string]$src, [string]$dst, [string]$rel) {
   $have = (Get-Item -LiteralPath $dst -Force).Length
   if ([int64]$have -ne [int64]$want) { throw ('A copied file is not the same size as the original: ' + $rel + '. The stick may be faulty: try again, or use another stick.') }
   [void]$script:files.Add(@($rel, [int64]$want))
+}
+
+# A file on the stick changed after it was copied (bcdedit grows a BCD store, which
+# is a registry hive, by whole 4 KB blocks): record its size as it is now, so the
+# app's final check compares against the edited file, not the ISO's copy.
+function Update-Recorded([string]$rel, [string]$full) {
+  if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { throw ('A file on the stick is missing after the start-up menu was made: ' + $rel + '. Try again, or use another stick.') }
+  $len = [int64](Get-Item -LiteralPath $full -Force).Length
+  $key = $rel.ToLower()
+  $hit = $false
+  for ($i = 0; $i -lt $script:files.Count; $i++) {
+    if (([string]$script:files[$i][0]).ToLower() -eq $key) { $script:files[$i] = @([string]$script:files[$i][0], $len); $hit = $true }
+  }
+  if (-not $hit) { [void]$script:files.Add(@($rel, $len)) }
 }
 
 # Every bcdedit command must edit one of the two stores on partition 1, with an
@@ -243,8 +261,8 @@ function Invoke-Fill($j) {
   $copied = @{}
   $result = [ordered]@{ ok = $true; image = ''; bootsect = 'skipped' }
   try {
-    $W = Mount-Iso ([string]$j.windowsIso)
-    $R = Mount-Iso ([string]$j.rescueIso)
+    $W = Mount-Iso ([string]$j.windowsIso) 'win'
+    $R = Mount-Iso ([string]$j.rescueIso) 'rescue'
     $WR = Root $W; $RR = Root $R
     $wim = ''
     foreach ($n in @('install.wim', 'install.esd')) { if (Test-Path -LiteralPath (Join-Path $WR ('sources\' + $n))) { $wim = $n; break } }
@@ -295,6 +313,7 @@ function Invoke-Fill($j) {
     $let = Assert-Letters $j
     Invoke-Bcd $j.bcd.bios $let.p1
     Invoke-Bcd $j.bcd.uefi $let.p1
+    foreach ($store in @('boot\BCD', 'efi\microsoft\boot\BCD')) { Update-Recorded $store (Join-Path $P1 $store) }
     $bs = Join-Path $WR 'boot\bootsect.exe'
     if (Test-Path -LiteralPath $bs -PathType Leaf) {
       $let = Assert-Letters $j

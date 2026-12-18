@@ -92,6 +92,7 @@ window.addEventListener('DOMContentLoaded', () => {
       if (!s.offered) small = s.why;
       else if (!s.known) small = "TM Toolset can't see what is on this stick (it may be locked, or not in a Windows format). Everything on it will be erased.";
       else small = s.items ? 'Has ' + plural(s.items, 'item', 'items') + ' on it now (' + gb(s.usedBytes) + '). Everything on it will be erased.' : 'Nothing on it now. It will be erased and set up from scratch.';
+      if (s.offered && s.warn) small += ' ' + s.warn;
       const sm = el('small', null, small);
       if (!s.offered) { sm.id = 'msWhy' + i; r.setAttribute('aria-describedby', sm.id); }
       mid.appendChild(sm);
@@ -171,7 +172,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const tw = toolsWhy();
     const t = data.tools;
     els.items.appendChild(checkRow('tools', on.tools(), !!tw, 'Your tools from TM-Tools',
-      tw || 'Copied from ' + t.name + '. Licence keys and activations are not copied: activate each tool on the new stick afterwards (the last screen lists them).',
+      tw || 'Copied from ' + t.name + ". TM-Tools\\Keys is not copied. A tool that keeps its licence in its own folder may bring it with it, so check each one on the new stick (the last screen lists the ones licensed per stick).",
       t.found && !tw ? gb(t.bytes - (on.drivers() ? t.storageBytes : 0)) : ''));
     els.items.appendChild(checkRow('keys', on.keys(), !data.keys.pc, 'Your saved keys and settings',
       data.keys.pc ? "Your API keys and settings from this PC, so you don't type them in again. Replaces the copy already on the stick each time it is ticked. Only tick this for a stick you keep yourself." : 'There are no saved keys or settings on this PC yet.', ''));
@@ -218,7 +219,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const s = sel();
     els.go.textContent = 'Erase and make the ' + variant + ' stick';
     els.warn.textContent = s
-      ? 'Everything on ' + stickName(s) + ' will be erased' + (s.known && s.items ? ': ' + plural(s.items, 'item', 'items') + ', ' + gb(s.usedBytes) : '') + ". This can't be undone."
+      ? 'Everything on ' + stickName(s) + ' will be erased' + (s.known && s.items ? ': ' + plural(s.items, 'item', 'items') + ', ' + gb(s.usedBytes) : '') + ". This can't be undone." + (s.warn ? ' ' + s.warn : '')
       : 'Choose a stick in step 1 first.';
     els.typeLabel.textContent = s ? 'Type ' + s.phrase + ' to confirm' : 'Type the phrase shown to confirm';
     els.type.disabled = !s;

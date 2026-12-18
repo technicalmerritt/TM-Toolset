@@ -232,17 +232,22 @@ const isMenuStick = (disk) => !!(disk && (disk.volumes || []).some((v) => /^TM(R
 
 // Job folders under <root>\TM-Jobs whose results are not on their ticket yet
 // (upload state other than "done", or a record that can't be read), apart from
-// folders that were opened but never used. -1 when the
-// TM-Jobs folder is a link or can't be read: treated as "has some".
-async function pendingJobs(root) {
+// folders that were opened but never used. -1 when the TM-Jobs folder is a link or
+// can't be read, or holds more job folders than can sensibly be checked (MAX_JOB_FOLDERS):
+// treated as "has some". Every job folder is checked; none is skipped.
+const MAX_JOB_FOLDERS = 5000;
+async function pendingJobs(root, opts) {
+  const max = Number(opts && opts.max) > 0 ? Number(opts.max) : MAX_JOB_FOLDERS;
   const dir = path.join(root, jobs.JOBS_DIR);
   let st;
   try { st = await fsp.lstat(dir); } catch (e) { return e && e.code === 'ENOENT' ? 0 : -1; }
   if (st.isSymbolicLink() || !st.isDirectory()) return -1;
   let names;
   try { names = await fsp.readdir(dir); } catch { return -1; }
+  const ids = names.filter((x) => jobs.FOLDER_RE.test(x));
+  if (ids.length > max) return -1;
   let n = 0;
-  for (const id of names.filter((x) => jobs.FOLDER_RE.test(x)).slice(0, 500)) {
+  for (const id of ids) {
     const rec = await jobs.readJob(root, id);
     if (rec && rec.upload && rec.upload.state === 'done') continue;
     // A folder opened for a PC but never used (no job recorded, nothing in it but
@@ -267,29 +272,53 @@ async function activationsIn(toolsDir) {
 
 const list = (a) => (a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0] || '');
 
+// Partitions of the stick that have no drive letter, so nothing on them can be read.
+// Ventoy's own small VTOYEFI part (32 MiB, only Ventoy's boot files) often has none;
+// it is not counted when Ventoy's data part (partition 1) has a letter.
+function unseenParts(disk) {
+  const vols = (disk && disk.volumes) || [];
+  let n = Math.max(0, (Number(disk && disk.partitions) || 0) - vols.length);
+  if (n > 0 && disk.ventoy && vols.some((v) => v && v.first)) n--;
+  return n;
+}
+
 // What the Menu sticks card may do with one USB drive. `info` is bootStick.classify's
 // answer (never offered stays never offered), `disk` the raw sticks.ps1 entry and
-// x: { pending, activations: [{ short }] }.
-// Returns { offered, why, tag: { kind, text }, phrase }.
+// x: { pending, activations: [{ short }], tm } (tm: a lettered part holds TM-Tools or
+// TM-Jobs).
+// Returns { offered, why, tag: { kind, text }, phrase, warn } (warn: what else erasing
+// it removes, for the row, the confirm step and main's own question; '' when nothing).
 function eligibility(info, disk, x) {
   const e = x || {};
   const tmboot = isTmBoot(disk);
-  const no = (why, tag) => ({ offered: false, why, tag: tag || { kind: 'ghost', text: 'Not offered' }, phrase: '' });
+  const menu = isMenuStick(disk);
+  const no = (why, tag) => ({ offered: false, why, tag: tag || { kind: 'ghost', text: 'Not offered' }, phrase: '', warn: '' });
   // bootStick.classify refusals, apart from its own 8 GB size message (ours is 16 GB).
   if (!info || (!info.offered && !/too small/i.test(info.why || ''))) return no((info && info.why) || 'Not offered.');
   if (!(Number(disk && disk.sizeBytes) >= MIN_BYTES)) return no('Not offered: too small. A menu stick needs 16 GB or more.');
+  const acts = (e.activations || []).map((a) => a.short);
+  const lose = [disk.ventoy ? 'Ventoy' : '', acts.length ? "this stick's tool activations (" + list(acts) + ')' : ''].filter(Boolean);
+  const own = tmboot ? { kind: 'bad', text: 'Your TMBOOT stick' } : menu ? { kind: 'bad', text: 'Menu stick' } : null;
+  // A part with no drive letter can't be checked for TM-Jobs. On a TM stick (or one
+  // where nothing at all has a letter) that could hide job results, so it is refused
+  // rather than offered.
+  if (unseenParts(disk) > 0 && (tmboot || menu || disk.ventoy || e.tm || !(disk.volumes || []).length)) {
+    return no("Can't be chosen: part of this stick has no drive letter, so TM Toolset can't check it for job results that haven't been uploaded. Unplug it and plug it back in, or give that part a letter in Disk Management, then press Look again.",
+      own || { kind: 'bad', text: "Can't be checked" });
+  }
   if (e.pending) {
     const n = e.pending;
-    const acts = (e.activations || []).map((a) => a.short);
-    const lose = [disk.ventoy ? 'Ventoy' : '', acts.length ? "this stick's tool activations (" + list(acts) + ')' : ''].filter(Boolean);
     const why = n < 0
       ? "Can't be chosen: its TM-Jobs folder can't be read safely, so TM Toolset can't tell whether it holds job results that haven't been uploaded."
       : "Can't be chosen: TM-Jobs on it holds " + n + ' job folder' + (n === 1 ? '' : 's') + " that haven't been uploaded."
         + (lose.length ? ' Erasing it would also remove ' + list(lose) + '.' : '') + ' Upload them from TM Rescue first.';
-    return no(why, tmboot ? { kind: 'bad', text: 'Your TMBOOT stick' } : isMenuStick(disk) ? { kind: 'bad', text: 'Menu stick with jobs' } : { kind: 'bad', text: 'Holds job results' });
+    return no(why, tmboot ? { kind: 'bad', text: 'Your TMBOOT stick' } : menu ? { kind: 'bad', text: 'Menu stick with jobs' } : { kind: 'bad', text: 'Holds job results' });
   }
   const letter = (disk.volumes || [])[0] && (disk.volumes || [])[0].letter;
-  return { offered: true, why: '', tag: { kind: 'fix', text: 'Will be wiped' }, phrase: letter ? 'ERASE ' + letter : 'ERASE DISK ' + disk.number };
+  const warn = lose.length ? (tmboot ? 'This is your TMBOOT stick. ' : '') + 'Erasing it also removes ' + list(lose) + '.'
+    : tmboot ? 'This is your TMBOOT stick: TM-Tools and everything else on it will be erased.' : '';
+  const tag = tmboot ? own : acts.length ? { kind: 'bad', text: 'Has tool activations' } : { kind: 'fix', text: 'Will be wiped' };
+  return { offered: true, why: '', tag, phrase: letter ? 'ERASE ' + letter : 'ERASE DISK ' + disk.number, warn };
 }
 
 // The typed phrase, as main compares it (spaces and case don't matter).
@@ -309,5 +338,5 @@ module.exports = {
   WIN_BOOT, WIN_EXCLUDE, RESCUE_BOOT, RESCUE_WIM, ALLOWED_OPS, NEW, STEPS, STEP_IDS,
   short, labels, cleanBrand, entryNames, menuPreview, partitionPlan,
   storePaths, storeOk, bcdPlan, bcdPlans, checkPlan, parseGuid, toolsSkip, parseStep, overallPct,
-  isTmBoot, isMenuStick, pendingJobs, activationsIn, eligibility, typedOk, markerJson,
+  isTmBoot, isMenuStick, unseenParts, MAX_JOB_FOLDERS, pendingJobs, activationsIn, eligibility, typedOk, markerJson,
 };

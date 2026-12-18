@@ -3750,7 +3750,7 @@ stick with one start-up menu (Microsoft's boot manager): "TM Rescue - <shop> (20
   `TM-Tools\.tm-rescue` marker, an empty TM-Jobs and the storage drivers (plain layout). Every file
   on both parts is then checked (there, a plain file, the right size).
 - `slots.js`: `activate` on R-Studio, HD Sentinel and KillDisk, and `PER_STICK`, for the Done
-  screen's "Not activated on this stick yet" list.
+  screen's "Licensed per stick" list.
 - UI: `src/renderer/menustick-ui.js`, markup in `index.html`, styles at the end of `styles.css`
   (`.rsc-*`). Text only via textContent; no inline style.
 
@@ -3824,3 +3824,52 @@ stick with one start-up menu (Microsoft's boot manager): "TM Rescue - <shop> (20
   sizes; Cancel can't stop DISM itself.
 - "16 GB" is taken as 15,000,000,000 bytes (what 16 GB sticks report).
 - Windows 11 x64 ISOs only.
+
+**Review fixes (after the first review)**
+
+- BCD sizes: bcdedit grows `boot\BCD` and `efi\microsoft\boot\BCD` (registry hives grow in 4 KB
+  blocks), so the final size check would have failed on a real stick. `fill` now records both
+  stores' sizes again after editing them (`Update-Recorded`). Stub test: the fake bcdedit appends
+  4 KB to each store and the make still passes the check.
+- A part with no drive letter: a TM stick (TMBOOT label, Ventoy, a TMRESCUE/TMDATA label, or a
+  lettered part holding TM-Tools or TM-Jobs) with a part that has no letter, or a stick where no
+  part has a letter, is now refused ("part of this stick has no drive letter ... give that part a
+  letter in Disk Management, then press Look again"). Ventoy's own VTOYEFI part (32 MiB) without a
+  letter is allowed when its data part has one. Other sticks with a hidden part (for example a
+  Rufus installer's small UEFI:NTFS part) are still offered: refusing every stick with a hidden
+  part would block common installer sticks. bootStick.classify already refused a Ventoy stick
+  whose data part has no letter.
+- An offered TMBOOT stick (every job uploaded) keeps the "Your TMBOOT stick" tag, and a stick with
+  per-stick tools on it is tagged "Has tool activations". The row, the confirm step and main's own
+  Erase question now say "This is your TMBOOT stick. Erasing it also removes Ventoy and this
+  stick's tool activations (R-Studio and HD Sentinel)."
+- Licence wording: TM-Tools copies each tool folder whole (only `Keys`, the marker and, when
+  ticked, `Drivers\Storage` are left out), so a licence a portable tool keeps in its own folder
+  comes across. The text no longer says no licences are copied: "TM-Tools\Keys is not copied. A
+  tool that keeps its licence in its own folder may bring it with it, so check each one on the new
+  stick." The Done screen's list is now headed "Licensed per stick". **Owner decision:** if you
+  want those files left out, list each tool's licence file names (HD Sentinel, KillDisk, R-Studio)
+  and they can be skipped like `Keys`.
+- Job folders: the 500-folder cap is gone; every job folder is checked. More than 5,000 job folders
+  counts as "can't be read safely" (refused).
+- ISOs: the fill script now says on stderr which ISOs it mounted itself (`ms|mounted|win`,
+  `ms|mounted|rescue`). If it times out or is killed, main dismounts only those, never an ISO the
+  technician already had open.
+- Text: "The installer's biggest file is split into parts under 4 GB when it's too big for FAT32."
+- Tests: 10 more (72 in the folder). Screenshot `shot-2a-choose-tmboot.png` (offered TMBOOT stick
+  with its warning) in `scratchpad/rescue-tests/sticks/shots-review/`.
+
+**More Windows / bench steps (review fixes)**
+
+13. After making a stick, compare `boot\BCD` and `efi\microsoft\boot\BCD` sizes on the stick with
+    the ISO's: if they grew, the Check step must still pass. If it fails on a BCD file, report it.
+14. Make a menu stick, then remove TMDATA's letter in Disk Management and press Look again: the
+    stick must be refused with the "no drive letter" reason. Give the letter back: offered again
+    (if TM-Jobs is empty or uploaded).
+15. With every job uploaded on the TMBOOT stick, check its row says "Your TMBOOT stick" and the
+    Ventoy and activation warning, and that main's Erase window repeats it.
+16. Open the Windows ISO in Explorer, start a make and kill `powershell.exe` during the copy (Task
+    Manager): the ISO you opened stays mounted; the TM Rescue ISO is dismounted.
+17. Check where HD Sentinel, KillDisk and R-Studio portable keep their registration, for the owner
+    decision above.
+

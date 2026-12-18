@@ -56,16 +56,20 @@ function register(ipcMain, deps) {
     return found[0] || null;
   }
 
+  // pending: job folders not uploaded (-1: can't tell); tm: a lettered part holds
+  // TM-Tools or TM-Jobs (so a part with no letter may hold job results too).
   async function stickFacts(s) {
-    let pending = 0; let acts = [];
+    let pending = 0; let acts = []; let tm = false;
     for (const v of s.disk.volumes || []) {
       const root = v.letter + ':\\';
       const n = await M.pendingJobs(root).catch(() => -1);
       if (n < 0) pending = -1; else if (pending >= 0) pending += n;
       const tools = await slots.toolsDirOf(root);
+      if (tools) tm = true;
       if (tools && !acts.length) acts = await M.activationsIn(tools).catch(() => []);
+      if (!tm) tm = await fsp.lstat(path.join(root, 'TM-Jobs')).then(() => true, (e) => !(e && e.code === 'ENOENT'));
     }
-    return { pending, activations: acts };
+    return { pending, activations: acts, tm };
   }
 
   async function windowsIsos(ctx) {
@@ -104,7 +108,7 @@ function register(ipcMain, deps) {
       list.push({
         key: s.info.key, seen: s.info.seen, model: s.info.model, letters: s.info.letters, number: s.info.number, sizeBytes: s.info.sizeBytes,
         known: s.info.known, items: s.info.items, usedBytes: s.info.usedBytes, label: s.info.label,
-        offered: el.offered, why: el.why, tag: el.tag, phrase: el.phrase, toolsSource: !!(src && src.s.info.key === s.info.key),
+        offered: el.offered, why: el.why, tag: el.tag, phrase: el.phrase, warn: el.warn, toolsSource: !!(src && src.s.info.key === s.info.key),
       });
     }
     let tools = { found: false };
@@ -211,10 +215,16 @@ function register(ipcMain, deps) {
     return null;
   }
 
-  async function runScript(mode, job, j, prog, timeoutMs) {
+  // onMounted(role): the script mounted that ISO itself ("ms|mounted|win" or
+  // "ms|mounted|rescue" on stderr), so main may dismount it if the script dies.
+  async function runScript(mode, job, j, prog, timeoutMs, onMounted) {
     return d.runPowerShellScript({
       scriptPath: SCRIPT, scriptArgs: ['-Mode', mode], env: { TM_MS_JOB: JSON.stringify(j) }, timeoutMs,
-      onProgress: (line) => prog && prog.line(line),
+      onProgress: (line) => {
+        const m = /^ms\|mounted\|(win|rescue)$/.exec(String(line || '').trim());
+        if (m) { if (onMounted) onMounted(m[1]); return; }
+        if (prog) prog.line(line);
+      },
       onChild: (c) => { job.child = c; },
     });
   }
@@ -229,7 +239,8 @@ function register(ipcMain, deps) {
     const job = d.claimJob();
     if (!job) return { ok: false, error: 'Something else is still running on the Boot drive tab. Wait for it to finish, then try again.' };
     current = job;
-    let cancelFile = null; let isos = []; let filled = false; let touched = false;
+    let cancelFile = null; let isos = {}; let filled = false; let touched = false;
+    const mountedByFill = new Set();   // ISOs the fill script mounted itself (never one already open)
     const stop = () => { if (job.cancelled) throw Object.assign(new Error('Cancelled.'), { code: 'ECANCELLED' }); };
     try {
       const wantApp = a.app === true; const wantTools = a.tools === true; const wantKeys = a.keys === true; const wantDrivers = a.drivers === true;
@@ -249,7 +260,7 @@ function register(ipcMain, deps) {
       const winPath = await d.bootFile(ctx, win.file);
       const res = await builds.resolve(ctx.dir, String(a.rescue || ''), variant);
       if (!res) throw new Error('That TM Rescue ISO is no longer in the library, or is not a ' + variant + ' build. Press Look again and choose one.');
-      isos = [winPath, res.path];
+      isos = { win: winPath, rescue: res.path };
 
       // Partition 2.
       const appInfo = wantApp ? await d.bootAppInfo() : null;
@@ -272,6 +283,7 @@ function register(ipcMain, deps) {
       const yes = await d.askDestructive('Erase ' + d.bootStickTitle(i) + ' and make the ' + variant + ' menu stick?',
         (i.label ? 'Label: ' + d.cleanShown(i.label) + '\n' : '')
         + (i.known ? (i.items === 1 ? '1 file or folder' : i.items + ' files or folders') + ' on it, ' + gbText(i.usedBytes || 0) + ' used.' : 'What is on it could not be read: it may be locked, or in a format Windows cannot open.')
+        + (el.warn ? '\n\n' + el.warn : '')
         + (wantKeys ? '\n\nYour saved API keys and settings will be copied to it afterwards.' : '')
         + '\n\nEverything on this stick will be erased. This cannot be undone.',
         'Erase this stick');
@@ -316,7 +328,7 @@ function register(ipcMain, deps) {
         windowsIso: winPath, rescueIso: res.path, winBoot: M.WIN_BOOT, winExclude: M.WIN_EXCLUDE, rescueBoot: M.RESCUE_BOOT, rescueWim: M.RESCUE_WIM,
         bcd, splitMB: M.SPLIT_MB, fat32Max: M.FAT32_MAX_FILE,
       });
-      const fill = await runScript('fill', job, fillJob, prog, 3 * 3600000);
+      const fill = await runScript('fill', job, fillJob, prog, 3 * 3600000, (role) => mountedByFill.add(role));
       filled = false;   // the script dismounted the ISOs itself
       if (!fill || !fill.ok) { if (fill && fill.cancelled) throw Object.assign(new Error('Cancelled.'), { code: 'ECANCELLED' }); throw new Error((fill && fill.error) || 'The start-up part could not be made.'); }
       const p1Files = Array.isArray(fill.files) ? fill.files.filter((f) => Array.isArray(f) && typeof f[0] === 'string' && Number.isSafeInteger(f[1])) : [];
@@ -393,7 +405,9 @@ function register(ipcMain, deps) {
       if (cancelled) return { ok: false, cancelled: true, error: (touched ? 'Stopped.' : 'Cancelled. Nothing was changed.') + half };
       return { ok: false, error: String((e && e.message) || e).slice(0, 400) + (touched && !/half made/.test(String(e && e.message)) ? half : '') };
     } finally {
-      if (filled) for (const iso of isos) await d.bootDismount(iso).catch(() => {});
+      // Only when the fill script died before it could dismount: only the ISOs it
+      // mounted itself, never one the technician (or another tab) already had open.
+      if (filled) for (const role of mountedByFill) if (isos[role]) await d.bootDismount(isos[role]).catch(() => {});
       if (cancelFile) await fsp.rm(cancelFile, { force: true }).catch(() => {});
       current = null;
       d.releaseJob(job);
