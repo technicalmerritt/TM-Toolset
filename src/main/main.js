@@ -3039,6 +3039,10 @@ function registerIpc() {
             const m = await bootDriversStick.readMarkerAt(root);
             if (wantAuto) {
               say('Setting up automatic loading…', -1);
+              // A freshly erased stick has no ventoy folder or marker yet: both are made here
+              // (with this run's settings) so the menu written next is already right.
+              await fsp.mkdir(path.join(root, 'ventoy'), { recursive: true });
+              await bootDriversStick.writeMarkerAt(root, { localAccount: !!a.localAccount, skipChecks: !!a.skipChecks });
               await bootDriversStick.setAutoLoad(bootDrvDeps, job, root, true, { src: drvLib, tmp: dtmp, writeMenu: bootStickMenuWrite });
               drvDone.autoLoad = true;
             } else if (m && m.autoLoad === true) {

@@ -4677,6 +4677,9 @@ body:has(#ticketCreateWrap:not([hidden])) .toast { z-index: 960; }
 .bdd-pill--ok { background: color-mix(in srgb, #3ec07a 18%, var(--bg-elev)); color: var(--bdd-ok); }
 .bdd-pill--warn { background: color-mix(in srgb, #f3b23c 18%, var(--bg-elev)); color: var(--bdd-warn); }
 .bdd-pill--flat { background: color-mix(in srgb, var(--text) 12%, var(--bg-elev)); color: var(--text-dim); }
+.bdd-run { margin-top: 2px; }
+.bdd-warnline { color: var(--bdd-warn); margin: 0; }
+.bdd-copy-list { margin: 4px 0 14px; }
 .bdd-dclass { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .bdd-dclass[hidden] { display: none; }
 .bdd-dclass__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }

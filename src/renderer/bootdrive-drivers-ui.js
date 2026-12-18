@@ -16,6 +16,7 @@ window.addEventListener('DOMContentLoaded', () => {
   let ownPicking = false; // the folder/zip choice is showing
   let looking = false;
   let focusAfter = null;  // 'get' | 'check' | 'add' after the next draw
+  let sticksData = null;  // bootdrive:sticks data (for the "on your sticks" line)
 
   const tm = () => window.tmBootdrive || {};
   const busy = () => !!(tm().isBusy && tm().isBusy());
@@ -71,6 +72,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (!r) return;
     const d = r.data || {};
     if (d.drivers) render(d.drivers);
+    if (r.ok) reloadSticks();
     if (!r.ok) { toast(r.error, !r.cancelled); return; }
     const problems = Array.isArray(d.problems) ? d.problems : [];
     if (problems.length) toast((d.toast ? d.toast + ' ' : '') + problems.join(' '), true);
@@ -85,6 +87,7 @@ window.addEventListener('DOMContentLoaded', () => {
     renderState();
     renderPacks();
     renderOwn();
+    renderActs();
     const want = focusAfter; focusAfter = null;
     const target = want && sec.querySelector('[data-bdd-focus="' + want + '"]');
     if (target && !target.disabled) target.focus();
@@ -118,11 +121,30 @@ window.addEventListener('DOMContentLoaded', () => {
       return;
     }
     const when = d.checkedAt ? ', checked ' + day(d.checkedAt) + '.' : '.';
-    if (dell && hp) { lead(box, 'All storage drivers ready', when); return; }
+    const onSticks = sticksLine();
+    if (dell && hp) { lead(box, 'All storage drivers ready', when + onSticks); return; }
     box.classList.add('bdd-state--warn');
     const have = dell ? 'Dell' : 'HP'; const miss = dell ? 'HP' : 'Dell';
-    lead(box, 'Storage drivers from ' + have + ' ready', when + ' ' + miss + "'s pack couldn't be fetched last time. Press Check for newer packs to try again.");
+    lead(box, 'Storage drivers from ' + have + ' ready', when + ' ' + miss + "'s pack couldn't be fetched last time. Press Check for newer packs to try again." + onSticks);
   }
+
+  // " On both your TM boot sticks." / " On 1 of your 2 TM boot sticks: the Kingston (D:) needs
+  // updating." — only the TM boot sticks plugged in now, from the stick cards' own data.
+  const stickName = (x) => (x.label || x.model) + (x.letters && x.letters.length ? ' (' + x.letters.map((l) => l + ':').join(', ') + ')' : '');
+  function joinAnd(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+  function sticksLine() {
+    const list = sticksData && Array.isArray(sticksData.sticks) ? sticksData.sticks.filter((x) => x.ours && x.ventoy && x.drivers && x.files && x.files.ok) : [];
+    if (!list.length || !(sticksData.driversLib && sticksData.driversLib.state === 'ready')) return '';
+    const good = list.filter((x) => x.drivers.state === 'same' && !x.drivers.damaged && !x.drivers.autoLoadOld);
+    const bad = list.filter((x) => !good.includes(x));
+    if (!bad.length) return list.length === 1 ? ' On your TM boot stick too.' : list.length === 2 ? ' On both your TM boot sticks.' : ' On all ' + list.length + ' of your TM boot sticks.';
+    const names = joinAnd(bad.map(stickName));
+    const verb = bad.length === 1 ? ' needs' : ' need';
+    const where = bad.length === 1 ? 'its card' : 'their cards';
+    if (!good.length) return ' ' + (list.length === 1 ? 'Your TM boot stick, ' + names + ',' : names) + verb + ' them updating: press Update storage drivers on ' + where + '.';
+    return ' On ' + good.length + ' of your ' + list.length + ' TM boot sticks. ' + names + verb + ' them updating: press Update storage drivers on ' + where + '.';
+  }
+  const reloadSticks = () => { if (tm().reloadSticks) tm().reloadSticks(); };
 
   function renderPacks() {
     const d = drivers;
@@ -156,6 +178,7 @@ window.addEventListener('DOMContentLoaded', () => {
       finds.appendChild(row);
     }
     if (finds.childNodes.length) box.appendChild(finds);
+    renderRunning(box);
     const row = el('div', 'bdd-row');
     const check = btn('Check for newer packs', 'btn btn--ghost btn--sm', () => fetchPacks(true), true);
     check.dataset.bddFocus = 'check';
@@ -206,6 +229,129 @@ window.addEventListener('DOMContentLoaded', () => {
     box.appendChild(row);
   }
 
+  // ----- the stick TM Toolset runs from (4.9) -----
+  // A tick for its automatic loading, and a line with an Update link when the archive on it
+  // no longer matches the drivers (a rebuild after a library change didn't finish).
+  function renderRunning(box) {
+    const rs = drivers.runningStick;
+    if (!rs) return;
+    const pick = el('div', 'bd-pick bdd-run');
+    const row = el('label', !rs.injectable ? 'is-off' : rs.autoLoad ? 'is-on' : '');
+    const c = el('input');
+    c.type = 'checkbox'; c.checked = !!rs.autoLoad && rs.injectable; c.disabled = !rs.injectable || busy();
+    if (rs.injectable) c.dataset.bdLock = '1';
+    c.dataset.bddFocus = 'auto';
+    c.addEventListener('change', () => setAuto(c.checked));
+    const mid = el('span');
+    const strong = el('strong', null, 'Load them automatically when Windows Setup starts (this stick) ');
+    strong.appendChild(el('span', 'drv-tag drv-tag--fix', 'Bench test first'));
+    mid.appendChild(strong);
+    mid.appendChild(el('small', null, rs.injectable ? 'Ventoy asks each time whether to use them, so you can always start Setup without them.' : 'There is no Intel VMD or AMD RAID driver among them to load automatically.'));
+    row.appendChild(c); row.appendChild(mid); row.appendChild(el('span', 'muted', ''));
+    pick.appendChild(row);
+    box.appendChild(pick);
+    if (rs.autoLoad && rs.zip !== 'ok' && rs.injectable) {
+      const p = el('p', 'bdd-note bdd-warnline', "This stick's automatic loading needs updating. ");
+      const up = btn('Update', 'bd-link', () => setAuto(true), true);
+      up.setAttribute('aria-label', "Update this stick's automatic loading");
+      p.appendChild(up);
+      box.appendChild(p);
+    }
+  }
+
+  async function setAuto(on) {
+    if (busy()) { render(drivers); return; }
+    focusAfter = 'auto';
+    const r = await job(on ? 'Setting up automatic loading' : 'Switching automatic loading off', on ? 'Setting up automatic loading on this stick…' : 'Switching automatic loading off on this stick…', () => window.bootdrive.driversAutoLoad(on));
+    if (!r) { render(drivers); return; }
+    if (r.ok && r.data && r.data.drivers) render(r.data.drivers); else render(drivers);
+    toast(r.ok ? r.data.toast : r.error, !r.ok && !r.cancelled);
+  }
+
+  // ----- "Copy to a folder or stick…" (frame 5) -----
+  function renderActs() {
+    els.acts.textContent = '';
+    if (drivers.state !== 'ready' || !(drivers.bytes > 0)) return;
+    const b = btn('Copy to a folder or stick…', 'btn btn--ghost btn--sm', openCopy, true);
+    b.dataset.bddFocus = 'copy';
+    els.acts.appendChild(b);
+  }
+
+  const cp = { overlay: $('bdDrvCopy'), lead: $('bdDrvCopyLead'), list: $('bdDrvCopyList'), go: $('bdDrvCopyGo'), cancel: $('bdDrvCopyCancel') };
+  let copyChoice = null;   // a stick's key, or 'folder'
+  let copyLoading = false;
+
+  function closeCopy() { if (cp.overlay) cp.overlay.hidden = true; }
+
+  function copyRow(value, title, note) {
+    const row = el('label', value === copyChoice ? 'is-on' : '');
+    const r = el('input');
+    r.type = 'radio'; r.name = 'bdDrvCopyTo'; r.value = value; r.checked = value === copyChoice;
+    r.addEventListener('change', () => { copyChoice = value; for (const l of cp.list.querySelectorAll('label')) l.className = l.querySelector('input').checked ? 'is-on' : ''; cp.go.disabled = copyLoading; });
+    const mid = el('span');
+    mid.appendChild(el('strong', null, title));
+    if (note) mid.appendChild(el('small', null, note));
+    row.appendChild(r); row.appendChild(mid); row.appendChild(el('span', 'muted', ''));
+    return row;
+  }
+
+  function drawCopy(targets) {
+    cp.list.textContent = '';
+    if (targets === null) { cp.list.appendChild(el('p', 'muted bd-empty', 'Looking for USB sticks…')); return; }
+    if (!targets.length) cp.list.appendChild(el('p', 'muted bd-empty', 'No USB stick to copy to. Plug one in, or choose a folder on this PC.'));
+    for (const t of targets) cp.list.appendChild(copyRow(t.key, t.title, t.note));
+    cp.list.appendChild(copyRow('folder', 'A folder on this PC…', null));
+  }
+
+  async function openCopy() {
+    if (busy() || !cp.overlay) return;
+    cp.lead.textContent = 'Copies the storage drivers (' + mb(drivers.bytes) + ') into TM-Tools\\Drivers\\Storage. Nothing else on the drive is touched.';
+    copyChoice = null;
+    copyLoading = true;
+    cp.go.disabled = true;
+    drawCopy(null);
+    cp.overlay.hidden = false;
+    let r;
+    try { r = await window.bootdrive.driversTargets(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    copyLoading = false;
+    if (cp.overlay.hidden) return;
+    const targets = r.ok && r.data && Array.isArray(r.data.targets) ? r.data.targets : [];
+    copyChoice = targets.length ? targets[0].key : 'folder';
+    drawCopy(targets);
+    if (!r.ok) cp.list.insertBefore(el('p', 'bd-g-warn bd-empty', "The USB sticks couldn't be listed. " + (r.error || '') + ' You can still choose a folder.'), cp.list.firstChild);
+    cp.go.disabled = false;
+    const first = cp.list.querySelector('input:checked');
+    if (first) first.focus();
+  }
+
+  async function goCopy() {
+    if (busy() || copyLoading || !copyChoice) return;
+    let to;
+    if (copyChoice === 'folder') {
+      let p;
+      try { p = await window.bootdrive.driversPickFolder(); } catch (e) { p = { ok: false, error: String((e && e.message) || e) }; }
+      if (!p.ok) { toast(p.error, true); return; }
+      if (!p.data) return;   // the folder dialog was closed: the choice stays open
+      to = { folder: p.data };
+    } else to = { key: copyChoice };
+    closeCopy();
+    focusAfter = 'copy';
+    const r = await job('Copying the storage drivers', 'Checking the storage drivers…', () => window.bootdrive.driversCopy(to));
+    render(drivers);
+    if (!r) return;
+    if (!r.ok) { toast(r.error, !r.cancelled); return; }
+    toast(r.data.toast, !!r.data.autoFailed);
+    reloadSticks();
+  }
+
+  if (cp.overlay) {
+    cp.cancel.addEventListener('click', closeCopy);
+    cp.go.addEventListener('click', goCopy);
+    cp.overlay.addEventListener('click', (e) => { if (e.target === cp.overlay) closeCopy(); });
+    // Escape closes it, Tab stays inside it, focus goes back afterwards (ui-prompt.js).
+    if (window.tmModal) window.tmModal.attach(cp.overlay, closeCopy);
+  }
+
   // ----- your own drivers -----
   async function addOwn(kind) {
     if (busy()) return;
@@ -220,7 +366,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const res = await job('Adding your own storage driver', kind === 'zip' ? 'Unpacking the zip…' : 'Looking at the folder…', () => window.bootdrive.driversAddOwn(r.data.path, String(title).trim() || r.data.name));
     if (!res) return;
     if (res.data && res.data.drivers) render(res.data.drivers); else render(drivers);
-    if (!res.ok) toast(res.error, !res.cancelled); else toast(res.data.toast);
+    if (!res.ok) toast(res.error, !res.cancelled); else { toast(res.data.toast); reloadSticks(); }
   }
 
   async function removeOwn(o) {
@@ -231,7 +377,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const res = await job('Removing a storage driver', 'Removing the driver…', () => window.bootdrive.driversRemoveOwn(o.id));
     if (!res) return;
     if (res.data && res.data.drivers) render(res.data.drivers); else render(drivers);
-    if (!res.ok) toast(res.error, true); else toast(res.data.toast);
+    if (!res.ok) toast(res.error, true); else { toast(res.data.toast); reloadSticks(); }
   }
 
   // ----- the look-up -----
@@ -289,6 +435,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (r.ok) {
       render(r.data.drivers);
       toast(r.data.toast);
+      reloadSticks();
       els.result.textContent = '';
       return;
     }
@@ -301,6 +448,12 @@ window.addEventListener('DOMContentLoaded', () => {
     const text = els.query.value.trim();
     if (!text) { els.query.focus(); return; }
     lookUp(text, null);
+  });
+
+  // The stick cards were drawn again: the state line says which sticks have the drivers.
+  document.addEventListener('tm-bootdrive-sticks', (e) => {
+    sticksData = e.detail || null;
+    if (drivers) renderState();
   });
 
   document.addEventListener('tm-bootdrive-list', (e) => {

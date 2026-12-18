@@ -2723,6 +2723,18 @@
         </div>
       </div>
     </div>
+    <!-- Boot drive: copy the storage drivers to a stick or a folder (bootdrive-drivers-ui.js) -->
+    <div id="bdDrvCopy" class="modal" hidden>
+      <div class="modal__panel" role="dialog" aria-modal="true" aria-labelledby="bdDrvCopyTitle" aria-describedby="bdDrvCopyLead">
+        <h2 id="bdDrvCopyTitle">Copy the storage drivers</h2>
+        <p class="muted" id="bdDrvCopyLead"></p>
+        <div id="bdDrvCopyList" class="bd-pick bdd-copy-list" role="radiogroup" aria-label="Where to copy them"></div>
+        <div class="modal__actions">
+          <button id="bdDrvCopyCancel" class="btn btn--ghost" type="button">Cancel</button>
+          <button id="bdDrvCopyGo" class="btn btn--primary" type="button">Copy</button>
+        </div>
+      </div>
+    </div>
     <!-- Quick-find / command palette -->
     <div id="quickFind" class="qf" hidden>
       <div class="qf__panel" role="dialog" aria-modal="true" aria-label="Quick find">
