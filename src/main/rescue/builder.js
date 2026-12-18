@@ -340,6 +340,48 @@ function unsafeEntry(name) {
   return n.split('\\').some((p) => p === '..');
 }
 
+// The entry paths in 7-Zip's technical listing (7z l -slt <archive>). Its form:
+//   7-Zip 23.01 (x64) : Copyright ...           banner
+//   Listing archive: C:\...\PhoenixPE-....7z
+//   --                                          the archive's own properties:
+//   Path = C:\...\PhoenixPE-....7z              the archive itself, NOT an entry
+//   Type = 7z
+//   Physical Size = ...
+//   ----------                                  then one block per entry,
+//   Path = PhoenixPE-2026.10.25                 blank-line separated
+//   Folder = +
+//   ...
+// Only the blocks after the line of dashes are entries. -ba is not used (it drops the
+// header and the dashes, so the two parts could not be told apart for certain).
+// null when the listing is not in that form, and the caller then refuses to unpack:
+// no "--" header, no line of dashes or a second one, a header that is not a 7z
+// archive, a line in an entry that is not "Key = value", or an entry block without
+// exactly one Path line (a file name with a line break in it could fake one).
+function sltNames(out) {
+  const lines = String(out == null ? '' : out).split(/\r?\n/);
+  const sep = lines.findIndex((l) => /^-{10,}\s*$/.test(l));
+  if (sep < 0) return null;
+  const head = lines.slice(0, sep);
+  const props = head.findIndex((l) => /^--\s*$/.test(l));
+  if (props < 0) return null;
+  const type = head.slice(props + 1).find((l) => /^Type = /.test(l));
+  if (!type || type.slice(7).trim().toLowerCase() !== '7z') return null;
+  const names = [];
+  let cur = null;
+  for (const l of lines.slice(sep + 1).concat([''])) {
+    if (/^-{2,}\s*$/.test(l)) return null;
+    if (!l.trim()) {
+      if (cur) { if (cur.n !== 1) return null; names.push(cur.path); cur = null; }
+      continue;
+    }
+    if (!cur) cur = { n: 0, path: '' };
+    const m = /^([A-Za-z][A-Za-z0-9 ._()/-]*?) =(?: (.*))?$/.exec(l);
+    if (!m) return null;
+    if (m[1] === 'Path') { cur.n++; cur.path = m[2] || ''; }
+  }
+  return names;
+}
+
 // The folder holding PEBakeryLauncher.exe: the unpacked folder itself or one
 // folder down. Links are never followed.
 async function findBase(dir, fs) {
@@ -387,17 +429,47 @@ function logProgress(text, profile) {
   return out;
 }
 
-// The lines that find the TM stick and set STICK (e.g. "E:"). The sign is
-// TM-Tools\.tm-rescue (written by Make when TM Rescue goes on a stick, and by the
-// Menu sticks card); a stick without it still counts when TM Toolset is on it, so an
-// older stick or one without the marker still starts TM Toolset. X: is TM Rescue's
-// own RAM drive and is never looked at.
-const LETTERS = 'C D E F G H I J K L M N O P Q R S T U V W Y Z';
+// The lines that find the TM stick and set STICK (e.g. "E:"), and RULE (which rule
+// picked it, written to X:\TM-Startup.log, TM Rescue's own RAM drive, never the stick).
+// A file planted on a customer's drive must not get code run in TM Rescue, so the
+// rules go from strongest to weakest and stop at the first drive found:
+//   1. the drive Windows PE started from, when it records one: "wpeutil UpdateBootInfo"
+//      then HKLM\SYSTEM\CurrentControlSet\Control, value PEBootRamdiskSourceDrive
+//      (Microsoft Learn, Wpeutil command-line options), with TM-Tools\.tm-rescue, else
+//      with TM-Toolset\TM Toolset.exe on it;
+//   2. a drive with the marker AND one of the labels TM sticks get (STICK_LABELS),
+//      read from "vol X:". A menu stick starts from part 1 (TMRESCUE-xx) but TM-Tools
+//      is on part 2 (TMDATA-xx), so rule 1 does not find it; rule 2 does;
+//   3. a labelled drive with TM Toolset on it (an older stick without the marker);
+//   4. only when no labelled drive was found: the marker alone, then TM Toolset alone.
+// Drives are looked at D: to Z: first and C: last (C: is usually the customer's
+// Windows); X: is never looked at. The marker is written by Make when TM Rescue goes
+// on a stick, and by the Menu sticks card.
+const LETTERS = 'D E F G H I J K L M N O P Q R S T U V W Y Z C';
+const BOOT_LETTERS = 'C D E F G H I J K L M N O P Q R S T U V W Y Z';
+// TMDATA-23 / TMDATA-11: a menu stick's data part (menustick.labels). TMBOOT: the
+// shop's own TM stick. Ventoy: what Ventoy2Disk names a stick the Make screen makes.
+const STICK_LABELS = Object.freeze(['TMDATA-23', 'TMDATA-11', 'TMBOOT', 'Ventoy']);
+const STARTUP_LOG = 'X:\\TM-Startup.log';
 function findStickLines() {
+  const MARK = '"%%D:\\TM-Tools\\.tm-rescue"';
+  const EXE = '"%%D:\\TM-Toolset\\TM Toolset.exe"';
+  const labelled = 'vol %%D: 2>nul | findstr /i /l /e ' + STICK_LABELS.map((l) => '/c:" ' + l + '"').join(' ') + ' >nul';
+  const pick = (rule) => '(set "STICK=%%D:" & set "RULE=' + rule + '")';
   return [
     'set "STICK="',
-    'for %%D in (' + LETTERS + ') do if exist "%%D:\\TM-Tools\\.tm-rescue" if not defined STICK set "STICK=%%D:"',
-    'if not defined STICK for %%D in (' + LETTERS + ') do if exist "%%D:\\TM-Toolset\\TM Toolset.exe" if not defined STICK set "STICK=%%D:"',
+    'set "RULE=none"',
+    'set "BOOTDRV="',
+    'wpeutil UpdateBootInfo >nul 2>&1',
+    'for /f "tokens=2,*" %%A in (\'reg query HKLM\\SYSTEM\\CurrentControlSet\\Control /v PEBootRamdiskSourceDrive 2^>nul ^| find /i "PEBootRamdiskSourceDrive"\') do set "BOOTDRV=%%B"',
+    'if defined BOOTDRV set "BOOTDRV=!BOOTDRV:~0,1!"',
+    'for %%D in (' + BOOT_LETTERS + ') do if /i "!BOOTDRV!"=="%%D" if not defined STICK if exist ' + MARK + ' ' + pick('boot drive with the marker'),
+    'for %%D in (' + BOOT_LETTERS + ') do if /i "!BOOTDRV!"=="%%D" if not defined STICK if exist ' + EXE + ' ' + pick('boot drive with TM Toolset'),
+    'for %%D in (' + LETTERS + ') do if not defined STICK if exist ' + MARK + ' (' + labelled + ' && ' + pick('label and marker') + ')',
+    'for %%D in (' + LETTERS + ') do if not defined STICK if exist ' + EXE + ' (' + labelled + ' && ' + pick('label and TM Toolset') + ')',
+    'for %%D in (' + LETTERS + ') do if not defined STICK if exist ' + MARK + ' ' + pick('marker only, no labelled drive'),
+    'for %%D in (' + LETTERS + ') do if not defined STICK if exist ' + EXE + ' ' + pick('TM Toolset only, no labelled drive'),
+    '>>"' + STARTUP_LOG + '" echo [%DATE% %TIME%] TM stick: !STICK! / picked by: !RULE! / boot drive: !BOOTDRV!',
   ];
 }
 
@@ -590,10 +662,12 @@ const IMPL = {
       await freshDir(d.phoenix, fs);
       const exe = how === 'tar' ? deps.found.tar : deps.found.sevenZip.path;
       // List first: an archive with a path that would land outside the folder is refused.
-      const ls = await runProg(job, deps, exe, how === 'tar' ? ['-tf', job.out.archive] : ['l', '-ba', '-slt', job.out.archive]);
+      const ls = await runProg(job, deps, exe, how === 'tar' ? ['-tf', job.out.archive] : ['l', '-slt', job.out.archive]);
       if (job.cancelled) throw cancelled();
       if (ls.code !== 0) { lastErr = how + ' could not read the archive (' + ls.code + ')'; continue; }
-      const names = how === 'tar' ? ls.out.split(/\r?\n/).filter(Boolean) : ls.out.split(/\r?\n/).filter((l) => l.startsWith('Path = ')).map((l) => l.slice(7));
+      // 7-Zip: only the entries after the header (the header names the archive itself).
+      const names = how === 'tar' ? ls.out.split(/\r?\n/).filter(Boolean) : sltNames(ls.out);
+      if (!names) { lastErr = how + "'s list of the archive was not in the expected form"; continue; }
       if (!names.length) { lastErr = how + ' listed nothing'; continue; }
       if (names.some(unsafeEntry)) throw new StepError('The PhoenixPE archive has a file that would be unpacked outside its folder, so it was not unpacked. Nothing else was changed.', 'EZIPSLIP');
       const x = await runProg(job, deps, exe, how === 'tar' ? ['-xf', job.out.archive, '-C', d.phoenix] : ['x', job.out.archive, '-o' + d.phoenix, '-y']);
@@ -953,6 +1027,6 @@ module.exports = {
   PHOENIX, BUILD_DIR_NAME, NEED_BYTES, MIN_7Z, STEP_LABELS, STICK_LIBRARY,
   safeRel, validSetting, readProfile, splitFields, applySetting,
   parse7zVersion, unpackers, pickBuildDir, isoGrade, isoChoices, certVariants, certWords, readiness,
-  planSteps, unsafeEntry, findBase, launchArgs, isoWatch, logProgress, menuText, startupText, findStickLines, LOG_EXT,
+  planSteps, unsafeEntry, sltNames, findBase, launchArgs, isoWatch, logProgress, menuText, startupText, findStickLines, STICK_LABELS, STARTUP_LOG, LOG_EXT,
   StepError, newJob, runPipeline, cancel, view, IMPL, dirs,
 };

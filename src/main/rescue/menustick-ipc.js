@@ -15,6 +15,9 @@
 //   - "ERASE <letter>" must be typed, and main asks once more in its own window;
 //   - a TMBOOT stick (or any stick) whose TM-Jobs holds job folders that haven't
 //     been uploaded is never offered;
+//   - the TM Rescue ISO is hashed and compared with the builder's record
+//     (builds.checkIso) before anything is erased; a mismatch or a record with no
+//     checksum is refused;
 //   - menustick.ps1 checks the disk is still the same one before it erases
 //     anything, and every bcdedit command names a store on the stick (checkPlan);
 //   - nothing is written through a link on the stick (bootStick.plainOrMissing);
@@ -260,7 +263,11 @@ function register(ipcMain, deps) {
       if (!win || !win.ok) throw new Error(win ? win.why : 'That Windows ISO is no longer in the library. Press Look again.');
       const winPath = await d.bootFile(ctx, win.file);
       const res = await builds.resolve(ctx.dir, await d.bootdrive.readManifest(ctx.dir).catch(() => ({})), String(a.rescue || ''), variant);
-      if (!res) throw new Error('That TM Rescue ISO is no longer in the library, or is not a ' + variant + ' build. Press Look again and choose one.');
+      if (!res) {
+        const seen = (await rescueIsos(ctx)).find((r) => r.file === String(a.rescue || ''));
+        if (seen && !seen.ok && seen.why) throw new Error("That TM Rescue ISO can't be used. " + seen.why);
+        throw new Error('That TM Rescue ISO is no longer in the library, or is not a ' + variant + ' build. Press Look again and choose one.');
+      }
       isos = { win: winPath, rescue: res.path };
 
       // Partition 2.
@@ -278,6 +285,17 @@ function register(ipcMain, deps) {
       const p2Bytes = (appInfo ? appInfo.bytes : 0) + toolsBytes + (drv ? drv.index.files.bytes : 0);
       const plan = M.partitionPlan({ sizeBytes: target.disk.sizeBytes, p1Need: win.sizeBytes + res.build.sizeBytes, p2Need: p2Bytes });
       if (!plan.ok) throw new Error(plan.why);
+
+      // The TM Rescue ISO must still be the one the builder recorded (its SHA-256),
+      // checked before anything is erased. Cancel stops it; nothing is changed.
+      {
+        const total = res.build.sizeBytes;
+        send({ phase: 'make', pct: 0, noCancel: false, text: 'Checking the TM Rescue ISO is the one that was built' });
+        const chk = await builds.checkIso(res.path, { file: res.build.file, size: total, sha256: res.build.sha256 }, job,
+          (done, all) => send({ phase: 'make', pct: 0, noCancel: false, text: 'Checking the TM Rescue ISO is the one that was built: ' + gbText(done) + ' of ' + gbText(all || total) }));
+        if (!chk.ok) { d.tmLog('menustick', 'rescue-check', 'failed', chk.code); throw new Error(chk.why); }
+      }
+      stop();
 
       // Main's own question, naming the stick as main sees it.
       const i = target.info;

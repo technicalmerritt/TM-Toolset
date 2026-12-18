@@ -2936,6 +2936,12 @@ function registerIpc() {
         const pick = rescueBuilds.pickForSticks(await rescueBuilds.listBuilds(ctx.dir, lib));
         if (!pick) throw new Error('There is no TM Rescue build in the library yet. Build one on the TM Rescue card first, or untick TM Rescue.');
         const p = path.join(rescueBuilds.rescueDir(ctx.dir), pick.file);
+        // Checked against the builder's SHA-256 before the stick is touched (Ventoy
+        // erases it first), and again as it is copied (hashAndCopy below).
+        bootSend({ phase: 'make', text: 'Checking the TM Rescue ISO is the one that was built…', pct: -1 });
+        const chk = await rescueBuilds.checkIso(p, pick, job, (x, total) => { if (!job.cancelled) bootSend({ phase: 'make', text: 'Checking the TM Rescue ISO is the one that was built · ' + gbText(x) + ' of ' + gbText(total), pct: total ? Math.round((x / total) * 100) : -1 }); });
+        if (!chk.ok) { tmLog('bootdrive', 'rescue-check', 'failed', chk.code); throw new Error(chk.why); }
+        stop();
         srcs.push({ name: bootStick.rescueStickName(pick.file), path: p, size: pick.size, rec: { sha256: pick.sha256, size: pick.size, from: pick.file, variant: pick.variant }, rescue: true });
       }
       const appInfo = wantApp ? await bootAppInfo() : null;

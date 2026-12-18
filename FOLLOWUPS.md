@@ -3960,6 +3960,38 @@ stick with one start-up menu (Microsoft's boot manager): "TM Rescue - <shop> (20
 17. Check where HD Sentinel, KillDisk and R-Studio portable keep their registration, for the owner
     decision above.
 
+**Integration review fixes: the TM Rescue ISO's checksum**
+
+- Before anything is erased, main now reads the chosen TM Rescue ISO once (streamed, 4 MB at a
+  time) and compares its SHA-256 with the one the builder recorded in `bootdrive.json` under
+  `"rescue"` (`builds.checkIso()`). This happens after the cheap checks and before main's own
+  Erase question, the last `sticks.ps1 -Only` disk check and `menustick.ps1 prepare`. While it
+  runs the progress line reads "Checking the TM Rescue ISO is the one that was built: x GB of y
+  GB" (text only; the step list is unchanged), and Cancel stops it ("Cancelled. Nothing was
+  changed."). A mismatch is refused with "TM-Rescue-….iso has changed since it was built (its
+  checksum doesn't match the one recorded then), so it was not used. Build TM Rescue again on the
+  TM Rescue card, then choose the new build. Nothing on the stick was changed." The log records
+  `rescue-check failed <code>` only.
+- A record with no checksum (the builder always writes one, so only a hand-edited
+  `bootdrive.json`) is now listed but can't be chosen: "Its record has no checksum, so TM Toolset
+  can't check it is the ISO that was built. Build it again." When make is refused because the
+  chosen ISO can't be used, the error now gives the same reason the list shows.
+- The Make screen (Ventoy, and Copy to sticks on the TM Rescue card, which opens it) does the same
+  check before the stick is touched (Ventoy erases first), see section 39. Its copy step already
+  compared the copied file with the record before moving it into place; that stays.
+- Tests: 7 more in `scratchpad/rescue-tests/integ/sticks/` (81): `checkIso` (several 4 MB chunks,
+  wrong checksum, wrong size, no checksum, unreadable file, cancel between chunks), make refused
+  with no question asked and no script run, the no-checksum record, Cancel during the check, and
+  the source order (check before the question, the disk check and prepare). The fake ISOs in the
+  IPC tests now carry their real SHA-256.
+
+18. Make a menu stick from a good build: the progress line shows the checking text with GB
+    counts for a few seconds before main's Erase window appears.
+19. Change one byte of a copy of a TM Rescue ISO in `<library>\Rescue` (keep the size, for example
+    with a hex editor on a copy you then rename back): Make must refuse with the "has changed since
+    it was built" message, before the Erase window, and the stick must be untouched.
+20. Press Cancel while it is checking: "Cancelled. Nothing was changed."
+
 ## 39. Rescue builder
 
 The "TM Rescue" card on the Boot drive tab (frames 1a to 1d of the approved sample). It builds
@@ -4170,3 +4202,85 @@ send the results; then a Prepare the build folder button appears here." Main ref
 19. Unplug the library's USB drive during a build, before it finishes. The library step must
     fail with "can't be reached any more", and nothing may be written to the drive that takes
     the letter.
+
+**Integration review fixes**
+
+- *TM Rescue's checksum on the Make screen.* When TM Rescue is ticked, main hashes the picked
+  ISO against the builder's record before it looks at the stick, asks to erase, runs Ventoy or
+  writes anything ("Checking the TM Rescue ISO is the one that was built · x GB of y GB" on the
+  progress line; Cancel stops it). A mismatch or a record with no checksum is refused with what
+  to do ("Build TM Rescue again on the TM Rescue card…"), and nothing on the stick is changed.
+  The copy step still checks the copied file against the same record. Same check as Menu
+  sticks (section 38).
+- *7-Zip listing for the zip-slip check.* The PhoenixPE archive was listed with `7z l -ba -slt`
+  and every `Path = ` line was taken as an entry. 7-Zip's full `-slt` listing starts with a
+  header block (`--`, then `Path = <the archive itself>`, `Type = 7z` …), then a line of dashes,
+  then one block per entry; an absolute archive path in the header would have made the check
+  refuse a good archive. It now lists with `7z l -slt` (no `-ba`, which drops the header and the
+  dashes, so the two can't be told apart for certain) and `sltNames()` takes only the blocks
+  after the dashes. Anything else is refused and nothing is unpacked: no `--` header, no line of
+  dashes or a second one, a header that isn't a 7z archive, a line in an entry that isn't
+  `Key = value`, or an entry without exactly one `Path` line. The real output of 7-Zip 23.01
+  (installed here) was used for the test fixtures: a good archive, the `-ba` form, and an
+  archive with a `../../Windows/evil.dll` entry (renamed in with `7z rn`), plus a Windows-form
+  listing (CRLF, `C:\` path in the header) built from the same format. The tar listing is
+  unchanged.
+- *Which drive TM Rescue takes as the TM stick.* `TM-Startup.cmd` used the first drive (C:
+  first) with `TM-Tools\.tm-rescue`, else with `TM-Toolset\TM Toolset.exe`, then ran `drvload`
+  on its drivers and started TM Toolset from it, so a file planted on a customer's drive could
+  get code run. `findStickLines()` (used by `TM-Startup.cmd` and by the menu, at start and on R)
+  now picks, stopping at the first drive found:
+  1. the drive Windows PE started from, when it records one: `wpeutil UpdateBootInfo`, then
+     `reg query HKLM\SYSTEM\CurrentControlSet\Control /v PEBootRamdiskSourceDrive` (Microsoft
+     Learn, "Wpeutil command-line options": "the best way to determine where Windows PE booted
+     from is to first check for PEBootRamdiskSourceDrive … If it's not present, scan the drives …
+     and look for some kind of tag file"); only its first letter is used, with the marker, else
+     with TM Toolset on it;
+  2. a drive with the marker and one of the labels TM sticks get, read from `vol X:` with
+     `findstr /i /l /e`: `TMDATA-23` and `TMDATA-11` (a menu stick's data part; a menu stick
+     starts from part 1, `TMRESCUE-xx`, so rule 1 doesn't find TM-Tools there), `TMBOOT` (the
+     shop's own stick) and `Ventoy` (what Ventoy2Disk names the sticks Make makes; Make does not
+     set a label);
+  3. a labelled drive with TM Toolset on it (an older stick without the marker);
+  4. only when no labelled drive was found, the marker alone, then TM Toolset alone.
+  Drives are looked at D: to Z: first and C: last; X: never. Which rule picked the drive (and the
+  boot drive value) is appended to `X:\TM-Startup.log`, TM Rescue's RAM drive, never the stick.
+  The label match is the end of the `vol` line, so it works whatever the language; a customer
+  drive whose label ends in " TMBOOT" and holds a planted marker would still pass rule 2 (the
+  limit of what cmd.exe can check). Rule 4 is the old behaviour, kept so an unlabelled stick
+  still works.
+- Tests: 25 more in `scratchpad/rescue-tests/integ/builder/` (123): `slt.test.js` (8: real
+  listings, Windows form, evil entries, every malformed form, unpack with 7-Zip lists without
+  `-ba`, extracts a good archive, refuses a `../` entry and never extracts a malformed listing),
+  `stickfind.test.js` (15: the labels against `menustick.labels`, rule 1's registry lines, rules
+  2 and 3 need both, the order, D:–Z: then C:, the X:\ log, both scripts and R use the same
+  lines before anything runs from the stick, and a model of the generated lines run against
+  drive layouts: menu stick vs planted C: and D:, boot drive first, labelled beats unlabelled,
+  marker alone only without a labelled drive, stick on C: when it is the only drive, nothing
+  found) and `rescue-hash.test.js` (2). Two existing checks were updated for the new lines
+  (`review2.test.js` F3) and for the 7-Zip listing form (`pipeline.test.js`). cmd.exe can't run
+  here: none of the .cmd text has been run.
+
+**Bench steps for the integration review fixes**
+
+20. Boot a menu stick (UEFI and legacy BIOS) and a Ventoy stick made by Make. In TM Rescue open a
+    command prompt and run `type X:\TM-Startup.log`. Note the rule and the boot drive value on
+    each. Run `wpeutil UpdateBootInfo` and `reg query HKLM\SYSTEM\CurrentControlSet\Control /v
+    PEBootRamdiskSourceDrive` and `/v PEBootType` by hand and note what they show (a menu stick
+    should give part 1's letter; on Ventoy the value may be missing or the ISO's drive).
+21. On a PC with a second internal drive, put a `TM-Tools\.tm-rescue` and a
+    `TM-Toolset\TM Toolset.exe` (any small program renamed) on C: and on that drive, then boot the
+    TM stick: TM Toolset must start from the stick, and the log must name the stick with "label
+    and marker" or "boot drive …".
+22. Run `vol` on the stick's letters in TM Rescue (English and, if you have one, a non-English
+    build): the label must be the last thing on the first line. If it isn't, rule 2 never matches
+    and the log shows "marker only"; report the `vol` output.
+23. Rename a stick's label to something else (for example `KINGSTON`) and boot it: the log must
+    show "marker only, no labelled drive" and TM Toolset still starts.
+24. In the menu (wait for it, or close TM Toolset), press R: the log gets a second line.
+25. Prepare on Windows with 7-Zip only (no tar, or tar failing): the unpack step must use 7-Zip
+    and not stop with "not in the expected form". If it does, send the first 30 lines of
+    `7z l -slt PhoenixPE-2026.10.25-x64.7z`.
+26. Copy to sticks with a TM Rescue ISO changed by one byte: the Make screen must refuse before
+    the Erase window (or before anything is written on an update) with "has changed since it was
+    built".

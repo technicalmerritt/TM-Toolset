@@ -21,7 +21,9 @@
 //   - Nothing here deletes an ISO by itself. removable() says which builds MAY be
 //     offered for removal (never the newest bench-passed one); main asks first.
 //   - Only ISOs with a record whose size still matches are listed: an ISO whose
-//     certificate is not known must never be copied to a stick.
+//     certificate is not known must never be copied to a stick. Menu sticks also
+//     need the record's checksum, and checkIso() hashes the ISO against it before
+//     a stick is erased or anything is copied (Menu sticks and the Make screen).
 //   - The renderer only ever sends a build name ("TM Rescue 2026-12") or a file
 //     name back; main checks it against listBuilds(). resolve() turns a file name
 //     into a path only for a usable build (a plain file, never a link).
@@ -205,9 +207,9 @@ async function listForSticks(libraryDir, manifest, opts) {
     try { st = await fs.lstat(path.join(dir, file)); } catch { continue; }
     if (!st.isFile() || st.isSymbolicLink()) continue;
     const b = good.get(file);
-    if (b) {
+    if (b && b.sha256) {
       const win = b.windowsBuild ? 'Windows 11 ' + (b.windowsVersion ? b.windowsVersion + ' ' : '') + '(' + b.windowsBuild + ')' : '';
-      out.push({ file, sizeBytes: st.size, variant: b.variant, name: b.name, built: b.made, tested: b.tested, windows: win, phoenix: b.phoenixpe, usable: true, why: '' });
+      out.push({ file, sizeBytes: st.size, variant: b.variant, name: b.name, built: b.made, tested: b.tested, windows: win, phoenix: b.phoenixpe, sha256: b.sha256, usable: true, why: '' });
       continue;
     }
     const r = Object.prototype.hasOwnProperty.call(recs, file) ? recs[file] : null;
@@ -215,8 +217,9 @@ async function listForSticks(libraryDir, manifest, opts) {
     let why;
     if (!r || typeof r !== 'object' || !p) why = "TM Toolset didn't build this ISO, so it doesn't know which certificate it uses.";
     else if (r.variant !== p.variant) why = "Its record doesn't say which certificate it uses. Build it again.";
+    else if (b) why = "Its record has no checksum, so TM Toolset can't check it is the ISO that was built. Build it again.";
     else why = 'It has changed since it was built. Build it again.';
-    out.push({ file, sizeBytes: st.size, variant: null, name: file.replace(/\.iso$/i, ''), built: null, tested: 'none', windows: '', phoenix: '', usable: false, why });
+    out.push({ file, sizeBytes: st.size, variant: null, name: file.replace(/\.iso$/i, ''), built: null, tested: 'none', windows: '', phoenix: '', sha256: null, usable: false, why });
   }
   out.sort((a, b) => (Date.parse(b.built || 0) || 0) - (Date.parse(a.built || 0) || 0) || (a.file < b.file ? -1 : 1));
   return out;
@@ -231,9 +234,54 @@ async function resolve(libraryDir, manifest, file, variant, opts) {
   return { path: path.join(rescueDir(libraryDir), file), build: hit };
 }
 
+// ---------- Before a TM Rescue ISO goes on a stick ----------
+
+// Reads the ISO once (streamed, never all in memory), hashes it and compares it with
+// the checksum the builder recorded. Menu sticks run this before the stick is erased,
+// and the Make screen before Ventoy erases a stick or anything is copied, so a changed
+// or damaged ISO never costs a stick. A record with no checksum is refused too.
+// rec: { file, size, sha256 } from listBuilds/listForSticks. state.cancelled stops it
+// (an Error with code 'ECANCELLED' is thrown). onProgress(done, total) about 4 times a
+// second. Returns { ok: true } or { ok: false, code, why } (why: as the technician reads it).
+const CHECK_CHUNK = 4 * 1048576;
+async function checkIso(filePath, rec, state, onProgress, opts) {
+  const fs = (opts && opts.fs) || fsp;
+  const name = SAFE_FILE.test(String(rec && rec.file || '')) ? rec.file : 'The TM Rescue ISO';
+  const again = ' Build TM Rescue again on the TM Rescue card, then choose the new build. Nothing on the stick was changed.';
+  const want = rec && typeof rec.sha256 === 'string' && /^[0-9a-f]{64}$/.test(rec.sha256) ? rec.sha256 : null;
+  if (!want) return { ok: false, code: 'ENOHASH', why: name + " has no checksum in its record, so TM Toolset can't check it is the ISO that was built." + again };
+  const crypto = require('node:crypto');
+  const hash = crypto.createHash('sha256');
+  let fh = null; let done = 0; let total = 0; let last = 0;
+  try {
+    fh = await fs.open(filePath, 'r');
+    const st = await fh.stat();
+    if (!st.isFile()) return { ok: false, code: 'ECHANGED', why: name + ' is not a plain file any more, so it was not used.' + again };
+    total = st.size;
+    if (Number.isSafeInteger(rec.size) && rec.size !== total) return { ok: false, code: 'ECHANGED', why: name + ' has changed since it was built (it is a different size), so it was not used.' + again };
+    const buf = Buffer.allocUnsafe(CHECK_CHUNK);
+    for (;;) {
+      if (state && state.cancelled) throw Object.assign(new Error('Cancelled.'), { code: 'ECANCELLED' });
+      const { bytesRead } = await fh.read(buf, 0, buf.length, null);
+      if (!bytesRead) break;
+      hash.update(buf.subarray(0, bytesRead));
+      done += bytesRead;
+      if (onProgress && Date.now() - last > 250) { last = Date.now(); onProgress(done, total); }
+    }
+  } catch (e) {
+    if (e && e.code === 'ECANCELLED') throw e;
+    return { ok: false, code: 'EREAD', why: name + " couldn't be read to check it" + (e && e.code ? ' (' + String(e.code).slice(0, 12) + ')' : '') + '. Check the installer library is still reachable, then try again. Nothing on the stick was changed.' };
+  } finally {
+    if (fh) await fh.close().catch(() => {});
+  }
+  if (onProgress) onProgress(done, total);
+  if (done !== total || hash.digest('hex') !== want) return { ok: false, code: 'ECHANGED', why: name + " has changed since it was built (its checksum doesn't match the one recorded then), so it was not used." + again };
+  return { ok: true };
+}
+
 module.exports = {
   RESCUE_DIR, VARIANTS, TESTED, FILE_RE, SAFE_FILE,
   rescueDir, parseFile, listBuilds, isoName, isoNames, recordBuild, markPassed,
   groupBuilds, newestPassed, removable, pickForSticks,
-  listForSticks, resolve,
+  listForSticks, resolve, checkIso,
 };
