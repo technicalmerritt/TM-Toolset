@@ -284,7 +284,7 @@ function readiness(i) {
     head: st ? foundN + ' of ' + list.length + ' found on ' + (st.label ? st.label + ' (' + st.letter + ':)' : st.letter + ':') : 'No TM stick found',
     headKind: st && foundN === list.length ? 'ok' : 'warn',
     where: st ? (st.label ? st.label + ', ' + st.letter + ':' : st.letter + ':') : null,
-    list: list.map((s) => ({ id: s.id, slot: s.slot, product: s.product, url: s.url, state: !st ? 'unknown' : s.found ? 'found' : 'missing' })),
+    list: list.map((s) => ({ id: s.id, slot: s.slot, product: s.product, url: s.url, state: !st ? 'unknown' : s.found ? 'found' : s.wrongType ? 'wrong' : 'missing' })),
   };
 
   // In stick mode the library is the stick's TM-Boot folder, which Ventoy searches:

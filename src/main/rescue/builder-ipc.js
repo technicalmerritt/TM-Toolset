@@ -190,7 +190,9 @@ function register(ipcMain, deps) {
       buildDirFor(ctx), lookForUnpackers(fresh), online(), lookForHyperV(fresh), readProfile(), libraryBuilds(ctx),
     ]);
     const stick = await tmStick(ctx, fresh);
-    const pres = stick ? await slots.presence(await slots.toolsDirOf(stick.letter + ':\\')) : slots.SLOTS.map((s) => ({ id: s.id, slot: s.slot, product: s.product, url: s.url, found: false }));
+    // TM Rescue is 64-bit (x64) WinPE with no WoW64, so a 32-bit copy can't run there:
+    // checked the same way TM Rescue home checks it.
+    const pres = stick ? await slots.presence(await slots.toolsDirOf(stick.letter + ':\\'), { machines: slots.machinesFor('x64') }) : slots.SLOTS.map((s) => ({ id: s.id, slot: s.slot, product: s.product, url: s.url, found: false }));
     const groups = builds.groupBuilds(list);
     const want = a && typeof a.iso === 'string' ? a.iso : '';
     const view = builder.readiness({
@@ -344,6 +346,9 @@ function register(ipcMain, deps) {
     const no = refuseHere(); if (no) return no;
     try {
       if (job && job.phase === 'running') throw new Error('Wait for the build to finish first.');
+      // A stick being made on this tab (Make or Menu sticks) may be copying from a
+      // TM Rescue ISO right now, so nothing is removed until it has finished.
+      if (D.isBootBusy && D.isBootBusy()) throw new Error('A stick is being made on this tab. Wait for it to finish, then try again. Nothing was removed.');
       const name = String((args && args.name) || '');
       const ctx = await D.bootContext(false);
       if (ctx.dirError) throw new Error('The installer library can\'t be reached. Plug its drive in, then try again.');
@@ -402,7 +407,7 @@ function register(ipcMain, deps) {
           }
         } catch { tailText = ''; }
       }
-      const clean = (s) => String(s || '').replace(/[A-Za-z]:\\Users\\[^\\\r\n]+/gi, 'C:\\Users\\…').replace(/[^\x09\x0A\x0D\x20-\x7E]/g, '');
+      const clean = (s) => String(s || '').replace(/[A-Za-z]:[\\/]Users[\\/][^\\/\r\n]+/gi, 'C:\\Users\\...').replace(/[^\x09\x0A\x0D\x20-\x7E]/g, '');
       const lines = clean(tailText).split(/\r?\n/).filter((l) => l.trim()).slice(-40);
       const text = 'TM Rescue build failed at "' + job.error.label + '": ' + job.error.text
         + '\nWindows ' + (job.iso.version || '') + ' (' + job.iso.build + '), PhoenixPE ' + builder.PHOENIX.version + ', ' + builder.certWords(job.cert) + '.'

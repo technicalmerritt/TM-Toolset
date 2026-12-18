@@ -3611,6 +3611,23 @@ branding sample (frames 1 and 2: navy menu at 1024 x 768, full logo, accent high
 the TM Rescue ISO on the bench PC (Prepare stays off until the PhoenixPE profile is proven at the
 bench). Builds are recorded once, in `bootdrive.json` under `"rescue"` (39 writes, 38 reads).
 
+Integration and security pass (on `integ/rescue`, after the three branches were merged):
+- Menu sticks' own `rescue-builds.json` was dropped; `builds.js` gives it `listForSticks()` and
+  `resolve()` over the builder's record (an ISO with no record, a wrong variant or a changed size
+  is shown with its reason and can't be chosen).
+- The Boot drive tab has one "TM Rescue" heading with the builder card first and the Menu sticks
+  card under it (the sample showed them as separate frames, each with the heading).
+- Removing a build is refused while a stick is being made on the tab (Make or Menu sticks), because
+  that stick may be copying the same ISO.
+- The builder card checks tools the way TM Rescue home does: a copy that isn't 64-bit shows "Not
+  64-bit" with a line saying TM Rescue needs the 64-bit version (new text, existing pill; not in the
+  sample).
+- "Add the log to Feedback" also takes user names out of paths written with forward slashes, and
+  shows `C:\Users\...` instead of dropping the placeholder.
+- The Menu sticks card lists the ISOs again when the builder's "Copy to sticks" is pressed.
+- Bench: start a Make with TM Rescue ticked, then try Remove on a build in Recent builds: it must
+  be refused with "A stick is being made on this tab", and the ISO must still be there.
+
 ## 37. TM Rescue home
 
 The home screen TM Toolset shows when it runs inside TM Rescue (WinPE), built from the approved

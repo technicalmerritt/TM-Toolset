@@ -180,8 +180,10 @@ window.addEventListener('DOMContentLoaded', () => {
       if (s.state === 'missing' && s.url) {
         small = el('small');
         small.appendChild(btn('Get it from the maker', 'bd-link', () => window.sys.openUrl(s.url)));
+      } else if (s.state === 'wrong') {
+        small = el('small', null, 'The copy on the stick is not the 64-bit version, so TM Rescue cannot run it. Add the 64-bit version.');
       }
-      const pl = s.state === 'found' ? pill('ok', 'Found') : s.state === 'missing' ? pill('warn', 'Missing') : pill('flat', 'Not checked');
+      const pl = s.state === 'found' ? pill('ok', 'Found') : s.state === 'missing' ? pill('warn', 'Missing') : s.state === 'wrong' ? pill('warn', 'Not 64-bit') : pill('flat', 'Not checked');
       list.appendChild(find(s.slot, s.product, small, pl));
     }
     box.appendChild(list);
