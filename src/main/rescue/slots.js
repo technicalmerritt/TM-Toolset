@@ -28,13 +28,19 @@ const MARKER = '.tm-rescue';
 
 // folders: the tool's folder under TM-Tools (first is the one the builder makes).
 // exes: the program, relative to that folder. Backslash-separated, no '..'.
+// activate: only for tools whose licence or activation belongs to one stick and
+//   does not travel with the files (Menu sticks lists these on its Done screen).
+//   n is the order shown, short the name used in sentences, how what to do.
 const SLOTS = Object.freeze([
   { id: 'rstudio', slot: 'Data recovery', product: 'R-Studio Technician', url: 'https://www.r-tt.com/RStudio.shtml',
-    folders: ['R-Studio', 'RStudio'], exes: ['RStudio64.exe', 'RStudio.exe', 'r-studio.exe'] },
+    folders: ['R-Studio', 'RStudio'], exes: ['RStudio64.exe', 'RStudio.exe', 'r-studio.exe'],
+    activate: { n: 1, short: 'R-Studio', how: 'Start it from the stick: Help > Create Activation USB.' } },
   { id: 'killdisk', slot: 'Secure erase', product: 'Active KillDisk', url: 'https://www.killdisk.com/',
-    folders: ['KillDisk', 'Active KillDisk'], exes: ['KillDisk.exe', 'KillDisk64.exe', 'ActiveKillDisk.exe'] },
+    folders: ['KillDisk', 'Active KillDisk'], exes: ['KillDisk.exe', 'KillDisk64.exe', 'ActiveKillDisk.exe'],
+    activate: { n: 3, short: 'KillDisk', how: 'In its settings: your licence, logo and save folder.' } },
   { id: 'hdsentinel', slot: 'Drive health', product: 'HD Sentinel Pro Portable', url: 'https://www.hdsentinel.com/',
-    folders: ['HDSentinel', 'Hard Disk Sentinel'], exes: ['HDSentinel.exe'] },
+    folders: ['HDSentinel', 'Hard Disk Sentinel'], exes: ['HDSentinel.exe'],
+    activate: { n: 2, short: 'HD Sentinel', how: 'Help > Enter registration key. Each stick uses one licence.' } },
   { id: 'multidrive', slot: 'Drive imaging', product: 'Atola MultiDrive', url: 'https://hddguru.com/software/MultiDrive/',
     folders: ['MultiDrive', 'Atola MultiDrive'], exes: ['MultiDrive.exe'] },
   { id: 'occt', slot: 'Stress test', product: 'OCCT', url: 'https://www.ocbase.com/',
@@ -53,7 +59,10 @@ const SLOTS = Object.freeze([
     folders: ['Autoruns', 'Sysinternals'], exes: ['Autoruns64.exe', 'Autoruns.exe'] },
   { id: 'crystaldiskinfo', slot: 'Drive check', product: 'CrystalDiskInfo', url: 'https://crystalmark.info/en/software/crystaldiskinfo/',
     folders: ['CrystalDiskInfo'], exes: ['DiskInfo64.exe', 'DiskInfo32.exe', 'DiskInfoA64.exe'] },
-].map((s) => Object.freeze(Object.assign({}, s, { folders: Object.freeze(s.folders.slice()), exes: Object.freeze(s.exes.slice()) }))));
+].map((s) => Object.freeze(Object.assign({}, s, { folders: Object.freeze(s.folders.slice()), exes: Object.freeze(s.exes.slice()), activate: s.activate ? Object.freeze(Object.assign({}, s.activate)) : null }))));
+
+// The slots activated per stick, in the order the Done screen lists them.
+const PER_STICK = Object.freeze(SLOTS.filter((s) => s.activate).sort((a, b) => a.activate.n - b.activate.n));
 
 const BY_ID = new Map(SLOTS.map((s) => [s.id, s]));
 
@@ -176,4 +185,4 @@ async function launch(slotId, deps) {
   }
 }
 
-module.exports = { SLOTS, TOOLS_DIR, MARKER, slotOf, partsOf, candidates, toolsDirOf, findTool, presence, missingText, launch };
+module.exports = { SLOTS, PER_STICK, TOOLS_DIR, MARKER, slotOf, partsOf, candidates, toolsDirOf, findTool, presence, missingText, launch };
