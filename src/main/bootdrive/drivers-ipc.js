@@ -537,8 +537,9 @@ async function saveLibrary(deps, job, libDir, prev, parts, opts) {
       }
     }
     if (job.cancelled) throw dErr('ECANCELLED', 'Cancelled.');
-    // From here on nothing is interrupted: swap the finished folders in.
-    job.driversCommitted = true;
+    // From here on nothing is interrupted: swap the finished folders in. The job counts as
+    // committed (a later failure says the new drivers are in place) only once the first
+    // finished folder has really gone live.
     for (const p of parts) {
       const top = D.PACK_DIRS[p.maker];
       const live = path.join(libDir, top); const work = path.join(libDir, top + '.tmnew'); const old = path.join(libDir, top + '.tmold');
@@ -548,6 +549,7 @@ async function saveLibrary(deps, job, libDir, prev, parts, opts) {
       if (hadLive) await D.renameRetry(live, old, o.renameOpts);
       try { await D.renameRetry(work, live, o.renameOpts); }
       catch (e) { if (hadLive) await D.renameRetry(old, live, o.renameOpts).catch(() => {}); throw e; }
+      job.driversCommitted = true;
       tmnew.splice(tmnew.indexOf(work), 1);
       await fsp.rm(old, { recursive: true, force: true }).catch(() => {});
     }
@@ -619,12 +621,14 @@ async function fetchPacks(deps, job, opts) {
   const res = { dell: null, hp: null };
   const parts = []; const logs = [];
   let catBad = 0;
+  let hadLibrary = false;   // the page shows Check for newer packs (not Get the storage drivers)
   try {
     const ctx = await deps.bootContext(false);
     if (ctx.dirError) throw dErr('EUNREACH', MSG.unreachable);
     const libDir = storageDir(ctx);
     const prevRead = await D.readIndex(libDir).catch(() => ({ state: 'damaged', index: null }));
     const prev = prevRead.state === 'ready' ? prevRead.index : null;
+    hadLibrary = !!(prev && prev.packs && (prev.packs.dell || prev.packs.hp));
     tmp = await deps.bootLockedDir('tm-drv-');
     const st = { libDir, spaceChecked: false };
     for (const maker of ['dell', 'hp']) {
@@ -680,7 +684,7 @@ async function fetchPacks(deps, job, opts) {
     const code = (e && e.code) || 'error';
     deps.tmLog('bootdrive', 'drivers-fetch', 'failed', D.ascii(code, 30) + (logs.length ? ', ' + logs.join(', ') : ''));
     let msg = e && e.message ? String(e.message) : 'The storage drivers could not be fetched.';
-    if (job.driversCommitted) msg = 'The new storage drivers were put in place, but their list could not be written (' + D.ascii(code, 20) + '). Press Get the storage drivers again to finish.';
+    if (job.driversCommitted) msg = 'The new storage drivers were put in place, but their list could not be written (' + D.ascii(code, 20) + '). Press ' + (hadLibrary ? 'Check for newer packs' : 'Get the storage drivers') + ' again to finish.';
     else if (code === 'ELINK') msg = 'There is a link or an unexpected item where the storage drivers folder should be, so nothing was written. Delete it, then try again.';
     else if (code === 'EVERIFY') msg = 'A driver file did not copy correctly, so the storage drivers were left as they were. The drive may be faulty: try again.';
     else if (code === 'ENOSPC') msg = 'The drive filled up while saving the storage drivers. They were left as they were. Free some space, then try again.';
@@ -809,12 +813,12 @@ async function saveOwn(deps, job, libDir, prev, entry, releases, opts) {
       }
     }
     if (job.cancelled) throw dErr('ECANCELLED', 'Cancelled.');
-    job.driversCommitted = true;
     await fsp.mkdir(ownRoot, { recursive: true });
     await D.plainOrMissing(ownRoot, true);
     const live = path.join(ownRoot, entry.id);
     if (await fsp.lstat(live).then(() => true, () => false)) throw dErr('EEXIST', 'A driver folder with that name is already there.');
     await D.renameRetry(path.join(work, entry.id), live, o.renameOpts);
+    job.driversCommitted = true;
     const drivers = (prev ? prev.drivers.slice() : []);
     for (const r of releases) drivers.push(...r.drivers);
     const own = (prev ? prev.own.slice() : []).concat([entry]);
