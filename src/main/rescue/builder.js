@@ -48,6 +48,7 @@ const gb = (n) => (n >= 100 * GB ? Math.round(n / GB) : Math.round((n / GB) * 10
 // ---------------------------------------------------------------------------
 // The profile (phoenixpe-profile.json)
 
+const LOG_EXT = /\.(log|txt|html?)$/i;
 const SAFE_REL = /^[A-Za-z0-9 ._()+-]+(\\[A-Za-z0-9 ._()+-]+)*$/;
 // A relative path inside the PhoenixPE folder: no drive, no root, no "..".
 function safeRel(rel) {
@@ -82,6 +83,9 @@ function readProfile(raw) {
     log: typeof p.log === 'string' ? p.log : null,
     logScripts: typeof p.logScripts === 'string' ? p.logScripts : null,
     logFail: typeof p.logFail === 'string' ? p.logFail : null,
+    // Optional: a line PEBakery writes once the ISO is finished. Without it the build
+    // step waits for PEBakery to be closed before it takes the ISO.
+    logDone: typeof p.logDone === 'string' ? p.logDone : null,
     ready: false, why: '',
   };
   const bad = (why) => Object.assign(out, { ready: false, why });
@@ -90,10 +94,12 @@ function readProfile(raw) {
   const all = out.settings.concat(...['2023', '2011'].map((v) => (Array.isArray(out.variants[v]) ? out.variants[v] : [])));
   if (!all.every(validSetting)) return bad('One of the saved build settings is not in the expected form, so nothing was changed.');
   if (!out.output || !safeRel(out.output.dir) || typeof out.output.pattern !== 'string' || !/^[A-Za-z0-9_.*?-]{1,80}\.iso$/i.test(out.output.pattern)) return bad('The saved build settings do not say where PhoenixPE puts the ISO.');
-  if (out.log && !safeRel(out.log)) return bad('The saved build settings name the build log in an unexpected place.');
+  // The log is opened with Windows' default program from an elevated process, so only
+  // a log or text file is ever accepted (never a .cmd or .exe).
+  if (out.log && (!safeRel(out.log) || !LOG_EXT.test(out.log))) return bad('The saved build settings name the build log in an unexpected place.');
   if (out.extrasDest && !safeRel(out.extrasDest)) return bad('The saved build settings name an unexpected place for the start-up files.');
   if (out.hook && !(safeRel(out.hook.dest) && /^(TM-Startup\.cmd|TM-Menu\.cmd)$/.test(String(out.hook.from || '')))) return bad('The saved start-up setting is not in the expected form.');
-  for (const k of ['logScripts', 'logFail']) {
+  for (const k of ['logScripts', 'logFail', 'logDone']) {
     if (out[k]) { try { new RegExp(out[k]); } catch { return bad('A saved build-log pattern is not valid.'); } }
   }
   out.ready = true;
@@ -167,7 +173,8 @@ function unpackers(found) {
 // Where the build folder goes: C:\TM-Rescue-Build when C: has room, else the
 // library's own drive (a PC library only, never a stick), else C: (not enough).
 function pickBuildDir(o) {
-  const cFree = Number(o && o.cFree);
+  // null (couldn't be read) stays unknown: Number(null) would be 0 GB free.
+  const cFree = o && o.cFree != null ? Number(o.cFree) : NaN;
   const need = NEED_BYTES;
   const c = { dir: 'C:\\' + BUILD_DIR_NAME, drive: 'C', freeBytes: Number.isFinite(cFree) ? cFree : null, enough: cFree >= need };
   if (c.enough) return c;
@@ -205,6 +212,8 @@ function isoChoices(entries) {
   out.sort((a, b) => (b.build === '26300.9457') - (a.build === '26300.9457'));
   return out;
 }
+
+const STICK_LIBRARY = "TM Toolset is running from a USB stick, so its installer library is on the stick, and every build kept there would show in the stick's boot menu. Build TM Rescue with TM Toolset running from this PC instead.";
 
 const CERTS = Object.freeze({ both: ['2011', '2023'], 2023: ['2023'], 2011: ['2011'] });
 const certVariants = (cert) => (CERTS[String(cert)] || CERTS.both).slice();
@@ -277,6 +286,10 @@ function readiness(i) {
     where: st ? (st.label ? st.label + ', ' + st.letter + ':' : st.letter + ':') : null,
     list: list.map((s) => ({ id: s.id, slot: s.slot, product: s.product, url: s.url, state: !st ? 'unknown' : s.found ? 'found' : 'missing' })),
   };
+
+  // In stick mode the library is the stick's TM-Boot folder, which Ventoy searches:
+  // every build kept there would show in the stick's boot menu as a raw entry.
+  if (i.libraryOnStick) blockers.push(STICK_LIBRARY);
 
   const p = i.profile || { ready: false, why: 'waiting' };
   let state;
@@ -358,7 +371,7 @@ function isoWatch(prev, files, since, polls) {
 
 // The live line while PEBakery runs: from the log when the profile says how to read it.
 function logProgress(text, profile) {
-  const out = { done: null, total: null, failed: null };
+  const out = { done: null, total: null, failed: null, finished: false };
   const t = String(text || '');
   if (profile && profile.logScripts) {
     const re = new RegExp(profile.logScripts, 'g');
@@ -370,24 +383,39 @@ function logProgress(text, profile) {
     const m = new RegExp(profile.logFail).exec(t);
     if (m) out.failed = String(m[1] || m[0]).replace(/[^\x20-\x7E]/g, '').trim().slice(0, 80);
   }
+  if (profile && profile.logDone) out.finished = new RegExp(profile.logDone).test(t);
   return out;
 }
 
+// The lines that find the TM stick and set STICK (e.g. "E:"). The sign is
+// TM-Tools\.tm-rescue (written by Make when TM Rescue goes on a stick, and by the
+// Menu sticks card); a stick without it still counts when TM Toolset is on it, so an
+// older stick or one without the marker still starts TM Toolset. X: is TM Rescue's
+// own RAM drive and is never looked at.
+const LETTERS = 'C D E F G H I J K L M N O P Q R S T U V W Y Z';
+function findStickLines() {
+  return [
+    'set "STICK="',
+    'for %%D in (' + LETTERS + ') do if exist "%%D:\\TM-Tools\\.tm-rescue" if not defined STICK set "STICK=%%D:"',
+    'if not defined STICK for %%D in (' + LETTERS + ') do if exist "%%D:\\TM-Toolset\\TM Toolset.exe" if not defined STICK set "STICK=%%D:"',
+  ];
+}
+
 // The fallback menu TM Rescue opens when TM Toolset hasn't started within 60 s.
-// Plain ASCII, CRLF. It finds the stick by TM-Tools\.tm-rescue and starts each
-// tool from the slot folders; nothing is installed or downloaded.
+// Plain ASCII, CRLF. It finds the stick (findStickLines) and starts each tool from
+// the slot folders; nothing is installed or downloaded.
 function menuText(slotList) {
   const list = (slotList || []).slice(0, 20);
   const L = [];
   L.push('@echo off', 'rem TM Rescue fallback menu. Written by TM Toolset; rebuilt with each TM Rescue build.', 'setlocal EnableExtensions EnableDelayedExpansion', 'title TM Rescue menu', '');
-  L.push('set "STICK="', 'for %%D in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do if exist "%%D:\\TM-Tools\\.tm-rescue" if not defined STICK set "STICK=%%D:"', '');
+  L.push(...findStickLines(), '');
   L.push(':menu', 'cls', 'echo.', 'echo   TM Rescue', 'echo   =========', 'if not defined STICK echo   The TM stick was not found. Plug it in, then press R to look again.', 'echo.');
   list.forEach((s, n) => L.push('echo   ' + String(n + 1).padStart(2, ' ') + '. ' + ascii(s.slot) + ' - ' + ascii(s.product)));
   L.push('echo.', 'echo    T. TM Toolset', 'echo    C. Command prompt', 'echo    R. Look for the stick again', 'echo    B. Restart this PC', 'echo    S. Shut down this PC', 'echo.');
   L.push('set "PICK="', 'set /p "PICK=Type a number or letter, then press Enter: "', 'if not defined PICK goto menu');
   list.forEach((s, n) => L.push('if "!PICK!"=="' + (n + 1) + '" goto slot' + (n + 1)));
   L.push('if /i "!PICK!"=="T" goto toolset', 'if /i "!PICK!"=="C" start "" cmd.exe & goto menu', 'if /i "!PICK!"=="R" goto look', 'if /i "!PICK!"=="B" wpeutil reboot & goto menu', 'if /i "!PICK!"=="S" wpeutil shutdown & goto menu', 'goto menu', '');
-  L.push(':look', 'set "STICK="', 'for %%D in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do if exist "%%D:\\TM-Tools\\.tm-rescue" if not defined STICK set "STICK=%%D:"', 'goto menu', '');
+  L.push(':look', ...findStickLines(), 'goto menu', '');
   L.push(':toolset', 'if not defined STICK goto nostick', 'if exist "!STICK!\\TM-Toolset\\TM Toolset.exe" (start "" "!STICK!\\TM-Toolset\\TM Toolset.exe") else (echo TM Toolset is not on the stick. & pause)', 'goto menu', '');
   list.forEach((s, n) => {
     L.push(':slot' + (n + 1), 'if not defined STICK goto nostick');
@@ -402,18 +430,19 @@ function menuText(slotList) {
 }
 
 // What TM Rescue runs at start-up (where it is hooked in is in the profile).
-// Finds the stick by its marker, loads extra drivers, starts TM Toolset and opens
+// Finds the stick (findStickLines), loads extra drivers, starts TM Toolset and opens
 // the fallback menu if TM Toolset hasn't started within 60 seconds.
+// The root folder of FOR /R is read before delayed expansion, so it must be
+// %STICK% (expanded when that line is read, after STICK is set), never !STICK!.
 function startupText() {
   return [
     '@echo off',
     'rem TM Rescue start-up. Written by TM Toolset; rebuilt with each TM Rescue build.',
     'setlocal EnableExtensions EnableDelayedExpansion',
     'wpeutil WaitForRemovableStorage >nul 2>&1',
-    'set "STICK="',
-    'for %%D in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do if exist "%%D:\\TM-Tools\\.tm-rescue" if not defined STICK set "STICK=%%D:"',
+    ...findStickLines(),
     'if not defined STICK goto menu',
-    'if exist "!STICK!\\TM-Tools\\Drivers" for /r "!STICK!\\TM-Tools\\Drivers" %%I in (*.inf) do drvload "%%I" >nul 2>&1',
+    'if exist "%STICK%\\TM-Tools\\Drivers" for /r "%STICK%\\TM-Tools\\Drivers" %%I in (*.inf) do drvload "%%I" >nul 2>&1',
     'if exist "!STICK!\\TM-Toolset\\TM Toolset.exe" start "" "!STICK!\\TM-Toolset\\TM Toolset.exe"',
     'for /l %%N in (1,1,12) do (',
     '  tasklist /fi "imagename eq TM Toolset.exe" 2>nul | find /i "TM Toolset.exe" >nul && goto :eof',
@@ -667,36 +696,66 @@ const IMPL = {
       job.click = { title: 'Press Build in PEBakery', text: (job.variants.length > 1 ? 'Build ' + (vi + 1) + ' of ' + job.variants.length + ' (' + variant + '). ' : '') + "PEBakery is open, but it can't be told to build by itself, so press its Build button once. TM Toolset watches the build and carries on when it finishes. If PEBakery shows a message box, read it and press OK: the build waits until you do." };
       let w = { name: null, size: 0, same: 0 };
       let goneFor = 0; let seen = false;
+      // The ISO only counts as finished once it stopped growing AND nothing holds it
+      // open while PEBakery is still running (finishedOpen), and then either the
+      // profile's "finished" line is in this build's log or PEBakery has been closed.
+      // A stable size alone is never enough: oscdimg can pause (antivirus, a busy
+      // disk), and a crash leaves a cut-short ISO that no longer grows.
+      let finishedOpen = false;
       for (;;) {
         if (job.cancelled) throw cancelled();
         await deps.sleep(deps.pollMs);
         if (job.cancelled) throw cancelled();
         const procs = await deps.findProcs(job.base);
-        if (procs.length) { job.pebakery = procs[0].pid; seen = true; goneFor = 0; } else goneFor++;
+        const open = procs.length > 0;
+        if (open) { job.pebakery = procs[0].pid; seen = true; goneFor = 0; } else goneFor++;
         let files = [];
         if (outDir) files = (await listFiles(outDir, fs)).filter((f) => rx.test(f.name));
         w = isoWatch(w, files, since, 3);
-        let prog = { done: null, total: null, failed: null };
-        if (p.log) prog = logProgress(await tail(path.join(job.base, ...safeRel(p.log)), fs), p);
+        let prog = { done: null, total: null, failed: null, finished: false };
+        if (p.log) {
+          const lg = await tail(path.join(job.base, ...safeRel(p.log)), fs);
+          prog = logProgress(lg.text, p);
+          // A "finished" line only counts from a log written during this build.
+          if (prog.finished && !(lg.mtimeMs >= since - 2000)) prog.finished = false;
+        }
         if (prog.failed) throw new StepError("The build stopped at script '" + prog.failed + "'. Open the build log to see why, or add it to Feedback & Fixes so it can be looked at.", 'EBUILD');
         const label = job.variants.length > 1 ? ' the ' + variant + ' ISO' : '';
+        // Nothing may still be writing to it (oscdimg keeps it open while it works).
+        const free = w.done ? await isFree(deps, path.join(outDir, w.name)) : false;
+        if (!w.done) finishedOpen = false;
+        else if (open && free) finishedOpen = true;
         if (w.appeared) {
-          job.click = null;
           if (vi === job.variants.length - 1) markDone(job, 'build', deps.now());
-          job.live = { text: 'Making' + (label || ' the ISO') + '… ' + Math.round(w.size / 1048576) + ' MB written', done: null, total: null };
+          job.click = finishedOpen && open && !prog.finished
+            ? { title: 'Close PEBakery', text: 'The' + (label || ' ISO') + ' looks finished. Close PEBakery, and TM Toolset checks the ISO and carries on.' }
+            : null;
+          job.live = { text: (finishedOpen ? 'Finished' : 'Making') + (label || ' the ISO') + (finishedOpen ? ' · ' : '… ') + Math.round(w.size / 1048576) + ' MB written', done: null, total: null };
         } else {
           // The page adds the time so far.
           job.live = { text: 'Building' + (label ? label : '') + '…' + (prog.total ? ' ' + prog.done + ' of ' + prog.total + ' scripts' : ''), done: prog.done, total: prog.total };
         }
-        if (w.done) break;
-        if (seen && goneFor >= 3 && !w.appeared) throw new StepError('PEBakery was closed before the ISO was made. Press Try again to open it again.', 'EBUILD');
+        if (finishedOpen && w.done && free && (prog.finished || (seen && goneFor >= 2))) break;
+        // Two looks in a row, so one slow process check is not taken for "closed".
+        if (seen && goneFor >= 2) {
+          if (w.appeared) throw new StepError('PEBakery was closed before the ISO was finished, so it was not used. Press Try again to build it again.', 'EBUILD');
+          throw new StepError('PEBakery was closed before the ISO was made. Press Try again to open it again.', 'EBUILD');
+        }
         if (!seen && goneFor >= 24) throw new StepError("PEBakery didn't open. Antivirus may have blocked it: check its quarantine, then press Try again.", 'EBUILD');
         if (deps.now() - since > 4 * 3600000) throw new StepError('The build has been running for over four hours, so TM Toolset stopped watching it. Check PEBakery, then press Try again.', 'EBUILD');
       }
-      // Move it aside so the next build can't overwrite it.
+      job.click = null;
+      // Move it aside so the next build can't overwrite it. Out is in the same build
+      // folder, so this is a rename on one drive. Never a copy: a file that can't be
+      // moved may still be held open by whatever is writing it.
       const dest = path.join(d.out, variant + '.iso');
       await fs.rm(dest, { force: true });
-      try { await fs.rename(path.join(outDir, w.name), dest); } catch { await fs.copyFile(path.join(outDir, w.name), dest); }
+      let moved = false; let lastCode = '';
+      for (let t = 0; t < 6 && !moved; t++) {
+        if (t) { if (job.cancelled) throw cancelled(); await deps.sleep(deps.pollMs); }
+        try { await fs.rename(path.join(outDir, w.name), dest); moved = true; } catch (e) { lastCode = (e && e.code) || 'error'; }
+      }
+      if (!moved) throw new StepError('The finished ISO couldn\'t be moved aside (' + String(lastCode).slice(0, 20) + '). Something may still be using it: close PEBakery, then press Try again.', 'EISO');
       job.out[variant] = dest;
       job.live = null;
     }
@@ -714,17 +773,30 @@ const IMPL = {
     return '';
   },
 
+  // All of the build's ISOs go in, or none: when a copy or the record fails (or the
+  // job is cancelled), the ISOs this job already copied are taken out again, so no
+  // unrecorded ISO is left hidden in the library using up the month's name.
   async library(job, deps) {
+    // The library chosen when Prepare started may have gone (drive unplugged, its
+    // letter now another drive's): main checks it again before anything is written.
+    if (deps.libraryCheck) await deps.libraryCheck();
     const existing = await deps.libraryNames();
     const names = require('./builds').isoNames(new Date(deps.now()), job.variants, existing);
-    const recs = [];
-    for (let i = 0; i < job.variants.length; i++) {
-      if (job.cancelled) throw cancelled();
-      const v = job.variants[i];
-      const r = await deps.copyToLibrary(job.out[v], names[i], job);
-      recs.push({ file: names[i], variant: v, size: r.size, sha256: r.sha256, made: new Date(deps.now()).toISOString(), windowsBuild: job.iso.build, windowsVersion: job.iso.version, phoenixpe: PHOENIX.version });
+    const recs = []; const copied = [];
+    try {
+      for (let i = 0; i < job.variants.length; i++) {
+        if (job.cancelled) throw cancelled();
+        const v = job.variants[i];
+        const r = await deps.copyToLibrary(job.out[v], names[i], job);
+        copied.push(names[i]);
+        if (job.cancelled) throw cancelled();
+        recs.push({ file: names[i], variant: v, size: r.size, sha256: r.sha256, made: new Date(deps.now()).toISOString(), windowsBuild: job.iso.build, windowsVersion: job.iso.version, phoenixpe: PHOENIX.version });
+      }
+      await deps.record(recs);
+    } catch (e) {
+      for (const n of copied) { try { await deps.removeFromLibrary(n); } catch { /* left for the next tidy */ } }
+      throw e;
     }
-    await deps.record(recs);
     job.result = { name: require('./builds').parseFile(names[0]).name, isos: recs };
     return '';
   },
@@ -758,17 +830,25 @@ async function listFiles(dir, fs) {
   return out;
 }
 
+// The end of the build log, and when it was last written: { text, mtimeMs }.
 async function tail(file, fs) {
   let fh = null;
   try {
     const st = await fs.lstat(file);
-    if (!st.isFile() || st.isSymbolicLink()) return '';
+    if (!st.isFile() || st.isSymbolicLink()) return { text: '', mtimeMs: 0 };
     fh = await fs.open(file, 'r');
     const n = Math.min(st.size, 256 * 1024);
     const buf = Buffer.alloc(n);
     await fh.read(buf, 0, n, st.size - n);
-    return buf.toString('utf8');
-  } catch { return ''; } finally { if (fh) await fh.close().catch(() => {}); }
+    return { text: buf.toString('utf8'), mtimeMs: st.mtimeMs };
+  } catch { return { text: '', mtimeMs: 0 }; } finally { if (fh) await fh.close().catch(() => {}); }
+}
+
+// Can the file be opened with nobody else holding it? deps.isFree is main's check
+// (an exclusive open on Windows); without one (tests), the answer is yes.
+async function isFree(deps, file) {
+  if (typeof deps.isFree !== 'function') return true;
+  try { return (await deps.isFree(file)) === true; } catch { return false; }
 }
 
 // Copy a folder; links anywhere are skipped, never followed. Returns files copied.
@@ -817,6 +897,9 @@ async function runPipeline(job, deps, impl) {
       s.secs = Math.max(0, Math.round((deps.now() - s.t0) / 1000));
       const lv = job.live;
       job.live = null; job.click = null;
+      // A step the failed one had already moved on to (build marks the ISO step as
+      // started when the ISO appears) goes back to waiting.
+      for (const o of job.steps) if (o !== s && o.state === 'now') { o.state = 'wait'; o.t0 = undefined; }
       if (job.cancelled || (e && e.code === 'ECANCELLED')) { s.state = 'wait'; job.phase = 'cancelled'; job.endedAt = deps.now(); if (deps.log) deps.log(s.id, 'cancelled'); return job; }
       s.state = 'fail';
       if (s.id === 'build') s.label = 'Build in PEBakery' + (lv && lv.total ? ': stopped at ' + lv.done + ' of ' + lv.total : ': stopped');
@@ -867,9 +950,9 @@ function view(job) {
 }
 
 module.exports = {
-  PHOENIX, BUILD_DIR_NAME, NEED_BYTES, MIN_7Z, STEP_LABELS,
+  PHOENIX, BUILD_DIR_NAME, NEED_BYTES, MIN_7Z, STEP_LABELS, STICK_LIBRARY,
   safeRel, validSetting, readProfile, splitFields, applySetting,
   parse7zVersion, unpackers, pickBuildDir, isoGrade, isoChoices, certVariants, certWords, readiness,
-  planSteps, unsafeEntry, findBase, launchArgs, isoWatch, logProgress, menuText, startupText,
+  planSteps, unsafeEntry, findBase, launchArgs, isoWatch, logProgress, menuText, startupText, findStickLines, LOG_EXT,
   StepError, newJob, runPipeline, cancel, view, IMPL, dirs,
 };

@@ -153,6 +153,21 @@ const ascii = (s) => String(s || '').replace(/[^\x20-\x7E]/g, '').replace(/["\\]
 const RESCUE_DIR = 'Rescue';
 const RESCUE_STICK_RE = /^00-TM-Rescue-\d{4}-\d{2}[b-z]?-(2023|2011)\.iso$/;
 const rescueStickName = (libFile) => '00-' + String(libFile || '');
+// The boot menu name: "TM Rescue 2026-12 - <brand> (2023)". The month tells two builds
+// on one stick apart.
+function rescueAlias(file, brand) {
+  const m = /^00-TM-Rescue-(\d{4}-\d{2}[b-z]?)-(2023|2011)\.iso$/.exec(String(file || ''));
+  if (!m) return '';
+  const b = ascii(brand).slice(0, 40);
+  return 'TM Rescue ' + m[1] + (b ? ' - ' + b : '') + ' (' + m[2] + ')';
+}
+// The older TM Rescue ISOs a Make takes off a stick when it puts a newer one on:
+// only names of our pattern that TM Toolset recorded putting there (records is the
+// stick manifest's "rescue"), never the one being kept.
+function rescueStale(names, records, keep) {
+  const r = records && typeof records === 'object' && !Array.isArray(records) ? records : {};
+  return (names || []).filter((n) => n !== keep && RESCUE_STICK_RE.test(n) && Object.prototype.hasOwnProperty.call(r, n));
+}
 
 // The stick's \ventoy\ventoy.json. `files` is [{ file, alias, dir }] for the ISOs on it;
 // dir is 'Windows' (the default), 'Tools' or 'Rescue'. o.rescue: the TM Rescue file on
@@ -298,4 +313,4 @@ function runVentoy(root, mode, number, onPercent, timeoutMs) {
   });
 }
 
-module.exports = { RESCUE_DIR, RESCUE_STICK_RE, rescueStickName, plainOrMissing, TOOLSET_DIR, COPYING, fileTarget, readToolset, VENTOY, MARKER, SEARCH_ROOT, DRIVERS_ZIP, DRIVERS_XML, driversFilesPresent, MIN_STICK_BYTES, cmpVer, stickKey, firstVolume, erasePhrase, classify, ventoyJson, readMarker, treeSize, copyTree, ventoyRoot, runVentoy };
+module.exports = { RESCUE_DIR, RESCUE_STICK_RE, rescueStickName, rescueAlias, rescueStale, plainOrMissing, TOOLSET_DIR, COPYING, fileTarget, readToolset, VENTOY, MARKER, SEARCH_ROOT, DRIVERS_ZIP, DRIVERS_XML, driversFilesPresent, MIN_STICK_BYTES, cmpVer, stickKey, firstVolume, erasePhrase, classify, ventoyJson, readMarker, treeSize, copyTree, ventoyRoot, runVentoy };

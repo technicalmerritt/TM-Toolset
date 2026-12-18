@@ -33,6 +33,7 @@ const bootDriversStick = require('./bootdrive/drivers-stick');
 const ventoyTheme = require('./bootdrive/ventoy-theme');
 const bootLogo = require('./bootdrive/logo-png');
 const rescueBuilds = require('./rescue/builds');
+const rescueSlots = require('./rescue/slots');
 const news = require('./news/news');
 const driverpacks = require('./drivers/driverpacks');
 const licensing = require('./license/verify');
@@ -2333,7 +2334,7 @@ function registerIpc() {
     return { menu: rescue.items.concat(menu), wins: wins.length, tools: tools.length, rescue: rescue.items.length, rescueDefault: rescue.default };
   }
   // TM Rescue ISOs in a stick's TM-Boot\Rescue folder (plain files only), named for the
-  // boot menu "TM Rescue - <brand> (2023)". The default is the one the last Make put on
+  // boot menu "TM Rescue 2026-12 - <brand> (2023)". The default is the one the last Make put on
   // (manifest.rescueDefault), else the newest, 2023 before 2011.
   async function bootRescueMenu(bootDir, manifest) {
     const dir = path.join(bootDir, bootStick.RESCUE_DIR);
@@ -2343,9 +2344,9 @@ function registerIpc() {
     for (const n of names) { const st = await fsp.lstat(path.join(dir, n)).catch(() => null); if (st && st.isFile() && !st.isSymbolicLink()) plain.push(n); }
     if (!plain.length) return { items: [], default: null };
     let brand = '';
-    try { brand = String((themeClean.cleanTheme((await readConfig()).theme) || {}).brand || '').replace(/[^\x20-\x7E]/g, '').replace(/["\\]/g, '').trim().slice(0, 40); } catch { brand = ''; }
+    try { brand = String((themeClean.cleanTheme((await readConfig()).theme) || {}).brand || ''); } catch { brand = ''; }
     const variantOf = (n) => (/-(2023|2011)\.iso$/.exec(n) || [])[1] || '';
-    const items = plain.map((n) => ({ file: n, dir: bootStick.RESCUE_DIR, alias: 'TM Rescue' + (brand ? ' - ' + brand : '') + ' (' + variantOf(n) + ')' }));
+    const items = plain.map((n) => ({ file: n, dir: bootStick.RESCUE_DIR, alias: bootStick.rescueAlias(n, brand) }));
     const want = manifest && typeof manifest.rescueDefault === 'string' && plain.includes(manifest.rescueDefault) ? manifest.rescueDefault : null;
     const sorted = plain.slice().sort((a, b) => (variantOf(b) === '2023') - (variantOf(a) === '2023') || (a < b ? 1 : -1));
     return { items, default: want || sorted[0] };
@@ -3052,6 +3053,10 @@ function registerIpc() {
       await bootStick.plainOrMissing(stickIso, true);
       await bootStick.plainOrMissing(stickTools, true);
       await bootStick.plainOrMissing(stickRescue, true);
+      // TM Rescue finds this stick by TM-Tools\.tm-rescue (rescue/builder.js startupText).
+      const stickToolsRoot = path.join(L + ':\\', rescueSlots.TOOLS_DIR);
+      const stickRescueMark = path.join(stickToolsRoot, rescueSlots.MARKER);
+      if (wantRescue) { await bootStick.plainOrMissing(stickToolsRoot, true); await bootStick.plainOrMissing(stickRescueMark, false); }
       await bootStick.plainOrMissing(path.join(L + ':\\', 'ventoy'), true);
       await bootStick.plainOrMissing(path.join(L + ':\\', 'ventoy', 'ventoy.json'), false);
       await bootStick.plainOrMissing(path.join(L + ':\\', 'ventoy', bootStick.MARKER), false);
@@ -3122,8 +3127,27 @@ function registerIpc() {
         }
       }
 
-      // TM Rescue: the one just put on (or already there) is the boot menu's default.
-      { const r = srcs.find((s) => s.rescue); if (r && sm.rescue[r.name]) { sm.rescueDefault = r.name; await bootdrive.writeManifest(stickBoot, sm); } }
+      // TM Rescue: the one just put on (or already there) is the boot menu's default,
+      // older ones this app put there are taken off (two would show in the menu), and
+      // the stick gets the marker TM Rescue finds it by.
+      let rescueRemoved = 0;
+      {
+        const r = srcs.find((s) => s.rescue);
+        if (r && sm.rescue[r.name]) {
+          sm.rescueDefault = r.name;
+          for (const n of bootStick.rescueStale(await fsp.readdir(stickRescue).catch(() => []), sm.rescue, r.name)) {
+            const p = path.join(stickRescue, n);
+            const st = await fsp.lstat(p).catch(() => null);
+            if (!st || !st.isFile() || st.isSymbolicLink()) continue;
+            try { await fsp.rm(p); delete sm.rescue[n]; rescueRemoved++; } catch { /* in use: the boot menu still lists it with its month */ }
+          }
+          await bootdrive.writeManifest(stickBoot, sm);
+          await bootStick.plainOrMissing(stickToolsRoot, true);
+          await bootStick.plainOrMissing(stickRescueMark, false);
+          await fsp.mkdir(stickToolsRoot, { recursive: true });
+          if (!fs.existsSync(stickRescueMark)) await fsp.writeFile(stickRescueMark, 'TM Rescue looks for this file to find the TM stick. Made by TM Toolset ' + app.getVersion() + '.\r\n', 'utf8');
+        }
+      }
 
       // Storage drivers into TM-Tools\\Drivers\\Storage (4.5), then automatic loading (4.8):
       // switched on when ticked, off when unticked on a stick that had it. A problem with
@@ -3234,7 +3258,7 @@ function registerIpc() {
       if (ours) await fsp.writeFile(cfgFile, bootStick.ventoyJson(menu, { localAccount: !!a.localAccount, skipChecks: !!a.skipChecks, drivers: auto && await bootDriversStick.menuDriversFlag(L + ':\\'), theme: theme || undefined, rescue: built.rescueDefault || undefined }), 'utf8');
 
       tmLog('bootdrive', 'make', 'ok', mode + ', ' + copied + ' copied, ' + skipped + ' already there, ' + onStick.length + ' on the stick' + (wantApp ? ', app copied' : ''));
-      return { ok: true, data: { letter: L, mode, ventoy: ventoyNow, upgraded: !!upgrade, copied, skipped, onStick: onStick.length, toolsOnStick: toolsOnStick.length, app: wantApp, keys, menu: ours, drivers: drvDone, rescue: built.rescue ? { first: !!(ours && built.rescueDefault) } : null } };
+      return { ok: true, data: { letter: L, mode, ventoy: ventoyNow, upgraded: !!upgrade, copied, skipped, onStick: onStick.length, toolsOnStick: toolsOnStick.length, app: wantApp, keys, menu: ours, drivers: drvDone, rescue: built.rescue ? { first: !!(ours && built.rescueDefault), removed: rescueRemoved } : null } };
     } catch (err) {
       let msg = String((err && err.message) || err);
       if (job.cancelled && !ventoyError) {

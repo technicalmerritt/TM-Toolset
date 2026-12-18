@@ -10,5 +10,6 @@
   "output": null,
   "log": null,
   "logScripts": null,
-  "logFail": null
+  "logFail": null,
+  "logDone": null
 }

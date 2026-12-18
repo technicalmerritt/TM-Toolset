@@ -46,6 +46,7 @@ function register(ipcMain, deps) {
   const ps = (script, args, env, extra) => D.runPowerShellScript(Object.assign({ scriptPath: path.join(__dirname, script), scriptArgs: args || [], env: env || undefined, timeoutMs: 60000 }, extra || {}));
 
   let job = null;          // the running or last job
+  let preparing = false;   // a Prepare is between its checks and starting the job
   let jobBuildDir = null;
   let hashCache = null;    // { size, mtimeMs, ok } for the downloaded PhoenixPE
   let found = null;        // { tar, sevenZip } once looked for
@@ -132,6 +133,40 @@ function register(ipcMain, deps) {
     return v;
   }
 
+  // The library step runs an hour or more after Prepare. The library is looked up
+  // again and must be the same folder, still reachable and still a plain folder;
+  // otherwise nothing is written (its drive letter may now be another drive's).
+  async function libraryStill(ctx) {
+    const now = await D.bootContext(false);
+    const gone = () => new builder.StepError("The installer library can't be reached any more, so the finished ISOs were not added to it. They are still in the build folder. Plug the library's drive back in, then press Try again.", 'ELIBRARY');
+    if (!now || now.dirError || now.dir !== ctx.dir) throw gone();
+    if (now.mode === 'stick') throw new builder.StepError(builder.STICK_LIBRARY, 'ELIBRARY');
+    const st = await fsp.lstat(ctx.dir).catch(() => null);
+    if (!st || !st.isDirectory() || st.isSymbolicLink()) throw gone();
+  }
+
+  // Copies cut short (app closed, drive pulled) leave <name>.iso.tmcopy behind. Only
+  // our own names, only plain files, and only while no build is copying (the one
+  // calling this is the only writer).
+  async function tidyParts(dir) {
+    for (const n of await fsp.readdir(dir).catch(() => [])) {
+      if (!/^TM-Rescue-.+\.iso\.tmcopy$/i.test(n)) continue;
+      const p = path.join(dir, n);
+      const st = await fsp.lstat(p).catch(() => null);
+      if (st && st.isFile() && !st.isSymbolicLink()) await fsp.rm(p, { force: true }).catch(() => {});
+    }
+  }
+
+  // Is nobody else holding this file open? On Windows: an exclusive open (libuv's
+  // UV_FS_O_EXLOCK, share mode 0) fails while oscdimg or anything else has it open.
+  // Elsewhere (tests, never shipped) the answer is yes.
+  async function isFree(file) {
+    if (process.platform !== 'win32') return true;
+    const EXLOCK = fs.constants.UV_FS_O_EXLOCK || 0x10000000;
+    let fh = null;
+    try { fh = await fsp.open(file, fs.constants.O_RDONLY | EXLOCK); return true; } catch { return false; } finally { if (fh) await fh.close().catch(() => {}); }
+  }
+
   async function libraryBuilds(ctx) {
     if (ctx.dirError) return [];
     return builds.listBuilds(ctx.dir, await D.readManifest(ctx.dir));
@@ -160,7 +195,7 @@ function register(ipcMain, deps) {
     const want = a && typeof a.iso === 'string' ? a.iso : '';
     const view = builder.readiness({
       isos, iso: want, cert: a && a.cert, phoenixCached: await phoenixCached(space.dir), found: unp, internet: net, space,
-      hyperv: hv, slots: { stick, list: pres }, groups, profile,
+      hyperv: hv, slots: { stick, list: pres }, groups, profile, libraryOnStick: ctx.mode === 'stick',
     });
     return { ctx, entries, isos, space, unp, profile, view, list };
   }
@@ -174,16 +209,53 @@ function register(ipcMain, deps) {
     } catch (e) { return fail(e); }
   });
 
+  // The library step's helpers, for the library chosen when Prepare started (ctx).
+  function libraryDeps(ctx) {
+    return {
+      libraryNames: async () => { try { return await fsp.readdir(builds.rescueDir(ctx.dir)); } catch { return []; } },
+      libraryCheck: () => libraryStill(ctx),
+      copyToLibrary: async (src, name, j) => {
+        const dir = builds.rescueDir(ctx.dir);
+        await D.plainOrMissing(dir, true);
+        // Only the Rescue folder is made, inside a library folder that is already
+        // there (libraryCheck): a missing library is never re-created.
+        await fsp.mkdir(dir).catch((e) => { if (!e || e.code !== 'EEXIST') throw e; });
+        await D.plainOrMissing(dir, true);
+        await tidyParts(dir);
+        const dest = path.join(dir, name);
+        await D.plainOrMissing(dest, false);
+        if (fs.existsSync(dest)) throw new builder.StepError('A build called ' + name + ' is already in the library, so it was not replaced. Press Try again.', 'EEXIST');
+        return D.hashAndCopy(src, dest, j, (got, total) => { j.live = { text: 'Copying ' + name + ' to the library · ' + Math.round(got / 1048576) + ' of ' + Math.round(total / 1048576) + ' MB', done: got, total }; });
+      },
+      // Only a plain file of a TM Rescue name, in the Rescue folder, that this job copied.
+      removeFromLibrary: async (name) => {
+        if (!builds.FILE_RE.test(String(name))) return;
+        const p = path.join(builds.rescueDir(ctx.dir), name);
+        const st = await fsp.lstat(p).catch(() => null);
+        if (st && st.isFile() && !st.isSymbolicLink()) await fsp.rm(p);
+      },
+      record: (recs) => D.withManifest(async () => {
+        const m = await D.readManifest(ctx.dir);
+        for (const r of recs) builds.recordBuild(m, r);
+        await D.writeManifest(ctx.dir, m);
+      }),
+    };
+  }
+
   ipcMain.handle('rescueBuild:prepare', async (_e, args) => {
     const no = refuseHere(); if (no) return no;
+    // Claimed before the first await, so a second Prepare can't slip in while this
+    // one is still checking and start a second pipeline in the same build folder.
+    if (preparing || (job && job.phase === 'running')) { log('prepare', 'refused'); return { ok: false, error: 'A build is already running. Wait for it to finish, or press Cancel.' }; }
+    preparing = true;
     try {
-      if (job && job.phase === 'running') throw new Error('A build is already running. Wait for it to finish, or press Cancel.');
       if (D.isBootBusy && D.isBootBusy()) throw new Error('Something else is still running on this tab. Wait for it to finish, then try again.');
       if (D.isElevated && !D.isElevated()) throw new Error('Building TM Rescue needs TM Toolset to be running as administrator. Close it and start it again as administrator.');
       const a = args && typeof args === 'object' ? args : {};
       const cert = ['both', '2023', '2011'].includes(String(a.cert)) ? String(a.cert) : 'both';
       const g = await gather({ iso: a.iso, cert }, false);
       if (!g.profile.ready) throw new Error('The build settings are waiting for the first hand build, so nothing was prepared.');
+      if (g.ctx.mode === 'stick') throw new Error(builder.STICK_LIBRARY);
       if (!g.view.canPrepare) throw new Error('Not ready yet. ' + g.view.blockers.join(' '));
       const choice = g.isos.find((c) => c.file === g.view.iso);
       const isoPath = await D.bootFile(g.ctx, choice.file);
@@ -204,27 +276,14 @@ function register(ipcMain, deps) {
         dismount: (iso) => D.dismount(iso),
         findProcs: async (root) => { const r = await ps('builder-host.ps1', ['-Action', 'find', '-Root', root], null, { timeoutMs: 30000 }).catch(() => null); return r && r.ok && Array.isArray(r.procs) ? r.procs.filter((p) => Number.isInteger(p.pid)) : []; },
         stopProc: async (pid, root) => { await ps('builder-host.ps1', ['-Action', 'stop', '-Root', root, '-ProcId', String(pid)], null, { timeoutMs: 30000 }).catch(() => null); },
-        libraryNames: async () => { try { return await fsp.readdir(builds.rescueDir(ctx.dir)); } catch { return []; } },
-        copyToLibrary: async (src, name, j) => {
-          const dir = builds.rescueDir(ctx.dir);
-          await D.plainOrMissing(dir, true);
-          await fsp.mkdir(dir, { recursive: true });
-          const dest = path.join(dir, name);
-          await D.plainOrMissing(dest, false);
-          if (fs.existsSync(dest)) throw new builder.StepError('A build called ' + name + ' is already in the library, so it was not replaced. Press Try again.', 'EEXIST');
-          return D.hashAndCopy(src, dest, j, (got, total) => { j.live = { text: 'Copying ' + name + ' to the library · ' + Math.round(got / 1048576) + ' of ' + Math.round(total / 1048576) + ' MB', done: got, total }; });
-        },
-        record: (recs) => D.withManifest(async () => {
-          const m = await D.readManifest(ctx.dir);
-          for (const r of recs) builds.recordBuild(m, r);
-          await D.writeManifest(ctx.dir, m);
-        }),
+        ...libraryDeps(ctx),
+        isFree,
         log: (step, outcome, detail) => log(step, outcome, detail),
       };
       log('prepare', 'start', cert + ', ' + choice.build);
       builder.runPipeline(job, pdeps).then((j) => log('pipeline', j.phase), () => log('pipeline', 'error'));
       return ok(builder.view(job));
-    } catch (e) { log('prepare', 'refused'); return fail(e); }
+    } catch (e) { log('prepare', 'refused'); return fail(e); } finally { preparing = false; }
   });
 
   ipcMain.handle('rescueBuild:status', async () => ok(builder.view(job)));
@@ -312,6 +371,7 @@ function register(ipcMain, deps) {
 
   function logFile() {
     if (!job || !job.base || !job.profile || !job.profile.log) return null;
+    if (!builder.LOG_EXT.test(job.profile.log)) return null;   // never a .cmd or .exe, even if the profile changes
     const rel = builder.safeRel(job.profile.log);
     return rel ? path.join(job.base, ...rel) : null;
   }
@@ -354,7 +414,8 @@ function register(ipcMain, deps) {
     } catch (e) { return fail(e); }
   });
 
-  return { getJob: () => job, buildDir: () => jobBuildDir };
+  // libraryDeps is returned for the tests only; main uses getJob and buildDir.
+  return { getJob: () => job, buildDir: () => jobBuildDir, libraryDeps };
 }
 
 module.exports = { register, PHRASE };

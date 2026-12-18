@@ -331,7 +331,7 @@ window.addEventListener('DOMContentLoaded', () => {
     bits.push(d.mode === 'erase' ? 'It was erased and made bootable with Ventoy ' + d.ventoy + '.' : d.upgraded ? 'Its boot loader was updated to Ventoy ' + d.ventoy + '.' : 'Its boot loader was left as it is.');
     bits.push(plural(d.copied, 'file was', 'files were') + ' copied and checked' + (d.skipped ? ', ' + d.skipped + ' already there' : '') + '; ' + plural(d.onStick, 'Windows installer', 'Windows installers') + (d.toolsOnStick ? ' and ' + plural(d.toolsOnStick, 'boot tool', 'boot tools') : '') + ' on it now.');
     if (d.app) bits.push('TM Toolset was copied to the TM-Toolset folder.');
-    if (d.rescue) bits.push('TM Rescue is in TM-Boot\\Rescue' + (d.rescue.first ? ' and starts first in the boot menu.' : '.'));
+    if (d.rescue) bits.push('TM Rescue is in TM-Boot\\Rescue' + (d.rescue.first ? ' and starts first in the boot menu.' : '.') + (d.rescue.removed ? ' The older TM Rescue on the stick was taken off.' : ''));
     if (d.drivers && d.drivers.failed) {
       bits.push('The storage drivers were not copied: ' + String(d.drivers.error || 'something went wrong. Try again.'));
     } else if (d.drivers) {

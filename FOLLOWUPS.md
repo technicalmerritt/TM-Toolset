@@ -3752,7 +3752,7 @@ send the results; then a Prepare the build folder button appears here." Main ref
   the newest bench-passed build (else the newest) and copies it to `TM-Boot\Rescue` on the stick
   as `00-<library name>`. `ventoy.json` then gets `VTOY_DEFAULT_IMAGE`, `VTOY_MENU_TIMEOUT` 10,
   `VTOY_DEFAULT_MENU_MODE` 0, `VTOY_SECONDARY_TIMEOUT` 5 and the alias
-  "TM Rescue - <brand> (2023)" listed first; the theme adds a Rescue class and tip. Without a
+  "TM Rescue <yyyy-mm> - <brand> (2023)" listed first; the theme adds a Rescue class and tip. Without a
   Rescue ISO on the stick, `ventoy.json` is byte-for-byte what it was.
 - 1d: the step list shows where it stopped; the message names the step; Open the build log (only
   when the profile says where it is); Add the log to Feedback & Fixes (last 40 lines, user names
@@ -3845,3 +3845,77 @@ send the results; then a Prepare the build folder button appears here." Main ref
   This feature records them in `bootdrive.json` under `"rescue"` as its task said. One of the two
   needs to change before both are merged. Feature B also changes `slots.js`; this feature uses
   `SLOTS`, `presence()` and `toolsDirOf()` from it.
+
+**Review fixes (second round)**
+
+- *A cut-short ISO could pass as finished.* The build step no longer takes the ISO on size
+  alone. It must have stopped growing and pass an exclusive open (nothing, such as oscdimg,
+  still holding it) while PEBakery is still running. After that, either the profile's new
+  optional `logDone` pattern must be in a log written during this build, or PEBakery must have
+  been closed (two looks in a row). Until then the card says "The ISO looks finished. Close
+  PEBakery, and TM Toolset checks the ISO and carries on." If PEBakery closes while the ISO is
+  still growing or still held: "PEBakery was closed before the ISO was finished, so it was not
+  used." Moving the ISO to `Out` is a rename only, tried six times. The copy fallback is gone,
+  and a rename that keeps failing ends the step with a plain message.
+- *Storage drivers would never load.* `TM-Startup.cmd` now reads
+  `for /r "%STICK%\TM-Tools\Drivers"`. The root folder of FOR /R is read before delayed
+  expansion, so `!STICK!` there searched a folder literally named `!STICK!`.
+- *Nothing wrote `TM-Tools\.tm-rescue`.* Make now writes it when TM Rescue goes on a stick,
+  and refuses links first (plainOrMissing on `TM-Tools` and the marker before anything is
+  written). Both scripts also accept a drive that has `TM-Toolset\TM Toolset.exe` when no drive
+  has the marker, so older sticks still start TM Toolset. **For the integrator:** the Menu
+  sticks card (Feature B, `menustick-ipc.js`) writes the same marker with the same name
+  (`slots.MARKER`).
+- *Stick mode put every build in the Ventoy menu.* When TM Toolset runs from a USB stick, its
+  library is that stick's `TM-Boot`, which Ventoy searches. The card now shows "Not ready yet"
+  with the reason, Prepare is refused, and the library step refuses too. Builds are made with TM
+  Toolset running from the PC.
+- *Half-added builds.* If a copy into the library fails, is cancelled, or the record can't be
+  written, the ISOs this job already copied are taken out again, so nothing hidden is left using
+  up the month's name. `TM-Rescue-*.iso.tmcopy` files left in `<library>\Rescue` by a cut-short
+  copy are tidied before the next copy.
+- *Two identical TM Rescue entries on a stick.* The alias now carries the month ("TM Rescue
+  2026-12 - Technical Merritt (2023)"). When Make puts a newer TM Rescue on a stick, it takes off
+  the older `00-TM-Rescue-*.iso` files it recorded putting there (plain files only; anything
+  else is left). The done text says "The older TM Rescue on the stick was taken off."
+- *The library could have changed during the build.* Before the library step, the library is
+  looked up again. It must be the same folder, reachable, a plain folder and not in stick mode.
+  Otherwise: "The installer library can't be reached any more … They are still in the build
+  folder." Only the `Rescue` folder is made (never recursively), so a missing library is never
+  re-created on whatever drive now has its letter.
+- *The ISO step stayed "in progress" after a failure.* When a step fails or is cancelled, any
+  other step still marked in progress goes back to waiting.
+- *Double Prepare.* Prepare claims a flag before its first await, so a second call is refused
+  while the first is still checking. The flag is cleared on every outcome.
+- *Open the build log from an elevated process.* The profile's `log` must end in `.log`,
+  `.txt`, `.htm` or `.html`. `openLog` checks this again.
+- Extra, found while testing: when the free space on C: couldn't be read, the space row showed
+  "0 GB free · Too little" (`Number(null)` is 0). It now shows "Not known", as the row was meant
+  to.
+- Tests: 21 new (`review2.test.js`), 95 in total for this feature, all passing. One existing
+  build-watch test was changed: PEBakery now stays open until the ISO looks finished and is then
+  closed. Drivers 9/9, brand 29/29, audit-ui 14/14. Launch check: 31 tabs, 349 handlers, no
+  renderer errors, the usual SSL -202 line. Card screenshots retaken with no renderer errors.
+  None of the .cmd text could be run here (no cmd.exe), and the exclusive open (`UV_FS_O_EXLOCK`)
+  only works on Windows.
+
+**Bench steps for the review fixes**
+
+14. During a build, once the ISO has started growing, close PEBakery (or end it in Task
+    Manager). The card must say "PEBakery was closed before the ISO was finished", and nothing
+    may appear in `<library>\Rescue`.
+15. Let a build finish without closing PEBakery. The card must ask you to close PEBakery and
+    only carry on after you do. While oscdimg is still writing, the exclusive open must fail:
+    the card keeps "Making the ISO…" and never moves to "Finished" early.
+16. Boot TM Rescue on a PC with Intel VMD or AMD RAID turned on, from a stick with
+    `TM-Tools\Drivers\Storage`. Run `drvload` by hand from `TM-Startup.cmd`'s line, or check
+    that the internal disk shows in TM Toolset's Drives tab. Also check that `TM-Startup.cmd`
+    finds the stick on a Ventoy stick made by Make (marker written) and on an older stick with
+    only `TM-Toolset\TM Toolset.exe`.
+17. Copy to sticks twice, a month apart (or with a `b` build). The Ventoy menu shows one TM
+    Rescue entry, with the month, and the older `00-…` file is gone from `TM-Boot\Rescue`.
+18. Run TM Toolset from its stick: the TM Rescue card shows "Not ready yet" with the stick
+    reason, and Prepare stays off.
+19. Unplug the library's USB drive during a build, before it finishes. The library step must
+    fail with "can't be reached any more", and nothing may be written to the drive that takes
+    the letter.
