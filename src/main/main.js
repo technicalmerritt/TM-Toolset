@@ -2707,6 +2707,7 @@ function registerIpc() {
     const dir = path.join(root, 'Temp', name);
     const icacls = path.join(root, 'System32', 'icacls.exe');
     await fsp.mkdir(dir);
+    bootDrivers.markLive(name);
     await bootDrivers.recordLocked(getDataDir(), name).catch(() => {});
     execFileSync(icacls, [dir, '/setowner', '*S-1-5-32-544'], { stdio: 'ignore', windowsHide: true, timeout: 20000 });
     execFileSync(icacls, [dir, '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F'], { stdio: 'ignore', windowsHide: true, timeout: 20000 });

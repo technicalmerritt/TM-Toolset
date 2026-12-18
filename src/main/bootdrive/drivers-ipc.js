@@ -106,6 +106,13 @@ async function readRecord(file) {
 }
 const writeRecord = (file, folders) => D.writeAtomic(file, JSON.stringify({ folders: folders.slice(-200) }) + '\n');
 
+// Folders this running app made (main's bootLockedDir calls markLive for each). They
+// may be in use by any job (a fetch, a look-up, Boot repair), so cleanLocked never
+// removes them, whatever the record on disk says: that record can be written without
+// administrator rights, so it is only ever trusted to make a folder look younger.
+const liveLocked = new Set();
+function markLive(name) { if (LOCKED_RE.test(String(name || ''))) liveLocked.add(String(name)); }
+
 // main's bootLockedDir calls this for every folder it makes (the name only).
 function recordLocked(dataDir, name, now) {
   if (!LOCKED_RE.test(String(name || ''))) return Promise.resolve();
@@ -119,8 +126,11 @@ function recordLocked(dataDir, name, now) {
 }
 
 // Remove recorded folders older than an hour from tempRoot (%SystemRoot%\Temp). A folder
-// that isn't recorded, doesn't match the name pattern, or isn't a plain folder is never
-// touched. fs.rm unlinks links found inside rather than following them.
+// that isn't recorded, doesn't match the name pattern, isn't a plain folder, or was made
+// by this running app is never touched. Its age is the younger of the record's time and
+// the folder's own last-change time (only administrators can change that), so a record
+// rewritten to an old time can't get a folder removed early. fs.rm unlinks links found
+// inside rather than following them.
 function cleanLocked(dataDir, tempRoot, now) {
   const file = path.join(dataDir, LOCKED_RECORD);
   const t = Number(now) || Date.now();
@@ -133,7 +143,8 @@ function cleanLocked(dataDir, tempRoot, now) {
       const st = await fsp.lstat(p).catch(() => null);
       if (!st) continue;                                        // gone: forget it
       if (st.isSymbolicLink() || !st.isDirectory()) continue;   // not ours to remove: forget it
-      if (t - at < LOCKED_AGE_MS) { keep.push([name, at]); continue; }
+      const since = Math.max(Number(at) || 0, Number(st.mtimeMs) || 0);
+      if (liveLocked.has(name) || t - since < LOCKED_AGE_MS) { keep.push([name, at]); continue; }
       await fsp.rm(p, { recursive: true, force: true }).catch(() => {});
       if (await fsp.lstat(p).then(() => true, () => false)) keep.push([name, at]); else removed++;
     }
@@ -1027,7 +1038,7 @@ function register(ipcMain, deps) {
 module.exports = {
   URLS, SPACE, LOCKED_RE, LOCKED_RECORD, MSG,
   register, fetchPacks, storageDir, statusFor, cleanLibrary,
-  recordLocked, cleanLocked, parseSlt, checkListing, assertTreeInside, tailOnlyWarning,
+  recordLocked, markLive, cleanLocked, parseSlt, checkListing, assertTreeInside, tailOnlyWarning,
   sigcheck, checkCats, unpack, saveLibrary, problemText, afterChange,
   OWN_MSG, OWN_ID_RE, walkCapped, copyPinned, saveOwn, removeOwnFrom, addOwnFrom, addOwn, removeOwn, pickOwn, ownLibrary,
   checkMakerSig, download, netCode, freeBytes, dErr, mbText, versionOf, layoutOf,
