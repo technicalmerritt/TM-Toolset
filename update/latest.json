@@ -1,6 +1,6 @@
 {
-  "version": "0.92.0",
-  "notes": "Boot sticks now get a boot menu in your logo and colours (untick 'Show my logo and colours on the boot menu' for Ventoy's own). SystemRescue added to the boot tools for getting files off failing drives. Light themes: the selected sidebar item is readable again.",
-  "zip": "tmtoolset-app-0.92.0.zip",
-  "sha256": "4ff19ed75cb7dbc4e2c28dacc3e2aaed2b5bad6eb210a54028f6c4b0dde57fbf"
+  "version": "0.93.0",
+  "notes": "TM Rescue: a home screen for TM Toolset inside TM Rescue (ticket, jobs, job folders, upload to the ticket, customer drives kept offline), Menu sticks on the Boot drive tab (2023 and 2011 start-up sticks with TM Rescue and Install Windows 11), and the TM Rescue builder card (Prepare stays off until the first hand build is done at the bench).",
+  "zip": "tmtoolset-app-0.93.0.zip",
+  "sha256": "a204f15a55b9f93c2a4ea505b025acccb03a12de325ec9f57210413831ef1f17"
 }
