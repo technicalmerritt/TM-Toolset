@@ -227,9 +227,28 @@ async function copyDriversTo(deps, job, src, root, opts) {
   } else {
     // TM Toolset's own folder: a top folder whose files differ (or has extra files) is
     // replaced whole. Old TM folders go only by the fixed pattern rule (S9).
+    // Only a top folder that the stick's own valid TM index lists is ever replaced. One
+    // that is there but not listed (made by hand, by another tool, or with no index at
+    // all) is never deleted: if it holds only the library's own files (a first copy
+    // that stopped part-way) the missing ones are added; a file in it that differs, or
+    // any other file, means it isn't TM Toolset's, and nothing is written.
+    const prevTopSet = new Set(prev ? prev.files.list.map((x) => topOf(x[0]).toLowerCase()) : []);
+    const foreignTop = () => sErr('EFOREIGN', "There's already a storage drivers folder there that TM Toolset didn't make.");
     const replace = [];
+    const add = [];
     for (const top of libTops) {
       const rows = list.filter((x) => topOf(x[0]) === top);
+      const liveAbs = path.join(dest, ...top.split('/'));
+      const liveSt = await lstatOrNull(liveAbs);
+      if (liveSt && !prevTopSet.has(top.toLowerCase())) {
+        if (liveSt.isSymbolicLink() || !liveSt.isDirectory()) throw sErr('ELINK', 'There is a link or an unexpected item among the driver folders: ' + top);
+        if (rows.some((x) => state.get(x[0]) === 'diff')) throw foreignTop();
+        const mine = new Set(rows.map((x) => x[0].slice(top.length + 1).toLowerCase()));
+        const there = await D.walkFiles(liveAbs);
+        if (there.some((f) => !mine.has(f.rel.toLowerCase()) && !/\.tmpart-[0-9a-f]+$/i.test(f.rel))) throw foreignTop();
+        add.push(...rows.filter((x) => state.get(x[0]) === 'missing'));
+        continue;
+      }
       let differs = rows.some((x) => state.get(x[0]) !== 'same');
       if (!differs) {
         const there = await D.walkFiles(path.join(dest, ...top.split('/'))).catch((e) => { if (e && e.code === 'ELINK') throw e; return []; });
@@ -247,7 +266,7 @@ async function copyDriversTo(deps, job, src, root, opts) {
       if (!st || st.isSymbolicLink() || !st.isDirectory()) continue;
       remove.push(top);
     }
-    plan = { files: list.filter((x) => replace.includes(topOf(x[0]))), keptOld: 0, replace, remove };
+    plan = { files: list.filter((x) => replace.includes(topOf(x[0]))).concat(add), keptOld: 0, replace, add, remove };
   }
 
   const bytes = plan.files.reduce((s, x) => s + x[1], 0);
@@ -279,17 +298,18 @@ async function copyDriversTo(deps, job, src, root, opts) {
   };
   const working = [];
   try {
-    if (layout === 'plain') {
-      for (const row of plan.files) {
-        const to = path.join(dest, ...row[0].split('/'));
-        const part = to + '.tmpart-' + crypto.randomBytes(4).toString('hex');
-        working.push(part);
-        await copyOne(row, part);
-        await D.renameRetry(part, to, o.renameOpts);
-        working.pop();
-        await step('file');
-      }
-    } else {
+    // Add-only files (all of the plain layout; a boot-layout folder TM Toolset didn't
+    // make): each written beside its name and renamed into place.
+    for (const row of layout === 'plain' ? plan.files : plan.add) {
+      const to = path.join(dest, ...row[0].split('/'));
+      const part = to + '.tmpart-' + crypto.randomBytes(4).toString('hex');
+      working.push(part);
+      await copyOne(row, part);
+      await D.renameRetry(part, to, o.renameOpts);
+      working.pop();
+      await step('file');
+    }
+    if (layout !== 'plain') {
       for (const top of plan.replace) {
         const own = top.startsWith(D.OWN_DIR + '/');
         const id = own ? top.slice(D.OWN_DIR.length + 1) : '';
