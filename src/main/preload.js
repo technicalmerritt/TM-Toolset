@@ -636,6 +636,50 @@ contextBridge.exposeInMainWorld('bootdrive', {
   },
 });
 
+// Menu sticks (Boot drive tab, TM Rescue heading). The page sends a stick key and the
+// "seen" value it was shown, ISO file names from the lists main gave it, ticks and the
+// typed phrase; main finds the disk and every path again itself.
+const msStr = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+contextBridge.exposeInMainWorld('menuStick', {
+  status: () => ipcRenderer.invoke('menustick:status'),
+  plan: (o) => ipcRenderer.invoke('menustick:plan', {
+    key: msStr(o && o.key, 40), windows: msStr(o && o.windows, 130), rescue: msStr(o && o.rescue, 130),
+    app: !!(o && o.app === true), tools: !!(o && o.tools === true), drivers: !!(o && o.drivers === true),
+  }),
+  make: (o) => ipcRenderer.invoke('menustick:make', {
+    key: msStr(o && o.key, 40), seen: msStr(o && o.seen, 40), variant: (o && o.variant) === '2011' ? '2011' : '2023',
+    windows: msStr(o && o.windows, 130), rescue: msStr(o && o.rescue, 130),
+    app: !!(o && o.app === true), tools: !!(o && o.tools === true), keys: !!(o && o.keys === true), drivers: !!(o && o.drivers === true),
+    confirm: msStr(o && o.confirm, 20),
+  }),
+  cancel: () => ipcRenderer.invoke('menustick:cancel'),
+  eject: () => ipcRenderer.invoke('menustick:eject'),
+  onProgress: (cb) => {
+    const handler = (_e, payload) => cb(payload);
+    ipcRenderer.on('menustick:progress', handler);
+    return () => ipcRenderer.removeListener('menustick:progress', handler);
+  },
+});
+
+// TM Rescue builder (Boot drive tab, bench PC). The page sends an ISO file name from
+// the library, a certificate choice ('both' | '2023' | '2011') or a build name; main
+// works out every path and never sends one back.
+const rbStr = (v, n) => String(v == null ? '' : v).slice(0, n);
+const rbCert = (v) => (['both', '2023', '2011'].includes(String(v)) ? String(v) : 'both');
+contextBridge.exposeInMainWorld('rescueBuild', {
+  ready: (iso, cert, fresh) => ipcRenderer.invoke('rescueBuild:ready', { iso: rbStr(iso, 160), cert: rbCert(cert), fresh: fresh === true }),
+  prepare: (iso, cert) => ipcRenderer.invoke('rescueBuild:prepare', { iso: rbStr(iso, 160), cert: rbCert(cert) }),
+  status: () => ipcRenderer.invoke('rescueBuild:status'),
+  cancel: () => ipcRenderer.invoke('rescueBuild:cancel'),
+  show: () => ipcRenderer.invoke('rescueBuild:show'),
+  reset: () => ipcRenderer.invoke('rescueBuild:reset'),
+  builds: () => ipcRenderer.invoke('rescueBuild:builds'),
+  markPassed: (name) => ipcRenderer.invoke('rescueBuild:markPassed', { name: rbStr(name, 40) }),
+  remove: (name, confirm) => ipcRenderer.invoke('rescueBuild:remove', { name: rbStr(name, 40), confirm: rbStr(confirm, 40) }),
+  openLog: () => ipcRenderer.invoke('rescueBuild:openLog'),
+  logToFeedback: () => ipcRenderer.invoke('rescueBuild:logToFeedback'),
+});
+
 // Boot repair: rebuild a customer drive's Windows boot files (bench PC or rescue stick).
 // The page only ever sends back a key from the last scan or a plan id, plus Drive
 // Health's reading of the same disk as a state and a percentage (never a serial).
@@ -670,4 +714,22 @@ contextBridge.exposeInMainWorld('disktools', {
     ipcRenderer.on('disktools:progress', handler);
     return () => ipcRenderer.removeListener('disktools:progress', handler);
   },
+});
+
+// TM Rescue home (TM Toolset inside WinPE). Only ids, slot ids, a ticket number,
+// a disk number and the typed phrase are ever sent: main works out every path,
+// reads the serial itself and builds the ticket note from the job folder.
+const rsStr = (v, max) => (typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, max) : '');
+contextBridge.exposeInMainWorld('rescue', {
+  context: () => ipcRenderer.invoke('rescue:context'),
+  tools: () => ipcRenderer.invoke('rescue:tools'),
+  launch: (slot, job) => ipcRenderer.invoke('rescue:launch', { slot: rsStr(slot, 40), job: rsStr(job, 80) }),
+  openJob: (ticket) => ipcRenderer.invoke('rescue:openJob', { ticket: rsStr(ticket, 20) }),
+  jobs: () => ipcRenderer.invoke('rescue:jobs'),
+  markDone: (id, job) => ipcRenderer.invoke('rescue:markDone', { id: rsStr(id, 80), job: rsStr(job, 20) }),
+  openFolder: (id) => ipcRenderer.invoke('rescue:openFolder', { id: rsStr(id, 80) }),
+  upload: (id, confirmUnchecked) => ipcRenderer.invoke('rescue:upload', { id: rsStr(id, 80), confirmUnchecked: confirmUnchecked === true }),
+  disks: () => ipcRenderer.invoke('rescue:disks'),
+  diskAction: (number, key, action, confirm) => ipcRenderer.invoke('rescue:diskAction', { number: Number(number), key: rsStr(key, 64), action: rsStr(action, 20), confirm: rsStr(confirm, 40) }),
+  power: (action, confirmed) => ipcRenderer.invoke('rescue:power', { action: rsStr(action, 20), confirmed: confirmed === true }),
 });

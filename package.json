@@ -49,7 +49,8 @@
       "**/tools/**",
       "**/m365/**",
       "**/bootdrive/**",
-      "**/bootrepair/**"
+      "**/bootrepair/**",
+      "**/rescue/**"
     ],
     "win": {
       "icon": "src/icon.ico",

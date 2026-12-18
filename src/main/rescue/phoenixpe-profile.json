@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "proven": false,
+  "phoenixpe": "2026.10.25",
+  "about": "The PhoenixPE settings the Rescue builder applies. They are filled in only from the owner's first hand build (research section 6, steps 1 to 4, 8 and 9). While proven is false the builder shows its checks but will not prepare a build folder.",
+  "settings": [],
+  "variants": { "2023": [], "2011": [] },
+  "hook": null,
+  "extrasDest": null,
+  "output": null,
+  "log": null,
+  "logScripts": null,
+  "logFail": null,
+  "logDone": null
+}

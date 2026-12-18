@@ -5,6 +5,8 @@ window.addEventListener('DOMContentLoaded', () => {
   const tabs = Array.from(document.querySelectorAll('.tab'));
   const panels = {
     overview: document.getElementById('panel-overview'),
+    // TM Rescue home: its sidebar entry is only added inside WinPE (rescue-ui.js).
+    rescue: document.getElementById('panel-rescue'),
     news: document.getElementById('panel-news'),
     m365: document.getElementById('panel-m365'),
     feedback: document.getElementById('panel-feedback'),
@@ -47,7 +49,8 @@ window.addEventListener('DOMContentLoaded', () => {
 
   function select(name) {
     const hl = alias[name] || name;
-    tabs.forEach((t) => {
+    // Read the list each time: TM Rescue adds its own entry after start-up.
+    document.querySelectorAll('.tab').forEach((t) => {
       const on = t.dataset.tab === hl;
       t.classList.toggle('tab--active', on);
       // aria-current marks the open section for assistive tech (these are
@@ -64,6 +67,8 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 
   tabs.forEach((t) => t.addEventListener('click', () => select(t.dataset.tab)));
+  // For an entry added later (TM Rescue's) and for jumping to a tab from code.
+  window.tmSelectTab = (name) => { if (panels[name]) select(name); };
   // Drivers / Problem-devices switcher (both panels carry the same bar).
   ddBtns.forEach((b) => b.addEventListener('click', () => select(b.dataset.dd)));
 
@@ -100,7 +105,8 @@ window.addEventListener('DOMContentLoaded', () => {
   // itself. Falls back to the HTML default if nothing valid is stored.
   try {
     const last = localStorage.getItem(TKEY);
-    if (last && panels[last]) select(last);
+    // TM Rescue's home is only opened by rescue-ui.js, and only inside WinPE.
+    if (last && last !== 'rescue' && panels[last]) select(last);
   } catch (e) { /* ignore */ }
 
   // Show the running build number so the installed version is always verifiable.

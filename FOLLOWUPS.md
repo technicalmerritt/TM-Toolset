@@ -3603,3 +3603,770 @@ branding sample (frames 1 and 2: navy menu at 1024 x 768, full logo, accent high
 - Tested here: 29 brand tests, the 1,840-check drivers suite, launch check and audit-ui, and the
   menu booted in real Ventoy 1.1.19 under QEMU (BIOS and UEFI). Not tested: Windows, real PCs,
   Secure Boot. Bench steps are in section 36.
+
+---
+
+**TM Rescue (sections 37 to 39, integrated on `integ/rescue`, not released, no version bump):**
+37 is the home TM Toolset shows inside TM Rescue, 38 makes menu sticks on the bench PC, 39 builds
+the TM Rescue ISO on the bench PC (Prepare stays off until the PhoenixPE profile is proven at the
+bench). Builds are recorded once, in `bootdrive.json` under `"rescue"` (39 writes, 38 reads).
+
+Integration and security pass (on `integ/rescue`, after the three branches were merged):
+- Menu sticks' own `rescue-builds.json` was dropped; `builds.js` gives it `listForSticks()` and
+  `resolve()` over the builder's record (an ISO with no record, a wrong variant or a changed size
+  is shown with its reason and can't be chosen).
+- The Boot drive tab has one "TM Rescue" heading with the builder card first and the Menu sticks
+  card under it (the sample showed them as separate frames, each with the heading).
+- Removing a build is refused while a stick is being made on the tab (Make or Menu sticks), because
+  that stick may be copying the same ISO.
+- The builder card checks tools the way TM Rescue home does: a copy that isn't 64-bit shows "Not
+  64-bit" with a line saying TM Rescue needs the 64-bit version (new text, existing pill; not in the
+  sample).
+- "Add the log to Feedback" also takes user names out of paths written with forward slashes, and
+  shows `C:\Users\...` instead of dropping the placeholder.
+- The Menu sticks card lists the ISOs again when the builder's "Copy to sticks" is pressed.
+- Bench: start a Make with TM Rescue ticked, then try Remove on a build in Recent builds: it must
+  be refused with "A stick is being made on this tab", and the ISO must still be there.
+
+## 37. TM Rescue home
+
+The home screen TM Toolset shows when it runs inside TM Rescue (WinPE), built from the approved
+sample (frames 3a, 3b and 3c). Not released yet; no version bump.
+
+**What was built**
+
+- `rescue:context` and ten more `rescue:*` channels (`src/main/rescue/rescue-ipc.js`, typed in
+  `preload.js` as `window.rescue`). Everything except `rescue:context` is refused outside WinPE.
+  `TM_FAKE_RESCUE=1` (or `menu` for a menu stick) shows the screens with made-up data on any PC,
+  but only when the app is not packaged. Fake mode never runs PowerShell to change a disk, never
+  starts a tool and never restarts the PC. `TM_FAKE_RESCUE_ROOT` picks the made-up stick folder,
+  `TM_FAKE_RESCUE_NET=0` pretends there is no network.
+- Inside WinPE: a TM Rescue tab opens first, only the sample's tabs are shown (Diagnose, Crash
+  Analysis, Information, Storage, Battery, Thermals, Boot repair, Repairs, Customer Report,
+  Activity Log, Settings), Boot repair moves above Repairs, and the blue "Running in TM Rescue"
+  strip sits under the header (where it started from, no network, developer test).
+- Ticket panel: uses the top-bar ticket lookup (`activeTicket.load`), so the top bar, timer and
+  job folder agree. With no network, Look up is disabled and Enter makes the job folder anyway
+  (offline note shown). This PC panel: serial and model read by `context.ps1` (WMI) and the
+  technician from Settings > Report.
+- Job tiles. Tool tiles use `src/main/rescue/slots.js`: the TM-Tools slot catalogue (12 slots),
+  a presence check (no paths sent to the renderer) and `launch(slotId)` (no arguments, no shell,
+  working folder = the tool's folder). A missing tool shows "<tool> isn't on this stick. Add it
+  to TM-Tools to use this." and the tile is disabled. "Suggested first" comes from the ticket
+  subject (`rescue-suggest.js`); "Done hh:mm" from job.json.
+- Job folders (`src/main/rescue/jobs.js`): `TM-Jobs\T<ticket>-<serial>-<yyyy-mm-dd>` with
+  `job.json` {ticket, serial, model, created, jobsDone, upload}. No customer name anywhere in the
+  folder, job.json or logs. A missing or junk serial becomes `NOSERIAL`. Writes refuse links
+  (`plainOrMissing`) and are atomic. Recent jobs (newest 10) with Open folder.
+- Upload to ticket (`src/main/rescue/upload.js`): looks the ticket up again, compares the PC's
+  serial with the serials of the customer's Syncro assets (new `syncro.customerAssetSerials`).
+  A mismatch is refused and marked "Upload failed" with the reason. If the serial can't be
+  checked, it asks first ("Upload without checking the serial?"). Then one private ticket comment
+  built in main from job.json (folder, PC, start, jobs done with times; "contents not sent").
+  States: Not uploaded / Waiting for network / Upload failed / Uploaded. Disabled with no network.
+  A network failure doesn't mark the job failed.
+- Drives strip (`src/main/rescue/disks.ps1` + `disks.js`): every disk with its state. "Open
+  read-only" sets read-only before bringing the disk online, then adds letters to basic data
+  partitions only. "Allow changes" needs the typed phrase `ALLOW DISK <n>` (checked in the
+  renderer and again in main). The TM stick, X: and any boot or system disk are never actionable,
+  checked in main and again in the script.
+- Restart / Shut down through `wpeutil reboot|shutdown`, with the 3c confirm (lists folders not
+  uploaded yet, "Keep working" / "<Action> anyway"); also asks if a tool or a job is still running.
+
+**Review fixes (after the first build)**
+
+- Tools: `slots.launch` now waits for Windows to start the process (the child's `spawn` event)
+  before it says "Started", and a start that fails returns an error and is never counted as a
+  close. Each exe's PE header is read and only a 64-bit (AMD64) exe counts as found, because
+  WinPE x64 has no WoW64; a stick with only a 32-bit copy says "The copy of <tool> ... is not the
+  64-bit version". When a tool closes, main records the job Done only for exit code 0 after at
+  least 20 seconds. If it closed within 5 seconds the technician is told it closed straight away
+  and nothing is recorded. In every other case (non-zero exit, short run, and always for the
+  Emsisoft launcher, which hands over to the scanner and exits at once) the existing confirm
+  dialog asks "Did the job finish?" with Mark done / Not done.
+- Job folders: a job recorded after an upload puts the folder back to "not uploaded" (keeping
+  `upload.doneAt`). The row then shows "New jobs since upload" with the Upload button, and the
+  shut-down question counts it. The second note says it updates the first and marks the new
+  jobs "(new)". A job recorded while the note is being posted keeps the folder not uploaded
+  (`coveredAt`). Changes to one job.json are queued, so writes at the same moment can't
+  overwrite each other.
+- `rescue:context` returns `{ winpe: false }` straight away outside WinPE, so a normal start no
+  longer runs `context.ps1`.
+- Drives: every disk has a key (SHA-256 of UniqueId, serial number, size and model, made in
+  `disks.ps1`). The renderer sends it back with the disk number. Main refuses if disk <n> has
+  another key on a fresh list, and `disks.ps1 -Expect <key>` checks again before changing
+  anything. The drives and tools lists refresh every 20 seconds (there is no Refresh button), and
+  no message tells the technician to press Refresh any more. A shut-down waits for a background
+  drives list to finish, so the list doesn't count as "a job is still running".
+- Upload: only "No ticket #..." marks the folder "Upload failed: ticket wasn't found". A rejected
+  token, a Syncro HTTP error or no network says what went wrong and changes nothing in job.json.
+- Offline disks: `disks.ps1` reports `windowsLayout` (GPT with EFI + MSR + basic data, or MBR
+  with an active NTFS partition). The card then says "Probably has Windows" until the disk is
+  opened and `\Windows\System32\config\SYSTEM` is found ("Windows on it").
+
+**Tested here (Linux container, no WinPE)**
+
+- 49 new tests in the scratchpad (slots, jobs, suggestion, disk decisions, upload flow with a stub
+  Syncro, IPC registration and fake mode, preload/handler parity for the whole app, static checks
+  for CSP, inline styles/handlers, textContent-only, ASCII .ps1), plus `disks.ps1` against stub
+  Storage cmdlets in pwsh 7 (read-only before online; stick, X: and boot disk refused; letters
+  only on the basic data partition). Both .ps1 files parse.
+- Drivers and brand suites still green; audit-ui 14/14.
+- Launch check: normal app still 31 tabs with Overview first, 338 handlers (327 + 11), no renderer
+  errors. With `TM_FAKE_RESCUE=1`: TM Rescue first, the 12 tabs above, no renderer errors.
+  1280-wide screenshots (online, offline menu stick, light theme, shut-down dialog) compared with
+  the sample.
+- Review fixes: 24 more tests (`review-fixes.test.js`), 73 in the feature folder, all passing.
+  They include real processes on Linux: a non-executable "exe" gives an error and records
+  nothing, and one that exits 127 at once is reported as closed straight away and handed to the
+  renderer once. A stand-in tool that exits 0 after the minimum run is recorded Done. The
+  Emsisoft launcher asks. Also: PE machine check, job.json queue, "New jobs since upload",
+  `context` without PowerShell outside WinPE (platform stubbed as win32), the disk key in main
+  and in `disks.ps1` (stub cmdlets: another disk's key or no key changes nothing), lookup
+  failures, and the GPT/MBR Windows layout hint. An Electron run of the "Did the job finish?"
+  dialog: Mark done recorded the job and the tile showed "Done hh:mm".
+- Not tested: anything on Windows or in WinPE, real Syncro, real tools, real disks.
+
+**Windows / bench steps**
+
+1. Boot PhoenixPE from the TM stick on a test PC. Check TM Toolset opens on TM Rescue, with the
+   blue strip and only the listed tabs.
+2. Check PowerShell 5.1, WMI and the Storage module (Get-Disk, Set-Disk, Get-Partition) are in the
+   build. Without Storage, the drives strip says so.
+3. Check This PC shows the real serial and model (Win32_BIOS / Win32_ComputerSystem).
+4. Drives strip: internal disks show Offline. Open one read-only: it must come online read-only
+   (check in diskpart: `attributes disk`), with letters on the data partitions only (no EFI or
+   recovery letters). Then Allow changes with the typed phrase.
+5. Check the TM stick (both partitions on a menu stick) and X: show no buttons, and that a
+   hand-made call for the stick's disk number is refused.
+6. Put Emsisoft Emergency Kit and Active KillDisk in `TM-Tools`. Start KillDisk from its tile,
+   leave it open for more than 20 seconds, then close it: the tile should show "Done hh:mm" (if
+   KillDisk exits with a non-zero code, the "Did the job finish?" question shows instead; note
+   which). Start Emsisoft: the question should show within a few seconds, saying the scan runs
+   in its own window. Take NTPWEdit out: its tile should say it's missing.
+7. Look up a test ticket, make the job folder, press Open folder (Explorer in WinPE).
+8. With network: Upload to ticket on a test ticket whose customer has the PC as an asset (match),
+   one with a different asset (refused), and one with no assets (asks first). Check the comment
+   on Syncro is private and has no customer name. Check the `customer_assets?customer_id=` filter
+   really filters on live Syncro.
+9. Pull the network cable: Look up disabled, rows show "Waiting for network", the job folder can
+   still be made from the ticket number.
+10. Restart and Shut down: check the confirm lists folders not uploaded, and that wpeutil restarts
+    or shuts down the PC.
+11. On a menu stick (TMRESCUE + TMDATA): check the strip and drive card name both labels.
+12. Put only the 32-bit `ntpwedit.exe` in `TM-Tools\NTPWEdit`: the tile should say it isn't the
+    64-bit version. Put a broken or zero-byte `ntpwedit64.exe` there: pressing the tile should
+    show "Windows could not start NTPWEdit" and record nothing.
+13. Check `Get-Partition` lists the partitions of an offline disk in PhoenixPE, so the card shows
+    "Probably has Windows" for a Windows NVMe before it is opened, and not for a plain data disk.
+14. Drive swap: list the drives with a USB drive plugged in, swap it for another USB drive and
+    press Allow changes on the old card at once: it should say the drive has changed and leave
+    it alone. Check `UniqueId` and `SerialNumber` from `Get-Disk` are filled for NVMe, SATA and
+    USB disks in WinPE (the key falls back to size and model when they are empty).
+15. Upload after a job: upload, then mark another job done. The row should show "New jobs since
+    upload"; upload again and check the second note says it updates the first.
+
+**Deviations from the sample**
+
+- The top-bar ticket keeps the app's existing format and Start timer button.
+- No "Suggested first" offline (no ticket subject without Syncro).
+- The shut-down message says folders "can be uploaded later from TM Rescue" (no bench-PC upload
+  exists yet).
+- "Done" means the tab was opened (tab tiles). For tool tiles it means the tool closed normally
+  after a real run, or the technician pressed Mark done in "Did the job finish?" (a dialog the
+  sample doesn't have; it reuses the app's existing confirm dialog).
+- The "Tools read-only" / "TM-Jobs writable" tags on the stick card are static; the start-up hook
+  that should make them true isn't verified.
+- Upload is a comment only, no attachments: `report-attach.js` is built for OneDrive and the
+  report PDF. Attaching job files needs its own design.
+- Only the 7 tiles from the sample; the other slots (R-Studio, HD Sentinel, OCCT ...) are in the
+  catalogue but have no tiles. Tools are not started with the job folder as their save folder.
+- Quick find (Ctrl+K) can still reach the hidden tabs.
+- The drive card says "Windows on it" (not the Windows version) and "plugged in by USB". An
+  offline disk can only be judged by its partition layout, so it says "Probably has Windows"
+  rather than the sample's "Windows 11 on it".
+- No Refresh button on the Rescue panel (adding one would be a look-and-feel change that needs
+  approval); the drives and tools lists refresh every 20 seconds and the jobs list every 30
+  (every 5 while a tool is open).
+- The trial banner shows when the app is on trial (app state, not part of the sample).
+- The Ticket panel doesn't show the assigned technician after the subject.
+
+## 38. Menu sticks
+
+A card under a new "TM Rescue" heading on the Boot drive tab, after "Your USB sticks", built from
+the approved Rescue screens sample (frames 2a Choose, 2b Making, 2c Done). It makes a plain TM
+stick with one start-up menu (Microsoft's boot manager): "TM Rescue - <shop> (2023)" first, after
+10 seconds, and "Install Windows 11 (2023)". No Ventoy, no Rufus. Not released yet; no version bump.
+
+**What was built**
+
+- `src/main/rescue/builds.js` (shared with the Rescue builder, section 39, which writes the
+  record): Menu sticks reads the builder's record in `<library>\bootdrive.json` under `"rescue"`
+  through `listForSticks()` and `resolve()`. An ISO in `<library>\Rescue` with no record, a record
+  whose variant doesn't match the file name, or a size that no longer matches is listed but can't
+  be chosen. `resolve()` takes only a file name and refuses links. Nothing in it writes or deletes.
+  (Integration: this branch first had its own `rescue-builds.json`; it was dropped so builds are
+  recorded in one place.)
+- `src/main/rescue/menustick.js` (pure helpers): labels (TMRESCUE-23/TMDATA-23, -11 for 2011),
+  shop name cleaned for the boot menu, partition sizes (part 1 FAT32 10 GB, more when the two ISOs
+  need it, at most 32 GB; part 2 exFAT the rest), the bcdedit argument lists for both stores
+  (`checkPlan()` refuses any command that doesn't start `/store <P1>:\boot\BCD` or
+  `<P1>:\efi\microsoft\boot\BCD`, any letter that is the Windows drive, and any operation other than
+  /create, /set, /displayorder, /default, /timeout), TM-Tools copy rule (never `Keys`, never the old
+  `.tm-rescue`, never `Drivers\Storage` when fresh storage drivers are ticked), which sticks may be
+  used (16 GB, all of bootStick.classify's refusals, and any stick whose TM-Jobs holds job folders
+  that haven't been uploaded: that includes the TMBOOT stick), progress parsing.
+- `src/main/rescue/menustick-ipc.js`: `menustick:status`, `menustick:plan`, `menustick:make`,
+  `menustick:cancel`, `menustick:eject` (+ `menustick:progress` events), typed in `preload.js` as
+  `window.menuStick`. Shares the Boot drive tab's job slot. The page sends a stick key, the "seen"
+  value, ISO file names and ticks; main finds everything again and refuses if anything changed,
+  checks `ERASE <letter>`, asks in its own window, re-reads that one disk with `sticks.ps1 -Only`,
+  then runs the script. Logs hold codes and counts only.
+- `src/main/rescue/menustick.ps1` (PowerShell 5.1, ASCII): `prepare` checks number, device path,
+  size, USB bus, not system/boot, not read-only/offline, no reserved letter on it, then Clear-Disk
+  -RemoveData -RemoveOEM, MBR, P1 FAT32 active, P2 exFAT, letters. `fill` checks the disk and both
+  labels again, mounts both ISOs read-only, checks both BCD plans before copying anything, copies
+  the Windows ISO's boot files, then the TM Rescue ISO's boot manager over them (never its BCD),
+  edits both stores with `bcdedit /store` (GUID read from the output), runs the Windows ISO's
+  `bootsect /nt60 <P1>: /mbr /force` for legacy BIOS, copies TM Rescue's boot.wim to
+  `tmrescue\tmrescue.wim`, copies the rest of the Windows ISO (never `autounattend.xml`, never the
+  install image), then splits install.wim with `Dism /Split-Image /FileSize:3800` (or copies it
+  when under 4 GB). ISOs are dismounted in `finally`. `eject` uses Explorer's Eject verb.
+- Main then writes `tm-menustick.json` on P1, and on P2: TM-Toolset, the keys only if ticked (off
+  by default), TM-Tools from the TMBOOT stick (or the stick TM Toolset runs from), the
+  `TM-Tools\.tm-rescue` marker, an empty TM-Jobs and the storage drivers (plain layout). Every file
+  on both parts is then checked (there, a plain file, the right size).
+- `slots.js`: `activate` on R-Studio, HD Sentinel and KillDisk, and `PER_STICK`, for the Done
+  screen's "Licensed per stick" list.
+- UI: `src/renderer/menustick-ui.js`, markup in `index.html`, styles at the end of `styles.css`
+  (`.rsc-*`). Text only via textContent; no inline style.
+
+**Tested here (Linux container, no Windows)**
+
+- 62 new tests in `scratchpad/rescue-tests/sticks/`: helpers (labels, shop name, partition maths,
+  BCD plans, the store guard, GUID parsing, Keys exclusion, progress, eligibility incl. the TMBOOT
+  refusal, pending job folders, activations), builds.js, IPC (whole-app preload/handler parity,
+  typed bridge, every refusal with no script run, one whole make with fake scripts checking order,
+  what lands on each part, no Keys, logs without names or paths), static checks (CSP, no duplicate
+  ids, no inline style/handlers, every `rsc-` class styled, ASCII .ps1, native commands under
+  Continue with exit codes, nothing erased before the identity check), and menustick.ps1 against
+  stub Storage/disk-image cmdlets, a stub bcdedit and a stub DISM in pwsh 7 (call order, nothing
+  changed when the disk differs or a cancel is waiting, a bad store refused before anything is
+  copied, `{ramdiskoptions}` allowed to exist, bcdedit/DISM failures, ISOs dismounted on every path,
+  no answer file, install.wim split not copied). The script parses.
+- Drivers (9), brand (29) and TM Rescue home (49) suites still pass against this branch; audit-ui
+  14/14.
+- Launch check: 31 tabs, 343 handlers (338 + 5), no renderer errors (one background SSL line in
+  main, not from this feature). Screenshots of 2a (2023 and 2011), 2b and 2c in dark and light,
+  with stubbed main replies, compared with sample shots 05-07 and 14-15.
+- Found and fixed while testing: the card first used `id="msCard"`, already taken by the
+  Microsoft 365 settings card (now `mstkCard`, and a test checks for duplicate ids).
+- Not tested: anything on Windows. No real disk was partitioned, no ISO mounted, bcdedit, bootsect
+  and DISM never ran, no stick was booted.
+
+**Windows / bench steps**
+
+1. On a Windows PC with TM Toolset (elevated), plug in a spare 32 GB stick and the TMBOOT stick.
+   Boot drive tab: check the card lists both, the TMBOOT stick refused with its reason when it holds
+   job folders not uploaded, and offered once they are uploaded.
+2. Put a TM Rescue 2023 build made by the Rescue builder (section 39) in `<library>\Rescue` and a
+   Windows 11 x64 ISO in the library. Make a 2023 stick. Watch Disk Management while it runs: MBR,
+   P1 FAT32 active `TMRESCUE-23` (10 GB), P2 exFAT `TMDATA-23`.
+3. Check Format-Volume FAT32 works on 10 GB and on a near-32 GB part 1 (bigger ISOs), and that
+   letters arrive (the script only adds one when Windows hasn't).
+4. After it finishes: `bcdedit /store E:\boot\BCD /enum all` and the same for
+   `E:\efi\microsoft\boot\BCD`. Two entries, TM Rescue default, timeout 10, legacy menu. Check
+   `bcdedit /enum` on the PC itself is unchanged.
+5. Boot a UEFI PC with Secure Boot on (2023-ready firmware): the blue menu shows both entries,
+   TM Rescue starts PhoenixPE from `tmrescue\tmrescue.wim` and TM Toolset opens on the TM Rescue
+   home. Then choose Install Windows 11 and check Setup starts and finds `install.swm` parts.
+6. Same on a legacy BIOS PC (bootsect result) and, with a 2011 stick, on a PC that shows "Secure
+   Boot violation" with the 2023 one.
+7. Check the boot manager from the TM Rescue ISO starts the Windows ISO's Setup entry (they may be
+   different builds; if Setup won't start, use the Windows ISO's boot manager for that entry).
+8. Check `{ramdiskoptions}` already present in the Windows ISO's stores (the script allows that).
+9. P2: TM-Toolset runs, `TM-Tools\Keys` is absent, `.tm-rescue` is present, TM-Jobs is empty,
+   storage drivers in `TM-Tools\Drivers\Storage`.
+10. Press Cancel during copying (stops at the end of the file; the stick is "half made") and during
+    DISM (DISM can't be interrupted; it stops after DISM finishes).
+11. Press Eject the stick on English and non-English Windows (the Shell "Eject" verb name may be
+    localised; if it doesn't eject, use Safely Remove Hardware).
+12. A Windows ISO with only install.esd over 4 GB is refused with its message.
+
+**Deviations from the sample**
+
+- A Look again button in the card header (the sample has none; the list needs refreshing).
+- The TMBOOT refusal adds "Upload them from TM Rescue first." and joins the activations with "and".
+  It applies to any stick with job folders not uploaded, not only TMBOOT; a folder opened but
+  never used (nothing recorded, nothing in it) doesn't count.
+- The parts bar is drawn at a fixed split like the sample, not to scale.
+- install.wim is copied whole when it is under 4 GB (no split needed).
+- The boot manager comes from the TM Rescue ISO of the chosen variant; the BCD stores come from the
+  Windows ISO (they hold its Setup entry) and are edited in place on the stick.
+- bootsect /nt60 is run so legacy BIOS PCs start the stick; if it is missing or fails the stick
+  still works on UEFI and the result says so.
+- The activation checklist only shows tools that were copied and found.
+- An extra `menustick:plan` channel works out the part sizes while choosing.
+- DISM runs through Start-Process with its exit code checked, so progress can follow the .swm
+  sizes; Cancel can't stop DISM itself.
+- "16 GB" is taken as 15,000,000,000 bytes (what 16 GB sticks report).
+- Windows 11 x64 ISOs only.
+
+**Review fixes (after the first review)**
+
+- BCD sizes: bcdedit grows `boot\BCD` and `efi\microsoft\boot\BCD` (registry hives grow in 4 KB
+  blocks), so the final size check would have failed on a real stick. `fill` now records both
+  stores' sizes again after editing them (`Update-Recorded`). Stub test: the fake bcdedit appends
+  4 KB to each store and the make still passes the check.
+- A part with no drive letter: a TM stick (TMBOOT label, Ventoy, a TMRESCUE/TMDATA label, or a
+  lettered part holding TM-Tools or TM-Jobs) with a part that has no letter, or a stick where no
+  part has a letter, is now refused ("part of this stick has no drive letter ... give that part a
+  letter in Disk Management, then press Look again"). Ventoy's own VTOYEFI part (32 MiB) without a
+  letter is allowed when its data part has one. Other sticks with a hidden part (for example a
+  Rufus installer's small UEFI:NTFS part) are still offered: refusing every stick with a hidden
+  part would block common installer sticks. bootStick.classify already refused a Ventoy stick
+  whose data part has no letter.
+- An offered TMBOOT stick (every job uploaded) keeps the "Your TMBOOT stick" tag, and a stick with
+  per-stick tools on it is tagged "Has tool activations". The row, the confirm step and main's own
+  Erase question now say "This is your TMBOOT stick. Erasing it also removes Ventoy and this
+  stick's tool activations (R-Studio and HD Sentinel)."
+- Licence wording: TM-Tools copies each tool folder whole (only `Keys`, the marker and, when
+  ticked, `Drivers\Storage` are left out), so a licence a portable tool keeps in its own folder
+  comes across. The text no longer says no licences are copied: "TM-Tools\Keys is not copied. A
+  tool that keeps its licence in its own folder may bring it with it, so check each one on the new
+  stick." The Done screen's list is now headed "Licensed per stick". **Owner decision:** if you
+  want those files left out, list each tool's licence file names (HD Sentinel, KillDisk, R-Studio)
+  and they can be skipped like `Keys`.
+- Job folders: the 500-folder cap is gone; every job folder is checked. More than 5,000 job folders
+  counts as "can't be read safely" (refused).
+- ISOs: the fill script now says on stderr which ISOs it mounted itself (`ms|mounted|win`,
+  `ms|mounted|rescue`). If it times out or is killed, main dismounts only those, never an ISO the
+  technician already had open.
+- Text: "The installer's biggest file is split into parts under 4 GB when it's too big for FAT32."
+- Tests: 10 more (72 in the folder). Screenshot `shot-2a-choose-tmboot.png` (offered TMBOOT stick
+  with its warning) in `scratchpad/rescue-tests/sticks/shots-review/`.
+
+**More Windows / bench steps (review fixes)**
+
+13. After making a stick, compare `boot\BCD` and `efi\microsoft\boot\BCD` sizes on the stick with
+    the ISO's: if they grew, the Check step must still pass. If it fails on a BCD file, report it.
+14. Make a menu stick, then remove TMDATA's letter in Disk Management and press Look again: the
+    stick must be refused with the "no drive letter" reason. Give the letter back: offered again
+    (if TM-Jobs is empty or uploaded).
+15. With every job uploaded on the TMBOOT stick, check its row says "Your TMBOOT stick" and the
+    Ventoy and activation warning, and that main's Erase window repeats it.
+16. Open the Windows ISO in Explorer, start a make and kill `powershell.exe` during the copy (Task
+    Manager): the ISO you opened stays mounted; the TM Rescue ISO is dismounted.
+17. Check where HD Sentinel, KillDisk and R-Studio portable keep their registration, for the owner
+    decision above.
+
+**Integration review fixes: the TM Rescue ISO's checksum**
+
+- Before anything is erased, main now reads the chosen TM Rescue ISO once (streamed, 4 MB at a
+  time) and compares its SHA-256 with the one the builder recorded in `bootdrive.json` under
+  `"rescue"` (`builds.checkIso()`). This happens after the cheap checks and before main's own
+  Erase question, the last `sticks.ps1 -Only` disk check and `menustick.ps1 prepare`. While it
+  runs the progress line reads "Checking the TM Rescue ISO is the one that was built: x GB of y
+  GB" (the step list shows every step as not started; see the second review below), and Cancel
+  stops it ("Cancelled. Nothing was
+  changed."). A mismatch is refused with "TM-Rescue-….iso has changed since it was built (its
+  checksum doesn't match the one recorded then), so it was not used. Build TM Rescue again on the
+  TM Rescue card, then choose the new build. Nothing on the stick was changed." The log records
+  `rescue-check failed <code>` only.
+- A record with no checksum (the builder always writes one, so only a hand-edited
+  `bootdrive.json`) is now listed but can't be chosen: "Its record has no checksum, so TM Toolset
+  can't check it is the ISO that was built. Build it again." When make is refused because the
+  chosen ISO can't be used, the error now gives the same reason the list shows.
+- The Make screen (Ventoy, and Copy to sticks on the TM Rescue card, which opens it) does the same
+  check before the stick is touched (Ventoy erases first), see section 39. Its copy step already
+  compared the copied file with the record before moving it into place; that stays.
+- Tests: 7 more in `scratchpad/rescue-tests/integ/sticks/` (81): `checkIso` (several 4 MB chunks,
+  wrong checksum, wrong size, no checksum, unreadable file, cancel between chunks), make refused
+  with no question asked and no script run, the no-checksum record, Cancel during the check, and
+  the source order (check before the question, the disk check and prepare). The fake ISOs in the
+  IPC tests now carry their real SHA-256.
+
+18. Make a menu stick from a good build: the progress line shows the checking text with GB
+    counts for a few seconds before main's Erase window appears.
+19. Change one byte of a copy of a TM Rescue ISO in `<library>\Rescue` (keep the size, for example
+    with a hex editor on a copy you then rename back): Make must refuse with the "has changed since
+    it was built" message, before the Erase window, and the stick must be untouched.
+20. Press Cancel while it is checking: "Cancelled. Nothing was changed."
+
+**Integration review 2: the ISO checked again when it is copied, and the step list**
+
+- *Checked again at copy time.* Main's check runs before the Erase window, which can stay open for
+  minutes, and the fill script then mounted the ISO again by its path, so the bytes checked were
+  not shown to be the bytes copied. `menustick.ps1 -Mode fill` is now given the recorded checksum
+  (`rescueSha256` in the job) and, straight after mounting the TM Rescue ISO and before copying
+  anything from it, hashes the ISO file (`Assert-RescueHash`, SHA-256, 4 MB at a time, Cancel
+  checked each time). Windows keeps a mounted ISO open, so it can't be changed or replaced until
+  it is dismounted: what was hashed is what the boot files and `boot.wim` come from. A missing or
+  malformed checksum, or one that doesn't match, stops it with nothing copied: "The TM Rescue ISO
+  changed after it was checked (its checksum no longer matches the one recorded when it was
+  built), so it was not copied. The stick was erased but nothing was copied to it. Build TM
+  Rescue again on the TM Rescue card, then make the stick again." Both ISOs are dismounted as
+  before. Progress goes to stderr as `ms|isocheck|<done>|<total>`; main shows "Checking the TM
+  Rescue ISO again before copying it: x GB of y GB" with Erase done and the other steps not
+  started. Main's first check stays, so a damaged ISO still never costs an erase; the cost is a
+  second read of the TM Rescue ISO (about 1 to 2 GB) during the make.
+- *Step list while checking.* Pressing Make marked "Erase and partition" as in progress (screen
+  readers heard "In progress: Erase and partition") all through the first check and the Erase
+  window, before anything had been touched. The page now starts with every step "Not started",
+  and main's checking messages carry the same all-waiting step list. "Erase and partition" turns
+  to in progress only when the prepare script starts.
+- Tests: 6 more in `scratchpad/rescue-tests/integ/sticks/` (87): the fill stub hashes after the
+  mount and before the first copy and reads the whole file; an ISO replaced after main's check is
+  refused with nothing on part 1, no bcdedit and both ISOs dismounted; a missing or malformed
+  checksum is refused (upper-case hex still matches); Cancel during the hash copies nothing; the
+  fill job carries `rescueSha256` (prepare's doesn't) and main turns `ms|isocheck` lines into the
+  "again" text; every checking message has all steps waiting; the page's start-up step list has
+  no step in progress. None of the PowerShell has run on Windows.
+
+21. Make a menu stick from a good build: after "Erasing the stick", the progress line shows
+    "Checking the TM Rescue ISO again before copying it" with GB counts, then "Copying the boot
+    menu". Note how long the second check takes on your library.
+22. Start a make and, while the fill script is copying (the ISO is mounted), try to rename or
+    overwrite the TM Rescue ISO in `<library>\Rescue` from Explorer: Windows must refuse ("open
+    in System"). If it is allowed, report it: the second check would then not cover the copy.
+23. Press Make and watch the step list before the Erase window appears: no step may show as in
+    progress until you press Erase.
+
+## 39. Rescue builder
+
+The "TM Rescue" card on the Boot drive tab (frames 1a to 1d of the approved sample). It builds
+our own start-up stick system from a Windows ISO in the library and PhoenixPE, adds the ISOs to
+the library, and puts one on Ventoy sticks. Not released yet; no version bump.
+
+**Prepare is switched off until the first hand build.** The PhoenixPE settings (which
+`script.project` keys to change, where the ISO and `BuildLog.log` land, the start-up hook, the
+SAN policy) were not guessed. They live in `src/main/rescue/phoenixpe-profile.json`, shipped
+with `"proven": false` and empty settings. While it is unproven, the card shows every check but
+the Prepare button is replaced by "Waiting for the first hand build. Do bench sessions 2 to 4 and
+send the results; then a Prepare the build folder button appears here." Main refuses
+`rescueBuild:prepare` as well.
+
+**What was built**
+
+- Card (`src/renderer/bootdrive-rescue-ui.js`, markup in `index.html` after Your USB sticks,
+  styles in the "TM Rescue builder" block of `styles.css`). Hidden inside TM Rescue (WinPE).
+- 1a checks (`builder.readiness`): Windows ISO from the library (Windows 11 x64 only,
+  26300.9457 recommended first, others behind "Use a different ISO…"); PhoenixPE pinned to
+  2026.10.25 (`PhoenixPE-2026.10.25-x64.7z`, SHA-256 `80586a7f…4d30ce`, 272,808,510 bytes);
+  unpacker (Windows `tar.exe` first, then 7-Zip 23 or newer); internet (a HEAD to github.com);
+  about 25 GB free (`C:\TM-Rescue-Build`, or the library's drive when C: is short and the library
+  is on this PC, never a stick); Hyper-V (read only, `builder-host.ps1 -Action hyperv`);
+  certificate (Both, 2023, 2011); tool slots from `slots.js` (presence on the TM stick only,
+  "Get it from the maker" opens the maker's page); the keys line. Check again re-reads them.
+- 1b pipeline (`builder.runPipeline`, `builder.IMPL`): download over https only (every redirect
+  checked) and verify size + SHA-256, fail closed; unpack (archive listed first, any entry that
+  would land outside the folder is refused); copy the Windows files from the ISO
+  (`source.ps1`: mounted read-only, robocopy under Continue judged by `$LASTEXITCODE`, always
+  dismounted); settings (only with a proven profile); extras (`TM-Menu.cmd`, `TM-Startup.cmd`,
+  the library's storage drivers; copied into PhoenixPE only where a proven profile says);
+  `PEBakeryLauncher.exe --baseDir <folder>` started detached; watch for the ISO (new, 100 MB or
+  more, the same size three looks running) and, when the profile names it, the log. Without a
+  known log the line reads "Building… N min so far". Cancel stops only a PEBakery whose program
+  is inside our PhoenixPE folder (checked again in the script before `taskkill`), dismounts, and
+  keeps the build folder.
+- 1c: each ISO is hashed and copied to `<library>\Rescue\TM-Rescue-<yyyy-mm>-<2023|2011>.iso`
+  (a second build that month gets `2026-12b`), never over an existing file, and recorded in
+  `bootdrive.json` under `"rescue"` (`src/main/rescue/builds.js`). Recent builds with Mark as
+  passed (saved). Nothing is removed by itself: with more than three builds, Remove… appears on
+  the ones that may go (never the newest bench-passed) and needs `REMOVE <yyyy-mm>` typed.
+- Copy to sticks opens the Make screen with a "TM Rescue" row ticked. Main picks the 2023 ISO of
+  the newest bench-passed build (else the newest) and copies it to `TM-Boot\Rescue` on the stick
+  as `00-<library name>`. `ventoy.json` then gets `VTOY_DEFAULT_IMAGE`, `VTOY_MENU_TIMEOUT` 10,
+  `VTOY_DEFAULT_MENU_MODE` 0, `VTOY_SECONDARY_TIMEOUT` 5 and the alias
+  "TM Rescue <yyyy-mm> - <brand> (2023)" listed first; the theme adds a Rescue class and tip. Without a
+  Rescue ISO on the stick, `ventoy.json` is byte-for-byte what it was.
+- 1d: the step list shows where it stopped; the message names the step; Open the build log (only
+  when the profile says where it is); Add the log to Feedback & Fixes (last 40 lines, user names
+  in paths masked, nothing sent anywhere); Try again.
+- 11 `rescueBuild:*` channels (`src/main/rescue/builder-ipc.js`, typed in `preload.js` as
+  `window.rescueBuild`). The page sends an ISO file name, a certificate and build names only; no
+  path is sent to it. Logs hold step names, outcomes and counts.
+
+**Tested here (Linux container, no Windows)**
+
+- 74 new tests in the scratchpad: the pin and fail-closed download/verify (wrong hash, oversize,
+  refused answer, cached copy, link in the build folder); unpacker order and 7-Zip version
+  parsing; space and build-folder choice; ISO choice; profile gating (shipped profile, bad
+  profiles, unsafe paths); INI editing; pipeline order, failure, cancel (stub spawn, only our
+  PEBakery stopped, dismount, folder kept); unpack zip-slip refusal and tar-to-7-Zip fallback;
+  source always dismounts; extras files (ASCII, CRLF, no PhoenixPE writes while unproven); the
+  build watch with a stub PEBakery and a sparse 200 MB ISO; ISO naming, recording, Mark as
+  passed, removal rules, which ISO goes on sticks; `ventoy.json` and theme keys with and without
+  a Rescue ISO (byte-identical to the base branch without); IPC (parity for the whole app,
+  WinPE refusal, Prepare refused while unproven, typed phrase, newest bench-passed kept, nothing
+  logged with a path); static checks (CSP, no inline styles or handlers, textContent only, URLs
+  through `openUrl`, guardrails).
+- Both .ps1 files parse; under pwsh 7 on Linux they fail safely (no CIM: Hyper-V "unknown",
+  find/stop refuse).
+- Drivers, brand and Rescue home suites still pass (one old source-text check in my copy of the
+  drivers suite was widened to allow the new `rescue:` option); audit-ui 14/14.
+- Launch check: 31 tabs, 349 handlers (338 + 11), no renderer errors, the usual SSL -202 line.
+- Screenshots of 1a (as shipped and with a proven profile), 1b, 1c, 1d, light theme, narrow
+  window, compared with sample shots 01 to 04.
+- Not tested: anything on Windows; the real download, tar or 7-Zip on the real archive,
+  mounting, PEBakery, the build, the stick copy, booting.
+
+**Bench steps**
+
+1. Sessions 2 to 4: build PhoenixPE 2026.10.25 by hand from Windows 11 26H2 (26300.9457), once
+   with the 2023 certificate and once with 2011. Send: which `script.project` keys and interface
+   fields change (source folder, certificate, anything else set), the folder and name of the ISO
+   it writes, where `BuildLog.log` lands with a few lines of progress and of a failure, where a
+   start-up command can be hooked in, and the SAN policy it uses. These go in
+   `phoenixpe-profile.json`, which is then marked proven.
+2. Boot drive tab on Windows: the card shows real answers. Hyper-V matches Windows Features; tar
+   and 7-Zip are found; space shows C:; Check again works offline and online.
+3. Plug in the TMBOOT stick: tool slots show Found and Missing correctly; Get it from the maker
+   opens the browser.
+4. With a proven profile: Prepare. The download must match the pin. Note whether Windows' tar
+   unpacks the .7z (it is tried first); if not, 7-Zip must take over by itself.
+5. The ISO is mounted read-only and gone from Explorer after the copy; `Source\sources\boot.wim`
+   is there.
+6. PEBakery opens on its own. Show PEBakery brings it forward. Press Build; the live line counts
+   scripts. Cancel with a second, unrelated PEBakery open: only ours closes; the build folder
+   stays.
+7. Both certificates: after the 2011 ISO, the card asks you to close PEBakery, then opens it again
+   for 2023.
+8. Both ISOs appear in `<library>\Rescue` and in `bootdrive.json` under `rescue`. Mark as passed
+   survives a restart of TM Toolset.
+9. Copy to sticks: the Make screen has TM Rescue ticked. On the stick: `TM-Boot\Rescue\00-…`.
+   Boot a real PC: TM Rescue is first, starts by itself after 10 seconds plus 5. Try the 2023
+   ISO on a PC with the 2023 certificate and the 2011 ISO on an older one.
+10. Make a stick with no Rescue build in the library: `ventoy.json` is the same as before.
+11. Force a failure (for example an ISO without `install.wim`): frame 1d names the step; Open the
+    build log; Add the log to Feedback & Fixes and check the note has no user name in it.
+12. With four or more builds: Remove… asks for `REMOVE <yyyy-mm>`; the newest bench-passed build
+    has no Remove….
+13. Inside TM Rescue: the card is not shown.
+
+**Deviations from the sample and the task, with reasons**
+
+- Prepare is replaced by the waiting note until the profile is proven (no guessed settings), and
+  the settings step only appears in the list with a proven profile.
+- Test in Hyper-V is left out (not in this task). The Hyper-V row only reports; "Passed VM" can
+  appear in the table but nothing sets it yet.
+- Recent builds also show on 1a, so Mark as passed is reachable after a restart. 1a has a Check
+  again button.
+- The unpacker row says "7-Zip" when 7-Zip 23+ is found, else "Unpacking" with Untested (tar
+  only) or Missing.
+- A second build in a month gets a letter (`TM-Rescue-2026-12b-2023.iso`) rather than replacing
+  the first.
+- Both: 2011 is built first, then 2023, with a "Close PEBakery" step between (PEBakery reads its
+  settings when it starts).
+- Ventoy sticks get one ISO (the 2023 one, from the newest bench-passed build, else the newest).
+  It is named `00-…` so it sorts first, because `image_list` would hide every other ISO.
+  `VTOY_DEFAULT_MENU_MODE` 0 (list view, Ventoy's own default) is also written, so the menu
+  always opens as a list. The alias uses the brand from Branding.
+- Copy to sticks opens the Make screen and also sends a `tm-rescue-copy` event; the Menu sticks
+  card (section 38) lists the ISOs again when it gets it.
+- The time on the live line is the time since Prepare, not since the step started.
+- The ISO is dismounted after the copy even if it was mounted before the build started.
+- Integrated: builds are recorded only in `bootdrive.json` under `"rescue"`. `builds.js` adds
+  `listForSticks()` and `resolve()` for Menu sticks (section 38) on top of the same record, and
+  `slots.js` keeps both sections' additions.
+
+**Review fixes (second round)**
+
+- *A cut-short ISO could pass as finished.* The build step no longer takes the ISO on size
+  alone. It must have stopped growing and pass an exclusive open (nothing, such as oscdimg,
+  still holding it) while PEBakery is still running. After that, either the profile's new
+  optional `logDone` pattern must be in a log written during this build, or PEBakery must have
+  been closed (two looks in a row). Until then the card says "The ISO looks finished. Close
+  PEBakery, and TM Toolset checks the ISO and carries on." If PEBakery closes while the ISO is
+  still growing or still held: "PEBakery was closed before the ISO was finished, so it was not
+  used." Moving the ISO to `Out` is a rename only, tried six times. The copy fallback is gone,
+  and a rename that keeps failing ends the step with a plain message.
+- *Storage drivers would never load.* `TM-Startup.cmd` now reads
+  `for /r "%STICK%\TM-Tools\Drivers"`. The root folder of FOR /R is read before delayed
+  expansion, so `!STICK!` there searched a folder literally named `!STICK!`.
+- *Nothing wrote `TM-Tools\.tm-rescue`.* Make now writes it when TM Rescue goes on a stick,
+  and refuses links first (plainOrMissing on `TM-Tools` and the marker before anything is
+  written). Both scripts also accept a drive that has `TM-Toolset\TM Toolset.exe` when no drive
+  has the marker, so older sticks still start TM Toolset. The Menu sticks card
+  (section 38, `menustick-ipc.js`) writes the same marker with the same name (`slots.MARKER`).
+- *Stick mode put every build in the Ventoy menu.* When TM Toolset runs from a USB stick, its
+  library is that stick's `TM-Boot`, which Ventoy searches. The card now shows "Not ready yet"
+  with the reason, Prepare is refused, and the library step refuses too. Builds are made with TM
+  Toolset running from the PC.
+- *Half-added builds.* If a copy into the library fails, is cancelled, or the record can't be
+  written, the ISOs this job already copied are taken out again, so nothing hidden is left using
+  up the month's name. `TM-Rescue-*.iso.tmcopy` files left in `<library>\Rescue` by a cut-short
+  copy are tidied before the next copy.
+- *Two identical TM Rescue entries on a stick.* The alias now carries the month ("TM Rescue
+  2026-12 - Technical Merritt (2023)"). When Make puts a newer TM Rescue on a stick, it takes off
+  the older `00-TM-Rescue-*.iso` files it recorded putting there (plain files only; anything
+  else is left). The done text says "The older TM Rescue on the stick was taken off."
+- *The library could have changed during the build.* Before the library step, the library is
+  looked up again. It must be the same folder, reachable, a plain folder and not in stick mode.
+  Otherwise: "The installer library can't be reached any more … They are still in the build
+  folder." Only the `Rescue` folder is made (never recursively), so a missing library is never
+  re-created on whatever drive now has its letter.
+- *The ISO step stayed "in progress" after a failure.* When a step fails or is cancelled, any
+  other step still marked in progress goes back to waiting.
+- *Double Prepare.* Prepare claims a flag before its first await, so a second call is refused
+  while the first is still checking. The flag is cleared on every outcome.
+- *Open the build log from an elevated process.* The profile's `log` must end in `.log`,
+  `.txt`, `.htm` or `.html`. `openLog` checks this again.
+- Extra, found while testing: when the free space on C: couldn't be read, the space row showed
+  "0 GB free · Too little" (`Number(null)` is 0). It now shows "Not known", as the row was meant
+  to.
+- Tests: 21 new (`review2.test.js`), 95 in total for this feature, all passing. One existing
+  build-watch test was changed: PEBakery now stays open until the ISO looks finished and is then
+  closed. Drivers 9/9, brand 29/29, audit-ui 14/14. Launch check: 31 tabs, 349 handlers, no
+  renderer errors, the usual SSL -202 line. Card screenshots retaken with no renderer errors.
+  None of the .cmd text could be run here (no cmd.exe), and the exclusive open (`UV_FS_O_EXLOCK`)
+  only works on Windows.
+
+**Bench steps for the review fixes**
+
+14. During a build, once the ISO has started growing, close PEBakery (or end it in Task
+    Manager). The card must say "PEBakery was closed before the ISO was finished", and nothing
+    may appear in `<library>\Rescue`.
+15. Let a build finish without closing PEBakery. The card must ask you to close PEBakery and
+    only carry on after you do. While oscdimg is still writing, the exclusive open must fail:
+    the card keeps "Making the ISO…" and never moves to "Finished" early.
+16. Boot TM Rescue on a PC with Intel VMD or AMD RAID turned on, from a stick with
+    `TM-Tools\Drivers\Storage`. Run `drvload` by hand from `TM-Startup.cmd`'s line, or check
+    that the internal disk shows in TM Toolset's Drives tab. Also check that `TM-Startup.cmd`
+    finds the stick on a Ventoy stick made by Make (marker written) and on an older stick with
+    only `TM-Toolset\TM Toolset.exe`.
+17. Copy to sticks twice, a month apart (or with a `b` build). The Ventoy menu shows one TM
+    Rescue entry, with the month, and the older `00-…` file is gone from `TM-Boot\Rescue`.
+18. Run TM Toolset from its stick: the TM Rescue card shows "Not ready yet" with the stick
+    reason, and Prepare stays off.
+19. Unplug the library's USB drive during a build, before it finishes. The library step must
+    fail with "can't be reached any more", and nothing may be written to the drive that takes
+    the letter.
+
+**Integration review fixes**
+
+- *TM Rescue's checksum on the Make screen.* When TM Rescue is ticked, main hashes the picked
+  ISO against the builder's record before it asks to erase, runs Ventoy or writes anything
+  (since the second review, after the quick checks on the stick; see below) ("Checking the TM Rescue ISO is the one that was built · x GB of y GB" on the
+  progress line; Cancel stops it). A mismatch or a record with no checksum is refused with what
+  to do ("Build TM Rescue again on the TM Rescue card…"), and nothing on the stick is changed.
+  The copy step still checks the copied file against the same record. Same check as Menu
+  sticks (section 38).
+- *7-Zip listing for the zip-slip check.* The PhoenixPE archive was listed with `7z l -ba -slt`
+  and every `Path = ` line was taken as an entry. 7-Zip's full `-slt` listing starts with a
+  header block (`--`, then `Path = <the archive itself>`, `Type = 7z` …), then a line of dashes,
+  then one block per entry; an absolute archive path in the header would have made the check
+  refuse a good archive. It now lists with `7z l -slt` (no `-ba`, which drops the header and the
+  dashes, so the two can't be told apart for certain) and `sltNames()` takes only the blocks
+  after the dashes. Anything else is refused and nothing is unpacked: no `--` header, no line of
+  dashes or a second one, a header that isn't a 7z archive, a line in an entry that isn't
+  `Key = value`, or an entry without exactly one `Path` line. The real output of 7-Zip 23.01
+  (installed here) was used for the test fixtures: a good archive, the `-ba` form, and an
+  archive with a `../../Windows/evil.dll` entry (renamed in with `7z rn`), plus a Windows-form
+  listing (CRLF, `C:\` path in the header) built from the same format. The tar listing is
+  unchanged.
+- *Which drive TM Rescue takes as the TM stick.* `TM-Startup.cmd` used the first drive (C:
+  first) with `TM-Tools\.tm-rescue`, else with `TM-Toolset\TM Toolset.exe`, then ran `drvload`
+  on its drivers and started TM Toolset from it, so a file planted on a customer's drive could
+  get code run. `findStickLines()` (used by `TM-Startup.cmd` and by the menu, at start and on R)
+  now picks, stopping at the first drive found:
+  1. the drive Windows PE started from, when it records one: `wpeutil UpdateBootInfo`, then
+     `reg query HKLM\SYSTEM\CurrentControlSet\Control /v PEBootRamdiskSourceDrive` (Microsoft
+     Learn, "Wpeutil command-line options": "the best way to determine where Windows PE booted
+     from is to first check for PEBootRamdiskSourceDrive … If it's not present, scan the drives …
+     and look for some kind of tag file"); only its first letter is used, with the marker, else
+     with TM Toolset on it;
+  2. a drive with the marker and one of the labels TM sticks get, read from `vol X:` with
+     `findstr /i /l /e`: `TMDATA-23` and `TMDATA-11` (a menu stick's data part; a menu stick
+     starts from part 1, `TMRESCUE-xx`, so rule 1 doesn't find TM-Tools there), `TMBOOT` (the
+     shop's own stick) and `Ventoy` (what Ventoy2Disk names the sticks Make makes; Make does not
+     set a label);
+  3. a labelled drive with TM Toolset on it (an older stick without the marker);
+  4. only when no labelled drive was found, the marker alone, then TM Toolset alone.
+  Drives are looked at D: to Z: first and C: last; X: never. Which rule picked the drive (and the
+  boot drive value) is appended to `X:\TM-Startup.log`, TM Rescue's RAM drive, never the stick.
+  The label is matched at the end of the `vol` line (`Volume in drive E is TMBOOT` in English).
+  That is not true of every language (corrected in the second review): Japanese Windows PE, for
+  one, prints the label in the middle of the line, followed by a closing word, so rules 2 and 3
+  never match there and the stick is found by rule 1 or else rule 4 (the marker alone), which a
+  planted file can also meet; the log line shows "marker only, no labelled drive" when that
+  happens. TM Rescue is built here from en-GB Windows, so the risk is low; bench step 22 checks
+  the `vol` output. A customer drive whose label ends in " TMBOOT" and holds a planted marker
+  would still pass rule 2 (the limit of what cmd.exe can check). Rule 4 is the old behaviour,
+  kept so an unlabelled stick still works.
+- Tests: 25 more in `scratchpad/rescue-tests/integ/builder/` (123): `slt.test.js` (8: real
+  listings, Windows form, evil entries, every malformed form, unpack with 7-Zip lists without
+  `-ba`, extracts a good archive, refuses a `../` entry and never extracts a malformed listing),
+  `stickfind.test.js` (15: the labels against `menustick.labels`, rule 1's registry lines, rules
+  2 and 3 need both, the order, D:–Z: then C:, the X:\ log, both scripts and R use the same
+  lines before anything runs from the stick, and a model of the generated lines run against
+  drive layouts: menu stick vs planted C: and D:, boot drive first, labelled beats unlabelled,
+  marker alone only without a labelled drive, stick on C: when it is the only drive, nothing
+  found) and `rescue-hash.test.js` (2). Two existing checks were updated for the new lines
+  (`review2.test.js` F3) and for the 7-Zip listing form (`pipeline.test.js`). cmd.exe can't run
+  here: none of the .cmd text has been run.
+
+**Bench steps for the integration review fixes**
+
+20. Boot a menu stick (UEFI and legacy BIOS) and a Ventoy stick made by Make. In TM Rescue open a
+    command prompt and run `type X:\TM-Startup.log`. Note the rule and the boot drive value on
+    each. Run `wpeutil UpdateBootInfo` and `reg query HKLM\SYSTEM\CurrentControlSet\Control /v
+    PEBootRamdiskSourceDrive` and `/v PEBootType` by hand and note what they show (a menu stick
+    should give part 1's letter; on Ventoy the value may be missing or the ISO's drive).
+21. On a PC with a second internal drive, put a `TM-Tools\.tm-rescue` and a
+    `TM-Toolset\TM Toolset.exe` (any small program renamed) on C: and on that drive, then boot the
+    TM stick: TM Toolset must start from the stick, and the log must name the stick with "label
+    and marker" or "boot drive …".
+22. Run `vol` on the stick's letters in TM Rescue (English and, if you have one, a non-English
+    build): the label must be the last thing on the first line. If it isn't (Japanese puts it
+    mid-line), rule 2 never matches and the log shows "marker only"; report the `vol` output and
+    the language.
+23. Rename a stick's label to something else (for example `KINGSTON`) and boot it: the log must
+    show "marker only, no labelled drive" and TM Toolset still starts.
+24. In the menu (wait for it, or close TM Toolset), press R: the log gets a second line.
+25. Prepare on Windows with 7-Zip only (no tar, or tar failing): the unpack step must use 7-Zip
+    and not stop with "not in the expected form". If it does, send the first 30 lines of
+    `7z l -slt PhoenixPE-2026.10.25-x64.7z`.
+26. Copy to sticks with a TM Rescue ISO changed by one byte: the Make screen must refuse before
+    the Erase window (or before anything is written on an update) with "has changed since it was
+    built".
+
+**Integration review 2 (section 39 side)**
+
+- *Make screen: quick checks before the ISO is read.* The TM Rescue hash ran before the checks on
+  the stick, so a mistyped ERASE phrase, a stick that was unplugged or replugged (its "seen" value
+  changed), one no longer offered, or too much chosen for the stick each cost a full read of the
+  ISO before the error appeared, and again after fixing it. Main now looks up the stick and checks
+  it is plugged in, offered and unchanged, the typed phrase and the room on the stick first, then
+  hashes the ISO, then asks to erase (or asks about keys on an update), runs Ventoy and copies.
+  The copy step still checks the copied file against the same record. The room check moved from
+  after the Erase window to before it, so that mistake is also reported without asking first.
+- *Make screen: builds without a checksum.* `pickForSticks()` (used by the Boot drive list and
+  by Make) now skips a build whose record has no valid SHA-256, so the Make screen never offers a
+  build that Make would refuse; it picks the next usable one by the same rule (2023 first,
+  bench-passed first), or shows no TM Rescue build. With none usable, Make says "There is no TM
+  Rescue build in the library that can go on a stick yet. Build one on the TM Rescue card first,
+  or untick TM Rescue." A build whose checksum doesn't match can only be found by reading the
+  whole ISO, so it is still offered and Make refuses it with the reason and what to do; it does
+  not quietly use an older build instead.
+- *7-Zip and tar listings cut short.* The listing for the zip-slip check was kept up to about
+  8 MB and anything after was dropped without a sign. A cut that fell on a line boundary left a
+  listing that still parsed, so later entries were never checked (shown with a cut just before a
+  `../` entry). `runProg()` now says `truncated: true` when it drops output, the listing step is
+  allowed up to 64 MB (other programs keep 8 MB), and a truncated listing, from 7-Zip or tar, is
+  refused and nothing is unpacked ("…'s list of the archive was too long to check"). The archive is
+  still pinned by SHA-256 when it is downloaded.
+- Tests: 7 more in `scratchpad/rescue-tests/integ/builder/` (130): `runProg` drops output past
+  the cap and says so (maxOut is not passed to spawn); a 64 MB 7-Zip listing cut on a blank line
+  before a `../` entry parses on its own but is refused before extracting; the same for tar; the
+  listing uses the bigger cap and checks `truncated` first (source); `pickForSticks` skips records
+  without a checksum. `rescue-hash.test.js` now checks the quick checks come before the hash and
+  that the Boot drive list uses the same pick; `builds.test.js` gives its fake builds a checksum.
+  The `vol` wording in this section was corrected (no code change); `stickfind.test.js` checks the
+  notes no longer claim it works in every language and still match the code's end-of-line match.
+
+27. On the Make screen with TM Rescue ticked, type the ERASE phrase wrongly and press Make: the
+    error must appear straight away, without the "Checking the TM Rescue ISO" line first.
+28. Remove the `sha256` from the newest TM Rescue record in a copy of `bootdrive.json` (on a test
+    library): the Make screen must offer the next build instead, or no TM Rescue build when there
+    is none.

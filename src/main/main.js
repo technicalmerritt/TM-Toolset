@@ -32,6 +32,8 @@ const bootDrivers = require('./bootdrive/drivers-ipc');
 const bootDriversStick = require('./bootdrive/drivers-stick');
 const ventoyTheme = require('./bootdrive/ventoy-theme');
 const bootLogo = require('./bootdrive/logo-png');
+const rescueBuilds = require('./rescue/builds');
+const rescueSlots = require('./rescue/slots');
 const news = require('./news/news');
 const driverpacks = require('./drivers/driverpacks');
 const licensing = require('./license/verify');
@@ -1955,6 +1957,8 @@ function registerIpc() {
       const drivers = await bootDrivers.statusFor(ctx).catch(() => null);
       const entries = ctx.dirError ? [] : await bootdrive.listEntries(ctx.dir);
       const tools = ctx.dirError ? [] : await bootToolItems(ctx.dir);
+      // TM Rescue: the build the Make screen would put on a Ventoy stick (no path).
+      const rescuePick = ctx.dirError ? null : rescueBuilds.pickForSticks(await rescueBuilds.listBuilds(ctx.dir, await bootdrive.readManifest(ctx.dir)).catch(() => []));
       const used = entries.reduce((n, e) => n + (e.size || 0), 0);
       const items = entries.map((e) => {
         try { return bootdrive.describe(e, ms, ctx); }
@@ -1965,6 +1969,7 @@ function registerIpc() {
         latest: bootdrive.latestCard(ms), busy: !!bootJob,
         offline: !!(ms.errors && ms.errors.length >= 4), partial: !!(ms.errors && ms.errors.length && ms.errors.length < 4),
         drivers,
+        rescue: rescuePick ? { name: rescuePick.name, variant: rescuePick.variant, tested: rescuePick.tested, size: rescuePick.size } : null,
       } };
     } catch (err) { return bootFail(err); }
   });
@@ -2325,7 +2330,26 @@ function registerIpc() {
       const v = bootTools.versionOf(t.file);
       return { file: t.file, dir: 'Tools', alias: c ? c.name.replace(/'/g, '') + (v ? ' ' + v : '') : '', id: c ? t.id : null, tip: c && c.tip ? c.tip : '' };
     }));
-    return { menu, wins: wins.length, tools: tools.length };
+    const rescue = await bootRescueMenu(bootDir, manifest);
+    return { menu: rescue.items.concat(menu), wins: wins.length, tools: tools.length, rescue: rescue.items.length, rescueDefault: rescue.default };
+  }
+  // TM Rescue ISOs in a stick's TM-Boot\Rescue folder (plain files only), named for the
+  // boot menu "TM Rescue 2026-12 - <brand> (2023)". The default is the one the last Make put on
+  // (manifest.rescueDefault), else the newest, 2023 before 2011.
+  async function bootRescueMenu(bootDir, manifest) {
+    const dir = path.join(bootDir, bootStick.RESCUE_DIR);
+    let names = [];
+    try { const st = await fsp.lstat(dir); if (st.isDirectory() && !st.isSymbolicLink()) names = (await fsp.readdir(dir)).filter((n) => bootStick.RESCUE_STICK_RE.test(n)); } catch { names = []; }
+    const plain = [];
+    for (const n of names) { const st = await fsp.lstat(path.join(dir, n)).catch(() => null); if (st && st.isFile() && !st.isSymbolicLink()) plain.push(n); }
+    if (!plain.length) return { items: [], default: null };
+    let brand = '';
+    try { brand = String((themeClean.cleanTheme((await readConfig()).theme) || {}).brand || ''); } catch { brand = ''; }
+    const variantOf = (n) => (/-(2023|2011)\.iso$/.exec(n) || [])[1] || '';
+    const items = plain.map((n) => ({ file: n, dir: bootStick.RESCUE_DIR, alias: bootStick.rescueAlias(n, brand) }));
+    const want = manifest && typeof manifest.rescueDefault === 'string' && plain.includes(manifest.rescueDefault) ? manifest.rescueDefault : null;
+    const sorted = plain.slice().sort((a, b) => (variantOf(b) === '2023') - (variantOf(a) === '2023') || (a < b ? 1 : -1));
+    return { items, default: want || sorted[0] };
   }
   // When TM Toolset runs from a stick it made, the stick can't be remade from itself,
   // so its boot menu is rewritten here after a tool is added or removed. Only on a
@@ -2348,11 +2372,11 @@ function registerIpc() {
     await bootStick.plainOrMissing(path.join(vdir, 'ventoy.json'), false);
     const stickBoot = path.join(root, 'TM-Boot');
     await bootStick.plainOrMissing(stickBoot, true);
-    const { menu } = await bootMenu(stickBoot, await bootdrive.readManifest(stickBoot), await bootContext(false));
+    const { menu, rescueDefault } = await bootMenu(stickBoot, await bootdrive.readManifest(stickBoot), await bootContext(false));
     const drivers = await bootDriversStick.menuDriversFlag(root);
     // The branded menu: on unless the marker says brandMenu false.
     const theme = marker.brandMenu !== false ? await bootThemeWrite(root, menu) : null;
-    await fsp.writeFile(path.join(vdir, 'ventoy.json'), bootStick.ventoyJson(menu, { localAccount: !!marker.localAccount, skipChecks: !!marker.skipChecks, drivers, theme: theme || undefined }), 'utf8');
+    await fsp.writeFile(path.join(vdir, 'ventoy.json'), bootStick.ventoyJson(menu, { localAccount: !!marker.localAccount, skipChecks: !!marker.skipChecks, drivers, theme: theme || undefined, rescue: rescueDefault || undefined }), 'utf8');
     return true;
   }
 
@@ -2782,6 +2806,39 @@ function registerIpc() {
     bootRepairRefusal, cacheLock, appRoot: () => app.getAppPath(),
   };
   bootDrivers.register(ipcMain, bootDrvDeps);
+  // Menu sticks (the "TM Rescue" heading on this tab): rescue/menustick-ipc.js. It shares
+  // the tab's one job slot and its stick rules, and never takes a path from the page.
+  require('./rescue/menustick-ipc').register(ipcMain, Object.assign({}, bootDrvDeps, {
+    isWinPE: IS_WINPE, bootdrive, bootStick, bootDriversStick, bootDrvDeps, bootFile, bootAppInfo, bootCopyApp, bootCopyKeys,
+    bootStickTitle, cleanShown: (v) => cleanShown(v), brandName, bootDismount, isBusy: () => isBootBusy(),
+    sticksScript: path.join(__dirname, 'bootdrive', 'sticks.ps1'),
+    hasConfig: () => fsp.stat(getConfigPath()).then((st) => st.isFile(), () => false),
+  }));
+
+  // ---- Boot drive: the TM Rescue builder (rescueBuild:*), rescue/builder-ipc.js ----
+  // The library's Windows ISOs as the builder needs them: describe()'s facts plus the
+  // architecture and whether Microsoft's checksum matched.
+  async function bootDescribed(ctx) {
+    const ms = await bootdrive.loadMicrosoft(bootCache(), false);
+    const out = [];
+    for (const e of await bootdrive.listEntries(ctx.dir)) {
+      let d = null;
+      try { d = bootdrive.describe(e, ms, ctx); } catch { continue; }
+      const i = e.info && typeof e.info === 'object' ? e.info : {};
+      out.push(Object.assign({}, d, { arch: String(i.arch || ''), genuine: (d.tags || []).some((t) => t.kind === 'ok' && /^Genuine/.test(t.text)) }));
+    }
+    return out;
+  }
+  require('./rescue/builder-ipc').register(ipcMain, {
+    tmLog, runPowerShellScript, killTree, isWinPE: IS_WINPE, shell, isElevated,
+    // PhoenixPE comes over https only, every redirect checked; the "online" check is a HEAD.
+    fetch: (url, o) => (o && o.method === 'HEAD' ? fetch(url, o) : fetchHttpsOnly(url, o && o.signal)),
+    bootContext, bootFile, bootSticks, describedEntries: bootDescribed,
+    readManifest: bootdrive.readManifest, writeManifest: bootdrive.writeManifest, withManifest,
+    hashAndCopy: bootdrive.hashAndCopy, plainOrMissing: bootStick.plainOrMissing, storageDir: bootDrivers.storageDir,
+    sha256File, dismount: bootDismount, isBootBusy: () => !!bootJob,
+    feedbackAdd: (a) => require('./feedback-store').add(getDataDir(), a),
+  });
 
   async function bootVentoyZip(job, say) {
     const V = bootStick.VENTOY;
@@ -2844,6 +2901,8 @@ function registerIpc() {
       const toolNames = Array.isArray(a.tools) ? [...new Set(a.tools.map(String))] : [];
       if (toolNames.length > 40) throw new Error('Too many tools were chosen.');
       const wantApp = !!a.app;
+      // TM Rescue: main picks the ISO itself (newest bench-passed 2023 build, else newest).
+      const wantRescue = a.rescue === true;
       const keys = a.keys === true;    // only when the page says so outright: a missing value never copies keys
       // Storage drivers (4.1): copied into TM-Tools\\Drivers\\Storage; automatic loading only
       // on a stick TM Toolset made, and only when asked for outright.
@@ -2855,11 +2914,11 @@ function registerIpc() {
       // What is being copied, from the library as it is now.
       const first = await bootSticks();
       const ctx = first.ctx;
-      if ((files.length || toolNames.length) && ctx.dirError) throw bootUnreachable(ctx);
+      if ((files.length || toolNames.length || wantRescue) && ctx.dirError) throw bootUnreachable(ctx);
       const drvLib = wantDrivers ? await bootDriversStick.libraryOf(bootDrvDeps, ctx) : null;
       if (wantDrivers && drvLib.state !== 'ready') throw new Error(drvLib.state === 'damaged' ? 'The storage drivers need fetching again before they can go on a stick. Press Get the storage drivers on the Boot drive page, or untick Storage drivers.' : "The storage drivers haven't been fetched yet. Press Get the storage drivers on the Boot drive page, or untick Storage drivers.");
       if (wantAuto && !bootDriversStick.injectHash(drvLib.index)) wantAuto = false;   // no Intel VMD or AMD RAID driver to load
-      const lib = files.length || toolNames.length ? await bootdrive.readManifest(ctx.dir) : { items: {} };
+      const lib = files.length || toolNames.length || wantRescue ? await bootdrive.readManifest(ctx.dir) : { items: {} };
       const srcs = [];
       for (const name of files) {
         const p = await bootFile(ctx, name);
@@ -2872,6 +2931,14 @@ function registerIpc() {
         const size = (await fsp.stat(p)).size;
         const r = libTools[name] && typeof libTools[name] === 'object' && libTools[name].size === size ? libTools[name] : null;
         srcs.push({ name, path: p, size, rec: r, tool: true });
+      }
+      let rescueCheck = null;   // the picked TM Rescue ISO, hashed once the cheap checks below pass
+      if (wantRescue) {
+        const pick = rescueBuilds.pickForSticks(await rescueBuilds.listBuilds(ctx.dir, lib));
+        if (!pick) throw new Error('There is no TM Rescue build in the library that can go on a stick yet. Build one on the TM Rescue card first, or untick TM Rescue.');
+        const p = path.join(rescueBuilds.rescueDir(ctx.dir), pick.file);
+        rescueCheck = { p, pick };
+        srcs.push({ name: bootStick.rescueStickName(pick.file), path: p, size: pick.size, rec: { sha256: pick.sha256, size: pick.size, from: pick.file, variant: pick.variant }, rescue: true });
       }
       const appInfo = wantApp ? await bootAppInfo() : null;
       if (wantApp && !appInfo.available) throw new Error('TM Toolset cannot be copied to the stick. ' + appInfo.why);
@@ -2887,6 +2954,24 @@ function registerIpc() {
       if (mode === 'erase') {
         const typed = String(a.confirm || '').trim().replace(/\s+/g, ' ').toUpperCase();
         if (typed !== target.info.phrase) throw new Error('Type ' + target.info.phrase + ' exactly to confirm erasing the stick.');
+      }
+      // Room: the whole stick when it is being erased, its free space otherwise.
+      const drvBytes = wantDrivers ? drvLib.index.files.bytes : 0;
+      const need = srcs.reduce((n, s) => n + s.size, 0) + (appInfo ? appInfo.bytes : 0) + drvBytes + (wantAuto ? 30 * 1048576 : 0);
+      if (mode === 'erase' && need > target.disk.sizeBytes - 300 * 1048576) throw new Error('That is more than the stick can hold: ' + gbText(need) + ' chosen, and the stick is ' + gbText(target.disk.sizeBytes) + '. Untick something.');
+
+      // TM Rescue: checked against the builder's SHA-256 after the quick checks above
+      // (so a typing mistake or a replugged stick doesn't cost a read of the whole ISO)
+      // and before main asks to erase, Ventoy runs or anything is written; checked
+      // again as it is copied (hashAndCopy below).
+      if (rescueCheck) {
+        const { p, pick } = rescueCheck;
+        bootSend({ phase: 'make', text: 'Checking the TM Rescue ISO is the one that was built…', pct: -1 });
+        const chk = await rescueBuilds.checkIso(p, pick, job, (x, total) => { if (!job.cancelled) bootSend({ phase: 'make', text: 'Checking the TM Rescue ISO is the one that was built · ' + gbText(x) + ' of ' + gbText(total), pct: total ? Math.round((x / total) * 100) : -1 }); });
+        if (!chk.ok) { tmLog('bootdrive', 'rescue-check', 'failed', chk.code); throw new Error(chk.why); }
+        stop();
+      }
+      if (mode === 'erase') {
         // The typed phrase comes from the page, so it is not enough on its own: ask
         // again here, in a window of main's own, naming the stick as main sees it.
         const i = target.info;
@@ -2902,11 +2987,6 @@ function registerIpc() {
       }
       const upgrade = mode === 'update' && target.info.ventoyVersion && bootStick.cmpVer(target.info.ventoyVersion, V.version) < 0;
       const runVentoy = mode === 'erase' || upgrade;
-
-      // Room: the whole stick when it is being erased, its free space otherwise.
-      const drvBytes = wantDrivers ? drvLib.index.files.bytes : 0;
-      const need = srcs.reduce((n, s) => n + s.size, 0) + (appInfo ? appInfo.bytes : 0) + drvBytes + (wantAuto ? 30 * 1048576 : 0);
-      if (mode === 'erase' && need > target.disk.sizeBytes - 300 * 1048576) throw new Error('That is more than the stick can hold: ' + gbText(need) + ' chosen, and the stick is ' + gbText(target.disk.sizeBytes) + '. Untick something.');
 
       stages = (runVentoy ? 2 : 0) + (srcs.length ? 1 : 0) + (wantDrivers ? 1 : 0) + (keys ? 1 : 0) + (wantApp ? 1 : 0) + 1;
 
@@ -2984,6 +3064,7 @@ function registerIpc() {
       const stickBoot = path.join(L + ':\\', 'TM-Boot');
       const stickIso = bootdrive.isoDir(stickBoot);
       const stickTools = bootTools.toolsDir(stickBoot);
+      const stickRescue = path.join(stickBoot, bootStick.RESCUE_DIR);
       // Only a stick TM Toolset made has its boot menu settings written. Someone else's
       // Ventoy stick keeps its own ventoy.json untouched.
       const madeVer = (await bootMade())[target.info.key];
@@ -2994,6 +3075,11 @@ function registerIpc() {
       await bootStick.plainOrMissing(stickBoot, true);
       await bootStick.plainOrMissing(stickIso, true);
       await bootStick.plainOrMissing(stickTools, true);
+      await bootStick.plainOrMissing(stickRescue, true);
+      // TM Rescue finds this stick by TM-Tools\.tm-rescue (rescue/builder.js startupText).
+      const stickToolsRoot = path.join(L + ':\\', rescueSlots.TOOLS_DIR);
+      const stickRescueMark = path.join(stickToolsRoot, rescueSlots.MARKER);
+      if (wantRescue) { await bootStick.plainOrMissing(stickToolsRoot, true); await bootStick.plainOrMissing(stickRescueMark, false); }
       await bootStick.plainOrMissing(path.join(L + ':\\', 'ventoy'), true);
       await bootStick.plainOrMissing(path.join(L + ':\\', 'ventoy', 'ventoy.json'), false);
       await bootStick.plainOrMissing(path.join(L + ':\\', 'ventoy', bootStick.MARKER), false);
@@ -3001,12 +3087,16 @@ function registerIpc() {
       await fsp.mkdir(stickIso, { recursive: true });
       await bootdrive.cleanParts(stickBoot);
       await bootTools.cleanParts(stickBoot);
-      for (const d of [stickIso, stickTools]) {
+      for (const d of [stickIso, stickTools, stickRescue]) {
         for (const n of await fsp.readdir(d).catch(() => [])) { if (/\.iso\.tmcheck(\.tmcopy)?$/i.test(n)) await fsp.rm(path.join(d, n), { force: true }).catch(() => {}); }
       }
       const sm = await bootdrive.readManifest(stickBoot);
       if (!sm.tools || typeof sm.tools !== 'object' || Array.isArray(sm.tools)) sm.tools = {};
       if (srcs.some((s) => s.tool)) await fsp.mkdir(stickTools, { recursive: true });
+      if (!sm.rescue || typeof sm.rescue !== 'object' || Array.isArray(sm.rescue)) sm.rescue = {};
+      if (srcs.some((s) => s.rescue)) await fsp.mkdir(stickRescue, { recursive: true });
+      const destDir = (s) => (s.rescue ? stickRescue : s.tool ? stickTools : stickIso);
+      const recOf = (s) => (s.rescue ? sm.rescue : s.tool ? sm.tools : sm.items);
 
       // Installers: copied, then read back from the stick and compared.
       let copied = 0; let skipped = 0;
@@ -3014,8 +3104,8 @@ function registerIpc() {
       {
         if (srcs.length) stage++;
         for (const s of srcs) {
-          const have = await fsp.stat(path.join(s.tool ? stickTools : stickIso, s.name)).catch(() => null);
-          const rec = s.tool ? sm.tools[s.name] : sm.items[s.name];
+          const have = await fsp.stat(path.join(destDir(s), s.name)).catch(() => null);
+          const rec = recOf(s)[s.name];
           if (have && have.size === s.size && rec && s.rec && rec.sha256 && rec.sha256 === s.rec.sha256) skipped++; else todo.push(s);
         }
         const free = await fsp.statfs(L + ':\\').then((x) => Number(x.bavail) * Number(x.bsize), () => null);
@@ -3028,7 +3118,7 @@ function registerIpc() {
         if (free != null && bytes && bytes + 64 * 1048576 > free) throw new Error('Not enough room on the stick: ' + gbText(bytes) + ' to copy and ' + gbText(free) + ' free. Untick something. Nothing was copied.');
         for (const s of todo) {
           stop();
-          const dest = path.join(s.tool ? stickTools : stickIso, s.name);
+          const dest = path.join(destDir(s), s.name);
           const n = ' (' + (todo.indexOf(s) + 1) + ' of ' + todo.length + ')';
           // Copied under a working name and only moved into place once it has been read
           // back and matches, so an installer of the same name already on the stick is
@@ -3051,12 +3141,34 @@ function registerIpc() {
           }
           if (s.rec && s.rec.sha256 && s.rec.sha256 !== done.sha256) {
             await fsp.rm(hold, { force: true }).catch(() => {});
-            throw new Error(s.name + ' has changed since it was ' + (s.tool ? 'added' : 'checked') + ', so it was not put on the stick. ' + (s.tool ? 'Remove it from Other boot tools and add it again.' : 'Press Check again on it in the installer list first.'));
+            throw new Error(s.name + ' has changed since it was ' + (s.rescue ? 'built' : s.tool ? 'added' : 'checked') + ', so it was not put on the stick. ' + (s.rescue ? 'Build TM Rescue again on the TM Rescue card.' : s.tool ? 'Remove it from Other boot tools and add it again.' : 'Press Check again on it in the installer list first.'));
           }
           await fsp.rename(hold, dest);
-          (s.tool ? sm.tools : sm.items)[s.name] = Object.assign({}, s.rec || { added: new Date().toISOString() }, { size: done.size, sha256: done.sha256 });
+          recOf(s)[s.name] = Object.assign({}, s.rec || { added: new Date().toISOString() }, { size: done.size, sha256: done.sha256 });
           await bootdrive.writeManifest(stickBoot, sm);
           copied++;
+        }
+      }
+
+      // TM Rescue: the one just put on (or already there) is the boot menu's default,
+      // older ones this app put there are taken off (two would show in the menu), and
+      // the stick gets the marker TM Rescue finds it by.
+      let rescueRemoved = 0;
+      {
+        const r = srcs.find((s) => s.rescue);
+        if (r && sm.rescue[r.name]) {
+          sm.rescueDefault = r.name;
+          for (const n of bootStick.rescueStale(await fsp.readdir(stickRescue).catch(() => []), sm.rescue, r.name)) {
+            const p = path.join(stickRescue, n);
+            const st = await fsp.lstat(p).catch(() => null);
+            if (!st || !st.isFile() || st.isSymbolicLink()) continue;
+            try { await fsp.rm(p); delete sm.rescue[n]; rescueRemoved++; } catch { /* in use: the boot menu still lists it with its month */ }
+          }
+          await bootdrive.writeManifest(stickBoot, sm);
+          await bootStick.plainOrMissing(stickToolsRoot, true);
+          await bootStick.plainOrMissing(stickRescueMark, false);
+          await fsp.mkdir(stickToolsRoot, { recursive: true });
+          if (!fs.existsSync(stickRescueMark)) await fsp.writeFile(stickRescueMark, 'TM Rescue looks for this file to find the TM stick. Made by TM Toolset ' + app.getVersion() + '.\r\n', 'utf8');
         }
       }
 
@@ -3166,10 +3278,10 @@ function registerIpc() {
         auto ? { autoLoad: true, autoLoadSet: typeof marker.autoLoadSet === 'string' ? marker.autoLoadSet : undefined } : (marker && marker.autoLoad === false ? { autoLoad: false } : {})), null, 2) + '\n', 'utf8');
       // The branded menu's files go on first; if they can't, ventoy.json leaves the theme out.
       const theme = ours && wantBrand !== false ? await bootThemeWrite(L + ':\\', menu) : null;
-      if (ours) await fsp.writeFile(cfgFile, bootStick.ventoyJson(menu, { localAccount: !!a.localAccount, skipChecks: !!a.skipChecks, drivers: auto && await bootDriversStick.menuDriversFlag(L + ':\\'), theme: theme || undefined }), 'utf8');
+      if (ours) await fsp.writeFile(cfgFile, bootStick.ventoyJson(menu, { localAccount: !!a.localAccount, skipChecks: !!a.skipChecks, drivers: auto && await bootDriversStick.menuDriversFlag(L + ':\\'), theme: theme || undefined, rescue: built.rescueDefault || undefined }), 'utf8');
 
       tmLog('bootdrive', 'make', 'ok', mode + ', ' + copied + ' copied, ' + skipped + ' already there, ' + onStick.length + ' on the stick' + (wantApp ? ', app copied' : ''));
-      return { ok: true, data: { letter: L, mode, ventoy: ventoyNow, upgraded: !!upgrade, copied, skipped, onStick: onStick.length, toolsOnStick: toolsOnStick.length, app: wantApp, keys, menu: ours, drivers: drvDone } };
+      return { ok: true, data: { letter: L, mode, ventoy: ventoyNow, upgraded: !!upgrade, copied, skipped, onStick: onStick.length, toolsOnStick: toolsOnStick.length, app: wantApp, keys, menu: ours, drivers: drvDone, rescue: built.rescue ? { first: !!(ours && built.rescueDefault), removed: rescueRemoved } : null } };
     } catch (err) {
       let msg = String((err && err.message) || err);
       if (job.cancelled && !ventoyError) {
@@ -5966,6 +6078,8 @@ function registerIpc() {
   require('./syncro-thispc-ipc').register(ipcMain, { syncro, syncroAgent, settings, tmLog });
   // ---- Ticket panel and labour timer (syncro:ticket*, syncro:timer*) ----
   require('./syncro-ticket-ipc').register(ipcMain, { settings, syncro, tmLog });
+  // ---- TM Rescue home (rescue:*): TM Toolset inside WinPE ----
+  require('./rescue/rescue-ipc').register(ipcMain, { app, shell, settings, syncro, tmLog, runPowerShellScript, sys32, jobsRunning, isWinPE: IS_WINPE });
   // Create ticket for a walk-in (Group C): search first, create on confirm, one ticket per request.
   require('./syncro-create-ipc').register(ipcMain, { settings, syncro, tmLog });
   // ---- Save this PC to Syncro without duplicates (syncro:findAssets, syncro:saveAsset) ----
