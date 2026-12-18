@@ -537,7 +537,8 @@ function register(ipcMain, deps) {
 
   // Load storage drivers and look again (rescue system only, plan 5). Loads only the
   // driver whose INF names one of this PC's PCI IDs exactly, into the running rescue
-  // system. Refuses while a Boot drive job runs (S21) and asks first (S12).
+  // system. Refuses while a Boot drive job or any other disk job runs (S21) and asks
+  // first (S12).
   const bootBusy = () => { try { return typeof d.isBootBusy === 'function' && !!d.isBootBusy(); } catch { return true; } };
   async function listFolder() {
     if (typeof d.lockedDir === 'function') { try { return await d.lockedDir(); } catch { /* fall back */ } }
@@ -550,6 +551,9 @@ function register(ipcMain, deps) {
       if (state.busy || state.job) return fail('busy');
       if (state.scanMode !== 'rescue') return fail('drivers-rescue-only');
       if (bootBusy()) return { ok: false, code: 'busy', error: rules.DRIVERS_BOOT_BUSY };
+      // Any other disk job (a backup image, Restore files, a partition change, a script):
+      // loading a driver can restart a controller that job is using.
+      if (otherJob()) return fail('other-job');
       if (!psCheck()) return fail('no-powershell');
       state.busy = true; state.kind = 'drivers'; mine = true;
       const found = await findStickDrivers(stickRoots());
@@ -559,8 +563,10 @@ function register(ipcMain, deps) {
       try { yes = typeof d.askDestructive === 'function' && await d.askDestructive(c.message, c.detail, c.button); }
       catch { return fail('no-dialog'); }
       if (!yes) { log('drivers', 'cancelled', ''); return { ok: false, cancelled: true, code: 'cancelled', error: 'Cancelled. Nothing was loaded.' }; }
-      // Asked again: a Boot drive job may have started while the question was on screen.
+      // Asked again: a Boot drive job or another disk job may have started while the
+      // question was on screen.
       if (bootBusy()) return { ok: false, code: 'busy', error: rules.DRIVERS_BOOT_BUSY };
+      if (otherJob()) return fail('other-job');
       dir = await listFolder();
       const listFile = path.join(dir, 'drivers.json');
       await fsp.writeFile(listFile, JSON.stringify(drvloadList(found)), { encoding: 'utf8', flag: 'wx' });
