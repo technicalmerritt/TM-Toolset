@@ -1053,6 +1053,7 @@ async function afterChange(deps, job, res) {
   if (done && res.data && typeof res.data === 'object' && res.data.drivers) {
     try { res.data.drivers = await statusFor(await deps.bootContext(false)); } catch { /* keep the earlier status */ }
     if (done === 'failed' && typeof res.data.toast === 'string') res.data.toast = (res.data.toast + " This stick's automatic loading couldn't be updated: press Update next to it to try again.").trim();
+    if (done === 'off' && typeof res.data.toast === 'string') res.data.toast = (res.data.toast + " This stick's automatic loading was switched off: there is no Intel VMD or AMD RAID driver among the storage drivers to load automatically.").trim();
   }
   return res;
 }

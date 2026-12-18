@@ -510,8 +510,17 @@ async function rebuildRunning(deps, job) {
     const root = rootOf(ctx);
     const lib = await libraryOf(deps, ctx);
     if (lib.state !== 'ready') return null;
-    const a = await autoLoadState(root, injectHash(lib.index));
+    const libHash = injectHash(lib.index);
+    const a = await autoLoadState(root, libHash);
     if (!a.autoLoad || a.zip === 'ok') return null;
+    if (!libHash) {
+      // Nothing left to load automatically (no Intel VMD or AMD RAID driver in the
+      // library): rebuilding can never work, so automatic loading is switched off.
+      deps.bootSend({ phase: 'drivers', text: "Switching this stick's automatic loading off…", pct: -1 });
+      await setAutoLoad(deps, job, root, false, { writeMenu: deps.bootStickMenuWrite, renameOpts: deps.renameOpts });
+      deps.tmLog('bootdrive', 'drivers-autoload', 'ok', 'running stick off, nothing to load');
+      return 'off';
+    }
     deps.bootSend({ phase: 'drivers', text: "Updating this stick's automatic loading…", pct: -1 });
     let tmp = null;
     try {
@@ -680,9 +689,12 @@ async function copyJob(deps, job, args) {
     if (stickRoot) {
       const m = await readMarkerAt(stickRoot);
       if (m && m.autoLoad === true) {
-        say('Updating the automatic loading…', -1);
-        try { await setAutoLoad(deps, job, stickRoot, true, { src: lib, tmp, writeMenu: deps.bootStickMenuWrite, renameOpts: deps.renameOpts }); auto = 'ok'; }
-        catch (e) { if (job.cancelled || (e && e.code === 'ECANCELLED')) throw e; auto = 'failed'; deps.tmLog('bootdrive', 'drivers-autoload', 'failed', D.ascii((e && e.code) || 'error', 20)); }
+        const off = !injectHash(lib.index);   // nothing left to load automatically
+        say(off ? 'Switching automatic loading off…' : 'Updating the automatic loading…', -1);
+        try {
+          if (off) { await setAutoLoad(deps, job, stickRoot, false, { writeMenu: deps.bootStickMenuWrite, renameOpts: deps.renameOpts }); auto = 'off'; }
+          else { await setAutoLoad(deps, job, stickRoot, true, { src: lib, tmp, writeMenu: deps.bootStickMenuWrite, renameOpts: deps.renameOpts }); auto = 'ok'; }
+        } catch (e) { if (job.cancelled || (e && e.code === 'ECANCELLED')) throw e; auto = 'failed'; deps.tmLog('bootdrive', 'drivers-autoload', 'failed', D.ascii((e && e.code) || 'error', 20)); }
       }
     }
     deps.tmLog('bootdrive', 'drivers-copy', 'ok', kind + ' ' + layout + ', ' + r.copied + ' copied, ' + r.skipped + ' already there, ' + r.keptOld + ' old kept, ' + r.removed + ' old removed' + (auto ? ', autoload ' + auto : ''));
@@ -691,6 +703,7 @@ async function copyJob(deps, job, args) {
     if (!r.copied && !r.removed) toast = 'The storage drivers in ' + shown + ' were already up to date.';
     if (r.keptOld) toast += ' ' + (r.keptOld === 1 ? '1 older driver folder was' : r.keptOld + ' older driver folders were') + ' kept.';
     if (auto === 'failed') toast += " The stick's automatic loading couldn't be updated: press Update storage drivers on its card to try again.";
+    if (auto === 'off') toast += " The stick's automatic loading was switched off: there is no Intel VMD or AMD RAID driver among the storage drivers to load automatically.";
     return { ok: true, data: { where: shown, copied: r.copied, skipped: r.skipped, keptOld: r.keptOld, removed: r.removed, bytes: r.bytes, autoLoad: auto, toast, autoFailed: auto === 'failed' } };
   } catch (e) {
     const code = (e && e.code) || 'error';
