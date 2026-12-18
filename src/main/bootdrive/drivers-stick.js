@@ -116,7 +116,10 @@ async function checkSource(src) {
   const seen = new Map();
   for (const top of tops) {
     const base = path.join(src.dir, ...top.split('/'));
-    for (const f of await D.walkFiles(base)) seen.set((top + '/' + f.rel).toLowerCase(), f.size);
+    let files;
+    try { files = await D.walkFiles(base); }
+    catch (e) { throw sErr('ESOURCE', e && e.code === 'ELINK' ? 'There is a link among the storage drivers in the library.' : 'A folder in the storage drivers is missing: ' + top); }
+    for (const f of files) seen.set((top + '/' + f.rel).toLowerCase(), f.size);
   }
   for (const [rel, size] of list) {
     if (seen.get(rel.toLowerCase()) !== size) throw sErr('ESOURCE', 'A file in the storage drivers is missing or has changed: ' + rel);
@@ -265,7 +268,12 @@ async function copyDriversTo(deps, job, src, root, opts) {
     await D.plainOrMissing(to, false);
     await fsp.copyFile(from, to);
     const st = await fsp.lstat(to);
-    if (!st.isFile() || st.size !== size || (await D.sha256File(to)) !== sha) throw sErr('EVERIFY', 'A driver file did not copy correctly: ' + rel);
+    if (!st.isFile() || st.size !== size || (await D.sha256File(to)) !== sha) {
+      // The library's own file changed since it was listed, or the drive wrote it wrongly.
+      const srcSha = await D.sha256File(from).catch(() => null);
+      if (srcSha !== sha) throw sErr('ESOURCE', 'A file in the storage drivers has changed: ' + rel);
+      throw sErr('EVERIFY', 'A driver file did not copy correctly: ' + rel);
+    }
     done += size;
     if (o.onBytes) o.onBytes(done, bytes);
   };
@@ -354,6 +362,7 @@ async function buildInjection(deps, job, src, tmp, opts) {
   const o = opts || {};
   const set = D.injectionSet(src.index);
   if (!set.files.length) throw sErr('EEMPTY', 'The storage drivers have no Intel VMD or AMD RAID driver to load automatically.');
+  await checkSource(src);     // no links anywhere in the library, every listed file there
   const base = path.join(tmp, 'inject');
   await fsp.mkdir(base, { recursive: true });
   let done = 0;
@@ -366,7 +375,7 @@ async function buildInjection(deps, job, src, tmp, opts) {
     await fsp.mkdir(path.dirname(to), { recursive: true });
     await fsp.copyFile(from, to);
     const t = await fsp.lstat(to);
-    if (t.size !== size || (await D.sha256File(to)) !== sha) throw sErr('EVERIFY', 'A driver file did not copy correctly: ' + rel);
+    if (t.size !== size || (await D.sha256File(to)) !== sha) throw sErr((await D.sha256File(from).catch(() => null)) !== sha ? 'ESOURCE' : 'EVERIFY', 'A driver file is not the same as the library\'s list: ' + rel);
     done += size;
     if (o.onBytes) o.onBytes(done, set.bytes);
   }
