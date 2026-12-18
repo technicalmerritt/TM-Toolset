@@ -687,8 +687,9 @@ function templateXml(folders) {
 // The automatic-loading set (Ventoy injection)
 
 // Intel VMD and AMD RAID from the makers' packs only (never rst, other or own drivers),
-// whole release folders, de-duplicated by (INF name, DriverVer) with Dell first. The
-// .inf and .cat of plain-AHCI INFs are left out. Over the cap, the oldest VMD majors go first.
+// whole release folders, de-duplicated by (INF name, DriverVer) with Dell first. Of the
+// INFs in them only the Intel VMD and AMD RAID binding INFs and their companions go in
+// (see filesOf). Over the cap, the oldest VMD majors go first.
 // Returns { releases, dirs, files: [[rel,size,sha]], bytes, dropped }. `dirs` are the
 // folders that directly hold the chosen INFs and their companions (for the template).
 function injectionSet(index, maxBytes) {
@@ -708,16 +709,27 @@ function injectionSet(index, maxBytes) {
     keys.forEach((k) => seen.add(k));
     chosen.push(r);
   }
+  // Every file of the folder goes in except INFs: the only .inf files in the zip are the
+  // Intel VMD and AMD RAID binding INFs and their companions, so Windows Setup can never
+  // pick up an Intel RST INF (iaStorAC binds every Intel RAID controller by class code),
+  // a plain-AHCI INF or any other INF that shares the folder. The .cat of a left-out
+  // storage INF goes too, unless a kept INF uses it.
   const filesOf = (r) => {
     const inRel = drivers.filter((d) => d.release === r);
-    const skip = new Set();
-    for (const d of inRel.filter((x) => x.role === 'ahci')) {
-      skip.add(lower(d.inf));
-      const cat = lower(joinRel(dirOf(d.inf), d.cat));
-      const shared = inRel.some((x) => x.role !== 'ahci' && lower(joinRel(dirOf(x.inf), x.cat)) === cat);
-      if (!shared) skip.add(cat);
+    const keepInf = new Set();
+    const keepCat = new Set();
+    for (const d of cands.filter((x) => x.release === r)) {
+      keepInf.add(lower(d.inf));
+      keepCat.add(lower(joinRel(dirOf(d.inf), d.cat)));
+      for (const c of d.companions) keepInf.add(lower(c));
     }
-    return list.filter((x) => x[0].startsWith(r + '/') && !skip.has(lower(x[0])));
+    const skipCat = new Set(inRel.filter((d) => !keepInf.has(lower(d.inf))).map((d) => lower(joinRel(dirOf(d.inf), d.cat))).filter((c) => !keepCat.has(c)));
+    return list.filter((x) => {
+      if (!x[0].startsWith(r + '/')) return false;
+      const n = lower(x[0]);
+      if (n.endsWith('.inf')) return keepInf.has(n);
+      return !skipCat.has(n);
+    });
   };
   const total = (rs) => rs.reduce((s, r) => s + filesOf(r).reduce((t, x) => t + x[1], 0), 0);
   let dropped = 0;
