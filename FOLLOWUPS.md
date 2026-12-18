@@ -3594,3 +3594,12 @@ branding sample (frames 1 and 2: navy menu at 1024 x 768, full logo, accent high
   `VTOY_SORT_CASE_SENSITIVE: "1"` would put the capital-W Windows files first (but also
   Hiren's HBCD_PE before them); not changed, as it is a menu behaviour change.
 - The footer shows the shop name only; the sample's phone number is not in the theme yet.
+
+### 36c. Release 0.92.0
+
+- 0.92.0 = branded boot menu (section 36), SystemRescue in the Boot tools list, and the light-theme
+  fix for the selected sidebar item (white text on pale orange was about 1.5:1; now the theme's
+  text colour).
+- Tested here: 29 brand tests, the 1,840-check drivers suite, launch check and audit-ui, and the
+  menu booted in real Ventoy 1.1.19 under QEMU (BIOS and UEFI). Not tested: Windows, real PCs,
+  Secure Boot. Bench steps are in section 36.
