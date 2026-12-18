@@ -59,20 +59,25 @@ function pageFor(dataUrl) {
   return 'data:text/html;base64,' + Buffer.from(html, 'utf8').toString('base64');
 }
 
-// True when the picture would barely show on the menu's background: nothing drawn, or
-// drawn mostly in colours too close to the background (a dark logo on navy).
-function tooFaint(rgba, bgHex) {
+// True when the picture would barely show on the menu's background: hardly anything
+// drawn, or its outline (opaque pixels next to see-through ones) mostly in colours too
+// close to the background, such as dark lettering on navy. Dark parts inside a bright
+// shape (the T in the TM logo) don't count: they never touch the background.
+function tooFaint(rgba, bgHex, width) {
+  const W = width || LOGO_W; const H = Math.floor(rgba.length / 4 / W);
   const bg = [1, 3, 5].map((i) => parseInt(bgHex.slice(i, i + 2), 16));
   const L = (c) => { const [r, g, b] = c.map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
   const lb = L(bg);
-  let seen = 0; let clear = 0;
-  for (let i = 0; i < rgba.length; i += 4) {
-    if (rgba[i + 3] < 128) continue;
-    seen++;
+  const solid = (x, y) => x >= 0 && y >= 0 && x < W && y < H && rgba[(y * W + x) * 4 + 3] >= 128;
+  let edge = 0; let faint = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (!solid(x, y) || (solid(x - 1, y) && solid(x + 1, y) && solid(x, y - 1) && solid(x, y + 1))) continue;
+    edge++;
+    const i = (y * W + x) * 4;
     const l = L([rgba[i], rgba[i + 1], rgba[i + 2]]);
-    if ((Math.max(l, lb) + 0.05) / (Math.min(l, lb) + 0.05) >= 2.5) clear++;
+    if ((Math.max(l, lb) + 0.05) / (Math.min(l, lb) + 0.05) < 2) faint++;
   }
-  return seen < 40 || clear / seen < 0.25;
+  return edge < 40 || faint / edge > 0.3;
 }
 
 const memo = new Map();
@@ -119,7 +124,7 @@ async function renderLogo(choice, opts) {
     if (!h || h.width !== LOGO_W || h.height !== LOGO_H) throw new Error('bad size');
     // Re-encode as plain 8-bit RGBA so GRUB can always read it.
     const dec = png.decode(out);
-    if (tooFaint(dec.rgba, o.bg || '#0e1b33')) throw new Error('faint');
+    if (tooFaint(dec.rgba, o.bg || '#0e1b33', LOGO_W)) throw new Error('faint');
     result = png.encode(LOGO_W, LOGO_H, dec.rgba, 4);
   } catch (e) {
     result = null;

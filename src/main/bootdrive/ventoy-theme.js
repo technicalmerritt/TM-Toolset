@@ -47,11 +47,12 @@ const iconFor = (id) => TOOL_ICON[id] || 'tool';
 // ---------------------------------------------------------------------------
 // Text and colours
 
-// Plain printable ASCII for theme.txt and ventoy.json. Quotes and backslashes would end
+// Plain printable ASCII for theme.txt and ventoy.json (accents are dropped from
+// letters first, so an accented e becomes a plain e). Quotes and backslashes would end
 // or escape a GRUB string, braces end a block, % is a printf conversion in a GRUB label
 // and @ starts Ventoy's special labels.
 function clean(s, max) {
-  return String(s == null ? '' : s).replace(/[^\x20-\x7E]+/g, ' ').replace(/["\\%@{}]/g, '').replace(/\s+/g, ' ').trim().slice(0, max || 70).trim();
+  return String(s == null ? '' : s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7E]+/g, ' ').replace(/["\\%@{}]/g, '').replace(/\s+/g, ' ').trim().slice(0, max || 70).trim();
 }
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -133,6 +134,37 @@ function boxSlices(prefix, color, r, lw, alpha) {
   ];
 }
 
+// A thin rounded bar (6 px, radius 3) drawn as the bottom band of a GRUB box that is
+// BAR_BOX px tall: the top slices are see-through above the band, so the box's content
+// height is 0 and only the band shows.
+const BAR_BOX = 28; const BAR_H = 6; const BAR_R = 3;
+function barSlices(prefix, color) {
+  const top = BAR_BOX - BAR_R;                 // height of nw, n, ne
+  const band0 = BAR_BOX - BAR_H;               // first row of the band
+  const make = (w, h, fill) => {
+    const px = Buffer.alloc(w * h * 4);
+    const [r, g, b] = rgb(color);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const a = fill(x, y);
+      if (!a) continue;
+      const o = (y * w + x) * 4; px[o] = r; px[o + 1] = g; px[o + 2] = b; px[o + 3] = Math.round(255 * a);
+    }
+    return png.encode(w, h, px, 4);
+  };
+  const R = BAR_R;
+  return [
+    { rel: prefix + 'nw.png', buf: make(R, top, (x, y) => (y < band0 ? 0 : cover(x, y - band0, R, R, R))) },
+    { rel: prefix + 'ne.png', buf: make(R, top, (x, y) => (y < band0 ? 0 : cover(x, y - band0, 0, R, R))) },
+    { rel: prefix + 'se.png', buf: make(R, R, (x, y) => cover(x, y, 0, 0, R)) },
+    { rel: prefix + 'sw.png', buf: make(R, R, (x, y) => cover(x, y, R, 0, R)) },
+    { rel: prefix + 'n.png', buf: make(1, top, (x, y) => (y < band0 ? 0 : 1)) },
+    { rel: prefix + 'e.png', buf: make(R, 1, () => 1) },
+    { rel: prefix + 's.png', buf: make(1, R, () => 1) },
+    { rel: prefix + 'w.png', buf: make(R, 1, () => 1) },
+    { rel: prefix + 'c.png', buf: make(1, 1, () => 1) },
+  ];
+}
+
 // Full-screen background: the design's vertical gradient (top, bg at 45%, bottom).
 function background(p) {
   const stops = [[0, p.top], [0.45, p.bg], [1, p.bottom]];
@@ -184,19 +216,21 @@ function themeTxt(p, o) {
   if (o.logo) L.push('+ image {', '  left = 342', '  top = 62', '  width = 340', '  height = 71', '  file = "logo.png"', '}', '');
   else if (o.title) label(152, 84, 720, 26, o.title, F.sel, p.text, 'center');
   L.push('+ image {', '  left = 152', '  top = 158', '  width = 720', '  height = 2', '  file = "rule.png"', '}', '');
-  L.push('+ boot_menu {', '  left = 152', '  top = 182', '  width = 720', '  height = 376',
+  L.push('+ boot_menu {', '  left = 152', '  top = 182', '  width = 720', '  height = 364',
     '  item_font = "' + F.item + '"', '  selected_item_font = "' + F.sel + '"',
     '  item_color = "' + p.text + '"', '  selected_item_color = "' + p.selText + '"',
     '  icon_width = 32', '  icon_height = 32', '  item_icon_space = 12',
     '  item_height = 32', '  item_padding = 0', '  item_spacing = 12',
     '  item_pixmap_style = "item_*.png"', '  selected_item_pixmap_style = "select_*.png"',
-    '  scrollbar = true', '  scrollbar_width = 6', '  scrollbar_thumb = "slider_*.png"', '}', '');
+    '  scrollbar = true', '  scrollbar_width = 6', '  scrollbar_slice = "center"', '  scrollbar_left_pad = 6', '  scrollbar_thumb = "slider_*.png"', '}', '');
   // Countdown, only while there is one: the bar, then GRUB's own wording under it (a
-  // second timeout bar with see-through pixmaps, so the text hides with the bar).
-  L.push('+ progress_bar {', '  id = "__timeout__"', '  left = 152', '  top = 568', '  width = 720', '  height = 6',
+  // second timeout bar with see-through pixmaps, so the text hides with the bar). GRUB
+  // makes a progress bar at least 28 px tall, so the bar's pixmaps are see-through
+  // except for a 6 px band at the bottom: it shows at 568 to 573.
+  L.push('+ progress_bar {', '  id = "__timeout__"', '  left = 152', '  top = 546', '  width = 720', '  height = 28',
     '  fg_color = "' + p.accent + '"', '  bg_color = "' + p.track + '"', '  border_color = "' + p.track + '"',
     '  bar_style = "bar_*.png"', '  highlight_style = "hl_*.png"', '  highlight_overlay = "true"', '}', '');
-  L.push('+ progress_bar {', '  id = "__timeout__"', '  left = 152', '  top = 578', '  width = 720', '  height = 22',
+  L.push('+ progress_bar {', '  id = "__timeout__"', '  left = 152', '  top = 575', '  width = 720', '  height = 28',
     '  text = "@TIMEOUT_NOTIFICATION_LONG@"', '  font = "' + F.count + '"', '  text_color = "' + p.count + '"',
     '  bar_style = "item_*.png"', '  highlight_style = "item_*.png"', '  highlight_overlay = "true"', '}', '');
   // Ventoy's own status labels (they show only while the mode is switched on).
@@ -284,8 +318,8 @@ function build(o) {
   files.push({ rel: 'rule.png', buf: png.encode(720, 2, solid(720, 2, p.accent, 140), 4) });
   files.push(...boxSlices('select_', p.accent, 4, 12));
   files.push(...boxSlices('item_', p.accent, 4, 12, 0));
-  files.push(...boxSlices('bar_', p.track, 3));
-  files.push(...boxSlices('hl_', p.accent, 3));
+  files.push(...barSlices('bar_', p.track));
+  files.push(...barSlices('hl_', p.accent));
   files.push(...boxSlices('slider_', p.accent, 3));
   for (const f of a.fonts) files.push(f);
   for (const i of a.icons) files.push({ rel: 'icons/' + i.name + '.png', buf: recolourIcon(i.buf, p.accent) });
