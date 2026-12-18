@@ -368,13 +368,17 @@ async function text(deps, job, maker, url, max) {
   catch (e) { throw netCode(maker, e); }
 }
 
-// Before the first download of a job: room on the system drive for both packs (each
-// download plus what it unpacks to, both held until the library is saved) and some
-// headroom. Each unpack is checked again against its listed size.
-async function checkSpace(deps, tmp) {
-  const need = SPACE.dell + SPACE.hp + SPACE.headroom;
+// Before the first pack download of a job (once each maker's list shows a pack is
+// actually needed): room on the system drive for that pack and every pack still to come
+// (each download plus what it unpacks to, all held until the library is saved) and some
+// headroom. Each unpack is checked again against its listed size. A shortage here ends
+// the whole job (`whole`), with nothing downloaded.
+async function checkSpace(deps, tmp, st, maker) {
+  if (st.spaceChecked) return;
+  st.spaceChecked = true;
+  const need = (maker === 'dell' ? SPACE.dell + SPACE.hp : SPACE.hp) + SPACE.headroom;
   const free = await freeBytes(deps, tmp);
-  if (free != null && free < need) throw spaceError(tmp, need);
+  if (free != null && free < need) throw Object.assign(spaceError(tmp, need), { whole: true });
 }
 
 async function fetchDell(deps, job, tmp, prev, st, say) {
@@ -394,6 +398,7 @@ async function fetchDell(deps, job, tmp, prev, st, say) {
   const had = prev && prev.packs && prev.packs.dell;
   if (had && had.releaseId === info.releaseId && had.version === info.version && await hasFolder(st.libDir && path.join(st.libDir, D.PACK_DIRS.dell))) return { code: 'same', info };
   if (info.size > D.LIMITS.dellPack) throw dErr('dell-big', "Dell's pack is larger than expected.");
+  await checkSpace(deps, tmp, st, 'dell');
   const file = path.join(tmp, 'dell-winpe.cab');
   const label = "Downloading Dell's WinPE driver pack";
   say(label + '…', 0);
@@ -438,6 +443,7 @@ async function fetchHp(deps, job, tmp, prev, st, say) {
   let cva;
   try { cva = C.parseCva(await text(deps, job, 'hp', C.hpSoftpaqUrl(pick.sp, 'cva'), D.LIMITS.cva), { sp: pick.sp, winpe: true }); }
   catch (e) { if (e && /^(ECANCELLED|hp-offline)$/.test(e.code)) throw e; throw dErr('hp-cva', (e && e.message) || "HP's checksum file couldn't be read."); }
+  await checkSpace(deps, tmp, st, 'hp');
   const url = C.hpSoftpaqUrl(pick.sp, 'exe');
   const file = path.join(tmp, softpaq + '.exe');
   const label = "Downloading HP's WinPE driver pack";
@@ -620,8 +626,7 @@ async function fetchPacks(deps, job, opts) {
     const prevRead = await D.readIndex(libDir).catch(() => ({ state: 'damaged', index: null }));
     const prev = prevRead.state === 'ready' ? prevRead.index : null;
     tmp = await deps.bootLockedDir('tm-drv-');
-    const st = { libDir };
-    await checkSpace(deps, tmp);
+    const st = { libDir, spaceChecked: false };
     for (const maker of ['dell', 'hp']) {
       try {
         const r = await (maker === 'dell' ? fetchDell : fetchHp)(deps, job, tmp, prev, st, say);
@@ -633,6 +638,7 @@ async function fetchPacks(deps, job, opts) {
         } else logs.push(maker + ' ' + D.ascii(r.info && r.info.version, 12) + ' same');
       } catch (e) {
         if (job.cancelled || (e && e.code === 'ECANCELLED')) throw dErr('ECANCELLED', 'Cancelled.');
+        if (e && e.whole) throw e;
         const code = e && e.code === 'ESPACE' ? maker + '-space' : (e && typeof e.code === 'string' && /^(dell|hp)-/.test(e.code) ? e.code : maker + '-' + ((e && e.code) || 'error'));
         res[maker] = code;
         logs.push(maker + ' ' + code + (e && e.log ? ' (' + e.log + ')' : ''));
