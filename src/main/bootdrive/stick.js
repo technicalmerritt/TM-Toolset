@@ -28,6 +28,11 @@ const VENTOY = {
 const MIN_STICK_BYTES = 7.5e9;                 // sold as "8 GB"
 const MARKER = 'tm-bootdrive.json';            // in <stick>:\ventoy, written by TM Toolset
 const SEARCH_ROOT = '/TM-Boot';                // where Ventoy looks: the Windows and Tools folders inside it
+// Storage drivers' automatic loading: Ventoy unpacks the archive to X:\ when a Windows
+// installer under /TM-Boot/Windows starts, and offers the template. Ventoy passes the
+// archive path to 7za unquoted, so neither name may contain a space.
+const DRIVERS_ZIP = '/ventoy/TM-storage-drivers.zip';
+const DRIVERS_XML = '/ventoy/script/TM-storage-drivers.xml';
 
 // -1, 0 or 1. Anything that isn't dotted numbers compares as 0.0.0.
 function cmpVer(a, b) {
@@ -154,7 +159,23 @@ function ventoyJson(files, opts) {
   };
   const alias = (files || []).filter((f) => f && f.file && ascii(f.alias)).map((f) => ({ image: SEARCH_ROOT + '/' + (f.dir === 'Tools' ? 'Tools' : 'Windows') + '/' + f.file, alias: ascii(f.alias) }));
   if (alias.length) doc.menu_alias = alias;
+  // o.drivers: only when the marker says autoLoad and both files are on the stick
+  // (driversFilesPresent). No autosel or timeout, so Ventoy asks every time and waits.
+  if (o.drivers) {
+    doc.injection = [{ parent: SEARCH_ROOT + '/Windows', archive: DRIVERS_ZIP }];
+    doc.auto_install = [{ parent: SEARCH_ROOT + '/Windows', template: [DRIVERS_XML] }];
+  }
   return JSON.stringify(doc, null, 2) + '\n';
+}
+
+// True when the automatic-loading archive and template are both on the stick as plain
+// files (never a link). `root` is the stick's root, e.g. 'E:\\'.
+async function driversFilesPresent(root) {
+  for (const rel of [DRIVERS_ZIP, DRIVERS_XML]) {
+    const st = await rawFsp.lstat(path.join(root, ...rel.split('/').filter(Boolean))).catch(() => null);
+    if (!st || !st.isFile() || st.isSymbolicLink()) return false;
+  }
+  return true;
 }
 
 async function readMarker(letter) {
@@ -254,4 +275,4 @@ function runVentoy(root, mode, number, onPercent, timeoutMs) {
   });
 }
 
-module.exports = { plainOrMissing, TOOLSET_DIR, COPYING, fileTarget, readToolset, VENTOY, MARKER, SEARCH_ROOT, MIN_STICK_BYTES, cmpVer, stickKey, firstVolume, erasePhrase, classify, ventoyJson, readMarker, treeSize, copyTree, ventoyRoot, runVentoy };
+module.exports = { plainOrMissing, TOOLSET_DIR, COPYING, fileTarget, readToolset, VENTOY, MARKER, SEARCH_ROOT, DRIVERS_ZIP, DRIVERS_XML, driversFilesPresent, MIN_STICK_BYTES, cmpVer, stickKey, firstVolume, erasePhrase, classify, ventoyJson, readMarker, treeSize, copyTree, ventoyRoot, runVentoy };

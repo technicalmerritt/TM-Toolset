@@ -2299,7 +2299,10 @@ function registerIpc() {
       await bootStick.plainOrMissing(vdir, true);
       await bootStick.plainOrMissing(path.join(vdir, 'ventoy.json'), false);
       const { menu } = await bootMenu(ctx.dir, await bootdrive.readManifest(ctx.dir), ctx);
-      await fsp.writeFile(path.join(vdir, 'ventoy.json'), bootStick.ventoyJson(menu, { localAccount: !!marker.localAccount, skipChecks: !!marker.skipChecks }), 'utf8');
+      // Storage drivers' automatic loading stays in the menu only while the marker asks for
+      // it and both of its files are really on the stick.
+      const drivers = marker.autoLoad === true && await bootStick.driversFilesPresent(L + ':\\');
+      await fsp.writeFile(path.join(vdir, 'ventoy.json'), bootStick.ventoyJson(menu, { localAccount: !!marker.localAccount, skipChecks: !!marker.skipChecks, drivers }), 'utf8');
     } catch (e) { tmLog('bootdrive', 'menu', 'failed', (e && e.code) || 'error'); }
   }
 
