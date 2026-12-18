@@ -27,6 +27,8 @@ const LIGHT = '#f3f3f4';                         // normal text
 const DARK = '#16202e';                          // text on the accent
 const DEFAULT_BRAND = 'Technical Merritt Computer Services';
 const WINDOWS_TIP = 'Installs Windows. Nothing is erased until you choose a drive in Setup.';
+const NO_NAME_TITLE = 'Boot menu';
+const FONTS_LICENCE = 'FONTS-LICENSE.txt';         // copied next to the fonts on every stick
 
 // The GRUB fonts in theme-assets (grub-mkfont, printable ASCII only). Ventoy draws its
 // tip line and its version line with labels that ask for the font "Unknown Regular 16",
@@ -75,10 +77,15 @@ function contrast(a, b) { const x = lum(a); const y = lum(b); return (Math.max(x
 
 // The colours used, from the white-label theme. The background is the theme's only
 // when white text reads well on it (7:1); otherwise the navy of the approved design.
+// The accent fills the selected row, the rule, the countdown bar and the scroll thumb,
+// so a dark accent (fine in an app with a light background) is lightened until it
+// stands out from the menu's dark background (3:1).
+const ACCENT_MIN = 3;
 function palette(theme) {
   const t = theme || {};
   const bg = typeof t.bg === 'string' && HEX.test(t.bg) && contrast(LIGHT, t.bg) >= 7 ? t.bg.toLowerCase() : DEFAULT_BG;
-  const accent = typeof t.accent === 'string' && HEX.test(t.accent) ? t.accent.toLowerCase() : DEFAULT_ACCENT;
+  let accent = typeof t.accent === 'string' && HEX.test(t.accent) ? t.accent.toLowerCase() : DEFAULT_ACCENT;
+  for (let i = 0; i < 12 && contrast(accent, bg) < ACCENT_MIN; i++) accent = mix(accent, '#ffffff', 0.15);
   const selText = contrast(DARK, accent) >= contrast(LIGHT, accent) ? DARK : LIGHT;
   const navy = bg === DEFAULT_BG;
   let tip = accent === DEFAULT_ACCENT ? '#ffb58a' : mix(accent, '#ffffff', 0.45);
@@ -295,6 +302,7 @@ function assets() {
   if (!assetCache) {
     assetCache = {
       fonts: FONTS.map((f) => ({ rel: f.file, buf: fs.readFileSync(path.join(ASSETS, f.file)) })),
+      licence: { rel: FONTS_LICENCE, buf: fs.readFileSync(path.join(ASSETS, FONTS_LICENCE)) },
       icons: ICONS.map((n) => ({ name: n, buf: fs.readFileSync(path.join(ASSETS, 'icons', n + '.png')) })),
     };
   }
@@ -321,7 +329,9 @@ function build(o) {
   const footer = clean(opt.footer, 60);
   const a = assets();
   const files = [];
-  files.push({ rel: 'theme.txt', buf: Buffer.from(themeTxt(p, { logo: !!logo, title, footer }) + '\n', 'ascii') });
+  // Never an empty header: with no picture and no name (no shop name set and the shop's
+  // own logo could not be drawn), a plain heading stands in.
+  files.push({ rel: 'theme.txt', buf: Buffer.from(themeTxt(p, { logo: !!logo, title: title || (logo ? '' : NO_NAME_TITLE), footer }) + '\n', 'ascii') });
   files.push({ rel: 'background.png', buf: background(p) });
   if (logo) files.push({ rel: 'logo.png', buf: logo });
   files.push({ rel: 'rule.png', buf: png.encode(720, 2, solid(720, 2, p.accent, 140), 4) });
@@ -331,8 +341,10 @@ function build(o) {
   files.push(...barSlices('hl_', p.accent));
   files.push(...boxSlices('slider_', p.accent, 3));
   for (const f of a.fonts) files.push(f);
+  // The DejaVu / Bitstream Vera licence goes with every copy of the fonts.
+  files.push(a.licence);
   for (const i of a.icons) files.push({ rel: 'icons/' + i.name + '.png', buf: recolourIcon(i.buf, p.accent) });
   return { files, json: jsonKeys(p, opt.menu), palette: p };
 }
 
-module.exports = { THEME_DIR, FONTS, ICONS, TOOL_ICON, WINDOWS_TIP, DEFAULT_BG, DEFAULT_ACCENT, DEFAULT_BRAND, iconFor, clean, palette, contrast, recolourIcon, themeTxt, jsonKeys, brandText, build };
+module.exports = { THEME_DIR, FONTS, FONTS_LICENCE, NO_NAME_TITLE, ICONS, TOOL_ICON, WINDOWS_TIP, DEFAULT_BG, DEFAULT_ACCENT, DEFAULT_BRAND, iconFor, clean, palette, contrast, recolourIcon, themeTxt, jsonKeys, brandText, build };
