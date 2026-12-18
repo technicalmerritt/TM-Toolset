@@ -1,6 +1,6 @@
 {
-  "version": "0.91.0",
-  "notes": "Storage drivers on the boot stick: get Dell and HP's storage driver packs (checked and signed), look up a laptop's driver, add your own, put them on every stick in TM-Tools\\Drivers\\Storage or copy them to any stick, and load them from Boot repair in a rescue system. Automatic loading in Windows Setup is marked Bench test first.",
-  "zip": "tmtoolset-app-0.91.0.zip",
-  "sha256": "b0eb6ea28f873866855cd6213fb5891272f97876c81c12f451d52e5e3f32ce6a"
+  "version": "0.92.0",
+  "notes": "Boot sticks now get a boot menu in your logo and colours (untick 'Show my logo and colours on the boot menu' for Ventoy's own). SystemRescue added to the boot tools for getting files off failing drives. Light themes: the selected sidebar item is readable again.",
+  "zip": "tmtoolset-app-0.92.0.zip",
+  "sha256": "4ff19ed75cb7dbc4e2c28dacc3e2aaed2b5bad6eb210a54028f6c4b0dde57fbf"
 }
