@@ -3475,3 +3475,84 @@ reviews (safety and correctness) found 14 issues, all fixed. **Nothing has run o
 0.91.0 ships the storage drivers (section 35) on top of 0.90.1. The "Load them automatically"
 tick is marked "Bench test first": until bench steps 5 to 9 pass, use the drivers through Load
 driver (the READ-ME steps) and Boot repair's button rather than relying on automatic loading.
+
+## 36. Branded boot menu (Ventoy theme) and SystemRescue
+
+Not released yet (branch `feat/rescue-brand`, no version bump). Built to the approved boot
+branding sample (frames 1 and 2: navy menu at 1024 x 768, full logo, accent highlight bar).
+
+**What was built**
+
+- `bootdrive/ventoy-theme.js` writes a GRUB gfxmenu theme to `<stick>\ventoy\theme\tm\`:
+  `theme.txt`, a gradient `background.png`, `logo.png`, the accent rule, the 9-slice highlight
+  (`select_*`), see-through `item_*`, the countdown bar (`bar_*`, `hl_*`), the scroll thumb
+  (`slider_*`), five GRUB fonts and seven icons. It also gives the `ventoy.json` keys `theme`
+  (file, gfxmode 1024x768, display_mode GUI, fonts, version-text colour), `menu_class`
+  (Windows folder, each known tool by file-name key, Tools folder fallback) and `menu_tip`
+  (colour set; the Windows tip on the folder and on every Windows ISO; one tip per known tool).
+- White-label: the logo, name and accent come from Settings > Branding (`cleanTheme`). The
+  background is the theme's only when white text reads well on it (7:1), otherwise navy. The
+  selected-row text is dark on a light accent and light on a dark accent. Icons are recoloured
+  to the accent. The TM name and TM logo only appear together (same rule as the report). With
+  no usable logo, or a logo whose outline is too dark for the navy menu (for example the
+  Oaklands logo), the shop name is shown as text in its place.
+- `bootdrive/logo-png.js` draws the logo to a 340 x 71 PNG in a hidden offscreen window:
+  sandboxed, JavaScript off, its own in-memory session that refuses everything but `data:`,
+  8-second timeout, always destroyed. If it fails, the name is shown as text.
+- Every text that goes into `theme.txt` or `ventoy.json` is cut to plain ASCII without quotes,
+  backslashes, braces, `%` or `@` (GRUB labels are printf templates; `@@` reads a GRUB
+  variable), 60 characters for the name and 70 for tips.
+- Both places that write `ventoy.json` (Make, and the menu rewrite used by tools, drivers and
+  a stick running TM Toolset) write the theme files first, never through a link, and add the
+  theme keys only if that worked. If the files can't be written, a code is logged and the stick
+  keeps Ventoy's own menu. The marker gains `brandMenu`; the Make screen has a new tick box,
+  "Show my logo and colours on the boot menu", on by default. Unticked, `ventoy.json` is
+  byte-identical to 0.91.0 (old theme files stay on the stick but are not used).
+- Fonts: DejaVu Sans made with `grub-mkfont -r 0x20-0x7E` (DejaVu Sans Regular 12, 14, 16, 18
+  and DejaVu Sans Bold 18), 15 KB in total, licence in `theme-assets/FONTS-LICENSE.txt`.
+- Icons: original flat 32 x 32 glyphs (monitor with download arrow, memory chip, lifebuoy,
+  drives, terminal, drive with cross, wrench). No vendor logos and never the cog icon files.
+- New boot tool card: **SystemRescue** (Copy and rescue disks), and a short `tip` on every
+  catalogue entry for the boot menu.
+- No new IPC channels (327 handlers, unchanged).
+
+**Tested here (Linux container)**
+
+- 18 new Node tests (theme contents and syntax, fonts, every referenced file produced, ASCII
+  output, hostile shop names, colour fallbacks, PNG decoding and accent pixmaps, `ventoy.json`
+  unchanged without the theme, the documented keys with it, SystemRescue, main.js wiring, the
+  theme writer run against a folder with links in it, preload/handler parity). The existing
+  storage-drivers suites still pass (1,840 tests; one static check updated for the new
+  `theme` argument).
+- The theme was booted in **upstream GRUB 2.12 under QEMU, BIOS and UEFI (OVMF)**, with the
+  Ventoy-only lines swapped for plain labels. It matches the approved frame: logo, rule,
+  highlight, icons, countdown bar and text, tip line, hotkey line, footer. A white-label run
+  (green accent, white app background, hostile name) fell back to navy and recoloured correctly.
+- Not tested: real Ventoy. Its GRUB is 2.04 with Ventoy changes; the `menu-tip-*` lines, the
+  `@VTOY_*@` labels, `menu_class` and `menu_tip` only work there. A stick-like folder for that
+  test is made by `brand-tests/preview-theme.js` in the scratchpad (kept outside the repo).
+
+**Still to do on Windows and the bench**
+
+1. Make a stick on Windows with the tick on. Check `ventoy\theme\tm\` (61 files with a logo)
+   and the `theme`, `menu_class` and `menu_tip` blocks in `ventoy\ventoy.json`. Check the log
+   says `theme ok ... logo`.
+2. Boot it on a **BIOS** PC, a **UEFI** PC and a **UEFI PC with Secure Boot** on. On each: the
+   branded menu shows (not Ventoy's blue text menu), the logo is sharp, icons show, the tip line
+   changes with the highlighted entry, F1 to F6 still work, and the "Boot in normal mode" menu
+   picks up the theme. On Secure Boot, note the key enrolment screens the first time.
+3. With a custom shop name and accent in Settings > Branding, make again: the name, colours and
+   icons follow. With a dark logo, the name shows as text.
+4. Untick the box and make again: Ventoy's default menu, and `ventoy.json` has no theme keys.
+5. Add SystemRescue from its card (amd64 ISO), put it on the stick and boot it, including once
+   with Secure Boot on (Ventoy asks to enrol its key the first time).
+6. If a PC shows the text menu instead, press F7 in Ventoy and note the model: some old BIOS
+   PCs can't do 1024 x 768. A fallback (`display_mode` CLI) may be needed.
+
+**Open questions for the owner**
+
+- The countdown only shows if a timeout is set. No timeout was added: a stick that boots a
+  Windows installer on its own is risky. The 10-second countdown to TM Rescue in the sample
+  waits for TM Rescue itself.
+- The tip line is left-aligned at the list's text (Ventoy has no setting to centre it).
+- The footer shows the shop name only; the sample's phone number is not in the theme yet.
