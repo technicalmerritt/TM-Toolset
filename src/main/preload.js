@@ -636,6 +636,25 @@ contextBridge.exposeInMainWorld('bootdrive', {
   },
 });
 
+// TM Rescue builder (Boot drive tab, bench PC). The page sends an ISO file name from
+// the library, a certificate choice ('both' | '2023' | '2011') or a build name; main
+// works out every path and never sends one back.
+const rbStr = (v, n) => String(v == null ? '' : v).slice(0, n);
+const rbCert = (v) => (['both', '2023', '2011'].includes(String(v)) ? String(v) : 'both');
+contextBridge.exposeInMainWorld('rescueBuild', {
+  ready: (iso, cert, fresh) => ipcRenderer.invoke('rescueBuild:ready', { iso: rbStr(iso, 160), cert: rbCert(cert), fresh: fresh === true }),
+  prepare: (iso, cert) => ipcRenderer.invoke('rescueBuild:prepare', { iso: rbStr(iso, 160), cert: rbCert(cert) }),
+  status: () => ipcRenderer.invoke('rescueBuild:status'),
+  cancel: () => ipcRenderer.invoke('rescueBuild:cancel'),
+  show: () => ipcRenderer.invoke('rescueBuild:show'),
+  reset: () => ipcRenderer.invoke('rescueBuild:reset'),
+  builds: () => ipcRenderer.invoke('rescueBuild:builds'),
+  markPassed: (name) => ipcRenderer.invoke('rescueBuild:markPassed', { name: rbStr(name, 40) }),
+  remove: (name, confirm) => ipcRenderer.invoke('rescueBuild:remove', { name: rbStr(name, 40), confirm: rbStr(confirm, 40) }),
+  openLog: () => ipcRenderer.invoke('rescueBuild:openLog'),
+  logToFeedback: () => ipcRenderer.invoke('rescueBuild:logToFeedback'),
+});
+
 // Boot repair: rebuild a customer drive's Windows boot files (bench PC or rescue stick).
 // The page only ever sends back a key from the last scan or a plan id, plus Drive
 // Health's reading of the same disk as a state and a percentage (never a serial).

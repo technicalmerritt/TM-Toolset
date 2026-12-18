@@ -31,6 +31,8 @@ window.addEventListener('DOMContentLoaded', () => {
   let drv = null;         // the storage drivers in the library (bootdrive:list data.drivers)
   let wantDrivers = null; // Storage drivers: ticked by default when they are ready
   let wantAuto = null;    // Load them automatically: null = not touched, so it follows the stick
+  let rsc = null;         // the TM Rescue build main would put on (bootdrive:list data.rescue)
+  let wantRescue = null;  // TM Rescue: ticked by default when there is a build
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -164,7 +166,16 @@ window.addEventListener('DOMContentLoaded', () => {
       const size = t.size >= 1073741824 ? t.sizeGB + ' GB' : Math.max(1, Math.round(t.size / 1048576)) + ' MB';
       els.items.appendChild(checkRow(pickedTools.has(t.file), false, t.name + (t.version ? ' ' + t.version : ''), 'Boot tool · ' + t.file, size, (on) => { if (on) pickedTools.add(t.file); else pickedTools.delete(t.file); }));
     });
+    if (rsc) els.items.appendChild(rescueRow());
     if (drv) { els.items.appendChild(driversRow()); els.items.appendChild(autoRow()); }
+  }
+
+  // TM Rescue: main picks the build (the newest that passed on a real PC, 2023 first).
+  const rescueOn = () => !!rsc && !!wantRescue;
+  function rescueRow() {
+    const tested = rsc.tested === 'bench' ? 'passed on a real PC' : 'not tested on a real PC yet';
+    return checkRow(rescueOn(), false, 'TM Rescue', rsc.name + ' (' + rsc.variant + '), ' + tested + '. It goes in TM-Boot\\Rescue and is first in the boot menu.',
+      rsc.size >= 1073741824 ? Math.round((rsc.size / 1073741824) * 10) / 10 + ' GB' : Math.max(1, Math.round(rsc.size / 1048576)) + ' MB', (on) => { wantRescue = on; });
   }
 
   function chosenBytes() {
@@ -173,6 +184,7 @@ window.addEventListener('DOMContentLoaded', () => {
     tools.forEach((t) => { if (pickedTools.has(t.file)) n += t.size || 0; });
     if (wantApp && data.app && data.app.available) n += data.app.bytes || 0;
     if (driversOn()) n += drv.bytes || 0;
+    if (rescueOn()) n += rsc.size || 0;
     if (autoOn()) n += drv.injectBytes || 0;
     return n;
   }
@@ -276,6 +288,8 @@ window.addEventListener('DOMContentLoaded', () => {
       else [...picked].forEach((f) => { if (!names.has(f)) picked.delete(f); });
       tools = Array.isArray(rl.data.tools) ? rl.data.tools : [];
       drv = rl.data.drivers || null;
+      rsc = rl.data.rescue && typeof rl.data.rescue.name === 'string' ? rl.data.rescue : null;
+      if (wantRescue === null) wantRescue = !!rsc;
       if (wantDrivers === null) wantDrivers = drvReady();
       const tnames = new Set(tools.map((t) => t.file));
       if (pickedTools === null) pickedTools = new Set(tools.map((t) => t.file));
@@ -317,6 +331,7 @@ window.addEventListener('DOMContentLoaded', () => {
     bits.push(d.mode === 'erase' ? 'It was erased and made bootable with Ventoy ' + d.ventoy + '.' : d.upgraded ? 'Its boot loader was updated to Ventoy ' + d.ventoy + '.' : 'Its boot loader was left as it is.');
     bits.push(plural(d.copied, 'file was', 'files were') + ' copied and checked' + (d.skipped ? ', ' + d.skipped + ' already there' : '') + '; ' + plural(d.onStick, 'Windows installer', 'Windows installers') + (d.toolsOnStick ? ' and ' + plural(d.toolsOnStick, 'boot tool', 'boot tools') : '') + ' on it now.');
     if (d.app) bits.push('TM Toolset was copied to the TM-Toolset folder.');
+    if (d.rescue) bits.push('TM Rescue is in TM-Boot\\Rescue' + (d.rescue.first ? ' and starts first in the boot menu.' : '.'));
     if (d.drivers && d.drivers.failed) {
       bits.push('The storage drivers were not copied: ' + String(d.drivers.error || 'something went wrong. Try again.'));
     } else if (d.drivers) {
@@ -353,7 +368,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (window.TMActivity) window.TMActivity.start('bootdrive:make', 'Making a boot stick', 'bootdrive');
     let r;
     try {
-      r = await window.bootdrive.make({ key: s.key, seen: s.seen, confirm: els.type.value, files: items.filter((i) => picked.has(i.file)).map((i) => i.file), tools: tools.filter((t) => pickedTools.has(t.file)).map((t) => t.file), app: !!wantApp, keys: !!wantKeys, drivers: driversOn(), autoLoad: autoOn(), localAccount: els.local.checked, skipChecks: els.skip.checked, brandMenu: els.brand ? els.brand.checked : true });
+      r = await window.bootdrive.make({ key: s.key, seen: s.seen, confirm: els.type.value, files: items.filter((i) => picked.has(i.file)).map((i) => i.file), tools: tools.filter((t) => pickedTools.has(t.file)).map((t) => t.file), app: !!wantApp, keys: !!wantKeys, drivers: driversOn(), autoLoad: autoOn(), rescue: rescueOn(), localAccount: els.local.checked, skipChecks: els.skip.checked, brandMenu: els.brand ? els.brand.checked : true });
     } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
     if (window.TMActivity) window.TMActivity.end('bootdrive:make');
     els.type.value = '';
@@ -385,7 +400,7 @@ window.addEventListener('DOMContentLoaded', () => {
     els.done.hidden = true;
     if (!on) wantKey = null;
     // Ticks start again each time, so an installer or tool added since is ticked too.
-    if (on) { picked = null; pickedTools = null; wantDrivers = null; wantAuto = null; }
+    if (on) { picked = null; pickedTools = null; wantDrivers = null; wantAuto = null; wantRescue = null; }
     if (on) { data = null; selKey = null; els.body.hidden = true; load(); els.back.focus(); } else { els.open.focus(); document.dispatchEvent(new CustomEvent('tm-bootdrive-home')); }
   }
 
