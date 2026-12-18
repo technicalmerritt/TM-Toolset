@@ -290,11 +290,23 @@ async function checkCats(deps, job, tmp, releases) {
 // ---------------------------------------------------------------------------
 // Unpacking with the bundled 7za
 
+// Free bytes on the drive that holds `dir`. A folder that doesn't exist yet (a first copy
+// to a stick) is measured at the nearest folder above it that does.
 async function freeBytes(deps, dir) {
   try {
     if (deps.freeBytes) return await deps.freeBytes(dir);
-    const s = await fsp.statfs(dir);
-    return Number(s.bavail) * Number(s.bsize);
+    let d = path.resolve(String(dir));
+    for (let i = 0; i < 64; i++) {
+      try {
+        const s = await fsp.statfs(d);
+        return Number(s.bavail) * Number(s.bsize);
+      } catch (e) {
+        const up = path.dirname(d);
+        if (!e || e.code !== 'ENOENT' || up === d) return null;
+        d = up;
+      }
+    }
+    return null;
   } catch { return null; }
 }
 const driveOf = (p) => { const m = /^([A-Za-z]):/.exec(String(p || '')); return m ? m[1].toUpperCase() + ':' : 'the system drive'; };
@@ -413,7 +425,15 @@ async function fetchHp(deps, job, tmp, prev, st, say) {
   const pick = C.hpPickPack(html);
   const softpaq = 'sp' + pick.sp;
   const had = prev && prev.packs && prev.packs.hp;
-  if (had && had.softpaq === softpaq && await hasFolder(st.libDir && path.join(st.libDir, D.PACK_DIRS.hp))) return { code: 'same', info: pick };
+  const hadHp = had && await hasFolder(st.libDir && path.join(st.libDir, D.PACK_DIRS.hp));
+  if (hadHp && had.softpaq === softpaq) return { code: 'same', info: pick };
+  // The pin (HP's page unreadable, or listing nothing as new as the pin) never replaces a
+  // pack the library already has that is at least as new: it is kept as it is.
+  const hadSp = hadHp ? /^sp(\d{1,6})$/.exec(String(had.softpaq || '')) : null;
+  if (pick.pinned && hadSp && Number(hadSp[1]) >= pick.sp) {
+    if (st.hpIndexFailed) throw dErr('hp-index', "HP's list couldn't be read.");
+    return { code: 'same', info: { version: had.version, sp: Number(hadSp[1]) } };
+  }
   // The page couldn't be read and there is nothing to compare with: the pin is fetched.
   let cva;
   try { cva = C.parseCva(await text(deps, job, 'hp', C.hpSoftpaqUrl(pick.sp, 'cva'), D.LIMITS.cva), { sp: pick.sp, winpe: true }); }
@@ -559,6 +579,7 @@ function problemText(maker, code) {
     case 'sig': return M + "'s pack wasn't signed by " + (maker === 'hp' ? 'HP Inc.' : 'Dell') + ', so it was thrown away.';
     case 'catalogue-sig': return M + "'s list of driver packs wasn't signed by Dell, so it wasn't used. Try again later.";
     case 'catalogue': return M + "'s list of driver packs couldn't be read, so its pack wasn't fetched. Try again later.";
+    case 'index': return M + "'s list of driver packs couldn't be read, so the " + M + ' pack was left as it was. Try again later.';
     case 'cva': return M + "'s checksum file couldn't be read, so its pack wasn't fetched. Try again later.";
     case 'tail': return "HP's pack had unexpected data in it, so it was thrown away.";
     case '7z': return maker === 'hp' ? "HP's pack couldn't be unpacked by the 7-Zip inside TM Toolset." : "Dell's pack couldn't be unpacked by the 7-Zip inside TM Toolset.";

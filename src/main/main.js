@@ -3021,7 +3021,9 @@ function registerIpc() {
       }
 
       // Storage drivers into TM-Tools\\Drivers\\Storage (4.5), then automatic loading (4.8):
-      // switched on when ticked, off when unticked on a stick that had it.
+      // switched on when ticked, off when unticked on a stick that had it. A problem with
+      // either never stops the Make: the keys, TM Toolset and the boot menu still go on,
+      // and the done text says what happened to the drivers (only Stop ends it here).
       let drvDone = null;
       if (wantDrivers) {
         stage++;
@@ -3031,32 +3033,48 @@ function registerIpc() {
         const layout = ours ? 'boot' : 'plain';
         let dtmp = null;
         try {
-          dtmp = await bootLockedDir('tm-drv-');
-          const r = await bootDriversStick.copyDriversTo(bootDrvDeps, job, drvLib, root, {
-            layout, tmp: dtmp, version: app.getVersion(),
-            onBytes: (n, t) => say('Copying the storage drivers · ' + Math.round(n / 1048576) + ' of ' + Math.max(1, Math.round(t / 1048576)) + ' MB', t ? Math.round((n / t) * 100) : -1),
-          });
-          drvDone = { copied: r.copied, keptOld: r.keptOld, autoLoad: false };
-          if (ours) {
-            const m = await bootDriversStick.readMarkerAt(root);
-            if (wantAuto) {
-              say('Setting up automatic loading…', -1);
-              // A freshly erased stick has no ventoy folder or marker yet: both are made here
-              // (with this run's settings) so the menu written next is already right.
-              await fsp.mkdir(path.join(root, 'ventoy'), { recursive: true });
-              await bootDriversStick.writeMarkerAt(root, { localAccount: !!a.localAccount, skipChecks: !!a.skipChecks });
-              await bootDriversStick.setAutoLoad(bootDrvDeps, job, root, true, { src: drvLib, tmp: dtmp, writeMenu: bootStickMenuWrite });
-              drvDone.autoLoad = true;
-            } else if (m && m.autoLoad === true) {
-              say('Switching automatic loading off…', -1);
-              await bootDriversStick.setAutoLoad(bootDrvDeps, job, root, false, { writeMenu: bootStickMenuWrite });
-            }
+          let r = null;
+          try {
+            dtmp = await bootLockedDir('tm-drv-');
+            r = await bootDriversStick.copyDriversTo(bootDrvDeps, job, drvLib, root, {
+              layout, tmp: dtmp, version: app.getVersion(),
+              onBytes: (n, t) => say('Copying the storage drivers · ' + Math.round(n / 1048576) + ' of ' + Math.max(1, Math.round(t / 1048576)) + ' MB', t ? Math.round((n / t) * 100) : -1),
+            });
+          } catch (e) {
+            if (job.cancelled || (e && e.code === 'ECANCELLED')) throw new Error('Cancelled.');
+            tmLog('bootdrive', 'make-drivers', 'failed', String((e && e.code) || 'error').slice(0, 20));
+            drvDone = { failed: true, error: bootDriversStick.copyError(e, L + ':', layout) };
           }
-          tmLog('bootdrive', 'make-drivers', 'ok', layout + ', ' + r.copied + ' copied, ' + r.skipped + ' already there, ' + r.removed + ' old removed' + (drvDone.autoLoad ? ', autoload on' : ''));
-        } catch (e) {
-          if (job.cancelled || (e && e.code === 'ECANCELLED')) throw new Error('Cancelled.');
-          tmLog('bootdrive', 'make-drivers', 'failed', String((e && e.code) || 'error').slice(0, 20));
-          throw new Error((srcs.length ? 'The installers were copied, but the storage drivers were not. ' : '') + bootDriversStick.copyError(e, L + ':', layout) + ' Choose the stick again to finish.');
+          if (r) {
+            drvDone = { copied: r.copied, upToDate: !r.copied && !r.removed, keptOld: r.keptOld, autoLoad: false };
+            if (ours) {
+              let turning = '';
+              try {
+                const m = await bootDriversStick.readMarkerAt(root);
+                if (wantAuto) {
+                  turning = 'on';
+                  say('Setting up automatic loading…', -1);
+                  // A freshly erased stick has no ventoy folder or marker yet: both are made here
+                  // (with this run's settings) so the menu written next is already right.
+                  await fsp.mkdir(path.join(root, 'ventoy'), { recursive: true });
+                  await bootDriversStick.writeMarkerAt(root, { localAccount: !!a.localAccount, skipChecks: !!a.skipChecks });
+                  await bootDriversStick.setAutoLoad(bootDrvDeps, job, root, true, { src: drvLib, tmp: dtmp, writeMenu: bootStickMenuWrite });
+                  drvDone.autoLoad = true;
+                } else if (m && m.autoLoad === true) {
+                  turning = 'off';
+                  say('Switching automatic loading off…', -1);
+                  await bootDriversStick.setAutoLoad(bootDrvDeps, job, root, false, { writeMenu: bootStickMenuWrite });
+                }
+              } catch (e) {
+                if (job.cancelled || (e && e.code === 'ECANCELLED')) throw new Error('Cancelled.');
+                const code = String((e && e.code) || 'error').slice(0, 20);
+                tmLog('bootdrive', 'make-autoload', 'failed', (turning || '-') + ', ' + code);
+                drvDone.autoLoadFailed = turning || 'on';
+                drvDone.autoLoadCode = /^E[A-Z0-9]+$/.test(code) ? code : '';
+              }
+            }
+            tmLog('bootdrive', 'make-drivers', 'ok', layout + ', ' + r.copied + ' copied, ' + r.skipped + ' already there, ' + r.removed + ' old removed' + (drvDone.autoLoad ? ', autoload on' : drvDone.autoLoadFailed ? ', autoload failed' : ''));
+          }
         } finally {
           if (dtmp) await fsp.rm(dtmp, { recursive: true, force: true }).catch(() => {});
         }

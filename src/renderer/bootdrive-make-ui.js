@@ -317,9 +317,14 @@ window.addEventListener('DOMContentLoaded', () => {
     bits.push(d.mode === 'erase' ? 'It was erased and made bootable with Ventoy ' + d.ventoy + '.' : d.upgraded ? 'Its boot loader was updated to Ventoy ' + d.ventoy + '.' : 'Its boot loader was left as it is.');
     bits.push(plural(d.copied, 'file was', 'files were') + ' copied and checked' + (d.skipped ? ', ' + d.skipped + ' already there' : '') + '; ' + plural(d.onStick, 'Windows installer', 'Windows installers') + (d.toolsOnStick ? ' and ' + plural(d.toolsOnStick, 'boot tool', 'boot tools') : '') + ' on it now.');
     if (d.app) bits.push('TM Toolset was copied to the TM-Toolset folder.');
-    if (d.drivers) {
-      bits.push('The storage drivers were copied to TM-Tools\\Drivers\\Storage.' + (d.drivers.keptOld ? ' ' + plural(d.drivers.keptOld, 'older driver folder was', 'older driver folders were') + ' kept.' : ''));
+    if (d.drivers && d.drivers.failed) {
+      bits.push('The storage drivers were not copied: ' + String(d.drivers.error || 'something went wrong. Try again.'));
+    } else if (d.drivers) {
+      bits.push((d.drivers.upToDate ? 'The storage drivers in TM-Tools\\Drivers\\Storage were already up to date.' : 'The storage drivers were copied to TM-Tools\\Drivers\\Storage.') + (d.drivers.keptOld ? ' ' + plural(d.drivers.keptOld, 'older driver folder was', 'older driver folders were') + ' kept.' : ''));
       if (d.drivers.autoLoad) bits.push("Windows Setup can load the Intel VMD and AMD RAID drivers automatically: after choosing the installer, pick the TM-storage-drivers line in Ventoy's question.");
+      const code = d.drivers.autoLoadCode ? ' (' + d.drivers.autoLoadCode + ')' : '';
+      if (d.drivers.autoLoadFailed === 'off') bits.push("Automatic loading couldn't be switched off" + code + '. Choose the stick again to try again.');
+      else if (d.drivers.autoLoadFailed) bits.push("Automatic loading couldn't be set up" + code + ", so Windows Setup won't offer the drivers by itself. They are still in TM-Tools\\Drivers\\Storage for Load driver. Choose the stick again to try again.");
     }
     if (d.keys) bits.push('Your saved keys and settings were copied across, so you won\'t need to type them in on this stick. This stick now holds your API keys. Keep it with you.');
     if (!d.menu) bits.push('Its own boot menu settings were left alone.');
