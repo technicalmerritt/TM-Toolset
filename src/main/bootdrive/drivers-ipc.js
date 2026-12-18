@@ -223,11 +223,16 @@ async function assertTreeInside(root) {
   return files;
 }
 
-// 7za's exit code 1 is a warning. It is accepted only where allowed and only when the one
-// warning is that data follows the archive (HP's signature, already checked by peTail).
-function tailOnlyWarning(stderr) {
-  const lines = String(stderr || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  return lines.length > 0 && lines.every((l) => /^(WARNINGS?:?|Warnings: \d+|There are (some )?data after the end of (the )?(archive|payload)\.?)$/i.test(l));
+// 7za's exit code 1 is a warning. It is accepted only where allowed (the makers' signed
+// packs, whose signature follows the archive and was checked first) and only when the
+// one warning is that data follows the archive. `out` is 7za's stdout and stderr together:
+// 7-Zip prints its warnings on stdout as well as stderr, depending on the version.
+const TAIL_LINE_RE = /^(WARNINGS?:?|Warnings: \d+|Archives? with Warnings(: \d+)?|There are (some )?data after the end of (the )?(archive|payload)\.?)$/i;
+const BAD_LINE_RE = /error|warning|cannot|can not|can't|unsupported|unexpected|failed|crc|is not|corrupt|denied|dangerous|symbolic|unavailable|truncated|headers?\b.*\b(error|end)/i;
+function tailOnlyWarning(out) {
+  const lines = String(out || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (!lines.some((l) => /^There are (some )?data after the end of (the )?(archive|payload)\.?$/i.test(l))) return false;
+  return lines.every((l) => TAIL_LINE_RE.test(l) || !BAD_LINE_RE.test(l));
 }
 
 // ---------------------------------------------------------------------------
@@ -339,7 +344,7 @@ async function unpack(deps, job, archive, outDir, opts) {
   job.child = null;
   if (job.cancelled) throw dErr('ECANCELLED', 'Cancelled.');
   const code = r && Number(r.code);
-  if (!(code === 0 || (code === 1 && o.tailOk && tailOnlyWarning(r.stderr)))) throw dErr(o.code || 'E7Z', 'The archive could not be unpacked (7-Zip ' + code + ').');
+  if (!(code === 0 || (code === 1 && o.tailOk && tailOnlyWarning((r.stdout || '') + '\n' + (r.stderr || ''))))) throw dErr(o.code || 'E7Z', 'The archive could not be unpacked (7-Zip ' + code + ').');
   await assertTreeInside(outDir);
   return { header: parsed.header, total: sum.total };
 }
@@ -389,7 +394,7 @@ async function fetchDell(deps, job, tmp, prev, st, say) {
   // The look-up uses the same list as a second source of Dell model names: keep it fresh.
   if (deps.getDataDir && deps.cacheLock) await require('./drivers-find').cachePut(deps, 'DriverPackCatalog.cab', URLS.dellCatalogue, cab, false).catch(() => {});
   const dpc = path.join(tmp, 'dpc');
-  await unpack(deps, job, cab, dpc, { code: 'dell-catalogue', expectType: 'Cab', filters: ['DriverPackCatalog.xml'] });
+  await unpack(deps, job, cab, dpc, { code: 'dell-catalogue', expectType: 'Cab', tailOk: true, filters: ['DriverPackCatalog.xml'] });
   const xmlFile = path.join(dpc, 'DriverPackCatalog.xml');
   const xst = await fsp.lstat(xmlFile).catch(() => null);
   if (!xst || !xst.isFile() || xst.size > 32 * MB) throw dErr('dell-catalogue', "Dell's list of driver packs wasn't in the expected form.");
@@ -411,7 +416,7 @@ async function fetchDell(deps, job, tmp, prev, st, say) {
   const signer = await checkMakerSig(deps, job, tmp, file, 'dell', 'dell-sig').catch(async (e) => { await fsp.rm(file, { force: true }).catch(() => {}); throw e; });
   say('Taking out the storage drivers…', -1);
   const out = path.join(tmp, 'dell');
-  await unpack(deps, job, file, out, { code: 'dell-7z', expectType: 'Cab', filters: ['winpe\\x64\\storage\\*'] });
+  await unpack(deps, job, file, out, { code: 'dell-7z', expectType: 'Cab', tailOk: true, filters: ['winpe\\x64\\storage\\*'] });
   const storage = path.join(out, 'winpe', 'x64', 'storage');
   if (!(await hasFolder(storage))) throw dErr('dell-empty', "No storage drivers were found in Dell's pack.");
   const sel = await D.selectReleases(storage, { prefix: D.PACK_DIRS.dell, source: 'dell' });
