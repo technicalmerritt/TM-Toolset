@@ -146,8 +146,32 @@ async function readToolset(letter) {
 // Ventoy's menu shows plain ASCII reliably; anything else is dropped from a name.
 const ascii = (s) => String(s || '').replace(/[^\x20-\x7E]/g, '').replace(/["\\]/g, '').trim();
 
+// TM Rescue on a Ventoy stick: <stick>\TM-Boot\Rescue\00-TM-Rescue-<yyyy-mm>-<variant>.iso.
+// Ventoy's list sorts by file name only, and image_list would hide every ISO not in
+// it, so the "00-" prefix is what puts TM Rescue first while every other ISO stays
+// visible. menu_alias gives it its friendly name.
+const RESCUE_DIR = 'Rescue';
+const RESCUE_STICK_RE = /^00-TM-Rescue-\d{4}-\d{2}[b-z]?-(2023|2011)\.iso$/;
+const rescueStickName = (libFile) => '00-' + String(libFile || '');
+// The boot menu name: "TM Rescue 2026-12 - <brand> (2023)". The month tells two builds
+// on one stick apart.
+function rescueAlias(file, brand) {
+  const m = /^00-TM-Rescue-(\d{4}-\d{2}[b-z]?)-(2023|2011)\.iso$/.exec(String(file || ''));
+  if (!m) return '';
+  const b = ascii(brand).slice(0, 40);
+  return 'TM Rescue ' + m[1] + (b ? ' - ' + b : '') + ' (' + m[2] + ')';
+}
+// The older TM Rescue ISOs a Make takes off a stick when it puts a newer one on:
+// only names of our pattern that TM Toolset recorded putting there (records is the
+// stick manifest's "rescue"), never the one being kept.
+function rescueStale(names, records, keep) {
+  const r = records && typeof records === 'object' && !Array.isArray(records) ? records : {};
+  return (names || []).filter((n) => n !== keep && RESCUE_STICK_RE.test(n) && Object.prototype.hasOwnProperty.call(r, n));
+}
+
 // The stick's \ventoy\ventoy.json. `files` is [{ file, alias, dir }] for the ISOs on it;
-// dir is 'Windows' (the default) or 'Tools'.
+// dir is 'Windows' (the default), 'Tools' or 'Rescue'. o.rescue: the TM Rescue file on
+// the stick to start by default; without it the file is exactly as before.
 function ventoyJson(files, opts) {
   const o = opts || {};
   const doc = {
@@ -157,7 +181,16 @@ function ventoyJson(files, opts) {
       { VTOY_WIN11_BYPASS_CHECK: o.skipChecks ? '1' : '0' },
     ],
   };
-  const alias = (files || []).filter((f) => f && f.file && ascii(f.alias)).map((f) => ({ image: SEARCH_ROOT + '/' + (f.dir === 'Tools' ? 'Tools' : 'Windows') + '/' + f.file, alias: ascii(f.alias) }));
+  const dirOf = (f) => (f.dir === 'Tools' ? 'Tools' : f.dir === RESCUE_DIR ? RESCUE_DIR : 'Windows');
+  // TM Rescue is the default after 10 seconds, and Ventoy's second menu ("Boot in
+  // normal mode") goes on by itself after 5, so a PC starts TM Rescue untouched.
+  const rescue = o.rescue ? (files || []).find((f) => f && f.dir === RESCUE_DIR && f.file === o.rescue && RESCUE_STICK_RE.test(f.file)) : null;
+  if (rescue) {
+    doc.control.push({ VTOY_DEFAULT_IMAGE: SEARCH_ROOT + '/' + RESCUE_DIR + '/' + rescue.file }, { VTOY_MENU_TIMEOUT: '10' }, { VTOY_DEFAULT_MENU_MODE: '0' }, { VTOY_SECONDARY_TIMEOUT: '5' });
+  }
+  const named = (files || []).filter((f) => f && f.file && ascii(f.alias));
+  const alias = named.filter((f) => f.dir === RESCUE_DIR).concat(named.filter((f) => f.dir !== RESCUE_DIR))
+    .map((f) => ({ image: SEARCH_ROOT + '/' + dirOf(f) + '/' + f.file, alias: ascii(f.alias) }));
   if (alias.length) doc.menu_alias = alias;
   // o.drivers: only when the marker says autoLoad and both files are on the stick
   // (driversFilesPresent). No autosel or timeout, so Ventoy asks every time and waits.
@@ -280,4 +313,4 @@ function runVentoy(root, mode, number, onPercent, timeoutMs) {
   });
 }
 
-module.exports = { plainOrMissing, TOOLSET_DIR, COPYING, fileTarget, readToolset, VENTOY, MARKER, SEARCH_ROOT, DRIVERS_ZIP, DRIVERS_XML, driversFilesPresent, MIN_STICK_BYTES, cmpVer, stickKey, firstVolume, erasePhrase, classify, ventoyJson, readMarker, treeSize, copyTree, ventoyRoot, runVentoy };
+module.exports = { RESCUE_DIR, RESCUE_STICK_RE, rescueStickName, rescueAlias, rescueStale, plainOrMissing, TOOLSET_DIR, COPYING, fileTarget, readToolset, VENTOY, MARKER, SEARCH_ROOT, DRIVERS_ZIP, DRIVERS_XML, driversFilesPresent, MIN_STICK_BYTES, cmpVer, stickKey, firstVolume, erasePhrase, classify, ventoyJson, readMarker, treeSize, copyTree, ventoyRoot, runVentoy };

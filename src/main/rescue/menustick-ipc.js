@@ -93,7 +93,8 @@ function register(ipcMain, deps) {
   }
   async function rescueIsos(ctx) {
     if (ctx.dirError) return [];
-    return (await builds.listBuilds(ctx.dir)).map((b) => ({
+    const manifest = await d.bootdrive.readManifest(ctx.dir).catch(() => ({}));
+    return (await builds.listForSticks(ctx.dir, manifest)).map((b) => ({
       file: b.file, title: rescueTitle(b), variant: b.variant, sizeBytes: b.sizeBytes, tested: b.tested, ok: b.usable, why: b.why,
     }));
   }
@@ -258,7 +259,7 @@ function register(ipcMain, deps) {
       const win = (await windowsIsos(ctx)).find((w) => w.file === String(a.windows || ''));
       if (!win || !win.ok) throw new Error(win ? win.why : 'That Windows ISO is no longer in the library. Press Look again.');
       const winPath = await d.bootFile(ctx, win.file);
-      const res = await builds.resolve(ctx.dir, String(a.rescue || ''), variant);
+      const res = await builds.resolve(ctx.dir, await d.bootdrive.readManifest(ctx.dir).catch(() => ({})), String(a.rescue || ''), variant);
       if (!res) throw new Error('That TM Rescue ISO is no longer in the library, or is not a ' + variant + ' build. Press Look again and choose one.');
       isos = { win: winPath, rescue: res.path };
 

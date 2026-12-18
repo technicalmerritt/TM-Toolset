@@ -390,6 +390,8 @@ window.addEventListener('DOMContentLoaded', () => {
     else { toast((r && r.error) || "The stick couldn't be ejected.", true); els.eject.disabled = false; }
   });
   els.again.addEventListener('click', () => { setState(''); show('choose'); load(); });
+  // The Rescue builder's "Copy to sticks": list the ISOs again so a new build shows here.
+  document.addEventListener('tm-rescue-copy', () => { if (loaded && mode === 'choose') load(); });
 
   // Load the first time the Boot drive page is on screen with its body showing.
   const visible = () => !panel.hidden && els.body && !els.body.hidden;

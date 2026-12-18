@@ -3604,7 +3604,14 @@ branding sample (frames 1 and 2: navy menu at 1024 x 768, full logo, accent high
   menu booted in real Ventoy 1.1.19 under QEMU (BIOS and UEFI). Not tested: Windows, real PCs,
   Secure Boot. Bench steps are in section 36.
 
-## Rescue: TM Rescue home
+---
+
+**TM Rescue (sections 37 to 39, integrated on `integ/rescue`, not released, no version bump):**
+37 is the home TM Toolset shows inside TM Rescue, 38 makes menu sticks on the bench PC, 39 builds
+the TM Rescue ISO on the bench PC (Prepare stays off until the PhoenixPE profile is proven at the
+bench). Builds are recorded once, in `bootdrive.json` under `"rescue"` (39 writes, 38 reads).
+
+## 37. TM Rescue home
 
 The home screen TM Toolset shows when it runs inside TM Rescue (WinPE), built from the approved
 sample (frames 3a, 3b and 3c). Not released yet; no version bump.
@@ -3767,7 +3774,7 @@ sample (frames 3a, 3b and 3c). Not released yet; no version bump.
 - The trial banner shows when the app is on trial (app state, not part of the sample).
 - The Ticket panel doesn't show the assigned technician after the subject.
 
-## Rescue: Menu sticks
+## 38. Menu sticks
 
 A card under a new "TM Rescue" heading on the Boot drive tab, after "Your USB sticks", built from
 the approved Rescue screens sample (frames 2a Choose, 2b Making, 2c Done). It makes a plain TM
@@ -3776,11 +3783,13 @@ stick with one start-up menu (Microsoft's boot manager): "TM Rescue - <shop> (20
 
 **What was built**
 
-- `src/main/rescue/builds.js` (shared with the Rescue builder, which writes the record): the
-  record of TM Rescue ISOs in `<library>\Rescue\rescue-builds.json` (`variant` 2023/2011, name,
-  built, size, sha256, windows, phoenix, tested). An ISO with no record, no valid variant or a size
-  that no longer matches is listed but can't be chosen. `resolve()` takes only a file name and
-  refuses links. Nothing in it writes or deletes.
+- `src/main/rescue/builds.js` (shared with the Rescue builder, section 39, which writes the
+  record): Menu sticks reads the builder's record in `<library>\bootdrive.json` under `"rescue"`
+  through `listForSticks()` and `resolve()`. An ISO in `<library>\Rescue` with no record, a record
+  whose variant doesn't match the file name, or a size that no longer matches is listed but can't
+  be chosen. `resolve()` takes only a file name and refuses links. Nothing in it writes or deletes.
+  (Integration: this branch first had its own `rescue-builds.json`; it was dropped so builds are
+  recorded in one place.)
 - `src/main/rescue/menustick.js` (pure helpers): labels (TMRESCUE-23/TMDATA-23, -11 for 2011),
   shop name cleaned for the boot menu, partition sizes (part 1 FAT32 10 GB, more when the two ISOs
   need it, at most 32 GB; part 2 exFAT the rest), the bcdedit argument lists for both stores
@@ -3843,7 +3852,7 @@ stick with one start-up menu (Microsoft's boot manager): "TM Rescue - <shop> (20
 1. On a Windows PC with TM Toolset (elevated), plug in a spare 32 GB stick and the TMBOOT stick.
    Boot drive tab: check the card lists both, the TMBOOT stick refused with its reason when it holds
    job folders not uploaded, and offered once they are uploaded.
-2. Put a recorded TM Rescue 2023 build in `<library>\Rescue` (with `rescue-builds.json`) and a
+2. Put a TM Rescue 2023 build made by the Rescue builder (section 39) in `<library>\Rescue` and a
    Windows 11 x64 ISO in the library. Make a 2023 stick. Watch Disk Management while it runs: MBR,
    P1 FAT32 active `TMRESCUE-23` (10 GB), P2 exFAT `TMDATA-23`.
 3. Check Format-Volume FAT32 works on 10 GB and on a near-32 GB part 1 (bigger ISOs), and that
@@ -3934,3 +3943,213 @@ stick with one start-up menu (Microsoft's boot manager): "TM Rescue - <shop> (20
 17. Check where HD Sentinel, KillDisk and R-Studio portable keep their registration, for the owner
     decision above.
 
+## 39. Rescue builder
+
+The "TM Rescue" card on the Boot drive tab (frames 1a to 1d of the approved sample). It builds
+our own start-up stick system from a Windows ISO in the library and PhoenixPE, adds the ISOs to
+the library, and puts one on Ventoy sticks. Not released yet; no version bump.
+
+**Prepare is switched off until the first hand build.** The PhoenixPE settings (which
+`script.project` keys to change, where the ISO and `BuildLog.log` land, the start-up hook, the
+SAN policy) were not guessed. They live in `src/main/rescue/phoenixpe-profile.json`, shipped
+with `"proven": false` and empty settings. While it is unproven, the card shows every check but
+the Prepare button is replaced by "Waiting for the first hand build. Do bench sessions 2 to 4 and
+send the results; then a Prepare the build folder button appears here." Main refuses
+`rescueBuild:prepare` as well.
+
+**What was built**
+
+- Card (`src/renderer/bootdrive-rescue-ui.js`, markup in `index.html` after Your USB sticks,
+  styles in the "TM Rescue builder" block of `styles.css`). Hidden inside TM Rescue (WinPE).
+- 1a checks (`builder.readiness`): Windows ISO from the library (Windows 11 x64 only,
+  26300.9457 recommended first, others behind "Use a different ISO…"); PhoenixPE pinned to
+  2026.10.25 (`PhoenixPE-2026.10.25-x64.7z`, SHA-256 `80586a7f…4d30ce`, 272,808,510 bytes);
+  unpacker (Windows `tar.exe` first, then 7-Zip 23 or newer); internet (a HEAD to github.com);
+  about 25 GB free (`C:\TM-Rescue-Build`, or the library's drive when C: is short and the library
+  is on this PC, never a stick); Hyper-V (read only, `builder-host.ps1 -Action hyperv`);
+  certificate (Both, 2023, 2011); tool slots from `slots.js` (presence on the TM stick only,
+  "Get it from the maker" opens the maker's page); the keys line. Check again re-reads them.
+- 1b pipeline (`builder.runPipeline`, `builder.IMPL`): download over https only (every redirect
+  checked) and verify size + SHA-256, fail closed; unpack (archive listed first, any entry that
+  would land outside the folder is refused); copy the Windows files from the ISO
+  (`source.ps1`: mounted read-only, robocopy under Continue judged by `$LASTEXITCODE`, always
+  dismounted); settings (only with a proven profile); extras (`TM-Menu.cmd`, `TM-Startup.cmd`,
+  the library's storage drivers; copied into PhoenixPE only where a proven profile says);
+  `PEBakeryLauncher.exe --baseDir <folder>` started detached; watch for the ISO (new, 100 MB or
+  more, the same size three looks running) and, when the profile names it, the log. Without a
+  known log the line reads "Building… N min so far". Cancel stops only a PEBakery whose program
+  is inside our PhoenixPE folder (checked again in the script before `taskkill`), dismounts, and
+  keeps the build folder.
+- 1c: each ISO is hashed and copied to `<library>\Rescue\TM-Rescue-<yyyy-mm>-<2023|2011>.iso`
+  (a second build that month gets `2026-12b`), never over an existing file, and recorded in
+  `bootdrive.json` under `"rescue"` (`src/main/rescue/builds.js`). Recent builds with Mark as
+  passed (saved). Nothing is removed by itself: with more than three builds, Remove… appears on
+  the ones that may go (never the newest bench-passed) and needs `REMOVE <yyyy-mm>` typed.
+- Copy to sticks opens the Make screen with a "TM Rescue" row ticked. Main picks the 2023 ISO of
+  the newest bench-passed build (else the newest) and copies it to `TM-Boot\Rescue` on the stick
+  as `00-<library name>`. `ventoy.json` then gets `VTOY_DEFAULT_IMAGE`, `VTOY_MENU_TIMEOUT` 10,
+  `VTOY_DEFAULT_MENU_MODE` 0, `VTOY_SECONDARY_TIMEOUT` 5 and the alias
+  "TM Rescue <yyyy-mm> - <brand> (2023)" listed first; the theme adds a Rescue class and tip. Without a
+  Rescue ISO on the stick, `ventoy.json` is byte-for-byte what it was.
+- 1d: the step list shows where it stopped; the message names the step; Open the build log (only
+  when the profile says where it is); Add the log to Feedback & Fixes (last 40 lines, user names
+  in paths masked, nothing sent anywhere); Try again.
+- 11 `rescueBuild:*` channels (`src/main/rescue/builder-ipc.js`, typed in `preload.js` as
+  `window.rescueBuild`). The page sends an ISO file name, a certificate and build names only; no
+  path is sent to it. Logs hold step names, outcomes and counts.
+
+**Tested here (Linux container, no Windows)**
+
+- 74 new tests in the scratchpad: the pin and fail-closed download/verify (wrong hash, oversize,
+  refused answer, cached copy, link in the build folder); unpacker order and 7-Zip version
+  parsing; space and build-folder choice; ISO choice; profile gating (shipped profile, bad
+  profiles, unsafe paths); INI editing; pipeline order, failure, cancel (stub spawn, only our
+  PEBakery stopped, dismount, folder kept); unpack zip-slip refusal and tar-to-7-Zip fallback;
+  source always dismounts; extras files (ASCII, CRLF, no PhoenixPE writes while unproven); the
+  build watch with a stub PEBakery and a sparse 200 MB ISO; ISO naming, recording, Mark as
+  passed, removal rules, which ISO goes on sticks; `ventoy.json` and theme keys with and without
+  a Rescue ISO (byte-identical to the base branch without); IPC (parity for the whole app,
+  WinPE refusal, Prepare refused while unproven, typed phrase, newest bench-passed kept, nothing
+  logged with a path); static checks (CSP, no inline styles or handlers, textContent only, URLs
+  through `openUrl`, guardrails).
+- Both .ps1 files parse; under pwsh 7 on Linux they fail safely (no CIM: Hyper-V "unknown",
+  find/stop refuse).
+- Drivers, brand and Rescue home suites still pass (one old source-text check in my copy of the
+  drivers suite was widened to allow the new `rescue:` option); audit-ui 14/14.
+- Launch check: 31 tabs, 349 handlers (338 + 11), no renderer errors, the usual SSL -202 line.
+- Screenshots of 1a (as shipped and with a proven profile), 1b, 1c, 1d, light theme, narrow
+  window, compared with sample shots 01 to 04.
+- Not tested: anything on Windows; the real download, tar or 7-Zip on the real archive,
+  mounting, PEBakery, the build, the stick copy, booting.
+
+**Bench steps**
+
+1. Sessions 2 to 4: build PhoenixPE 2026.10.25 by hand from Windows 11 26H2 (26300.9457), once
+   with the 2023 certificate and once with 2011. Send: which `script.project` keys and interface
+   fields change (source folder, certificate, anything else set), the folder and name of the ISO
+   it writes, where `BuildLog.log` lands with a few lines of progress and of a failure, where a
+   start-up command can be hooked in, and the SAN policy it uses. These go in
+   `phoenixpe-profile.json`, which is then marked proven.
+2. Boot drive tab on Windows: the card shows real answers. Hyper-V matches Windows Features; tar
+   and 7-Zip are found; space shows C:; Check again works offline and online.
+3. Plug in the TMBOOT stick: tool slots show Found and Missing correctly; Get it from the maker
+   opens the browser.
+4. With a proven profile: Prepare. The download must match the pin. Note whether Windows' tar
+   unpacks the .7z (it is tried first); if not, 7-Zip must take over by itself.
+5. The ISO is mounted read-only and gone from Explorer after the copy; `Source\sources\boot.wim`
+   is there.
+6. PEBakery opens on its own. Show PEBakery brings it forward. Press Build; the live line counts
+   scripts. Cancel with a second, unrelated PEBakery open: only ours closes; the build folder
+   stays.
+7. Both certificates: after the 2011 ISO, the card asks you to close PEBakery, then opens it again
+   for 2023.
+8. Both ISOs appear in `<library>\Rescue` and in `bootdrive.json` under `rescue`. Mark as passed
+   survives a restart of TM Toolset.
+9. Copy to sticks: the Make screen has TM Rescue ticked. On the stick: `TM-Boot\Rescue\00-…`.
+   Boot a real PC: TM Rescue is first, starts by itself after 10 seconds plus 5. Try the 2023
+   ISO on a PC with the 2023 certificate and the 2011 ISO on an older one.
+10. Make a stick with no Rescue build in the library: `ventoy.json` is the same as before.
+11. Force a failure (for example an ISO without `install.wim`): frame 1d names the step; Open the
+    build log; Add the log to Feedback & Fixes and check the note has no user name in it.
+12. With four or more builds: Remove… asks for `REMOVE <yyyy-mm>`; the newest bench-passed build
+    has no Remove….
+13. Inside TM Rescue: the card is not shown.
+
+**Deviations from the sample and the task, with reasons**
+
+- Prepare is replaced by the waiting note until the profile is proven (no guessed settings), and
+  the settings step only appears in the list with a proven profile.
+- Test in Hyper-V is left out (not in this task). The Hyper-V row only reports; "Passed VM" can
+  appear in the table but nothing sets it yet.
+- Recent builds also show on 1a, so Mark as passed is reachable after a restart. 1a has a Check
+  again button.
+- The unpacker row says "7-Zip" when 7-Zip 23+ is found, else "Unpacking" with Untested (tar
+  only) or Missing.
+- A second build in a month gets a letter (`TM-Rescue-2026-12b-2023.iso`) rather than replacing
+  the first.
+- Both: 2011 is built first, then 2023, with a "Close PEBakery" step between (PEBakery reads its
+  settings when it starts).
+- Ventoy sticks get one ISO (the 2023 one, from the newest bench-passed build, else the newest).
+  It is named `00-…` so it sorts first, because `image_list` would hide every other ISO.
+  `VTOY_DEFAULT_MENU_MODE` 0 (list view, Ventoy's own default) is also written, so the menu
+  always opens as a list. The alias uses the brand from Branding.
+- Copy to sticks opens the Make screen and also sends a `tm-rescue-copy` event; the Menu sticks
+  card (section 38) lists the ISOs again when it gets it.
+- The time on the live line is the time since Prepare, not since the step started.
+- The ISO is dismounted after the copy even if it was mounted before the build started.
+- Integrated: builds are recorded only in `bootdrive.json` under `"rescue"`. `builds.js` adds
+  `listForSticks()` and `resolve()` for Menu sticks (section 38) on top of the same record, and
+  `slots.js` keeps both sections' additions.
+
+**Review fixes (second round)**
+
+- *A cut-short ISO could pass as finished.* The build step no longer takes the ISO on size
+  alone. It must have stopped growing and pass an exclusive open (nothing, such as oscdimg,
+  still holding it) while PEBakery is still running. After that, either the profile's new
+  optional `logDone` pattern must be in a log written during this build, or PEBakery must have
+  been closed (two looks in a row). Until then the card says "The ISO looks finished. Close
+  PEBakery, and TM Toolset checks the ISO and carries on." If PEBakery closes while the ISO is
+  still growing or still held: "PEBakery was closed before the ISO was finished, so it was not
+  used." Moving the ISO to `Out` is a rename only, tried six times. The copy fallback is gone,
+  and a rename that keeps failing ends the step with a plain message.
+- *Storage drivers would never load.* `TM-Startup.cmd` now reads
+  `for /r "%STICK%\TM-Tools\Drivers"`. The root folder of FOR /R is read before delayed
+  expansion, so `!STICK!` there searched a folder literally named `!STICK!`.
+- *Nothing wrote `TM-Tools\.tm-rescue`.* Make now writes it when TM Rescue goes on a stick,
+  and refuses links first (plainOrMissing on `TM-Tools` and the marker before anything is
+  written). Both scripts also accept a drive that has `TM-Toolset\TM Toolset.exe` when no drive
+  has the marker, so older sticks still start TM Toolset. The Menu sticks card
+  (section 38, `menustick-ipc.js`) writes the same marker with the same name (`slots.MARKER`).
+- *Stick mode put every build in the Ventoy menu.* When TM Toolset runs from a USB stick, its
+  library is that stick's `TM-Boot`, which Ventoy searches. The card now shows "Not ready yet"
+  with the reason, Prepare is refused, and the library step refuses too. Builds are made with TM
+  Toolset running from the PC.
+- *Half-added builds.* If a copy into the library fails, is cancelled, or the record can't be
+  written, the ISOs this job already copied are taken out again, so nothing hidden is left using
+  up the month's name. `TM-Rescue-*.iso.tmcopy` files left in `<library>\Rescue` by a cut-short
+  copy are tidied before the next copy.
+- *Two identical TM Rescue entries on a stick.* The alias now carries the month ("TM Rescue
+  2026-12 - Technical Merritt (2023)"). When Make puts a newer TM Rescue on a stick, it takes off
+  the older `00-TM-Rescue-*.iso` files it recorded putting there (plain files only; anything
+  else is left). The done text says "The older TM Rescue on the stick was taken off."
+- *The library could have changed during the build.* Before the library step, the library is
+  looked up again. It must be the same folder, reachable, a plain folder and not in stick mode.
+  Otherwise: "The installer library can't be reached any more … They are still in the build
+  folder." Only the `Rescue` folder is made (never recursively), so a missing library is never
+  re-created on whatever drive now has its letter.
+- *The ISO step stayed "in progress" after a failure.* When a step fails or is cancelled, any
+  other step still marked in progress goes back to waiting.
+- *Double Prepare.* Prepare claims a flag before its first await, so a second call is refused
+  while the first is still checking. The flag is cleared on every outcome.
+- *Open the build log from an elevated process.* The profile's `log` must end in `.log`,
+  `.txt`, `.htm` or `.html`. `openLog` checks this again.
+- Extra, found while testing: when the free space on C: couldn't be read, the space row showed
+  "0 GB free · Too little" (`Number(null)` is 0). It now shows "Not known", as the row was meant
+  to.
+- Tests: 21 new (`review2.test.js`), 95 in total for this feature, all passing. One existing
+  build-watch test was changed: PEBakery now stays open until the ISO looks finished and is then
+  closed. Drivers 9/9, brand 29/29, audit-ui 14/14. Launch check: 31 tabs, 349 handlers, no
+  renderer errors, the usual SSL -202 line. Card screenshots retaken with no renderer errors.
+  None of the .cmd text could be run here (no cmd.exe), and the exclusive open (`UV_FS_O_EXLOCK`)
+  only works on Windows.
+
+**Bench steps for the review fixes**
+
+14. During a build, once the ISO has started growing, close PEBakery (or end it in Task
+    Manager). The card must say "PEBakery was closed before the ISO was finished", and nothing
+    may appear in `<library>\Rescue`.
+15. Let a build finish without closing PEBakery. The card must ask you to close PEBakery and
+    only carry on after you do. While oscdimg is still writing, the exclusive open must fail:
+    the card keeps "Making the ISO…" and never moves to "Finished" early.
+16. Boot TM Rescue on a PC with Intel VMD or AMD RAID turned on, from a stick with
+    `TM-Tools\Drivers\Storage`. Run `drvload` by hand from `TM-Startup.cmd`'s line, or check
+    that the internal disk shows in TM Toolset's Drives tab. Also check that `TM-Startup.cmd`
+    finds the stick on a Ventoy stick made by Make (marker written) and on an older stick with
+    only `TM-Toolset\TM Toolset.exe`.
+17. Copy to sticks twice, a month apart (or with a `b` build). The Ventoy menu shows one TM
+    Rescue entry, with the month, and the older `00-…` file is gone from `TM-Boot\Rescue`.
+18. Run TM Toolset from its stick: the TM Rescue card shows "Not ready yet" with the stick
+    reason, and Prepare stays off.
+19. Unplug the library's USB drive during a build, before it finishes. The library step must
+    fail with "can't be reached any more", and nothing may be written to the drive that takes
+    the letter.

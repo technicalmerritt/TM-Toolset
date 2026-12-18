@@ -264,12 +264,14 @@ function themeTxt(p, o) {
 // ventoy.json keys
 
 const stem = (f) => String(f).replace(/\.iso$/i, '');
+const RESCUE_TIP = 'Starts TM Toolset and your tools from this stick.';
 
 // `menu` is what main.js builds for ventoy.json: [{ file, dir: 'Tools' | undefined, id }].
 function jsonKeys(p, menu) {
   const items = (Array.isArray(menu) ? menu : []).filter((m) => m && typeof m.file === 'string' && clean(m.file, 200) === m.file);
   const tools = items.filter((m) => m.dir === 'Tools');
-  const wins = items.filter((m) => m.dir !== 'Tools');
+  const rescue = items.filter((m) => m.dir === 'Rescue');
+  const wins = items.filter((m) => m.dir !== 'Tools' && m.dir !== 'Rescue');
   const cls = [];
   // A key matches anywhere in a file name, so one that is also part of another entry's
   // name is left out (that tool falls back to the Tools folder's icon).
@@ -281,9 +283,12 @@ function jsonKeys(p, menu) {
   }
   cls.push({ parent: SEARCH_ROOT + '/Windows', class: 'windows' }, { parent: SEARCH_ROOT + '/Tools', class: 'tool' },
     { dir: SEARCH_ROOT + '/Windows', class: 'windows' }, { dir: SEARCH_ROOT + '/Tools', class: 'tool' });
+  // TM Rescue (only when it is on the stick, so the file is unchanged otherwise).
+  if (rescue.length) cls.push({ parent: SEARCH_ROOT + '/Rescue', class: 'rescue' }, { dir: SEARCH_ROOT + '/Rescue', class: 'rescue' });
   const tips = [{ dir: SEARCH_ROOT + '/Windows', tip: WINDOWS_TIP }];
   for (const w of wins) tips.push({ image: SEARCH_ROOT + '/Windows/' + w.file, tip: WINDOWS_TIP });
   for (const t of tools) { const tip = clean(t.tip, 70); if (tip) tips.push({ image: SEARCH_ROOT + '/Tools/' + t.file, tip }); }
+  for (const r of rescue) tips.push({ image: SEARCH_ROOT + '/Rescue/' + r.file, tip: RESCUE_TIP });
   return {
     theme: {
       file: THEME_DIR + '/theme.txt', gfxmode: '1024x768', display_mode: 'GUI',
