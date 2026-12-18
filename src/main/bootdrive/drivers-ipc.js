@@ -57,6 +57,7 @@ const mbWhole = (n) => Math.max(1, Math.round(Number(n) / MB)) + ' MB';
 // The storage drivers folder for this context. From a stick: <L>:\TM-Tools\Drivers\Storage
 // (the TM Rescue layout, the same folder every stick gets). From a PC: <library>\Drivers.
 function storageDir(ctx) {
+  if (ctx && ctx.mode === 'stick' && ctx.drive && ctx.drive.root) return path.join(ctx.drive.root, ...D.STORAGE_DIR.split('\\'));   // tests
   if (ctx && ctx.mode === 'stick' && ctx.drive && /^[A-Za-z]$/.test(String(ctx.drive.letter || ''))) {
     return path.win32.join(ctx.drive.letter.toUpperCase() + ':\\', D.STORAGE_DIR);
   }
@@ -68,7 +69,9 @@ async function statusFor(ctx) {
   const where = ctx && ctx.mode === 'stick' ? 'stick' : 'pc';
   if (!ctx || ctx.dirError) return Object.assign(D.driversStatus('none', null, where), { runningStick: null });
   const { state, index } = await D.readIndex(storageDir(ctx)).catch(() => ({ state: 'damaged', index: null }));
-  return Object.assign(D.driversStatus(state, index, where), { runningStick: null });
+  // The stick TM Toolset runs from: its automatic loading (4.9), when it is a TM boot stick.
+  const runningStick = await require('./drivers-stick').runningStick(ctx, state === 'ready' ? index : null).catch(() => null);
+  return Object.assign(D.driversStatus(state, index, where), { runningStick });
 }
 
 // Leftover working folders directly under the library (a run that was cut short):
@@ -929,6 +932,19 @@ async function pickOwn(deps, args) {
   return { ok: true, data: { path: p, name: ownTitle(path.basename(p).replace(/\.zip$/i, ''), 'Own driver'), kind: zip ? 'zip' : 'folder' } };
 }
 
+// After a job that may have changed the library: when TM Toolset runs from a TM boot stick
+// whose automatic loading no longer matches the library, it is rebuilt now; the page then
+// gets the status as it is after that.
+async function afterChange(deps, job, res) {
+  if (!res || res.ok !== true || job.cancelled) return res;
+  const done = await require('./drivers-stick').rebuildRunning(deps, job);
+  if (done && res.data && typeof res.data === 'object' && res.data.drivers) {
+    try { res.data.drivers = await statusFor(await deps.bootContext(false)); } catch { /* keep the earlier status */ }
+    if (done === 'failed' && typeof res.data.toast === 'string') res.data.toast = (res.data.toast + " This stick's automatic loading couldn't be updated: press Update next to it to try again.").trim();
+  }
+  return res;
+}
+
 function register(ipcMain, deps) {
   ipcMain.handle('bootdrive:driversFetch', async (_evt, args) => {
     { const brBusy = deps.bootRepairRefusal(); if (brBusy) return brBusy; }
@@ -936,20 +952,24 @@ function register(ipcMain, deps) {
     const job = deps.claimJob();
     if (!job) return { ok: false, error: MSG.busy };
     try {
-      return await fetchPacks(deps, job, { fresh: !!(args && args.fresh) });
+      return await afterChange(deps, job, await fetchPacks(deps, job, { fresh: !!(args && args.fresh) }));
     } catch (err) {
       return deps.bootFail(err);
     } finally {
       deps.releaseJob(job);
     }
   });
-  // A job-holding handler for the own-driver changes: Boot repair idle, admin, one job.
-  const withJob = (fn) => async (_evt, args) => {
+  // A job-holding handler: Boot repair idle, admin, one job. A library change also brings
+  // the running stick's automatic loading up to date in the same job (4.9).
+  const withJob = (fn, adminMsg, o) => async (_evt, args) => {
     { const brBusy = deps.bootRepairRefusal(); if (brBusy) return brBusy; }
-    if (!deps.isElevated()) return { ok: false, error: OWN_MSG.admin };
+    if (!deps.isElevated()) return { ok: false, error: adminMsg || OWN_MSG.admin };
     const job = deps.claimJob();
     if (!job) return { ok: false, error: MSG.busy };
-    try { return await fn(job, args); } catch (err) { return deps.bootFail(err); } finally { deps.releaseJob(job); }
+    try {
+      const res = await fn(job, args);
+      return o && o.noRebuild ? res : await afterChange(deps, job, res);
+    } catch (err) { return deps.bootFail(err); } finally { deps.releaseJob(job); }
   };
   ipcMain.handle('bootdrive:driversPickOwn', async (_evt, args) => {
     try { return await pickOwn(deps, args); } catch (err) { return deps.bootFail(err); }
@@ -957,6 +977,7 @@ function register(ipcMain, deps) {
   ipcMain.handle('bootdrive:driversAddOwn', withJob((job, args) => addOwn(deps, job, args)));
   ipcMain.handle('bootdrive:driversRemoveOwn', withJob((job, args) => removeOwn(deps, job, args)));
   require('./drivers-find').register(ipcMain, deps, { withJob });
+  require('./drivers-stick').register(ipcMain, deps, { withJob: (fn, adminMsg) => withJob(fn, adminMsg, { noRebuild: true }) });
   return { statusFor, cleanLibrary, storageDir };
 }
 
@@ -964,7 +985,7 @@ module.exports = {
   URLS, SPACE, LOCKED_RE, LOCKED_RECORD, MSG,
   register, fetchPacks, storageDir, statusFor, cleanLibrary,
   recordLocked, cleanLocked, parseSlt, checkListing, assertTreeInside, tailOnlyWarning,
-  sigcheck, checkCats, unpack, saveLibrary, problemText,
+  sigcheck, checkCats, unpack, saveLibrary, problemText, afterChange,
   OWN_MSG, OWN_ID_RE, walkCapped, saveOwn, removeOwnFrom, addOwnFrom, addOwn, removeOwn, pickOwn, ownLibrary,
   checkMakerSig, download, netCode, freeBytes, dErr, mbText, versionOf, layoutOf,
 };

@@ -622,6 +622,13 @@ contextBridge.exposeInMainWorld('bootdrive', {
   // Laptop look-up: a typed model, or a token from an earlier result's choice buttons.
   driversLookup: (text, token) => ipcRenderer.invoke('bootdrive:driversLookup', { text: String(text || '').slice(0, 80), token: String(token || '').slice(0, 40) }),
   driversAddFound: (token) => ipcRenderer.invoke('bootdrive:driversAddFound', { token: String(token || '').slice(0, 40) }),
+  // Copying the storage drivers: the sticks and folders they can go to, a folder chosen in
+  // main's own window, the copy (by stick key, or a folder main handed out), and the
+  // running stick's automatic loading.
+  driversTargets: () => ipcRenderer.invoke('bootdrive:driversTargets'),
+  driversPickFolder: () => ipcRenderer.invoke('bootdrive:driversPickFolder'),
+  driversCopy: (to) => ipcRenderer.invoke('bootdrive:driversCopy', to && typeof to.folder === 'string' ? { folder: String(to.folder).slice(0, 400) } : { key: String((to && to.key) || '').slice(0, 40) }),
+  driversAutoLoad: (on) => ipcRenderer.invoke('bootdrive:driversAutoLoad', { on: on === true }),
   onProgress: (cb) => {
     const handler = (_e, payload) => cb(payload);
     ipcRenderer.on('bootdrive:progress', handler);
