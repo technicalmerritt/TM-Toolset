@@ -1253,6 +1253,31 @@
         <p class="muted bd-tools__lead">Free tools that boot from the same stick. Each button opens its maker's own download page in your browser. Download the ISO, then add it here: it goes on every stick you make and shows in the boot menu.</p>
         <div id="bdTools"></div>
         <div id="bdToolFound" class="drv-panel bd-toolfound"></div>
+        <section id="bdDrv" class="bd-drv" aria-labelledby="bdDrvTitle" hidden>
+          <div class="bdd-card">
+            <div class="bdd-row bdd-row--top">
+              <div class="bdd-grow bdd-grow--wide bdd-col">
+                <div class="bdd-row"><h3 id="bdDrvTitle">Storage drivers</h3><span class="bdd-new">NEW</span></div>
+                <p class="bdd-note">For PCs where Windows Setup says "We couldn't find any drives" or shows no NVMe drive. They go on every stick in <code>TM-Tools\Drivers\Storage</code>.</p>
+              </div>
+              <div id="bdDrvActs" class="bdd-row"></div>
+            </div>
+            <div id="bdDrvState" class="bdd-state" role="status"></div>
+            <div id="bdDrvPacks" class="bdd-dclass" hidden></div>
+            <div id="bdDrvOwn" class="bdd-dclass" hidden></div>
+          </div>
+          <div id="bdDrvLookup" class="bdd-card">
+            <h3 id="bdDrvLookTitle">Look up a laptop</h3>
+            <form id="bdDrvLookForm" class="bdd-row" autocomplete="off">
+              <input id="bdDrvQuery" class="bdd-grow bdd-grow--wide bdd-lookup" type="text" maxlength="60" spellcheck="false" aria-label="Laptop model" aria-describedby="bdDrvLookNote" placeholder="Latitude 7440, EliteBook 840 G10, 21HD">
+              <button id="bdDrvLookBtn" class="btn btn--primary" type="submit">Look up</button>
+            </form>
+            <p id="bdDrvLookNote" class="bdd-note">Dell and HP: the model name (Latitude 7440, EliteBook 840 G10). Lenovo: the 4-character machine type, the start of "MTM" on the sticker (21HD). Lenovo's lists cover ThinkPad and ThinkCentre fully, but IdeaPad and Yoga only partly.</p>
+            <div id="bdDrvResult" class="bdd-col" aria-live="polite"></div>
+          </div>
+          <p class="bdd-banner"><b>Don't switch VMD or RAID off in the BIOS on a PC that already has Windows.</b> Windows then stops at start-up with INACCESSIBLE_BOOT_DEVICE (0x7B). Load the driver instead. Switch the setting only before a clean install, and only if you won't need RAID.</p>
+          <p class="bdd-safe"><b>Safe:</b> nothing here changes the PC you're on. Each download must match the checksum the maker publishes for it and be signed by the maker, or it is thrown away. Only the storage drivers are kept.</p>
+        </section>
       </div>
       </div>
       <div id="bdMakeView" hidden>
@@ -2994,6 +3019,7 @@
     <script defer src="job-record.js"></script>
     <script defer src="bootdrive-ui.js"></script>
   <script defer src="bootdrive-make-ui.js"></script>
+  <script defer src="bootdrive-drivers-ui.js"></script>
     <script defer src="bootrepair-ui.js"></script>
     <script defer src="app.js"></script>
     <script defer src="nav-rail.js"></script>

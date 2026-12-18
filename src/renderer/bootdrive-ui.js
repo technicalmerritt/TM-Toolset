@@ -663,6 +663,8 @@ window.addEventListener('DOMContentLoaded', () => {
     renderTools(d);
     renderCheck();
     loadSticks();
+    // The Storage drivers section (bootdrive-drivers-ui.js) draws itself from d.drivers.
+    document.dispatchEvent(new CustomEvent('tm-bootdrive-list', { detail: d }));
     setBusy(busy || d.busy);
     if (focusLost) {
       const card = focusFile ? [...els.list.querySelectorAll('[data-bd-file]')].find((c) => c.dataset.bdFile === focusFile) : null;
@@ -673,6 +675,9 @@ window.addEventListener('DOMContentLoaded', () => {
     // remove isn't replaced on screen. The offline note also stays on the page.
     if (fresh) toast(d.offline ? "Couldn't reach Microsoft. Check the internet connection and try again." : d.partial ? "Checked, but some of Microsoft's pages couldn't be read." : 'Checked against Microsoft just now.', d.offline);
   }
+
+  // For the Storage drivers section: the same job strip, busy state and toast.
+  window.tmBootdrive = { runJob, reload: () => load(false), isBusy: () => busy, toast };
 
   els.refresh.addEventListener('click', () => load(true));
   els.add.addEventListener('click', pickIso);
