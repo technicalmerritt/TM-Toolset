@@ -1731,6 +1731,9 @@ body { display: flex; flex-direction: column; min-height: 100vh; }
    used to wipe the highlight whenever the pointer was over the active tab. */
 .tab--active,
 .tab--active:hover { color: #fff; background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 600; }
+/* Light themes: white text on the pale orange tint was about 1.5:1. */
+:root[data-tone="light"] .tab--active,
+:root[data-tone="light"] .tab--active:hover { color: var(--text); }
 .tab--active::before {
   content: ''; position: absolute; left: 3px; top: 7px; bottom: 7px;
   width: 3px; border-radius: 3px; background: var(--accent);
