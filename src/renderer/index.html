@@ -55,6 +55,12 @@
       <button id="presentBack" class="btn btn--sm btn--ghost present-back" type="button" aria-keyshortcuts="Escape">Back to tech view (Esc)</button>
     </header>
 
+    <!-- TM Rescue: always under the header inside WinPE (rescue-ui.js shows it). -->
+    <div id="rscStrip" class="rsc-pe" role="status" hidden>
+      <span class="rsc-pe__ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
+      <span><b>Running in TM Rescue</b><span class="rsc-pe__sep">·</span><span id="rscStripFrom">started from the TM stick</span><span class="rsc-pe__sep">·</span>customer drives are offline until you choose one<span id="rscStripNet" hidden><span class="rsc-pe__sep">·</span>no network</span><span id="rscStripFake" hidden><span class="rsc-pe__sep">·</span>made-up data (developer test)</span></span>
+    </div>
+
     <!-- Guided job: the current step, shown above every tool except the Overview. -->
     <div id="jobBar" class="jobbar" role="region" aria-label="Current job" hidden></div>
 
@@ -141,6 +147,73 @@
       <div id="overviewCustomer" class="ov-cust" hidden>
         <p id="ovCustHead" class="ov-headline"></p>
         <div id="ovCustGrid" class="ov-grid" role="list" aria-label="Your computer's health"></div>
+      </div>
+    </section>
+
+    <!-- ================= TM RESCUE HOME (inside WinPE only) ================= -->
+    <section id="panel-rescue" class="panel rsc" hidden>
+      <div class="info-top">
+        <div class="info-top__text">
+          <h1>TM Rescue</h1>
+          <p class="muted">Pick the job. Everything it saves goes in this job's folder on the stick.</p>
+        </div>
+        <div class="info-top__actions">
+          <button id="rscRestart" class="btn btn--ghost" type="button">Restart</button>
+          <button id="rscShutdown" class="btn btn--ghost" type="button">Shut down</button>
+        </div>
+      </div>
+
+      <div class="rsc-top">
+        <div class="drv-panel">
+          <h3>Ticket</h3>
+          <div class="rsc-field">
+            <form id="rscTicketForm" class="ticket__form"><span class="ticket__hash">#</span><input id="rscTicket" class="ticket__input" type="text" aria-label="Ticket number" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="Ticket"></form>
+            <button id="rscLookup" class="btn btn--primary" type="button">Look up</button>
+          </div>
+          <div id="rscFound" class="rsc-found" role="status" aria-live="polite" hidden><span class="bd-g-ok" aria-hidden="true">✓</span><span>Found on Syncro: <b id="rscFoundName"></b><span id="rscFoundSubj"></span></span></div>
+          <p id="rscOffline" class="rsc-offline" hidden><b>No network:</b> results are saved on the stick and uploaded later. Check the ticket number against the job sheet, as it can't be looked up.</p>
+          <p id="rscTicketMsg" class="rsc-dim muted rsc-m0" role="status" aria-live="polite" hidden></p>
+        </div>
+        <div class="drv-panel rsc-pc">
+          <h3>This PC</h3>
+          <dl class="bd-kv">
+            <dt>Serial</dt><dd><span id="rscSerial">Reading…</span><span id="rscSerialAuto" class="rsc-auto" hidden>read automatically</span></dd>
+            <dt>Model</dt><dd id="rscModel">Reading…</dd>
+            <dt>Technician</dt><dd id="rscTech">Not set</dd>
+          </dl>
+        </div>
+      </div>
+
+      <div id="rscTiles" class="job-cards rsc-tiles">
+        <button class="job-card" type="button" data-rsc-job="files" data-rsc-tab="storage" data-rsc-sub="backup"><span class="job-card__ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="8" height="14" rx="1.5"/><rect x="14" y="5" width="8" height="14" rx="1.5"/><path d="M10 12h4M12.5 10l1.5 2-1.5 2"/></svg></span><span class="drv-tag" data-rsc-tag hidden></span><span class="job-card__name">Get files off</span><span class="job-card__blurb">Copy the customer's files to the stick or a USB drive.</span><span class="job-card__meta" data-rsc-meta>Opens Backup &amp; Clone</span></button>
+        <button class="job-card" type="button" data-rsc-job="hardware" data-rsc-tab="diagnose"><span class="job-card__ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M22 12h-4l-3 8-6-16-3 8H2"/></svg></span><span class="drv-tag" data-rsc-tag hidden></span><span class="job-card__name">Test the hardware</span><span class="job-card__blurb">Memory, processor and heat tests, with a report.</span><span class="job-card__meta" data-rsc-meta>Opens Diagnose</span></button>
+        <button class="job-card" type="button" data-rsc-job="drive" data-rsc-tab="storage" data-rsc-sub="health"><span class="job-card__ico" aria-hidden="true"><svg viewBox="0 0 24 24"><line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/></svg></span><span class="drv-tag" data-rsc-tag hidden></span><span class="job-card__name">Check a drive</span><span class="job-card__blurb">Drive health and a full read test. Only reads.</span><span class="job-card__meta" data-rsc-meta>Opens Storage › Health</span></button>
+        <button class="job-card" type="button" data-rsc-job="boot" data-rsc-tab="bootrepair"><span class="job-card__ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><path d="M9.5 10.5l1.8 1.8 3.4-3.6"/></svg></span><span class="drv-tag" data-rsc-tag hidden></span><span class="job-card__name">Repair Windows start-up</span><span class="job-card__blurb">Rebuild the boot files when Windows won't start.</span><span class="job-card__meta" data-rsc-meta>Opens Boot repair</span></button>
+        <button class="job-card" type="button" data-rsc-job="virus" data-rsc-slot="emsisoft"><span class="job-card__ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><circle cx="12" cy="12" r="2.5"/><path d="M12 7.5v2M12 14.5v2M7.5 12h2M14.5 12h2"/></svg></span><span class="drv-tag" data-rsc-tag hidden></span><span class="job-card__name">Remove viruses</span><span class="job-card__blurb" data-rsc-blurb>Scan Windows while it isn't running.</span><span class="job-card__meta" data-rsc-meta>Opens Emsisoft Emergency Kit</span></button>
+        <button class="job-card job-card--danger" type="button" data-rsc-job="wipe" data-rsc-slot="killdisk"><span class="job-card__ico" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg></span><span class="drv-tag" data-rsc-tag hidden></span><span class="job-card__name">Wipe drives</span><span class="job-card__blurb">Erase a drive for good before it's sold or recycled.</span><span class="job-card__meta" data-rsc-meta>Opens Active KillDisk</span></button>
+        <button class="job-card" type="button" data-rsc-job="password" data-rsc-slot="ntpwedit"><span class="job-card__ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg></span><span class="drv-tag" data-rsc-tag hidden></span><span class="job-card__name">Reset a password</span><span class="job-card__blurb">Clear a forgotten local Windows password.</span><span class="job-card__meta" data-rsc-meta>Opens NTPWEdit</span></button>
+      </div>
+
+      <div class="rsc-bottom">
+        <div class="drv-panel">
+          <h3>This job's folder</h3>
+          <div class="rsc-folder"><code id="rscFolder">No job folder yet</code><button id="rscOpenFolder" class="btn btn--ghost btn--sm" type="button" disabled>Open folder</button></div>
+          <p id="rscFolderHint" class="br-note rsc-cap8">Type the ticket number, then pick a job. The folder is made on the stick when you do.</p>
+          <p class="br-cap rsc-cap6">Recent jobs</p>
+          <div class="rsc-table rsc-jobs rsc-stack">
+            <table class="stk-table">
+              <caption class="tm-sr-only">Recent jobs on this stick</caption>
+              <thead><tr><th scope="col">Ticket</th><th scope="col">PC</th><th scope="col">When</th><th scope="col">Ticket note</th><th scope="col" class="stk-r"><span class="tm-sr-only">Upload</span></th></tr></thead>
+              <tbody id="rscJobs"><tr><td colspan="5" class="muted">No jobs on this stick yet.</td></tr></tbody>
+            </table>
+          </div>
+          <p id="rscJobsNote" class="br-note rsc-mt8" hidden>Ready to upload: press Upload to ticket when there's a network. The ticket is looked up again first and must match this PC's serial.</p>
+        </div>
+        <div class="drv-panel">
+          <div class="rsc-drives-head"><h3>Drives on this PC</h3><span class="muted rsc-dim">Customer drives start offline. Open read-only to copy or check files. Allow changes asks first, and is only needed to repair or wipe.</span></div>
+          <div id="rscDrives" class="rsc-drives" aria-live="polite"></div>
+          <p id="rscDrivesMsg" class="br-note rsc-mt8" role="status" hidden></p>
+        </div>
       </div>
     </section>
 
@@ -3044,6 +3117,8 @@
   <script defer src="bootdrive-make-ui.js"></script>
   <script defer src="bootdrive-drivers-ui.js"></script>
     <script defer src="bootrepair-ui.js"></script>
+    <script defer src="rescue-suggest.js"></script>
+    <script defer src="rescue-ui.js"></script>
     <script defer src="app.js"></script>
     <script defer src="nav-rail.js"></script>
     <script defer src="storage-ui.js"></script>

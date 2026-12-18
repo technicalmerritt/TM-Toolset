@@ -660,6 +660,45 @@ async function searchAssets({ subdomain, token, query, maxPages }) {
   }
 }
 
+// The serial numbers on one customer's assets (TM Rescue's "is this the right
+// ticket for this PC?" check). GET /customer_assets?customer_id=<id>, every
+// page up to maxPages. Returns { ok: true, serials: [...] } (trimmed, blanks
+// left out) or { ok: false, message, authError? }. Only serials leave here:
+// no names, no other fields.
+async function customerAssetSerials({ subdomain, token, customerId, maxPages }) {
+  const base = normalizeBase(subdomain);
+  if (!base) return { ok: false, message: subdomainProblem(subdomain) };
+  if (!token) return { ok: false, message: 'Syncro API token is not set.' };
+  const cid = cleanId(customerId);
+  if (!cid) return { ok: false, message: 'Syncro did not say which customer the ticket belongs to.' };
+  const cap = Math.max(1, Math.min(Number(maxPages) || 8, 20));
+  const serials = [];
+  try {
+    for (let page = 1; page <= cap; page++) {
+      const res = await apiRequest(base, token, '/customer_assets?customer_id=' + encodeURIComponent(cid) + '&page=' + page);
+      if (res.status === 401 || res.status === 403) return { ok: false, authError: true, message: 'Syncro refused the API token for assets (it needs the Assets view/search permission).' };
+      if (res.status !== 200) return { ok: false, message: 'Syncro returned HTTP ' + res.status + ' while reading the customer’s assets.' };
+      let j = {};
+      try { j = await res.json(); } catch { return { ok: false, message: 'Syncro sent an unreadable asset list.' }; }
+      const raw = (j && (j.assets || j.customer_assets || j.data)) || [];
+      if (!Array.isArray(raw)) return { ok: false, message: 'Syncro sent an unexpected asset list.' };
+      for (const a of raw) {
+        if (!a || typeof a !== 'object') continue;
+        // Only this customer's assets count, whatever the filter returned.
+        if (a.customer_id != null && String(a.customer_id) !== cid) continue;
+        const s = String(a.asset_serial == null ? '' : a.asset_serial).trim().slice(0, 100);
+        if (s) serials.push(s);
+      }
+      const meta = (j && j.meta) || {};
+      const totalPages = Number(meta.total_pages) || 0;
+      if (raw.length === 0 || (totalPages && page >= totalPages) || (!totalPages && raw.length < 25)) return { ok: true, serials };
+    }
+    return { ok: false, message: 'This customer has too many assets in Syncro to check them all.' };
+  } catch (e) {
+    return { ok: false, offline: true, message: 'Could not reach Syncro (' + e.message + ').' };
+  }
+}
+
 // ===========================================================================
 // Ticket panel and labour timer (used by syncro-ticket-ipc.js).
 //
@@ -1478,3 +1517,5 @@ Object.assign(module.exports, { ticketDetail, ticketHistory, ticketSettings, set
 // Save this PC to Syncro without duplicates (see the block above).
 Object.assign(module.exports, { assetManaged, findTicketAssets, saveTicketAsset });
 Object.assign(module.exports, { searchCustomers, createCustomer, createTicket, findNewTickets });
+// TM Rescue: the serials on a customer's assets (rescue/upload.js).
+Object.assign(module.exports, { customerAssetSerials });

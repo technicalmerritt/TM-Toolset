@@ -4715,3 +4715,84 @@ body:has(#ticketCreateWrap:not([hidden])) .toast { z-index: 960; }
 @media (max-width: 600px) {
   .bdd-find { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name pill" "text text"; }
 }
+
+/* ===== TM Rescue home (inside WinPE; rescue-ui.js). From the approved Rescue screens sample. ===== */
+/* Rescue mode: only the tabs that work without the PC's own Windows; agent and quote buttons make no sense there. */
+body.tm-rescue .sidebar .tab.tab--rsc-off,
+body.tm-rescue .sidebar .nav-label.nav-label--rsc-off { display: none; }
+body.tm-rescue #ticketQuote, body.tm-rescue #ticketAgent, body.tm-rescue #ticketDeployEms { display: none; }
+.rsc { --br-ok: var(--ok-text, #7fe0ad); --br-warn: var(--warn-text, #f6c871); --br-bad: var(--bad-text, #ff9aa5); --br-info: var(--info-text, #9cc9ff); }
+.rsc-pe { display: flex; gap: 12px; align-items: center; padding: 9px 20px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--info-text, #4aa3ff) 10%, var(--bg-elev)); font-size: 13px; }
+.rsc-pe[hidden] { display: none; }
+.rsc-pe__ico { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--bg-elev-2); color: var(--info-text, #9cc9ff); }
+.rsc-pe__ico svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.rsc-pe b { font-weight: 600; }
+.rsc-pe .rsc-pe__sep { color: var(--text-dim); margin: 0 6px; }
+.rsc-top { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 14px; margin-bottom: 16px; }
+.rsc-top .drv-panel { margin: 0; }
+.rsc-field { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0 8px; }
+.rsc-field .ticket__form { padding: 0 10px; background: var(--bg); }
+.rsc-field .ticket__input { width: 120px; font-size: 15px; font-weight: 600; padding: 7px 2px; }
+.rsc-found { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
+.rsc-found[hidden] { display: none; }
+.drv-panel .rsc-offline { font-size: 12.5px; border-left: 3px solid #f3b23c; padding: 2px 0 2px 10px; color: var(--text); margin: 0; }
+.rsc-offline b { color: var(--warn-text, #f6c871); }
+.rsc-pc .bd-kv { grid-template-columns: 96px 1fr; }
+.rsc-auto { font-size: 11px; color: var(--text-dim); margin-left: 6px; }
+.rsc-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 16px; }
+.rsc-tiles .job-card { min-height: 118px; padding: 14px 14px 12px; }
+.rsc-tiles .job-card__ico { width: 26px; height: 26px; }
+.rsc-tiles .job-card__meta { font-variant-numeric: normal; }
+.rsc-tiles .job-card > .drv-tag { position: absolute; top: 12px; right: 12px; }
+.rsc-tiles .job-card > .drv-tag[hidden] { display: none; }
+.rsc-tiles .job-card:disabled { cursor: default; opacity: 1; border-style: dashed; }
+.rsc-tiles .job-card:disabled:hover { border-color: var(--border); }
+.rsc-tiles .job-card:disabled .job-card__ico, .rsc-tiles .job-card:disabled .job-card__name { color: var(--text-dim); }
+.rsc-tiles .job-card:disabled .job-card__meta { color: var(--warn-text, #f6c871); }
+.job-card--danger { border-color: color-mix(in srgb, #ff5c6c 55%, var(--border)); }
+.job-card--danger:hover { border-color: var(--bad-text, #ff7a88); }
+.job-card--danger .job-card__ico, .job-card--danger .job-card__name { color: var(--bad-text, #ff7a88); }
+.rsc .drv-tag { display: inline-block; white-space: nowrap; }
+.drv-tag--acc { color: var(--accent-text, var(--accent)); border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+:root[data-tone="light"] .rsc .drv-tag--ghost { color: #4b525c; }
+.rsc-bottom { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+.rsc-bottom .drv-panel { margin: 0; }
+.rsc-folder { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 0 0 12px; }
+.drv-panel .rsc-folder code { font-size: 12.5px; padding: 4px 8px; overflow-wrap: anywhere; }
+.rsc-table { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.rsc-jobs .stk-table td { padding: 7px 8px; font-size: 12.5px; }
+.rsc-jobs .stk-table th { padding: 7px 8px; }
+.rsc-why { display: block; margin-top: 3px; font-size: 11.5px; color: var(--text-dim); font-weight: 400; white-space: normal; }
+.drv-panel .rsc-drives-head h3 { margin: 0; }
+.rsc-drives-head { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.rsc-drives { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.rsc-drive { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--bg); display: grid; grid-template-columns: 22px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 2px 10px; align-items: start; font-size: 12.5px; }
+.rsc-drive svg { width: 20px; height: 20px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; margin-top: 1px; }
+.rsc-drive b { font-size: 13px; }
+.rsc-drive small { display: block; color: var(--text-dim); font-size: 12px; }
+.rsc-drive__row { grid-column: 2; align-self: end; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.rsc-dim { font-size: 12.5px; }
+.drv-panel .rsc-m0 { margin: 0; }
+.drv-panel .rsc-cap6, .rsc-cap6 { margin-bottom: 6px; }
+.drv-panel .rsc-cap8 { margin: 0 0 8px; }
+.drv-panel .rsc-mt8 { margin: 10px 0 0; }
+.rsc-mt8[hidden], .rsc-cap8[hidden], .rsc-m0[hidden], .drv-panel .rsc-offline[hidden] { display: none; }
+@media (max-width: 900px) {
+  .rsc-top { grid-template-columns: minmax(0, 1fr); }
+  .rsc-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rsc-drives { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 700px) {
+  .rsc-pe { align-items: flex-start; padding: 9px 14px; }
+  .rsc-pe > span:last-child { min-width: 0; }
+  .rsc-tiles { grid-template-columns: minmax(0, 1fr); }
+  /* Recent jobs: one card per row, so the pill and button never fall off the edge */
+  .rsc-stack .stk-table thead { display: none; }
+  .rsc-stack .stk-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+  .rsc-stack .stk-table tbody tr:last-child { border-bottom: 0; }
+  .rsc-stack .stk-table td { display: block; padding: 0; border: 0; }
+  .rsc-stack .stk-table td:first-child { font-weight: 600; white-space: nowrap; }
+  .rsc-stack .stk-table td:empty { display: none; }
+  .rsc-stack .stk-table td.stk-r { margin-left: auto; }
+  .rsc-stack .stk-table td.rsc-full { flex: 1 0 100%; }
+}

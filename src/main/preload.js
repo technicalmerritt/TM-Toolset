@@ -671,3 +671,21 @@ contextBridge.exposeInMainWorld('disktools', {
     return () => ipcRenderer.removeListener('disktools:progress', handler);
   },
 });
+
+// TM Rescue home (TM Toolset inside WinPE). Only ids, slot ids, a ticket number,
+// a disk number and the typed phrase are ever sent: main works out every path,
+// reads the serial itself and builds the ticket note from the job folder.
+const rsStr = (v, max) => (typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, max) : '');
+contextBridge.exposeInMainWorld('rescue', {
+  context: () => ipcRenderer.invoke('rescue:context'),
+  tools: () => ipcRenderer.invoke('rescue:tools'),
+  launch: (slot, job) => ipcRenderer.invoke('rescue:launch', { slot: rsStr(slot, 40), job: rsStr(job, 80) }),
+  openJob: (ticket) => ipcRenderer.invoke('rescue:openJob', { ticket: rsStr(ticket, 20) }),
+  jobs: () => ipcRenderer.invoke('rescue:jobs'),
+  markDone: (id, job) => ipcRenderer.invoke('rescue:markDone', { id: rsStr(id, 80), job: rsStr(job, 20) }),
+  openFolder: (id) => ipcRenderer.invoke('rescue:openFolder', { id: rsStr(id, 80) }),
+  upload: (id, confirmUnchecked) => ipcRenderer.invoke('rescue:upload', { id: rsStr(id, 80), confirmUnchecked: confirmUnchecked === true }),
+  disks: () => ipcRenderer.invoke('rescue:disks'),
+  diskAction: (number, action, confirm) => ipcRenderer.invoke('rescue:diskAction', { number: Number(number), action: rsStr(action, 20), confirm: rsStr(confirm, 40) }),
+  power: (action, confirmed) => ipcRenderer.invoke('rescue:power', { action: rsStr(action, 20), confirmed: confirmed === true }),
+});
