@@ -28,6 +28,7 @@ const drives = require('./drives/drives');
 const bootdrive = require('./bootdrive/bootdrive');
 const bootStick = require('./bootdrive/stick');
 const bootTools = require('./bootdrive/tools');
+const bootDrivers = require('./bootdrive/drivers-ipc');
 const news = require('./news/news');
 const driverpacks = require('./drivers/driverpacks');
 const licensing = require('./license/verify');
@@ -688,11 +689,39 @@ function sha256File(p) {
     s.on('error', reject);
   });
 }
-// List an archive's entry paths (7za -slt) so we can refuse a zip-slip payload.
-function list7z(zipPath) {
+// Run the bundled 7za and hand back its exit code and output, without treating code 1
+// (a warning) as a failure: the storage drivers code decides which warnings it accepts.
+// Output kept in memory is capped.
+function run7zCode(args, onChild) {
   return new Promise((resolve, reject) => {
     const exe = path.join(__dirname, 'drivers', 'bin', '7za.exe');
-    const p = spawn(exe, ['l', '-slt', zipPath], { windowsHide: true });
+    const p = spawn(exe, args, { windowsHide: true });
+    if (onChild) onChild(p);
+    let out = '', err = '';
+    p.stdout.on('data', (d) => { if (out.length < 4 * 1048576) out += d; });
+    p.stderr.on('data', (d) => { if (err.length < 65536) err += d; });
+    p.on('error', reject);
+    p.on('close', (code) => resolve({ code, stdout: out, stderr: err }));
+  });
+}
+// The bundled 7za's version from its banner ("7-Zip (a) 23.01"), read once.
+let _sevenZipVersion = null;
+function sevenZipVersion() {
+  if (!_sevenZipVersion) {
+    _sevenZipVersion = run7zCode([]).then((r) => {
+      const m = /7-Zip(?: \(a\))? (\d+)\.(\d+)/.exec(String(r.stdout || '') + String(r.stderr || ''));
+      return m ? { major: parseInt(m[1], 10), minor: parseInt(m[2], 10), text: m[1] + '.' + m[2] } : null;
+    }, () => null);
+  }
+  return _sevenZipVersion;
+}
+// List an archive's entry paths (7za -slt) so we can refuse a zip-slip payload.
+// opts.type forces the archive type (HP's SoftPaq is read as '7z').
+function list7z(zipPath, opts) {
+  return new Promise((resolve, reject) => {
+    const exe = path.join(__dirname, 'drivers', 'bin', '7za.exe');
+    const type = opts && typeof opts.type === 'string' && /^[A-Za-z0-9]{1,8}$/.test(opts.type) ? ['-t' + opts.type] : [];
+    const p = spawn(exe, ['l', '-slt', ...type, zipPath], { windowsHide: true });
     let out = '', err = '';
     p.stdout.on('data', (d) => (out += d));
     p.stderr.on('data', (d) => (err += d));
@@ -1914,7 +1943,12 @@ function registerIpc() {
         await bootdrive.cleanParts(ctx.dir); await bootTools.cleanParts(ctx.dir);
         // A Get Windows that was cut short (app closed, stick pulled) leaves its folder.
         await fsp.rm(path.join(ctx.dir, 'Incoming'), { recursive: true, force: true }).catch(() => {});
+        // Storage drivers: working folders a cut-short fetch left in the library, and
+        // locked temp folders this app recorded (older than an hour) in Windows\Temp.
+        await bootDrivers.cleanLibrary(bootDrivers.storageDir(ctx)).catch(() => {});
       }
+      if (!bootJob) await bootDrivers.cleanLocked(getDataDir(), path.join(process.env.SystemRoot || 'C:\\Windows', 'Temp')).catch(() => {});
+      const drivers = await bootDrivers.statusFor(ctx).catch(() => null);
       const entries = ctx.dirError ? [] : await bootdrive.listEntries(ctx.dir);
       const tools = ctx.dirError ? [] : await bootToolItems(ctx.dir);
       const used = entries.reduce((n, e) => n + (e.size || 0), 0);
@@ -1926,6 +1960,7 @@ function registerIpc() {
         ctx, usedGB: Math.round((used / 1073741824) * 10) / 10, items, tools, catalogue: bootTools.publicCatalogue(),
         latest: bootdrive.latestCard(ms), busy: !!bootJob,
         offline: !!(ms.errors && ms.errors.length >= 4), partial: !!(ms.errors && ms.errors.length && ms.errors.length < 4),
+        drivers,
       } };
     } catch (err) { return bootFail(err); }
   });
@@ -1934,10 +1969,12 @@ function registerIpc() {
   // window, and the finished downloads it listed. Add and Add tool only open a path
   // that is in this list (or, for a check in place, in the library's Windows folder),
   // so the page cannot make the app open a file or network share of its own choosing.
+  // Each path is handed for a purpose ('boot' for ISOs and tools, 'drvSrc' for own drivers,
+  // 'drvDest' for a copy target), so a path handed for one can't be used for another.
   const bootHanded = [];
-  const bootHandKey = (p) => path.resolve(String(p || '')).toLowerCase();
-  function bootHand(p) {
-    const k = bootHandKey(p);
+  const bootHandKey = (p, purpose) => String(purpose || 'boot') + '|' + path.resolve(String(p || '')).toLowerCase();
+  function bootHand(p, purpose) {
+    const k = bootHandKey(p, purpose);
     const i = bootHanded.indexOf(k);
     if (i >= 0) bootHanded.splice(i, 1);
     bootHanded.push(k);
@@ -1946,7 +1983,7 @@ function registerIpc() {
   }
   // Newest first in the list, so they are handed out last and kept longest.
   const bootHandAll = (list) => { for (const f of list.slice().reverse()) bootHand(f.path); return list; };
-  const bootWasHanded = (p) => bootHanded.includes(bootHandKey(p));
+  const bootWasHanded = (p, purpose) => bootHanded.includes(bootHandKey(p, purpose));
   const BOOT_NOT_HANDED = 'That file was not chosen through TM Toolset, so it was not opened. Choose it again with the button on this tab.';
 
   ipcMain.handle('bootdrive:pick', async () => {
@@ -2647,17 +2684,39 @@ function registerIpc() {
   }
 
   // A new, empty folder that only administrators and Windows itself can write to, so
-  // nothing running without admin rights can swap Ventoy's files before they are run.
-  async function bootLockedDir() {
+  // nothing running without admin rights can swap Ventoy's files (or a driver pack being
+  // checked) before they are used. Each one is recorded, so bootdrive:list can later
+  // remove one a crash left behind without ever touching a folder it didn't make.
+  async function bootLockedDir(prefix) {
+    const pre = prefix === undefined ? 'tm-ventoy-' : String(prefix);
+    if (!/^tm-(ventoy|drv)-$/.test(pre)) throw new Error('Unknown working folder kind.');
     const root = process.env.SystemRoot || 'C:\\Windows';
-    const dir = path.join(root, 'Temp', 'tm-ventoy-' + crypto.randomUUID());
+    const name = pre + crypto.randomUUID();
+    const dir = path.join(root, 'Temp', name);
     const icacls = path.join(root, 'System32', 'icacls.exe');
     await fsp.mkdir(dir);
+    await bootDrivers.recordLocked(getDataDir(), name).catch(() => {});
     execFileSync(icacls, [dir, '/setowner', '*S-1-5-32-544'], { stdio: 'ignore', windowsHide: true, timeout: 20000 });
     execFileSync(icacls, [dir, '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F'], { stdio: 'ignore', windowsHide: true, timeout: 20000 });
     if ((await fsp.readdir(dir)).length) throw new Error('the folder was not empty');
     return dir;
   }
+
+  // The Boot drive tab's one job slot, for handlers in other files: a new job, or null
+  // when something else is running. releaseJob frees it and tells the page.
+  const claimJob = () => { if (bootJob) return null; const j = bootNewJob(); bootJob = j; return j; };
+  const releaseJob = (job) => { if (bootJob === job) bootJob = null; bootSend({ phase: 'done' }); };
+  // Writes to <data>\Drivers-cache one at a time (storage drivers look-up and fetch).
+  let cacheChain = Promise.resolve();
+  const cacheLock = (fn) => { const run = cacheChain.then(fn, fn); cacheChain = run.catch(() => {}); return run; };
+
+  // ---- Storage drivers for Windows Setup (bootdrive:drivers*) ----
+  bootDrivers.register(ipcMain, {
+    claimJob, releaseJob, bootContext, bootSend, bootFail, bootHand, bootWasHanded, bootSticks,
+    bootLockedDir, run7z, run7zCode, list7z, sevenZipVersion, sha256File, runPowerShellScript, tmLog,
+    dialog, getWindow: () => mainWindow, getDataDir, readConfig, app, askDestructive, isElevated,
+    bootMenuWrite: bootRunningStickMenu, bootRepairRefusal, cacheLock, appRoot: () => app.getAppPath(),
+  });
 
   async function bootVentoyZip(job, say) {
     const V = bootStick.VENTOY;

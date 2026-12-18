@@ -604,7 +604,8 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const dayText = (d) => { const x = d instanceof Date ? d : new Date(d || Date.now()); return x.getDate() + ' ' + MONTHS[x.getMonth()] + ' ' + x.getFullYear(); };
 
 // READ-ME.txt (ASCII, CRLF). layout 'boot' (a TM boot stick: adds the automatic-loading
-// paragraph) or 'plain' (any other drive or folder: adds the note about older copies).
+// paragraph), 'plain' (any other drive or folder: adds the note about older copies) or
+// 'library' (TM Toolset's own library on a PC: neither).
 function readmeText(o) {
   const opts = o || {};
   const packs = opts.packs || {};
@@ -646,7 +647,7 @@ function readmeText(o) {
   if (packs.hp) L.push('  HP-WinPE    storage drivers from HP\'s WinPE driver pack ' + ascii(packs.hp.version, 20) + ' (ftp.hp.com)');
   if (opts.own) L.push('  Own         drivers added in TM Toolset');
   L.push('They are unchanged from the makers\' packs; only the storage drivers were kept.');
-  if (opts.layout !== 'boot') L.push('Older drivers TM Toolset copied here before are kept. When Setup lists several versions, choose the highest.');
+  if (opts.layout === 'plain') L.push('Older drivers TM Toolset copied here before are kept. When Setup lists several versions, choose the highest.');
   L.push('tm-drivers.json lists them for TM Toolset. Please don\'t edit it.');
   return L.join('\r\n') + '\r\n';
 }

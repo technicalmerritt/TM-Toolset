@@ -613,6 +613,8 @@ contextBridge.exposeInMainWorld('bootdrive', {
   downloads: () => ipcRenderer.invoke('bootdrive:downloads'),
   openDir: () => ipcRenderer.invoke('bootdrive:openDir'),
   chooseDir: () => ipcRenderer.invoke('bootdrive:chooseDir'),
+  // Storage drivers: get Dell's and HP's WinPE packs (fresh: check for newer ones).
+  driversFetch: (fresh) => ipcRenderer.invoke('bootdrive:driversFetch', { fresh: !!fresh }),
   onProgress: (cb) => {
     const handler = (_e, payload) => cb(payload);
     ipcRenderer.on('bootdrive:progress', handler);
