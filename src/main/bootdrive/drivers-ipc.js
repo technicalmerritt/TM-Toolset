@@ -341,10 +341,11 @@ async function text(deps, job, maker, url, max) {
   catch (e) { throw netCode(maker, e); }
 }
 
-// Before each pack's download: room on the system drive for the download, unpacking it
-// and some headroom.
-async function checkSpace(deps, tmp, maker) {
-  const need = SPACE[maker] + SPACE.headroom;
+// Before the first download of a job: room on the system drive for both packs (each
+// download plus what it unpacks to, both held until the library is saved) and some
+// headroom. Each unpack is checked again against its listed size.
+async function checkSpace(deps, tmp) {
+  const need = SPACE.dell + SPACE.hp + SPACE.headroom;
   const free = await freeBytes(deps, tmp);
   if (free != null && free < need) throw spaceError(tmp, need);
 }
@@ -364,7 +365,6 @@ async function fetchDell(deps, job, tmp, prev, st, say) {
   const had = prev && prev.packs && prev.packs.dell;
   if (had && had.releaseId === info.releaseId && had.version === info.version && await hasFolder(st.libDir && path.join(st.libDir, D.PACK_DIRS.dell))) return { code: 'same', info };
   if (info.size > D.LIMITS.dellPack) throw dErr('dell-big', "Dell's pack is larger than expected.");
-  await checkSpace(deps, tmp, 'dell');
   const file = path.join(tmp, 'dell-winpe.cab');
   const label = "Downloading Dell's WinPE driver pack";
   say(label + '…', 0);
@@ -401,7 +401,6 @@ async function fetchHp(deps, job, tmp, prev, st, say) {
   let cva;
   try { cva = C.parseCva(await text(deps, job, 'hp', C.hpSoftpaqUrl(pick.sp, 'cva'), D.LIMITS.cva), { sp: pick.sp, winpe: true }); }
   catch (e) { if (e && /^(ECANCELLED|hp-offline)$/.test(e.code)) throw e; throw dErr('hp-cva', (e && e.message) || "HP's checksum file couldn't be read."); }
-  await checkSpace(deps, tmp, 'hp');
   const url = C.hpSoftpaqUrl(pick.sp, 'exe');
   const file = path.join(tmp, softpaq + '.exe');
   const label = "Downloading HP's WinPE driver pack";
@@ -549,6 +548,7 @@ function problemText(maker, code) {
     case 'size': case 'big': return M + "'s pack wasn't the size " + M + "'s list gives, so it was thrown away. Try again later.";
     case 'host': return M + "'s server sent TM Toolset somewhere else, so nothing was downloaded.";
     case 'http': return M + "'s server didn't send the file. Try again later.";
+    case 'space': return "There wasn't enough free space on the system drive to unpack " + M + "'s pack. Free some space and try again.";
     case 'empty': return 'No storage drivers were found in ' + M + "'s pack, so nothing was changed.";
     case 'ELINK': case 'EPATH': case 'ELONG': case 'EBIG': case 'E7ZTYPE': case 'E7ZLIST': return M + "'s pack held something TM Toolset doesn't unpack, so it was thrown away.";
     case 'ESIG': return "The signature check on " + M + "'s pack couldn't run, so it wasn't used. Try again.";
@@ -583,6 +583,7 @@ async function fetchPacks(deps, job, opts) {
     const prev = prevRead.state === 'ready' ? prevRead.index : null;
     tmp = await deps.bootLockedDir('tm-drv-');
     const st = { libDir };
+    await checkSpace(deps, tmp);
     for (const maker of ['dell', 'hp']) {
       try {
         const r = await (maker === 'dell' ? fetchDell : fetchHp)(deps, job, tmp, prev, st, say);
@@ -594,8 +595,7 @@ async function fetchPacks(deps, job, opts) {
         } else logs.push(maker + ' ' + D.ascii(r.info && r.info.version, 12) + ' same');
       } catch (e) {
         if (job.cancelled || (e && e.code === 'ECANCELLED')) throw dErr('ECANCELLED', 'Cancelled.');
-        if (e && e.code === 'ESPACE') throw e;
-        const code = e && typeof e.code === 'string' && /^(dell|hp)-/.test(e.code) ? e.code : maker + '-' + ((e && e.code) || 'error');
+        const code = e && e.code === 'ESPACE' ? maker + '-space' : (e && typeof e.code === 'string' && /^(dell|hp)-/.test(e.code) ? e.code : maker + '-' + ((e && e.code) || 'error'));
         res[maker] = code;
         logs.push(maker + ' ' + code + (e && e.log ? ' (' + e.log + ')' : ''));
       }
