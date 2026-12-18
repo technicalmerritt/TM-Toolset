@@ -3367,3 +3367,105 @@ counts. Check this Windows already did this.
 ### 34a. Release 0.90.1
 
 0.90.1 ships the fix above and nothing else. Bench step: Boot repair on an ARM laptop.
+
+
+## 35. Storage drivers on the boot stick (0.91.0)
+
+The Boot drive tab gets a **Storage drivers** section (approved sample, 18 Dec), for PCs where
+Windows Setup or a rescue system can't see the NVMe drive.
+
+- **Get the storage drivers** downloads Dell's WinPE 11 pack and HP's WinPE pack (about 129 MB).
+  It keeps only the storage drivers (about 80 MB) in `TM-Tools\Drivers\Storage`. Each file
+  must match the maker's published checksum and be signed by the maker, or it is thrown away.
+  No maker program is ever run; packs are opened with the bundled 7za only.
+- **Look up a laptop**: Dell and HP by model name, Lenovo by 4-character machine type, and a
+  support-page link for Acer, ASUS and MSI. A Dell or HP driver the library lacks can be added.
+  Lenovo results have no Add button, because Lenovo's packages can only be installed.
+- **Your own drivers**: add a folder or zip of `.inf` drivers; Remove asks first.
+- **Sticks**: the Make screen has two new rows. The first copies the drivers to
+  `TM-Tools\Drivers\Storage` with a READ-ME. The second, "Load them automatically when Windows
+  Setup starts" (**bench test first**), adds `ventoy\TM-storage-drivers.zip`,
+  `ventoy\script\TM-storage-drivers.xml` and two `ventoy.json` blocks. Without the second tick,
+  `ventoy.json` is byte-identical to 0.90.1. The stick card shows a Storage drivers row and
+  "Update storage drivers". "Copy to a folder or stick…" adds the folder to any stick or folder
+  and never deletes anything else.
+- **Automatic loading covers Intel VMD and AMD RAID only.** Intel RST is left out on purpose:
+  its INF claims a generic Intel NVMe ID and could take over any Intel NVMe drive in the new
+  Windows. Only the binding INFs and their companions go into the zip.
+- **Boot repair**: when it runs in a rescue system (Hiren's or Medicat) and finds no Windows, it
+  offers **Load storage drivers and look again**. That asks first, loads one exact-match driver
+  per device (companions first) from the stick's `TM-Tools\Drivers\Storage` or
+  `X:\TM-Tools\Drivers\Storage`, then scans again. It refuses while another disk job runs.
+- 11 new IPC channels (327 in total), one handler each.
+
+Tested in the Linux container only: 1,840 Node and pwsh logic tests (suites kept outside the
+repo), parse checks, channel parity and a launch check (31 tabs, 0 renderer errors, audit-ui
+14/0). Real 7za 23.01 output on the real HP and Dell packs was captured and used. Two adversarial
+reviews (safety and correctness) found 14 issues, all fixed. **Nothing has run on Windows.**
+
+### 35a. Bench steps
+
+1. On the Windows test laptop, press **Get the storage drivers**. From the log, note the signer
+   organisation of Dell's DriverPackCatalog.cab, the Dell WinPE CAB, HP sp173204.exe, HP's
+   platformList.cab and a ref CAB, Lenovo catalogv2.xml and one descriptor, and the `.cat` files.
+   These confirm the signer allowlists. Note the 7za version and whether HP's pack opened.
+   Expect both packs and the families Intel VMD, Intel RST, AMD RAID, and Intel VROC and others.
+2. Press **Check for newer packs**: expect "Both packs are up to date." and no download.
+3. Pull the network cable and press Get again: expect the offline message and nothing changed.
+   With the cable still out, look up `Latitude 7440`: it must answer from the cache.
+4. Look up `Latitude 7440`, `EliteBook 840 G8`, `EliteBook 840 G10`, `21HD`, `82FG`, `7440` and
+   `Aspire 5 A515-58`, and note each result. Lenovo results must show no Add button. On a Dell or
+   HP result with Add, press it. Run `pnputil /enum-drivers` before and after, and check `%TEMP%`
+   and `C:\SWSetup`: nothing new may appear.
+5. Make the Kingston again with both new ticks on. On the stick check
+   `TM-Tools\Drivers\Storage` with READ-ME.txt, `ventoy\TM-storage-drivers.zip`,
+   `ventoy\script\TM-storage-drivers.xml`, and the two new blocks in `ventoy\ventoy.json`.
+   Ventoy's menu must show no driver files.
+6. Boot a VMD laptop (11th-gen Intel or newer, VMD on) from the stick and choose the Windows 11
+   installer. Ventoy should ask about the template each time; choose the TM-storage-drivers line.
+   Press Shift+F10 and run `dir X:\TM-Tools\Drivers\Storage` and `fsutil volume diskfree X:`.
+   Copy `X:\Windows\System32\ventoy.log` and Setup's `setupact.log` to a stick, and look for
+   "PnPIBS" lines naming the driver folders. The NVMe drive must be listed without Load driver.
+7. Install Windows on it to the first sign-in screen. It must restart without
+   INACCESSIBLE_BOOT_DEVICE. In the new Windows, `pnputil /enum-drivers` shows which drivers
+   Setup added (expect VMD or AMD RAID only).
+8. Boot again and choose to boot without the template. The drive must be missing. Use Load
+   driver, Browse, `TM-Tools\Drivers\Storage` (the READ-ME steps): it must find the VMD driver
+   and show the drive.
+9. Rename `ventoy\TM-storage-drivers.zip` (a missing file) and boot the installer with and
+   without the template; note what Ventoy does. Repeat with a corrupt zip (a few bytes). Restore
+   the real file.
+10. Repeat 6 with the newest Windows 11 ISO and with a Windows 10 ISO, noting free space on X:.
+11. **Copy to a folder or stick** onto an ordinary FAT32 stick with a file on it. The file must
+    still be there and `TM-Tools\Drivers\Storage` added. Run it again: "already there". Use it
+    with a Microsoft-made Windows stick through Load driver.
+12. Run TM Toolset from the Kingston, tick "Load them automatically (this stick)", then add an
+    own driver: the date on `ventoy\TM-storage-drivers.zip` must change.
+13. Boot Hiren's BootCD PE on the VMD laptop and run TM Toolset from the stick. Go to Boot repair
+    and press Look for Windows. Expect "No Windows found on this PC's drives" with the button.
+    Press it and confirm: expect "Drive found", the INF name, and the Windows install listed.
+    On a PC without VMD, expect "Still no drive" and nothing loaded. On an AMD RAID PC, if one is
+    available, the drive must appear.
+14. Repeat 13 from Medicat.
+
+### 35b. Notes and later work
+
+- Update the bundled 7za to 25.x and record its version. Own zips need 7za 25.00 or later
+  (link checks); the bench must confirm 25's exit code on HP's pack and Dell's CAB.
+- Lenovo signs its lists with rsa-sha1, and its certificate expires 17 Jun 2027.
+- Running a maker's own extractor (for Lenovo and the per-model packages that 7za can't open)
+  stays off until it has been benched.
+- Confirm the signer allowlists from bench step 1.
+- **TM Rescue menu stick (later):** automatic loading here is Ventoy-only. A plain menu stick
+  will need a `$WinPEDriver$` folder or `setup.exe /installdrivers`, with the same driver
+  versions TM Rescue loads with drvload. That means writing outside `TM-Tools`, which needs the
+  owner's OK.
+- Differences from the plan, all accepted:
+  - one DriverPath per folder that holds a chosen INF;
+  - non-binding INFs are left out of the automatic-loading zip;
+  - the free-space check runs just before the first pack download;
+  - a first stick copy that stopped part-way and is rerun with a different library version is
+    refused (EFOREIGN) until that folder is deleted.
+- Not tested anywhere yet: drvload and PnP behaviour in Hiren's and Medicat;
+  `Get-AuthenticodeSignature` on the real files; whether `copyPinned` sees the same file identity
+  on NTFS (and under a junction) as in the Linux tests.
