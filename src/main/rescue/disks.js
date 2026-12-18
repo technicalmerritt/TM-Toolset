@@ -10,8 +10,12 @@
 //   - a customer disk can be opened read-only (read-only first, then online)
 //     unless it already is, and changes can be allowed after the technician
 //     types the phrase shown (ALLOW DISK <n>).
-// Main runs view() again on a fresh list before every action, so a disk that
-// changed in between is never acted on from a stale screen.
+// Every disk carries a key: a hash disks.ps1 makes from the disk's UniqueId,
+// serial number, size and model. The renderer sends the key back with the disk
+// number. Before every action main lists the disks again and decide() refuses
+// unless disk <n> still has that key, and disks.ps1 checks the key once more
+// (-Expect) right before it changes anything. So a drive swapped for another
+// that Windows gives the same number is never acted on from a stale screen.
 
 const SIZE_UNITS = [['TB', 1e12], ['GB', 1e9], ['MB', 1e6]];
 
@@ -26,6 +30,9 @@ function sizeText(bytes) {
   }
   return Math.round(n / 1e3) + ' KB';
 }
+
+const KEY_RE = /^[0-9a-f]{32}$/;
+const CHANGED = 'That drive has changed since the list was shown (another drive may have taken its number), so nothing was changed. Check the list, then try again.';
 
 const text = (v, max) => String(v == null ? '' : v).replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 const letterOf = (v) => { const m = /^([A-Za-z])/.exec(String(v || '').trim()); return m ? m[1].toUpperCase() : ''; };
@@ -63,6 +70,8 @@ function cleanDisk(d) {
     system: d.system === true,
     letters,
     hasWindows: d.hasWindows === true,
+    windowsLayout: d.windowsLayout === true,
+    key: typeof d.key === 'string' && KEY_RE.test(d.key) ? d.key : '',
   };
 }
 
@@ -91,6 +100,11 @@ function view(list, ctx) {
       kind: why === 'stick' ? 'stick' : kindOf(d.bus),
       letters: d.letters,
       hasWindows: d.hasWindows,
+      // Offline, Windows' files can't be looked at: the partition layout of a
+      // Windows install (EFI + MSR + basic data, or an active NTFS partition)
+      // is the hint until the disk is opened.
+      windowsGuess: !d.hasWindows && d.windowsLayout,
+      key: d.key,
       state,
       protected: !!why,
       protectedWhy: why,
@@ -103,13 +117,16 @@ function view(list, ctx) {
   return out;
 }
 
-// May `action` run on disk `number` given a fresh list? { ok, disk } or { ok: false, error }.
-function decide(list, ctx, number, action, confirm) {
+// May `action` run on disk `number` (which the screen showed with `key`) given
+// a fresh list? { ok, disk } or { ok: false, error }.
+function decide(list, ctx, number, action, confirm, key) {
   const n = Number(number);
-  if (!Number.isInteger(n) || n < 0 || n > 255) return { ok: false, error: 'That drive is not one TM Rescue listed. Press Refresh, then try again.' };
+  if (!Number.isInteger(n) || n < 0 || n > 255) return { ok: false, error: 'That drive is not one TM Rescue listed. Wait for the list to update, then try again.' };
   if (action !== 'readonly' && action !== 'allow') return { ok: false, error: 'TM Rescue does not know that action, so nothing was changed.' };
   const disk = view(list, ctx).find((d) => d.number === n);
-  if (!disk) return { ok: false, error: 'That drive is not connected any more. Press Refresh, then try again.' };
+  if (!disk) return { ok: false, error: 'That drive is not connected any more, so nothing was changed. The list updates by itself.' };
+  if (!disk.key) return { ok: false, error: 'TM Rescue could not tell which drive that is, so nothing was changed. Wait for the list to update, then try again.' };
+  if (typeof key !== 'string' || key !== disk.key) return { ok: false, error: CHANGED };
   if (disk.protected) {
     return { ok: false, error: disk.protectedWhy === 'stick'
       ? 'That is the TM stick TM Rescue is running from, so it was left alone.'
@@ -124,4 +141,4 @@ function decide(list, ctx, number, action, confirm) {
   return { ok: true, disk };
 }
 
-module.exports = { sizeText, cleanDisk, busLabel, view, decide, phraseFor, protectedWhy };
+module.exports = { sizeText, cleanDisk, busLabel, view, decide, phraseFor, protectedWhy, CHANGED, KEY_RE };

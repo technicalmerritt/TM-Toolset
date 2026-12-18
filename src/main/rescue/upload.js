@@ -12,7 +12,11 @@
 //   3. a private comment summarising the job goes on the ticket through the
 //      shared Syncro helper (syncro.postComment): jobs done, when, folder name.
 //      No file contents are sent and nothing is attached;
-//   4. job.json's upload state becomes done, or failed with the reason.
+//   4. job.json's upload state becomes done, or failed with the reason. Only a
+//      ticket Syncro says isn't there, a serial mismatch, or a note Syncro
+//      refused mark the folder failed. A network problem, a rejected token or
+//      an HTTP error from Syncro changes nothing in job.json: it says what went
+//      wrong and the technician tries again.
 // The comment is built here from job.json, never from text the renderer sends.
 // Logs get the ticket number and the outcome only.
 
@@ -61,9 +65,11 @@ function commentBody(id, rec, opts) {
   rows.push('<li>Started: ' + esc(whenText(rec.created)) + '</li>');
   if (o.unchecked) rows.push('<li>The serial number could not be checked against this ticket; the technician confirmed it is the right one.</li>');
   rows.push('</ul>');
+  const before = rec.upload && rec.upload.doneAt ? rec.upload.doneAt : '';
+  if (before) rows.push('<p>This updates the earlier TM Rescue note for this job folder. Jobs marked (new) were done after that note.</p>');
   if (rec.jobsDone && rec.jobsDone.length) {
     rows.push('<p>Jobs done:</p><ul>');
-    for (const j of rec.jobsDone) rows.push('<li>' + esc(JOB_LABELS[j.job] || j.job) + ' at ' + esc(whenText(j.at)) + '</li>');
+    for (const j of rec.jobsDone) rows.push('<li>' + esc(JOB_LABELS[j.job] || j.job) + ' at ' + esc(whenText(j.at)) + (before && j.at > before ? ' (new)' : '') + '</li>');
     rows.push('</ul>');
   } else {
     rows.push('<p>No jobs were recorded in this folder yet.</p>');
@@ -77,6 +83,18 @@ function reasonText(s) {
   return String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240);
 }
 
+// What to say when the ticket lookup failed for a reason other than "no such
+// ticket". Nothing is recorded in job.json for these.
+function lookupProblem(msg) {
+  const m = String(msg || '');
+  const http = /HTTP (\d{3})/.exec(m);
+  if (!m || /Could not reach Syncro/i.test(m)) return 'Syncro could not be reached. Check the network, then press Upload to ticket again. Nothing was sent.';
+  if (/token rejected/i.test(m)) return 'Syncro rejected the API token. Check the token in Settings has Tickets permission, then press Upload to ticket again. Nothing was sent.';
+  if (/token is not set/i.test(m)) return 'Syncro is not set up yet. Add your API token in Settings, then try again. Nothing was sent.';
+  if (http) return 'Syncro returned an error (HTTP ' + http[1] + '), so nothing was sent. Wait a minute, then press Upload to ticket again.';
+  return 'Syncro could not look up the ticket: ' + reasonText(m) + ' Nothing was sent.';
+}
+
 // deps: { jobs, root, settings, syncro, log, now, noSerial }
 // args: { id, confirmUnchecked }
 async function upload(deps, args) {
@@ -84,7 +102,7 @@ async function upload(deps, args) {
   const a = args || {};
   const log = typeof d.log === 'function' ? d.log : () => {};
   const id = typeof a.id === 'string' ? a.id : '';
-  if (!d.jobs.parseId(id)) return { ok: false, error: 'That job folder is not one TM Rescue listed. Refresh the list, then try again.' };
+  if (!d.jobs.parseId(id)) return { ok: false, error: 'That job folder is not one TM Rescue listed. Wait for the list to update, then try again.' };
   const rec = await d.jobs.readJob(d.root, id);
   if (!rec) return { ok: false, error: 'That job folder was not found on the TM stick. Check the stick is plugged in, then try again.' };
   const got = (await d.settings.getForApi()) || {};
@@ -103,8 +121,8 @@ async function upload(deps, args) {
   try { tk = await d.syncro.lookupTicket({ subdomain: c.subdomain, token: c.token, number: rec.ticket }); } catch { tk = null; }
   if (!tk || !tk.ok || !tk.ticket) {
     const msg = String((tk && tk.message) || '');
-    if (/Could not reach Syncro/i.test(msg) || !tk) return { ok: false, error: 'Syncro could not be reached. Check the network, then press Upload to ticket again. Nothing was sent.' };
-    return fail('Ticket ' + rec.ticket + " wasn't found on Syncro. Check the ticket number, then press Upload to ticket to try again.");
+    if (/^No ticket #/i.test(msg)) return fail('Ticket ' + rec.ticket + " wasn't found on Syncro. Check the ticket number, then press Upload to ticket to try again.");
+    return { ok: false, error: lookupProblem(msg) };
   }
 
   // 2. serial check
@@ -139,9 +157,12 @@ async function upload(deps, args) {
 
   // 4. record it
   let saved = null;
-  try { saved = await d.jobs.setUpload(d.root, id, { state: 'done' }, now()); } catch { saved = null; }
+  // coveredAt: a job recorded while the note was being posted isn't on the
+  // ticket, so the folder then stays "not uploaded".
+  try { saved = await d.jobs.setUpload(d.root, id, { state: 'done', coveredAt: d.jobs.newestDone(rec) }, now()); } catch { saved = null; }
   log('rescue', 'upload', 'ok', 'ticket #' + rec.ticket);
-  return { ok: true, data: { state: 'done', recorded: !!saved } };
+  const state = saved ? saved.upload.state : 'done';
+  return { ok: true, data: { state, recorded: !!saved, newSince: state !== 'done' } };
 }
 
-module.exports = { JOB_LABELS, serialCheck, commentBody, upload, whenText };
+module.exports = { JOB_LABELS, serialCheck, commentBody, upload, whenText, lookupProblem };

@@ -3649,6 +3649,37 @@ sample (frames 3a, 3b and 3c). Not released yet; no version bump.
 - Restart / Shut down through `wpeutil reboot|shutdown`, with the 3c confirm (lists folders not
   uploaded yet, "Keep working" / "<Action> anyway"); also asks if a tool or a job is still running.
 
+**Review fixes (after the first build)**
+
+- Tools: `slots.launch` now waits for Windows to start the process (the child's `spawn` event)
+  before it says "Started", and a start that fails returns an error and is never counted as a
+  close. Each exe's PE header is read and only a 64-bit (AMD64) exe counts as found, because
+  WinPE x64 has no WoW64; a stick with only a 32-bit copy says "The copy of <tool> ... is not the
+  64-bit version". When a tool closes, main records the job Done only for exit code 0 after at
+  least 20 seconds. If it closed within 5 seconds the technician is told it closed straight away
+  and nothing is recorded. In every other case (non-zero exit, short run, and always for the
+  Emsisoft launcher, which hands over to the scanner and exits at once) the existing confirm
+  dialog asks "Did the job finish?" with Mark done / Not done.
+- Job folders: a job recorded after an upload puts the folder back to "not uploaded" (keeping
+  `upload.doneAt`). The row then shows "New jobs since upload" with the Upload button, and the
+  shut-down question counts it. The second note says it updates the first and marks the new
+  jobs "(new)". A job recorded while the note is being posted keeps the folder not uploaded
+  (`coveredAt`). Changes to one job.json are queued, so writes at the same moment can't
+  overwrite each other.
+- `rescue:context` returns `{ winpe: false }` straight away outside WinPE, so a normal start no
+  longer runs `context.ps1`.
+- Drives: every disk has a key (SHA-256 of UniqueId, serial number, size and model, made in
+  `disks.ps1`). The renderer sends it back with the disk number. Main refuses if disk <n> has
+  another key on a fresh list, and `disks.ps1 -Expect <key>` checks again before changing
+  anything. The drives and tools lists refresh every 20 seconds (there is no Refresh button), and
+  no message tells the technician to press Refresh any more. A shut-down waits for a background
+  drives list to finish, so the list doesn't count as "a job is still running".
+- Upload: only "No ticket #..." marks the folder "Upload failed: ticket wasn't found". A rejected
+  token, a Syncro HTTP error or no network says what went wrong and changes nothing in job.json.
+- Offline disks: `disks.ps1` reports `windowsLayout` (GPT with EFI + MSR + basic data, or MBR
+  with an active NTFS partition). The card then says "Probably has Windows" until the disk is
+  opened and `\Windows\System32\config\SYSTEM` is found ("Windows on it").
+
 **Tested here (Linux container, no WinPE)**
 
 - 49 new tests in the scratchpad (slots, jobs, suggestion, disk decisions, upload flow with a stub
@@ -3661,6 +3692,15 @@ sample (frames 3a, 3b and 3c). Not released yet; no version bump.
   errors. With `TM_FAKE_RESCUE=1`: TM Rescue first, the 12 tabs above, no renderer errors.
   1280-wide screenshots (online, offline menu stick, light theme, shut-down dialog) compared with
   the sample.
+- Review fixes: 24 more tests (`review-fixes.test.js`), 73 in the feature folder, all passing.
+  They include real processes on Linux: a non-executable "exe" gives an error and records
+  nothing, and one that exits 127 at once is reported as closed straight away and handed to the
+  renderer once. A stand-in tool that exits 0 after the minimum run is recorded Done. The
+  Emsisoft launcher asks. Also: PE machine check, job.json queue, "New jobs since upload",
+  `context` without PowerShell outside WinPE (platform stubbed as win32), the disk key in main
+  and in `disks.ps1` (stub cmdlets: another disk's key or no key changes nothing), lookup
+  failures, and the GPT/MBR Windows layout hint. An Electron run of the "Did the job finish?"
+  dialog: Mark done recorded the job and the tile showed "Done hh:mm".
 - Not tested: anything on Windows or in WinPE, real Syncro, real tools, real disks.
 
 **Windows / bench steps**
@@ -3675,8 +3715,11 @@ sample (frames 3a, 3b and 3c). Not released yet; no version bump.
    recovery letters). Then Allow changes with the typed phrase.
 5. Check the TM stick (both partitions on a menu stick) and X: show no buttons, and that a
    hand-made call for the stick's disk number is refused.
-6. Put Emsisoft Emergency Kit and Active KillDisk in `TM-Tools`, start each from its tile and
-   close it: the tile should show "Done hh:mm". Take NTPWEdit out: its tile should say it's missing.
+6. Put Emsisoft Emergency Kit and Active KillDisk in `TM-Tools`. Start KillDisk from its tile,
+   leave it open for more than 20 seconds, then close it: the tile should show "Done hh:mm" (if
+   KillDisk exits with a non-zero code, the "Did the job finish?" question shows instead; note
+   which). Start Emsisoft: the question should show within a few seconds, saying the scan runs
+   in its own window. Take NTPWEdit out: its tile should say it's missing.
 7. Look up a test ticket, make the job folder, press Open folder (Explorer in WinPE).
 8. With network: Upload to ticket on a test ticket whose customer has the PC as an asset (match),
    one with a different asset (refused), and one with no assets (asks first). Check the comment
@@ -3687,6 +3730,17 @@ sample (frames 3a, 3b and 3c). Not released yet; no version bump.
 10. Restart and Shut down: check the confirm lists folders not uploaded, and that wpeutil restarts
     or shuts down the PC.
 11. On a menu stick (TMRESCUE + TMDATA): check the strip and drive card name both labels.
+12. Put only the 32-bit `ntpwedit.exe` in `TM-Tools\NTPWEdit`: the tile should say it isn't the
+    64-bit version. Put a broken or zero-byte `ntpwedit64.exe` there: pressing the tile should
+    show "Windows could not start NTPWEdit" and record nothing.
+13. Check `Get-Partition` lists the partitions of an offline disk in PhoenixPE, so the card shows
+    "Probably has Windows" for a Windows NVMe before it is opened, and not for a plain data disk.
+14. Drive swap: list the drives with a USB drive plugged in, swap it for another USB drive and
+    press Allow changes on the old card at once: it should say the drive has changed and leave
+    it alone. Check `UniqueId` and `SerialNumber` from `Get-Disk` are filled for NVMe, SATA and
+    USB disks in WinPE (the key falls back to size and model when they are empty).
+15. Upload after a job: upload, then mark another job done. The row should show "New jobs since
+    upload"; upload again and check the second note says it updates the first.
 
 **Deviations from the sample**
 
@@ -3694,7 +3748,9 @@ sample (frames 3a, 3b and 3c). Not released yet; no version bump.
 - No "Suggested first" offline (no ticket subject without Syncro).
 - The shut-down message says folders "can be uploaded later from TM Rescue" (no bench-PC upload
   exists yet).
-- "Done" means the tab was opened (tab tiles) or the tool was closed (tool tiles).
+- "Done" means the tab was opened (tab tiles). For tool tiles it means the tool closed normally
+  after a real run, or the technician pressed Mark done in "Did the job finish?" (a dialog the
+  sample doesn't have; it reuses the app's existing confirm dialog).
 - The "Tools read-only" / "TM-Jobs writable" tags on the stick card are static; the start-up hook
   that should make them true isn't verified.
 - Upload is a comment only, no attachments: `report-attach.js` is built for OneDrive and the
@@ -3702,6 +3758,11 @@ sample (frames 3a, 3b and 3c). Not released yet; no version bump.
 - Only the 7 tiles from the sample; the other slots (R-Studio, HD Sentinel, OCCT ...) are in the
   catalogue but have no tiles. Tools are not started with the job folder as their save folder.
 - Quick find (Ctrl+K) can still reach the hidden tabs.
-- The drive card says "Windows on it" (not the Windows version) and "plugged in by USB".
+- The drive card says "Windows on it" (not the Windows version) and "plugged in by USB". An
+  offline disk can only be judged by its partition layout, so it says "Probably has Windows"
+  rather than the sample's "Windows 11 on it".
+- No Refresh button on the Rescue panel (adding one would be a look-and-feel change that needs
+  approval); the drives and tools lists refresh every 20 seconds and the jobs list every 30
+  (every 5 while a tool is open).
 - The trial banner shows when the app is on trial (app state, not part of the sample).
 - The Ticket panel doesn't show the assigned technician after the subject.

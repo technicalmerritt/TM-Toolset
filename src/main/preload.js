@@ -686,6 +686,6 @@ contextBridge.exposeInMainWorld('rescue', {
   openFolder: (id) => ipcRenderer.invoke('rescue:openFolder', { id: rsStr(id, 80) }),
   upload: (id, confirmUnchecked) => ipcRenderer.invoke('rescue:upload', { id: rsStr(id, 80), confirmUnchecked: confirmUnchecked === true }),
   disks: () => ipcRenderer.invoke('rescue:disks'),
-  diskAction: (number, action, confirm) => ipcRenderer.invoke('rescue:diskAction', { number: Number(number), action: rsStr(action, 20), confirm: rsStr(confirm, 40) }),
+  diskAction: (number, key, action, confirm) => ipcRenderer.invoke('rescue:diskAction', { number: Number(number), key: rsStr(key, 64), action: rsStr(action, 20), confirm: rsStr(confirm, 40) }),
   power: (action, confirmed) => ipcRenderer.invoke('rescue:power', { action: rsStr(action, 20), confirmed: confirmed === true }),
 });

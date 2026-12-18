@@ -19,6 +19,7 @@
 (function () {
   const $ = (id) => document.getElementById(id);
   const RESCUE_TABS = ['rescue', 'diagnose', 'crash', 'information', 'storage', 'battery', 'thermal', 'bootrepair', 'repairs', 'report', 'logs', 'settings'];
+  const JOB_LABELS = { files: 'Get files off', hardware: 'Test the hardware', drive: 'Check a drive', boot: 'Repair Windows start-up', virus: 'Remove viruses', wipe: 'Wipe drives', password: 'Reset a password' };
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const ICONS = {
@@ -36,6 +37,8 @@
     running: [],
     disks: null,
     busyTiles: false,
+    closedQueue: [],    // tools that closed and need a word (from rescue:jobs)
+    asking: false,
   };
 
   function el(tag, cls, text) {
@@ -64,6 +67,8 @@
     toast._t = setTimeout(() => (t.className = 'toast'), 4200);
   }
   const pad = (n) => String(n).padStart(2, '0');
+  // The ticket number in a job folder id (T<ticket>-<serial>-<date>).
+  function ticketOf(id) { const m = /^T(\d{1,12})-/.exec(String(id || '')); return m ? m[1] : ''; }
   function hhmm(iso) { const d = new Date(iso); return isNaN(d) ? '' : pad(d.getHours()) + ':' + pad(d.getMinutes()); }
   function whenText(iso) {
     const d = new Date(iso);
@@ -206,7 +211,12 @@
       const tool = slot ? st.tools[slot] : null;
       const missing = !!slot && (!tool || !tool.found);
       card.disabled = missing;
-      if (slot) meta.textContent = missing ? ((tool && tool.product) || 'This tool') + " isn't on this stick. Add it to TM-Tools to use this." : 'Opens ' + tool.product;
+      if (slot) {
+        const product = (tool && tool.product) || 'This tool';
+        meta.textContent = !missing ? 'Opens ' + tool.product
+          : tool && tool.wrongType ? 'The copy of ' + product + ' on this stick is not the 64-bit version. Add the 64-bit version to TM-Tools.'
+            : product + " isn't on this stick. Add it to TM-Tools to use this.";
+      }
       const blurb = card.querySelector('[data-rsc-blurb]');
       if (blurb && job === 'virus') blurb.textContent = online() ? "Scan Windows while it isn't running." : "Scan Windows while it isn't running. Uses the last virus list on the stick.";
       if (done[job]) {
@@ -245,7 +255,10 @@
       if (slot) {
         const r = await window.rescue.launch(slot, job.id);
         if (!r || !r.ok) { toast((r && r.error) || 'The tool could not be started. Try again.', 'error'); return; }
-        toast(r.data && r.data.fake ? 'Made-up data: the tool was found but not started.' : 'Started. This job is marked done when you close it.');
+        const product = (st.tools[slot] && st.tools[slot].product) || 'The tool';
+        toast(r.data && r.data.fake ? 'Made-up data: the tool was found but not started.'
+          : r.data && r.data.startOnly ? 'Started. ' + product + ' opens in its own window. TM Rescue asks you when the job has finished.'
+            : 'Started. When you close it, TM Rescue records this job.');
         await loadJobs();
         return;
       }
@@ -277,10 +290,49 @@
           const fresh = st.recent.find((x) => x.id === st.job.id);
           if (fresh) st.job = fresh;
         }
+        for (const c of r.data.closed || []) st.closedQueue.push(c);
       }
     } catch { /* keep the last list */ }
     renderJobs();
     renderTiles();
+    askClosed();
+  }
+
+  // A tool started from a tile has closed and main could not tell whether the
+  // job finished: it closed straight away (tell the technician), or ask.
+  async function askClosed() {
+    if (st.asking || !st.closedQueue.length) return;
+    st.asking = true;
+    let marked = false;
+    try {
+      while (st.closedQueue.length) {
+        const c = st.closedQueue.shift();
+        const label = JOB_LABELS[c.job] || 'This job';
+        const ticket = ticketOf(c.id);
+        if (c.how === 'early') {
+          toast(c.product + ' closed straight away, so "' + label + '" was not marked done. Check the copy in ' + c.folder + ' opens on its own, then try again.', 'error');
+          continue;
+        }
+        const yes = await window.tmConfirm({
+          title: 'Did the job finish?',
+          message: (c.startOnly
+            ? c.product + ' runs its scan in its own window. When the scan has finished, press Mark done.'
+            : c.product + ' has closed. Press Mark done if the job finished.') + ' Only jobs marked done go on the ticket.',
+          items: [{ title: label, detail: ticket ? 'Ticket ' + ticket : c.id }],
+          okLabel: 'Mark done',
+          cancelLabel: 'Not done',
+        });
+        if (!yes) continue;
+        const r = await window.rescue.markDone(c.id, c.job);
+        if (r && r.ok) { marked = true; if (st.job && st.job.id === c.id) st.job = r.data; renderTiles(); }
+        else toast((r && r.error) || 'The job could not be marked done. Try again.', 'error');
+      }
+    } finally {
+      st.asking = false;
+    }
+    // A job was marked done: show it in the list (this asks again only if
+    // another tool has closed meanwhile).
+    if (marked) loadJobs();
   }
 
   function pill(text, kind) { return el('span', 'stk-pill stk-pill--' + kind, text); }
@@ -306,6 +358,8 @@
       if (state === 'done') {
         note.appendChild(pill('Uploaded', 'ok'));
         button = false;
+      } else if (state === 'none' && j.upload.doneAt && online()) {
+        note.appendChild(pill('New jobs since upload', 'warn'));
       } else if (!online()) {
         note.appendChild(pill('Waiting for network', 'warn'));
         waiting++;
@@ -348,7 +402,7 @@
         if (!yes) return;
         r = await window.rescue.upload(j.id, true);
       }
-      if (r && r.ok) toast('Uploaded to ticket ' + j.ticket + ' as a private note.');
+      if (r && r.ok) toast(r.data && r.data.newSince ? 'Uploaded to ticket ' + j.ticket + '. A job was recorded while it uploaded, so upload again to add it.' : 'Uploaded to ticket ' + j.ticket + ' as a private note.');
       else toast((r && r.error) || 'The upload did not finish. Try again.', 'error');
     } finally {
       btn.textContent = label;
@@ -396,6 +450,7 @@
         head.appendChild(el('b', null, d.title + (d.size ? ' · ' + d.size : '')));
         const bits = [d.model || 'Unknown model'];
         if (d.hasWindows) bits.push('Windows on it');
+        else if (d.windowsGuess) bits.push('Probably has Windows');
         else if (d.kind === 'usb') bits.push('plugged in by USB');
         if (d.letters.length && d.state !== 'offline') bits.push(d.letters.map((l) => l + ':').join(' '));
         head.appendChild(el('small', null, bits.join(' · ')));
@@ -424,11 +479,13 @@
 
   async function diskAction(d, action, confirm, btn) {
     if (btn) btn.disabled = true;
+    st.diskBusy = true;
     try {
-      const r = await window.rescue.diskAction(d.number, action, confirm);
+      const r = await window.rescue.diskAction(d.number, d.key, action, confirm);
       if (r && r.ok) toast(action === 'allow' ? 'Changes are allowed on that drive.' : 'The drive is open read-only.');
       else toast((r && r.error) || 'The drive was not changed. Try again.', 'error');
     } finally {
+      st.diskBusy = false;
       await loadDisks();
     }
   }
@@ -445,7 +502,7 @@
       const yes = await window.tmConfirm({
         title: (action === 'reboot' ? 'Restart' : 'Shut down') + ' this PC?',
         message: lines.join(' '),
-        items: p.map((x) => ({ title: x.folder, detail: 'Ticket ' + x.ticket + ' · ' + (x.state === 'failed' ? 'Upload failed' : 'Not uploaded') })),
+        items: p.map((x) => ({ title: x.folder, detail: 'Ticket ' + x.ticket + ' · ' + (x.state === 'failed' ? 'Upload failed' : x.again ? 'New jobs since upload' : 'Not uploaded') })),
         okLabel: word + ' anyway',
         cancelLabel: 'Keep working',
       });
@@ -506,6 +563,11 @@
     loadDisks();
     setInterval(refreshContext, 15000);
     setInterval(loadJobs, 30000);
+    // While a tool from a tile is open, look sooner for it closing.
+    setInterval(() => { if (st.running.length) loadJobs(); }, 5000);
+    // There is no Refresh button: drives plugged in later and tools added to the
+    // stick show up by themselves.
+    setInterval(() => { if (!st.diskBusy) loadDisks(); loadTools(); }, 20000);
   }
 
   window.addEventListener('DOMContentLoaded', () => { start(); });

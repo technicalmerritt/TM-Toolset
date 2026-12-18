@@ -19,6 +19,13 @@
 //   - The maker's URL is only for the "Get it from the maker" link, opened in
 //     the browser through main's openUrl. It is never fetched here.
 //   - Logs get the slot id only, never a path.
+//   - TM Rescue is 64-bit WinPE with no WoW64, so a 32-bit (or ARM) exe can
+//     never start there. When main passes `machines`, each candidate's PE header
+//     is read and only an exe built for this machine counts as found.
+//   - launch() waits for Windows to say the process started (the child's
+//     'spawn' event) before it reports success, and a start that fails never
+//     counts as a close. Whether a close means the job is done is main's call
+//     (rescue-ipc closeVerdict): it gets the exit code and how long it ran.
 
 const fsp = require('node:fs/promises');
 const path = require('node:path');
@@ -41,8 +48,10 @@ const SLOTS = Object.freeze([
     folders: ['OCCT'], exes: ['OCCT.exe'] },
   { id: 'hwinfo', slot: 'Hardware info', product: 'HWiNFO64', url: 'https://www.hwinfo.com/download/',
     folders: ['HWiNFO', 'HWiNFO64'], exes: ['HWiNFO64.exe'] },
+  // startOnly: the exe is a launcher that hands over to the real scanner and
+  // exits at once, so its exit says nothing about the job.
   { id: 'emsisoft', slot: 'Virus scan', product: 'Emsisoft Emergency Kit', url: 'https://www.emsisoft.com/en/help/1684/emsisoft-emergency-kit/',
-    folders: ['Emsisoft', 'EmsisoftEmergencyKit', 'EEK'], exes: ['Start Emergency Kit Scanner.exe', 'bin64\\a2emergencykit.exe', 'bin64\\a2start.exe'] },
+    folders: ['Emsisoft', 'EmsisoftEmergencyKit', 'EEK'], exes: ['Start Emergency Kit Scanner.exe', 'bin64\\a2emergencykit.exe', 'bin64\\a2start.exe'], startOnly: true },
   { id: 'easeus', slot: 'Partitions', product: 'EaseUS Partition Master', url: 'https://www.easeus.com/partition-manager/',
     folders: ['EaseUS', 'EaseUS Partition Master'], exes: ['bin\\EPMUI.exe', 'EPMUI.exe', 'PartitionMaster.exe'] },
   { id: 'ntpwedit', slot: 'Passwords', product: 'NTPWEdit', url: 'https://www.cdslow.org.ru/en/ntpwedit/',
@@ -122,17 +131,57 @@ async function toolsDirOf(root, opts) {
   } catch { return null; }
 }
 
-// The exe for a slot under the TM-Tools folder, or null.
-async function findTool(toolsDir, slot, opts) {
+// PE machine types (IMAGE_FILE_MACHINE_*) an exe may be built for.
+const MACHINE = Object.freeze({ i386: 0x014c, amd64: 0x8664, arm64: 0xaa64 });
+
+// The machine types that can run natively on this process's architecture. WinPE
+// has no WoW64 and no x64 emulation, so it is exactly one.
+function machinesFor(arch) {
+  if (arch === 'x64') return [MACHINE.amd64];
+  if (arch === 'arm64') return [MACHINE.arm64];
+  if (arch === 'ia32') return [MACHINE.i386];
+  return [];
+}
+
+// The machine type in an exe's PE header, or -1 when it is not a PE file.
+async function peMachine(file, fs) {
+  const opener = fs && typeof fs.open === 'function' ? fs : fsp;
+  let fh;
+  try {
+    fh = await opener.open(file, 'r');
+    const buf = Buffer.alloc(4096);
+    const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+    if (bytesRead < 64 || buf.readUInt16LE(0) !== 0x5a4d) return -1;          // 'MZ'
+    const pe = buf.readUInt32LE(0x3c);
+    if (pe < 64 || pe + 6 > bytesRead || buf.readUInt32LE(pe) !== 0x00004550) return -1; // 'PE\0\0'
+    return buf.readUInt16LE(pe + 4);
+  } catch { return -1; } finally { if (fh) { try { await fh.close(); } catch { /* ignore */ } } }
+}
+
+// The exe for a slot under the TM-Tools folder:
+//   { exe, wrongType }  exe is null when none is usable; wrongType is true when
+//   a copy is there but built for another machine (32-bit, for example).
+async function locate(toolsDir, slot, opts) {
   const o = opts || {};
   const fs = o.fs || fsp;
   const join = o.join || path.join;
-  if (!toolsDir || !slot) return null;
+  let wrongType = false;
+  if (!toolsDir || !slot) return { exe: null, wrongType };
   for (const parts of candidates(slot)) {
     const hit = await walk(toolsDir, parts, fs, join);
-    if (hit) return hit;
+    if (!hit) continue;
+    if (Array.isArray(o.machines)) {
+      const m = await peMachine(hit, fs);
+      if (!o.machines.includes(m)) { wrongType = true; continue; }
+    }
+    return { exe: hit, wrongType: false };
   }
-  return null;
+  return { exe: null, wrongType };
+}
+
+// The exe for a slot under the TM-Tools folder, or null.
+async function findTool(toolsDir, slot, opts) {
+  return (await locate(toolsDir, slot, opts)).exe;
 }
 
 // What the renderer may see: slot, product, maker link and found / missing.
@@ -140,8 +189,8 @@ async function findTool(toolsDir, slot, opts) {
 async function presence(toolsDir, opts) {
   const out = [];
   for (const s of SLOTS) {
-    const found = !!(await findTool(toolsDir, s, opts));
-    out.push({ id: s.id, slot: s.slot, product: s.product, url: s.url, folder: s.folders[0], found });
+    const hit = await locate(toolsDir, s, opts);
+    out.push({ id: s.id, slot: s.slot, product: s.product, url: s.url, folder: s.folders[0], found: !!hit.exe, wrongType: !hit.exe && hit.wrongType });
   }
   return out;
 }
@@ -151,29 +200,58 @@ function missingText(slot) {
   return slot.product + " isn't on this stick. Add it to " + TOOLS_DIR + ' to use this.';
 }
 
+// The message when the only copy is built for another machine (a 32-bit exe on
+// 64-bit TM Rescue, for example).
+function wrongTypeText(slot) {
+  return 'The copy of ' + slot.product + ' in ' + TOOLS_DIR + ' is not the 64-bit version, so TM Rescue cannot run it. Add the 64-bit version to ' + TOOLS_DIR + '\\' + slot.folders[0] + '.';
+}
+
+// How long launch() waits for Windows to say the process started.
+const SPAWN_WAIT_MS = 10000;
+
 // Start a slot's tool. Only the slot id is taken from the caller; the exe comes
-// from findTool(). deps: { toolsDir, spawn, fs?, join?, onExit? }.
-// Returns { ok: true, data: { slot } } or { ok: false, error }.
+// from locate(). deps: { toolsDir, spawn, machines?, fs?, join?, now?, onExit? }.
+// onExit(slotId, { code, signal, ms, startOnly }) is called once, when a tool
+// that did start closes. It is never called when the start fails.
+// Returns { ok: true, data: { slot, startOnly } } or { ok: false, error }.
 async function launch(slotId, deps) {
   const d = deps || {};
   const slot = slotOf(slotId);
   if (!slot) return { ok: false, error: 'That tool is not one TM Rescue knows about, so nothing was started.' };
   if (!d.toolsDir) return { ok: false, error: 'The TM-Tools folder was not found on the TM stick. Check the stick is plugged in, then try again.' };
-  const exe = await findTool(d.toolsDir, slot, d);
-  if (!exe) return { ok: false, error: missingText(slot) };
+  const hit = await locate(d.toolsDir, slot, d);
+  if (!hit.exe) return { ok: false, error: hit.wrongType ? wrongTypeText(slot) : missingText(slot) };
+  const exe = hit.exe;
+  const cannot = { ok: false, error: 'Windows could not start ' + slot.product + '. Check the copy in ' + TOOLS_DIR + '\\' + slot.folders[0] + ' opens on its own, then try again.' };
   if (typeof d.spawn !== 'function') return { ok: false, error: 'The app could not start ' + slot.product + '. Try again.' };
+  const now = typeof d.now === 'function' ? d.now : Date.now;
+  const startOnly = !!slot.startOnly;
+  let child;
   try {
     const dirname = d.dirname || path.dirname;
-    const child = d.spawn(exe, [], { cwd: dirname(exe), detached: true, stdio: 'ignore', shell: false, windowsHide: false });
-    if (child && typeof child.on === 'function') {
-      child.on('error', () => { if (typeof d.onExit === 'function') d.onExit(slot.id, 'error'); });
-      child.on('exit', (code) => { if (typeof d.onExit === 'function') d.onExit(slot.id, code); });
-    }
-    if (child && typeof child.unref === 'function') child.unref();
-    return { ok: true, data: { slot: slot.id } };
-  } catch {
-    return { ok: false, error: 'Windows could not start ' + slot.product + '. Check the copy in ' + TOOLS_DIR + '\\' + slot.folders[0] + ' opens on its own, then try again.' };
-  }
+    child = d.spawn(exe, [], { cwd: dirname(exe), detached: true, stdio: 'ignore', shell: false, windowsHide: false });
+  } catch { return cannot; }
+  if (!child || typeof child.on !== 'function') return cannot;
+  const waitMs = Number.isFinite(d.spawnWaitMs) ? d.spawnWaitMs : SPAWN_WAIT_MS;
+  // 'spawn' or 'error', whichever comes first. Nothing heard in time counts as
+  // started only when Windows gave the process an id.
+  const outcome = await new Promise((resolve) => {
+    let settled = false;
+    const fin = (v) => { if (!settled) { settled = true; clearTimeout(timer); resolve(v); } };
+    const timer = setTimeout(() => fin(child.pid ? 'spawn' : 'error'), waitMs);
+    child.on('spawn', () => fin('spawn'));
+    child.on('error', () => fin('error'));
+  });
+  if (outcome !== 'spawn') return cannot;
+  const started = now();
+  let closed = false;
+  child.on('exit', (code, signal) => {
+    if (closed) return;
+    closed = true;
+    if (typeof d.onExit === 'function') d.onExit(slot.id, { code: Number.isInteger(code) ? code : null, signal: signal || null, ms: Math.max(0, now() - started), startOnly });
+  });
+  if (typeof child.unref === 'function') child.unref();
+  return { ok: true, data: { slot: slot.id, startOnly } };
 }
 
-module.exports = { SLOTS, TOOLS_DIR, MARKER, slotOf, partsOf, candidates, toolsDirOf, findTool, presence, missingText, launch };
+module.exports = { SLOTS, TOOLS_DIR, MARKER, MACHINE, slotOf, partsOf, candidates, toolsDirOf, machinesFor, peMachine, locate, findTool, presence, missingText, wrongTypeText, launch };

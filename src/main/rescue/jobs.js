@@ -7,7 +7,11 @@
 // job.json records what was done and whether it went to the ticket:
 //
 //   { v: 1, ticket, serial, model, created, jobsDone: [{ job, at }],
-//     upload: { state: 'none'|'failed'|'done', at, reason } }
+//     upload: { state: 'none'|'failed'|'done', at, reason, doneAt } }
+//
+// doneAt is the last time the job went to its ticket. A job recorded after an
+// upload sets the state back to 'none' (doneAt stays), so the folder shows as
+// not uploaded again and the shut-down question counts it.
 //
 // Rules:
 //   - Never a customer name: not in the folder name, not in job.json, not in a
@@ -20,6 +24,8 @@
 //   - Nothing is written through a link: TM-Jobs, the job folder and job.json
 //     are each checked first (plainOrMissing), and job.json is written to a
 //     temp file and renamed into place.
+//   - Changes to one job.json are made one at a time (a queue per folder), so a
+//     tool closing while an upload is saved can't overwrite the other's change.
 
 const fsp = require('node:fs/promises');
 const path = require('node:path');
@@ -97,7 +103,7 @@ function normalise(raw, id) {
     model: cleanText(r.model, 80),
     created: isoAt(r.created) || (p.day ? new Date(p.day + 'T00:00:00').toISOString() : new Date(0).toISOString()),
     jobsDone,
-    upload: { state, at: state === 'none' ? null : isoAt(u.at), reason: state === 'failed' ? cleanText(u.reason, 300) : '' },
+    upload: { state, at: state === 'none' ? null : isoAt(u.at), reason: state === 'failed' ? cleanText(u.reason, 300) : '', doneAt: isoAt(u.doneAt) || (state === 'done' ? isoAt(u.at) : null) },
   };
 }
 
@@ -158,7 +164,10 @@ async function readJob(root, id) {
   return readRecord(dir, id);
 }
 
-async function updateJob(root, id, fn) {
+// One read-modify-write of a job.json at a time, per folder.
+const queues = new Map();   // folder path -> the tail of its queue
+
+async function updateOnce(root, id, fn) {
   const dir = await folderOf(root, id);
   if (!dir) throw Object.assign(new Error('no job'), { code: 'ENOJOB' });
   const cur = (await readRecord(dir, id)) || normalise({}, id);
@@ -167,17 +176,53 @@ async function updateJob(root, id, fn) {
   return next;
 }
 
+function updateJob(root, id, fn) {
+  const key = path.join(String(root || ''), String(id || ''));
+  const prev = queues.get(key) || Promise.resolve();
+  const run = prev.catch(() => {}).then(() => updateOnce(root, id, fn));
+  const tail = run.catch(() => {});
+  queues.set(key, tail);
+  tail.then(() => { if (queues.get(key) === tail) queues.delete(key); });
+  return run;
+}
+
 function recordDone(root, id, job, now) {
   if (!JOB_KEYS.includes(job)) return Promise.reject(Object.assign(new Error('bad job'), { code: 'EJOB' }));
   const at = (now instanceof Date ? now : new Date()).toISOString();
-  return updateJob(root, id, (r) => { r.jobsDone.push({ job, at }); return r; });
+  return updateJob(root, id, (r) => {
+    r.jobsDone.push({ job, at });
+    // Already on the ticket? This job isn't yet: show the folder as not uploaded.
+    if (r.upload.state === 'done') r.upload = { state: 'none', at: null, reason: '', doneAt: r.upload.doneAt || r.upload.at };
+    return r;
+  });
 }
 
+// upload: { state, reason?, coveredAt? }. coveredAt is the time of the newest
+// job the uploaded note listed: when jobs were recorded after it while the note
+// was being posted, 'done' is saved as 'none' (with doneAt), because the
+// ticket doesn't have those yet.
 function setUpload(root, id, upload, now) {
   const u = upload || {};
   const state = UPLOAD_STATES.includes(u.state) ? u.state : 'none';
   const at = (now instanceof Date ? now : new Date()).toISOString();
-  return updateJob(root, id, (r) => { r.upload = { state, at: state === 'none' ? null : at, reason: state === 'failed' ? String(u.reason || '') : '' }; return r; });
+  return updateJob(root, id, (r) => {
+    const prevDone = r.upload.doneAt || null;
+    if (state === 'done') {
+      const covered = u.coveredAt === undefined ? null : (isoAt(u.coveredAt) || '');
+      const newer = covered === null ? [] : r.jobsDone.filter((j) => !covered || j.at > covered);
+      r.upload = newer.length ? { state: 'none', at: null, reason: '', doneAt: at } : { state: 'done', at, reason: '', doneAt: at };
+    } else {
+      r.upload = { state, at: state === 'none' ? null : at, reason: state === 'failed' ? String(u.reason || '') : '', doneAt: prevDone };
+    }
+    return r;
+  });
+}
+
+// The newest job time in a record ('' when none), for setUpload's coveredAt.
+function newestDone(rec) {
+  let max = '';
+  for (const j of (rec && rec.jobsDone) || []) if (j.at > max) max = j.at;
+  return max;
 }
 
 // Every job folder on the stick, newest first (by created), at most `max`.
@@ -215,5 +260,5 @@ function notUploaded(list) {
 module.exports = {
   JOBS_DIR, RECORD, NO_SERIAL, FOLDER_RE, JOB_KEYS, UPLOAD_STATES, MAX_RECENT,
   cleanTicket, cleanSerial, cleanText, dayOf, folderName, parseId, normalise,
-  folderOf, openJob, readJob, updateJob, recordDone, setUpload, listJobs, lastDone, notUploaded,
+  folderOf, openJob, readJob, updateJob, recordDone, setUpload, newestDone, listJobs, lastDone, notUploaded,
 };
