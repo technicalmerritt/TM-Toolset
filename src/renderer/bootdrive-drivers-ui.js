@@ -305,7 +305,10 @@ window.addEventListener('DOMContentLoaded', () => {
 
   async function openCopy() {
     if (busy() || !cp.overlay) return;
-    cp.lead.textContent = 'Copies the storage drivers (' + mb(drivers.bytes) + ') into TM-Tools\\Drivers\\Storage. Nothing else on the drive is touched.';
+    // The folder name is kept on one line (it would otherwise break at its hyphen).
+    cp.lead.textContent = 'Copies the storage drivers (' + mb(drivers.bytes) + ') into ';
+    cp.lead.appendChild(el('span', 'bdd-nowrap', 'TM-Tools\\Drivers\\Storage'));
+    cp.lead.appendChild(document.createTextNode('. Nothing else on the drive is touched.'));
     copyChoice = null;
     copyLoading = true;
     cp.go.disabled = true;
