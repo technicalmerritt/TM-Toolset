@@ -3606,7 +3606,7 @@ branding sample (frames 1 and 2: navy menu at 1024 x 768, full logo, accent high
 
 ---
 
-**TM Rescue (sections 37 to 39, integrated on `integ/rescue`, not released, no version bump):**
+**TM Rescue (sections 37 to 39, released in 0.93.0):**
 37 is the home TM Toolset shows inside TM Rescue, 38 makes menu sticks on the bench PC, 39 builds
 the TM Rescue ISO on the bench PC (Prepare stays off until the PhoenixPE profile is proven at the
 bench). Builds are recorded once, in `bootdrive.json` under `"rescue"` (39 writes, 38 reads).
@@ -4370,3 +4370,13 @@ send the results; then a Prepare the build folder button appears here." Main ref
 28. Remove the `sha256` from the newest TM Rescue record in a copy of `bootdrive.json` (on a test
     library): the Make screen must offer the next build instead, or no TM Rescue build when there
     is none.
+
+### 39z. Release 0.93.0
+
+0.93.0 ships sections 37 to 39 (TM Rescue home, Menu sticks, Rescue builder) from `integ/rescue`
+(4c4898e). Tested in the Linux container only: home 73, sticks 87 and builder 130 tests pass, plus
+the drivers, brand and audit-ui suites; the app launches with 31 tabs (32 in TM Rescue mode) and no
+renderer errors. Nothing has run on Windows, in WinPE or on a real stick. The Rescue home only
+appears inside TM Rescue, and the builder's Prepare stays off until the PhoenixPE profile is proven
+at the bench, so the part a technician can use straight away on Windows is Menu sticks, which
+needs a TM Rescue build in the library first. Bench steps are in sections 37, 38 and 39.
