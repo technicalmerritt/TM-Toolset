@@ -583,17 +583,18 @@ async function writeIndex(storageDir, index, opts) {
 // The status the Boot drive page shows (bootdrive:list data.drivers, without runningStick).
 function driversStatus(state, index, where) {
   if (state !== 'ready' || !index) {
-    return { state: state === 'damaged' ? 'damaged' : 'none', where, checkedAt: null, bytes: 0, files: 0, tree: null, injectBytes: 0, packs: { dell: null, hp: null }, families: [], own: [] };
+    return { state: state === 'damaged' ? 'damaged' : 'none', where, checkedAt: null, bytes: 0, packBytes: 0, files: 0, tree: null, injectBytes: 0, packs: { dell: null, hp: null }, families: [], own: [] };
   }
   let injectBytes = 0;
   try { injectBytes = injectionSet(index).bytes; } catch { injectBytes = 0; }
   const pk = (p) => (p ? { name: ascii(p.name, 80), version: ascii(p.version, 20) } : null);
+  const sumUnder = (pre) => index.files.list.filter((x) => x[0].startsWith(pre)).reduce((n, x) => n + x[1], 0);
   return {
     state: 'ready', where, checkedAt: index.checked || null,
-    bytes: index.files.bytes, files: index.files.count, tree: index.files.tree, injectBytes,
+    bytes: index.files.bytes, packBytes: index.files.bytes - sumUnder(OWN_DIR + '/'), files: index.files.count, tree: index.files.tree, injectBytes,
     packs: { dell: pk(index.packs.dell), hp: pk(index.packs.hp) },
     families: familyCards(index.drivers),
-    own: index.own.map((x) => ({ id: x.id, title: x.title, added: x.added, drivers: x.drivers })),
+    own: index.own.map((x) => ({ id: x.id, title: x.title, from: x.from, added: x.added, drivers: x.drivers, bytes: sumUnder(OWN_DIR + '/' + x.id + '/') })),
   };
 }
 

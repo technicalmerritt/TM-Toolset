@@ -289,8 +289,9 @@ function spaceError(where, need) {
   return dErr('ESPACE', "There isn't enough free space on " + driveOf(where) + ' to unpack the drivers (about ' + mbWhole(need) + ' needed). Free some space and try again.');
 }
 
-// List (with the checks) then unpack `archive` into `outDir`. opts: { type, filters,
-// tailOk, code (the maker's failure code) }. Returns the listing's header.
+// List (with the checks) then unpack `archive` into `outDir`. opts: { type, expectType,
+// filters, tailOk, code (the maker's failure code), maxTotal, maxEntries }. Returns
+// { header, total }.
 async function unpack(deps, job, archive, outDir, opts) {
   const o = opts || {};
   let out;
@@ -298,7 +299,7 @@ async function unpack(deps, job, archive, outDir, opts) {
   catch (e) { if (job.cancelled) throw dErr('ECANCELLED', 'Cancelled.'); throw dErr(o.code || 'E7Z', 'The archive could not be opened.'); }
   if (job.cancelled) throw dErr('ECANCELLED', 'Cancelled.');
   const parsed = parseSlt(out);
-  const sum = checkListing(parsed, { root: outDir, type: o.expectType });
+  const sum = checkListing(parsed, { root: outDir, type: o.expectType, maxTotal: o.maxTotal, maxEntries: o.maxEntries });
   const free = await freeBytes(deps, path.dirname(outDir));
   if (free != null && free < sum.total + 50 * MB) throw spaceError(outDir, sum.total + 50 * MB);
   await fsp.mkdir(outDir, { recursive: true });
@@ -328,7 +329,7 @@ function netCode(maker, e) {
   if (e && e.code === 'ESIZE') return dErr(maker + '-size', e.message);
   if (e && e.code === 'EBIG') return dErr(maker + '-big', e.message);
   if (e && (e.code === 'EHOST' || e.code === 'EREDIRECT')) return dErr(maker + '-host', e.message);
-  if (e && e.code === 'EHTTP') return dErr(maker + '-http', e.message);
+  if (e && e.code === 'EHTTP') return dErr(maker + '-http', e.message, { status: e.status });
   return e;
 }
 
@@ -355,6 +356,8 @@ async function fetchDell(deps, job, tmp, prev, st, say) {
   const cab = path.join(tmp, 'DriverPackCatalog.cab');
   await download(deps, job, 'dell', URLS.dellCatalogue, cab, { maxBytes: D.LIMITS.catalogue });
   await checkMakerSig(deps, job, tmp, cab, 'dell', 'dell-catalogue-sig');
+  // The look-up uses the same list as a second source of Dell model names: keep it fresh.
+  if (deps.getDataDir && deps.cacheLock) await require('./drivers-find').cachePut(deps, 'DriverPackCatalog.cab', URLS.dellCatalogue, cab, false).catch(() => {});
   const dpc = path.join(tmp, 'dpc');
   await unpack(deps, job, cab, dpc, { code: 'dell-catalogue', expectType: 'Cab', filters: ['DriverPackCatalog.xml'] });
   const xmlFile = path.join(dpc, 'DriverPackCatalog.xml');
@@ -647,6 +650,285 @@ async function fetchPacks(deps, job, opts) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Your own drivers (3.9): a folder or zip chosen by the technician, or a maker's driver
+// from the look-up (drivers-find.js). Each goes in Own\<id> as a whole.
+
+const OWN_ID_RE = /^own-[0-9a-f]{8}$/;
+const IMAGE_RE = /\.(iso|wim|img|vhd|vhdx|efi|vtoy)$/i;
+const OWN_MSG = {
+  admin: 'Adding drivers needs TM Toolset to be running as administrator.',
+  notHanded: 'That folder or zip was not chosen through TM Toolset, so it was not used. Choose it again with Add a folder or zip.',
+  kind: 'Choose a folder, or a .zip file.',
+  image: "That folder holds a disk image or boot file, which isn't a driver. Choose the driver's own folder.",
+  tooBig: "That is too big for a driver (over 200 MB or 5,000 files). Choose the driver's own folder.",
+  oldZip: 'Adding a zip needs a newer 7-Zip inside TM Toolset. Unzip it and add the folder instead.',
+  badZip: "That zip couldn't be opened, or holds something TM Toolset doesn't unpack. Unzip it and add the folder instead.",
+  inside: 'That folder is part of the storage drivers already. Choose the driver\'s own folder.',
+  noStorage: 'No storage drivers were found there, so nothing was added. A storage driver has an .inf file with its .cat file beside it.',
+  catBad: "The driver's .cat file wasn't signed by Microsoft, so nothing was added.",
+  damaged: 'The storage drivers need fetching again before anything can be added or removed. Press Get the storage drivers first.',
+  gone: "That driver isn't in Your own drivers any more.",
+  cancelled: 'Cancelled. Nothing was added.',
+};
+
+// A short title for the index and the page: printable ASCII, one line.
+const ownTitle = (t, fallback) => D.ascii(t, 60) || D.ascii(fallback, 60) || 'Own driver';
+const newOwnId = () => 'own-' + crypto.randomBytes(4).toString('hex');
+
+// Walk a chosen folder with caps, so a whole drive chosen by mistake stops quickly.
+// Links stop it (ELINK). Returns [{ rel, abs, size }].
+async function walkCapped(dir, maxFiles, maxBytes) {
+  const out = []; let bytes = 0;
+  const todo = [''];
+  while (todo.length) {
+    const rel = todo.pop();
+    const abs = rel ? path.join(dir, ...rel.split('/')) : dir;
+    for (const e of await fsp.readdir(abs, { withFileTypes: true })) {
+      const r = rel ? rel + '/' + e.name : e.name;
+      const a = path.join(abs, e.name);
+      const st = await fsp.lstat(a);
+      if (st.isSymbolicLink()) throw dErr('ELINK', 'There is a link among the files.');
+      if (st.isDirectory()) { todo.push(r); continue; }
+      if (!st.isFile()) throw dErr('ELINK', 'There is an unexpected item among the files.');
+      out.push({ rel: r, abs: a, size: st.size });
+      bytes += st.size;
+      if (out.length > maxFiles || bytes > maxBytes) throw dErr('EBIG', OWN_MSG.tooBig);
+    }
+  }
+  return out;
+}
+
+// Copy the chosen releases into Own.tmnew\<id> (every file checked by SHA-256), then
+// rename the finished folder into Own\<id> and write the index. A cancel before the
+// rename leaves the library as it was.
+async function saveOwn(deps, job, libDir, prev, entry, releases, opts) {
+  const o = opts || {};
+  await ensurePlainDir(libDir);
+  const bytes = releases.reduce((s, r) => s + r.bytes, 0);
+  const prevList = prev ? prev.files.list : [];
+  if (bytes + prevList.reduce((s, x) => s + x[1], 0) > D.LIMITS.library) throw dErr('EBIG', 'The storage drivers would take more room than allowed. Remove one of your own drivers first.');
+  const free = await freeBytes(deps, libDir);
+  if (free != null && free < bytes + 16 * MB) throw dErr('ESPACE', "There isn't enough free space on " + driveOf(libDir) + ' for the driver (about ' + mbWhole(bytes + 16 * MB) + ' needed). Free some space and try again.');
+  const ownRoot = path.join(libDir, D.OWN_DIR);
+  const work = path.join(libDir, D.OWN_DIR + '.tmnew');
+  await D.plainOrMissing(ownRoot, true);
+  await D.plainOrMissing(work, true);
+  await fsp.rm(work, { recursive: true, force: true });
+  const top = D.OWN_DIR + '/' + entry.id;
+  const list = [];
+  try {
+    await fsp.mkdir(path.join(work, entry.id), { recursive: true });
+    let done = 0;
+    for (const r of releases) {
+      const sub = r.rel === top ? '' : r.rel.slice(top.length + 1);
+      for (const f of r.files) {
+        if (job.cancelled) throw dErr('ECANCELLED', 'Cancelled.');
+        const finalRel = top + '/' + (sub ? sub + '/' : '') + f.rel;
+        if (!D.safeRel(finalRel)) throw dErr('EPATH', 'A driver file name is not allowed.');
+        if (!D.absOk(libDir, finalRel) || !D.absOk(libDir, D.OWN_DIR + '.tmnew/' + finalRel.slice(D.OWN_DIR.length + 1))) throw dErr('ELONG', "A driver's path is too long to copy there.");
+        const dest = path.join(work, entry.id, ...(sub ? sub.split('/') : []), ...f.rel.split('/'));
+        await fsp.mkdir(path.dirname(dest), { recursive: true });
+        const srcSha = await D.sha256File(f.abs);
+        await fsp.copyFile(f.abs, dest);
+        const st = await fsp.lstat(dest);
+        const dstSha = await D.sha256File(dest);
+        if (!st.isFile() || st.size !== f.size || dstSha !== srcSha) throw dErr('EVERIFY', 'A driver file did not copy correctly.');
+        list.push([finalRel, f.size, dstSha]);
+        done += f.size;
+        if (o.onBytes) o.onBytes(done, bytes);
+      }
+    }
+    if (job.cancelled) throw dErr('ECANCELLED', 'Cancelled.');
+    job.driversCommitted = true;
+    await fsp.mkdir(ownRoot, { recursive: true });
+    await D.plainOrMissing(ownRoot, true);
+    const live = path.join(ownRoot, entry.id);
+    if (await fsp.lstat(live).then(() => true, () => false)) throw dErr('EEXIST', 'A driver folder with that name is already there.');
+    await D.renameRetry(path.join(work, entry.id), live, o.renameOpts);
+    const drivers = (prev ? prev.drivers.slice() : []);
+    for (const r of releases) drivers.push(...r.drivers);
+    const own = (prev ? prev.own.slice() : []).concat([entry]);
+    const now = new Date().toISOString();
+    const index = D.makeIndex({ by: 'TM Toolset ' + (o.version || ''), now, checked: (prev && prev.checked) || now, packs: prev ? prev.packs : {}, own, drivers, list: prevList.concat(list) });
+    try { await D.writeIndex(libDir, index, o.renameOpts); }
+    catch (e) { await fsp.rm(live, { recursive: true, force: true }).catch(() => {}); job.driversCommitted = false; throw e; }
+    await writeExtras(libDir, index, o).catch(() => {});
+    return index;
+  } finally {
+    await fsp.rm(work, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+// Take one own driver out: its folder goes to Own.tmold first, the index is written,
+// then the folder is deleted (put back if the index can't be written).
+async function removeOwnFrom(deps, libDir, index, id, opts) {
+  const o = opts || {};
+  const ownRoot = path.join(libDir, D.OWN_DIR);
+  const dir = path.join(ownRoot, id);
+  const rel = path.relative(libDir, dir);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw dErr('EPATH', 'That driver folder is outside the storage drivers folder.');
+  const st = await fsp.lstat(dir).catch(() => null);
+  if (st && (st.isSymbolicLink() || !st.isDirectory())) throw dErr('ELINK', 'There is a link or an unexpected item where that driver folder should be, so nothing was removed.');
+  await D.plainOrMissing(ownRoot, true);
+  const old = path.join(libDir, D.OWN_DIR + '.tmold');
+  await D.plainOrMissing(old, true);
+  await fsp.rm(old, { recursive: true, force: true });
+  if (st) { await fsp.mkdir(old); await D.renameRetry(dir, path.join(old, id), o.renameOpts); }
+  const top = D.OWN_DIR + '/' + id + '/';
+  const next = D.makeIndex({
+    by: 'TM Toolset ' + (o.version || ''), now: new Date().toISOString(), checked: index.checked || undefined, packs: index.packs,
+    own: index.own.filter((x) => x.id !== id), drivers: index.drivers.filter((d) => d.source !== id && !d.inf.startsWith(top)),
+    list: index.files.list.filter((x) => !x[0].startsWith(top)),
+  });
+  try { await D.writeIndex(libDir, next, o.renameOpts); }
+  catch (e) { if (st) await D.renameRetry(path.join(old, id), dir, o.renameOpts).catch(() => {}); throw e; }
+  await fsp.rm(old, { recursive: true, force: true }).catch(() => {});
+  if (!next.own.length) await fsp.rmdir(ownRoot).catch(() => {});
+  await writeExtras(libDir, next, o).catch(() => {});
+  return next;
+}
+
+// The library for a change to Own: { ctx, libDir, prev } or throws with the page's words.
+async function ownLibrary(deps) {
+  const ctx = await deps.bootContext(false);
+  if (ctx.dirError) throw dErr('EUNREACH', MSG.unreachable);
+  const libDir = storageDir(ctx);
+  const read = await D.readIndex(libDir).catch(() => ({ state: 'damaged', index: null }));
+  if (read.state === 'damaged') throw dErr('EDAMAGED', OWN_MSG.damaged);
+  return { ctx, libDir, prev: read.state === 'ready' ? read.index : null };
+}
+
+const versionOf = (deps) => (deps.app && typeof deps.app.getVersion === 'function' ? deps.app.getVersion() : '');
+const layoutOf = (ctx) => (ctx.mode === 'stick' && ctx.ventoy && ctx.ventoy.detected ? 'boot' : 'library');
+
+// Select, check the .cat files and save. `src` is a folder inside the locked temp.
+// filter(release) may narrow the releases (the look-up keeps only the chip's IDs).
+// Returns { index, entry, releases } or throws OWN_MSG words.
+async function addOwnFrom(deps, job, lib, src, meta, filter) {
+  const id = newOwnId();
+  const sel = await D.selectOwn(src, { prefix: D.OWN_DIR + '/' + id, source: id });
+  let kept = filter ? sel.kept.filter(filter) : sel.kept;
+  if (!kept.length) throw dErr('ENOSTORAGE', OWN_MSG.noStorage, { dropped: sel.dropped.length, found: sel.kept.length });
+  const cats = await checkCats(deps, job, path.dirname(src), kept);
+  kept = cats.kept;
+  if (!kept.length) throw dErr('ECATBAD', OWN_MSG.catBad);
+  const entry = { id, title: ownTitle(meta.title), from: meta.from, added: new Date().toISOString(), drivers: kept.reduce((s, r) => s + r.drivers.filter((d) => d.role === 'bind').length, 0) };
+  const say = (t, pct) => { if (!job.cancelled) deps.bootSend({ phase: 'drivers', text: t, pct }); };
+  say('Saving the driver…', 0);
+  const index = await saveOwn(deps, job, lib.libDir, lib.prev, entry, kept, {
+    version: versionOf(deps), layout: layoutOf(lib.ctx), renameOpts: deps.renameOpts,
+    onBytes: (n, t) => say('Saving the driver…', t ? Math.round((n / t) * 100) : -1),
+  });
+  return { index, entry, releases: kept, dropped: sel.dropped.length + (sel.kept.length - kept.length), catBad: cats.catBad };
+}
+
+// bootdrive:driversAddOwn with a claimed job.
+async function addOwn(deps, job, args) {
+  const a = args || {};
+  const say = (t, pct) => { if (!job.cancelled) deps.bootSend({ phase: 'drivers', text: t, pct: typeof pct === 'number' ? pct : -1 }); };
+  const p = typeof a.path === 'string' ? a.path : '';
+  if (!p || !deps.bootWasHanded(p, 'drvSrc')) return { ok: false, error: OWN_MSG.notHanded };
+  let tmp = null; let kind = '';
+  try {
+    const lib = await ownLibrary(deps);
+    let real;
+    try { real = await fsp.realpath(p); } catch { return { ok: false, error: "That folder or zip can't be found any more. Choose it again." }; }
+    const st = await fsp.lstat(real);
+    const rel = path.relative(lib.libDir, real);
+    if (!rel || (!rel.startsWith('..') && !path.isAbsolute(rel))) return { ok: false, error: OWN_MSG.inside };
+    const relUp = path.relative(real, lib.libDir);
+    if (st.isDirectory() && relUp && !relUp.startsWith('..') && !path.isAbsolute(relUp)) return { ok: false, error: OWN_MSG.inside };
+    tmp = await deps.bootLockedDir('tm-drv-');
+    const src = path.join(tmp, 'src');
+    if (st.isDirectory()) {
+      kind = 'folder';
+      say('Looking at the folder…', -1);
+      const files = await walkCapped(real, D.LIMITS.ownFiles, D.LIMITS.own);
+      if (files.some((f) => IMAGE_RE.test(f.rel))) return { ok: false, error: OWN_MSG.image };
+      say('Copying the driver to check it…', 0);
+      const total = files.reduce((s, f) => s + f.size, 0) || 1; let done = 0;
+      for (const f of files) {
+        if (job.cancelled) throw dErr('ECANCELLED', 'Cancelled.');
+        const dest = path.join(src, ...f.rel.split('/'));
+        await fsp.mkdir(path.dirname(dest), { recursive: true });
+        await fsp.copyFile(f.abs, dest);
+        done += f.size;
+        say('Copying the driver to check it…', Math.round((done / total) * 100));
+      }
+      await fsp.mkdir(src, { recursive: true });
+    } else if (st.isFile() && /\.zip$/i.test(real)) {
+      kind = 'zip';
+      const v = deps.sevenZipVersion ? await Promise.resolve(deps.sevenZipVersion()).catch(() => null) : null;
+      if (!v || !(Number(v.major) >= 25)) return { ok: false, error: OWN_MSG.oldZip };
+      if (st.size > D.LIMITS.own) return { ok: false, error: OWN_MSG.tooBig };
+      say('Unpacking the zip…', -1);
+      try { await unpack(deps, job, real, src, { code: 'own-zip', type: 'zip', expectType: 'zip', maxTotal: D.LIMITS.own, maxEntries: D.LIMITS.ownFiles }); }
+      catch (e) {
+        if (job.cancelled || (e && e.code === 'ECANCELLED')) throw dErr('ECANCELLED', 'Cancelled.');
+        if (e && e.code === 'EBIG') return { ok: false, error: OWN_MSG.tooBig };
+        if (e && e.code === 'ESPACE') return { ok: false, error: e.message };
+        return { ok: false, error: OWN_MSG.badZip, code: e && e.code };
+      }
+      const files = await D.walkFiles(src);
+      if (files.some((f) => IMAGE_RE.test(f.rel))) return { ok: false, error: OWN_MSG.image };
+    } else return { ok: false, error: OWN_MSG.kind };
+    say('Checking the driver…', -1);
+    const r = await addOwnFrom(deps, job, lib, src, { title: ownTitle(a.title, path.basename(real).replace(/\.zip$/i, '')), from: 'own' });
+    deps.tmLog('bootdrive', 'drivers-own-add', 'ok', kind + ', ' + r.releases.length + ' folders, ' + r.entry.drivers + ' drivers, ' + mbText(r.releases.reduce((s, x) => s + x.bytes, 0)) + ', ' + r.dropped + ' left out, ' + r.catBad + ' cat dropped');
+    const status = await statusFor(lib.ctx);
+    return { ok: true, data: { drivers: status, id: r.entry.id, toast: 'Added "' + r.entry.title + '" to Your own drivers.' + (r.dropped ? ' Folders that held no storage driver were left out.' : '') } };
+  } catch (e) {
+    if (!job.driversCommitted && (job.cancelled || (e && e.code === 'ECANCELLED'))) {
+      deps.tmLog('bootdrive', 'drivers-own-add', 'cancelled', kind || '-');
+      return { ok: false, cancelled: true, error: OWN_MSG.cancelled };
+    }
+    const code = (e && e.code) || 'error';
+    deps.tmLog('bootdrive', 'drivers-own-add', 'failed', (kind || '-') + ', ' + D.ascii(code, 20));
+    if (job.driversCommitted) return { ok: false, error: 'The driver was copied, but the list of storage drivers could not be written (' + D.ascii(code, 20) + '). Nothing was added. Try again.' };
+    if (['ENOSTORAGE', 'ECATBAD', 'EDAMAGED', 'EUNREACH', 'EBIG', 'ESPACE'].includes(code)) return { ok: false, error: e.message };
+    if (code === 'ELINK') return { ok: false, error: 'There is a link or shortcut folder among those files, so nothing was added. Choose the driver\'s own folder.' };
+    if (code === 'EVERIFY') return { ok: false, error: 'A driver file did not copy correctly, so nothing was added. The drive may be faulty: try again.' };
+    if (code === 'ELONG' || code === 'EPATH') return { ok: false, error: "A file name in that driver is too long or not allowed on a stick, so nothing was added." };
+    if (code === 'ENOSPC') return { ok: false, error: 'The drive filled up while adding the driver. Nothing was added. Free some space, then try again.' };
+    if (code === 'EACCES' || code === 'EPERM') return { ok: false, error: "That folder couldn't be read, so nothing was added. Check it isn't open in another program." };
+    return { ok: false, error: 'The driver could not be added (' + D.ascii(code, 20) + '). Nothing was changed. Try again.' };
+  } finally {
+    if (tmp) await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+// bootdrive:driversRemoveOwn with a claimed job.
+async function removeOwn(deps, job, args) {
+  const id = args && typeof args.id === 'string' ? args.id : '';
+  if (!OWN_ID_RE.test(id)) return { ok: false, error: OWN_MSG.gone };
+  try {
+    const lib = await ownLibrary(deps);
+    if (!lib.prev || !lib.prev.own.some((x) => x.id === id)) return { ok: false, error: OWN_MSG.gone };
+    const title = lib.prev.own.find((x) => x.id === id).title;
+    await removeOwnFrom(deps, lib.libDir, lib.prev, id, { version: versionOf(deps), layout: layoutOf(lib.ctx), renameOpts: deps.renameOpts });
+    deps.tmLog('bootdrive', 'drivers-own-remove', 'ok', '1 removed');
+    return { ok: true, data: { drivers: await statusFor(lib.ctx), toast: 'Removed "' + title + '" from Your own drivers.' } };
+  } catch (e) {
+    const code = (e && e.code) || 'error';
+    deps.tmLog('bootdrive', 'drivers-own-remove', 'failed', D.ascii(code, 20));
+    if (['EDAMAGED', 'EUNREACH', 'ELINK', 'EPATH'].includes(code)) return { ok: false, error: e.message };
+    return { ok: false, error: 'The driver could not be removed (' + D.ascii(code, 20) + '). It was left as it was. Check nothing has the folder open, then try again.' };
+  }
+}
+
+// bootdrive:driversPickOwn: the native dialog; the path is handed for 'drvSrc' only.
+async function pickOwn(deps, args) {
+  const zip = !!(args && args.kind === 'zip');
+  const win = deps.getWindow ? deps.getWindow() : null;
+  const r = await deps.dialog.showOpenDialog(win, zip
+    ? { title: 'Choose the driver zip', properties: ['openFile'], filters: [{ name: 'Zip file', extensions: ['zip'] }] }
+    : { title: "Choose the driver's folder", properties: ['openDirectory'] });
+  if (!r || r.canceled || !r.filePaths || !r.filePaths[0]) return { ok: true, data: null };
+  const p = deps.bootHand(r.filePaths[0], 'drvSrc');
+  return { ok: true, data: { path: p, name: ownTitle(path.basename(p).replace(/\.zip$/i, ''), 'Own driver'), kind: zip ? 'zip' : 'folder' } };
+}
+
 function register(ipcMain, deps) {
   ipcMain.handle('bootdrive:driversFetch', async (_evt, args) => {
     { const brBusy = deps.bootRepairRefusal(); if (brBusy) return brBusy; }
@@ -661,6 +943,20 @@ function register(ipcMain, deps) {
       deps.releaseJob(job);
     }
   });
+  // A job-holding handler for the own-driver changes: Boot repair idle, admin, one job.
+  const withJob = (fn) => async (_evt, args) => {
+    { const brBusy = deps.bootRepairRefusal(); if (brBusy) return brBusy; }
+    if (!deps.isElevated()) return { ok: false, error: OWN_MSG.admin };
+    const job = deps.claimJob();
+    if (!job) return { ok: false, error: MSG.busy };
+    try { return await fn(job, args); } catch (err) { return deps.bootFail(err); } finally { deps.releaseJob(job); }
+  };
+  ipcMain.handle('bootdrive:driversPickOwn', async (_evt, args) => {
+    try { return await pickOwn(deps, args); } catch (err) { return deps.bootFail(err); }
+  });
+  ipcMain.handle('bootdrive:driversAddOwn', withJob((job, args) => addOwn(deps, job, args)));
+  ipcMain.handle('bootdrive:driversRemoveOwn', withJob((job, args) => removeOwn(deps, job, args)));
+  require('./drivers-find').register(ipcMain, deps, { withJob });
   return { statusFor, cleanLibrary, storageDir };
 }
 
@@ -669,4 +965,6 @@ module.exports = {
   register, fetchPacks, storageDir, statusFor, cleanLibrary,
   recordLocked, cleanLocked, parseSlt, checkListing, assertTreeInside, tailOnlyWarning,
   sigcheck, checkCats, unpack, saveLibrary, problemText,
+  OWN_MSG, OWN_ID_RE, walkCapped, saveOwn, removeOwnFrom, addOwnFrom, addOwn, removeOwn, pickOwn, ownLibrary,
+  checkMakerSig, download, netCode, freeBytes, dErr, mbText, versionOf, layoutOf,
 };

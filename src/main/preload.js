@@ -615,6 +615,13 @@ contextBridge.exposeInMainWorld('bootdrive', {
   chooseDir: () => ipcRenderer.invoke('bootdrive:chooseDir'),
   // Storage drivers: get Dell's and HP's WinPE packs (fresh: check for newer ones).
   driversFetch: (fresh) => ipcRenderer.invoke('bootdrive:driversFetch', { fresh: !!fresh }),
+  // Your own drivers: choose a folder or zip (kind 'folder'|'zip'), add it, take one out.
+  driversPickOwn: (kind) => ipcRenderer.invoke('bootdrive:driversPickOwn', { kind: kind === 'zip' ? 'zip' : 'folder' }),
+  driversAddOwn: (path, title) => ipcRenderer.invoke('bootdrive:driversAddOwn', { path: String(path || ''), title: String(title || '').slice(0, 80) }),
+  driversRemoveOwn: (id) => ipcRenderer.invoke('bootdrive:driversRemoveOwn', { id: String(id || '') }),
+  // Laptop look-up: a typed model, or a token from an earlier result's choice buttons.
+  driversLookup: (text, token) => ipcRenderer.invoke('bootdrive:driversLookup', { text: String(text || '').slice(0, 80), token: String(token || '').slice(0, 40) }),
+  driversAddFound: (token) => ipcRenderer.invoke('bootdrive:driversAddFound', { token: String(token || '').slice(0, 40) }),
   onProgress: (cb) => {
     const handler = (_e, payload) => cb(payload);
     ipcRenderer.on('bootdrive:progress', handler);
