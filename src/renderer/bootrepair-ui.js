@@ -36,6 +36,9 @@
     wc: null,         // the last check's answer from main (public view)
     wcSteps: [],      // the check's progress list (same shape as steps)
     wcCurrent: -1,
+    drvLoading: false, // Load storage drivers is running (rescue system only)
+    drvPending: null,  // its answer, shown after the scan that follows it
+    drvBefore: null,   // { count, disks } of the scan before the load
   };
 
   // ---------- small helpers ----------
@@ -110,6 +113,8 @@
   function busyButtons() {
     const b = st.running || st.waiting || st.checking;
     els.scan.disabled = b;
+    if (els.drvGo) els.drvGo.disabled = b;
+    if (els.drvLink) els.drvLink.disabled = b;
     if (els.next) els.next.disabled = b || !st.key || (st.scan && st.scan.backupOk === false);
   }
   function hideError() { setHidden(els.error, true); clear(els.error); }
@@ -141,6 +146,8 @@
     hideError();
     show('none');
     st.key = ''; st.pick = null; st.plan = null; st.cert = 'auto'; st.last = null; st.wc = null;
+    const drv = st.drvPending; const before = st.drvBefore;
+    st.drvPending = null; st.drvBefore = null;
     st.scanSeq++; st.smart = null; st.planHk = ''; st.runHint = null; st.cards = [];
     setHidden(els.status, false);
     els.statusText.textContent = 'Looking for Windows on every drive…';
@@ -164,8 +171,93 @@
     st.scan = r.data || {};
     renderMode(st.scan);
     renderPick();
+    if (drv) { renderDrvResult(drv, before); return; }
     // The button was disabled while looking, which drops the focus: put it back.
     focusEl(els.scan);
+  }
+
+  // ---------- storage drivers (rescue system only, plan 5) ----------
+  function drvOffered(s) {
+    const b = api();
+    return !!(s && s.mode === 'rescue' && s.storageDrivers && s.storageDrivers.available && b && typeof b.loadDrivers === 'function');
+  }
+  function renderDrivers() {
+    const s = st.scan || {};
+    const n = Array.isArray(s.installs) ? s.installs.length : 0;
+    const offered = drvOffered(s);
+    setHidden(els.drvCard, !(offered && !n));
+    setHidden(els.drvMore, !(offered && n));
+    setHidden(els.drvResult, true);
+    drvStatus('');
+  }
+  function drvStatus(text) {
+    if (els.drvNote) els.drvNote.textContent = text;
+    if (els.drvMoreNote) els.drvMoreNote.textContent = text;
+  }
+  function joinAnd(list) {
+    const a = list.filter(Boolean);
+    return a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  }
+  function uniq(a) { return [...new Set(a)]; }
+  function diskSet(s) { return new Set((Array.isArray(s && s.installs) ? s.installs : []).map((e) => (e.disk ? e.disk.number : -1))); }
+  // The words after a load and the look that followed it. data: main's answer;
+  // before: { count, disks } from the look before the load.
+  function drvResultWords(data, scan, before) {
+    const d = data || {};
+    const loaded = Array.isArray(d.loaded) ? d.loaded : [];
+    const failed = Array.isArray(d.failed) ? d.failed : [];
+    const list = Array.isArray(scan && scan.installs) ? scan.installs : [];
+    const b = before || { count: 0, disks: new Set() };
+    const still = 'Still no drive';
+    if (!loaded.length) {
+      if (failed.length) {
+        return { ok: false, head: still, text: joinAnd(uniq(failed.map((x) => x.family))) + ' matched this PC, but it could not be loaded (' + uniq(failed.map((x) => x.inf)).join(', ') + '). Use Load driver in Windows Setup instead.' };
+      }
+      return { ok: false, head: still, text: 'None of the drivers on the stick fits this PC\'s storage. Check the drive is seated and shows in the BIOS, then look the laptop up on the Boot drive page.' };
+    }
+    const fams = uniq(loaded.map((x) => x.family));
+    const who = joinAnd(fams);
+    const infs = uniq(loaded.map((x) => x.inf)).join(', ');
+    if (list.length > b.count) {
+      const e = list.find((x) => x.disk && !b.disks.has(x.disk.number)) || list[0];
+      const dk = e.disk || {};
+      const what = [dk.model, gbText(dk.sizeGB)].filter(Boolean).join(', ');
+      return { ok: true, head: 'Drive found', text: who + ' matched this PC (' + infs + '). Found ' + winShort(e) + (Number.isInteger(dk.number) ? ' on disk ' + dk.number : '') + (what ? ' (' + what + ')' : '') + '.' };
+    }
+    return { ok: false, head: still, text: who + (fams.length > 1 ? ' were' : ' was') + ' loaded, but Windows still can\'t see ' + (b.count ? 'another' : 'a') + ' drive with Windows on it. Check the drive is seated and shows in the BIOS, and that VMD or RAID is set as the PC had it.' };
+  }
+  function renderDrvResult(data, before) {
+    const w = drvResultWords(data, st.scan, before);
+    els.drvResult.className = 'br-result ' + (w.ok ? 'br-result--ok' : 'br-result--warn');
+    els.drvResultHead.textContent = w.head;
+    els.drvResultText.textContent = w.text;
+    setHidden(els.drvResult, false);
+    focusEl(els.drvResult);
+  }
+  async function loadDrivers() {
+    const b = api();
+    if (!b || typeof b.loadDrivers !== 'function' || st.running || st.waiting || st.checking) return;
+    const fromLink = !els.drvMore.hidden;
+    hideError();
+    setHidden(els.drvResult, true);
+    st.drvLoading = true; st.waiting = true; busyButtons();
+    drvStatus('Loading storage drivers…');
+    if (window.TMActivity) window.TMActivity.start('bootrepair:drivers', 'Boot repair: loading storage drivers', 'bootrepair');
+    let r;
+    try { r = await b.loadDrivers(); } catch { r = { ok: false, error: 'The storage drivers could not be loaded. Press Look again, then try once more.' }; }
+    st.drvLoading = false; st.waiting = false;
+    if (window.TMActivity) window.TMActivity.end('bootrepair:drivers');
+    drvStatus('');
+    busyButtons();
+    if (!r || !r.ok) {
+      if (!(r && r.cancelled)) showError('The storage drivers weren\'t loaded', (r && r.error) || 'The storage drivers could not be loaded. Press Look again, then try once more.');
+      focusEl(fromLink ? els.drvLink : els.drvGo);
+      return;
+    }
+    const s = st.scan || {};
+    st.drvPending = r.data || {};
+    st.drvBefore = { count: Array.isArray(s.installs) ? s.installs.length : 0, disks: diskSet(s) };
+    await doScan();
   }
 
   // ---------- pick ----------
@@ -350,9 +442,12 @@
     const disks = new Set(list.map((e) => (e.disk ? e.disk.number : -1)));
     if (!list.length) {
       els.lead.textContent = 'No Windows install was found to repair.';
-      const box = el('div', 'br-state');
-      box.appendChild(el('span', null, s.hint || 'No Windows was found. Connect the drive and press Look again.'));
-      els.cands.appendChild(box);
+      // In a rescue system with storage drivers on the stick, the drivers card says it instead.
+      if (!drvOffered(s)) {
+        const box = el('div', 'br-state');
+        box.appendChild(el('span', null, s.hint || 'No Windows was found. Connect the drive and press Look again.'));
+        els.cands.appendChild(box);
+      }
     } else if (!offered.length) {
       els.lead.textContent = 'Found ' + plural(list.length, 'Windows install', 'Windows installs') + ', but ' + (list.length === 1 ? 'it' : 'none of them') + ' can be repaired here. The card says why.';
     } else {
@@ -448,6 +543,7 @@
     setHidden(els.skipped, !notes.length);
     setHidden(els.candsLabel, !list.length);
     if (els.next && els.next.parentNode) setHidden(els.next.parentNode, !list.length);
+    renderDrivers();
     show('pick');
     busyButtons();
   }
@@ -1155,6 +1251,7 @@
     const ids = {
       scan: 'brScan', lead: 'brLead', intro: 'brIntro', mode: 'brMode', modeBench: 'brModeBench', modeRescue: 'brModeRescue', modeTitle: 'brModeTitle', modeText: 'brModeText',
       status: 'brStatus', statusText: 'brStatusText', error: 'brError',
+      drvResult: 'brDrvResult', drvResultHead: 'brDrvResultHead', drvResultText: 'brDrvResultText', drvCard: 'brDrvCard', drvGo: 'brDrvGo', drvNote: 'brDrvNote', drvMore: 'brDrvMore', drvLink: 'brDrvLink', drvMoreNote: 'brDrvMoreNote',
       pickView: 'brPick', cands: 'brCands', candsLabel: 'brCandsLabel', protCap: 'brProtCap', prot: 'brProt', skipped: 'brSkipped', next: 'brNext',
       planView: 'brPlan', planTitle: 'brPlanTitle', planSub: 'brPlanSub', steps: 'brSteps', planWarn: 'brPlanWarn', cmdToggle: 'brCmdToggle', cmdArrow: 'brCmdArrow', cmdWord: 'brCmdWord', cmdBox: 'brCmdBox', cmds: 'brCmds',
       certRow: 'brCertRow', cert: 'brCert', certNote: 'brCertNote', planNote: 'brPlanNote', back: 'brBack', fresh: 'brFresh', go: 'brGo',
@@ -1177,6 +1274,8 @@
     els.planNote.setAttribute('aria-live', 'polite');
 
     els.scan.addEventListener('click', doScan);
+    if (els.drvGo) els.drvGo.addEventListener('click', loadDrivers);
+    if (els.drvLink) els.drvLink.addEventListener('click', loadDrivers);
     els.next.addEventListener('click', doPlan);
     els.back.addEventListener('click', () => { if (!st.running) { hideError(); show('pick'); focusPick(); } });
     els.go.addEventListener('click', () => { const o = (st.plan && st.plan.options) || {}; if (o.canRepair) startRun('repair'); else if (o.canFormat) openFormat(); });

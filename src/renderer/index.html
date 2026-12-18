@@ -1367,11 +1367,18 @@
         <div id="brError" class="scan-error" role="alert" hidden></div>
 
         <div id="brPick" class="br-wrap" hidden>
+          <div id="brDrvResult" class="br-result" role="region" aria-labelledby="brDrvResultHead" tabindex="-1" hidden><h3 id="brDrvResultHead"></h3><p id="brDrvResultText"></p></div>
+          <div id="brDrvCard" class="br-card br-card--narrow" hidden>
+            <div class="br-card__head"><div><h3>No Windows found on this PC's drives</h3></div></div>
+            <p class="br-note">On many newer PCs the drive can't be seen without its storage driver (Intel VMD or RAID). The stick has every storage driver from Dell's and HP's packs.</p>
+            <div class="br-row"><button id="brDrvGo" class="btn btn--primary" type="button">Load storage drivers and look again</button><span id="brDrvNote" class="br-grow br-note" role="status" aria-live="polite"></span></div>
+          </div>
           <p id="brCandsLabel" class="br-cap">Windows installs found</p>
           <div id="brCands" class="br-cands" role="radiogroup" aria-labelledby="brCandsLabel"></div>
           <p id="brProtCap" class="br-cap" hidden>Protected, can't be picked</p>
           <div id="brProt" class="br-prot" hidden></div>
           <p id="brSkipped" class="br-note" hidden></p>
+          <p id="brDrvMore" class="br-note" hidden>Customer's drive not in the list? It may need its storage driver (Intel VMD or RAID). <button id="brDrvLink" class="bd-link" type="button">Load storage drivers</button> <span id="brDrvMoreNote" role="status" aria-live="polite"></span></p>
           <div class="br-row"><span class="br-grow br-note">The last-used date helps tell installs apart. It comes from the date Windows last saved its settings.</span><button id="brNext" class="btn btn--primary" type="button" disabled>Next: show the plan</button></div>
         </div>
 
