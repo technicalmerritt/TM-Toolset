@@ -730,6 +730,8 @@ const OWN_ID_RE = /^own-[0-9a-f]{8}$/;
 const IMAGE_RE = /\.(iso|wim|img|vhd|vhdx|efi|vtoy)$/i;
 const OWN_MSG = {
   admin: 'Adding drivers needs TM Toolset to be running as administrator.',
+  removeAdmin: 'Removing drivers needs TM Toolset to be running as administrator.',
+  holdsLibrary: "That folder holds the storage drivers themselves. Choose the driver's own folder.",
   notHanded: 'That folder or zip was not chosen through TM Toolset, so it was not used. Choose it again with Add a folder or zip.',
   kind: 'Choose a folder, or a .zip file.',
   image: "That folder holds a disk image or boot file, which isn't a driver. Choose the driver's own folder.",
@@ -938,7 +940,7 @@ async function addOwn(deps, job, args) {
     const rel = path.relative(lib.libDir, real);
     if (!rel || (!rel.startsWith('..') && !path.isAbsolute(rel))) return { ok: false, error: OWN_MSG.inside };
     const relUp = path.relative(real, lib.libDir);
-    if (st.isDirectory() && relUp && !relUp.startsWith('..') && !path.isAbsolute(relUp)) return { ok: false, error: OWN_MSG.inside };
+    if (st.isDirectory() && relUp && !relUp.startsWith('..') && !path.isAbsolute(relUp)) return { ok: false, error: OWN_MSG.holdsLibrary };
     tmp = await deps.bootLockedDir('tm-drv-');
     const src = path.join(tmp, 'src');
     if (st.isDirectory()) {
@@ -1088,7 +1090,7 @@ function register(ipcMain, deps) {
     try { return await pickOwn(deps, args); } catch (err) { return deps.bootFail(err); }
   });
   ipcMain.handle('bootdrive:driversAddOwn', withJob((job, args) => addOwn(deps, job, args)));
-  ipcMain.handle('bootdrive:driversRemoveOwn', withJob((job, args) => removeOwn(deps, job, args)));
+  ipcMain.handle('bootdrive:driversRemoveOwn', withJob((job, args) => removeOwn(deps, job, args), OWN_MSG.removeAdmin));
   require('./drivers-find').register(ipcMain, deps, { withJob });
   require('./drivers-stick').register(ipcMain, deps, { withJob: (fn, adminMsg) => withJob(fn, adminMsg, { noRebuild: true }) });
   return { statusFor, cleanLibrary, storageDir };

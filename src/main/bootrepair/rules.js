@@ -119,7 +119,8 @@ const MESSAGES = {
   'check-no-temp': 'This PC has nowhere safe to keep the check\'s working files, so the check was not started. Nothing was changed.',
   'check-no-space': 'This PC\'s own drive has less than 1 GB free, so the check was not started. Free some space on this PC and try again.',
   'check-left-over': 'Part of an earlier check is still loaded on this PC and could not be cleared, so the check was not started. Nothing was changed. Restart this PC, then try again.',
-  'no-lock': 'TM Toolset\'s data folder could not be written to, so nothing was started. Check the stick is not write-protected.',  // Load storage drivers (rescue system only)
+  'no-lock': 'TM Toolset\'s data folder could not be written to, so nothing was started. Check the stick is not write-protected.',
+  // Load storage drivers (rescue system only)
   'drivers-rescue-only': 'Storage drivers can only be loaded when Boot repair runs in a rescue system (Medicat or Hiren\'s BootCD PE). On the bench the customer\'s drive is in a caddy or dock and needs no storage driver.',
   'drivers-none': 'No storage drivers were found on the stick. Put them on with Boot drive, Storage drivers, on a PC with internet.',
   'drivers-failed': 'The storage drivers could not be loaded. Nothing on the PC\'s disks was changed. Press Look again, then try once more, or use Load driver in Windows Setup instead.',
