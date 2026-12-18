@@ -489,13 +489,33 @@ async function fetchHp(deps, job, tmp, prev, st, say) {
 // Saving into the library
 
 // Each folder from the drive root down to `dir` must be a plain folder or missing.
+// Make the library folder, checking only the folders TM Toolset itself makes for it:
+// TM-Tools\Drivers\Storage on a stick or chosen folder, Drivers in the PC's boot
+// library. Anything above them (a junction, a volume mounted in a folder, a redirected
+// profile) belongs to Windows or the user and is not TM Toolset's to judge.
+function libraryBase(dir) {
+  const abs = path.resolve(dir);
+  const own = D.STORAGE_DIR.split('\\');
+  const segs = abs.split(/[\\/]+/);
+  const tail = segs.slice(-own.length).map((x) => x.toLowerCase());
+  if (tail.join('/') === own.map((x) => x.toLowerCase()).join('/')) {
+    let b = abs;
+    for (let i = 0; i < own.length; i++) b = path.dirname(b);
+    return b;
+  }
+  return path.dirname(abs);
+}
 async function ensurePlainDir(dir) {
-  const parts = [];
-  let cur = path.resolve(dir);
-  while (true) { const up = path.dirname(cur); if (up === cur) break; parts.unshift(cur); cur = up; }
-  for (const p of parts) await D.plainOrMissing(p, true);
-  await fsp.mkdir(dir, { recursive: true });
-  await D.plainOrMissing(dir, true);
+  const base = libraryBase(dir);
+  const abs = path.resolve(dir);
+  const rel = path.relative(base, abs);
+  let cur = base;
+  for (const part of rel ? rel.split(/[\\/]+/) : []) {
+    cur = path.join(cur, part);
+    await D.plainOrMissing(cur, true);
+  }
+  await fsp.mkdir(abs, { recursive: true });
+  await D.plainOrMissing(abs, true);
 }
 
 // Copy the chosen release folders of each fetched pack into <PackDir>.tmnew, verifying
@@ -627,10 +647,12 @@ async function fetchPacks(deps, job, opts) {
   const parts = []; const logs = [];
   let catBad = 0;
   let hadLibrary = false;   // the page shows Check for newer packs (not Get the storage drivers)
+  let libName = '';
   try {
     const ctx = await deps.bootContext(false);
     if (ctx.dirError) throw dErr('EUNREACH', MSG.unreachable);
     const libDir = storageDir(ctx);
+    libName = path.relative(libraryBase(libDir), path.resolve(libDir)).split(/[\\/]+/).join('\\');
     const prevRead = await D.readIndex(libDir).catch(() => ({ state: 'damaged', index: null }));
     const prev = prevRead.state === 'ready' ? prevRead.index : null;
     hadLibrary = !!(prev && prev.packs && (prev.packs.dell || prev.packs.hp));
@@ -690,7 +712,7 @@ async function fetchPacks(deps, job, opts) {
     deps.tmLog('bootdrive', 'drivers-fetch', 'failed', D.ascii(code, 30) + (logs.length ? ', ' + logs.join(', ') : ''));
     let msg = e && e.message ? String(e.message) : 'The storage drivers could not be fetched.';
     if (job.driversCommitted) msg = 'The new storage drivers were put in place, but their list could not be written (' + D.ascii(code, 20) + '). Press ' + (hadLibrary ? 'Check for newer packs' : 'Get the storage drivers') + ' again to finish.';
-    else if (code === 'ELINK') msg = 'There is a link or an unexpected item where the storage drivers folder should be, so nothing was written. Delete it, then try again.';
+    else if (code === 'ELINK') msg = "There is a link or an unexpected item where TM Toolset's storage drivers folder (" + (libName || 'Drivers') + ') should be, so nothing was written. Move that item somewhere else, then try again.';
     else if (code === 'EVERIFY') msg = 'A driver file did not copy correctly, so the storage drivers were left as they were. The drive may be faulty: try again.';
     else if (code === 'ENOSPC') msg = 'The drive filled up while saving the storage drivers. They were left as they were. Free some space, then try again.';
     else if (/^E[A-Z]+$/.test(code) && !['ESPACE', 'EUNREACH', 'EBIG', 'ELONG', 'EPATH'].includes(code)) msg = 'The storage drivers could not be saved (' + code + '). They were left as they were. Try again.';
@@ -1076,6 +1098,6 @@ module.exports = {
   register, fetchPacks, storageDir, statusFor, cleanLibrary,
   recordLocked, markLive, cleanLocked, parseSlt, checkListing, assertTreeInside, tailOnlyWarning,
   sigcheck, checkCats, unpack, saveLibrary, problemText, afterChange,
-  OWN_MSG, OWN_ID_RE, walkCapped, copyPinned, saveOwn, removeOwnFrom, addOwnFrom, addOwn, removeOwn, pickOwn, ownLibrary,
+  OWN_MSG, OWN_ID_RE, walkCapped, copyPinned, ensurePlainDir, libraryBase, saveOwn, removeOwnFrom, addOwnFrom, addOwn, removeOwn, pickOwn, ownLibrary,
   checkMakerSig, download, netCode, freeBytes, dErr, mbText, versionOf, layoutOf,
 };
