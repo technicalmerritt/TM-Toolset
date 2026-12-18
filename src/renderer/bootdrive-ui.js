@@ -76,6 +76,15 @@ window.addEventListener('DOMContentLoaded', () => {
     return t === 'partial' ? (s.toolset.newer ? null : 'finish') : t === 'old' ? 'update' : (t === 'none' && s.ours) ? 'add' : null;
   }
   const oldLoader = (s) => !!(s.ventoy && s.loaderOld && s.offered && s.action === 'update');
+  // Storage drivers on a TM boot stick (TM-Tools\Drivers\Storage): 'update' when they are
+  // missing, older than the library, damaged, or their automatic loading is out of date.
+  const drvLibReady = () => !!(sticks && sticks.driversLib && sticks.driversLib.state === 'ready');
+  function drvNeed(s) {
+    const d = s.drivers;
+    if (!d || !s.ours || !s.ventoy || !canCopy(s) || !drvLibReady()) return null;
+    if (d.state === 'none') return 'none';
+    return d.state === 'old' || d.damaged || d.autoLoadOld ? 'update' : null;
+  }
   const openMake = (s) => document.dispatchEvent(new CustomEvent('tm-bootdrive-make', { detail: { key: s.key } }));
 
   // Copy TM Toolset and/or the saved settings to one stick.
@@ -99,6 +108,16 @@ window.addEventListener('DOMContentLoaded', () => {
     toast((d.app ? 'TM Toolset ' + d.version + ' is on ' + d.letter + ':' + (d.keys ? ', with your keys and settings.' : '.') : d.keys ? 'Your keys and settings were copied to ' + d.letter + ':.' : 'Nothing needed copying.'));
     return 'ok';
   }
+  // Copy the library's storage drivers to a TM boot stick (and rebuild its automatic
+  // loading when that is on). Returns 'ok', 'failed' or 'cancelled'.
+  async function drvUpdate(s) {
+    if (busy) return 'declined';
+    stickFocus = s.key;
+    const r = await runJob('Updating the storage drivers on a stick', 'Checking the storage drivers…', () => window.bootdrive.driversCopy({ key: s.key }));
+    if (!r.ok) { toast(r.error, !r.cancelled); return r.cancelled ? 'cancelled' : 'failed'; }
+    toast(r.data.toast, !!r.data.autoFailed);
+    return 'ok';
+  }
   // The settings go with a first copy of the app only (never with an update), and only
   // from that stick's own button, which asks first.
   const keysWithApp = (s) => s.toolset.state === 'none' && s.settings.state === 'none' && !!s.settings.pc;
@@ -107,7 +126,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const a = sticks.app || {};
     const n = need(s);
     const ts = s.toolset.state;
-    const card = el('div', 'drv-panel bd-usb' + (n || oldLoader(s) ? ' bd-usb--amber' : ts === 'ok' || ts === 'newer' ? ' bd-usb--ok' : ''));
+    const card = el('div', 'drv-panel bd-usb' + (n || oldLoader(s) || drvNeed(s) ? ' bd-usb--amber' : ts === 'ok' || ts === 'newer' ? ' bd-usb--ok' : ''));
     card.dataset.bdStick = s.key;
     const left = el('div');
     const h = el('h3', null, stickName(s));
@@ -132,6 +151,15 @@ window.addEventListener('DOMContentLoaded', () => {
     else row('Boot loader', null, 'None. This is an ordinary stick.');
     if (s.ventoy && s.installers != null) row('Installers', s.installers ? 'ok' : null, s.installers ? plural(s.installers, 'Windows installer', 'Windows installers') : 'None yet');
     if (s.ventoy && s.bootTools) row('Boot tools', 'ok', plural(s.bootTools, 'tool', 'tools'));
+    const dv = s.drivers;
+    if (s.ventoy && dv) {
+      const auto = dv.autoLoad ? (dv.autoLoadOld ? 'automatic loading needs updating' : 'loaded automatically') : '';
+      if (dv.damaged) row('Storage drivers', 'warn', 'Their list is damaged', drvLibReady() ? 'update them to fix it' : '');
+      else if (dv.state === 'same') row('Storage drivers', dv.autoLoadOld ? 'warn' : 'ok', 'Up to date', auto);
+      else if (dv.state === 'old') row('Storage drivers', 'warn', "Older than this PC's", auto);
+      else if (dv.state === 'none') row('Storage drivers', drvLibReady() && s.ours ? 'warn' : null, 'Not on this stick');
+      else row('Storage drivers', null, 'On this stick', auto);
+    }
     if (canCopy(s)) {
       if (ts === 'none') row('TM Toolset', s.ours ? 'warn' : null, 'Not on this stick');
       else if (ts === 'partial') row('TM Toolset', 'warn', 'Only part-copied');
@@ -165,6 +193,7 @@ window.addEventListener('DOMContentLoaded', () => {
         add(label, s.ventoy || ts !== 'none' ? 'btn--action' : 'btn--ghost btn--sm', async () => after(await stickCopy(s, true, keysWithApp(s), false)), !a.available);
       }
       if (oldLoader(s)) add('Update boot loader…', 'btn--ghost btn--sm', () => openMake(s));
+      if (drvNeed(s)) add('Update storage drivers', 'btn--ghost btn--sm', async () => after(await drvUpdate(s)));
       const st = s.settings.state;
       if (ts !== 'none' && s.settings.pc && (st === 'none' || st === 'pcNewer' || st === 'stickNewer')) {
         add(st === 'none' ? 'Copy my keys and settings' : 'Copy my keys and settings again', 'btn--ghost btn--sm', async () => after(await stickCopy(s, false, true, false)));
@@ -217,6 +246,9 @@ window.addEventListener('DOMContentLoaded', () => {
         else if (n === 'finish') lines.push([stickName(s), ': TM Toolset was only part-copied.']);
         if (n) todo.push(s);
         if (oldLoader(s)) lines.push([stickName(s), ' has an older boot loader (Ventoy ' + s.ventoyVersion + '). Press Update boot loader on its card.']);
+        const dn = drvNeed(s);
+        if (dn === 'none') lines.push([stickName(s), " doesn't have the storage drivers. Press Update storage drivers on its card."]);
+        else if (dn) lines.push([stickName(s), ' needs the storage drivers updating. Press Update storage drivers on its card.']);
       });
     }
     const newer = !!(state && state.items.some((it) => it.canGetNewer));
@@ -261,6 +293,8 @@ window.addEventListener('DOMContentLoaded', () => {
     if (r.ok) { sticks = r.data; sticksErr = ''; } else sticksErr = r.error || 'Windows did not answer.';
     renderSticks();
     renderCheck();
+    // The Storage drivers section says which sticks have the drivers.
+    document.dispatchEvent(new CustomEvent('tm-bootdrive-sticks', { detail: sticks }));
   }
 
   // ----- where the installers live -----
@@ -663,6 +697,8 @@ window.addEventListener('DOMContentLoaded', () => {
     renderTools(d);
     renderCheck();
     loadSticks();
+    // The Storage drivers section (bootdrive-drivers-ui.js) draws itself from d.drivers.
+    document.dispatchEvent(new CustomEvent('tm-bootdrive-list', { detail: d }));
     setBusy(busy || d.busy);
     if (focusLost) {
       const card = focusFile ? [...els.list.querySelectorAll('[data-bd-file]')].find((c) => c.dataset.bdFile === focusFile) : null;
@@ -673,6 +709,9 @@ window.addEventListener('DOMContentLoaded', () => {
     // remove isn't replaced on screen. The offline note also stays on the page.
     if (fresh) toast(d.offline ? "Couldn't reach Microsoft. Check the internet connection and try again." : d.partial ? "Checked, but some of Microsoft's pages couldn't be read." : 'Checked against Microsoft just now.', d.offline);
   }
+
+  // For the Storage drivers section: the same job strip, busy state and toast.
+  window.tmBootdrive = { runJob, reload: () => load(false), reloadSticks: () => loadSticks(), isBusy: () => busy, toast };
 
   els.refresh.addEventListener('click', () => load(true));
   els.add.addEventListener('click', pickIso);

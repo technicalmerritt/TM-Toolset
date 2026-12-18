@@ -28,6 +28,9 @@ window.addEventListener('DOMContentLoaded', () => {
   let loading = false;
   let again = false;      // a reload was asked for while one was running
   let wantKey = null;     // a stick chosen on the home page, to select once the list is in
+  let drv = null;         // the storage drivers in the library (bootdrive:list data.drivers)
+  let wantDrivers = null; // Storage drivers: ticked by default when they are ready
+  let wantAuto = null;    // Load them automatically: null = not touched, so it follows the stick
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -94,6 +97,57 @@ window.addEventListener('DOMContentLoaded', () => {
     return row;
   }
 
+  // ----- storage drivers (two rows at the end of the list) -----
+  const drvReady = () => !!(drv && drv.state === 'ready' && drv.bytes > 0);
+  const driversOn = () => drvReady() && !!wantDrivers;
+  const mbText = (n) => Math.max(1, Math.round((Number(n) || 0) / 1048576)) + ' MB';
+  // Why automatic loading can't be ticked for the chosen stick, or ''.
+  function autoWhy() {
+    const s = sel();
+    if (!drvReady()) return 'Needs the storage drivers.';
+    if (!(drv.injectBytes > 0)) return 'There is no Intel VMD or AMD RAID driver among them to load automatically.';
+    if (s && s.action === 'update' && !s.ours) return 'Only on sticks TM Toolset made.';
+    return '';
+  }
+  // Untouched, it follows the stick: an existing TM boot stick keeps what it has.
+  function autoWanted() {
+    if (wantAuto !== null) return wantAuto;
+    const s = sel();
+    if (s && s.action === 'update' && s.ours && s.drivers && s.drivers.state !== 'none') return !!s.drivers.autoLoad;
+    return true;
+  }
+  const autoOn = () => driversOn() && !autoWhy() && autoWanted();
+
+  function driversRow() {
+    const ready = drvReady();
+    const small = ready ? null : (drv && drv.state === 'damaged' ? 'They need fetching again. Press Get the storage drivers on the Boot drive page first.' : 'Not fetched yet. Press Get the storage drivers on the Boot drive page first.');
+    const row = checkRow(driversOn(), !ready, 'Storage drivers' + (ready ? ' (' + mbText(drv.bytes) + ')' : ''), small, '', (on) => {
+      wantDrivers = on;
+      const old = els.items.querySelector('[data-bm-auto]');
+      if (old) old.replaceWith(autoRow());
+    });
+    row.dataset.bmDrivers = '1';
+    if (ready) {
+      const sm = el('small');
+      sm.appendChild(document.createTextNode('Into '));
+      sm.appendChild(el('code', null, 'TM-Tools\\Drivers\\Storage'));
+      sm.appendChild(document.createTextNode(', with a read-me that says how to load them.'));
+      row.querySelector('span').appendChild(sm);
+    }
+    return row;
+  }
+
+  function autoRow() {
+    const why = driversOn() ? autoWhy() : 'Needs the storage drivers ticked.';
+    const row = checkRow(autoOn(), !!why, 'Load them automatically when Windows Setup starts', null, '', (on) => { wantAuto = on; });
+    row.dataset.bmAuto = '1';
+    const strong = row.querySelector('strong');
+    strong.appendChild(document.createTextNode(' '));
+    strong.appendChild(el('span', 'drv-tag drv-tag--fix', 'Bench test first'));
+    row.querySelector('span').appendChild(el('small', null, why && why !== 'Needs the storage drivers ticked.' ? why : 'Ventoy asks each time whether to use them, so you can always start Setup without them.'));
+    return row;
+  }
+
   function renderItems() {
     els.items.textContent = '';
     const a = data.app || {};
@@ -110,6 +164,7 @@ window.addEventListener('DOMContentLoaded', () => {
       const size = t.size >= 1073741824 ? t.sizeGB + ' GB' : Math.max(1, Math.round(t.size / 1048576)) + ' MB';
       els.items.appendChild(checkRow(pickedTools.has(t.file), false, t.name + (t.version ? ' ' + t.version : ''), 'Boot tool · ' + t.file, size, (on) => { if (on) pickedTools.add(t.file); else pickedTools.delete(t.file); }));
     });
+    if (drv) { els.items.appendChild(driversRow()); els.items.appendChild(autoRow()); }
   }
 
   function chosenBytes() {
@@ -117,6 +172,8 @@ window.addEventListener('DOMContentLoaded', () => {
     items.forEach((it) => { if (picked.has(it.file)) n += (it.sizeGB || 0) * 1073741824; });
     tools.forEach((t) => { if (pickedTools.has(t.file)) n += t.size || 0; });
     if (wantApp && data.app && data.app.available) n += data.app.bytes || 0;
+    if (driversOn()) n += drv.bytes || 0;
+    if (autoOn()) n += drv.injectBytes || 0;
     return n;
   }
 
@@ -218,6 +275,8 @@ window.addEventListener('DOMContentLoaded', () => {
       if (picked === null) picked = new Set(items.filter((i) => i.stripe !== 'red').map((i) => i.file));
       else [...picked].forEach((f) => { if (!names.has(f)) picked.delete(f); });
       tools = Array.isArray(rl.data.tools) ? rl.data.tools : [];
+      drv = rl.data.drivers || null;
+      if (wantDrivers === null) wantDrivers = drvReady();
       const tnames = new Set(tools.map((t) => t.file));
       if (pickedTools === null) pickedTools = new Set(tools.map((t) => t.file));
       else [...pickedTools].forEach((f) => { if (!tnames.has(f)) pickedTools.delete(f); });
@@ -258,6 +317,15 @@ window.addEventListener('DOMContentLoaded', () => {
     bits.push(d.mode === 'erase' ? 'It was erased and made bootable with Ventoy ' + d.ventoy + '.' : d.upgraded ? 'Its boot loader was updated to Ventoy ' + d.ventoy + '.' : 'Its boot loader was left as it is.');
     bits.push(plural(d.copied, 'file was', 'files were') + ' copied and checked' + (d.skipped ? ', ' + d.skipped + ' already there' : '') + '; ' + plural(d.onStick, 'Windows installer', 'Windows installers') + (d.toolsOnStick ? ' and ' + plural(d.toolsOnStick, 'boot tool', 'boot tools') : '') + ' on it now.');
     if (d.app) bits.push('TM Toolset was copied to the TM-Toolset folder.');
+    if (d.drivers && d.drivers.failed) {
+      bits.push('The storage drivers were not copied: ' + String(d.drivers.error || 'something went wrong. Try again.'));
+    } else if (d.drivers) {
+      bits.push((d.drivers.upToDate ? 'The storage drivers in TM-Tools\\Drivers\\Storage were already up to date.' : 'The storage drivers were copied to TM-Tools\\Drivers\\Storage.') + (d.drivers.keptOld ? ' ' + plural(d.drivers.keptOld, 'older driver folder was', 'older driver folders were') + ' kept.' : ''));
+      if (d.drivers.autoLoad) bits.push("Windows Setup can load the Intel VMD and AMD RAID drivers automatically: after choosing the installer, pick the TM-storage-drivers line in Ventoy's question.");
+      const code = d.drivers.autoLoadCode ? ' (' + d.drivers.autoLoadCode + ')' : '';
+      if (d.drivers.autoLoadFailed === 'off') bits.push("Automatic loading couldn't be switched off" + code + '. Choose the stick again to try again.');
+      else if (d.drivers.autoLoadFailed) bits.push("Automatic loading couldn't be set up" + code + ", so Windows Setup won't offer the drivers by itself. They are still in TM-Tools\\Drivers\\Storage for Load driver. Choose the stick again to try again.");
+    }
     if (d.keys) bits.push('Your saved keys and settings were copied across, so you won\'t need to type them in on this stick. This stick now holds your API keys. Keep it with you.');
     if (!d.menu) bits.push('Its own boot menu settings were left alone.');
     els.done.appendChild(el('p', null, bits.join(' ')));
@@ -285,7 +353,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (window.TMActivity) window.TMActivity.start('bootdrive:make', 'Making a boot stick', 'bootdrive');
     let r;
     try {
-      r = await window.bootdrive.make({ key: s.key, seen: s.seen, confirm: els.type.value, files: items.filter((i) => picked.has(i.file)).map((i) => i.file), tools: tools.filter((t) => pickedTools.has(t.file)).map((t) => t.file), app: !!wantApp, keys: !!wantKeys, localAccount: els.local.checked, skipChecks: els.skip.checked });
+      r = await window.bootdrive.make({ key: s.key, seen: s.seen, confirm: els.type.value, files: items.filter((i) => picked.has(i.file)).map((i) => i.file), tools: tools.filter((t) => pickedTools.has(t.file)).map((t) => t.file), app: !!wantApp, keys: !!wantKeys, drivers: driversOn(), autoLoad: autoOn(), localAccount: els.local.checked, skipChecks: els.skip.checked });
     } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
     if (window.TMActivity) window.TMActivity.end('bootdrive:make');
     els.type.value = '';
@@ -317,7 +385,7 @@ window.addEventListener('DOMContentLoaded', () => {
     els.done.hidden = true;
     if (!on) wantKey = null;
     // Ticks start again each time, so an installer or tool added since is ticked too.
-    if (on) { picked = null; pickedTools = null; }
+    if (on) { picked = null; pickedTools = null; wantDrivers = null; wantAuto = null; }
     if (on) { data = null; selKey = null; els.body.hidden = true; load(); els.back.focus(); } else { els.open.focus(); document.dispatchEvent(new CustomEvent('tm-bootdrive-home')); }
   }
 

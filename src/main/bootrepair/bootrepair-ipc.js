@@ -10,6 +10,9 @@
 //   bootRepair:cancel        (none)                 -> { cancelled } or { tooLate } (or { idle })
 //   bootRepair:openBackup    (none)                 -> shows the last backup folder main recorded
 //   bootRepair:placeConsole  (none)                 -> puts TM-BootFix.cmd next to TM Toolset.exe
+//   bootRepair:loadDrivers   (none)                 -> rescue system only: asks in main's dialog, then
+//                                                     loads the storage driver that matches this PC
+//                                                     (drvload.ps1); the page then looks again
 //   event bootRepair:progress { step, msg, canCancel }
 //
 // Every handler returns { ok: true, data } or { ok: false, error[, code, cancelled] }.
@@ -34,6 +37,7 @@ const fsp = require('node:fs/promises');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const rules = require('./rules');
+const D = require('../bootdrive/drivers');
 
 const ENGINE = path.join(__dirname, 'bootrepair.ps1');
 const CONSOLE = path.join(__dirname, 'TM-BootFix.cmd');
@@ -48,6 +52,76 @@ const TIDY_LIMIT_MS = 60 * 1000;
 // A check refused with one of these proved the disk is not the planned one: the plan dies.
 const IDENTITY_CODES = ['changed', 'ambiguous-disk', 'protected-disk', 'esp-type', 'esp-multiple', 'esp-too-big', 'bitlocker-locked'];
 const FOLDER = /^\d{4}-\d\d-\d\d_\d{6}$/;
+const DRVLOAD = path.join(__dirname, '..', 'bootdrive', 'drvload.ps1');
+const DRVLOAD_LIMIT_MS = 2 * 60 * 1000;
+
+// ---- Storage drivers on the stick (plan 5) ----
+// Only <app drive>:\TM-Tools\Drivers\Storage, then X:\TM-Tools\Drivers\Storage. Other letters are
+// never searched: in a rescue system they are the customer's disks.
+function driverRoots(appDrive) {
+  const out = [];
+  const l = String(appDrive || '').toUpperCase();
+  if (/^[A-Z]$/.test(l)) out.push(l + ':\\');
+  if (!out.includes('X:\\')) out.push('X:\\');
+  return out;
+}
+
+async function lstatOrNull(p) { try { return await fsp.lstat(p); } catch { return null; } }
+
+// rel (index form, '/') is a plain file under base, every folder on the way a plain
+// folder (no links or junctions), and the size the index lists.
+async function plainFileUnder(base, rel, sizes) {
+  if (!D.safeRel(rel) || !D.absOk(base, rel)) return false;
+  const segs = rel.split('/');
+  let p = base;
+  for (let i = 0; i < segs.length; i++) {
+    p = path.join(p, segs[i]);
+    const st = await lstatOrNull(p);
+    if (!st || st.isSymbolicLink()) return false;
+    if (i < segs.length - 1 ? !st.isDirectory() : !st.isFile()) return false;
+    if (i === segs.length - 1 && sizes.get(rel.toLowerCase()) !== st.size) return false;
+  }
+  return true;
+}
+
+// One drivers folder, or null. Accepted when the index (4 MB cap) reads and checks out
+// and every binding INF and companion it names is a plain file inside the folder.
+async function checkDriversFolder(root) {
+  let dir = String(root || '');
+  if (!dir) return null;
+  for (const seg of D.STORAGE_DIR.split('\\')) {
+    dir = path.join(dir, seg);
+    const st = await lstatOrNull(dir);
+    if (!st || st.isSymbolicLink() || !st.isDirectory()) return null;
+  }
+  const r = await D.readIndex(dir);
+  if (r.state !== 'ready' || !r.index) return null;
+  const bind = r.index.drivers.filter((x) => x.role === 'bind');
+  if (!bind.length) return null;
+  const sizes = new Map(r.index.files.list.map((x) => [x[0].toLowerCase(), x[1]]));
+  for (const x of bind) {
+    for (const rel of [...x.companions, x.inf]) {
+      if (!(await plainFileUnder(dir, rel, sizes))) return null;
+    }
+  }
+  return { dir, index: r.index, bind };
+}
+
+// The first acceptable folder among roots, or null.
+async function findStickDrivers(roots) {
+  for (const root of roots || []) {
+    let r = null;
+    try { r = await checkDriversFolder(root); } catch { r = null; }
+    if (r) return r;
+  }
+  return null;
+}
+
+// The list drvload.ps1 reads: absolute paths, binding INFs only (never role 'ahci', never ccOnly IDs).
+function drvloadList(found) {
+  const abs = (rel) => path.join(found.dir, ...rel.split('/'));
+  return found.bind.map((x) => ({ inf: abs(x.inf), ids: x.ids.slice(), family: x.family, version: x.version, source: x.source, companions: x.companions.map(abs) }));
+}
 
 const fail = (code, extra) => Object.assign({ ok: false, code, error: rules.messageFor(code) }, extra || {});
 const checkFail = (code, extra) => Object.assign({ ok: false, code, error: rules.checkMessage(code) }, extra || {});
@@ -62,7 +136,7 @@ function register(ipcMain, deps) {
   const keys = rules.makeStore(rules.TTL_MS, now);
   const plans = rules.makeStore(rules.TTL_MS, now);
   const lastOutcome = new Map();   // identKey -> { next }
-  // kind: '' | 'repair' | 'check' (what busy means, for other screens' refusals)
+  // kind: '' | 'repair' | 'check' | 'drivers' (what busy means, for other screens' refusals)
   const state = { busy: false, kind: '', job: null, lastBackup: '', scanMode: '', tidied: false };
   const killTree = typeof d.killTree === 'function' ? d.killTree : null;
   const graceMs = Number.isFinite(d.stopGraceMs) ? d.stopGraceMs : STOP_GRACE_MS;
@@ -102,6 +176,14 @@ function register(ipcMain, deps) {
     try { set = [...(typeof d.ownLetters === 'function' ? d.ownLetters() : [])]; } catch { set = []; }
     const r = backupRoot(); if (r) set.push(r[0]);
     return [...new Set(set.map((l) => String(l).toUpperCase()).filter((l) => /^[A-Z]$/.test(l)))].join(',');
+  }
+
+  // Where storage drivers may be: the drive TM Toolset runs from, then X:.
+  function stickRoots() {
+    if (typeof d.driverRoots === 'function') { try { return d.driverRoots(); } catch { return []; } }
+    const from = String(env.PORTABLE_EXECUTABLE_DIR || d.execPath || process.execPath || '');
+    const m = /^([A-Za-z]):/.exec(from);
+    return driverRoots(m ? m[1] : '');
   }
 
   function send(payload) {
@@ -234,6 +316,13 @@ function register(ipcMain, deps) {
         try { await checkTidy(); } finally { state.busy = false; }
       }
       const pub = rules.publicScan(s, (entry) => keys.put({ entry, mode, env: envInfo }));
+      // Storage drivers on the stick: looked for only in a rescue system (plan 5).
+      pub.storageDrivers = { available: false, count: 0 };
+      if (mode === 'rescue') {
+        const found = await findStickDrivers(stickRoots());
+        if (found) pub.storageDrivers = { available: true, count: found.bind.length };
+        else if (!pub.installs.length) pub.hint = (pub.hint ? pub.hint + ' ' : '') + rules.messageFor('drivers-none');
+      }
       pub.consolePath = consolePath();
       pub.busy = state.busy;
       pub.backupOk = backupRootOk(root, mode);
@@ -446,6 +535,64 @@ function register(ipcMain, deps) {
     } catch { return { ok: false, error: 'The folder could not be opened.' }; }
   });
 
+  // Load storage drivers and look again (rescue system only, plan 5). Loads only the
+  // driver whose INF names one of this PC's PCI IDs exactly, into the running rescue
+  // system. Refuses while a Boot drive job or any other disk job runs (S21) and asks
+  // first (S12).
+  const bootBusy = () => { try { return typeof d.isBootBusy === 'function' && !!d.isBootBusy(); } catch { return true; } };
+  async function listFolder() {
+    if (typeof d.lockedDir === 'function') { try { return await d.lockedDir(); } catch { /* fall back */ } }
+    return fsp.mkdtemp(path.join(d.tmpDir || os.tmpdir(), 'tm-drvload-'));
+  }
+  ipcMain.handle('bootRepair:loadDrivers', async () => {
+    let mine = false;
+    let dir = '';
+    try {
+      if (state.busy || state.job) return fail('busy');
+      if (state.scanMode !== 'rescue') return fail('drivers-rescue-only');
+      if (bootBusy()) return { ok: false, code: 'busy', error: rules.DRIVERS_BOOT_BUSY };
+      // Any other disk job (a backup image, Restore files, a partition change, a script):
+      // loading a driver can restart a controller that job is using.
+      if (otherJob()) return fail('other-job');
+      if (!psCheck()) return fail('no-powershell');
+      state.busy = true; state.kind = 'drivers'; mine = true;
+      const found = await findStickDrivers(stickRoots());
+      if (!found) { log('drivers', 'failed', rules.logDetail({ code: 'drivers-none' })); return fail('drivers-none'); }
+      const c = rules.DRIVERS_CONFIRM;
+      let yes = false;
+      try { yes = typeof d.askDestructive === 'function' && await d.askDestructive(c.message, c.detail, c.button); }
+      catch { return fail('no-dialog'); }
+      if (!yes) { log('drivers', 'cancelled', ''); return { ok: false, cancelled: true, code: 'cancelled', error: 'Cancelled. Nothing was loaded.' }; }
+      // Asked again: a Boot drive job or another disk job may have started while the
+      // question was on screen.
+      if (bootBusy()) return { ok: false, code: 'busy', error: rules.DRIVERS_BOOT_BUSY };
+      if (otherJob()) return fail('other-job');
+      dir = await listFolder();
+      const listFile = path.join(dir, 'drivers.json');
+      await fsp.writeFile(listFile, JSON.stringify(drvloadList(found)), { encoding: 'utf8', flag: 'wx' });
+      const t0 = now();
+      let raw = null; let timedOut = false;
+      try {
+        raw = await d.runPowerShellScript({ scriptPath: DRVLOAD, scriptArgs: ['-ListFile', listFile], timeoutMs: DRVLOAD_LIMIT_MS });
+      } catch (e) { timedOut = /Timed out/i.test(String(e && e.message)); raw = null; }
+      const r = rules.cleanDrvload(raw);
+      if (!r.ok) {
+        // Never err.message or the script's words: they can hold paths.
+        log('drivers', 'failed', rules.logDetail({ code: timedOut ? 'timeout' : r.why, probe: r.probe, ms: now() - t0 }));
+        if (r.probe === 'none' && r.why === 'probe-none') return { ok: false, code: 'drivers-failed', probe: 'none', error: rules.DRIVERS_PROBE_NONE };
+        return fail('drivers-failed');
+      }
+      log('drivers', 'ok', rules.logDetail(Object.assign({}, r.log, { ms: now() - t0 })));
+      return { ok: true, data: r.data };
+    } catch {
+      log('drivers', 'failed', rules.logDetail({ code: 'error' }));
+      return fail('drivers-failed');
+    } finally {
+      if (dir) { try { await fsp.rm(dir, { recursive: true, force: true }); } catch { /* removed later by the Boot drive tidy */ } }
+      if (mine) { state.busy = false; state.kind = ''; }
+    }
+  });
+
   // TM-BootFix.cmd next to TM Toolset.exe, so it is easy to find from a rescue
   // system where the app itself may not start. Written only when it is missing,
   // or when it is TM Toolset's own launcher and out of date: any other file of
@@ -494,4 +641,4 @@ function register(ipcMain, deps) {
   return { isBusy: () => state.busy || !!state.job, busyKind: () => state.kind, placeLauncher };
 }
 
-module.exports = { register };
+module.exports = { register, findStickDrivers, checkDriversFolder, driverRoots, drvloadList };

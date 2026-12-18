@@ -120,7 +120,20 @@ const MESSAGES = {
   'check-no-space': 'This PC\'s own drive has less than 1 GB free, so the check was not started. Free some space on this PC and try again.',
   'check-left-over': 'Part of an earlier check is still loaded on this PC and could not be cleared, so the check was not started. Nothing was changed. Restart this PC, then try again.',
   'no-lock': 'TM Toolset\'s data folder could not be written to, so nothing was started. Check the stick is not write-protected.',
+  // Load storage drivers (rescue system only)
+  'drivers-rescue-only': 'Storage drivers can only be loaded when Boot repair runs in a rescue system (Medicat or Hiren\'s BootCD PE). On the bench the customer\'s drive is in a caddy or dock and needs no storage driver.',
+  'drivers-none': 'No storage drivers were found on the stick. Put them on with Boot drive, Storage drivers, on a PC with internet.',
+  'drivers-failed': 'The storage drivers could not be loaded. Nothing on the PC\'s disks was changed. Press Look again, then try once more, or use Load driver in Windows Setup instead.',
 };
+// Load storage drivers: words that go with the codes above.
+const DRIVERS_PROBE_NONE = 'TM Toolset couldn\'t read this PC\'s hardware list, so it didn\'t load anything. Use Load driver in Windows Setup instead.';
+const DRIVERS_BOOT_BUSY = 'A job is running on the Boot drive page (for example making a stick or fetching drivers). Wait for it to finish, then try again.';
+const DRIVERS_CONFIRM = {
+  message: 'Load the storage drivers from the stick?',
+  detail: 'TM Toolset loads only the driver that matches this PC\'s storage chip, into this rescue system. Nothing is installed on the PC\'s disks and it is gone after a restart. If the PC uses a RAID array, its driver may check the array when it starts.',
+  button: 'Load storage drivers',
+};
+const DRIVER_FAMILY_NAMES = { vmd: 'Intel VMD', rst: 'Intel RST', amd: 'AMD RAID', other: 'A storage driver' };
 // The same codes, where the check needs its own words.
 const CHECK_MESSAGES = {
   timeout: 'The check took too long and was stopped. Nothing on the customer\'s disk was changed. The drive may be slow or failing.',
@@ -240,7 +253,8 @@ function phraseMatches(typed, phrase) {
 // What a log line may say: short codes, counts, sizes, build numbers, mode and the
 // disk NUMBER. Anything else (labels, models, serials, paths, keys) is dropped.
 const LOG_KEYS = ['mode', 'code', 'detail', 'how', 'recovery', 'health', 'smart', 'failing', 'disk', 'build', 'kind', 'firmware', 'cert', 'installs', 'offered', 'skipped', 'protected', 'files', 'bytes', 'exit', 'verified', 'fresh', 'api',
-  'verdict', 'why', 'states', 'oks', 'leads', 'problems', 'unread', 'limited', 'gate', 'stopped', 'hives', 'folders', 'left', 'ms'];
+  'verdict', 'why', 'states', 'oks', 'leads', 'problems', 'unread', 'limited', 'gate', 'stopped', 'hives', 'folders', 'left',
+  'probe', 'matched', 'loaded', 'companions', 'failed', 'families', 'ms'];
 function logDetail(fields) {
   const out = [];
   for (const k of LOG_KEYS) {
@@ -818,12 +832,41 @@ function launcherCmd() {
   ].join('\r\n');
 }
 
+// drvload.ps1's answer, cleaned for the page: family names and INF file names only.
+// Returns { ok: true, data } or { ok: false, code, probe }.
+const INF_NAME = /^[A-Za-z0-9][A-Za-z0-9 _.()+-]{0,79}\.inf$/i;
+function cleanDrvload(r) {
+  const x = r && typeof r === 'object' ? r : {};
+  if (x.ok !== true || x.probe !== 'ok') return { ok: false, code: 'drivers-failed', probe: x.probe === 'ok' ? 'ok' : 'none', why: /^[a-z-]{1,20}$/.test(String(x.code || '')) ? String(x.code) : 'error' };
+  const fam = (f) => (Object.prototype.hasOwnProperty.call(DRIVER_FAMILY_NAMES, String(f)) ? String(f) : 'other');
+  const rows = (a) => (Array.isArray(a) ? a : (a && typeof a === 'object' ? [a] : [])).slice(0, 32)
+    .filter((y) => y && INF_NAME.test(String(y.inf || '')))
+    .map((y) => ({ family: DRIVER_FAMILY_NAMES[fam(y.family)], id: fam(y.family), inf: String(y.inf) }));
+  const matched = rows(x.matched);
+  const loaded = rows(x.loaded);
+  const failed = rows(x.failed);
+  const ids = [...new Set(loaded.map((y) => y.id))];
+  const n = (v) => (Number.isInteger(v) && v >= 0 && v < 1000 ? v : 0);
+  return {
+    ok: true,
+    data: {
+      probe: 'ok',
+      matched: matched.length,
+      families: [...new Set(loaded.map((y) => y.family))],
+      loaded: loaded.map((y) => ({ family: y.family, inf: y.inf })),
+      failed: failed.map((y) => ({ family: y.family, inf: y.inf })),
+    },
+    log: { probe: 'ok', matched: matched.length, loaded: loaded.length, companions: n(x.companions), failed: failed.length + n(x.companionsFailed), families: ids.length ? ids.sort().join('-') : 'none' },
+  };
+}
+
 module.exports = {
   TTL_MS, MESSAGES, WARNINGS, SKIPPED, PROTECTED, LAUNCHER_TAG, LETTER_DETAIL, HEALTH_STATES, RECOVERY, RECOVERY_NEXT,
   validIdent, identKey, makeStore, messageFor, letterDetail, letterHow, warningText, formatPhrase, phraseMatches,
   cleanHealth, cleanHint, worseHealth, healthWarning, healthConfirm, confirmDetail, recoveryState,
   logDetail, parseProgress, isWinPE, publicScan, buildPlan, engineArgs, bcdbootArgs, launcherCmd,
   GUID, VOLPATH, TEMP_LETTER,
+  DRIVERS_PROBE_NONE, DRIVERS_BOOT_BUSY, DRIVERS_CONFIRM, DRIVER_FAMILY_NAMES, cleanDrvload,
   CHECK_ROWS, CHECK_CODES, CHECK_REASONS, CHECK_MESSAGES, HAS_STARTUP_CHECK,
   checkMessage, cleanCheckRow, checkText, checkVerdict, checkNext, publicCheck, checkLog, checkDay, checkWhen, checkSpan, versionWords,
 };

@@ -1253,6 +1253,31 @@
         <p class="muted bd-tools__lead">Free tools that boot from the same stick. Each button opens its maker's own download page in your browser. Download the ISO, then add it here: it goes on every stick you make and shows in the boot menu.</p>
         <div id="bdTools"></div>
         <div id="bdToolFound" class="drv-panel bd-toolfound"></div>
+        <section id="bdDrv" class="bd-drv" aria-labelledby="bdDrvTitle" hidden>
+          <div class="bdd-card">
+            <div class="bdd-row bdd-row--top">
+              <div class="bdd-grow bdd-grow--wide bdd-col">
+                <div class="bdd-row"><h3 id="bdDrvTitle">Storage drivers</h3><span class="bdd-new">NEW</span></div>
+                <p class="bdd-note">For PCs where Windows Setup says "We couldn't find any drives" or shows no NVMe drive. They go on every stick in <code>TM-Tools\Drivers\Storage</code>.</p>
+              </div>
+              <div id="bdDrvActs" class="bdd-row"></div>
+            </div>
+            <div id="bdDrvState" class="bdd-state" role="status"></div>
+            <div id="bdDrvPacks" class="bdd-dclass" hidden></div>
+            <div id="bdDrvOwn" class="bdd-dclass" hidden></div>
+          </div>
+          <div id="bdDrvLookup" class="bdd-card">
+            <h3 id="bdDrvLookTitle">Look up a laptop</h3>
+            <form id="bdDrvLookForm" class="bdd-row" autocomplete="off">
+              <input id="bdDrvQuery" class="bdd-grow bdd-grow--wide bdd-lookup" type="text" maxlength="60" spellcheck="false" aria-label="Laptop model" aria-describedby="bdDrvLookNote" placeholder="Latitude 7440, EliteBook 840 G10, 21HD">
+              <button id="bdDrvLookBtn" class="btn btn--primary" type="submit">Look up</button>
+            </form>
+            <p id="bdDrvLookNote" class="bdd-note">Dell and HP: the model name (Latitude 7440, EliteBook 840 G10). Lenovo: the 4-character machine type, the start of "MTM" on the sticker (21HD). Lenovo's lists cover ThinkPad and ThinkCentre fully, but IdeaPad and Yoga only partly.</p>
+            <div id="bdDrvResult" class="bdd-col" aria-live="polite"></div>
+          </div>
+          <p class="bdd-banner"><b>Don't switch VMD or RAID off in the BIOS on a PC that already has Windows.</b> Windows then stops at start-up with INACCESSIBLE_BOOT_DEVICE (0x7B). Load the driver instead. Switch the setting only before a clean install, and only if you won't need RAID.</p>
+          <p class="bdd-safe"><b>Safe:</b> nothing here changes the PC you're on. Each download must match the checksum the maker publishes for it and be signed by the maker, or it is thrown away. Only the storage drivers are kept.</p>
+        </section>
       </div>
       </div>
       <div id="bdMakeView" hidden>
@@ -1342,11 +1367,18 @@
         <div id="brError" class="scan-error" role="alert" hidden></div>
 
         <div id="brPick" class="br-wrap" hidden>
+          <div id="brDrvResult" class="br-result" role="region" aria-labelledby="brDrvResultHead" tabindex="-1" hidden><h3 id="brDrvResultHead"></h3><p id="brDrvResultText"></p></div>
+          <div id="brDrvCard" class="br-card br-card--narrow" hidden>
+            <div class="br-card__head"><div><h3>No Windows found on this PC's drives</h3></div></div>
+            <p class="br-note">On many newer PCs the drive can't be seen without its storage driver (Intel VMD or RAID). The stick has every storage driver from Dell's and HP's packs.</p>
+            <div class="br-row"><button id="brDrvGo" class="btn btn--primary" type="button">Load storage drivers and look again</button><span id="brDrvNote" class="br-grow br-note" role="status" aria-live="polite"></span></div>
+          </div>
           <p id="brCandsLabel" class="br-cap">Windows installs found</p>
           <div id="brCands" class="br-cands" role="radiogroup" aria-labelledby="brCandsLabel"></div>
           <p id="brProtCap" class="br-cap" hidden>Protected, can't be picked</p>
           <div id="brProt" class="br-prot" hidden></div>
           <p id="brSkipped" class="br-note" hidden></p>
+          <p id="brDrvMore" class="br-note" hidden>Customer's drive not in the list? It may need its storage driver (Intel VMD or RAID). <button id="brDrvLink" class="bd-link" type="button">Load storage drivers</button> <span id="brDrvMoreNote" role="status" aria-live="polite"></span></p>
           <div class="br-row"><span class="br-grow br-note">The last-used date helps tell installs apart. It comes from the date Windows last saved its settings.</span><button id="brNext" class="btn btn--primary" type="button" disabled>Next: show the plan</button></div>
         </div>
 
@@ -2698,6 +2730,18 @@
         </div>
       </div>
     </div>
+    <!-- Boot drive: copy the storage drivers to a stick or a folder (bootdrive-drivers-ui.js) -->
+    <div id="bdDrvCopy" class="modal" hidden>
+      <div class="modal__panel" role="dialog" aria-modal="true" aria-labelledby="bdDrvCopyTitle" aria-describedby="bdDrvCopyLead">
+        <h2 id="bdDrvCopyTitle">Copy the storage drivers</h2>
+        <p class="muted" id="bdDrvCopyLead"></p>
+        <div id="bdDrvCopyList" class="bd-pick bdd-copy-list" role="radiogroup" aria-label="Where to copy them"></div>
+        <div class="modal__actions">
+          <button id="bdDrvCopyCancel" class="btn btn--ghost" type="button">Cancel</button>
+          <button id="bdDrvCopyGo" class="btn btn--primary" type="button">Copy</button>
+        </div>
+      </div>
+    </div>
     <!-- Quick-find / command palette -->
     <div id="quickFind" class="qf" hidden>
       <div class="qf__panel" role="dialog" aria-modal="true" aria-label="Quick find">
@@ -2994,6 +3038,7 @@
     <script defer src="job-record.js"></script>
     <script defer src="bootdrive-ui.js"></script>
   <script defer src="bootdrive-make-ui.js"></script>
+  <script defer src="bootdrive-drivers-ui.js"></script>
     <script defer src="bootrepair-ui.js"></script>
     <script defer src="app.js"></script>
     <script defer src="nav-rail.js"></script>

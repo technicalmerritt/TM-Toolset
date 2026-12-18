@@ -28,6 +28,8 @@ const drives = require('./drives/drives');
 const bootdrive = require('./bootdrive/bootdrive');
 const bootStick = require('./bootdrive/stick');
 const bootTools = require('./bootdrive/tools');
+const bootDrivers = require('./bootdrive/drivers-ipc');
+const bootDriversStick = require('./bootdrive/drivers-stick');
 const news = require('./news/news');
 const driverpacks = require('./drivers/driverpacks');
 const licensing = require('./license/verify');
@@ -75,7 +77,7 @@ function isElevated() {
 // short? A PowerShell script, a driverpack download, or a boot-stick job.
 let isBootBusy = () => false;   // set once the boot drive handlers are registered
 let isBootRepairBusy = () => false;   // set once the boot repair handlers are registered
-let bootRepairBusyKind = () => '';     // 'repair' or 'check' (Check this Windows) while busy
+let bootRepairBusyKind = () => '';     // 'repair', 'check' (Check this Windows) or 'drivers' (loading storage drivers) while busy
 let isRestoreBusy = () => false;      // set once Restore files is registered (true from its first check, before PowerShell starts)
 let placeBootFixLauncher = async () => ({ ok: false });   // set with them: TM-BootFix.cmd next to the exe
 // A boot repair gives a customer drive's boot partition a temporary letter and
@@ -85,12 +87,13 @@ let placeBootFixLauncher = async () => ({ ok: false });   // set with them: TM-B
 // loads them: the same jobs wait for it.
 const BOOT_REPAIR_RUNNING_MSG = 'A boot repair is running. Wait for it to finish, then try again.';
 const WIN_CHECK_RUNNING_MSG = 'A Windows check is running on the Boot repair screen. Wait for it to finish, or stop it there, then try again.';
+const DRIVERS_LOADING_MSG = 'Boot repair is loading storage drivers. Wait for it to finish, then try again.';
 const bootRepairRefusal = () => {
   try {
     if (!isBootRepairBusy()) return null;
     let kind = '';
     try { kind = bootRepairBusyKind(); } catch { kind = ''; }
-    return { ok: false, refused: true, error: kind === 'check' ? WIN_CHECK_RUNNING_MSG : BOOT_REPAIR_RUNNING_MSG };
+    return { ok: false, refused: true, error: kind === 'check' ? WIN_CHECK_RUNNING_MSG : kind === 'drivers' ? DRIVERS_LOADING_MSG : BOOT_REPAIR_RUNNING_MSG };
   } catch { return null; }
 };
 let _updateBusy = false;        // an update is being downloaded or copied over the app
@@ -688,11 +691,39 @@ function sha256File(p) {
     s.on('error', reject);
   });
 }
-// List an archive's entry paths (7za -slt) so we can refuse a zip-slip payload.
-function list7z(zipPath) {
+// Run the bundled 7za and hand back its exit code and output, without treating code 1
+// (a warning) as a failure: the storage drivers code decides which warnings it accepts.
+// Output kept in memory is capped.
+function run7zCode(args, onChild) {
   return new Promise((resolve, reject) => {
     const exe = path.join(__dirname, 'drivers', 'bin', '7za.exe');
-    const p = spawn(exe, ['l', '-slt', zipPath], { windowsHide: true });
+    const p = spawn(exe, args, { windowsHide: true });
+    if (onChild) onChild(p);
+    let out = '', err = '';
+    p.stdout.on('data', (d) => { if (out.length < 4 * 1048576) out += d; });
+    p.stderr.on('data', (d) => { if (err.length < 65536) err += d; });
+    p.on('error', reject);
+    p.on('close', (code) => resolve({ code, stdout: out, stderr: err }));
+  });
+}
+// The bundled 7za's version from its banner ("7-Zip (a) 23.01"), read once.
+let _sevenZipVersion = null;
+function sevenZipVersion() {
+  if (!_sevenZipVersion) {
+    _sevenZipVersion = run7zCode([]).then((r) => {
+      const m = /7-Zip(?: \(a\))? (\d+)\.(\d+)/.exec(String(r.stdout || '') + String(r.stderr || ''));
+      return m ? { major: parseInt(m[1], 10), minor: parseInt(m[2], 10), text: m[1] + '.' + m[2] } : null;
+    }, () => null);
+  }
+  return _sevenZipVersion;
+}
+// List an archive's entry paths (7za -slt) so we can refuse a zip-slip payload.
+// opts.type forces the archive type (HP's SoftPaq is read as '7z').
+function list7z(zipPath, opts) {
+  return new Promise((resolve, reject) => {
+    const exe = path.join(__dirname, 'drivers', 'bin', '7za.exe');
+    const type = opts && typeof opts.type === 'string' && /^[A-Za-z0-9]{1,8}$/.test(opts.type) ? ['-t' + opts.type] : [];
+    const p = spawn(exe, ['l', '-slt', ...type, zipPath], { windowsHide: true });
     let out = '', err = '';
     p.stdout.on('data', (d) => (out += d));
     p.stderr.on('data', (d) => (err += d));
@@ -1914,7 +1945,12 @@ function registerIpc() {
         await bootdrive.cleanParts(ctx.dir); await bootTools.cleanParts(ctx.dir);
         // A Get Windows that was cut short (app closed, stick pulled) leaves its folder.
         await fsp.rm(path.join(ctx.dir, 'Incoming'), { recursive: true, force: true }).catch(() => {});
+        // Storage drivers: working folders a cut-short fetch left in the library, and
+        // locked temp folders this app recorded (older than an hour) in Windows\Temp.
+        await bootDrivers.cleanLibrary(bootDrivers.storageDir(ctx)).catch(() => {});
       }
+      if (!bootJob) await bootDrivers.cleanLocked(getDataDir(), path.join(process.env.SystemRoot || 'C:\\Windows', 'Temp')).catch(() => {});
+      const drivers = await bootDrivers.statusFor(ctx).catch(() => null);
       const entries = ctx.dirError ? [] : await bootdrive.listEntries(ctx.dir);
       const tools = ctx.dirError ? [] : await bootToolItems(ctx.dir);
       const used = entries.reduce((n, e) => n + (e.size || 0), 0);
@@ -1926,6 +1962,7 @@ function registerIpc() {
         ctx, usedGB: Math.round((used / 1073741824) * 10) / 10, items, tools, catalogue: bootTools.publicCatalogue(),
         latest: bootdrive.latestCard(ms), busy: !!bootJob,
         offline: !!(ms.errors && ms.errors.length >= 4), partial: !!(ms.errors && ms.errors.length && ms.errors.length < 4),
+        drivers,
       } };
     } catch (err) { return bootFail(err); }
   });
@@ -1934,10 +1971,12 @@ function registerIpc() {
   // window, and the finished downloads it listed. Add and Add tool only open a path
   // that is in this list (or, for a check in place, in the library's Windows folder),
   // so the page cannot make the app open a file or network share of its own choosing.
+  // Each path is handed for a purpose ('boot' for ISOs and tools, 'drvSrc' for own drivers,
+  // 'drvDest' for a copy target), so a path handed for one can't be used for another.
   const bootHanded = [];
-  const bootHandKey = (p) => path.resolve(String(p || '')).toLowerCase();
-  function bootHand(p) {
-    const k = bootHandKey(p);
+  const bootHandKey = (p, purpose) => String(purpose || 'boot') + '|' + path.resolve(String(p || '')).toLowerCase();
+  function bootHand(p, purpose) {
+    const k = bootHandKey(p, purpose);
     const i = bootHanded.indexOf(k);
     if (i >= 0) bootHanded.splice(i, 1);
     bootHanded.push(k);
@@ -1946,7 +1985,7 @@ function registerIpc() {
   }
   // Newest first in the list, so they are handed out last and kept longest.
   const bootHandAll = (list) => { for (const f of list.slice().reverse()) bootHand(f.path); return list; };
-  const bootWasHanded = (p) => bootHanded.includes(bootHandKey(p));
+  const bootWasHanded = (p, purpose) => bootHanded.includes(bootHandKey(p, purpose));
   const BOOT_NOT_HANDED = 'That file was not chosen through TM Toolset, so it was not opened. Choose it again with the button on this tab.';
 
   ipcMain.handle('bootdrive:pick', async () => {
@@ -2292,15 +2331,25 @@ function registerIpc() {
   async function bootRunningStickMenu(ctx) {
     try {
       if (ctx.mode !== 'stick' || !ctx.drive || !/^[A-Z]$/i.test(ctx.drive.letter || '')) return;
-      const L = ctx.drive.letter.toUpperCase();
-      const marker = await bootStick.readMarker(L);
-      if (!marker) return;
-      const vdir = path.join(L + ':\\', 'ventoy');
-      await bootStick.plainOrMissing(vdir, true);
-      await bootStick.plainOrMissing(path.join(vdir, 'ventoy.json'), false);
-      const { menu } = await bootMenu(ctx.dir, await bootdrive.readManifest(ctx.dir), ctx);
-      await fsp.writeFile(path.join(vdir, 'ventoy.json'), bootStick.ventoyJson(menu, { localAccount: !!marker.localAccount, skipChecks: !!marker.skipChecks }), 'utf8');
+      await bootStickMenuWrite(ctx.drive.letter.toUpperCase() + ':\\');
     } catch (e) { tmLog('bootdrive', 'menu', 'failed', (e && e.code) || 'error'); }
+  }
+  // A TM boot stick's ventoy.json, rebuilt from what is on that stick: its installers and
+  // tools, the marker's settings, and the storage drivers' automatic-loading entries only
+  // while the marker asks for them and both files are really there (4.2, S11). Nothing is
+  // written to a stick without TM Toolset's marker. Throws if it can't be written.
+  async function bootStickMenuWrite(root) {
+    const marker = await bootDriversStick.readMarkerAt(root);
+    if (!marker) return false;
+    const vdir = path.join(root, 'ventoy');
+    await bootStick.plainOrMissing(vdir, true);
+    await bootStick.plainOrMissing(path.join(vdir, 'ventoy.json'), false);
+    const stickBoot = path.join(root, 'TM-Boot');
+    await bootStick.plainOrMissing(stickBoot, true);
+    const { menu } = await bootMenu(stickBoot, await bootdrive.readManifest(stickBoot), await bootContext(false));
+    const drivers = await bootDriversStick.menuDriversFlag(root);
+    await fsp.writeFile(path.join(vdir, 'ventoy.json'), bootStick.ventoyJson(menu, { localAccount: !!marker.localAccount, skipChecks: !!marker.skipChecks, drivers }), 'utf8');
+    return true;
   }
 
   // A name is only accepted when a file of exactly that name is in the Tools folder.
@@ -2566,7 +2615,7 @@ function registerIpc() {
   // What a stick holds besides its boot loader: the copy of TM Toolset, whether its
   // saved settings match this PC's, and how many installers. Only states and a date
   // leave main: nothing from the settings file itself.
-  async function bootStickExtras(s, appDisk, reserved) {
+  async function bootStickExtras(s, appDisk, reserved, drvLib) {
     const t = bootStick.fileTarget(s.disk, appDisk, reserved);
     const x = {
       files: t.ok ? { ok: true, letter: t.letter, freeBytes: t.freeBytes } : { ok: false, why: t.why },
@@ -2598,6 +2647,8 @@ function registerIpc() {
       if (s.disk.ventoy) {
         x.installers = (await fsp.readdir(bootdrive.isoDir(path.join(root, 'TM-Boot'))).catch(() => [])).filter((n) => /\.iso$/i.test(n)).length;
         x.bootTools = (await fsp.readdir(bootTools.toolsDir(path.join(root, 'TM-Boot'))).catch(() => [])).filter((n) => bootTools.SAFE_FILE.test(n)).length;
+        // Storage drivers in TM-Tools\\Drivers\\Storage, compared with the library (4.6).
+        x.drivers = await bootDriversStick.stickState(root, drvLib).catch(() => ({ state: 'unknown', damaged: false, autoLoad: false, autoLoadOld: false }));
       }
     } catch { /* the stick went away part-way: leave what could not be read as unknown */ }
     return x;
@@ -2605,12 +2656,13 @@ function registerIpc() {
 
   ipcMain.handle('bootdrive:sticks', async () => {
     try {
-      const { sticks, appDisk, reserved } = await bootSticks();
+      const { ctx, sticks, appDisk, reserved } = await bootSticks();
       const V = bootStick.VENTOY;
       const cached = await fsp.stat(path.join(getDataDir(), 'Ventoy', V.zip)).then((s) => s.isFile(), () => false);
+      const drvLib = await bootDriversStick.libraryInfo(bootDrvDeps, ctx).catch(() => ({ state: 'none', tree: null, injectHash: null, bytes: 0 }));
       const list = [];
-      for (const s of sticks) list.push(Object.assign({}, s.info, await bootStickExtras(s, appDisk, reserved)));
-      return { ok: true, data: { pc: app.getVersion(), sticks: list, ventoy: { version: V.version, cached }, app: await bootAppInfo(), elevated: isElevated(), busy: !!bootJob } };
+      for (const s of sticks) list.push(Object.assign({}, s.info, await bootStickExtras(s, appDisk, reserved, drvLib)));
+      return { ok: true, data: { pc: app.getVersion(), sticks: list, ventoy: { version: V.version, cached }, app: await bootAppInfo(), elevated: isElevated(), busy: !!bootJob, driversLib: { state: drvLib.state } } };
     } catch (err) { return bootFail(err); }
   });
 
@@ -2644,17 +2696,54 @@ function registerIpc() {
   }
 
   // A new, empty folder that only administrators and Windows itself can write to, so
-  // nothing running without admin rights can swap Ventoy's files before they are run.
-  async function bootLockedDir() {
+  // nothing running without admin rights can swap Ventoy's files (or a driver pack being
+  // checked) before they are used. Each one is recorded, so bootdrive:list can later
+  // remove one a crash left behind without ever touching a folder it didn't make.
+  async function bootLockedDir(prefix) {
+    const pre = prefix === undefined ? 'tm-ventoy-' : String(prefix);
+    if (!/^tm-(ventoy|drv)-$/.test(pre)) throw new Error('Unknown working folder kind.');
     const root = process.env.SystemRoot || 'C:\\Windows';
-    const dir = path.join(root, 'Temp', 'tm-ventoy-' + crypto.randomUUID());
+    const name = pre + crypto.randomUUID();
+    const dir = path.join(root, 'Temp', name);
     const icacls = path.join(root, 'System32', 'icacls.exe');
     await fsp.mkdir(dir);
+    bootDrivers.markLive(name);
+    await bootDrivers.recordLocked(getDataDir(), name).catch(() => {});
     execFileSync(icacls, [dir, '/setowner', '*S-1-5-32-544'], { stdio: 'ignore', windowsHide: true, timeout: 20000 });
     execFileSync(icacls, [dir, '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F'], { stdio: 'ignore', windowsHide: true, timeout: 20000 });
     if ((await fsp.readdir(dir)).length) throw new Error('the folder was not empty');
     return dir;
   }
+
+  // The Boot drive tab's one job slot, for handlers in other files: a new job, or null
+  // when something else is running. releaseJob frees it and tells the page.
+  const claimJob = () => { if (bootJob) return null; const j = bootNewJob(); bootJob = j; return j; };
+  const releaseJob = (job) => { if (bootJob === job) bootJob = null; bootSend({ phase: 'done' }); };
+  // Writes to <data>\Drivers-cache one at a time (storage drivers look-up and fetch).
+  let cacheChain = Promise.resolve();
+  const cacheLock = (fn) => { const run = cacheChain.then(fn, fn); cacheChain = run.catch(() => {}); return run; };
+
+  // ---- Storage drivers for Windows Setup (bootdrive:drivers*) ----
+  // Where a copy of the storage drivers may not go (S15): TM Toolset's own folders, the
+  // installer library, temporary folders and Windows' own folders; never a network path,
+  // never the root of the drive Windows runs from. Another drive's root is fine.
+  const bootDrvFolderRules = () => {
+    const sys = String(process.env.SystemDrive || 'C:').slice(0, 2).toUpperCase();
+    return {
+      local: (p) => /^[A-Za-z]:\\/.test(p),
+      isSystemRoot: (p) => path.resolve(p).toUpperCase() === sys + '\\',
+      avoid: [bootAppDir(), app.getAppPath(), getDataDir(), require('node:os').tmpdir(),
+        process.env.SystemRoot, process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.ProgramData, process.env.PORTABLE_EXECUTABLE_DIR],
+    };
+  };
+  const bootDrvDeps = {
+    claimJob, releaseJob, bootContext, bootSend, bootFail, bootHand, bootWasHanded, bootSticks,
+    bootLockedDir, run7z, run7zCode, list7z, sevenZipVersion, sha256File, runPowerShellScript, tmLog,
+    dialog, getWindow: () => mainWindow, getDataDir, readConfig, app, askDestructive, isElevated,
+    bootMenuWrite: bootRunningStickMenu, bootStickMenuWrite, folderRules: bootDrvFolderRules,
+    bootRepairRefusal, cacheLock, appRoot: () => app.getAppPath(),
+  };
+  bootDrivers.register(ipcMain, bootDrvDeps);
 
   async function bootVentoyZip(job, say) {
     const V = bootStick.VENTOY;
@@ -2718,11 +2807,18 @@ function registerIpc() {
       if (toolNames.length > 40) throw new Error('Too many tools were chosen.');
       const wantApp = !!a.app;
       const keys = a.keys === true;    // only when the page says so outright: a missing value never copies keys
+      // Storage drivers (4.1): copied into TM-Tools\\Drivers\\Storage; automatic loading only
+      // on a stick TM Toolset made, and only when asked for outright.
+      const wantDrivers = a.drivers === true;
+      let wantAuto = wantDrivers && a.autoLoad === true;
 
       // What is being copied, from the library as it is now.
       const first = await bootSticks();
       const ctx = first.ctx;
       if ((files.length || toolNames.length) && ctx.dirError) throw bootUnreachable(ctx);
+      const drvLib = wantDrivers ? await bootDriversStick.libraryOf(bootDrvDeps, ctx) : null;
+      if (wantDrivers && drvLib.state !== 'ready') throw new Error(drvLib.state === 'damaged' ? 'The storage drivers need fetching again before they can go on a stick. Press Get the storage drivers on the Boot drive page, or untick Storage drivers.' : "The storage drivers haven't been fetched yet. Press Get the storage drivers on the Boot drive page, or untick Storage drivers.");
+      if (wantAuto && !bootDriversStick.injectHash(drvLib.index)) wantAuto = false;   // no Intel VMD or AMD RAID driver to load
       const lib = files.length || toolNames.length ? await bootdrive.readManifest(ctx.dir) : { items: {} };
       const srcs = [];
       for (const name of files) {
@@ -2768,10 +2864,11 @@ function registerIpc() {
       const runVentoy = mode === 'erase' || upgrade;
 
       // Room: the whole stick when it is being erased, its free space otherwise.
-      const need = srcs.reduce((n, s) => n + s.size, 0) + (appInfo ? appInfo.bytes : 0);
+      const drvBytes = wantDrivers ? drvLib.index.files.bytes : 0;
+      const need = srcs.reduce((n, s) => n + s.size, 0) + (appInfo ? appInfo.bytes : 0) + drvBytes + (wantAuto ? 30 * 1048576 : 0);
       if (mode === 'erase' && need > target.disk.sizeBytes - 300 * 1048576) throw new Error('That is more than the stick can hold: ' + gbText(need) + ' chosen, and the stick is ' + gbText(target.disk.sizeBytes) + '. Untick something.');
 
-      stages = (runVentoy ? 2 : 0) + (srcs.length ? 1 : 0) + (keys ? 1 : 0) + (wantApp ? 1 : 0) + 1;
+      stages = (runVentoy ? 2 : 0) + (srcs.length ? 1 : 0) + (wantDrivers ? 1 : 0) + (keys ? 1 : 0) + (wantApp ? 1 : 0) + 1;
 
       if (runVentoy) {
         stage++;
@@ -2923,6 +3020,66 @@ function registerIpc() {
         }
       }
 
+      // Storage drivers into TM-Tools\\Drivers\\Storage (4.5), then automatic loading (4.8):
+      // switched on when ticked, off when unticked on a stick that had it. A problem with
+      // either never stops the Make: the keys, TM Toolset and the boot menu still go on,
+      // and the done text says what happened to the drivers (only Stop ends it here).
+      let drvDone = null;
+      if (wantDrivers) {
+        stage++;
+        stop();
+        say('Copying the storage drivers…', 0);
+        const root = L + ':\\';
+        const layout = ours ? 'boot' : 'plain';
+        let dtmp = null;
+        try {
+          let r = null;
+          try {
+            dtmp = await bootLockedDir('tm-drv-');
+            r = await bootDriversStick.copyDriversTo(bootDrvDeps, job, drvLib, root, {
+              layout, tmp: dtmp, version: app.getVersion(),
+              onBytes: (n, t) => say('Copying the storage drivers · ' + Math.round(n / 1048576) + ' of ' + Math.max(1, Math.round(t / 1048576)) + ' MB', t ? Math.round((n / t) * 100) : -1),
+            });
+          } catch (e) {
+            if (job.cancelled || (e && e.code === 'ECANCELLED')) throw new Error('Cancelled.');
+            tmLog('bootdrive', 'make-drivers', 'failed', String((e && e.code) || 'error').slice(0, 20));
+            drvDone = { failed: true, error: bootDriversStick.copyError(e, L + ':', layout) };
+          }
+          if (r) {
+            drvDone = { copied: r.copied, upToDate: !r.copied && !r.removed, keptOld: r.keptOld, autoLoad: false };
+            if (ours) {
+              let turning = '';
+              try {
+                const m = await bootDriversStick.readMarkerAt(root);
+                if (wantAuto) {
+                  turning = 'on';
+                  say('Setting up automatic loading…', -1);
+                  // A freshly erased stick has no ventoy folder or marker yet: both are made here
+                  // (with this run's settings) so the menu written next is already right.
+                  await fsp.mkdir(path.join(root, 'ventoy'), { recursive: true });
+                  await bootDriversStick.writeMarkerAt(root, { localAccount: !!a.localAccount, skipChecks: !!a.skipChecks });
+                  await bootDriversStick.setAutoLoad(bootDrvDeps, job, root, true, { src: drvLib, tmp: dtmp, writeMenu: bootStickMenuWrite });
+                  drvDone.autoLoad = true;
+                } else if (m && m.autoLoad === true) {
+                  turning = 'off';
+                  say('Switching automatic loading off…', -1);
+                  await bootDriversStick.setAutoLoad(bootDrvDeps, job, root, false, { writeMenu: bootStickMenuWrite });
+                }
+              } catch (e) {
+                if (job.cancelled || (e && e.code === 'ECANCELLED')) throw new Error('Cancelled.');
+                const code = String((e && e.code) || 'error').slice(0, 20);
+                tmLog('bootdrive', 'make-autoload', 'failed', (turning || '-') + ', ' + code);
+                drvDone.autoLoadFailed = turning || 'on';
+                drvDone.autoLoadCode = /^E[A-Z0-9]+$/.test(code) ? code : '';
+              }
+            }
+            tmLog('bootdrive', 'make-drivers', 'ok', layout + ', ' + r.copied + ' copied, ' + r.skipped + ' already there, ' + r.removed + ' old removed' + (drvDone.autoLoad ? ', autoload on' : drvDone.autoLoadFailed ? ', autoload failed' : ''));
+          }
+        } finally {
+          if (dtmp) await fsp.rm(dtmp, { recursive: true, force: true }).catch(() => {});
+        }
+      }
+
       // Your saved keys and settings: this PC's copy replaces the one on the stick every
       // time it is ticked, so keys never have to be typed in again.
       if (keys) {
@@ -2962,11 +3119,15 @@ function registerIpc() {
       const onStick = { length: built.wins };
       const toolsOnStick = { length: built.tools };
       const ventoyNow = runVentoy ? V.version : (marker && typeof marker.ventoy === 'string' ? marker.ventoy : (typeof madeVer === 'string' ? madeVer : null));
-      if (ours) await fsp.writeFile(cfgFile, bootStick.ventoyJson(menu, { localAccount: !!a.localAccount, skipChecks: !!a.skipChecks }), 'utf8');
-      if (ours) await fsp.writeFile(path.join(vdir, bootStick.MARKER), JSON.stringify({ ventoy: ventoyNow, made: new Date().toISOString(), by: 'TM Toolset ' + app.getVersion(), localAccount: !!a.localAccount, skipChecks: !!a.skipChecks }, null, 2) + '\n', 'utf8');
+      // The marker keeps the storage drivers' automatic-loading state, and ventoy.json names
+      // the drivers' files only while the marker asks for them and both are there (S11).
+      const auto = marker && marker.autoLoad === true;
+      if (ours) await fsp.writeFile(path.join(vdir, bootStick.MARKER), JSON.stringify(Object.assign({ ventoy: ventoyNow, made: new Date().toISOString(), by: 'TM Toolset ' + app.getVersion(), localAccount: !!a.localAccount, skipChecks: !!a.skipChecks },
+        auto ? { autoLoad: true, autoLoadSet: typeof marker.autoLoadSet === 'string' ? marker.autoLoadSet : undefined } : (marker && marker.autoLoad === false ? { autoLoad: false } : {})), null, 2) + '\n', 'utf8');
+      if (ours) await fsp.writeFile(cfgFile, bootStick.ventoyJson(menu, { localAccount: !!a.localAccount, skipChecks: !!a.skipChecks, drivers: auto && await bootDriversStick.menuDriversFlag(L + ':\\') }), 'utf8');
 
       tmLog('bootdrive', 'make', 'ok', mode + ', ' + copied + ' copied, ' + skipped + ' already there, ' + onStick.length + ' on the stick' + (wantApp ? ', app copied' : ''));
-      return { ok: true, data: { letter: L, mode, ventoy: ventoyNow, upgraded: !!upgrade, copied, skipped, onStick: onStick.length, toolsOnStick: toolsOnStick.length, app: wantApp, keys, menu: ours } };
+      return { ok: true, data: { letter: L, mode, ventoy: ventoyNow, upgraded: !!upgrade, copied, skipped, onStick: onStick.length, toolsOnStick: toolsOnStick.length, app: wantApp, keys, menu: ours, drivers: drvDone } };
     } catch (err) {
       let msg = String((err && err.message) || err);
       if (job.cancelled && !ventoyError) {
@@ -5776,6 +5937,9 @@ function registerIpc() {
       getWindow: () => mainWindow, isPackaged: app.isPackaged, execPath: process.execPath,
       // Any other job (a backup image, a partition change, a boot stick, a script) blocks a repair.
       otherDiskJob: () => otherJobsRunning(),
+      // Load storage drivers: refused while a Boot drive job runs; its list goes in a locked temp folder.
+      isBootBusy: () => isBootBusy(),
+      lockedDir: () => bootLockedDir('tm-drv-'),
     });
     isBootRepairBusy = br.isBusy;
     bootRepairBusyKind = br.busyKind;
