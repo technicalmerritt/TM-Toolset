@@ -11,7 +11,7 @@ window.addEventListener('DOMContentLoaded', () => {
   const els = {
     home: $('bdHome'), view: $('bdMakeView'), open: $('bdMake'), back: $('bmBack'), rescan: $('bmRescan'), lead: $('bmLead'),
     status: $('bmStatus'), error: $('bmError'), body: $('bmBody'), sticks: $('bmSticks'), items: $('bmItems'), total: $('bmTotal'),
-    local: $('bmLocal'), skip: $('bmSkip'), warn: $('bmWarn'), confirm: $('bmConfirm'), typeLabel: $('bmTypeLabel'), type: $('bmType'),
+    local: $('bmLocal'), skip: $('bmSkip'), brand: $('bmBrand'), warn: $('bmWarn'), confirm: $('bmConfirm'), typeLabel: $('bmTypeLabel'), type: $('bmType'),
     go: $('bmGo'), note: $('bmNote'), prog: $('bmProg'), progTxt: $('bmProgTxt'), progBar: $('bmProgBar'), cancel: $('bmCancel'), done: $('bmDone'),
   };
 
@@ -243,7 +243,7 @@ window.addEventListener('DOMContentLoaded', () => {
     renderSticks();
     renderItems();
     renderTotals();
-    els.local.disabled = busy; els.skip.disabled = busy;
+    els.local.disabled = busy; els.skip.disabled = busy; if (els.brand) els.brand.disabled = busy;
     els.rescan.disabled = busy; els.back.disabled = busy;
   }
 
@@ -353,7 +353,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (window.TMActivity) window.TMActivity.start('bootdrive:make', 'Making a boot stick', 'bootdrive');
     let r;
     try {
-      r = await window.bootdrive.make({ key: s.key, seen: s.seen, confirm: els.type.value, files: items.filter((i) => picked.has(i.file)).map((i) => i.file), tools: tools.filter((t) => pickedTools.has(t.file)).map((t) => t.file), app: !!wantApp, keys: !!wantKeys, drivers: driversOn(), autoLoad: autoOn(), localAccount: els.local.checked, skipChecks: els.skip.checked });
+      r = await window.bootdrive.make({ key: s.key, seen: s.seen, confirm: els.type.value, files: items.filter((i) => picked.has(i.file)).map((i) => i.file), tools: tools.filter((t) => pickedTools.has(t.file)).map((t) => t.file), app: !!wantApp, keys: !!wantKeys, drivers: driversOn(), autoLoad: autoOn(), localAccount: els.local.checked, skipChecks: els.skip.checked, brandMenu: els.brand ? els.brand.checked : true });
     } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
     if (window.TMActivity) window.TMActivity.end('bootdrive:make');
     els.type.value = '';

@@ -12,22 +12,36 @@ const path = require('node:path');
 
 // `match` recognises the maker's own file names. `zip` means the download is a zip
 // with the ISO inside. `windows` is a Windows installer: filed by the Windows list.
+// `tip` is the one line shown under the boot menu when the entry is highlighted:
+// plain ASCII, 70 characters at most.
 const CATALOGUE = [
   { id: 'memtest', group: 'Test the hardware', name: 'Memtest86+', url: 'https://www.memtest.org/', match: /^mt86plus|^memtest86/i, zip: true,
+    tip: 'Memory test. Leave it overnight; any error means faulty RAM.',
     blurb: 'Memory test. Run it overnight on a PC with random crashes or blue screens.', how: 'Download the "Linux ISO (64 bits)" zip. TM Toolset takes the ISO out of it.' },
   { id: 'hirens', group: 'Test the hardware', name: "Hiren's BootCD PE", url: 'https://www.hirensbootcd.org/download/', match: /^hbcd_pe/i,
+    tip: 'Windows desktop with repair, password and disk tools.',
     blurb: 'A Windows desktop that runs from the stick, with repair, password and disk tools. For a PC that will not start.' },
   { id: 'rescuezilla', group: 'Copy and rescue disks', name: 'Rescuezilla', url: 'https://rescuezilla.com/download', match: /^rescuezilla/i,
+    tip: 'Clone or image a whole drive. Check which drive is which first.',
     blurb: 'Clone or image a whole drive with a point-and-click screen. Good for moving a customer to a new SSD.' },
   { id: 'clonezilla', group: 'Copy and rescue disks', name: 'Clonezilla', url: 'https://clonezilla.org/downloads.php', match: /^clonezilla/i,
+    tip: 'Drive cloning and imaging with text menus.',
     blurb: 'Drive cloning and imaging with text menus. Faster and more thorough than Rescuezilla, less friendly.', how: 'Choose the stable release, amd64, file type iso.' },
   { id: 'gparted', group: 'Copy and rescue disks', name: 'GParted Live', url: 'https://gparted.org/download.php', match: /^gparted/i,
+    tip: 'Resize, move and repair partitions.',
     blurb: 'Resize, move and repair partitions.' },
+  { id: 'systemrescue', group: 'Copy and rescue disks', name: 'SystemRescue', url: 'https://www.system-rescue.org/Download/', match: /^systemrescue/i,
+    tip: 'Get files off failing drives. Opens no disk unless you ask.',
+    blurb: "Linux rescue system for getting files off failing drives, with ddrescue, TestDisk and PhotoRec. It doesn't open any disk unless you ask, so it is safe on a damaged drive.",
+    how: 'Download the amd64 ISO. On PCs with Secure Boot on, Ventoy asks you to enrol its key the first time it starts a Linux tool.' },
   { id: 'shredos', group: 'Copy and rescue disks', name: 'ShredOS', url: 'https://github.com/PartialVolume/shredos.x86_64/releases', match: /^shredos/i, danger: 'Erases data: handle with care.',
+    tip: 'ERASES DRIVES. Only for PCs being sold on or recycled.',
     blurb: 'Securely wipes every drive in a PC before it is sold on or recycled.', how: 'Download the x86-64 file that ends in .iso.' },
   { id: 'mint', group: 'Other systems', name: 'Linux Mint', url: 'https://linuxmint.com/download.php', match: /^linuxmint/i,
+    tip: 'Linux desktop that runs from the stick. Good for copying files off.',
     blurb: 'A full desktop that runs from the stick. Handy for getting files off a PC whose Windows will not start.' },
   { id: 'win10', group: 'Other systems', name: 'Windows 10', url: 'https://www.microsoft.com/en-gb/software-download/windows10', windows: true,
+    tip: 'Installs Windows 10. Nothing is erased until you choose a drive.',
     blurb: 'For older PCs that cannot run Windows 11.', how: "On a Windows PC, Microsoft's page offers its Media Creation Tool: run it and choose ISO file. Then press Add a Windows ISO at the top of this tab." },
 ];
 
