@@ -30,6 +30,8 @@ const bootStick = require('./bootdrive/stick');
 const bootTools = require('./bootdrive/tools');
 const bootDrivers = require('./bootdrive/drivers-ipc');
 const bootDriversStick = require('./bootdrive/drivers-stick');
+const ventoyTheme = require('./bootdrive/ventoy-theme');
+const bootLogo = require('./bootdrive/logo-png');
 const news = require('./news/news');
 const driverpacks = require('./drivers/driverpacks');
 const licensing = require('./license/verify');
@@ -2321,7 +2323,7 @@ function registerIpc() {
     }).filter((m) => bootdrive.SAFE_FILE.test(m.file)).concat(tools.map((t) => {
       const c = t.id ? bootTools.byId(t.id) : null;
       const v = bootTools.versionOf(t.file);
-      return { file: t.file, dir: 'Tools', alias: c ? c.name.replace(/'/g, '') + (v ? ' ' + v : '') : '' };
+      return { file: t.file, dir: 'Tools', alias: c ? c.name.replace(/'/g, '') + (v ? ' ' + v : '') : '', id: c ? t.id : null, tip: c && c.tip ? c.tip : '' };
     }));
     return { menu, wins: wins.length, tools: tools.length };
   }
@@ -2348,8 +2350,44 @@ function registerIpc() {
     await bootStick.plainOrMissing(stickBoot, true);
     const { menu } = await bootMenu(stickBoot, await bootdrive.readManifest(stickBoot), await bootContext(false));
     const drivers = await bootDriversStick.menuDriversFlag(root);
-    await fsp.writeFile(path.join(vdir, 'ventoy.json'), bootStick.ventoyJson(menu, { localAccount: !!marker.localAccount, skipChecks: !!marker.skipChecks, drivers }), 'utf8');
+    // The branded menu: on unless the marker says brandMenu false.
+    const theme = marker.brandMenu !== false ? await bootThemeWrite(root, menu) : null;
+    await fsp.writeFile(path.join(vdir, 'ventoy.json'), bootStick.ventoyJson(menu, { localAccount: !!marker.localAccount, skipChecks: !!marker.skipChecks, drivers, theme: theme || undefined }), 'utf8');
     return true;
+  }
+
+  // The branded boot menu (Ventoy theme) into <stick>\ventoy\theme\tm, from the shop's
+  // white-label theme (Settings > Branding): logo, name and accent colour. Returns the
+  // ventoy.json keys that switch it on, or null when it could not be written, so the
+  // stick still boots with Ventoy's own menu. Never through a link on the stick.
+  async function bootThemeWrite(root, menu) {
+    try {
+      let theme = null;
+      try { theme = themeClean.cleanTheme((await readConfig()).theme); } catch { theme = null; }
+      const t = theme || { brand: '', logo: '' };
+      const choice = bootLogo.chooseLogo(t);
+      const pal = ventoyTheme.palette(t);
+      const logoPng = choice ? await bootLogo.renderLogo(choice, { electron: { BrowserWindow, session: require('electron').session }, bg: pal.bg, log: (c) => tmLog('bootdrive', 'theme-logo', 'failed', c) }) : null;
+      const words = ventoyTheme.brandText(t, bootLogo.isTmLogo(choice));
+      const built = ventoyTheme.build({ theme: t, logoPng, title: words.title, footer: words.footer, menu });
+      const dirs = [path.join(root, 'ventoy'), path.join(root, 'ventoy', 'theme'), path.join(root, 'ventoy', 'theme', 'tm'), path.join(root, 'ventoy', 'theme', 'tm', 'icons')];
+      for (const d of dirs) {
+        await bootStick.plainOrMissing(d, true);
+        await fsp.mkdir(d).catch((e) => { if (!e || e.code !== 'EEXIST') throw e; });
+        await bootStick.plainOrMissing(d, true);
+      }
+      for (const f of built.files) {
+        const dest = path.join(dirs[2], ...f.rel.split('/'));
+        await bootStick.plainOrMissing(dest, false);
+        await fsp.writeFile(dest, f.buf);
+      }
+      tmLog('bootdrive', 'theme', 'ok', built.files.length + ' files' + (logoPng ? ', logo' : ', no logo'));
+      return built.json;
+    } catch (e) {
+      const code = String((e && e.code) || 'error').slice(0, 20);
+      tmLog('bootdrive', 'theme', 'failed', /^E[A-Z0-9]+$/.test(code) ? code : 'error');
+      return null;
+    }
   }
 
   // A name is only accepted when a file of exactly that name is in the Tools folder.
@@ -2811,6 +2849,8 @@ function registerIpc() {
       // on a stick TM Toolset made, and only when asked for outright.
       const wantDrivers = a.drivers === true;
       let wantAuto = wantDrivers && a.autoLoad === true;
+      // The branded boot menu: on unless the page says false (older callers keep it).
+      const wantBrand = typeof a.brandMenu === 'boolean' ? a.brandMenu : true;
 
       // What is being copied, from the library as it is now.
       const first = await bootSticks();
@@ -3057,7 +3097,7 @@ function registerIpc() {
                   // A freshly erased stick has no ventoy folder or marker yet: both are made here
                   // (with this run's settings) so the menu written next is already right.
                   await fsp.mkdir(path.join(root, 'ventoy'), { recursive: true });
-                  await bootDriversStick.writeMarkerAt(root, { localAccount: !!a.localAccount, skipChecks: !!a.skipChecks });
+                  await bootDriversStick.writeMarkerAt(root, { localAccount: !!a.localAccount, skipChecks: !!a.skipChecks, brandMenu: wantBrand });
                   await bootDriversStick.setAutoLoad(bootDrvDeps, job, root, true, { src: drvLib, tmp: dtmp, writeMenu: bootStickMenuWrite });
                   drvDone.autoLoad = true;
                 } else if (m && m.autoLoad === true) {
@@ -3122,9 +3162,11 @@ function registerIpc() {
       // The marker keeps the storage drivers' automatic-loading state, and ventoy.json names
       // the drivers' files only while the marker asks for them and both are there (S11).
       const auto = marker && marker.autoLoad === true;
-      if (ours) await fsp.writeFile(path.join(vdir, bootStick.MARKER), JSON.stringify(Object.assign({ ventoy: ventoyNow, made: new Date().toISOString(), by: 'TM Toolset ' + app.getVersion(), localAccount: !!a.localAccount, skipChecks: !!a.skipChecks },
+      if (ours) await fsp.writeFile(path.join(vdir, bootStick.MARKER), JSON.stringify(Object.assign({ ventoy: ventoyNow, made: new Date().toISOString(), by: 'TM Toolset ' + app.getVersion(), localAccount: !!a.localAccount, skipChecks: !!a.skipChecks, brandMenu: wantBrand },
         auto ? { autoLoad: true, autoLoadSet: typeof marker.autoLoadSet === 'string' ? marker.autoLoadSet : undefined } : (marker && marker.autoLoad === false ? { autoLoad: false } : {})), null, 2) + '\n', 'utf8');
-      if (ours) await fsp.writeFile(cfgFile, bootStick.ventoyJson(menu, { localAccount: !!a.localAccount, skipChecks: !!a.skipChecks, drivers: auto && await bootDriversStick.menuDriversFlag(L + ':\\') }), 'utf8');
+      // The branded menu's files go on first; if they can't, ventoy.json leaves the theme out.
+      const theme = ours && wantBrand !== false ? await bootThemeWrite(L + ':\\', menu) : null;
+      if (ours) await fsp.writeFile(cfgFile, bootStick.ventoyJson(menu, { localAccount: !!a.localAccount, skipChecks: !!a.skipChecks, drivers: auto && await bootDriversStick.menuDriversFlag(L + ':\\'), theme: theme || undefined }), 'utf8');
 
       tmLog('bootdrive', 'make', 'ok', mode + ', ' + copied + ' copied, ' + skipped + ' already there, ' + onStick.length + ' on the stick' + (wantApp ? ', app copied' : ''));
       return { ok: true, data: { letter: L, mode, ventoy: ventoyNow, upgraded: !!upgrade, copied, skipped, onStick: onStick.length, toolsOnStick: toolsOnStick.length, app: wantApp, keys, menu: ours, drivers: drvDone } };

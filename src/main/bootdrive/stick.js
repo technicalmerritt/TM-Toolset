@@ -165,6 +165,11 @@ function ventoyJson(files, opts) {
     doc.injection = [{ parent: SEARCH_ROOT + '/Windows', archive: DRIVERS_ZIP }];
     doc.auto_install = [{ parent: SEARCH_ROOT + '/Windows', template: [DRIVERS_XML] }];
   }
+  // o.theme: the branded menu's keys from ventoy-theme.js (theme, menu_class, menu_tip),
+  // only once its files are on the stick. Without it the file is exactly as before.
+  if (o.theme && typeof o.theme === 'object') {
+    for (const k of ['theme', 'menu_class', 'menu_tip']) if (o.theme[k] && typeof o.theme[k] === 'object') doc[k] = o.theme[k];
+  }
   return JSON.stringify(doc, null, 2) + '\n';
 }
 
