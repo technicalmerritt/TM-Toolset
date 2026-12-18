@@ -1,6 +1,6 @@
 {
-  "version": "0.90.1",
-  "notes": "Fix: Boot repair now checks for the right fallback boot file on ARM laptops (Snapdragon), so a good repair there is no longer reported as missing boot files.",
-  "zip": "tmtoolset-app-0.90.1.zip",
-  "sha256": "4755ba98d28b8edb8189276aaa6ef2553400a2b09bc34415db25e7eb90dc8af9"
+  "version": "0.91.0",
+  "notes": "Storage drivers on the boot stick: get Dell and HP's storage driver packs (checked and signed), look up a laptop's driver, add your own, put them on every stick in TM-Tools\\Drivers\\Storage or copy them to any stick, and load them from Boot repair in a rescue system. Automatic loading in Windows Setup is marked Bench test first.",
+  "zip": "tmtoolset-app-0.91.0.zip",
+  "sha256": "b0eb6ea28f873866855cd6213fb5891272f97876c81c12f451d52e5e3f32ce6a"
 }
