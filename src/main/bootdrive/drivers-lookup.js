@@ -72,7 +72,10 @@ function lookupPlan(text) {
 }
 
 const NOISE = new Set(['hp', 'dell', 'lenovo', 'notebook', 'laptop', 'pc', 'desktop', 'inch', 'tower', 'sff', 'mini', 'workstation', 'type']);
-const tokens = (s) => String(s || '').toLowerCase().split(/[\s-]+/).filter(Boolean);
+// Lenovo's list says "X1 Carbon 10TH Gen" where the sticker says "Gen 10": ordinals lose
+// their suffix and "gen10" splits, on both sides, so the two spellings match.
+const tokens = (s) => String(s || '').toLowerCase().split(/[\s-]+/).filter(Boolean)
+  .flatMap((t) => { const g = /^gen([0-9]+)$/.exec(t); return g ? ['gen', g[1]] : [t.replace(/^([0-9]+)(st|nd|rd|th)$/, '$1')]; });
 const norm = (s) => tokens(s).join(' ');
 
 // candidates: [{ id, names: [...], ... }]. A candidate matches when every query token
