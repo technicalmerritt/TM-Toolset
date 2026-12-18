@@ -636,6 +636,31 @@ contextBridge.exposeInMainWorld('bootdrive', {
   },
 });
 
+// Menu sticks (Boot drive tab, TM Rescue heading). The page sends a stick key and the
+// "seen" value it was shown, ISO file names from the lists main gave it, ticks and the
+// typed phrase; main finds the disk and every path again itself.
+const msStr = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+contextBridge.exposeInMainWorld('menuStick', {
+  status: () => ipcRenderer.invoke('menustick:status'),
+  plan: (o) => ipcRenderer.invoke('menustick:plan', {
+    key: msStr(o && o.key, 40), windows: msStr(o && o.windows, 130), rescue: msStr(o && o.rescue, 130),
+    app: !!(o && o.app === true), tools: !!(o && o.tools === true), drivers: !!(o && o.drivers === true),
+  }),
+  make: (o) => ipcRenderer.invoke('menustick:make', {
+    key: msStr(o && o.key, 40), seen: msStr(o && o.seen, 40), variant: (o && o.variant) === '2011' ? '2011' : '2023',
+    windows: msStr(o && o.windows, 130), rescue: msStr(o && o.rescue, 130),
+    app: !!(o && o.app === true), tools: !!(o && o.tools === true), keys: !!(o && o.keys === true), drivers: !!(o && o.drivers === true),
+    confirm: msStr(o && o.confirm, 20),
+  }),
+  cancel: () => ipcRenderer.invoke('menustick:cancel'),
+  eject: () => ipcRenderer.invoke('menustick:eject'),
+  onProgress: (cb) => {
+    const handler = (_e, payload) => cb(payload);
+    ipcRenderer.on('menustick:progress', handler);
+    return () => ipcRenderer.removeListener('menustick:progress', handler);
+  },
+});
+
 // Boot repair: rebuild a customer drive's Windows boot files (bench PC or rescue stick).
 // The page only ever sends back a key from the last scan or a plan id, plus Drive
 // Health's reading of the same disk as a state and a percentage (never a serial).

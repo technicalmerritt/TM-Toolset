@@ -2782,6 +2782,14 @@ function registerIpc() {
     bootRepairRefusal, cacheLock, appRoot: () => app.getAppPath(),
   };
   bootDrivers.register(ipcMain, bootDrvDeps);
+  // Menu sticks (the "TM Rescue" heading on this tab): rescue/menustick-ipc.js. It shares
+  // the tab's one job slot and its stick rules, and never takes a path from the page.
+  require('./rescue/menustick-ipc').register(ipcMain, Object.assign({}, bootDrvDeps, {
+    isWinPE: IS_WINPE, bootdrive, bootStick, bootDriversStick, bootDrvDeps, bootFile, bootAppInfo, bootCopyApp, bootCopyKeys,
+    bootStickTitle, cleanShown: (v) => cleanShown(v), brandName, bootDismount, isBusy: () => isBootBusy(),
+    sticksScript: path.join(__dirname, 'bootdrive', 'sticks.ps1'),
+    hasConfig: () => fsp.stat(getConfigPath()).then((st) => st.isFile(), () => false),
+  }));
 
   async function bootVentoyZip(job, say) {
     const V = bootStick.VENTOY;

@@ -1316,6 +1316,120 @@
         <div id="bdCheck" class="drv-panel bd-check" hidden></div>
         <div class="drv-sechead"><span id="bdSticksHead" class="drv-sechead__t">Your USB sticks</span></div>
         <div id="bdSticks"></div>
+        <div class="drv-sechead"><span class="drv-sechead__t">TM Rescue</span></div>
+        <div id="rscBoot">
+        <section id="mstkCard" class="bd-drv rsc" aria-labelledby="msTitle">
+          <div class="bdd-card">
+            <div class="bdd-row bdd-row--top">
+              <div class="bdd-grow bdd-grow--wide bdd-col">
+                <div class="bdd-row"><h3 id="msTitle">Menu sticks</h3><span class="bdd-new">NEW</span></div>
+                <p id="msLead" class="bdd-note">A plain TM stick with one start-up menu: TM Rescue, or Install Windows 11. No Rufus and no Ventoy, so it starts on PCs that refuse Ventoy. Needs a stick of 16 GB or more.</p>
+              </div>
+              <div id="msActs" class="bdd-row"><button id="msLook" class="btn btn--ghost btn--sm" type="button">Look again</button></div>
+            </div>
+            <div id="msState" class="bdd-state" role="status" aria-live="polite" hidden></div>
+            <div id="msChoose" hidden>
+              <div class="bd-step">
+                <div class="bd-step__n" aria-hidden="true">1</div>
+                <div>
+                  <h3 id="msH1">Choose the stick</h3>
+                  <div id="msSticks" class="bd-pick" role="radiogroup" aria-labelledby="msH1"></div>
+                  <p class="muted bd-step__note">Drives inside this PC are never listed. USB hard drives and SSDs are shown but can't be chosen.</p>
+                </div>
+              </div>
+              <div class="bd-step">
+                <div class="bd-step__n" aria-hidden="true">2</div>
+                <div>
+                  <h3 id="msH2">Which certificate</h3>
+                  <div id="msCerts" class="bd-pick" role="radiogroup" aria-labelledby="msH2">
+                    <label class="is-on"><input type="radio" name="msCert" value="2023" checked><span><strong>2023 certificate (newer PCs, first choice)</strong><small>Starts on most PCs from 2024 on, and on older PCs whose BIOS has been updated.</small></span><span class="rsc-label rsc-label--23">Stick label: orange</span></label>
+                    <label><input type="radio" name="msCert" value="2011"><span><strong>2011 certificate (older PCs)</strong><small>For a PC that shows "Secure Boot violation" with the 2023 stick.</small></span><span class="rsc-label rsc-label--11">Stick label: blue</span></label>
+                  </div>
+                </div>
+              </div>
+              <div class="bd-step">
+                <div class="bd-step__n" aria-hidden="true">3</div>
+                <div>
+                  <h3>What goes on it</h3>
+                  <div class="rsc-srcs">
+                    <label for="msWin">Windows</label>
+                    <select id="msWin" class="select"></select>
+                    <label for="msRes">TM Rescue</label>
+                    <select id="msRes" class="select"></select>
+                  </div>
+                  <p class="muted bd-step__note">On a PC that no longer trusts the 2011 certificate, Install Windows 11 only starts if this Windows ISO is 2023-ready. TM Rescue starts either way. <span class="drv-tag drv-tag--fix">Bench test first</span></p>
+                  <h3 class="bd-step__sub" id="msH3b">Also copy to the data part</h3>
+                  <div id="msItems" class="bd-pick" role="group" aria-labelledby="msH3b"></div>
+                  <div class="rsc-parts" aria-hidden="true"><span id="msPart1" class="rsc-parts__p1"></span><span id="msPart2" class="rsc-parts__p2"></span></div>
+                  <dl class="rsc-pkv">
+                    <dt><span id="msP1Name"></span><small id="msP1Size"></small></dt>
+                    <dd>Start-up menu, TM Rescue, and the Windows installer<small>The installer's biggest file is split into parts under 4 GB when it's too big for FAT32. Windows Setup joins it back up by itself.</small></dd>
+                    <dt><span id="msP2Name"></span><small id="msP2Size"></small></dt>
+                    <dd>TM-Toolset, TM-Tools, TM-Jobs<small>What's ticked above, and an empty TM-Jobs folder for job results. TM-Tools\Keys is not copied.</small></dd>
+                  </dl>
+                  <p id="msTotal" class="bd-step__sum"></p>
+                  <p class="muted bd-step__note">Not on menu sticks yet: the "When Windows 11 setup starts" ticks (local account, skip hardware checks) and loading storage drivers automatically. Both need files outside TM-Tools, so they wait for your OK.</p>
+                </div>
+              </div>
+              <div class="bd-step">
+                <div class="bd-step__n" aria-hidden="true">4</div>
+                <div>
+                  <h3>Confirm</h3>
+                  <div class="bd-note"><p id="msWarn" class="muted rsc-m0"></p></div>
+                  <div class="bd-confirm">
+                    <label id="msTypeLabel" for="msType">Type the phrase shown to confirm</label>
+                    <input id="msType" type="text" autocomplete="off" spellcheck="false" maxlength="20">
+                    <button id="msGo" class="btn btn--primary" type="button" disabled>Erase and make the 2023 stick</button>
+                  </div>
+                  <p id="msNote" class="muted bd-step__note" hidden></p>
+                </div>
+              </div>
+            </div>
+            <div id="msMaking" class="rsc-col" hidden>
+              <div class="br-pair">
+                <div>
+                  <p class="br-cap rsc-cap8">While it runs</p>
+                  <ul id="msProg" class="br-prog rsc-prog" aria-label="Stick progress"></ul>
+                </div>
+                <div class="drv-panel bd-job rsc-m0">
+                  <div class="bd-job__main">
+                    <div id="msProgTxt" class="muted" role="status" aria-live="polite"></div>
+                    <progress id="msProgBar" class="bd-job__bar" max="100" aria-label="Stick progress"></progress>
+                  </div>
+                  <button id="msCancel" class="btn btn--ghost btn--sm" type="button">Cancel</button>
+                </div>
+              </div>
+              <p class="br-note">Cancel stops at the end of the current file. The stick is then half made: make it again or erase it before you use it.</p>
+            </div>
+            <div id="msDone" class="bd-done rsc-done" role="status" hidden>
+              <div>
+                <h3 id="msDoneTitle"></h3>
+                <p id="msDoneSub"></p>
+                <dl id="msDoneKv" class="bd-kv rsc-kv"></dl>
+                <div class="rsc-tip"><span id="msTipLabel" class="rsc-label"></span><span id="msTipText"></span></div>
+                <div id="msAct" class="rsc-act" role="group" aria-labelledby="msActH" hidden>
+                  <h4 id="msActH">Licensed per stick</h4>
+                  <p>Activate these on the new stick, then tick each one. If a tool kept its licence in its own folder, that copy came across too: check it is allowed on this stick, or remove it.</p>
+                  <div id="msActList"></div>
+                </div>
+                <div class="br-row rsc-mt12"><button id="msEject" class="btn btn--ghost btn--sm" type="button">Eject the stick</button><button id="msAgain" class="btn btn--ghost btn--sm" type="button">Make another</button></div>
+              </div>
+              <div>
+                <div class="rsc-wbm" role="img" aria-labelledby="msWbmLabel">
+                  <div class="rsc-wbm__bar">Windows Boot Manager</div>
+                  <div class="rsc-wbm__body">
+                    <p>Choose an operating system to start, or press TAB to select a tool:<br>(Use the arrow keys to highlight your choice, then press ENTER.)</p>
+                    <ul id="msWbmList" class="rsc-wbm__list"></ul>
+                    <p id="msWbmTime"></p>
+                  </div>
+                  <div class="rsc-wbm__foot">ENTER=Choose &nbsp; TAB=Menu &nbsp; ESC=Cancel</div>
+                </div>
+                <p id="msWbmLabel" class="rsc-wbm__cap">Preview of the menu on the PC's screen.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+        </div>
         <div class="drv-sechead"><span class="drv-sechead__t">Where the installers are kept</span></div>
         <div id="bdWhere" class="drv-panel bd-stick"></div>
         <div class="drv-sechead"><span id="bdListHead" class="drv-sechead__t">Windows installers</span></div>
@@ -3116,6 +3230,7 @@
     <script defer src="bootdrive-ui.js"></script>
   <script defer src="bootdrive-make-ui.js"></script>
   <script defer src="bootdrive-drivers-ui.js"></script>
+  <script defer src="menustick-ui.js"></script>
     <script defer src="bootrepair-ui.js"></script>
     <script defer src="rescue-suggest.js"></script>
     <script defer src="rescue-ui.js"></script>

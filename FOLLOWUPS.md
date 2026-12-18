@@ -3766,3 +3766,171 @@ sample (frames 3a, 3b and 3c). Not released yet; no version bump.
   (every 5 while a tool is open).
 - The trial banner shows when the app is on trial (app state, not part of the sample).
 - The Ticket panel doesn't show the assigned technician after the subject.
+
+## Rescue: Menu sticks
+
+A card under a new "TM Rescue" heading on the Boot drive tab, after "Your USB sticks", built from
+the approved Rescue screens sample (frames 2a Choose, 2b Making, 2c Done). It makes a plain TM
+stick with one start-up menu (Microsoft's boot manager): "TM Rescue - <shop> (2023)" first, after
+10 seconds, and "Install Windows 11 (2023)". No Ventoy, no Rufus. Not released yet; no version bump.
+
+**What was built**
+
+- `src/main/rescue/builds.js` (shared with the Rescue builder, which writes the record): the
+  record of TM Rescue ISOs in `<library>\Rescue\rescue-builds.json` (`variant` 2023/2011, name,
+  built, size, sha256, windows, phoenix, tested). An ISO with no record, no valid variant or a size
+  that no longer matches is listed but can't be chosen. `resolve()` takes only a file name and
+  refuses links. Nothing in it writes or deletes.
+- `src/main/rescue/menustick.js` (pure helpers): labels (TMRESCUE-23/TMDATA-23, -11 for 2011),
+  shop name cleaned for the boot menu, partition sizes (part 1 FAT32 10 GB, more when the two ISOs
+  need it, at most 32 GB; part 2 exFAT the rest), the bcdedit argument lists for both stores
+  (`checkPlan()` refuses any command that doesn't start `/store <P1>:\boot\BCD` or
+  `<P1>:\efi\microsoft\boot\BCD`, any letter that is the Windows drive, and any operation other than
+  /create, /set, /displayorder, /default, /timeout), TM-Tools copy rule (never `Keys`, never the old
+  `.tm-rescue`, never `Drivers\Storage` when fresh storage drivers are ticked), which sticks may be
+  used (16 GB, all of bootStick.classify's refusals, and any stick whose TM-Jobs holds job folders
+  that haven't been uploaded: that includes the TMBOOT stick), progress parsing.
+- `src/main/rescue/menustick-ipc.js`: `menustick:status`, `menustick:plan`, `menustick:make`,
+  `menustick:cancel`, `menustick:eject` (+ `menustick:progress` events), typed in `preload.js` as
+  `window.menuStick`. Shares the Boot drive tab's job slot. The page sends a stick key, the "seen"
+  value, ISO file names and ticks; main finds everything again and refuses if anything changed,
+  checks `ERASE <letter>`, asks in its own window, re-reads that one disk with `sticks.ps1 -Only`,
+  then runs the script. Logs hold codes and counts only.
+- `src/main/rescue/menustick.ps1` (PowerShell 5.1, ASCII): `prepare` checks number, device path,
+  size, USB bus, not system/boot, not read-only/offline, no reserved letter on it, then Clear-Disk
+  -RemoveData -RemoveOEM, MBR, P1 FAT32 active, P2 exFAT, letters. `fill` checks the disk and both
+  labels again, mounts both ISOs read-only, checks both BCD plans before copying anything, copies
+  the Windows ISO's boot files, then the TM Rescue ISO's boot manager over them (never its BCD),
+  edits both stores with `bcdedit /store` (GUID read from the output), runs the Windows ISO's
+  `bootsect /nt60 <P1>: /mbr /force` for legacy BIOS, copies TM Rescue's boot.wim to
+  `tmrescue\tmrescue.wim`, copies the rest of the Windows ISO (never `autounattend.xml`, never the
+  install image), then splits install.wim with `Dism /Split-Image /FileSize:3800` (or copies it
+  when under 4 GB). ISOs are dismounted in `finally`. `eject` uses Explorer's Eject verb.
+- Main then writes `tm-menustick.json` on P1, and on P2: TM-Toolset, the keys only if ticked (off
+  by default), TM-Tools from the TMBOOT stick (or the stick TM Toolset runs from), the
+  `TM-Tools\.tm-rescue` marker, an empty TM-Jobs and the storage drivers (plain layout). Every file
+  on both parts is then checked (there, a plain file, the right size).
+- `slots.js`: `activate` on R-Studio, HD Sentinel and KillDisk, and `PER_STICK`, for the Done
+  screen's "Licensed per stick" list.
+- UI: `src/renderer/menustick-ui.js`, markup in `index.html`, styles at the end of `styles.css`
+  (`.rsc-*`). Text only via textContent; no inline style.
+
+**Tested here (Linux container, no Windows)**
+
+- 62 new tests in `scratchpad/rescue-tests/sticks/`: helpers (labels, shop name, partition maths,
+  BCD plans, the store guard, GUID parsing, Keys exclusion, progress, eligibility incl. the TMBOOT
+  refusal, pending job folders, activations), builds.js, IPC (whole-app preload/handler parity,
+  typed bridge, every refusal with no script run, one whole make with fake scripts checking order,
+  what lands on each part, no Keys, logs without names or paths), static checks (CSP, no duplicate
+  ids, no inline style/handlers, every `rsc-` class styled, ASCII .ps1, native commands under
+  Continue with exit codes, nothing erased before the identity check), and menustick.ps1 against
+  stub Storage/disk-image cmdlets, a stub bcdedit and a stub DISM in pwsh 7 (call order, nothing
+  changed when the disk differs or a cancel is waiting, a bad store refused before anything is
+  copied, `{ramdiskoptions}` allowed to exist, bcdedit/DISM failures, ISOs dismounted on every path,
+  no answer file, install.wim split not copied). The script parses.
+- Drivers (9), brand (29) and TM Rescue home (49) suites still pass against this branch; audit-ui
+  14/14.
+- Launch check: 31 tabs, 343 handlers (338 + 5), no renderer errors (one background SSL line in
+  main, not from this feature). Screenshots of 2a (2023 and 2011), 2b and 2c in dark and light,
+  with stubbed main replies, compared with sample shots 05-07 and 14-15.
+- Found and fixed while testing: the card first used `id="msCard"`, already taken by the
+  Microsoft 365 settings card (now `mstkCard`, and a test checks for duplicate ids).
+- Not tested: anything on Windows. No real disk was partitioned, no ISO mounted, bcdedit, bootsect
+  and DISM never ran, no stick was booted.
+
+**Windows / bench steps**
+
+1. On a Windows PC with TM Toolset (elevated), plug in a spare 32 GB stick and the TMBOOT stick.
+   Boot drive tab: check the card lists both, the TMBOOT stick refused with its reason when it holds
+   job folders not uploaded, and offered once they are uploaded.
+2. Put a recorded TM Rescue 2023 build in `<library>\Rescue` (with `rescue-builds.json`) and a
+   Windows 11 x64 ISO in the library. Make a 2023 stick. Watch Disk Management while it runs: MBR,
+   P1 FAT32 active `TMRESCUE-23` (10 GB), P2 exFAT `TMDATA-23`.
+3. Check Format-Volume FAT32 works on 10 GB and on a near-32 GB part 1 (bigger ISOs), and that
+   letters arrive (the script only adds one when Windows hasn't).
+4. After it finishes: `bcdedit /store E:\boot\BCD /enum all` and the same for
+   `E:\efi\microsoft\boot\BCD`. Two entries, TM Rescue default, timeout 10, legacy menu. Check
+   `bcdedit /enum` on the PC itself is unchanged.
+5. Boot a UEFI PC with Secure Boot on (2023-ready firmware): the blue menu shows both entries,
+   TM Rescue starts PhoenixPE from `tmrescue\tmrescue.wim` and TM Toolset opens on the TM Rescue
+   home. Then choose Install Windows 11 and check Setup starts and finds `install.swm` parts.
+6. Same on a legacy BIOS PC (bootsect result) and, with a 2011 stick, on a PC that shows "Secure
+   Boot violation" with the 2023 one.
+7. Check the boot manager from the TM Rescue ISO starts the Windows ISO's Setup entry (they may be
+   different builds; if Setup won't start, use the Windows ISO's boot manager for that entry).
+8. Check `{ramdiskoptions}` already present in the Windows ISO's stores (the script allows that).
+9. P2: TM-Toolset runs, `TM-Tools\Keys` is absent, `.tm-rescue` is present, TM-Jobs is empty,
+   storage drivers in `TM-Tools\Drivers\Storage`.
+10. Press Cancel during copying (stops at the end of the file; the stick is "half made") and during
+    DISM (DISM can't be interrupted; it stops after DISM finishes).
+11. Press Eject the stick on English and non-English Windows (the Shell "Eject" verb name may be
+    localised; if it doesn't eject, use Safely Remove Hardware).
+12. A Windows ISO with only install.esd over 4 GB is refused with its message.
+
+**Deviations from the sample**
+
+- A Look again button in the card header (the sample has none; the list needs refreshing).
+- The TMBOOT refusal adds "Upload them from TM Rescue first." and joins the activations with "and".
+  It applies to any stick with job folders not uploaded, not only TMBOOT; a folder opened but
+  never used (nothing recorded, nothing in it) doesn't count.
+- The parts bar is drawn at a fixed split like the sample, not to scale.
+- install.wim is copied whole when it is under 4 GB (no split needed).
+- The boot manager comes from the TM Rescue ISO of the chosen variant; the BCD stores come from the
+  Windows ISO (they hold its Setup entry) and are edited in place on the stick.
+- bootsect /nt60 is run so legacy BIOS PCs start the stick; if it is missing or fails the stick
+  still works on UEFI and the result says so.
+- The activation checklist only shows tools that were copied and found.
+- An extra `menustick:plan` channel works out the part sizes while choosing.
+- DISM runs through Start-Process with its exit code checked, so progress can follow the .swm
+  sizes; Cancel can't stop DISM itself.
+- "16 GB" is taken as 15,000,000,000 bytes (what 16 GB sticks report).
+- Windows 11 x64 ISOs only.
+
+**Review fixes (after the first review)**
+
+- BCD sizes: bcdedit grows `boot\BCD` and `efi\microsoft\boot\BCD` (registry hives grow in 4 KB
+  blocks), so the final size check would have failed on a real stick. `fill` now records both
+  stores' sizes again after editing them (`Update-Recorded`). Stub test: the fake bcdedit appends
+  4 KB to each store and the make still passes the check.
+- A part with no drive letter: a TM stick (TMBOOT label, Ventoy, a TMRESCUE/TMDATA label, or a
+  lettered part holding TM-Tools or TM-Jobs) with a part that has no letter, or a stick where no
+  part has a letter, is now refused ("part of this stick has no drive letter ... give that part a
+  letter in Disk Management, then press Look again"). Ventoy's own VTOYEFI part (32 MiB) without a
+  letter is allowed when its data part has one. Other sticks with a hidden part (for example a
+  Rufus installer's small UEFI:NTFS part) are still offered: refusing every stick with a hidden
+  part would block common installer sticks. bootStick.classify already refused a Ventoy stick
+  whose data part has no letter.
+- An offered TMBOOT stick (every job uploaded) keeps the "Your TMBOOT stick" tag, and a stick with
+  per-stick tools on it is tagged "Has tool activations". The row, the confirm step and main's own
+  Erase question now say "This is your TMBOOT stick. Erasing it also removes Ventoy and this
+  stick's tool activations (R-Studio and HD Sentinel)."
+- Licence wording: TM-Tools copies each tool folder whole (only `Keys`, the marker and, when
+  ticked, `Drivers\Storage` are left out), so a licence a portable tool keeps in its own folder
+  comes across. The text no longer says no licences are copied: "TM-Tools\Keys is not copied. A
+  tool that keeps its licence in its own folder may bring it with it, so check each one on the new
+  stick." The Done screen's list is now headed "Licensed per stick". **Owner decision:** if you
+  want those files left out, list each tool's licence file names (HD Sentinel, KillDisk, R-Studio)
+  and they can be skipped like `Keys`.
+- Job folders: the 500-folder cap is gone; every job folder is checked. More than 5,000 job folders
+  counts as "can't be read safely" (refused).
+- ISOs: the fill script now says on stderr which ISOs it mounted itself (`ms|mounted|win`,
+  `ms|mounted|rescue`). If it times out or is killed, main dismounts only those, never an ISO the
+  technician already had open.
+- Text: "The installer's biggest file is split into parts under 4 GB when it's too big for FAT32."
+- Tests: 10 more (72 in the folder). Screenshot `shot-2a-choose-tmboot.png` (offered TMBOOT stick
+  with its warning) in `scratchpad/rescue-tests/sticks/shots-review/`.
+
+**More Windows / bench steps (review fixes)**
+
+13. After making a stick, compare `boot\BCD` and `efi\microsoft\boot\BCD` sizes on the stick with
+    the ISO's: if they grew, the Check step must still pass. If it fails on a BCD file, report it.
+14. Make a menu stick, then remove TMDATA's letter in Disk Management and press Look again: the
+    stick must be refused with the "no drive letter" reason. Give the letter back: offered again
+    (if TM-Jobs is empty or uploaded).
+15. With every job uploaded on the TMBOOT stick, check its row says "Your TMBOOT stick" and the
+    Ventoy and activation warning, and that main's Erase window repeats it.
+16. Open the Windows ISO in Explorer, start a make and kill `powershell.exe` during the copy (Task
+    Manager): the ISO you opened stays mounted; the TM Rescue ISO is dismounted.
+17. Check where HD Sentinel, KillDisk and R-Studio portable keep their registration, for the owner
+    decision above.
+
