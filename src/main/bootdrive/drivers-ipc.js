@@ -680,7 +680,8 @@ const ownTitle = (t, fallback) => D.ascii(t, 60) || D.ascii(fallback, 60) || 'Ow
 const newOwnId = () => 'own-' + crypto.randomBytes(4).toString('hex');
 
 // Walk a chosen folder with caps, so a whole drive chosen by mistake stops quickly.
-// Links stop it (ELINK). Returns [{ rel, abs, size }].
+// Links stop it (ELINK). Returns [{ rel, abs, size, id }]: `id` is the file's own
+// identity (dev and ino as BigInt) so copyPinned can tell the same file was opened.
 async function walkCapped(dir, maxFiles, maxBytes) {
   const out = []; let bytes = 0;
   const todo = [''];
@@ -690,16 +691,43 @@ async function walkCapped(dir, maxFiles, maxBytes) {
     for (const e of await fsp.readdir(abs, { withFileTypes: true })) {
       const r = rel ? rel + '/' + e.name : e.name;
       const a = path.join(abs, e.name);
-      const st = await fsp.lstat(a);
+      const st = await fsp.lstat(a, { bigint: true });
       if (st.isSymbolicLink()) throw dErr('ELINK', 'There is a link among the files.');
       if (st.isDirectory()) { todo.push(r); continue; }
       if (!st.isFile()) throw dErr('ELINK', 'There is an unexpected item among the files.');
-      out.push({ rel: r, abs: a, size: st.size });
-      bytes += st.size;
+      out.push({ rel: r, abs: a, size: Number(st.size), id: { dev: st.dev, ino: st.ino } });
+      bytes += Number(st.size);
       if (out.length > maxFiles || bytes > maxBytes) throw dErr('EBIG', OWN_MSG.tooBig);
     }
   }
   return out;
+}
+
+// Copy a file the user chose (a place users can write to) into the locked folder,
+// reading only the very file that was looked at: it is opened once, the open file's
+// own identity (dev, ino, size) must equal `want` (from an lstat that saw a plain
+// file), and the bytes come from that open handle. A file or folder swapped for a link
+// or another file after it was looked at gives ECHANGED, never a different file's bytes.
+async function copyPinned(abs, want, dest) {
+  const changed = () => dErr('ECHANGED', 'The files changed while they were being copied.');
+  const h = await fsp.open(abs, 'r');
+  try {
+    const st = await h.stat({ bigint: true });
+    if (!st.isFile() || st.dev !== want.dev || st.ino !== want.ino || Number(st.size) !== want.size) throw changed();
+    const out = await fsp.open(dest, 'wx');
+    try {
+      const buf = Buffer.allocUnsafe(1024 * 1024);
+      let pos = 0;
+      for (;;) {
+        const { bytesRead } = await h.read(buf, 0, buf.length, pos);
+        if (!bytesRead) break;
+        pos += bytesRead;
+        if (pos > want.size) throw changed();
+        await out.write(buf, 0, bytesRead);
+      }
+      if (pos !== want.size) throw changed();
+    } finally { await out.close(); }
+  } finally { await h.close(); }
 }
 
 // Copy the chosen releases into Own.tmnew\<id> (every file checked by SHA-256), then
@@ -837,7 +865,7 @@ async function addOwn(deps, job, args) {
     const lib = await ownLibrary(deps);
     let real;
     try { real = await fsp.realpath(p); } catch { return { ok: false, error: "That folder or zip can't be found any more. Choose it again." }; }
-    const st = await fsp.lstat(real);
+    const st = await fsp.lstat(real, { bigint: true });
     const rel = path.relative(lib.libDir, real);
     if (!rel || (!rel.startsWith('..') && !path.isAbsolute(rel))) return { ok: false, error: OWN_MSG.inside };
     const relUp = path.relative(real, lib.libDir);
@@ -855,18 +883,32 @@ async function addOwn(deps, job, args) {
         if (job.cancelled) throw dErr('ECANCELLED', 'Cancelled.');
         const dest = path.join(src, ...f.rel.split('/'));
         await fsp.mkdir(path.dirname(dest), { recursive: true });
-        await fsp.copyFile(f.abs, dest);
+        await copyPinned(f.abs, { dev: f.id.dev, ino: f.id.ino, size: f.size }, dest);
         done += f.size;
         say('Copying the driver to check it…', Math.round((done / total) * 100));
+      }
+      // Each file copied must still be that same file, inside the chosen folder: a
+      // folder on the way swapped for a link (and back) while it was walked or copied
+      // shows as a different file or a path outside it.
+      for (const f of files) {
+        const now = await fsp.lstat(f.abs, { bigint: true }).catch(() => null);
+        const rp = await fsp.realpath(f.abs).catch(() => '');
+        const rr = rp ? path.relative(real, rp) : '';
+        if (!now || now.dev !== f.id.dev || now.ino !== f.id.ino || !rr || rr.startsWith('..') || path.isAbsolute(rr)) throw dErr('ECHANGED', 'The files changed while they were being copied.');
       }
       await fsp.mkdir(src, { recursive: true });
     } else if (st.isFile() && /\.zip$/i.test(real)) {
       kind = 'zip';
       const v = deps.sevenZipVersion ? await Promise.resolve(deps.sevenZipVersion()).catch(() => null) : null;
       if (!v || !(Number(v.major) >= 25)) return { ok: false, error: OWN_MSG.oldZip };
-      if (st.size > D.LIMITS.own) return { ok: false, error: OWN_MSG.tooBig };
+      if (Number(st.size) > D.LIMITS.own) return { ok: false, error: OWN_MSG.tooBig };
+      // Listed and unpacked from one copy in the locked folder, never where it was
+      // chosen, so the zip that is checked is the zip that is unpacked.
+      say('Copying the zip to check it…', -1);
+      const zipCopy = path.join(tmp, 'own.zip');
+      await copyPinned(real, { dev: st.dev, ino: st.ino, size: Number(st.size) }, zipCopy);
       say('Unpacking the zip…', -1);
-      try { await unpack(deps, job, real, src, { code: 'own-zip', type: 'zip', expectType: 'zip', maxTotal: D.LIMITS.own, maxEntries: D.LIMITS.ownFiles }); }
+      try { await unpack(deps, job, zipCopy, src, { code: 'own-zip', type: 'zip', expectType: 'zip', maxTotal: D.LIMITS.own, maxEntries: D.LIMITS.ownFiles }); }
       catch (e) {
         if (job.cancelled || (e && e.code === 'ECANCELLED')) throw dErr('ECANCELLED', 'Cancelled.');
         if (e && e.code === 'EBIG') return { ok: false, error: OWN_MSG.tooBig };
@@ -892,6 +934,7 @@ async function addOwn(deps, job, args) {
     if (['ENOSTORAGE', 'ECATBAD', 'EDAMAGED', 'EUNREACH', 'EBIG', 'ESPACE'].includes(code)) return { ok: false, error: e.message };
     if (code === 'ELINK') return { ok: false, error: 'There is a link or shortcut folder among those files, so nothing was added. Choose the driver\'s own folder.' };
     if (code === 'EVERIFY') return { ok: false, error: 'A driver file did not copy correctly, so nothing was added. The drive may be faulty: try again.' };
+    if (code === 'ECHANGED') return { ok: false, error: 'Those files changed while TM Toolset was copying them, so nothing was added. Make sure nothing else is using that folder, then try again.' };
     if (code === 'ELONG' || code === 'EPATH') return { ok: false, error: "A file name in that driver is too long or not allowed on a stick, so nothing was added." };
     if (code === 'ENOSPC') return { ok: false, error: 'The drive filled up while adding the driver. Nothing was added. Free some space, then try again.' };
     if (code === 'EACCES' || code === 'EPERM') return { ok: false, error: "That folder couldn't be read, so nothing was added. Check it isn't open in another program." };
@@ -986,6 +1029,6 @@ module.exports = {
   register, fetchPacks, storageDir, statusFor, cleanLibrary,
   recordLocked, cleanLocked, parseSlt, checkListing, assertTreeInside, tailOnlyWarning,
   sigcheck, checkCats, unpack, saveLibrary, problemText, afterChange,
-  OWN_MSG, OWN_ID_RE, walkCapped, saveOwn, removeOwnFrom, addOwnFrom, addOwn, removeOwn, pickOwn, ownLibrary,
+  OWN_MSG, OWN_ID_RE, walkCapped, copyPinned, saveOwn, removeOwnFrom, addOwnFrom, addOwn, removeOwn, pickOwn, ownLibrary,
   checkMakerSig, download, netCode, freeBytes, dErr, mbText, versionOf, layoutOf,
 };
