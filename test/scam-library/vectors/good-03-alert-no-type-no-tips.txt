@@ -1,0 +1,11 @@
+[pack]
+format=tm-backed-scam-pack
+version=1
+made=2026-12
+[alert]
+title=Fake printer helplines
+body=Some people have rung a helpline they found by searching. It was not the maker. If your printer plays up, ring us first on 01923 549008.
+expires=2026-12
+[tips]
+[check]
+sha256=cbecb0ac69795f2e1643b64c2163fdd2e85e1ccb68a2acdd064c11c617d5fc7f

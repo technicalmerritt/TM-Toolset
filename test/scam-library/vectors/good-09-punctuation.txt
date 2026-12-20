@@ -1,0 +1,8 @@
+[pack]
+format=tm-backed-scam-pack
+version=1
+made=2026-12
+[tips]
+tip1=He said: "It's urgent!" Was it? No; it was not (it never is) - hang up, then ring us.
+[check]
+sha256=e7c00ded2bfc69b33d99153ba845050f5764bf94a67afaccef3a3096be3ab9a1

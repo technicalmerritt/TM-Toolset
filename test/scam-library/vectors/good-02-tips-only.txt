@@ -1,0 +1,19 @@
+[pack]
+format=tm-backed-scam-pack
+version=1
+made=2026-12
+[tips]
+tip1=Test tip A. If a caller rushes you, put the phone down.
+tip2=Test tip B. If a caller rushes you, put the phone down.
+tip3=Test tip C. If a caller rushes you, put the phone down.
+tip4=Test tip D. If a caller rushes you, put the phone down.
+tip5=Test tip E. If a caller rushes you, put the phone down.
+tip6=Test tip F. If a caller rushes you, put the phone down.
+tip7=Test tip G. If a caller rushes you, put the phone down.
+tip8=Test tip H. If a caller rushes you, put the phone down.
+tip9=Test tip I. If a caller rushes you, put the phone down.
+tip10=Test tip J. If a caller rushes you, put the phone down.
+tip11=Test tip K. If a caller rushes you, put the phone down.
+tip12=Test tip L. If a caller rushes you, put the phone down.
+[check]
+sha256=05d7136c1718b64e3c251658c9196927b533c78f58b3ed8dfd9fa5164b6427b6
