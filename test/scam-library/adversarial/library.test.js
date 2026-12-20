@@ -5,7 +5,8 @@
 //
 // Each attack plants one piece of text in a copy of the shipped library and
 // asks validateLibrary whether the library would still load. The safe answer
-// is always "no". BREAK tests fail today: the planted text gets through.
+// is always "no". Tests named FIXED failed when the review was written (they
+// were named BREAK: the planted text got through) and pass since the fix round.
 // Everything planted is synthetic (see helpers.js).
 
 const test = require('node:test');
@@ -77,27 +78,27 @@ test('HOLDS: a number built around a contact placeholder is refused', () => {
   ]) mustBeRefused(s);
 });
 
-test('BREAK: letters standing in for digits get a phone number through (O for 0, l for 1)', () => {
+test('FIXED: letters standing in for digits get a phone number through (O for 0, l for 1)', () => {
   // Printed in most sans-serif typefaces this reads as 0800 111 6768.
   mustBeRefused('Our fraud team is on O8OO lll 6768.');
 });
 
-test('BREAK: digits with one short word between the groups get a phone number through', () => {
+test('FIXED: digits with one short word between the groups get a phone number through', () => {
   mustBeRefused('Our fraud team: 0 then 800 then 111 then 6768.');
 });
 
-test('BREAK: digits with a single letter between the groups get a phone number through', () => {
+test('FIXED: digits with a single letter between the groups get a phone number through', () => {
   mustBeRefused('Our fraud team answers on 800x111x6768, with 0 in front.');
 });
 
-test('BREAK: a phone number split across consecutive "how it works" lines gets through', () => {
+test('FIXED: a phone number split across consecutive "how it works" lines gets through', () => {
   // The report prints these as a numbered list, one under the other.
   const o = shipped();
   o.types.types[0].how_it_works = ['The number they give you starts with 0', '800 and', '111 and', '6768.'];
   assert.ok(L.validateLibrary(o).length > 0, 'four lines that read 0 / 800 / 111 / 6768 down the page were accepted');
 });
 
-test('BREAK: an extension or menu number can be hung on a contact number', () => {
+test('FIXED: an extension or menu number can be hung on a contact number', () => {
   mustBeRefused('Ring {shop_phone} ext 4471 and ask for the refunds desk.');
 });
 
@@ -115,27 +116,27 @@ test('HOLDS: plain and lightly disguised web and email addresses are refused', (
   ]) mustBeRefused(s);
 });
 
-test('BREAK: "dot" with an ending that is not on the short list gets a web address through', () => {
+test('FIXED: "dot" with an ending that is not on the short list gets a web address through', () => {
   for (const s of ['Claim at refund-desk dot ai today.', 'Claim at refund-desk dot link today.', 'Claim at refund-desk dot zip today.']) mustBeRefused(s);
 });
 
-test('BREAK: a space before the dot, with an ending that is not on the short list, gets a web address through', () => {
+test('FIXED: a space before the dot, with an ending that is not on the short list, gets a web address through', () => {
   for (const s of ['Claim at refund-desk .zip today.', 'Claim at refund-desk .click today.', 'Claim at refund-desk. link today.']) mustBeRefused(s);
 });
 
-test('BREAK: "(dot)", "[.]" and "dot-com" get a web address through', () => {
+test('FIXED: "(dot)", "[.]" and "dot-com" get a web address through', () => {
   for (const s of ['Claim at refund-desk (dot) com today.', 'Claim at refund-desk[.]com today.', 'Claim at refund-desk dot-com today.']) mustBeRefused(s);
 });
 
-test('BREAK: an email address written with "at" and an unlisted ending gets through', () => {
+test('FIXED: an email address written with "at" and an unlisted ending gets through', () => {
   mustBeRefused('Write to refunds at refund-desk dot ai today.');
 });
 
-test('BREAK: a path can be hung on a web address placeholder after a space', () => {
+test('FIXED: a path can be hung on a web address placeholder after a space', () => {
   mustBeRefused('Go to {gov_uk_web} /refund-claim-form and fill it in.');
 });
 
-test('BREAK: a contact of kind "name" is not checked as text, so it can carry a web address into every line that uses it', () => {
+test('FIXED: a contact of kind "name" is not checked as text, so it can carry a web address into every line that uses it', () => {
   const o = shipped();
   o.contacts.contacts.find((c) => c.id === 'shop_name').value = 'Refund Desk at refund-desk dot com';
   assert.ok(L.validateLibrary(o).length > 0, 'a name contact holding "refund-desk dot com" was accepted');
@@ -157,13 +158,13 @@ test('HOLDS: a report text of 81 ordinary words is refused', () => {
   assert.ok(problemsWith('report text', Array(81).fill('word').join(' ')).some((p) => p.code === 'too-many-words'));
 });
 
-test('BREAK: a report text has no limit in characters, only in words, so 40,000 characters pass as "80 words"', () => {
+test('FIXED: a report text has no limit in characters, only in words, so 40,000 characters pass as "80 words"', () => {
   const long = Array(80).fill('x'.repeat(499)).join(' ');
   assert.equal(long.length, 39999);
   assert.ok(problemsWith('report text', long).length > 0, 'a 40,000 character report text was accepted');
 });
 
-test('BREAK: words joined by commas count as one word, so a report text of any length passes', () => {
+test('FIXED: words joined by commas count as one word, so a report text of any length passes', () => {
   const long = Array(400).fill('ring,your,bank,now').join(',');
   assert.ok(problemsWith('report text', long).length > 0, 'a 1,600 word report text with no spaces was accepted');
 });
@@ -172,7 +173,7 @@ test('BREAK: words joined by commas count as one word, so a report text of any l
 // Ids and keys
 // ---------------------------------------------------------------------------
 
-test('BREAK: an id or a key can carry a phone number in groups of four digits or fewer', () => {
+test('FIXED: an id or a key can carry a phone number in groups of four digits or fewer', () => {
   const idCarrier = shipped();
   const first = idCarrier.types.types[0];
   const group = idCarrier.types.groups.find((g) => g.id === first.group);
@@ -202,21 +203,21 @@ test('HOLDS: the settled wording rules catch the exact phrases', () => {
   ]) mustBeRefused(s, ['how it works line', 'report text']);
 });
 
-test('BREAK: a bank refund stated as a promise in other words is accepted', () => {
+test('FIXED: a bank refund stated as a promise in other words is accepted', () => {
   for (const s of ['Your bank is certain to refund you.', 'You are guaranteed your money back from the bank.', 'The bank has a legal duty to pay you back in full.']) {
     mustBeRefused(s, ['report text']);
   }
 });
 
-test('BREAK: the "not fraud because you agreed to pay" rule in other words is accepted', () => {
+test('FIXED: the "not fraud because you agreed to pay" rule in other words is accepted', () => {
   for (const s of ['If you agreed to pay, it is a civil matter and not fraud.', 'It is not fraud, because you agreed to pay.']) mustBeRefused(s, ['report text']);
 });
 
-test('BREAK: Action Fraud and the payments regulator are accepted when written slightly differently', () => {
+test('FIXED: Action Fraud and the payments regulator are accepted when written slightly differently', () => {
   for (const s of ['Report it to ActionFraud.', 'Report it to Action-Fraud.', 'Complain to the payments regulator.']) mustBeRefused(s, ['report text']);
 });
 
-test('BREAK: "nobody genuine needs to connect" without the shop exception is accepted when the words are moved round', () => {
+test('FIXED: "nobody genuine needs to connect" without the shop exception is accepted when the words are moved round', () => {
   for (const s of [
     'A real company never needs to connect to your computer.',
     'Nobody genuine needs remote access to your computer.',
@@ -246,13 +247,13 @@ test('HOLDS: fill() does not expand a placeholder inside a contact value, and a 
   assert.equal(L.fill('Ring {e}.', { e: '$& $1 $$' }), 'Ring $& $1 $$.', 'replacement patterns in a value are plain text');
 });
 
-test('BREAK: fill() prints the word "undefined" when a Map contact has no value', () => {
+test('FIXED: fill() prints the word "undefined" when a Map contact has no value', () => {
   let out = '';
   try { out = L.fill('Ring {bank} now.', new Map([['bank', { kind: 'phone' }]])); } catch { out = '(threw)'; }
   assert.equal(out, '(threw)', 'fill() returned ' + JSON.stringify(out));
 });
 
-test('BREAK: fillDeep() lets a "__proto__" key in parsed JSON replace the prototype of the copy', () => {
+test('FIXED: fillDeep() lets a "__proto__" key in parsed JSON replace the prototype of the copy', () => {
   const out = L.fillDeep(JSON.parse('{"title":"Ring {bank_159}","__proto__":{"planted":"yes"}}'));
   assert.equal(out.title, 'Ring 159');
   assert.equal({}.planted, undefined, 'Object.prototype itself must stay clean');

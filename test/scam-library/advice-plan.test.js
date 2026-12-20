@@ -283,11 +283,13 @@ test('cap: never more than seven steps; the rest become one final "Also" line', 
   assert.equal(chosenRules(input).length, 10, 'this job fires ten rules');
   const p = buildPlan(input);
   assert.equal(p.whatToDoNow.length, 7);
-  assert.deepEqual(stepIds(p), ['bank-now', 'card-seen', 'gift-cards', 'email-password', 'business-breach', 'report', 'also']);
+  // Since the review's fix round the shop's own recommendation (reinstall) and the password step always keep
+  // a full step, and the gift-card step is one of the first to be folded into the "Also" line.
+  assert.deepEqual(stepIds(p), ['bank-now', 'card-seen', 'email-password', 'business-breach', 'reinstall', 'report', 'also']);
   const also = step(p, 'also');
   assert.equal(also.title, 'Also');
-  assert.deepEqual(also.merged, ['reinstall', 'phone-number', 'phone-device', 'photo-id']);
-  assert.equal(also.body, 'Let us reinstall Windows, which we recommend. Ask your mobile network for an account PIN. Have the phone or tablet checked. Look at Cifas Protective Registration at cifas.org.uk.');
+  assert.deepEqual(also.merged, ['gift-cards', 'phone-number', 'phone-device', 'photo-id']);
+  assert.equal(also.body, 'Ring the gift card company and keep the cards. Ask your mobile network for an account PIN. Have the phone or tablet checked. Look at Cifas Protective Registration at cifas.org.uk.');
   assertPlanShape(p, input, 'cap');
   assertFilled(p, 'cap');
 });
@@ -340,7 +342,10 @@ test('every combination of answers: at most seven steps, about 60 words a step, 
               };
               const label = JSON.stringify(input.answers) + ' findings ' + fi;
               const p = buildPlan(input);
-              assert.deepEqual(p.problems, [], label);
+              // "No money was paid" with a loss band that says money went is a contradiction: it is raised, not printed.
+              const clash = (Array.isArray(pay) ? pay : [pay]).every((x) => x === 'none') && input.answers.lossBand === 'over-5000';
+              assert.deepEqual(p.problems, clash ? ['answers.lossBand'] : [], label);
+              if (clash) assert.doesNotMatch(p.youToldUs.text, /No money was paid|5,000 pounds/, label);
               assertPlanShape(p, input, label);
               for (const s of p.whatToDoNow) longest = Math.max(longest, words(s.body));
               if (n % 7 === 0) { assertFilled(p, label); assertNoBanned(p, label); assertOnlyContactNumbers(p, label); }
@@ -414,9 +419,15 @@ test('card: chargeback always; Section 75 only for a credit card and more than 1
     assert.doesNotMatch(body('debit-card', band), /Section 75/, 'a debit card never gets Section 75 (' + band + ')');
   }
   for (const band of ['100-to-500', '500-to-5000', 'over-5000']) assert.match(body('credit-card', band), /As it was a credit card and over 100 pounds, also ask about Section 75\./);
-  for (const band of ['none', 'under-100']) {
-    assert.doesNotMatch(body('credit-card', band), /Section 75/, 'a credit card under 100 pounds does not get Section 75');
-    assert.doesNotMatch(body('card', band), /Section 75/);
+  assert.doesNotMatch(body('credit-card', 'under-100'), /Section 75/, 'a credit card under 100 pounds does not get Section 75');
+  assert.doesNotMatch(body('card', 'under-100'), /Section 75/);
+  // "Paid by card" with "no money was lost" contradicts itself: the answer is raised as a problem and the
+  // amount is treated as not known, so Section 75 is offered as an "if".
+  for (const kind of ['credit-card', 'card']) {
+    const clash = buildPlan({ typeId: 'fake-support-number', answers: { paymentMethod: kind, lossBand: 'none', seen: [], connected: 'yes' } });
+    assert.deepEqual(clash.problems, ['answers.lossBand']);
+    assert.match(step(clash, 'card-dispute').body, /If it was a credit card and over 100 pounds, also ask about Section 75\./);
+    assert.doesNotMatch(clash.youToldUs.text, /No money/);
   }
   // One of the two is not known: say it as an "if".
   assert.match(body('credit-card', 'not-said'), /If it was a credit card and over 100 pounds, also ask about Section 75\./);
@@ -426,7 +437,12 @@ test('card: chargeback always; Section 75 only for a credit card and more than 1
   // A repeating payment with no card named may be a Direct Debit.
   assert.match(body('recurring-card', '100-to-500'), /If it is a Direct Debit, ask your bank to cancel it\./);
   assert.doesNotMatch(body('recurring-card', '100-to-500'), /Section 75/);
-  assert.match(body('recurring-card', 'under-100'), /block any more payments to that company/);
+  assert.match(body('recurring-card', 'under-100'), /block further payments to that company/);
+  // What the customer is told to say depends on the scam type: "misled about who" only where that is certain.
+  assert.match(body('debit-card', 'under-100'), /Say you were misled about who you were paying\./, 'a fake helpline: the identity was false');
+  const trap = step(buildPlan({ typeId: 'tech-support-subscription-trap', answers: { paymentMethod: 'debit-card', lossBand: 'under-100', seen: [], connected: 'yes' } }), 'card-dispute').body;
+  assert.match(trap, /Say what you were told and what you paid for\./, 'a real company that oversold: no claim about who they were');
+  assert.doesNotMatch(trap, /misled about who/);
 });
 
 test('card: a card number that was seen, with no card payment, means a new card', () => {
@@ -449,7 +465,8 @@ test('bank transfer: ring the bank now on 159, ask whether it can be reimbursed,
     assert.equal(s.id, 'bank-now');
     assert.equal(s.title, 'Ring your bank now');
     assert.equal(s.bigNumber, '159');
-    assert.match(s.body, /Ask if the money you sent can be reimbursed\. It often can, but not automatically, so ring today\./);
+    assert.match(s.body, /^From a different phone, ring 159 or the number on your card\./);
+    assert.match(s.body, /Ask if the money can be reimbursed\. It often can, but not automatically, so ring today\./);
     assert.doesNotMatch(s.body, /will (?:be )?(?:refund|reimburs)|must|always|guarantee|regulator/i);
   }
 });
@@ -461,7 +478,7 @@ test('bank: what to say depends on what was seen', () => {
   assert.match(body(['bank-login', 'code']), /may have seen your bank log-in and a code sent to your phone\./);
   assert.match(body([], { bankSiteSeen: true }), /your bank's website was open while someone else controlled this computer\./);
   for (const b of [body(['bank-login']), body(['code']), body(['bank-login', 'code']), body([], { bankSiteSeen: true })]) {
-    assert.match(b, /check every account, savings included, and to look for new payees/);
+    assert.match(b, /Ask them to check every account for new payees and payments you did not make\./);
     assert.doesNotMatch(b, /reimburs/, 'no money was sent, so nothing about reimbursement');
   }
 });
@@ -539,9 +556,9 @@ test('reinstall recommended: its own step, with the reasons', () => {
 test('reinstall offered, or no reason found: an offer, or nothing', () => {
   const offered = buildPlan({ typeId: 'fake-support-number', answers: {}, findings: { reinstallAdvice: 'offer', reinstallReasons: ['date-uncertain'] } });
   assert.equal(step(offered, 'reinstall'), undefined);
-  assert.match(step(offered, 'reinstall-offer').body, /^We are not recommending it, but we offer it, because the date it began is not certain\./);
+  assert.match(step(offered, 'reinstall-offer').body, /^It is your choice, not our recommendation\. We offer it, because the date it began is not certain\. A fresh copy of Windows removes anything a check could have missed, and we keep your documents and photos\./);
   const plain = buildPlan({ typeId: 'fake-support-number', answers: {}, findings: { reinstallAdvice: 'offer' } });
-  assert.match(step(plain, 'reinstall-offer').body, /^We are not recommending it, but we offer it\. A fresh copy/);
+  assert.match(step(plain, 'reinstall-offer').body, /^It is your choice, not our recommendation\. We offer it\. A fresh copy/);
   for (const advice of ['none', 'no-reason-found', undefined, null]) {
     const p = buildPlan({ typeId: 'fake-support-number', answers: {}, findings: { reinstallAdvice: advice } });
     assert.doesNotMatch(stepsText(p), /reinstall/i, String(advice));
@@ -569,8 +586,14 @@ test('reinstall reasons: every reason id of the PC check has customer wording th
 });
 
 test('phone involved: the provider PIN, call forwarding and the signs of a SIM swap; and have the device checked', () => {
-  const p = buildPlan({ typeId: 'bank-safe-account-call', answers: { phoneInvolved: true, seen: [], connected: 'no', paymentMethod: 'none' } });
-  assert.deepEqual(stepIds(p), ['phone-number', 'phone-device', 'report']);
+  // A phone or tablet was used: have it checked. The mobile-number step is for when the number itself is at
+  // risk (a code was seen or read out, or the scam is a SIM swap), not for every job with a phone in it.
+  const deviceOnly = buildPlan({ typeId: 'bank-safe-account-call', answers: { phoneInvolved: true, seen: [], connected: 'no', paymentMethod: 'none' } });
+  assert.deepEqual(stepIds(deviceOnly), ['phone-device', 'report']);
+  const p = buildPlan({ typeId: 'bank-safe-account-call', answers: { phoneInvolved: true, seen: ['code'], connected: 'no', paymentMethod: 'none' } });
+  assert.deepEqual(stepIds(p), ['bank-now', 'phone-number', 'phone-device', 'report']);
+  const swap = buildPlan({ typeId: 'sim-swap-number-porting', answers: { phoneInvolved: false, seen: [], connected: 'no', paymentMethod: 'none' } });
+  assert.ok(stepIds(swap).includes('phone-number'), 'a SIM swap always gets the mobile-number step');
   const s = step(p, 'phone-number');
   assert.match(s.body, /PIN or password on your account/);
   assert.match(s.body, /move your number to another SIM/);
@@ -662,7 +685,7 @@ test('"Not on the list" gives a sensible general plan', () => {
     assert.match(p.nextTime[0], /Ring us first on 01923 549008\./);
     assert.equal(p.nextTime[1], lib.fill(lib.getRemoteAccessRule()), 'the library\'s own remote access rule, with the shop exception');
     assert.match(p.nextTime[1], /exception/);
-    assert.match(p.nextTime[2], /dial 159/);
+    assert.match(p.nextTime[2], /For your bank, ring 159\./);
     assert.deepEqual(p.alsoForThisScam, []);
     assert.match(p.warning.body, /up front/);
     assert.equal(p.safePhrase.include, true);
@@ -738,7 +761,9 @@ test('you told us: how it began comes from the answer, or from the type when it 
   assert.equal(told('microsoft-cold-call', { channel: 'popup' }), 'A warning appeared on your screen.', 'the answer wins over the type');
   for (const id of CHANNEL_IDS) {
     const text = told(plan.NOT_ON_LIST, { channel: id });
-    if (id === 'other' || id === 'not-known') assert.equal(text, '', id); else assert.ok(text.length > 10, id);
+    if (id === 'not-known') assert.equal(text, '', id);
+    else if (id === 'other') assert.equal(text, 'It began in some other way.', 'every answer the library has is said, never dropped without a word');
+    else assert.ok(text.length > 10, id);
   }
 });
 
@@ -750,15 +775,18 @@ test('you told us: connected, paid, the loss band, what was seen, phone and work
   for (const id of PAYMENT_IDS) assert.ok(told({ paymentMethod: id }).length > 10, 'payment ' + id + ' has wording');
   assert.equal(told({ paymentMethod: 'none', lossBand: 'none' }), 'No money was paid.', 'not said twice');
   assert.equal(told({ paymentMethod: 'credit-card', lossBand: '100-to-500' }), 'You paid by credit card. The amount was between 100 and 500 pounds.');
-  assert.equal(told({ paymentMethod: ['bank-transfer', 'gift-cards'], lossBand: 'over-5000' }), 'You paid by bank transfer. You paid with gift cards. The amount was more than 5,000 pounds.');
+  assert.equal(told({ paymentMethod: ['bank-transfer', 'gift-cards'], lossBand: 'over-5000' }), 'Money left your account by bank transfer. You paid with gift cards. The amount was more than 5,000 pounds.');
+  // "None" or "not known" beside a real way of paying is dropped; a way given twice, or "card" beside the kind of card, is said once.
+  assert.equal(told({ paymentMethod: ['not-known', 'none', 'debit-card'], lossBand: 'under-100' }), 'You paid by debit card. The amount was under 100 pounds.');
+  assert.equal(told({ paymentMethod: ['credit-card', 'credit-card', 'card'], lossBand: '100-to-500' }), 'You paid by credit card. The amount was between 100 and 500 pounds.');
   assert.equal(told({ lossBand: 'not-said' }), '', 'a customer who would rather not say is not quoted');
   for (const id of LOSS_IDS) if (id !== 'not-said') assert.ok(told({ lossBand: id }).length > 10, 'loss band ' + id + ' has wording');
   assert.equal(told({ seen: [] }), 'They did not see or get a card number, a bank log-in, a code or photo ID.');
   assert.equal(told({ seen: ['card-number', 'bank-login', 'code', 'photo-id'] }), 'They saw or were given your card number, your bank log-in, a code sent to your phone and a photo of your ID.');
   assert.equal(told({ seen: ['code'] }), 'They saw or were given a code sent to your phone. You did not give bank log-in details.');
   assert.equal(told({ seen: ['email-open'] }), 'They did not see or get a card number, a bank log-in, a code or photo ID. Your email was open at the time.');
-  assert.equal(told({ phoneInvolved: true }), 'A phone or tablet was involved too.');
-  assert.equal(told({ phoneInvolved: false }), 'No phone or tablet was involved.');
+  assert.equal(told({ phoneInvolved: true }), 'A phone or tablet was used as well: something was installed on it, its screen was shared, or a code came to it.');
+  assert.equal(told({ phoneInvolved: false }), '', 'nothing is said when no phone or tablet was used (the call itself was on a phone, so "none was involved" read wrongly)');
   assert.equal(told({ workUse: 'employer' }), 'This computer is also used for work.');
   assert.equal(told({ workUse: 'own-business' }), 'This computer is used for your own business.');
   assert.equal(told({ workUse: true }), 'This computer is used for work or a business.');
@@ -770,7 +798,7 @@ test('you told us: one short paragraph, in the order the questions are asked, wi
   const told = buildPlan({ typeId: 'amazon-prime-refund-call', answers }).youToldUs;
   assert.deepEqual(told.sentences.map((s) => s.id), ['started', 'who', 'connected', 'paid-bank-transfer', 'loss', 'seen', 'email-open', 'phone', 'work']);
   assert.equal(told.text, told.sentences.map((s) => s.text).join(' '));
-  assert.ok(words(told.text) <= 90, 'the fullest paragraph is ' + words(told.text) + ' words');
+  assert.ok(words(told.text) <= 100, 'the fullest paragraph is ' + words(told.text) + ' words');   // 96 since the phone sentence says what "used" means
   // Every wording in the tables is free of blame.
   const blame = BANNED_IN_AUTHORED[0][0];
   const tables = [I.TOLD_US_STARTED, I.TOLD_US_CONNECTED, I.TOLD_US_PAID, I.TOLD_US_LOSS, I.TOLD_US_SEEN, I.TOLD_US_PHONE, I.TOLD_US_WORK, I.TOLD_US_WHO];
@@ -888,7 +916,12 @@ test('tables: every rule names facts that exist, has an id, a rank, a title, a b
     if (r.number) assert.ok(lib.getContact(r.number), r.id + ': the big number is a contact');
   }
   assert.ok(!ids.has('also'));
-  assert.deepEqual(STEP_RULES.filter((r) => r.pinned).map((r) => r.id), ['report']);
+  // Always a full step, never folded into the "Also" line: the password steps, our own recommendation, the report.
+  assert.deepEqual(STEP_RULES.filter((r) => r.pinned).map((r) => r.id), ['email-password', 'passwords', 'reinstall', 'report']);
+  // The first to be folded when a job has more than seven.
+  assert.deepEqual(STEP_RULES.filter((r) => r.mergeFirst).map((r) => r.id), ['wallet-dispute', 'gift-cards', 'crypto']);
+  assert.ok(Object.isFrozen(STEP_RULES) && STEP_RULES.every((r) => Object.isFrozen(r) && Object.isFrozen(r.body)), 'the table cannot be changed by other code');
+  assert.ok(Object.isFrozen(FACTS));
 });
 
 test('tables: no text has a raw phone number or web address, a banned phrase, or anything but plain ASCII', () => {
@@ -979,12 +1012,17 @@ function libraryWith(change) {
 }
 
 test('shop exception: a library line that lacks it gets it on the report', () => {
-  const other = libraryWith((files) => {
-    const t = files['scam-types.json'].types.find((x) => x.id === 'microsoft-cold-call');
+  const change = (t) => {
     t.next_time[1] = 'Never let anyone who rang you connect to your computer.';
     t.signs[0] = 'Nobody from a software company needs remote access to your PC.';
-  });
-  other.load();
+  };
+  // The library's own checks now refuse both lines, so such a library never loads ...
+  const refused = libraryWith((files) => change(files['scam-types.json'].types.find((x) => x.id === 'microsoft-cold-call')));
+  assert.throws(() => refused.load(), /without the exception for support you chose/);
+  // ... and the report keeps its own net all the same, shown here with a stand-in library that skips those checks.
+  const changed = JSON.parse(JSON.stringify(lib.getType('microsoft-cold-call')));
+  change(changed);
+  const other = Object.assign({}, lib, { getType: (id) => (id === 'microsoft-cold-call' ? changed : lib.getType(id)) });
   const p = buildPlan({ typeId: 'microsoft-cold-call', answers: {} }, { library: other });
   assert.equal(p.nextTime[1], 'Never let anyone who rang you connect to your computer. ' + plan.SHOP_EXCEPTION);
   assert.equal(p.howToSpot[0], 'Nobody from a software company needs remote access to your PC. ' + plan.SHOP_EXCEPTION);
@@ -1038,7 +1076,7 @@ test('also for this scam: the type\'s own steps, without repeating what the step
       const p = buildPlan({ typeId, answers });
       const text = p.alsoForThisScam.join(' | ');
       assert.doesNotMatch(text, /Have the PC checked/, typeId + ': the PC is being checked on this job');
-      assert.doesNotMatch(text, /charges up front/, typeId + ': the warning says it');
+      assert.doesNotMatch(text, /(?:charges|fee) up front/, typeId + ': the warning says it');
       assert.doesNotMatch(text, /safe phrase/i, typeId + ': the cards say it');
       assert.doesNotMatch(text, /^Report it to Report Fraud|\| Report it to Report Fraud/, typeId + ': the report step says it');
       assert.doesNotMatch(text, /change the password for your email first/, typeId + ': a password step says it, or the answers ruled it out');
@@ -1048,8 +1086,8 @@ test('also for this scam: the type\'s own steps, without repeating what the step
   }
   const lines = (typeId, answers) => buildPlan({ typeId, answers }).alsoForThisScam;
   assert.deepEqual(lines('broadband-provider-call', busy), ['Tell your real provider, using the number on your bill.']);
-  assert.deepEqual(lines('fake-antivirus-renewal-invoice', busy), ['Forward the email to report@phishing.gov.uk, then delete it.']);
-  assert.deepEqual(lines('sim-swap-number-porting', busy), ['Change the password on your email and bank. Where you can, switch security codes from text message to an app or a passkey.']);
+  assert.deepEqual(lines('fake-antivirus-renewal-invoice', busy), ['Forward the email to report@phishing.gov.uk. Keep it until your bank has what it needs, then delete it.']);
+  assert.deepEqual(lines('sim-swap-number-porting', busy), ['Change the password on your email and bank. Where you can, switch security codes from text message to an app on your phone.']);
   // A line that also gives a contact the steps do not (the FCA) is kept whole.
   assert.ok(lines('investment-crypto-account-manager', busy).some((s) => s.startsWith('Tell the Financial Conduct Authority on 0800 111 6768.')));
   // The interview does not ask whether they bank on this PC, so that line is kept when no bank step is on the page ...
@@ -1112,9 +1150,11 @@ test('safe phrase: two different cards, on every report by default', () => {
   // The wallet card: the steps, and no line for the phrase.
   assert.deepEqual(sp.walletCard.writeIn, []);
   const wallet = sp.walletCard.lines.join(' ');
-  assert.match(wallet, /Ask: 'What is our safe phrase\?'/);
+  assert.match(wallet, /On a call, ask: 'What is our safe phrase\?'/);
   assert.match(wallet, /If they cannot say it, hang up\./);
-  assert.match(wallet, /Ring them back on the number you already have\./);
+  // The phrase is never asked for, or given, in writing: a text or a message is answered by ringing.
+  assert.match(wallet, /If it is a text or a message, do not ask for the phrase there\. Ring them on the number you already have\./);
+  assert.match(wallet, /After a call, ring them back on the number you already have\./);
   assert.match(wallet, /No phrase, no money\./);
   assert.doesNotMatch(wallet, /phrase is\b|_{3,}/i);
   // The home card: one label for a blank line, and the rules for keeping it.
@@ -1138,7 +1178,7 @@ test('safe phrase: the owner can switch the cards off, and the wallet footer is 
   assert.equal(buildPlan({ typeId: 'fake-support-number' }, { safePhraseCards: true }).safePhrase.include, true);
   assert.equal(buildPlan({ typeId: 'fake-support-number' }, {}).safePhrase.include, true);
   // Switched off, the wording is still returned, so the cards can be printed on their own from the library.
-  assert.equal(safePhrase.buildSafePhrase({ include: false }).walletCard.lines.length, 5);
+  assert.equal(safePhrase.buildSafePhrase({ include: false }).walletCard.lines.length, 6);
   // The footer was not on the sample the owner approved.
   assert.equal(safePhrase.buildSafePhrase().walletCard.footer, null);
   assert.equal(buildPlan({ typeId: 'fake-support-number' }).safePhrase.walletCard.footer, null);

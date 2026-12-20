@@ -7,7 +7,8 @@
 // and a loss band, and nothing that could name a person; it stays on the stick;
 // only counts are logged; it is gone after 24 months. A "Not on the list" note
 // must not hold a name, a number or a sum.
-// BREAK tests fail today. Everything planted is synthetic: "Mrs Example" is
+// Tests named FIXED failed when the review was written (they were named BREAK)
+// and pass since the fix round. Everything planted is synthetic: "Mrs Example" is
 // nobody, 07700 900123 is an Ofcom drama number, ZZ99 9ZZ is not a postcode
 // anyone lives at.
 
@@ -87,7 +88,7 @@ test('HOLDS: the store path cannot be steered by anything in a case, and a relat
   }
 });
 
-test('BREAK: the library says a case holds "the month, the scam type id, tag ids and a loss band. Nothing else", but a saved case also holds a list of program names', async (t) => {
+test('FIXED: the library says a case holds "the month, the scam type id, tag ids and a loss band. Nothing else", but a saved case also holds a list of program names', async (t) => {
   assert.match(L.getCaseTags().case_rules[0], /Nothing else/);
   const s = makeStore(t, { tools: ['AnyDesk'] });
   const r = await s.store.addCase({ ...GOOD, tools: ['AnyDesk'] });
@@ -95,22 +96,25 @@ test('BREAK: the library says a case holds "the month, the scam type id, tag ids
   assert.deepEqual(Object.keys(r.record).sort(), ['id', 'loss_band', 'month', 'tags', 'type', 'v'], 'the record has a field the case rules do not allow');
 });
 
-test('BREAK: the tools allow-list is taken on trust: a line with a name, a house number and a sum is kept as a "tool name"', async (t) => {
+test('FIXED: the tools allow-list is taken on trust: a line with a name, a house number and a sum is kept as a "tool name"', async (t) => {
+  // Corrected in the fix round: the allow-list (C.toolAllowList) is gone, because the "tools" field is gone.
+  // A case names the remote-control program through the fixed "remote_tool" tag only.
   const line = MARK + ' of 12 Test Lane paid 950';
-  assert.equal(C.toolAllowList([line]).size, 0, 'free text was accepted on to the allow-list');
+  assert.equal(C.toolAllowList, undefined, 'there should be no allow-list of typed names any more');
   const s = makeStore(t, { tools: [line] });
-  await s.store.addCase({ ...GOOD, tools: [line] });
+  const r = await s.store.addCase({ ...GOOD, tools: [line] });
+  assert.equal(r.ok, true);
   assert.ok(!s.everything().includes(MARK), 'the line reached the case file');
 });
 
-test('BREAK: a tools entry already in the file is never checked against the allow-list: it is counted, shown in the stats and written back', async (t) => {
+test('FIXED: a tools entry already in the file is never checked against the allow-list: it is counted, shown in the stats and written back', async (t) => {
   const s = makeStore(t, { tools: ['AnyDesk'] });
   await s.store.addCase({ ...GOOD, tools: ['AnyDesk'] });
   const j = JSON.parse(fs.readFileSync(s.file, 'utf8'));
   j.cases.push({ id: 'c-0123456789ab', v: 1, month: '2026-11', type: TYPE, loss_band: 'none', tags: {}, tools: [MARK + ', 12 Test Lane, ZZ99'] });
   fs.writeFileSync(s.file, JSON.stringify(j));
   const stats = await s.store.stats();
-  const shown = stats.types[TYPE].tools.map((x) => x.name).join(' | ');
+  const shown = JSON.stringify(stats);       // corrected: the stats now list remote_tool tag ids, so look at all of it
   await s.store.addCase(GOOD);
   const kept = fs.readFileSync(s.file, 'utf8').includes(MARK);
   assert.ok(!shown.includes(MARK) && !kept, 'stats shows: ' + shown + '; still in the file after the next save: ' + kept);
@@ -154,7 +158,7 @@ test('HOLDS: 300 cases saved at once through three stores on the same folder are
   assert.deepEqual(fs.readdirSync(dir), [C.FILE], 'no temp file left behind');
 });
 
-test('BREAK: two copies of cases.js loaded in one process (or two processes) do not share the write queue, and saves are lost', async (t) => {
+test('FIXED: two copies of cases.js loaded in one process (or two processes) do not share the write queue, and saves are lost', async (t) => {
   // The queue is a module-level variable. The app is single-instance today, so this only bites if the
   // file is ever written from a second process (a helper, a worker, a second copy of the module).
   const dir = tempDir(t);
@@ -173,18 +177,22 @@ test('BREAK: two copies of cases.js loaded in one process (or two processes) do 
 // Keeping time: 24 months
 // ---------------------------------------------------------------------------
 
-test('HOLDS: prune works to the month: a January 2026 case goes on 1 February 2028, not a minute before', async (t) => {
+// Corrected in the fix round. This test first said "goes on 1 February 2028",
+// which is the 25-month rule that the next test (rightly) calls a fault: the
+// two could not both pass. The rule is now: a case from month M goes in month
+// M + 24, so it is kept 23 to 24 months and never longer.
+test('HOLDS: prune works to the month: a January 2026 case goes on 1 January 2028, not a minute before', async (t) => {
   const s = makeStore(t);
   s.clock.now = at('2026-01-15T12:00:00');
   assert.equal((await s.store.addCase({ ...GOOD, month: '2026-01' })).ok, true);
-  s.clock.now = at('2028-01-31T23:59:00');
+  s.clock.now = at('2027-12-31T23:59:00');
   assert.equal((await s.store.prune()).removed, 0);
-  s.clock.now = at('2028-02-01T00:00:00');
+  s.clock.now = at('2028-01-01T00:00:00');
   assert.equal((await s.store.prune()).removed, 1);
   assert.equal((await s.store.stats()).total, 0);
 });
 
-test('BREAK: "removed after 24 months" is really up to 25: a case from January 2026 is still on the stick on 31 January 2028', async (t) => {
+test('FIXED: "removed after 24 months" is really up to 25: a case from January 2026 is still on the stick on 31 January 2028', async (t) => {
   const s = makeStore(t);
   s.clock.now = at('2026-01-01T09:00:00');
   await s.store.addCase({ ...GOOD, month: '2026-01' });
@@ -193,7 +201,7 @@ test('BREAK: "removed after 24 months" is really up to 25: a case from January 2
   assert.equal(r.removed, 1, 'a case saved on 1 January 2026 was kept on 31 January 2028');
 });
 
-test('BREAK: nothing removes old cases unless something calls prune(): 30 months on, stats() still counts them', async (t) => {
+test('FIXED: nothing removes old cases unless something calls prune(): 30 months on, stats() still counts them', async (t) => {
   const s = makeStore(t);
   await s.store.addCase(GOOD);
   s.clock.now = at('2029-06-20T12:00:00');
@@ -203,7 +211,7 @@ test('BREAK: nothing removes old cases unless something calls prune(): 30 months
   assert.equal(stats.firstMonth, '2029-06');
 });
 
-test('BREAK: one prune on a PC whose clock is three years ahead empties the list and keeps no copy', async (t) => {
+test('FIXED: one prune on a PC whose clock is three years ahead empties the list and keeps no copy', async (t) => {
   // The stick runs on customers' PCs. A clock that is behind is refused; a clock that is ahead is believed.
   const s = makeStore(t);
   for (let i = 0; i < 5; i += 1) await s.store.addCase(GOOD);
@@ -213,7 +221,7 @@ test('BREAK: one prune on a PC whose clock is three years ahead empties the list
   assert.ok(r.removed === 0 || copies.length > 0, r.removed + ' cases were removed for good, with no copy kept aside');
 });
 
-test('BREAK: a case dated in the future (saved while a clock was ahead) is counted as the latest month and is not aged out on time', async (t) => {
+test('FIXED: a case dated in the future (saved while a clock was ahead) is counted as the latest month and is not aged out on time', async (t) => {
   const s = makeStore(t);
   s.clock.now = at('2031-05-10T12:00:00');                  // a customer's PC with the wrong year
   assert.equal((await s.store.addCase({ ...GOOD, month: '2031-05' })).ok, true);
@@ -222,7 +230,7 @@ test('BREAK: a case dated in the future (saved while a clock was ahead) is count
   assert.ok(stats.lastMonth === null || stats.lastMonth <= '2027-01', 'stats() says the latest case is from ' + stats.lastMonth);
 });
 
-test('BREAK: a "Not on the list" note saved while the clock is before 2026 gets no month, so it is never aged out', async (t) => {
+test('FIXED: a "Not on the list" note saved while the clock is before 2026 gets no month, so it is never aged out', async (t) => {
   const s = makeStore(t);
   s.clock.now = at('2019-03-01T12:00:00');                  // a flat clock battery
   assert.equal((await s.store.addSuggestion('fake parcel text with a QR code')).ok, true);
@@ -232,7 +240,7 @@ test('BREAK: a "Not on the list" note saved while the clock is before 2026 gets 
   assert.equal(left, 0, 'the note is still there nine years after the real date');
 });
 
-test('BREAK: the copy kept aside when a file is tidied holds every case, and prune() never ages it out', async (t) => {
+test('FIXED: the copy kept aside when a file is tidied holds every case, and prune() never ages it out', async (t) => {
   const s = makeStore(t);
   await s.store.addCase(GOOD);
   const j = JSON.parse(fs.readFileSync(s.file, 'utf8'));
@@ -245,7 +253,7 @@ test('BREAK: the copy kept aside when a file is tidied holds every case, and pru
   assert.deepEqual(old, [], 'case records from December 2026 are still on the stick in June 2029, in a copy kept aside');
 });
 
-test('BREAK: prune() writes unrecognised records back as they were, so a planted record with a name and no month stays for ever', async (t) => {
+test('FIXED: prune() writes unrecognised records back as they were, so a planted record with a name and no month stays for ever', async (t) => {
   const s = makeStore(t);
   await s.store.addCase(GOOD);
   const j = JSON.parse(fs.readFileSync(s.file, 'utf8'));
@@ -282,7 +290,7 @@ test('HOLDS: only fixed words, whole numbers and system error codes reach the lo
   assert.ok(!all.includes(MARK) && !all.includes(TYPE) && !/AnyDesk|2026-12|07700|parcel/.test(all));
 });
 
-test('BREAK: a count in the log is whatever the caller makes it: the length of the tools list is logged, uncapped', async (t) => {
+test('FIXED: a count in the log is whatever the caller makes it: the length of the tools list is logged, uncapped', async (t) => {
   const s = makeStore(t);
   const tools = [];
   tools.length = 1923549008;                                  // the shop phone number without its 0, as a length
@@ -310,7 +318,7 @@ test('HOLDS: a note with a plain phone number, email address, ticket number or p
   ]) assert.ok(await noteIsRefused(t, line), JSON.stringify(line));
 });
 
-test('BREAK: a note keeps an exact sum of money', async (t) => {
+test('FIXED: a note keeps an exact sum of money', async (t) => {
   const kept = [];
   for (const line of ['She paid 950 pounds to a fake engineer', 'Lost 1,500 to a roofer', 'Paid \u00A3950 by card', 'paid 2.5k in vouchers']) {
     if (!(await noteIsRefused(t, line))) kept.push(line);
@@ -318,7 +326,7 @@ test('BREAK: a note keeps an exact sum of money', async (t) => {
   assert.deepEqual(kept, []);
 });
 
-test('BREAK: a note keeps an email address written with the word "at"', async (t) => {
+test('FIXED: a note keeps an email address written with the word "at"', async (t) => {
   const kept = [];
   for (const line of ['caller gave a.example at btinternet.com', 'email came from A.EXAMPLE AT GMAIL.COM', 'reply went to a.example(a)refund-desk.example']) {
     if (!(await noteIsRefused(t, line))) kept.push(line);
@@ -326,7 +334,7 @@ test('BREAK: a note keeps an email address written with the word "at"', async (t
   assert.deepEqual(kept, []);
 });
 
-test('BREAK: a note keeps a phone number when letters, invisible characters or other digits break it up', async (t) => {
+test('FIXED: a note keeps a phone number when letters, invisible characters or other digits break it up', async (t) => {
   const kept = [];
   for (const line of [
     'number was 077 then 009 then 001 then 23',
@@ -339,7 +347,7 @@ test('BREAK: a note keeps a phone number when letters, invisible characters or o
   assert.deepEqual(kept, []);
 });
 
-test('BREAK: a note keeps a postcode written with a hyphen or a dot, and a short ticket number without the word "ticket"', async (t) => {
+test('FIXED: a note keeps a postcode written with a hyphen or a dot, and a short ticket number without the word "ticket"', async (t) => {
   const kept = [];
   for (const line of ['customer in ZZ99-9ZZ', 'customer in ZZ99.9ZZ', 'tkt 123 fake renewal', 'Syncro 884 fake renewal']) {
     if (!(await noteIsRefused(t, line))) kept.push(line);

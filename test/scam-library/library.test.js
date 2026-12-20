@@ -207,6 +207,9 @@ test('every placeholder in the text is a contact, and every contact is used', ()
   for (const [where, text] of strings(s.types, 'types').concat(strings(s.advice, 'advice'))) {
     for (const id of lib.placeholdersIn(text)) { assert.ok(ids.has(id), where + ' uses {' + id + '}'); used.add(id); }
   }
+  // The report's own step wording lives in advice-plan.js, and may use contacts the data does not ({ico_web}).
+  const planSource = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main', 'scam', 'library', 'advice-plan.js'), 'utf8');
+  for (const id of lib.placeholdersIn(planSource)) { if (ids.has(id)) used.add(id); }
   for (const id of ids) assert.ok(used.has(id), 'contact ' + id + ' is never used');
 });
 
@@ -233,8 +236,9 @@ test('contacts.json is the one table of numbers and addresses, each with a check
     citizens_advice_phone: '0808 223 1133',
     fca_phone: '0800 111 6768',
     fca_register_web: 'register.fca.org.uk',
-    gov_uk_web: 'GOV.UK',
+    gov_uk_web: 'www.gov.uk',       // was "GOV.UK": the copycat-site advice now says what to type into the address bar
     cifas_web: 'cifas.org.uk',
+    ico_web: 'ico.org.uk',          // added for the business data-breach step
   });
   const dated = readJson('contacts.json').dated;
   for (const c of contacts) {
@@ -592,7 +596,10 @@ test('the safe phrase cards: two cards, and never a phrase', () => {
   assert.doesNotMatch(wallet, /phrase is|___|write/i);
   assert.match(wallet, /No phrase, no money/);
   assert.match(wallet, /hang up/);
-  assert.match(wallet, /Ring them back on the number you already have/);
+  // A text or a message is answered by ringing, never by asking for the phrase there (review finding F07).
+  assert.match(wallet, /If it is a text or a message, do not ask for the phrase there\. Ring them on the number you already have\./);
+  assert.match(wallet, /After a call, ring them back on the number you already have/);
+  assert.match(wallet, /On a call, ask: 'What is our safe phrase\?'/);
   // Home card: a labelled blank line to write the phrase by hand.
   assert.deepEqual(Object.keys(sp.home_card), ['title', 'write_in', 'lines']);
   assert.deepEqual(sp.home_card.write_in, ['Our phrase is:']);
@@ -685,7 +692,8 @@ test('case tags and case-record rules', () => {
   assert.match(rules, /24 months/);
   assert.doesNotMatch(rules, /anonymous/i);
   assert.equal(t.not_on_list.label, 'Not on the list');
-  assert.match(t.not_on_list.hint, /Do not put in names/);
+  assert.match(t.not_on_list.hint, /No names, no numbers of any kind, no amounts, no addresses/);
+  assert.match(rules, /never kept longer than 24 months/);
 });
 
 test('pc_traces levels never let the story alone skip the check', () => {

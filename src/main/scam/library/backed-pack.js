@@ -23,7 +23,9 @@
 // number a member would read. It cannot stop a harmful sentence in plain
 // words, or every way of spelling a number out. The owner's read-through, and
 // Syncro as the only way a pack arrives, are the real controls. The SHA-256
-// line shows the file arrived whole. It does not show who wrote it.
+// line shows the file arrived whole. It is a checksum, not a signature: it
+// does not show who wrote it, and anyone who can write the file can write a
+// matching line. A pack re-sealed that way still has to pass every text rule.
 //
 // The format (version 1), every line ending CR LF, ASCII 0x20 to 0x7E only:
 //
@@ -32,10 +34,10 @@
 //   version=1
 //   made=2026-12
 //   [alert]                         (the whole section is left out when there is no alert)
-//   title=...                       60 characters or fewer
+//   title=...                       60 characters or fewer, and no digit (the tray's pop-up shows it)
 //   body=...                        300 characters or fewer
 //   expires=2027-01                 the last month the alert shows
-//   type=fake-support-number        (these lines are left out when no scam type is linked; letters and hyphens only)
+//   type=fake-support-number        (these lines are left out when no scam type is linked; letters and hyphens only, never three number words)
 //   type_title=...                  90 characters or fewer
 //   how1=...                        three to five lines, 200 characters or fewer each
 //   [tips]
@@ -104,13 +106,22 @@ const WEB_PATTERNS = Object.freeze([
   ['[A-Za-z0-9]{2}\\. +' + TLD + '\\b', false],           // example. com (lower case after a full stop)
   ['dot *' + TLD + '\\b', true],                           // example dot com, exampleDOTcom
   ['\\( *dot *\\)', true],                                // example (dot) com
+  // The endings above are a short list and there are over a thousand real ones,
+  // so the rules below do not look at the ending at all.
+  ['\\bdot\\b', true],                                    // the word "dot" on its own: example dot ai, example-dot-com
+  ['\\bd +o +t\\b', true],                                // d o t
+  ['\\bpoint +' + TLD + '\\b', true],                     // example point com
+  ['\\bw +w +w\\b', true],                                // w w w
+  ['\\( *at *\\)', true],                                 // name (at) example
+  [' [.,] ?[A-Za-z]{2,10}\\b', false],                     // example .zip, example . click
+  ['[A-Za-z0-9]{2}\\. +[a-z]', false],                     // example. zip (a small letter after a full stop)
 ].map(([src, ci]) => Object.freeze({ src, ci, re: new RegExp(src, ci ? 'i' : '') })));
 
 // A digit run: digits joined by anything that is not a letter. So "0808 157 0123",
 // "0808.157.0123", "0808, 157, 0123", "(0808) 157-0123" are each one run.
 const RUN_SRC = '[0-9](?:[^A-Za-z0-9]*[0-9])*';
 // A word such as ring or text, then up to two more words, straight before a number.
-const PHONE_VERB_SRC = '\\b(?:ring|rang|call|dial|phone|telephone|tel|text|sms|whatsapp|fax|number|helpline|hotline|freephone|mobile|landline)\\b[^A-Za-z0-9]{0,3}(?:[A-Za-z0-9]+[^A-Za-z0-9]+){0,2}$';
+const PHONE_VERB_SRC = '\\b(?:ring|rang|call|dial|phone|telephone|tel|text|sms|whatsapp|fax|number|helpline|hotline|freephone|mobile|landline|message|tap|key|press|reply|send|enter|option|extension|ext|type|code)\\b[^A-Za-z0-9]{0,3}(?:[A-Za-z0-9]+[^A-Za-z0-9]+){0,2}$';
 const PHONE_VERB_RE = new RegExp(PHONE_VERB_SRC, 'i');
 const PHONE_VERB_LOOK_BACK = 40;
 // Three or more groups of digits with no more than this many characters between
@@ -121,10 +132,35 @@ const DIGIT_IN_WORD_SRC = '[A-Za-z][0-9]+[A-Za-z]|[0-9][A-Za-z]+[0-9]';
 const DIGIT_IN_WORD_RE = new RegExp(DIGIT_IN_WORD_SRC);
 // Letters that stand in for digits: "O7 9OO". The mobile network O2 is the one word let through.
 const LOOKALIKE_OK = 'O2';
-const NUMBER_WORDS = Object.freeze(['zero', 'oh', 'nought', 'nil', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'double', 'treble', 'triple', 'hundred']);
+// A word of three or more letters made only of letters that pass for digits
+// (O 0, I and l 1, S 5, B 8, Z 2). One on its own is an ordinary word ("boss").
+// It counts as a disguised number when its capitals are mixed up ("bIbS"), when
+// it is one letter repeated ("lll"), when three such words stand together, or
+// when one in capitals stands next to a number ("OBOO 111").
+const LOOK_WORD_SRC = '^[OoIlSsBbZz]{3,}$';
+const LOOK_PLAIN_SRC = '^(?:[A-Z]?[a-z]+|[A-Z]+)$';
+const LOOK_SAME_SRC = '^(?:O+|o+|I+|l+)$';
+const LOOK_CAPS_SRC = '^[OISBZ]{2,}$';
+const LOOK_WORD_RE = new RegExp(LOOK_WORD_SRC);
+const LOOK_PLAIN_RE = new RegExp(LOOK_PLAIN_SRC);
+const LOOK_SAME_RE = new RegExp(LOOK_SAME_SRC);
+const LOOK_CAPS_RE = new RegExp(LOOK_CAPS_SRC);
+const NUMBER_WORDS = Object.freeze(['zero', 'oh', 'nought', 'nil', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'double', 'treble', 'triple', 'hundred',
+  'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen',
+  'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety', 'thousand']);
 const NUMBER_WORD_SET = new Set(NUMBER_WORDS);
+// A number spelt out with words in between ("nought eight then nought nought
+// then one one"): four number words or digit groups, two of them words, with
+// no more than this many other words between one and the next.
+const SPELT_GAP = 2;
+const SPELT_TOKENS = 4;
+const SPELT_WORDS = 2;
 
-const NUMBER_CODES = ['phone-number', 'contact-number-not-exact', 'too-many-digits', 'digit-in-word', 'digit-lookalike', 'spelt-number'];
+const NUMBER_CODES = ['phone-number', 'contact-number-not-exact', 'number-beside-contact', 'too-many-digits', 'digit-in-word', 'digit-lookalike', 'spelt-number'];
+// The checks that are run again on pieces of text read one after the other
+// (the "how it works" lines, the tips). The count of loose digits is left out:
+// it is a limit for one piece of text.
+const JOINED_CODES = ['web-address', 'phone-number', 'contact-number-not-exact', 'number-beside-contact', 'digit-in-word', 'digit-lookalike', 'spelt-number'];
 
 const digitsOf = (s) => s.replace(/[^0-9]/g, '');
 
@@ -140,6 +176,16 @@ function numberCodes(s, allowed, allowedDigits) {
   let lastEnd = -1;       // where the run before this one ended
   let chain = 0;          // runs so far in this chain
   let chainFree = 0;      // how many of them are not contact numbers
+  // A contact number must be the only number in its sentence, so it cannot be
+  // given an extension, a menu option or a second number to ring after it.
+  const sentenceOf = (at) => {
+    let n = 0;
+    for (let i = 0; i < at; i += 1) { if (s[i] === '.' || s[i] === '!' || s[i] === '?') n += 1; }
+    return n;
+  };
+  const contactSentences = new Set();
+  const otherSentences = new Set();
+  const contactTwice = new Set();
   for (const m of s.matchAll(new RegExp(RUN_SRC, 'g'))) {
     const run = m[0];
     const start = m.index;
@@ -154,8 +200,12 @@ function numberCodes(s, allowed, allowedDigits) {
       const before = start > 0 ? s[start - 1] : ' ';
       const after = end < s.length ? s[end] : ' ';
       if (/[A-Za-z]/.test(before) || /[A-Za-z]/.test(after)) found.add('phone-number');
+      const sn = sentenceOf(start);
+      if (contactSentences.has(sn)) contactTwice.add(sn);
+      contactSentences.add(sn);
       continue;
     }
+    otherSentences.add(sentenceOf(start));
     const d = digitsOf(run);
     if (allowedDigits.has(d)) { found.add('contact-number-not-exact'); continue; }
     free += d.length;
@@ -163,20 +213,48 @@ function numberCodes(s, allowed, allowedDigits) {
     else if (d.length >= 2 && d[0] === '0') found.add('phone-number');
     else if (d.length >= 3 && PHONE_VERB_RE.test(s.slice(Math.max(0, start - PHONE_VERB_LOOK_BACK), start))) found.add('phone-number');
   }
+  for (const sn of contactSentences) {
+    if (otherSentences.has(sn) || contactTwice.has(sn)) found.add('number-beside-contact');
+  }
   if (free > LIMITS.freeDigits) found.add('too-many-digits');
   if (DIGIT_IN_WORD_RE.test(s)) found.add('digit-in-word');
   for (const tok of s.match(/[A-Za-z0-9]+/g) || []) {
     if (tok !== LOOKALIKE_OK && /^[0-9OoIl]+$/.test(tok) && /[0-9]/.test(tok) && /[OoIl]/.test(tok)) found.add('digit-lookalike');
   }
+  const toks = s.match(/[A-Za-z]+|[0-9]+/g) || [];
+  let look = 0;           // look-alike words standing together
+  for (let i = 0; i < toks.length; i += 1) {
+    const tok = toks[i];
+    if (LOOK_WORD_RE.test(tok)) {
+      look += 1;
+      if (look >= 3 || !LOOK_PLAIN_RE.test(tok) || LOOK_SAME_RE.test(tok)) found.add('digit-lookalike');
+    } else look = 0;
+    if (LOOK_CAPS_RE.test(tok)) {
+      const prev = i > 0 ? toks[i - 1] : '';
+      const next = i + 1 < toks.length ? toks[i + 1] : '';
+      if (/^[0-9]/.test(prev) || /^[0-9]/.test(next)) found.add('digit-lookalike');
+    }
+  }
   let streak = 0;
   let words = 0;
-  for (const tok of s.match(/[A-Za-z]+|[0-9]+/g) || []) {
+  let near = 0;           // number words and digit groups with only a word or two between them
+  let nearWords = 0;
+  let gap = 0;
+  for (const tok of toks) {
     const isDigits = /^[0-9]/.test(tok);
     const isWord = !isDigits && NUMBER_WORD_SET.has(tok.toLowerCase());
-    if (!isDigits && !isWord) { streak = 0; words = 0; continue; }
+    if (!isDigits && !isWord) {
+      streak = 0; words = 0;
+      gap += 1;
+      if (gap > SPELT_GAP) { near = 0; nearWords = 0; }
+      continue;
+    }
+    gap = 0;
     streak += 1;
-    if (isWord) words += 1;
+    near += 1;
+    if (isWord) { words += 1; nearWords += 1; }
     if (streak >= 3 && words >= 1) found.add('spelt-number');
+    if (near >= SPELT_TOKENS && nearWords >= SPELT_WORDS) found.add('spelt-number');
   }
   return NUMBER_CODES.filter((c) => found.has(c));
 }
@@ -197,6 +275,17 @@ function textCodes(s, max, allowed, allowedDigits) {
   if (s[0] === ' ' || s[s.length - 1] === ' ') codes.push('outer-space');
   if (s.includes('  ')) codes.push('double-space');
   return codes;
+}
+
+/**
+ * Pieces of text that are shown one after the other, read as one: a number or
+ * an address split across them counts. Returns the codes from JOINED_CODES.
+ */
+function joinedCodes(parts, allowed, allowedDigits) {
+  const s = parts.join(' ');
+  const codes = WEB_PATTERNS.some((p) => p.re.test(s)) ? ['web-address'] : [];
+  for (const c of numberCodes(s, allowed, allowedDigits)) codes.push(c);
+  return codes.filter((c) => JOINED_CODES.includes(c));
 }
 
 // ---------------------------------------------------------------------------
@@ -267,7 +356,9 @@ function addMonths(month, n) {
 
 /**
  * What the tray may show from a valid pack in a given month.
- *   tipsLive   the pack is no more than twelve months old
+ *   tipsLive   the pack is no more than twelve months old, and the month is
+ *              no earlier than the month before the pack was made (so a pack
+ *              dated far ahead is not "live" for years)
  *   alertLive  there is an alert, the month is no later than its expiry, and no
  *              earlier than the month before the pack was made (a PC whose
  *              clock is far behind shows no alert)
@@ -278,7 +369,7 @@ function packStatus(pack, nowMonth) {
   const now = monthIndex(nowMonth);
   const made = monthIndex(pack && pack.made);
   if (!Number.isFinite(now) || !Number.isFinite(made)) return { tipsLive: false, alertLive: false };
-  const tipsLive = now <= made + LIMITS.packMonths;
+  const tipsLive = now >= made - 1 && now <= made + LIMITS.packMonths;
   const a = pack.alert;
   const alertLive = !!a && tipsLive && now >= made - 1 && now <= monthIndex(a.expires);
   return { tipsLive, alertLive };
@@ -339,7 +430,7 @@ const MESSAGES = Object.freeze({
   'unexpected-line': 'A line is missing, out of order or not part of the format.',
   month: 'A month is not written like 2026-12.',
   'alert-expiry': 'The alert must end in the month the pack was made or within three months after it.',
-  'type-id': 'The scam type id is not valid. In a pack it is lower-case words joined by hyphens, with no digits.',
+  'type-id': 'The scam type id is not valid. In a pack it is lower-case words joined by hyphens, with no digits and no number spelt out.',
   'how-count': 'An alert that links to a scam type needs three to five "how it works" lines.',
   'tip-count': 'A pack can hold twelve tips at most.',
   'not-text': 'This must be text.',
@@ -349,6 +440,8 @@ const MESSAGES = Object.freeze({
   'web-address': 'This has a web address. A pack cannot carry one. Name the organisation in words.',
   'phone-number': 'This has a phone number that is not one of the contact numbers. Only the numbers in the contacts table can go in a pack.',
   'contact-number-not-exact': 'This has a contact number written a different way. Write it exactly as it is in the contacts table.',
+  'number-beside-contact': 'A contact number must be the only number in its sentence. Put anything else with a number in it in a sentence of its own.',
+  'number-in-title': 'The heading cannot carry a number. It shows in the pop-up, so put contact numbers in the message.',
   'too-many-digits': 'This has too many numbers in it. Use words for anything that is not a contact number.',
   'digit-in-word': 'This has a digit inside a word, or letters inside a number.',
   'digit-lookalike': 'This has a letter used in place of a digit.',
@@ -614,12 +707,15 @@ function validatePack(input, contacts, opts) {
   if (!MONTH_RE.test(made)) errors.push(problem('month', 'pack.made'));
   if (alert) {
     const titleCodes = text(alert.title, LIMITS.alertTitle, 'alert.title');
+    // The heading is what the pop-up shows. It never carries a number, not even a contact number.
+    if (/[0-9]/.test(alert.title)) errors.push(problem('number-in-title', 'alert.title'));
     const bodyCodes = text(alert.body, LIMITS.alertBody, 'alert.body');
     // The heading and the message are read together, so a number or an address split across them counts.
     const together = alert.title + ' ' + alert.body;
     const joined = (WEB_PATTERNS.some((p) => p.re.test(together)) ? ['web-address'] : []).concat(numberCodes(together, sets.allowed, sets.allowedDigits));
     for (const c of joined) {
-      if (!titleCodes.includes(c) && !bodyCodes.includes(c)) errors.push(problem(c, 'alert'));
+      // A contact number in the message is not "beside" a number in the heading: the heading can hold none.
+      if (c !== 'number-beside-contact' && !titleCodes.includes(c) && !bodyCodes.includes(c)) errors.push(problem(c, 'alert'));
     }
     if (!MONTH_RE.test(alert.expires)) errors.push(problem('month', 'alert.expires'));
     else if (MONTH_RE.test(made)) {
@@ -627,14 +723,25 @@ function validatePack(input, contacts, opts) {
       if (gap < 0 || gap > LIMITS.alertMonths) errors.push(problem('alert-expiry', 'alert.expires'));
     }
     if (alert.hasType) {
-      if (!TYPE_ID_RE.test(alert.type) || alert.type.length > LIMITS.typeId) errors.push(problem('type-id', 'alert.type'));
+      // The id reaches the ticket, so it cannot spell a number either: no three number words in it.
+      const idNumberWords = alert.type.split('-').filter((w) => NUMBER_WORD_SET.has(w)).length;
+      if (!TYPE_ID_RE.test(alert.type) || alert.type.length > LIMITS.typeId || idNumberWords >= 3) errors.push(problem('type-id', 'alert.type'));
       text(alert.typeTitle, LIMITS.typeTitle, 'alert.type_title');
       if (alert.how.length < LIMITS.howLines[0] || alert.how.length > LIMITS.howLines[1]) errors.push(problem('how-count', 'alert.how'));
-      alert.how.forEach((h, n) => text(h, LIMITS.howLine, 'alert.how' + (n + 1)));
+      const howCodes = [];
+      alert.how.forEach((h, n) => { for (const c of text(h, LIMITS.howLine, 'alert.how' + (n + 1))) howCodes.push(c); });
+      // The lines are shown one under the other, so they are also read as one.
+      for (const c of joinedCodes(alert.how, sets.allowed, sets.allowedDigits)) {
+        if (!howCodes.includes(c)) errors.push(problem(c, 'alert.how'));
+      }
     }
   }
   if (tips.length > LIMITS.tips) errors.push(problem('tip-count', 'tips'));
-  tips.forEach((t, n) => text(t, LIMITS.tip, 'tips.tip' + (n + 1)));
+  const tipCodes = [];
+  tips.forEach((t, n) => { for (const c of text(t, LIMITS.tip, 'tips.tip' + (n + 1))) tipCodes.push(c); });
+  for (const c of joinedCodes(tips, sets.allowed, sets.allowedDigits)) {
+    if (!tipCodes.includes(c)) errors.push(problem(c, 'tips'));
+  }
   if (errors.length) return { ok: false, errors, warnings: [], pack: null };
 
   const pack = Object.freeze({
@@ -730,8 +837,11 @@ function checkPack(input) {
         typeTitle: '',
         how: [],
       };
-      if (rawAlert.expires !== undefined && rawAlert.expires !== null) alert.expires = String(rawAlert.expires);
-      else if (typeof month === 'string' && MONTH_RE.test(month)) alert.expires = addMonths(month, 1);
+      if (rawAlert.expires !== undefined && rawAlert.expires !== null) {
+        // Only a month, as text. Anything else is refused here and never written into the pack.
+        if (typeof rawAlert.expires === 'string' && MONTH_RE.test(rawAlert.expires)) alert.expires = rawAlert.expires;
+        else bad('month', 'alert.expires');
+      } else if (typeof month === 'string' && MONTH_RE.test(month)) alert.expires = addMonths(month, 1);
       const typeId = rawAlert.typeId;
       if (typeId !== undefined && typeId !== null && typeId !== '') {
         const type = typeof typeId === 'string' ? library.getType(typeId) : null;
@@ -767,6 +877,7 @@ function checkPack(input) {
     let where = e.where;
     const m = /^tips\.tip([0-9]+)$/.exec(where);
     if (m) where = tipWhere[Number(m[1]) - 1] || where;
+    else if (where === 'tips') where = 'tipIds';
     else if (/^alert\.(?:type|type_title|how)/.test(where)) where = where === 'alert.how' ? 'alert.howLines' : 'alert.typeId';
     else if (e.code === 'not-ascii' && alert) where = 'alert';
     bad(e.code, where);
@@ -835,6 +946,7 @@ module.exports = {
   monthIndex,
   tidyOwnerText,
   textCodes,
+  joinedCodes,
   sealPackLines,
   FORMAT,
   VERSION,
@@ -855,5 +967,13 @@ module.exports = {
     digitInWord: DIGIT_IN_WORD_SRC,
     lookalikeOk: LOOKALIKE_OK,
     numberWords: NUMBER_WORDS,
+    speltGap: SPELT_GAP,
+    speltTokens: SPELT_TOKENS,
+    speltWords: SPELT_WORDS,
+    lookWord: LOOK_WORD_SRC,
+    lookPlain: LOOK_PLAIN_SRC,
+    lookSame: LOOK_SAME_SRC,
+    lookCaps: LOOK_CAPS_SRC,
+    joinedCodes: JOINED_CODES,
   }),
 };

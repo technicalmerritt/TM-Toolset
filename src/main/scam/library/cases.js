@@ -6,25 +6,36 @@
 // Two small JSON files in the USB stick's data folder, modelled on
 // job-record-store.js:
 //   scam-cases.json        { schema, cases: [ { id, v, month, type, loss_band,
-//                            tags: { tag id: value id or list of value ids },
-//                            tools?: [names] } ] }
+//                            tags: { tag id: value id or list of value ids } } ] }
 //   scam-suggestions.json  { schema, suggestions: [ { id, month, text } ] }
 //
 // Every case is rebuilt here from the library's own fixed lists, so whatever
 // the caller sends, a case can only ever hold:
 //   - a random id (made from nothing about the customer);
 //   - the month (YYYY-MM, never the day);
-//   - a scam type id, tag value ids and a loss band id from the library;
-//   - the names of remote-control programs, and only names that are on the
-//     allow-list the caller passes in (the checker's own list of tools).
+//   - a scam type id, tag value ids and a loss band id from the library.
+// Nothing else: the library's own case rules say so. The remote-control
+// program is the "remote_tool" tag, a fixed list, not a typed name.
 // There is no field for a name, an address, a ticket number, a sum of money
 // or free text, and nothing that is not one of the above is kept. A case is
 // still personal data in the shop's hands: it stays on the stick, is never
-// synced, uploaded or logged, and is removed after 24 months.
+// synced, uploaded or logged, and is removed once its month is 24 months old.
+//
+// Keeping time. A case from month M is removed in month M + 24, so it is kept
+// for 23 to 24 months and never longer. Old cases are removed by prune() and
+// by every save, and stats() leaves out anything too old (or dated in the
+// future) even before that. The stick runs on customers' PCs, whose clocks
+// can be wrong, so what is removed is first written to a copy kept aside
+// (<file>.removed-<time>.bak). If the stick is next used on a PC whose clock
+// is earlier than that time, the first clock was ahead, and the cases still
+// in date are put back. Otherwise the copy goes after 30 days. Copies of a
+// damaged file (<file>.corrupt-<time>.bak) hold whole lists, so they go after
+// 30 days as well.
 //
 // A "Not on the list" suggestion is a separate one-line note the technician
 // types. It is kept in its own file, and refused when it looks as if it holds
-// an email address, a phone number, a ticket number or a postcode.
+// an email or web address, or any number at all (a phone number, a ticket
+// number, a postcode and a sum of money all need one).
 //
 // All file access goes through an fs-like object and a base folder passed in
 // (createStore), so the tests run on a temp folder. Nothing here throws to
@@ -32,6 +43,11 @@
 // cannot be read as a case list is never written over: it is moved aside as
 // <file>.corrupt-<time>.bak first (the name stale-files.js and stickdata.js
 // already know). The only thing ever reported for the log is counts.
+//
+// One process at a time. The app is single-instance, and every store in the
+// process shares one write queue (kept on globalThis, so a second copy of this
+// module shares it too). Two separate processes writing the same stick are
+// not protected against each other.
 
 const path = require('node:path');
 const nodeCrypto = require('node:crypto');
@@ -46,15 +62,16 @@ const SUGGESTIONS_SCHEMA = 'tm-scam-suggestions/1';
 const SUGGESTIONS_KEY = 'suggestions';
 
 const KEEP_MONTHS = 24;
-// The same keep period for "Data on this stick", which counts in days. Two
-// years with a leap day, so that screen never removes a case before the
-// month rule here would.
-const KEEP_DAYS = 731;
+// The same keep period for "Data on this stick", which counts in days from
+// the first day of the case's month. 730 days is never more than 24 months.
+const KEEP_DAYS = 730;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const ASIDE_KEEP_MS = 30 * DAY_MS;      // how long a copy kept aside stays on the stick
+const CLOCK_SLACK_MS = 2 * DAY_MS;      // two clocks this close are not treated as disagreeing
+const MAX_COUNT = 100000;               // the largest number ever handed to the log
 const MAX_CASES = 5000;
 const MAX_SUGGESTIONS = 200;
 const MAX_SUGGESTION_CHARS = 200;
-const MAX_TOOLS = 8;
-const MAX_ALLOWED_TOOLS = 1000;
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 // A PC whose clock is outside these is not trusted to date or age anything
 // (the same floor as stickdata.js and job-record-store.js).
@@ -65,14 +82,12 @@ const MIN_MONTH = '2026-01';
 const MONTH_RE = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 const CASE_ID_RE = /^c-[0-9a-f]{8,16}$/;
 const SUGGESTION_ID_RE = /^s-[0-9a-f]{8,16}$/;
-// The name of a remote-control program as the checker lists it ("AnyDesk",
-// "GoTo Resolve (GoToAssist)"). Plain ASCII, short, and never four digits in
-// a row.
-const TOOL_RE = /^[A-Za-z0-9][A-Za-z0-9 .,'+&()/_-]{0,39}$/;
 const LOSS_KEY = 'loss_band';
 // A loss band that says no band was given; left out of the "usual loss".
 const LOSS_NOT_SAID = 'not-said';
-const CASE_FIELDS = new Set(['month', 'typeId', 'tags', 'lossBand', 'tools']);
+const CASE_FIELDS = new Set(['month', 'typeId', 'tags', 'lossBand']);
+const TOOL_TAG = 'remote_tool';
+const NOT_A_TOOL = new Set(['none', 'not-known']);
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -100,13 +115,11 @@ function monthOf(now) {
 function monthLabel(m) {
   return isMonth(m) ? MONTH_NAMES[Number(m.slice(5, 7)) - 1] + ' ' + m.slice(0, 4) : '';
 }
-// The last moment of a month, never later than `now`: the age "Data on this
-// stick" goes by, so "older than N days" only takes a case whose whole month
-// is that old.
-function monthEnd(m, now) {
+// The first moment of a month: the age "Data on this stick" goes by, so a
+// case is never kept longer than the keep period counted from its month.
+function monthStart(m) {
   if (!isMonth(m)) return NaN;
-  const end = new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 1).getTime() - 1;
-  return Number.isFinite(now) ? Math.min(end, now) : end;
+  return new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, 1).getTime();
 }
 
 // Why a month cannot be used for a new case ('' when it can).
@@ -117,7 +130,7 @@ function monthProblem(month, now) {
   if (!cur) return 'month-future';
   // One month of leeway, for a caller that worked the month out in UTC.
   if (monthIndex(month) > monthIndex(cur) + 1) return 'month-future';
-  if (monthIndex(month) < monthIndex(cur) - KEEP_MONTHS) return 'month-old';
+  if (monthIndex(month) <= monthIndex(cur) - KEEP_MONTHS) return 'month-old';
   return '';
 }
 
@@ -142,18 +155,6 @@ function indexLibrary(lib) {
     for (const id of g.types) types.set(id, g.id);
   }
   return { lists, types, groups, bands: loss.ids, bandSet: loss.set };
-}
-
-// The allow-list of tool names: lower-case name -> the spelling to store.
-function toolAllowList(list) {
-  const map = new Map();
-  for (const v of Array.isArray(list) ? list.slice(0, MAX_ALLOWED_TOOLS) : []) {
-    if (typeof v !== 'string') continue;
-    const name = v.trim();
-    if (!TOOL_RE.test(name) || /\d{4}/.test(name)) continue;
-    if (!map.has(name.toLowerCase())) map.set(name.toLowerCase(), name);
-  }
-  return map;
 }
 
 // ---------------------------------------------------------------------------
@@ -188,8 +189,8 @@ function pickMany(v, list) {
 }
 
 // Build a case from what the caller sent. Pure. ix = indexLibrary(library);
-// ctx = { now, allow: Map from toolAllowList }.
-// -> { ok: true, record (without an id), ignored, toolsDropped }
+// ctx = { now }.
+// -> { ok: true, record (without an id), ignored }
 //  | { ok: false, code, label? }   (label: the question whose answer was wrong)
 function buildCase(input, ix, ctx) {
   const bad = (code, label) => ({ ok: false, code, label: label || '' });
@@ -221,24 +222,9 @@ function buildCase(input, ix, ctx) {
   else if (typeof lossIn === 'string' && ix.bandSet.has(lossIn) && (lossFromTags === undefined || lossFromTags === lossIn)) loss = lossIn;
   if (loss === undefined) return bad('loss');
 
-  const toolsIn = own(input, 'tools');
-  if (toolsIn != null && !Array.isArray(toolsIn)) return bad('tools');
-  const tools = [];
-  let toolsDropped = 0;
-  if (toolsIn) {
-    const n = Math.min(toolsIn.length, 64);
-    toolsDropped += toolsIn.length - n;
-    for (let i = 0; i < n; i++) {
-      const t = toolsIn[i];
-      const name = typeof t === 'string' ? ctx.allow.get(t.trim().toLowerCase()) : undefined;
-      if (!name || tools.length >= MAX_TOOLS) { toolsDropped++; continue; }
-      if (!tools.includes(name)) tools.push(name);
-    }
-  }
-
+  // Anything else that was sent (a name, a list of program names, a note) is counted and dropped.
   const record = { id: '', v: 1, month, type: typeId, loss_band: loss, tags };
-  if (tools.length) record.tools = tools;
-  return { ok: true, record, ignored: Object.keys(input).filter((k) => !CASE_FIELDS.has(k)).length, toolsDropped };
+  return { ok: true, record, ignored: Math.min(Object.keys(input).filter((k) => !CASE_FIELDS.has(k)).length, MAX_COUNT) };
 }
 
 // A case read back from the file, rebuilt by the same rules. null when it is
@@ -269,20 +255,8 @@ function cleanStored(raw, ix) {
       tags[key] = r.value;
     }
   }
-  const out = { id, v: 1, month, type, loss_band: loss, tags };
-  // The allow-list was applied when the case was saved. Here only the shape
-  // is checked, so a store opened without the checker's list (to prune, say)
-  // does not strip the tools from every case.
-  const toolsIn = own(raw, 'tools');
-  if (Array.isArray(toolsIn)) {
-    const tools = [];
-    for (const t of toolsIn.slice(0, 64)) {
-      if (typeof t !== 'string' || !TOOL_RE.test(t) || /\d{4}/.test(t) || tools.includes(t) || tools.length >= MAX_TOOLS) continue;
-      tools.push(t);
-    }
-    if (tools.length) out.tools = tools;
-  }
-  return out;
+  // Rebuilt field by field: anything else in the stored record (a "tools" list from an older build, say) is left behind.
+  return { id, v: 1, month, type, loss_band: loss, tags };
 }
 
 // Every usable case in a raw list. -> { items, invalid }
@@ -299,8 +273,8 @@ function cleanCases(list, ix) {
   return { items, invalid };
 }
 
-// Cases whose month is more than 24 months before the month `now` falls in
-// are removed. Nothing is removed when the clock cannot be trusted.
+// Cases whose month is 24 months or more before the month `now` falls in are
+// removed. Nothing is removed when the clock cannot be trusted.
 function pruneCases(cases, now) {
   const t = timeOf(now);
   if (!clockOk(t)) return { kept: cases.slice(), removed: 0, clock: false };
@@ -309,15 +283,19 @@ function pruneCases(cases, now) {
   return { kept, removed: cases.length - kept.length, clock: true };
 }
 // The first month still kept at time t, as a month number.
-const pruneCutoff = (t) => monthIndex(monthOf(t)) - KEEP_MONTHS;
-// An entry (a case or a suggestion, as stored) dated before the cutoff. An
-// entry with no usable month is never aged out.
-const tooOld = (el, cutoff) => isObj(el) && isMonth(own(el, 'month')) && monthIndex(own(el, 'month')) < cutoff;
+const pruneCutoff = (t) => monthIndex(monthOf(t)) - KEEP_MONTHS + 1;
+// An entry (a case or a suggestion, as stored) dated before the cutoff. A
+// stored note with no month counts as the earliest month there can be.
+const monthOfEntry = (el) => (isObj(el) && isMonth(own(el, 'month')) ? own(el, 'month') : MIN_MONTH);
+const tooOld = (el, cutoff) => isObj(el) && monthIndex(monthOfEntry(el)) < cutoff;
+// Dated later than next month by this clock: saved while some PC's clock was ahead.
+const futureDated = (el, t) => isObj(el) && monthIndex(monthOfEntry(el)) > monthIndex(monthOf(t)) + 1;
 
 // ---------------------------------------------------------------------------
 // Counts
 // ---------------------------------------------------------------------------
-// Per type: count, first and last month, the three tools seen most, and the
+// Per type: count, first and last month, the three remote-control programs
+// seen most (ids of the "remote_tool" tag, never typed names), and the
 // usual loss band. Per group: count, first and last month. Every type and
 // group in the library is there, with zeros when nothing has been seen.
 function computeStats(cases, ix) {
@@ -339,12 +317,15 @@ function computeStats(cases, ix) {
     note(all, c.month);
     note(types[c.type], c.month);
     note(groups[ix.types.get(c.type)], c.month);
-    for (const t of c.tools || []) w.tools.set(t, (w.tools.get(t) || 0) + 1);
+    const used = c.tags[TOOL_TAG];
+    for (const t of Array.isArray(used) ? used : (typeof used === 'string' ? [used] : [])) {
+      if (!NOT_A_TOOL.has(t)) w.tools.set(t, (w.tools.get(t) || 0) + 1);
+    }
     w.bands.set(c.loss_band, (w.bands.get(c.loss_band) || 0) + 1);
   }
   for (const [id, w] of work) {
-    types[id].tools = [...w.tools].map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).slice(0, 3);
+    types[id].tools = [...w.tools].map(([tool, count]) => ({ id: tool, count }))
+      .sort((a, b) => b.count - a.count || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).slice(0, 3);
     // The band chosen most often among the cases where one was given. On a
     // tie, the larger loss.
     let best = null; let bestN = 0;
@@ -369,20 +350,28 @@ const SUGGEST_MSG = {
   input: 'That note was not saved, because there was nothing to save. Type one line describing the scam, then try again.',
   empty: 'That note was not saved, because it was empty. Type one line describing the scam, then try again.',
   long: 'That note was not saved, because it is far too long. Describe the scam in one line, then try again.',
-  email: 'That note was not saved, because it looks as if it has an email address in it. Take it out and describe the scam in general words.',
-  number: 'That note was not saved, because it has a long number in it, which could be a phone number, a ticket number or a sum of money. Take the number out and try again.',
+  email: 'That note was not saved, because it looks as if it has an email or web address in it. Take it out and describe the scam in general words.',
+  number: 'That note was not saved, because it has a number in it, which could be a phone number, a ticket number, a postcode or a sum of money. Take the number out and describe the scam in words only.',
+  characters: 'That note was not saved, because it has a character in it that is not a plain letter or punctuation mark. Type it again in plain words.',
   ticket: 'That note was not saved, because it looks as if it has a ticket or reference number in it. Take the number out and try again.',
   postcode: 'That note was not saved, because it looks as if it has a postcode in it. Take it out and describe the scam in general words.',
 };
 // What in a line looks like something that could identify a person ('' when
 // nothing does).
 function suggestionProblem(line) {
-  if (/[^\s@]\s?@\s?[^\s@]/.test(line) || /\S\s?[([{]\s?at\s?[)\]}]\s?\S/i.test(line)) return 'email';
+  if (/@/.test(line) || /[([{]\s?(?:at|a)\s?[)\]}]/i.test(line)) return 'email';
+  // word.word ("a.example at btinternet.com"), or the dot written out.
+  if (/[A-Za-z0-9]\.[A-Za-z]{2,}/.test(line) || /\bdot\s+(?:com|co|uk|org|net)\b/i.test(line)) return 'email';
   if (/#\s?\d/.test(line) || /\b(?:ticket|job|ref|reference|invoice|order|case)\s*(?:no\.?|number|num)?\s*[:.#]?\s*\d/i.test(line)) return 'ticket';
   // Four digits in a row, or five or more digits with only spaces or
   // punctuation between them (a phone number however it is spaced).
   if (/\d{4}/.test(line) || /(?:\d[\s().,+\-_/]*){5,}/.test(line)) return 'number';
   if (/\b[A-Za-z]{1,2}\d[A-Za-z\d]?\s?\d[A-Za-z]{2}\b/.test(line)) return 'postcode';
+  // Any digit at all, in any script: the loss band covers money, and a sum, a
+  // short ticket number or a number broken up by words all need a digit.
+  if (/\p{N}/u.test(line)) return 'number';
+  // What is left must be plain printable ASCII, so nothing invisible is kept.
+  if (/[^\x20-\x7E]/.test(line)) return 'characters';
   return '';
 }
 // One line, trimmed and capped. -> { ok: true, text } | { ok: false, code, error }
@@ -395,6 +384,7 @@ function checkSuggestion(text) {
   // NFKC folds look-alikes (full-width digits and @) to the plain ones.
   const line = text.normalize('NFKC')
     .replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, ' ')
+    .replace(/[\u2018\u2019\u201b\u2032]/g, "'").replace(/[\u201c\u201d\u2033]/g, '"').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\u2026/g, '...')
     .replace(/\s+/g, ' ').trim();
   if (!line) return bad('empty');
   const out = Array.from(line).slice(0, MAX_SUGGESTION_CHARS).join('').trim();
@@ -410,7 +400,7 @@ function cleanSuggestion(raw) {
   const month = own(raw, 'month');
   const r = checkSuggestion(own(raw, 'text'));
   if (!r.ok) return null;
-  return { id, month: isMonth(month) ? month : '', text: r.text };
+  return { id, month: isMonth(month) ? month : MIN_MONTH, text: r.text };
 }
 function cleanSuggestions(list) {
   const items = [];
@@ -482,11 +472,12 @@ async function writeAtomic(io, file, text, rand) {
     return errCode(e) || 'FAILED';
   }
 }
-// A free name for the copy kept aside: <file>.corrupt-<time>.bak
-async function asideName(io, file, now) {
+// A free name for the copy kept aside: <file>.corrupt-<time>.bak, or
+// <file>.removed-<time>.bak for what a prune took out.
+async function asideName(io, file, now, kind) {
   let t = Number.isFinite(now) && now > 0 ? Math.floor(now) : Date.now();
   for (let i = 0; i < 50; i++, t++) {
-    const p = file + '.corrupt-' + t + '.bak';
+    const p = file + '.' + (kind || 'corrupt') + '-' + t + '.bak';
     try { await io.lstat(p); } catch (e) { if (isMissing(e)) return p; return ''; }
   }
   return '';
@@ -508,13 +499,39 @@ async function copyAside(io, file, now) {
   } catch { await removeQuietly(io, p); return false; }
 }
 
+// The copies kept aside for one file. -> [{ path, kind: 'corrupt' | 'removed', t }]
+const ASIDE_RE = /\.(corrupt|removed)-(\d{1,16})\.bak$/;
+async function listAside(io, file) {
+  if (typeof io.readdir !== 'function') return [];
+  let names;
+  try { names = await io.readdir(path.dirname(file)); } catch { return []; }
+  const base = path.basename(file);
+  const out = [];
+  for (const name of Array.isArray(names) ? names : []) {
+    if (typeof name !== 'string' || !name.startsWith(base + '.')) continue;
+    const m = ASIDE_RE.exec(name);
+    if (m && name === base + m[0]) out.push({ path: path.join(path.dirname(file), name), kind: m[1], t: Number(m[2]) });
+  }
+  return out;
+}
+// Write what a prune is about to take out to a copy kept aside. true when written.
+async function holdRemoved(io, file, schema, key, removed, now) {
+  const p = await asideName(io, file, now, 'removed');
+  if (!p) return false;
+  try { await io.writeFile(p, JSON.stringify({ schema, [key]: removed }), 'utf8'); return true; }
+  catch { await removeQuietly(io, p); return false; }
+}
+
 // One read-change-write at a time, for every user of the two files (the
-// stores made here and "Data on this stick").
+// stores made here and "Data on this stick"). The queue is kept on globalThis
+// so that a second copy of this module in the same process shares it.
 function makeSerial() {
   let q = Promise.resolve();
   return (fn) => { const run = q.then(fn, fn); q = run.catch(() => {}); return run; };
 }
-const serial = makeSerial();
+const QUEUE_KEY = Symbol.for('tm-toolset.scam-cases.write-queue');
+if (typeof globalThis[QUEUE_KEY] !== 'function') Object.defineProperty(globalThis, QUEUE_KEY, { value: makeSerial() });
+const serial = globalThis[QUEUE_KEY];
 
 // ---------------------------------------------------------------------------
 // Messages for the technician (plain UK English; never any of what was sent)
@@ -530,7 +547,6 @@ const CASE_MSG = {
   'tag-key': 'The case was not saved, because one of the answers was for a question the library does not have. Answer the questions again, then try again.',
   tag: 'The case was not saved, because one of the answers was not one in the list. Answer the questions again, then try again.',
   loss: 'The case was not saved, because the money lost must be one of the bands in the list, not a figure. Pick a band, then try again.',
-  tools: 'The case was not saved, because the list of remote-control programs was not understood. Try again.',
 };
 const FILE_MSG = {
   library: 'The scam library could not be loaded, so nothing was saved. Close TM Toolset, open it again and try again.',
@@ -548,8 +564,6 @@ const FILE_MSG = {
 // opts:
 //   fs           fs-like object (node:fs, fs.promises or the same shape)
 //   dir          the stick's data folder (absolute), or a function giving it
-//   tools        the allow-list of remote-control program names, or a
-//                function giving it. With no list, no tool name is kept.
 //   library      the scam library (default: ./library.js)
 //   now          () -> milliseconds (default Date.now)
 //   randomBytes  (n) -> Buffer (default crypto.randomBytes)
@@ -563,7 +577,6 @@ function createStore(opts) {
     const d = typeof o.dir === 'function' ? o.dir() : o.dir;
     return typeof d === 'string' && d && path.isAbsolute(d) ? path.join(d, name) : '';
   };
-  const allowOf = () => toolAllowList(typeof o.tools === 'function' ? o.tools() : o.tools);
   let ix = null;
   const ixOf = () => {
     if (ix) return ix;
@@ -577,7 +590,7 @@ function createStore(opts) {
     const out = {};
     for (const k of Object.keys(counts || {})) {
       const v = counts[k];
-      if (Number.isInteger(v)) out[k] = v;
+      if (Number.isInteger(v)) out[k] = Math.max(0, Math.min(v, MAX_COUNT));     // a count, never a number someone chose
       else if (k === 'code' && typeof v === 'string' && /^[A-Z][A-Z0-9_]{1,24}$/.test(v)) out[k] = v;
     }
     try { o.onEvent(name, out); } catch { /* ignore */ }
@@ -623,12 +636,53 @@ function createStore(opts) {
     return { ok: true, items: st.items, keptAside: false, corrupt: false };
   }
 
-  // Save one case: it is added to the end of the list. Nothing is aged out
-  // here (that is prune), so a PC with a wrong clock cannot empty the list by
-  // saving a case. extra.replaces: the id of a case to replace (the same job
-  // opened again), so it is not counted twice.
+  // The copies kept aside for one file. A "removed" copy made by a clock that
+  // was ahead of this one is put back (what is still in date); any copy more
+  // than 30 days old is deleted. -> { putBack, swept }
+  async function settleAside(file, schema, key, cleaner, now) {
+    const out = { putBack: 0, swept: 0 };
+    if (!clockOk(now)) return out;
+    const cutoff = pruneCutoff(now);
+    for (const a of await listAside(io, file)) {
+      if (a.kind === 'removed' && now < a.t - CLOCK_SLACK_MS) {
+        const held = await rawRead(io, a.path, schema, key);
+        if (held.state === 'ok') {
+          const cur = await rawRead(io, file, schema, key);
+          if (cur.state !== 'ok' && cur.state !== 'missing') continue;      // not today: leave the copy where it is
+          const have = new Set(cur.list.map((el) => (isObj(el) ? own(el, 'id') : undefined)));
+          const back = cleaner(held.list).items.filter((el) => !have.has(el.id) && !tooOld(el, cutoff));
+          if (back.length) {
+            if (await writeAtomic(io, file, JSON.stringify({ schema, [key]: cur.list.concat(back) }), rand)) continue;
+            out.putBack += back.length;
+          }
+        }
+        await removeQuietly(io, a.path);
+      } else if (now - a.t > ASIDE_KEEP_MS) {
+        await removeQuietly(io, a.path);
+        out.swept++;
+      }
+    }
+    if (out.putBack || out.swept) event('aside-settled', { putBack: out.putBack, copiesRemoved: out.swept });
+    return out;
+  }
+  // Take the entries that are too old out of a clean list, keeping a copy of
+  // them aside first. If the copy cannot be written, nothing is taken out.
+  // -> { kept, removed }
+  async function ageOut(file, schema, key, items, now) {
+    if (!clockOk(now)) return { kept: items, removed: 0 };
+    const cutoff = pruneCutoff(now);
+    const old = items.filter((el) => tooOld(el, cutoff));
+    if (!old.length) return { kept: items, removed: 0 };
+    if (!(await holdRemoved(io, file, schema, key, old, now))) return { kept: items, removed: 0 };
+    return { kept: items.filter((el) => !tooOld(el, cutoff)), removed: old.length };
+  }
+
+  // Save one case: it is added to the end of the list. Cases that are too old
+  // are taken out at the same time (a copy is kept aside, see the top of this
+  // file). extra.replaces: the id of a case to replace (the same job opened
+  // again), so it is not counted twice.
   // -> { ok: true, id, record, count, replaced, capped, corrupt, keptAside,
-  //      invalid, ignored, toolsDropped }
+  //      invalid, ignored, aged }
   //  | { ok: false, code, error }
   function addCase(input, extra) {
     return run(async () => {
@@ -636,14 +690,16 @@ function createStore(opts) {
       if (!lib) return fail('library', FILE_MSG.library);
       const now = nowOf();
       let built;
-      try { built = buildCase(input, lib, { now, allow: allowOf() }); } catch { built = { ok: false, code: 'input' }; }
+      try { built = buildCase(input, lib, { now }); } catch { built = { ok: false, code: 'input' }; }
       if (!built.ok) { event('case-refused', {}); return fail(built.code, CASE_MSG[built.code] || CASE_MSG.input, built.label ? { question: built.label } : null); }
       const file = io ? fileOf(FILE) : '';
       if (!file) return fail('no-stick', FILE_MSG['no-stick']);
+      await settleAside(file, SCHEMA, CASES_KEY, (l) => cleanCases(l, lib), now);
       const st = await readList(file, SCHEMA, CASES_KEY, (l) => cleanCases(l, lib));
       const open = await openForWrite(file, st, now);
       if (!open.ok) { event('case-not-saved', { code: st.code || '' }); return fail(open.code, FILE_MSG[open.code]); }
-      let cases = open.items;
+      const aged = await ageOut(file, SCHEMA, CASES_KEY, open.items, now);
+      let cases = aged.kept;
       const rec = built.record;
       const replaces = isObj(extra) && typeof extra.replaces === 'string' && CASE_ID_RE.test(extra.replaces) ? extra.replaces : '';
       const at = replaces ? cases.findIndex((c) => c.id === replaces) : -1;
@@ -659,22 +715,24 @@ function createStore(opts) {
       }
       const code = await writeAtomic(io, file, JSON.stringify({ schema: SCHEMA, cases }), rand);
       if (code) { event('case-not-saved', { code }); return fail('write', 'The case could not be saved on the USB stick. ' + FILE_MSG.write); }
-      event('case-saved', { cases: cases.length, capped, invalid: st.invalid, toolsDropped: built.toolsDropped, ignored: built.ignored });
+      event('case-saved', { cases: cases.length, capped, invalid: st.invalid, ignored: built.ignored, aged: aged.removed });
       return {
         ok: true, id: rec.id, record: clone(rec), count: cases.length, replaced: at >= 0,
         capped, corrupt: open.corrupt, keptAside: open.keptAside, invalid: st.invalid,
-        ignored: built.ignored, toolsDropped: built.toolsDropped,
+        ignored: built.ignored, aged: aged.removed,
       };
     });
   }
 
-  // Counts for the library screen. Reads only; changes nothing.
-  // -> { ok, missing, corrupt, invalid, total, firstMonth, lastMonth,
-  //      types: { id: { count, firstMonth, lastMonth, tools: [{ name, count }],
+  // Counts for the library screen. Reads only; changes nothing. Cases that
+  // are too old, or dated in the future (saved while a PC's clock was ahead),
+  // are not counted: tooOld and futureDated say how many were left out.
+  // -> { ok, missing, corrupt, invalid, tooOld, futureDated, total, firstMonth, lastMonth,
+  //      types: { id: { count, firstMonth, lastMonth, tools: [{ id, count }],
   //      lossBand, lossBands } }, groups: { id: { count, firstMonth, lastMonth } } }
   // Missing, damaged or unreadable: the same shape with zeros, and a flag.
   function stats() {
-    const flags = { missing: false, corrupt: false, invalid: 0 };
+    const flags = { missing: false, corrupt: false, invalid: 0, tooOld: 0, futureDated: 0 };
     return run(async () => {
       const lib = ixOf();
       if (!lib) return Object.assign(fail('library', 'The scam library could not be loaded, so the counts cannot be shown. Close TM Toolset and open it again.'), flags, emptyStats(null));
@@ -685,7 +743,21 @@ function createStore(opts) {
         event('cases-not-read', { code: st.code || '' });
         return Object.assign(fail(st.state, 'The counts cannot be shown, because the list of cases on the USB stick could not be read. Check the stick is plugged in.'), flags, emptyStats(lib));
       }
-      return Object.assign({ ok: true }, flags, { missing: st.state === 'missing', corrupt: st.state === 'corrupt', invalid: st.invalid }, computeStats(st.items, lib));
+      // Counting still works when the clock cannot be read: nothing can be judged too old, so everything is counted.
+      let now = NaN;
+      try { now = nowOf(); } catch (e) { now = NaN; }
+      let shown = st.items;
+      let old = 0; let future = 0;
+      if (clockOk(now)) {
+        const cutoff = pruneCutoff(now);
+        shown = st.items.filter((c) => {
+          if (tooOld(c, cutoff)) { old++; return false; }
+          if (futureDated(c, now)) { future++; return false; }
+          return true;
+        });
+      }
+      return Object.assign({ ok: true }, flags, { missing: st.state === 'missing', corrupt: st.state === 'corrupt', invalid: st.invalid, tooOld: old, futureDated: future },
+        computeStats(shown, lib));
     }, () => Object.assign(fail('failed', 'The counts cannot be shown, because something went wrong reading them. Try again.'), flags, emptyStats(ix)));
   }
 
@@ -699,15 +771,18 @@ function createStore(opts) {
       const file = io ? fileOf(SUGGESTIONS_FILE) : '';
       if (!file) return fail('no-stick', FILE_MSG['no-stick']);
       const now = nowOf();
+      await settleAside(file, SUGGESTIONS_SCHEMA, SUGGESTIONS_KEY, cleanSuggestions, now);
       const st = await readList(file, SUGGESTIONS_SCHEMA, SUGGESTIONS_KEY, cleanSuggestions);
       const open = await openForWrite(file, st, now);
       if (!open.ok) { event('suggestion-not-saved', { code: st.code || '' }); return fail(open.code, FILE_MSG[open.code]); }
-      let list = open.items;
+      const aged = await ageOut(file, SUGGESTIONS_SCHEMA, SUGGESTIONS_KEY, open.items, now);
+      let list = aged.kept;
       const same = list.find((s) => s.text.toLowerCase() === checked.text.toLowerCase());
-      if (same && !open.keptAside) return { ok: true, id: same.id, text: same.text, count: list.length, duplicate: true, corrupt: false, keptAside: false };
+      if (same && !open.keptAside && !aged.removed) return { ok: true, id: same.id, text: same.text, count: list.length, duplicate: true, corrupt: false, keptAside: false };
       let rec = same;
       if (!rec) {
-        const month = clockOk(now) ? monthOf(now) : '';
+        // A clock from before 2026 is wrong; the note is dated the earliest month there can be, so it is still aged out.
+        const month = clockOk(now) ? monthOf(now) : MIN_MONTH;
         rec = { id: newId('s-', new Set(list.map((s) => s.id))), month, text: checked.text };
         list.push(rec);
       }
@@ -752,32 +827,50 @@ function createStore(opts) {
     }, () => fail('failed', FILE_MSG.failed, { removed: 0 }));
   }
 
-  // Remove cases (and suggestions) more than 24 months old. `now`:
-  // milliseconds or a Date; the store's own clock when left out. Entries that
-  // are not being removed are written back exactly as they were, and a
-  // damaged file is left alone.
-  // -> { ok, removed, suggestionsRemoved, clock, corrupt }
+  // Remove cases (and suggestions) whose month is 24 months old or more.
+  // `now`: milliseconds or a Date; the store's own clock when left out.
+  // What is removed is first written to a copy kept aside (see the top of
+  // this file), so one PC with a wrong clock cannot delete the list for good.
+  // Records this version does not recognise are dropped from the file at the
+  // same time (they are not copied: they could hold anything). A damaged
+  // file is left alone. Copies kept aside more than 30 days are deleted.
+  // -> { ok, removed, suggestionsRemoved, dropped, putBack, copiesRemoved, clock, corrupt }
   function prune(now) {
-    const none = { removed: 0, suggestionsRemoved: 0 };
+    const none = { removed: 0, suggestionsRemoved: 0, dropped: 0, putBack: 0, copiesRemoved: 0 };
     return run(async () => {
       const t = now == null ? nowOf() : timeOf(now);
       if (!clockOk(t)) return Object.assign({ ok: true, clock: false, corrupt: false }, none);
-      const cutoff = pruneCutoff(t);
-      const old = (el) => tooOld(el, cutoff);
       const out = Object.assign({ ok: true, clock: true, corrupt: false }, none);
-      const jobs = [[FILE, SCHEMA, CASES_KEY, 'removed'], [SUGGESTIONS_FILE, SUGGESTIONS_SCHEMA, SUGGESTIONS_KEY, 'suggestionsRemoved']];
-      for (const [name, schema, key, field] of jobs) {
+      const lib = ixOf();
+      // Without the library a case cannot be told from a record that is not one, so entries are kept as they are.
+      const rawCleaner = (list) => ({ items: list.filter((el) => isObj(el)), invalid: list.length - list.filter((el) => isObj(el)).length });
+      const jobs = [
+        [FILE, SCHEMA, CASES_KEY, 'removed', lib ? (l) => cleanCases(l, lib) : rawCleaner],
+        [SUGGESTIONS_FILE, SUGGESTIONS_SCHEMA, SUGGESTIONS_KEY, 'suggestionsRemoved', cleanSuggestions],
+      ];
+      for (const [name, schema, key, field, cleaner] of jobs) {
         const file = io ? fileOf(name) : '';
         if (!file) return Object.assign(fail('no-stick', FILE_MSG['no-stick']), { clock: true, corrupt: false }, none);
-        const r = await rawRemove(io, file, schema, key, old, rand);
-        if (r.state === 'corrupt') out.corrupt = true;
-        else if (r.state === 'blocked' || r.state === 'unreadable' || r.state === 'write') {
-          out.ok = false; out.code = r.state;
+        const settled = await settleAside(file, schema, key, cleaner, t);
+        out.putBack += settled.putBack; out.copiesRemoved += settled.swept;
+        const st = await readList(file, schema, key, cleaner);
+        if (st.state === 'corrupt') { out.corrupt = true; continue; }
+        if (st.state === 'missing') continue;
+        let code = '';
+        if (st.state === 'ok') {
+          const aged = await ageOut(file, schema, key, st.items, t);
+          if (aged.removed || st.invalid) {
+            code = await writeAtomic(io, file, JSON.stringify({ schema, [key]: aged.kept }), rand);
+            if (!code) { out[field] = aged.removed; out.dropped += st.invalid; }
+          }
+        }
+        if (st.state !== 'ok' || code) {
+          out.ok = false; out.code = code ? 'write' : st.state;
           out.error = 'Old scam cases could not be removed from the USB stick. Check the stick is plugged in and not full.';
-          event('prune-failed', { code: r.code || '' });
-        } else out[field] = r.removed;
+          event('prune-failed', { code: code || st.code || '' });
+        }
       }
-      if (out.removed || out.suggestionsRemoved) event('pruned', { cases: out.removed, suggestions: out.suggestionsRemoved });
+      if (out.removed || out.suggestionsRemoved || out.dropped) event('pruned', { cases: out.removed, suggestions: out.suggestionsRemoved, dropped: out.dropped });
       return out;
     }, () => Object.assign(fail('failed', 'Old scam cases could not be removed, because something went wrong. Try again.'), { clock: true, corrupt: false }, none));
   }
@@ -808,10 +901,10 @@ async function rawRemove(io, file, schema, key, goes, rand) {
 function stickStore(fileName, schema, key, name) {
   const ioFor = (ctx) => ioOf((ctx && ctx.fs) || require('node:fs'));
   const fileFor = (ctx) => path.join(ctx.root, fileName);
-  const at = (ctx, el) => (isObj(el) ? monthEnd(own(el, 'month'), Number(ctx.now)) : NaN);
+  const at = (ctx, el) => (isObj(el) ? monthStart(monthOfEntry(el)) : NaN);
   return {
     name, keepDays: KEEP_DAYS, allJobs: true,
-    // -> { items: [{ at }], bytes, bad? }; at is NaN for an entry with no month.
+    // -> { items: [{ at }], bytes, bad? }; at is the first moment of the entry's month.
     async scan(ctx) {
       const r = await rawRead(ioFor(ctx), fileFor(ctx), schema, key);
       if (r.state === 'missing') return { items: [], bytes: 0 };
@@ -852,15 +945,16 @@ module.exports = {
   createStore,
   // Pure parts, exported for the tests and for a later step that shows a
   // record or builds the private ticket note from one.
-  buildCase, cleanStored, cleanCases, pruneCases, computeStats, checkSuggestion, indexLibrary, toolAllowList,
-  monthOf, monthLabel, monthEnd, isMonth, clockOk,
+  buildCase, cleanStored, cleanCases, pruneCases, computeStats, checkSuggestion, indexLibrary,
+  monthOf, monthLabel, monthStart, isMonth, clockOk,
   serial, makeSerial,
   // To register with "Data on this stick" (not done here). stickdata.js needs:
   //   - STICK_FILES added to its ALLOWED table (each with the temp-file
   //     suffix) and to the list of names in DATA_COPY_RE and the CORRUPT
-  //     entry, so the copies kept aside are listed and aged out too;
+  //     entry, so the copies kept aside (.corrupt-<time>.bak and
+  //     .removed-<time>.bak) are listed and aged out there too;
   //   - STICK_STORES[id] added to STORES, and both ids to STORE_IDS.
   STORE_ID, FILE, SUGGESTIONS_STORE_ID, SUGGESTIONS_FILE, STICK_FILES: [FILE, SUGGESTIONS_FILE], STICK_STORES,
-  SCHEMA, SUGGESTIONS_SCHEMA, KEEP_MONTHS, KEEP_DAYS, MAX_CASES, MAX_SUGGESTIONS, MAX_SUGGESTION_CHARS, MAX_TOOLS, MIN_MONTH,
-  CASE_ID_RE, SUGGESTION_ID_RE, TOOL_RE,
+  SCHEMA, SUGGESTIONS_SCHEMA, KEEP_MONTHS, KEEP_DAYS, MAX_CASES, MAX_SUGGESTIONS, MAX_SUGGESTION_CHARS, MAX_COUNT, MIN_MONTH,
+  CASE_ID_RE, SUGGESTION_ID_RE,
 };

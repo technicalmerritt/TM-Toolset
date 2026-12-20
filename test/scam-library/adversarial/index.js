@@ -6,10 +6,11 @@
 // run by its own file name, so no test runs twice.
 //
 // These are the adversarial review's tests. A test whose name starts with
-// "BREAK" states the safe behaviour and FAILS today: it is the proof of a hole
-// the review found. A test whose name starts with "HOLDS" is an attack that was
-// tried and stopped. test/scam-library/index.js does not load this folder, so
-// the main suite stays green while the BREAK tests are open.
+// "FIXED" states the safe behaviour: it failed when the review was written
+// (it was named "BREAK" then) and passes since the fix round. "HOLDS" is an
+// attack that was tried and stopped from the start. "LIMIT" records something
+// the design does not do, on purpose. test/scam-library/index.js loads this
+// folder too, so `node --test test/scam-library/` runs everything.
 
 const fs = require('node:fs');
 const path = require('node:path');

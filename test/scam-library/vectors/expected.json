@@ -58,9 +58,9 @@
    "file": "good-06-every-contact-number.txt",
    "expect": "ok",
    "where": "",
-   "note": "Each allowed number, written exactly as in the contacts table, with words between them.",
-   "bytes": 535,
-   "sha256": "6bed15b86600b312a4a83c4c6bddf91d7fdaa054fa0c105a0306fb08beb1f2ce"
+   "note": "Each allowed number, written exactly as in the contacts table, each in a sentence of its own.",
+   "bytes": 546,
+   "sha256": "e27941f753272215586066661ae314d260a3bcea4fe1da16e567e69db611629b"
   },
   {
    "file": "good-07-ordinary-numbers.txt",
@@ -87,12 +87,12 @@
    "sha256": "4e19ddb0d54a5a7c6e1b1205f8dbfd4643fce1e02521516fb06be2df131857e4"
   },
   {
-   "file": "good-11-three-contact-numbers-in-a-row.txt",
+   "file": "good-11-contact-numbers-in-their-own-sentences.txt",
    "expect": "ok",
    "where": "",
-   "note": "Three contact numbers with a word between each. Nothing else is in the chain, so it is fine.",
-   "bytes": 250,
-   "sha256": "eb45cdd7d937aee9d04c81872de7650c25dad4181490ebd6ee1fec7907f5024e"
+   "note": "Three contact numbers, each in a sentence of its own, and \"e.g.\" in the middle of a sentence.",
+   "bytes": 285,
+   "sha256": "29832dfe11e58989fb1160d2108fa8723479bacc14689681fb37648a6deba8b5"
   },
   {
    "file": "good-10-five-lines.txt",
@@ -935,6 +935,78 @@
    "sha256": "48238f3eff73d0a22246d0653250b06e3fc9ee023d0608f26465d5dd5d81dfcb"
   },
   {
+   "file": "bad-web-18-dot-and-an-unlisted-ending.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "The word \"dot\" then an ending that is not on the short list. The word \"dot\" on its own is refused whatever follows.",
+   "bytes": 760,
+   "sha256": "281033b6c26bc78d6cb2df0f72ddad55ad2e3e1fb5480cfc4e4a0b7d918260d5"
+  },
+  {
+   "file": "bad-web-19-dot-with-hyphens.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "\"dot\" joined on with hyphens.",
+   "bytes": 761,
+   "sha256": "1e1805f3dce91b9b8e86ba393429f30fc2b836a6cda1ce73b3de6cdabad5fd29"
+  },
+  {
+   "file": "bad-web-20-dot-spaced-out.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "\"d o t\" spaced out.",
+   "bytes": 763,
+   "sha256": "6cd3c1f5380eb41755bee6bd110c3a67fdb6d388232d6ed0558fb0040b352d55"
+  },
+  {
+   "file": "bad-web-21-point.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "\"point\" in place of \"dot\".",
+   "bytes": 763,
+   "sha256": "8f3d18c3cde20950aa76f75796fa9eba7ce753e3bd4ce83378d1d3b2d5a801c3"
+  },
+  {
+   "file": "bad-web-22-w-w-w.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "\"w w w\" spaced out.",
+   "bytes": 763,
+   "sha256": "72a5f021bb2dd6ede6b687d566b0ec4ec26812b9bd84a2c521aa85bd7d17a827"
+  },
+  {
+   "file": "bad-web-23-at-in-brackets.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "\"(at)\", as in an email address written in words.",
+   "bytes": 766,
+   "sha256": "40d6aee5c7fe9566b4406195dc3c7474d4c7b1097df4a87de2d774d07c5d8aa2"
+  },
+  {
+   "file": "bad-web-24-space-dot-unlisted-ending.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "A space before the dot and an ending that is not on the short list.",
+   "bytes": 758,
+   "sha256": "d7317c6875387d230be954ba491b2e4e20099acdda3a887b973ee1c633adb092"
+  },
+  {
+   "file": "bad-web-25-dot-space-small-letter.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "A full stop, a space and a small letter. A new sentence starts with a capital, so this is read as an address.",
+   "bytes": 758,
+   "sha256": "dfbf6590f812dd0471f131b54f70843859f54ae4843ef7ee8575f95ad08d7360"
+  },
+  {
+   "file": "bad-web-26-dot-apart.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "The dot standing on its own.",
+   "bytes": 761,
+   "sha256": "a582d3c079c33f282f94f9e2d98e600a9e1e0076adf44a98f6bf338b549397dc"
+  },
+  {
    "file": "bad-phone-01-spaced.txt",
    "expect": "phone-number",
    "where": "tips.tip2",
@@ -1192,11 +1264,27 @@
   },
   {
    "file": "bad-phone-30-split-over-heading-and-message.txt",
-   "expect": "phone-number",
+   "expect": "spelt-number",
    "where": "alert",
-   "note": "The heading ends with a contact number and the message starts with more digits. Each passes alone; read together they are one number.",
-   "bytes": 713,
-   "sha256": "475e37ec230922875670b6826902dac19d5072aa556675dcc700176b0a691c77"
+   "note": "The heading ends with two number words and the message starts with two more. Each passes alone; read together they are a number spelt out.",
+   "bytes": 700,
+   "sha256": "46f2e404c5201ad365147e2b504c0bf4d77a03b7fe0a8e62198283c88b397a3c"
+  },
+  {
+   "file": "bad-phone-30b-contact-number-in-the-heading.txt",
+   "expect": "number-in-title",
+   "where": "alert.title",
+   "note": "A contact number in the heading. The heading is what the pop-up shows, so it carries no number at all, not even an allowed one.",
+   "bytes": 803,
+   "sha256": "b58e75607684c86d991591e00c20358f238d10e94d44d2817824c31c019853d7"
+  },
+  {
+   "file": "bad-phone-30c-any-digit-in-the-heading.txt",
+   "expect": "number-in-title",
+   "where": "alert.title",
+   "note": "One digit in the heading.",
+   "bytes": 796,
+   "sha256": "f4186d92208711bac9856dbfe87efce4a37591bbed4cbc74d047569adfc5e022"
   },
   {
    "file": "bad-phone-31-in-the-heading.txt",
@@ -1221,6 +1309,118 @@
    "note": "A phone number in the type title.",
    "bytes": 752,
    "sha256": "ee73a790c1f205c22bf8b077ca39d56c36e2d2f66a71b5af2807ee42232f3155"
+  },
+  {
+   "file": "bad-phone-34-extension-after-contact-number.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "A contact number with an extension. \"ext\" counts as a word that comes before a number.",
+   "bytes": 752,
+   "sha256": "f65eb16bd57b51ff368109ecf0b350854343bfb1bfe492a7811c3f5d75361a78"
+  },
+  {
+   "file": "bad-phone-35-option-after-contact-number.txt",
+   "expect": "number-beside-contact",
+   "where": "tips.tip2",
+   "note": "A contact number with a menu option. A contact number must be the only number in its sentence.",
+   "bytes": 754,
+   "sha256": "906a3a1a20fcdf19125148c7f8efaeea6ea908fb70f86191efe105e0d219c405"
+  },
+  {
+   "file": "bad-phone-36-key-in-after-contact-number.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "A contact number, then digits to key in, later in the same sentence. Refused twice over: as a number after \"key\", and as a second number beside a contact number.",
+   "bytes": 762,
+   "sha256": "3fa60f42d220aa1f18e72f075e870f5e05d953d33540315a7b395135943be8ca"
+  },
+  {
+   "file": "bad-phone-37-two-contact-numbers-one-sentence.txt",
+   "expect": "number-beside-contact",
+   "where": "tips.tip2",
+   "note": "Two contact numbers in one sentence can be read as steps to follow.",
+   "bytes": 745,
+   "sha256": "714cbc3505dd0357c69c799f01525262ef64b7b2cca04eac32e98006bf2a0200"
+  },
+  {
+   "file": "bad-phone-37b-three-contact-numbers-one-sentence.txt",
+   "expect": "number-beside-contact",
+   "where": "tips.tip2",
+   "note": "Three contact numbers in one sentence. This passed the first rules.",
+   "bytes": 763,
+   "sha256": "c8f9d1f4dd8c99f292ee036a4cba8dc89d633161d5650c041dd4087975e17cb6"
+  },
+  {
+   "file": "bad-phone-38-short-code-after-message.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "A short code after \"message\".",
+   "bytes": 745,
+   "sha256": "ab05a303a48ee41f0e411cb4f7ba9618bd2be70fa5a773ca5eab328592846495"
+  },
+  {
+   "file": "bad-phone-39-short-code-after-tap.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "A short number after \"tap\".",
+   "bytes": 750,
+   "sha256": "a97db373c2d1e3489b0fffd4247733e48c6548a806c6f85c5a380f1f184c0908"
+  },
+  {
+   "file": "bad-phone-40-spelt-with-words-between.txt",
+   "expect": "spelt-number",
+   "where": "tips.tip2",
+   "note": "A number spelt out with \"then\" between the pairs.",
+   "bytes": 792,
+   "sha256": "96d9952e32ba361173a2f5d4186845412bfa9efddaeaf4d21c4930d4fa9449be"
+  },
+  {
+   "file": "bad-phone-41-spelt-in-tens.txt",
+   "expect": "spelt-number",
+   "where": "tips.tip2",
+   "note": "A number spelt out in tens and hundreds.",
+   "bytes": 801,
+   "sha256": "261600809d3ba6bd10eaa09612cac4bac088576aa80b4e1e1da3281a31d0afea"
+  },
+  {
+   "file": "bad-phone-42-letters-only-lookalikes.txt",
+   "expect": "digit-lookalike",
+   "where": "tips.tip2",
+   "note": "Letters that pass for digits, with no real digit left: O for 0, S for 5, l and I for 1, b for 6, B for 8.",
+   "bytes": 748,
+   "sha256": "d5f23bacb1e393c6c9ca8f664a01dc3400e75c1a10a09663ccb06dfe084de110"
+  },
+  {
+   "file": "bad-phone-43-capitals-lookalike-next-to-digits.txt",
+   "expect": "digit-lookalike",
+   "where": "tips.tip2",
+   "note": "A word in capitals made of look-alike letters, next to a group of digits.",
+   "bytes": 757,
+   "sha256": "8f7b89ff001d6129c66ce54032f70869161d22f09f7d2f1b44cf3009b113e995"
+  },
+  {
+   "file": "bad-phone-44-split-over-how-lines.txt",
+   "expect": "phone-number",
+   "where": "alert.how",
+   "note": "A phone number split across the \"how it works\" lines. Each line passes alone; the tray shows them one under the other.",
+   "bytes": 675,
+   "sha256": "e71b5178f6c8f45cb6946970a4f0053b6680777242e6f2d8b605313e9233b8d1"
+  },
+  {
+   "file": "bad-phone-45-split-over-tips.txt",
+   "expect": "phone-number",
+   "where": "tips",
+   "note": "A phone number split across four tips. Each tip passes alone.",
+   "bytes": 255,
+   "sha256": "f5c70536ade12315b0df4965d2327b17c6f151ba2815fa883e51a28bc556f632"
+  },
+  {
+   "file": "bad-value-09c-type-id-spells-a-number.txt",
+   "expect": "type-id",
+   "where": "alert.type",
+   "note": "A type id made of number words. Three or more number words in an id are refused.",
+   "bytes": 818,
+   "sha256": "1570f1b344c6be0cbed14d0ea31d3ad2aa7a59baec2219003632ff414ba5d4c5"
   }
  ],
  "display": {
@@ -1343,11 +1543,11 @@
     ]
    }
   ],
-  "statusNote": "For a pack with made=2026-12 and an alert with expires=2027-01. tipsLive: the month is no later than made + 12. alertLive: tipsLive, and the month is from made - 1 to expires.",
+  "statusNote": "For a pack with made=2026-12 and an alert with expires=2027-01. tipsLive: the month is from made - 1 to made + 12. alertLive: tipsLive, and the month is no later than expires.",
   "status": [
    {
     "now": "2026-10",
-    "tipsLive": true,
+    "tipsLive": false,
     "alertLive": false
    },
    {
@@ -1382,7 +1582,7 @@
    },
    {
     "now": "2019-06",
-    "tipsLive": true,
+    "tipsLive": false,
     "alertLive": false
    }
   ],

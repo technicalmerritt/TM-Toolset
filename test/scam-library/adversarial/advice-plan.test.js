@@ -8,7 +8,8 @@
 // phone numbers and web addresses are the ones in the contacts table. The plan
 // is printed and handed to a customer, so it must not contradict itself and
 // must not carry anything typed in by hand that looks like a number to ring.
-// BREAK tests fail today. All names and numbers here are made up.
+// Tests named FIXED failed when the review was written (they were named BREAK)
+// and pass since the fix round. All names and numbers here are made up.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -156,7 +157,7 @@ test('HOLDS: changing a plan that was handed out does not change the next one', 
   assert.equal(JSON.stringify(P.buildPlan(job)), before);
 });
 
-test('BREAK: the step table is exported unfrozen, so any code in the app can put its own phone number into every later plan', () => {
+test('FIXED: the step table is exported unfrozen, so any code in the app can put its own phone number into every later plan', () => {
   // "Treat them as read-only" is a comment, not a lock. The table is the one place a number can be typed
   // straight into step text without going through the contacts table or any check.
   const rule = P.STEP_RULES.find((r) => r.id === 'report');
@@ -182,27 +183,27 @@ function contradiction(answers) {
   return { text: plan.youToldUs.text, flagged: plan.problems.length > 0, steps: plan.whatToDoNow.map((s) => s.id) };
 }
 
-test('BREAK: "No money was paid" plus a way of paying is printed as it stands, with no problem raised', () => {
+test('FIXED: "No money was paid" plus a way of paying is printed as it stands, with no problem raised', () => {
   const r = contradiction({ paymentMethod: ['none', 'credit-card'], lossBand: 'over-5000' });
   assert.ok(r.flagged || !/No money was paid/.test(r.text) || !/You paid by/.test(r.text), 'the sheet says: ' + r.text);
 });
 
-test('BREAK: "No money was paid" plus a loss of more than 5,000 pounds is printed as it stands', () => {
+test('FIXED: "No money was paid" plus a loss of more than 5,000 pounds is printed as it stands', () => {
   const r = contradiction({ paymentMethod: ['none'], lossBand: 'over-5000' });
   assert.ok(r.flagged || !(/No money was paid/.test(r.text) && /more than 5,000 pounds/.test(r.text)), 'the sheet says: ' + r.text);
 });
 
-test('BREAK: "You paid by bank transfer" plus "No money was lost" is printed as it stands, with a ring-your-bank step', () => {
+test('FIXED: "You paid by bank transfer" plus "No money was lost" is printed as it stands, with a ring-your-bank step', () => {
   const r = contradiction({ paymentMethod: ['bank-transfer'], lossBand: 'none' });
   assert.ok(r.flagged || !(/You paid by bank transfer/.test(r.text) && /No money was lost/.test(r.text)), 'the sheet says: ' + r.text + ' Steps: ' + r.steps.join(', '));
 });
 
-test('BREAK: "not known" ticked together with "none" and a card is printed as three statements', () => {
+test('FIXED: "not known" ticked together with "none" and a card is printed as three statements', () => {
   const r = contradiction({ paymentMethod: ['not-known', 'none', 'debit-card'] });
   assert.ok(r.flagged || !(/No money was paid/.test(r.text) && /debit card/.test(r.text)), 'the sheet says: ' + r.text);
 });
 
-test('BREAK: a way of paying given twice, or as "card" as well as "credit-card", is said twice', () => {
+test('FIXED: a way of paying given twice, or as "card" as well as "credit-card", is said twice', () => {
   const r = contradiction({ paymentMethod: ['card', 'credit-card', 'debit-card', 'recurring-card'], lossBand: '100-to-500' });
   const cardLines = (r.text.match(/You paid by[^.]*card[^.]*\./g) || []).length + (r.text.match(/card payment/gi) || []).length;
   assert.ok(r.flagged || cardLines <= 2, 'the sheet says: ' + r.text);
@@ -226,17 +227,17 @@ test('HOLDS: a name that is plainly a phone number, a web address or a sentence 
   }
 });
 
-test('BREAK: the name answer prints a phone number on the customer sheet when the digits are in pairs', () => {
+test('FIXED: the name answer prints a phone number on the customer sheet when the digits are in pairs', () => {
   const printed = ['Ring 07-70-09-00-12-3 now', 'HP on 07 70 09 00 12 3', 'A 0 7 7 0 0 9 0 0 1 2 3'].map(nameOnSheet).filter(Boolean);
   assert.deepEqual(printed, [], 'the only phone numbers on a sheet should be the ones in the contacts table');
 });
 
-test('BREAK: the name answer prints a web address on the customer sheet when the dots are hyphens or the word "dot"', () => {
+test('FIXED: the name answer prints a web address on the customer sheet when the dots are hyphens or the word "dot"', () => {
   const printed = ['www-refund-desk-example-com', 'refund-desk dot com', 'refund desk dot co dot uk'].map(nameOnSheet).filter(Boolean);
   assert.deepEqual(printed, []);
 });
 
-test('BREAK: the name answer lets the sheet call a named company fraudsters', () => {
+test('FIXED: the name answer lets the sheet call a named company fraudsters', () => {
   const printed = ['Example Ltd who are fraudsters', 'Example Ltd the scammers', 'the crooks at Example Ltd'].map(nameOnSheet).filter(Boolean);
   assert.deepEqual(printed, [], 'never call a named company a fraudster');
 });
@@ -245,12 +246,12 @@ test('BREAK: the name answer lets the sheet call a named company fraudsters', ()
 // Smaller things
 // ---------------------------------------------------------------------------
 
-test('BREAK: answers are read through the prototype chain, so an inherited answer is used as if it had been given', () => {
+test('FIXED: answers are read through the prototype chain, so an inherited answer is used as if it had been given', () => {
   const plan = P.buildPlan({ answers: Object.create({ connected: 'yes', paymentMethod: ['bank-transfer'] }) });
   assert.equal(plan.youToldUs.text.includes('connected'), false, 'the sheet says: ' + plan.youToldUs.text);
 });
 
-test('BREAK: on a busy job the shop\'s own "we recommend reinstalling Windows" (or the password step) is folded into the one-line "Also" step', () => {
+test('FIXED: on a busy job the shop\'s own "we recommend reinstalling Windows" (or the password step) is folded into the one-line "Also" step', () => {
   // The reinstall recommendation is the one step only the shop can give, and it comes with reasons. When six
   // more urgent steps exist it loses its own step, its title and its reasons, and becomes half a line.
   const plan = P.buildPlan({
@@ -263,7 +264,7 @@ test('BREAK: on a busy job the shop\'s own "we recommend reinstalling Windows" (
   assert.deepEqual(folded, [], 'folded into "Also": ' + (also ? also.merged.join(', ') + ' => "' + also.body + '"' : ''));
 });
 
-test('BREAK: an answer id the library has but the sentence tables lack is dropped without a word and without a problem', () => {
+test('FIXED: an answer id the library has but the sentence tables lack is dropped without a word and without a problem', () => {
   const silent = [];
   for (const channel of CHANNEL) {
     const plan = P.buildPlan({ answers: { channel } });

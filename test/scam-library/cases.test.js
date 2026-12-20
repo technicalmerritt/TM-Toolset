@@ -19,6 +19,8 @@ const cases = require(path.join(DIR, 'cases.js'));
 const lib = require(path.join(DIR, 'library.js'));
 
 const MARK = 'ZZMARK';
+// Program names as the PC check would report them. Since the review's fix round a case holds no program
+// names at all (only the library's remote_tool tag), so these are only ever sent to show they are dropped.
 const TOOLS = ['AnyDesk', 'UltraViewer', 'TeamViewer', 'Supremo', 'GoTo Resolve (GoToAssist)'];
 // Local time, mid-month, so the month does not depend on the time zone.
 const at = (y, m, d) => new Date(y, m - 1, d || 15, 12).getTime();
@@ -33,13 +35,12 @@ function tempDir(t) {
 function setup(t, extra) {
   const dir = (extra && extra.dir) || tempDir(t);
   const events = [];
-  const opts = Object.assign({ fs, dir, tools: TOOLS, now: () => NOW, onEvent: (name, counts) => events.push([name, counts]) }, extra || {});
+  const opts = Object.assign({ fs, dir, now: () => NOW, onEvent: (name, counts) => events.push([name, counts]) }, extra || {});
   return { dir, events, store: cases.createStore(opts), file: path.join(dir, cases.FILE), sfile: path.join(dir, cases.SUGGESTIONS_FILE) };
 }
 const good = (over) => Object.assign({
   month: '2026-12', typeId: 'fake-support-number', lossBand: '100-to-500',
   tags: { channel: 'search-result', pretended_to_be: 'device-maker', hook: 'customer-wanted-help', asked_for: ['remote-access', 'card-payment'], payment_method: 'debit-card', remote_tool: 'ultraviewer', outcome: 'money-lost-claim-open' },
-  tools: ['UltraViewer'],
 }, over || {});
 const readCases = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 // Everything in a folder, as one string (names and contents).
@@ -68,7 +69,7 @@ function assertOnlyLibraryIds(db) {
   assert.deepEqual(Object.keys(db).sort(), ['cases', 'schema']);
   assert.equal(db.schema, cases.SCHEMA);
   for (const c of db.cases) {
-    for (const k of Object.keys(c)) assert.ok(['id', 'v', 'month', 'type', 'loss_band', 'tags', 'tools'].includes(k), 'unexpected field ' + k);
+    for (const k of Object.keys(c)) assert.ok(['id', 'v', 'month', 'type', 'loss_band', 'tags'].includes(k), 'unexpected field ' + k);
     assert.match(c.id, cases.CASE_ID_RE);
     assert.equal(c.v, 1);
     assert.match(c.month, /^\d{4}-(0[1-9]|1[0-2])$/);
@@ -80,14 +81,13 @@ function assertOnlyLibraryIds(db) {
       if (ALL_LISTS[k].pick === 'many') { assert.ok(Array.isArray(c.tags[k]) && c.tags[k].length > 0); for (const v of c.tags[k]) assert.ok(ids.includes(v)); }
       else assert.ok(typeof c.tags[k] === 'string' && ids.includes(c.tags[k]));
     }
-    if ('tools' in c) { assert.ok(Array.isArray(c.tools) && c.tools.length > 0 && c.tools.length <= cases.MAX_TOOLS); for (const n of c.tools) assert.ok(TOOLS.includes(n), 'tool not on the allow-list'); }
   }
 }
 
 // ---------------------------------------------------------------------------
 // Months
 // ---------------------------------------------------------------------------
-test('months: monthOf, monthLabel, monthEnd, isMonth', () => {
+test('months: monthOf, monthLabel, monthStart, isMonth', () => {
   assert.equal(cases.monthOf(at(2026, 12, 20)), '2026-12');
   assert.equal(cases.monthOf(new Date(2027, 0, 3, 12)), '2027-01');
   assert.equal(cases.monthOf(NaN), '');
@@ -97,16 +97,17 @@ test('months: monthOf, monthLabel, monthEnd, isMonth', () => {
   assert.equal(cases.monthLabel(null), '');
   for (const ok of ['2026-01', '2026-12', '2031-07']) assert.equal(cases.isMonth(ok), true);
   for (const bad of ['2026-00', '2026-13', '2026-1', '26-12', '2026-12-01', ' 2026-12', '2026-12 ', 202612, null, ['2026-12'], '２０２６-12']) assert.equal(cases.isMonth(bad), false);
-  // The last moment of the month, but never later than "now".
-  assert.equal(cases.monthEnd('2026-11', NOW), new Date(2026, 11, 1).getTime() - 1);
-  assert.equal(cases.monthEnd('2026-12', NOW), NOW);
-  assert.ok(Number.isNaN(cases.monthEnd('2026-13', NOW)));
+  // The first moment of the month: the date a case is aged from, so it is never kept longer than 24 months.
+  assert.equal(cases.monthStart('2026-11'), new Date(2026, 10, 1).getTime());
+  assert.equal(cases.monthStart('2026-12'), new Date(2026, 11, 1).getTime());
+  assert.ok(Number.isNaN(cases.monthStart('2026-13')));
+  assert.equal(cases.monthEnd, undefined, 'the old "end of the month" date kept a case up to a month too long');
 });
 
 // ---------------------------------------------------------------------------
 // Saving a case
 // ---------------------------------------------------------------------------
-test('addCase saves one case holding only library ids, the month and allow-listed tools', async (t) => {
+test('addCase saves one case holding only library ids and the month', async (t) => {
   const { store, file, events } = setup(t);
   const r = await store.addCase(good());
   assert.equal(r.ok, true);
@@ -116,16 +117,16 @@ test('addCase saves one case holding only library ids, the month and allow-liste
   assert.equal(r.corrupt, false);
   assert.equal(r.keptAside, false);
   assert.equal(r.ignored, 0);
-  assert.equal(r.toolsDropped, 0);
+  assert.equal(r.aged, 0);
+  assert.equal('toolsDropped' in r, false);
   const db = readCases(file);
   assertOnlyLibraryIds(db);
   assert.deepEqual(db.cases, [{
     id: r.id, v: 1, month: '2026-12', type: 'fake-support-number', loss_band: '100-to-500',
     tags: { channel: 'search-result', pretended_to_be: 'device-maker', hook: 'customer-wanted-help', asked_for: ['remote-access', 'card-payment'], payment_method: 'debit-card', remote_tool: 'ultraviewer', outcome: 'money-lost-claim-open' },
-    tools: ['UltraViewer'],
   }]);
   assert.deepEqual(r.record, db.cases[0]);
-  assert.deepEqual(events, [['case-saved', { cases: 1, capped: 0, invalid: 0, toolsDropped: 0, ignored: 0 }]]);
+  assert.deepEqual(events, [['case-saved', { cases: 1, capped: 0, invalid: 0, ignored: 0, aged: 0 }]]);
   // Only the two data files this module owns are ever made.
   assert.deepEqual(fs.readdirSync(path.dirname(file)), [cases.FILE]);
 });
@@ -201,7 +202,7 @@ test('addCase: replaces keeps the same id, so a job opened again is not counted 
   const { store, file } = setup(t);
   const a = await store.addCase(good());
   await store.addCase(good({ typeId: 'romance-scam' }));
-  const b = await store.addCase(good({ lossBand: 'over-5000', tools: ['AnyDesk'] }), { replaces: a.id });
+  const b = await store.addCase(good({ lossBand: 'over-5000' }), { replaces: a.id });
   assert.equal(b.ok, true);
   assert.equal(b.id, a.id);
   assert.equal(b.replaced, true);
@@ -209,7 +210,6 @@ test('addCase: replaces keeps the same id, so a job opened again is not counted 
   const db = readCases(file);
   assert.equal(db.cases[0].id, a.id);
   assert.equal(db.cases[0].loss_band, 'over-5000');
-  assert.deepEqual(db.cases[0].tools, ['AnyDesk']);
   // An id that is not there, or is not an id at all, just adds a case.
   const c = await store.addCase(good(), { replaces: 'c-00000000' });
   assert.equal(c.replaced, false);
@@ -234,12 +234,14 @@ test('addCase: the month must be a real, recent YYYY-MM', async (t) => {
   assert.equal((await tryMonth('2026-01')).ok, true);
   assert.equal(readCases(file).cases.length, 2);
 
-  // 24 months back is still kept; a month before that would be removed at once.
+  // 23 months back is still kept; a month 24 back would be removed at once (a case from June 2026 goes on 1 June 2028).
   const later = setup(t, { now: () => at(2028, 6, 10) });
-  assert.equal((await later.store.addCase(good({ month: '2026-06' }))).ok, true);
-  const old = await later.store.addCase(good({ month: '2026-05' }));
-  assert.equal(old.ok, false);
-  assert.equal(old.code, 'month-old');
+  assert.equal((await later.store.addCase(good({ month: '2026-07' }))).ok, true);
+  for (const month of ['2026-06', '2026-05']) {
+    const old = await later.store.addCase(good({ month }));
+    assert.equal(old.ok, false, month);
+    assert.equal(old.code, 'month-old');
+  }
 });
 
 test('addCase: a PC whose clock is years behind cannot date a case', async (t) => {
@@ -303,8 +305,6 @@ const REFUSED = [
   ['a list inside the ticked answers', good({ tags: { asked_for: [['remote-access']] } })],
   ['an object among the ticked answers', good({ tags: { asked_for: [{ id: 'remote-access', name: MARK }] } })],
   ['far too many ticked answers', good({ tags: { asked_for: new Array(500).fill('remote-access') } })],
-  ['tools as a string', good({ tools: 'AnyDesk, ' + MARK })],
-  ['tools as an object', good({ tools: { 0: 'AnyDesk', note: MARK } })],
 ];
 
 test('attack: every malformed case is refused, nothing is written, and nothing sent is echoed back or logged', async (t) => {
@@ -336,58 +336,41 @@ test('attack: extra fields on a good case are left out, and only counted', async
   const r = await store.addCase(input);
   assert.equal(r.ok, true);
   assert.equal(r.ignored, 18);
+  // "tools" is one more field that is not part of a case now, in whatever shape it is sent.
+  for (const tools of [['AnyDesk'], 'AnyDesk, ' + MARK, { 0: 'AnyDesk', note: MARK }, new Array(5000).fill(MARK)]) {
+    const withTools = await store.addCase(good({ tools }));
+    assert.equal(withTools.ok, true);
+    assert.equal(withTools.ignored, 1);
+    assert.equal('tools' in withTools.record, false);
+  }
   const all = everything(dir);
   for (const bad of [MARK, '07700', '900123', '48123', '1499', '1,499', 'example.invalid', '2026-12-15', 'Road', 'backed_member', 'source']) assert.ok(!all.includes(bad), bad + ' reached the stick');
   assertOnlyLibraryIds(readCases(file));
   assert.ok(!JSON.stringify(r).includes(MARK));
   assert.ok(!JSON.stringify(events).includes(MARK));
-  assert.deepEqual(Object.keys(readCases(file).cases[0]), ['id', 'v', 'month', 'type', 'loss_band', 'tags', 'tools']);
+  for (const c of readCases(file).cases) assert.deepEqual(Object.keys(c), ['id', 'v', 'month', 'type', 'loss_band', 'tags']);
 });
 
-test('attack: a tool name is kept only when it is on the allow-list, in the allow-list\'s own spelling', async (t) => {
-  const { store, dir, file } = setup(t);
-  const r = await store.addCase(good({
-    tools: ['anydesk', '  ULTRAVIEWER ', 'AnyDesk', 'Mrs ' + MARK, 'AnyDesk ' + MARK, 'AnyDesk (id 987 654 321)', 'C:\\Users\\' + MARK + '\\AnyDesk.exe',
-      { name: 'AnyDesk' }, ['AnyDesk'], 7, null, 'zzmark@example.invalid', 'goto resolve (gotoassist)', 'TeamViewer\u0000' + MARK],
-  }));
-  assert.equal(r.ok, true);
-  assert.deepEqual(readCases(file).cases[0].tools, ['AnyDesk', 'UltraViewer', 'GoTo Resolve (GoToAssist)']);
-  assert.equal(r.toolsDropped, 10);
-  assert.ok(!everything(dir).includes(MARK));
-  assert.ok(!/987|example\.invalid|Users/.test(everything(dir)));
-
-  // A very long list is cut off, never stored whole.
-  const many = await store.addCase(good({ tools: new Array(5000).fill(MARK).concat(['AnyDesk']) }));
-  assert.equal(many.ok, true);
-  assert.equal('tools' in readCases(file).cases[1], false);
-  assert.equal(many.toolsDropped, 5001);
-  assert.ok(!everything(dir).includes(MARK));
+test('attack: no program name is kept, whatever is sent and whatever allow-list is passed', async (t) => {
+  // The review found that a "tool name" could carry a name, a house number and a sum, because the allow-list
+  // was taken on trust. A case now holds the library's remote_tool tag and nothing typed or passed in.
+  const sent = ['anydesk', '  ULTRAVIEWER ', 'AnyDesk', 'Mrs ' + MARK, 'AnyDesk ' + MARK, 'AnyDesk (id 987 654 321)', 'C:\\Users\\' + MARK + '\\AnyDesk.exe',
+    { name: 'AnyDesk' }, ['AnyDesk'], 7, null, 'zzmark@example.invalid', 'goto resolve (gotoassist)', 'TeamViewer\u0000' + MARK];
+  for (const extra of [{}, { tools: TOOLS }, { tools: () => sent }, { tools: thrower }]) {
+    const { store, dir, file } = setup(t, extra);
+    const r = await store.addCase(good({ tools: sent }));
+    assert.equal(r.ok, true);
+    assert.equal(r.ignored, 1);
+    assert.equal('tools' in readCases(file).cases[0], false);
+    assert.equal(readCases(file).cases[0].tags.remote_tool, 'ultraviewer', 'the library tag is what records the program');
+    assert.ok(!everything(dir).includes(MARK));
+    assert.ok(!/987|example\.invalid|Users|AnyDesk/.test(everything(dir)));
+  }
+  assert.equal(cases.toolAllowList, undefined);
+  assert.equal(cases.MAX_TOOLS, undefined);
 });
 
-test('attack: with no allow-list no tool name is kept, and a bad allow-list entry is not trusted', async (t) => {
-  const none = setup(t, { tools: undefined });
-  const a = await none.store.addCase(good({ tools: ['AnyDesk', MARK] }));
-  assert.equal(a.ok, true);
-  assert.equal(a.toolsDropped, 2);
-  assert.equal('tools' in readCases(none.file).cases[0], false);
-
-  // Entries that are not a plain program name are ignored even on the list.
-  const odd = ['AnyDesk', 'Mrs ' + MARK + ' 07700900123', 'zzmark@example.invalid', 'C:\\' + MARK, MARK + '\n' + MARK, 'x'.repeat(41), '', 7, null, { name: 'Supremo' }, 'Job 48123'];
-  const bad = setup(t, { tools: () => odd });
-  const b = await bad.store.addCase(good({ tools: odd }));
-  assert.equal(b.ok, true);
-  assert.deepEqual(readCases(bad.file).cases[0].tools, ['AnyDesk']);
-  assert.ok(!everything(bad.dir).includes(MARK));
-  assert.deepEqual([...cases.toolAllowList(odd).values()], ['AnyDesk']);
-  assert.deepEqual([...cases.toolAllowList(MARK).values()], []);
-});
-
-test('attack: the allow-list or the clock throwing does not escape, and nothing is saved', async (t) => {
-  const a = setup(t, { tools: thrower });
-  const r = await a.store.addCase(good());
-  assert.equal(r.ok, false);
-  assert.ok(!JSON.stringify(r).includes(MARK));
-  assert.deepEqual(fs.readdirSync(a.dir), []);
+test('attack: the clock or the folder throwing does not escape, and nothing is saved', async (t) => {
   const b = setup(t, { now: thrower });
   for (const call of [() => b.store.addCase(good()), () => b.store.addSuggestion('A new kind of scam'), () => b.store.prune()]) {
     const res = await call();
@@ -397,7 +380,7 @@ test('attack: the allow-list or the clock throwing does not escape, and nothing 
   assert.deepEqual(fs.readdirSync(b.dir), []);
   // Counting does not need the clock.
   assert.equal((await b.store.stats()).ok, true);
-  const c = { store: cases.createStore({ fs, dir: thrower, tools: TOOLS, now: () => NOW }) };
+  const c = { store: cases.createStore({ fs, dir: thrower, now: () => NOW }) };
   for (const call of [() => c.store.addCase(good()), () => c.store.addSuggestion('A new kind of scam'), () => c.store.stats(), () => c.store.prune(), () => c.store.listSuggestions(), () => c.store.removeSuggestion('s-00000000')]) {
     const res = await call();
     assert.equal(res.ok, false);
@@ -407,7 +390,7 @@ test('attack: the allow-list or the clock throwing does not escape, and nothing 
 
 test('attack: a case file edited by hand is not trusted: odd records are not counted and are not written back', async (t) => {
   const { store, file, dir } = setup(t);
-  const ok1 = { id: 'c-0000000a', v: 1, month: '2026-10', type: 'romance-scam', loss_band: 'over-5000', tags: { channel: 'social-media' }, tools: ['AnyDesk'] };
+  const ok1 = { id: 'c-0000000a', v: 1, month: '2026-10', type: 'romance-scam', loss_band: 'over-5000', tags: { channel: 'social-media' } };
   const planted = [
     ok1,
     { id: 'c-0000000b', v: 1, month: '2026-10', type: 'romance-scam', loss_band: 'over-5000', tags: {}, name: MARK, ticket: 48123 }, // extra fields: kept, without them
@@ -443,7 +426,8 @@ test('attack: a case file edited by hand is not trusted: odd records are not cou
   assertOnlyLibraryIds(db);
   assert.deepEqual(db.cases.map((c) => c.id), ['c-0000000a', 'c-0000000b', 'c-00000013', r.id]);
   assert.deepEqual(db.cases[0], ok1);
-  assert.deepEqual(db.cases[2].tools, ['Supremo']);
+  assert.equal('tools' in db.cases[2], false, 'a "tools" list saved by an earlier build is left behind when the file is next written');
+  assert.ok(!/Supremo|48123/.test(fs.readFileSync(file, 'utf8')));
   assert.ok(!fs.readFileSync(file, 'utf8').includes(MARK));
   // The file as it was is kept beside it, not lost.
   const copies = fs.readdirSync(dir).filter((n) => /^scam-cases\.json\.corrupt-\d{10,16}\.bak$/.test(n));
@@ -468,7 +452,7 @@ test('missing file: stats gives zeros for every type and group, with a flag, and
   for (const id of Object.keys(s.groups)) assert.deepEqual(s.groups[id], { count: 0, firstMonth: null, lastMonth: null });
   assert.deepEqual(fs.readdirSync(dir), []);
   const p = await store.prune();
-  assert.deepEqual(p, { ok: true, clock: true, corrupt: false, removed: 0, suggestionsRemoved: 0 });
+  assert.deepEqual(p, { ok: true, clock: true, corrupt: false, removed: 0, suggestionsRemoved: 0, dropped: 0, putBack: 0, copiesRemoved: 0 });
   assert.deepEqual(fs.readdirSync(dir), []);
 });
 
@@ -729,42 +713,51 @@ test('the list is capped: the oldest months go first, never the case just saved'
 // ---------------------------------------------------------------------------
 // Counts
 // ---------------------------------------------------------------------------
-test('stats: per type count, first and last month, top three tools, usual loss band; totals per group', async (t) => {
+test('stats: per type count, first and last month, top three remote-control programs (library tag ids), usual loss band; totals per group', async (t) => {
   const { store } = setup(t);
-  const add = (typeId, month, lossBand, tools) => store.addCase({ month, typeId, lossBand, tools });
-  await add('amazon-prime-refund-call', '2026-11', '500-to-5000', ['AnyDesk', 'UltraViewer']);
-  await add('amazon-prime-refund-call', '2026-10', '500-to-5000', ['AnyDesk']);
-  await add('amazon-prime-refund-call', '2026-12', 'under-100', ['AnyDesk', 'TeamViewer', 'Supremo']);
-  await add('amazon-prime-refund-call', '2026-12', 'not-said', ['UltraViewer', 'Supremo']);
-  await add('amazon-prime-refund-call', '2026-12', 'not-said', []);
+  // The program comes from the library's remote_tool tag: an id from a closed list, never a typed name.
+  const add = (typeId, month, lossBand, tool) => store.addCase({ month, typeId, lossBand, tags: tool ? { remote_tool: tool } : {} });
+  await add('amazon-prime-refund-call', '2026-11', '500-to-5000', 'anydesk');
+  await add('amazon-prime-refund-call', '2026-10', '500-to-5000', 'anydesk');
+  await add('amazon-prime-refund-call', '2026-12', 'under-100', 'anydesk');
+  await add('amazon-prime-refund-call', '2026-12', 'not-said', 'ultraviewer');
+  await add('amazon-prime-refund-call', '2026-12', 'not-said', 'ultraviewer');
+  await add('amazon-prime-refund-call', '2026-12', 'not-said', 'supremo');
+  await add('amazon-prime-refund-call', '2026-12', 'not-said', 'supremo');
+  await add('amazon-prime-refund-call', '2026-12', 'not-said', 'teamviewer');
+  await add('amazon-prime-refund-call', '2026-12', 'not-said', 'none');
+  await add('amazon-prime-refund-call', '2026-12', 'not-said', 'not-known');
   await add('amazon-prime-refund-call', '2026-12', 'not-said', undefined);
-  await add('microsoft-cold-call', '2026-09', 'none', ['Supremo']);
-  await add('scareware-popup', '2026-12', 'none', []);
+  await add('microsoft-cold-call', '2026-09', 'none', 'supremo');
+  await add('scareware-popup', '2026-12', 'none', undefined);
 
   const s = await store.stats();
   assert.equal(s.ok, true);
   assert.equal(s.missing, false);
-  assert.equal(s.total, 8);
+  assert.equal(s.total, 13);
+  assert.equal(s.tooOld, 0);
+  assert.equal(s.futureDated, 0);
   assert.equal(s.firstMonth, '2026-09');
   assert.equal(s.lastMonth, '2026-12');
   const a = s.types['amazon-prime-refund-call'];
-  assert.equal(a.count, 6);
+  assert.equal(a.count, 11);
   assert.equal(a.firstMonth, '2026-10');
   assert.equal(a.lastMonth, '2026-12');
-  // Most seen first; equal counts in name order; three at most.
-  assert.deepEqual(a.tools, [{ name: 'AnyDesk', count: 3 }, { name: 'Supremo', count: 2 }, { name: 'UltraViewer', count: 2 }]);
+  // Most seen first; equal counts in id order; three at most; "none" and "not known" are not programs.
+  assert.deepEqual(a.tools, [{ id: 'anydesk', count: 3 }, { id: 'supremo', count: 2 }, { id: 'ultraviewer', count: 2 }]);
+  for (const x of a.tools) assert.ok(lib.getCaseTags().case_tags.remote_tool.values.some((v) => v.id === x.id), 'a tag id the library can turn into a label');
   // "Would rather not say" was chosen most, but it is not a band.
   assert.equal(a.lossBand, '500-to-5000');
-  assert.deepEqual(a.lossBands, { 'under-100': 1, '500-to-5000': 2, 'not-said': 3 });
-  assert.deepEqual(s.types['microsoft-cold-call'], { count: 1, firstMonth: '2026-09', lastMonth: '2026-09', tools: [{ name: 'Supremo', count: 1 }], lossBand: 'none', lossBands: { none: 1 } });
+  assert.deepEqual(a.lossBands, { 'under-100': 1, '500-to-5000': 2, 'not-said': 8 });
+  assert.deepEqual(s.types['microsoft-cold-call'], { count: 1, firstMonth: '2026-09', lastMonth: '2026-09', tools: [{ id: 'supremo', count: 1 }], lossBand: 'none', lossBands: { none: 1 } });
   assert.deepEqual(s.types['romance-scam'], { count: 0, firstMonth: null, lastMonth: null, tools: [], lossBand: null, lossBands: {} });
-  assert.deepEqual(s.groups['rang-me'], { count: 7, firstMonth: '2026-09', lastMonth: '2026-12' });
+  assert.deepEqual(s.groups['rang-me'], { count: 12, firstMonth: '2026-09', lastMonth: '2026-12' });
   assert.deepEqual(s.groups['on-screen'], { count: 1, firstMonth: '2026-12', lastMonth: '2026-12' });
   assert.deepEqual(s.groups.money, { count: 0, firstMonth: null, lastMonth: null });
   assert.equal(Object.values(s.groups).reduce((n, g) => n + g.count, 0), s.total);
   assert.equal(Object.values(s.types).reduce((n, x) => n + x.count, 0), s.total);
   // What the library screen shows.
-  assert.equal(a.count + ' seen by us since ' + cases.monthLabel(a.firstMonth), '6 seen by us since Oct 2026');
+  assert.equal(a.count + ' seen by us since ' + cases.monthLabel(a.firstMonth), '11 seen by us since Oct 2026');
 });
 
 test('stats: the usual loss band on a tie is the larger loss; only "not said" gives none', () => {
@@ -798,30 +791,80 @@ test('stats and addCase: a library that cannot be loaded gives a result, not an 
 // ---------------------------------------------------------------------------
 // Pruning
 // ---------------------------------------------------------------------------
-test('prune removes cases more than 24 months old and leaves the rest exactly as they were', async (t) => {
-  const { store, file } = setup(t, { now: () => at(2027, 1, 5) });
+test('prune removes a case in the month 24 months after its own, and leaves the rest exactly as they were', async (t) => {
+  const { store, file, dir } = setup(t, { now: () => at(2027, 1, 5) });
   for (const month of ['2026-01', '2026-02', '2026-03', '2026-12', '2027-01']) assert.equal((await store.addCase(good({ month }))).ok, true);
   const before = readCases(file);
+  const NOTHING = { ok: true, clock: true, corrupt: false, removed: 0, suggestionsRemoved: 0, dropped: 0, putBack: 0, copiesRemoved: 0 };
 
-  // Nothing is old enough yet.
-  assert.deepEqual(await store.prune(), { ok: true, clock: true, corrupt: false, removed: 0, suggestionsRemoved: 0 });
-  // In February 2028, February 2026 is exactly 24 months back and is kept.
-  const a = await store.prune(at(2028, 2, 1));
+  // Nothing is old enough yet, right up to the last moment of December 2027.
+  assert.deepEqual(await store.prune(), NOTHING);
+  assert.deepEqual(await store.prune(new Date(2027, 11, 31, 23, 59)), NOTHING);
+  // On 1 January 2028 the case from January 2026 goes: never kept longer than 24 months.
+  const a = await store.prune(new Date(2028, 0, 1, 0, 0));
   assert.equal(a.ok, true);
   assert.equal(a.removed, 1);
   assert.deepEqual(readCases(file).cases, before.cases.slice(1));
-  // A Date works too. March 2028: February 2026 goes.
-  const b = await store.prune(new Date(2028, 2, 31, 23, 59));
+  // What was removed is held beside the list for 30 days, in case the clock was wrong.
+  const held = fs.readdirSync(dir).filter((n) => /^scam-cases\.json\.removed-\d{10,16}\.bak$/.test(n));
+  assert.equal(held.length, 1);
+  // A Date works too. February 2028: February 2026 goes.
+  const b = await store.prune(new Date(2028, 1, 29, 23, 59));
   assert.equal(b.removed, 1);
+  assert.equal(b.copiesRemoved, 1, 'the copy from 1 January is over 30 days old by now, so it is cleared away');
   assert.deepEqual(readCases(file).cases, before.cases.slice(2));
   // Nothing to do: the file is not rewritten.
   const stamp = fs.statSync(file).mtimeMs;
-  assert.equal((await store.prune(at(2028, 3, 31))).removed, 0);
+  assert.equal((await store.prune(new Date(2028, 1, 29, 23, 59))).removed, 0);
   assert.equal(fs.statSync(file).mtimeMs, stamp);
-  // Far in the future, everything goes and an empty list is left.
+  // Far in the future, everything goes, an empty list is left, and the copy from February (now over 30 days old) goes too.
   const c = await store.prune(at(2031, 6));
   assert.equal(c.removed, 3);
+  assert.equal(c.copiesRemoved, 1);
+  assert.equal(fs.readdirSync(dir).filter((n) => /\.removed-\d+\.bak$/.test(n)).length, 1, 'only the newest copy is left');
   assert.deepEqual(readCases(file), { schema: cases.SCHEMA, cases: [] });
+});
+
+test('prune: a clock that jumped ahead does not lose the list for good, and old copies do not pile up', async (t) => {
+  const { store, file, dir } = setup(t);
+  for (const month of ['2026-10', '2026-11', '2026-12']) await store.addCase(good({ month }));
+  const before = readCases(file).cases;
+  // A PC whose clock is three years ahead empties the list ...
+  const ahead = await store.prune(at(2029, 12, 20));
+  assert.equal(ahead.removed, 3);
+  assert.deepEqual(readCases(file).cases, []);
+  assert.equal(fs.readdirSync(dir).filter((n) => /\.removed-\d+\.bak$/.test(n)).length, 1);
+  // ... and the next prune on a PC with the right date puts them back (the copy is dated in that PC's future).
+  const back = await store.prune(NOW);
+  assert.equal(back.putBack, 3);
+  assert.deepEqual(readCases(file).cases.map((c) => c.id).sort(), before.map((c) => c.id).sort());
+  assert.equal(fs.readdirSync(dir).filter((n) => /\.removed-\d+\.bak$/.test(n)).length, 0);
+  // Without readdir on the fs passed in, the put-back and the sweep are skipped and nothing throws.
+  const plain = cases.createStore({ fs: fsWith({ readdir: undefined }), dir, now: () => NOW });
+  assert.equal((await plain.prune()).ok, true);
+});
+
+test('stats hides cases that are too old or dated in the future, and says how many', async (t) => {
+  const { store, file } = setup(t);
+  for (const month of ['2026-01', '2026-06', '2026-12']) await store.addCase(good({ month }));
+  // Thirty months on, with no prune having run: the old ones are not counted.
+  const later = cases.createStore({ fs, dir: path.dirname(file), now: () => at(2028, 7, 1) });
+  const s = await later.stats();
+  assert.equal(s.total, 1);
+  assert.equal(s.tooOld, 2);
+  assert.equal(s.firstMonth, '2026-12');
+  assert.equal(readCases(file).cases.length, 3, 'reading the counts changes nothing');
+  // A case saved while a clock was ahead is not counted as "the latest month" on a PC with the right date.
+  const early = cases.createStore({ fs, dir: path.dirname(file), now: () => at(2026, 3, 1) });
+  const e = await early.stats();
+  assert.equal(e.futureDated, 2);
+  assert.equal(e.total, 1);
+  assert.equal(e.lastMonth, '2026-01');
+  // The next save ages the old ones out without anything else calling prune().
+  const saved = await later.addCase(good({ month: '2028-07' }));
+  assert.equal(saved.ok, true);
+  assert.equal(saved.aged, 2);
+  assert.deepEqual(readCases(file).cases.map((c) => c.month), ['2026-12', '2028-07']);
 });
 
 test('prune does nothing when the clock cannot be trusted', async (t) => {
@@ -843,13 +886,17 @@ test('prune does nothing when the clock cannot be trusted', async (t) => {
 
 test('pruneCases: the same rule as a pure function', () => {
   const list = ['2026-01', '2026-06', '2026-07', '2027-01'].map((month, i) => ({ id: 'c-0000000' + i, month }));
-  const r = cases.pruneCases(list, at(2028, 7, 1));
+  // In June 2028 the case from June 2026 goes (24 months on); July 2026 stays until July 2028.
+  const r = cases.pruneCases(list, new Date(2028, 5, 30, 23, 59));
   assert.equal(r.clock, true);
   assert.equal(r.removed, 2);
   assert.deepEqual(r.kept.map((c) => c.month), ['2026-07', '2027-01']);
+  assert.deepEqual(cases.pruneCases(list, new Date(2028, 6, 1, 0, 0)).kept.map((c) => c.month), ['2027-01']);
   assert.deepEqual(cases.pruneCases(list, at(2019, 1)), { kept: list, removed: 0, clock: false });
-  // An entry with no usable month is never aged out.
-  assert.equal(cases.pruneCases([{ month: '' }, { month: MARK }, null, 7], at(2031, 1)).removed, 0);
+  // An entry with no usable month counts as January 2026, the earliest month there can be, so it too goes in
+  // January 2028 and nothing stays for ever. (Things that are not records at all are not this function's to judge.)
+  assert.equal(cases.pruneCases([{ month: '' }, { month: MARK }, null, 7], at(2027, 12)).removed, 0);
+  assert.deepEqual(cases.pruneCases([{ month: '' }, { month: MARK }, null, 7], at(2028, 1)), { kept: [null, 7], removed: 2, clock: true });
 });
 
 // ---------------------------------------------------------------------------
@@ -885,12 +932,12 @@ test('addSuggestion caps the line at 200 characters', async (t) => {
   assert.ok(Array.from(r.text).length <= cases.MAX_SUGGESTION_CHARS);
   assert.ok(long.startsWith(r.text));
   assert.ok(r.text.length > 190);
-  // Counted in characters, not half-characters: an emoji is never cut in two.
+  assert.equal(JSON.parse(fs.readFileSync(sfile, 'utf8')).suggestions[0].text, r.text);
+  // Only plain letters and punctuation are kept, so an emoji (or anything else that is not ASCII) is refused.
   const emoji = await store.addSuggestion('\u{1F4E6}'.repeat(250));
-  assert.equal(emoji.ok, true);
-  assert.equal(Array.from(emoji.text).length, 200);
-  assert.equal(emoji.text, '\u{1F4E6}'.repeat(200));
-  assert.equal(JSON.parse(fs.readFileSync(sfile, 'utf8')).suggestions[1].text, emoji.text);
+  assert.equal(emoji.ok, false);
+  assert.equal(emoji.code, 'characters');
+  assert.equal(JSON.parse(fs.readFileSync(sfile, 'utf8')).suggestions.length, 1);
   // Absurdly long input is refused outright.
   const huge = await store.addSuggestion('scam '.repeat(10000));
   assert.equal(huge.ok, false);
@@ -946,23 +993,39 @@ test('addSuggestion refuses anything that looks like a phone number, an email ad
   assert.equal(events.length, SUGGESTION_REFUSED.length);
 });
 
-test('addSuggestion accepts ordinary one-liners, including short numbers', async (t) => {
+test('addSuggestion accepts ordinary one-liners in words, and refuses any number at all', async (t) => {
   const { store } = setup(t);
   const fine = [
-    'A pop-up on Windows 11 saying the licence has run out',
-    'Caller says the price is 200 pounds, then drops it to 99 when you say no',
-    'Text saying ring 159 (it is the real number, used as bait)',
+    'A pop-up on Windows saying the licence has run out',
+    'Caller quotes a high price, then drops it when you say no',
     'Fake QR code stuck over the real one on a parking machine',
-    'They said “press Windows and R” — then paste',
-    'Voucher scam: 3 cards of 50 pounds each',
     'Somebody at the door about the roof',
+    'Voucher scam: three gift cards, bought one at a time',
   ];
   for (const text of fine) {
     const r = await store.addSuggestion(text);
     assert.equal(r.ok, true, text + ': ' + r.error);
-    assert.equal(r.text, text.normalize('NFKC'));
+    assert.equal(r.text, text);
   }
-  assert.equal((await store.listSuggestions()).suggestions.length, fine.length);
+  // Curly quotes and long dashes are typed as plain ones, then kept.
+  const curly = await store.addSuggestion('They said \u201Cpress Windows and R\u201D \u2014 then paste');
+  assert.equal(curly.ok, true);
+  assert.equal(curly.text, 'They said "press Windows and R" - then paste');
+  assert.equal((await store.listSuggestions()).suggestions.length, fine.length + 1);
+  // Since the review's fix round a note holds no digit of any kind: a sum, a short ticket number and a
+  // number broken up by words all need one, and the loss band already covers money.
+  for (const text of ['A pop-up on Windows 11 saying the licence has run out', 'Caller says the price is 200 pounds, then drops it to 99 when you say no',
+    'Text saying ring 159 (it is the real number, used as bait)', 'Voucher scam: 3 cards of 50 pounds each', 'She lost 1,499.00 pounds', 'ring 077 then 009 then 001 then 23',
+    'Like job 81', 'Flat 2 on the high street', 'Number in Arabic digits \u0661\u0662\u0663']) {
+    const r = await store.addSuggestion(text);
+    assert.equal(r.ok, false, text);
+    assert.match(r.code, /^(?:number|ticket)$/, text);
+  }
+  // An email address written in words, and anything that is not plain ASCII, are refused too.
+  assert.equal((await store.addSuggestion('From a.example at btinternet.com about a refund')).code, 'email');
+  assert.equal((await store.addSuggestion('zzmark (a) example dot com')).code, 'email');
+  assert.equal((await store.addSuggestion('Caf\u00E9 voucher scam')).code, 'characters');
+  assert.equal((await store.listSuggestions()).suggestions.length, fine.length + 1);
 });
 
 test('addSuggestion: control and invisible characters cannot hide a second line or a number', async (t) => {
@@ -1023,7 +1086,7 @@ test('suggestions: list, remove, and a hand-edited file is not trusted', async (
   ] };
   fs.writeFileSync(sfile, JSON.stringify(planted));
   const l = await store.listSuggestions();
-  assert.deepEqual(l.suggestions, [{ id: 's-0000000a', month: '2026-11', text: 'A good one' }, { id: 's-0000000d', month: '', text: 'Odd month is dropped, the line kept' }]);
+  assert.deepEqual(l.suggestions, [{ id: 's-0000000a', month: '2026-11', text: 'A good one' }, { id: 's-0000000d', month: '2026-01', text: 'Odd month is dropped, the line kept' }], 'a note with no usable month counts as January 2026, so it is aged out like the rest');
   const c = await store.addSuggestion('A third idea');
   assert.equal(c.ok, true);
   assert.equal(c.keptAside, true);
@@ -1050,26 +1113,26 @@ test('suggestions: a damaged file is flagged, left alone when read, and moved as
   assert.equal((await store.listSuggestions()).suggestions.length, 1);
 });
 
-test('prune also removes suggestions more than 24 months old', async (t) => {
+test('prune also removes suggestions 24 months after their month, and a note saved under a wrong clock is not kept for ever', async (t) => {
   const { store, sfile } = setup(t);
   await store.addSuggestion('An old idea');
   const early = setup(t, { dir: path.dirname(sfile), now: () => at(2019, 1) });
   const undated = await early.store.addSuggestion('Saved on a PC with the wrong date');
   assert.equal(undated.ok, true);
   const saved = JSON.parse(fs.readFileSync(sfile, 'utf8')).suggestions;
-  assert.deepEqual(saved.map((s) => s.month), ['2026-12', '']);
-  const a = await store.prune(at(2028, 12));
-  assert.equal(a.suggestionsRemoved, 0);
-  const b = await store.prune(at(2029, 1));
+  // The clock could not be trusted, so the note is dated January 2026, the earliest month there can be.
+  assert.deepEqual(saved.map((s) => s.month), ['2026-12', '2026-01']);
+  assert.equal((await store.prune(at(2027, 12))).suggestionsRemoved, 0);
+  const a = await store.prune(at(2028, 1));
+  assert.equal(a.suggestionsRemoved, 1);
+  assert.deepEqual(JSON.parse(fs.readFileSync(sfile, 'utf8')).suggestions, [saved[0]]);
+  assert.equal((await store.prune(at(2028, 11))).suggestionsRemoved, 0);
+  const b = await store.prune(at(2028, 12));
   assert.equal(b.ok, true);
   assert.equal(b.suggestionsRemoved, 1);
-  // The one with no month is never aged out (it can still be removed by hand).
-  assert.deepEqual(JSON.parse(fs.readFileSync(sfile, 'utf8')).suggestions, [saved[1]]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(sfile, 'utf8')).suggestions, []);
 });
 
-// ---------------------------------------------------------------------------
-// Never throws; only counts are reported
-// ---------------------------------------------------------------------------
 test('a store made with nothing, or with nonsense, still answers every call', async () => {
   for (const opts of [undefined, null, {}, MARK, { fs }, { fs, dir: 'relative/' + MARK }, { fs: {}, dir: os.tmpdir() }, { fs: MARK, dir: os.tmpdir() }, { fs, dir: 7 }]) {
     const store = cases.createStore(opts);
@@ -1106,13 +1169,14 @@ test('events for the log carry a fixed word and whole numbers only', async (t) =
   failing = true;
   await store.addCase(good());
   await store.addSuggestion('Another idea');
-  const NAMES = new Set(['case-saved', 'case-refused', 'case-not-saved', 'suggestion-saved', 'suggestion-refused', 'suggestion-not-saved', 'suggestion-removed', 'kept-aside', 'pruned', 'prune-failed', 'cases-not-read', 'failed']);
+  const NAMES = new Set(['case-saved', 'case-refused', 'case-not-saved', 'suggestion-saved', 'suggestion-refused', 'suggestion-not-saved', 'suggestion-removed', 'kept-aside', 'pruned', 'prune-failed', 'cases-not-read', 'failed',
+    'aside-settled']);     // copies kept aside were put back or cleared away: two counts
   assert.ok(events.length >= 9);
   for (const [name, counts] of events) {
     assert.ok(NAMES.has(name), 'unexpected event ' + name);
     for (const k of Object.keys(counts)) {
       if (k === 'code') assert.match(counts[k], /^[A-Z][A-Z0-9_]{1,24}$/);
-      else assert.ok(Number.isInteger(counts[k]), name + '.' + k + ' is not a count');
+      else assert.ok(Number.isInteger(counts[k]) && counts[k] >= 0 && counts[k] <= cases.MAX_COUNT, name + '.' + k + ' is not a count');
     }
   }
   assert.ok(!JSON.stringify(events).includes(MARK));
@@ -1190,13 +1254,14 @@ test('registration: scan gives one dated item per case, and counts only', async 
   await store.addCase(good({ month: '2026-12' }));
   const r = await entry.scan(ctxFor(dir, NOW));
   assert.equal(r.bytes, fs.statSync(file).size);
-  assert.deepEqual(r.items, [{ at: new Date(2026, 10, 1).getTime() - 1 }, { at: NOW }]);
+  // Dated from the first moment of its month, so "Data on this stick" never keeps a case longer than 24 months.
+  assert.deepEqual(r.items, [{ at: new Date(2026, 9, 1).getTime() }, { at: new Date(2026, 11, 1).getTime() }]);
   assert.deepEqual(Object.keys(r).sort(), ['bytes', 'items']);
 
   // Suggestions are counted the same way.
   await store.addSuggestion('A new idea');
   const s = await cases.STICK_STORES[cases.SUGGESTIONS_STORE_ID].scan(ctxFor(dir, NOW));
-  assert.deepEqual(s.items, [{ at: NOW }]);
+  assert.deepEqual(s.items, [{ at: new Date(2026, 11, 1).getTime() }]);
 
   // A damaged file is reported as one undated item marked bad, like the other stores.
   fs.writeFileSync(file, MARK);
@@ -1214,17 +1279,17 @@ test('registration: remove takes what the age test picks, and "everything" empti
   const before = readCases(file).cases;
 
   let ctx = ctxFor(dir, NOW);
-  // Older than 60 days on 20 December: August and (just) nothing else; October
-  // ended 50 days ago.
-  assert.deepEqual(await entry.remove(ctx, testFor(ctx, 60), 60), { removed: 1 });
+  // Older than 100 days on 20 December: August (it began 141 days ago) and nothing else;
+  // October began 80 days ago.
+  assert.deepEqual(await entry.remove(ctx, testFor(ctx, 100), 100), { removed: 1 });
   assert.deepEqual(readCases(file).cases, before.slice(1));
-  assert.deepEqual(await entry.remove(ctx, testFor(ctx, 60), 60), { removed: 0 });
+  assert.deepEqual(await entry.remove(ctx, testFor(ctx, 100), 100), { removed: 0 });
   // What scan counts as old is what remove takes.
   const old = (await entry.scan(ctx)).items.filter((i) => testFor(ctx, 30)(i.at)).length;
   assert.equal(old, 1);
   assert.deepEqual(await entry.remove(ctx, testFor(ctx, 30), 30), { removed: old });
-  // A case from this month is never "older than a day".
-  assert.deepEqual(await entry.remove(ctx, testFor(ctx, 1), 1), { removed: 0 });
+  // A case from this month is aged from the first of the month: on the 20th it is 19 days old, not 20.
+  assert.deepEqual(await entry.remove(ctx, testFor(ctx, 20), 20), { removed: 0 });
   assert.deepEqual(await entry.remove(ctx, testFor(ctx, 0), 0), { removed: 1 });
   assert.deepEqual(readCases(file), { schema: cases.SCHEMA, cases: [] });
   assert.deepEqual(await entry.remove(ctx, testFor(ctx, 0), 0), { removed: 0 });
@@ -1266,25 +1331,29 @@ test('registration: the store entries work without the library, so the data can 
   const ctx = ctxFor(dir, NOW);
   const r = await entry.scan(ctx);
   assert.equal(r.items.length, 3);
-  assert.equal(r.items.filter((i) => Number.isFinite(i.at)).length, 1);
+  // The record with no month is dated January 2026 like the one that has it, so both age out; the bare string has no date.
+  assert.equal(r.items.filter((i) => Number.isFinite(i.at)).length, 2);
   assert.deepEqual(await entry.remove(ctx, testFor(ctx, 0), 0), { removed: 3 });
   assert.deepEqual(readCases(file), { schema: cases.SCHEMA, cases: [] });
 });
 
-test('registration: the keep period in days never removes a case before the 24-month rule would', () => {
-  // For the first and last day of every month over six years (leap day
-  // included), the oldest month the month rule still keeps must also survive
-  // the day rule "Data on this stick" would apply.
-  for (let y = 2027; y <= 2032; y++) {
+test('registration: neither rule keeps a case longer than 24 months, and the day rule is never more than a day ahead of the month rule', () => {
+  // The first test here said the day rule must never remove a case before the month rule. That was the rule
+  // the review found kept a case up to 25 months. Now: a case from month M is removed by the month rule on the
+  // first day of month M + 24, and by "Data on this stick" (730 days from the first of M) on that day or,
+  // across a leap day, the day before. Checked for every month over six years.
+  assert.equal(cases.KEEP_DAYS, 730);
+  for (let y = 2026; y <= 2031; y++) {
     for (let m = 1; m <= 12; m++) {
-      const lastDay = new Date(y, m, 0).getDate();
-      for (const now of [new Date(y, m - 1, 1, 0, 0, 1).getTime(), new Date(y, m - 1, lastDay, 23, 59, 59).getTime()]) {
-        const d = new Date(y, m - 1 - cases.KEEP_MONTHS, 1);
-        const oldestKept = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
-        assert.equal(cases.pruneCases([{ month: oldestKept }], now).removed, 0);
-        const age = cases.monthEnd(oldestKept, now);
-        assert.ok(!(age < now - cases.KEEP_DAYS * DAY), oldestKept + ' would be removed too early on ' + new Date(now).toISOString());
-      }
+      const month = y + '-' + String(m).padStart(2, '0');
+      const start = cases.monthStart(month);
+      assert.equal(start, new Date(y, m - 1, 1).getTime());
+      const goes = new Date(y + 2, m - 1, 1).getTime();            // the first moment of month M + 24
+      assert.equal(cases.pruneCases([{ month }], goes - 1000).removed, 0, month + ' is kept to the end of month M + 23');
+      assert.equal(cases.pruneCases([{ month }], goes).removed, 1, month + ' goes on the first day of month M + 24');
+      const dayRule = (now) => start < now - cases.KEEP_DAYS * DAY;
+      assert.equal(dayRule(goes + DAY), true, month + ': the day rule has removed it by the second day of month M + 24');
+      assert.equal(dayRule(goes - DAY), false, month + ': the day rule is never more than one day early');
     }
   }
 });

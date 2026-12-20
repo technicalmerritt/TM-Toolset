@@ -36,6 +36,7 @@ const ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;            // kebab-case: groups, ty
 const CONTACT_ID_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/; // snake_case, because it is also the {placeholder}
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_ID = 48;
+const MISLED = Object.freeze(['identity', 'maybe']);
 
 const CONTACT_KINDS = Object.freeze(['phone', 'shortcode', 'web', 'email', 'name']);
 const EVIDENCE_LEVELS = Object.freeze(['strong', 'official', 'plausible']);
@@ -47,6 +48,7 @@ const CHECK_SECTIONS = Object.freeze(['RAT', 'SW', 'ACC', 'REM', 'SEC', 'NET', '
 const LIMITS = Object.freeze({
   tipChars: 160,
   reportWords: 80,
+  reportChars: 700,     // report text as read; the word limit alone let one long "word" through
   title: 90,
   story: 160,
   summary: 320,
@@ -63,7 +65,7 @@ const LIMITS = Object.freeze({
   cardLine: 160,
   sourcesBytes: 300,
   synonyms: 30,
-  howItWorks: [3, 6],
+  howItWorks: [3, 5],   // five, because a Backed pack carries at most five "how" lines
   signs: [3, 5],
   ifHappeningNow: [1, 4],
   afterwards: [1, 7],
@@ -130,8 +132,10 @@ function contactMap(contacts) {
 function fillWith(text, map) {
   if (!isStr(text)) throw new TypeError('fill: the text must be a string');
   const out = text.replace(PLACEHOLDER_RE, (whole, id) => {
-    if (!map.has(id)) throw new Error('fill: unknown placeholder {' + id + '}');
-    return map.get(id).value;
+    const c = map.has(id) ? map.get(id) : null;
+    // A contact with no text value is treated as unknown: never print "undefined".
+    if (!c || !isStr(c.value)) throw new Error('fill: unknown placeholder {' + id + '}');
+    return c.value;
   });
   if (/[{}]/.test(out)) throw new Error('fill: a stray { or } is left in the text');
   return out;
@@ -154,7 +158,12 @@ function fillDeep(value, contacts) {
   const walk = (v) => {
     if (isStr(v)) return fillWith(v, map);
     if (Array.isArray(v)) return v.map(walk);
-    if (isObj(v)) { const o = {}; for (const k of Object.keys(v)) o[k] = walk(v[k]); return o; }
+    if (isObj(v)) {
+      const o = {};
+      // "__proto__" as a key (it can come from JSON.parse) would replace the copy's prototype.
+      for (const k of Object.keys(v)) if (k !== '__proto__') o[k] = walk(v[k]);
+      return o;
+    }
     return v;
   };
   return walk(value);
@@ -171,16 +180,24 @@ function fillDeep(value, contacts) {
 //  - "only fraud if money went without consent" is wrong in law;
 //  - a bank refund is never stated as a promise.
 const BANNED = [
-  { code: 'banned-phrase:payments-regulator', re: /payment\s+systems?\s+regulator|\bPSR\b/i },
-  { code: 'banned-phrase:only-fraud-if', re: /\bonly\s+(?:be\s+|counts?\s+as\s+|called\s+|a\s+|is\s+)?fraud\s+(?:if|when|where)\b|\bfraud\s+only\s+(?:if|when|where)\b|\bnot\s+(?:a\s+)?fraud\s+(?:unless|if)\b|\bfraud\s+unless\b/i },
+  { code: 'banned-phrase:payments-regulator', re: /payments?[\s-]*(?:systems?[\s-]*)?regulator|\bPSR\b/i },
+  { code: 'banned-phrase:only-fraud-if', re: /\bonly\s+(?:be\s+|counts?\s+as\s+|called\s+|a\s+|is\s+)?fraud\s+(?:if|when|where)\b|\bfraud\s+only\s+(?:if|when|where)\b|\bnot\s+(?:a\s+)?fraud\s+(?:unless|if)\b|\bfraud\s+unless\b|\bnot\s+(?:a\s+)?fraud\b[^.!?]*\b(?:agreed|consented|authorised|chose|willingly)\b|\b(?:agreed|consented|authorised|chose|willingly)\b[^.!?]*\bnot\s+(?:a\s+)?fraud\b/i },
   { code: 'banned-phrase:refund-promise', re: /\bbanks?\s+(?:must|will|have\s+to|has\s+to|always|is\s+sure\s+to|are\s+sure\s+to)\s+(?:\w+\s+){0,2}?(?:refund|reimburse|repay|pay\s+you\s+back)/i },
+  // The same promise in other words: "certain to refund", "guaranteed your money back", "a legal duty to pay you back".
+  { code: 'banned-phrase:refund-promise', re: /\b(?:certain|sure|bound|guaranteed|obliged|required)\s+to\s+(?:\w+\s+){0,2}?(?:refund|reimburse|repay|pay\s+you\s+back|give\s+(?:you\s+)?(?:the|your)\s+money\s+back)|\bguarantee[sd]?\b[^.!?]{0,40}\b(?:money\s+back|refund|reimburse)|\b(?:duty|obligation)\s+to\s+(?:\w+\s+){0,2}?(?:refund|reimburse|repay|pay\s+you\s+back)/i },
 ];
-const ACTION_FRAUD_RE = /action\s+fraud/gi;
+const ACTION_FRAUD_RE = /action[\s_-]*fraud/gi;
 const ACTION_FRAUD_OLD_NAME_RE = /(?:replaced|formerly|previously|used\s+to\s+be|used\s+to\s+be\s+called|was\s+called|once\s+called)\s+(?:the\s+)?$/i;
 
 // "No real company needs to connect to your computer" is only true with the
 // exception for support the customer chose, which includes the shop's own.
-const NO_COMPANY_CONNECTS_RE = /\bno\s+(?:real|genuine|proper|honest|legitimate|reputable)?\s*(?:company|companies|firm|business|organisation)\b[^.!?]*\b(?:connect|remote|screen|onto\s+your)/i;
+const NO_COMPANY_CONNECTS_RES = [
+  /\bno\s+(?:real|genuine|proper|honest|legitimate|reputable)?\s*(?:company|companies|firm|business|organisation)\b[^.!?]*\b(?:connect|remote|screen|onto\s+your)/i,
+  // The same rule with the words moved round.
+  /\b(?:company|companies|firm|business|organisation|nobody|no\s+one|no-one)\b[^.!?]*\bnever\s+needs?\b[^.!?]*\b(?:connect|remote|screen|onto\s+your)/i,
+  /\b(?:nobody|no\s+one|no-one)\s+(?:real|genuine|proper|honest|legitimate|reputable)?\s*(?:needs?|should|has\s+to|must)\b[^.!?]*\b(?:connect|remote|screen|onto\s+your)/i,
+  /\bnever\s+let\s+(?:anyone|anybody|someone|somebody|a\s+company|any\s+company)\b[^.!?]*\b(?:connect|remote|control|onto\s+your)/i,
+];
 const EXCEPTION_RE = /\b(?:unless|except|exception|apart\s+from|other\s+than)\b/i;
 
 const PHONE_VERB_RE = /\b(?:ring|rang|call|dial|phone|telephone|tel|text|sms|whatsapp|fax|number|helpline|hotline|freephone|mobile|landline)\b[^A-Za-z0-9]{0,3}(?:\w+[^A-Za-z0-9]+){0,2}$/i;
@@ -188,10 +205,18 @@ const TLD_WORDS = 'com|co|uk|org|net|info|biz|io|app|online|site|xyz|support|hel
 // A web address broken up to dodge the word.word test: "name .com" (a space
 // before the dot is never ordinary prose), "name. com" (lower case straight
 // after a full stop is not a new sentence) and "name dot com".
+// The ending is no longer taken from a short list: there are over a thousand
+// endings (.ai, .zip, .link, .click ...), so any short word after a disguised
+// dot counts.
 const SPLIT_DOMAIN_RES = [
-  new RegExp('\\s\\.\\s?(?:' + TLD_WORDS + ')\\b', 'i'),
-  new RegExp('[A-Za-z0-9]\\.\\s+(?:' + TLD_WORDS + ')\\b'),
-  new RegExp('\\bdot\\s+(?:' + TLD_WORDS + ')\\b', 'i'),
+  /\s\.\s?[A-Za-z]{2,10}\b/,                                   // "name .zip", "name . click"
+  new RegExp('[A-Za-z0-9]\\.\\s+(?:' + TLD_WORDS + '|ai|dev|link|zip|click|ly|london|cloud|page|web|store|tech|pro|club|vip|icu|cam|gg|to)\\b'),   // "name. link"
+  /\bdot[\s,_-]+[A-Za-z]{2,10}\b/i,                             // "name dot ai", "dot-com", "dot, com"
+  /\bd\s+o\s+t\b/i,                                            // "d o t"
+  new RegExp('\\bpoint\\s+(?:' + TLD_WORDS + ')\\b', 'i'),   // "name point com"
+  /[([]\s*(?:dot|at|\.)\s*[)\]]/i,                             // "(dot)", "[.]", "(at)"
+  /\bw\s+w\s+w\b/i,                                            // "w w w"
+  /(?:^|\s)\/[A-Za-z0-9]/,                                       // " /a-path" on its own
 ];
 
 /**
@@ -260,6 +285,7 @@ function checkText(text, contacts, opts) {
     if (!own(p, 'id') || !(p.kind === 'web' || p.kind === 'email')) continue;
     const after = shadow.slice(p.end, p.end + 2);
     if (/^[A-Za-z0-9@/:_-]/.test(after) || /^\.[A-Za-z0-9]/.test(after)) codes.add('address-around-placeholder');
+    if (/^\s*\//.test(shadow.slice(p.end, p.end + 6))) codes.add('address-around-placeholder');   // "{web} /a-path"
   }
 
   // Numbers. A run is digits joined by anything that is not a letter.
@@ -300,8 +326,21 @@ function checkText(text, contacts, opts) {
     if (digits.length >= 3 && !yearInBrackets && PHONE_VERB_RE.test(shadow.slice(Math.max(0, start - 30), start))) codes.add('phone-number');
   }
 
+  // Digits in plain text straight after a number placeholder, in the same
+  // sentence, are an extension or a menu choice: "{shop_phone} ext 4471".
+  for (const p of parts) {
+    if (!own(p, 'id') || !(p.kind === 'phone' || p.kind === 'shortcode')) continue;
+    for (let i = p.end; i < shadow.length && i < p.end + AFTER_NUMBER; i += 1) {
+      if (/[.!?]/.test(shadow[i]) && (i + 1 >= shadow.length || shadow[i + 1] === ' ')) break;
+      if (/\d/.test(shadow[i]) && from[i] === -1) { codes.add('number-around-placeholder'); break; }
+    }
+  }
+  // A number broken up by short words or single letters ("0 then 800 then
+  // 111", "800x111x6768"), or written with look-alike letters ("O8OO lll").
+  if (chainedNumber(shadow, from) || chainedNumber(lookAlike(shadow), from)) codes.add('phone-number');
+
   // Web and email addresses in the plain text (placeholders taken out).
-  const plain = parts.map((p) => (own(p, 'lit') ? p.lit : ' ')).join('');
+  const plain = parts.map((p) => (own(p, 'lit') ? p.lit : 'X')).join('');     // X, not a space: "{web}. In" must not read as " . In"
   if (/@|:\/\/|www/i.test(plain)) codes.add('web-address');
   if (/[A-Za-z0-9-]\.[A-Za-z]{2,}/.test(plain)) codes.add('web-address');          // word.word, as in example.com
   if (SPLIT_DOMAIN_RES.some((re) => re.test(plain))) codes.add('web-address');       // "name .com", "name. com", "name dot com"
@@ -311,13 +350,54 @@ function checkText(text, contacts, opts) {
   for (const m of shadow.matchAll(ACTION_FRAUD_RE)) {
     if (!ACTION_FRAUD_OLD_NAME_RE.test(shadow.slice(Math.max(0, m.index - 40), m.index))) codes.add('banned-phrase:action-fraud');
   }
-  if (NO_COMPANY_CONNECTS_RE.test(shadow) && !EXCEPTION_RE.test(shadow)) codes.add('missing-shop-exception');
+  if (NO_COMPANY_CONNECTS_RES.some((re) => re.test(shadow)) && !EXCEPTION_RE.test(shadow)) codes.add('missing-shop-exception');
 
   if (o.max && shadow.length > o.max) codes.add('too-long');
   return [...codes];
 }
 
-function wordCount(s) { return String(s).trim().split(/\s+/).filter(Boolean).length; }
+// Words are split on anything that is not part of a word, so "ring,your,bank"
+// is three words, not one.
+function wordCount(s) { return String(s).split(/[^A-Za-z0-9'{}_-]+/).filter(Boolean).length; }
+
+const AFTER_NUMBER = 30;       // characters after a number placeholder in which plain digits are refused
+const CHAIN_GAP = 12;          // the most characters between two groups of digits for them to read as one number
+const CHAIN_DIGITS = 8;        // digits in a chain before it counts as a phone number
+
+// Letters that pass for digits. Only a "word" made of nothing but digits and
+// these letters is changed, and only when it holds a digit or sits next to a
+// word that does: "O8OO lll 6768" reads as 0800 111 6768.
+function lookAlike(text) {
+  const tokens = text.split(/([^A-Za-z0-9]+)/);
+  const digitish = (t) => /^[0-9OolI]+$/.test(t) && /\d/.test(t);
+  const lettersOnly = (t) => /^[OolI]{2,}$/.test(t);
+  const swap = (t) => t.replace(/[Oo]/g, '0').replace(/[lI]/g, '1');
+  const out = tokens.slice();
+  for (let i = 0; i < tokens.length; i += 2) {
+    const t = tokens[i];
+    if (digitish(t) && /[OolI]/.test(t)) out[i] = swap(t);
+    else if (lettersOnly(t) && ((i >= 2 && /\d/.test(tokens[i - 2])) || (i + 2 < tokens.length && /\d/.test(tokens[i + 2])))) out[i] = swap(t);
+  }
+  return out.join('');
+}
+
+// True when groups of plain digits, each no more than CHAIN_GAP characters
+// from the next, add up to CHAIN_DIGITS or more, or when one unbroken run
+// starts with 0 and has three or more digits.
+function chainedNumber(text, from) {
+  let total = 0; let lastEnd = -1;
+  for (const m of text.matchAll(/\d(?:[^A-Za-z\d]*\d)*/g)) {
+    let plain = true;
+    for (let i = m.index; i < m.index + m[0].length; i += 1) if (from[i] !== undefined && from[i] !== -1) { plain = false; break; }
+    if (!plain) { total = 0; lastEnd = -1; continue; }
+    const d = m[0].replace(/\D/g, '');
+    if (d.length >= 3 && d[0] === '0') return true;
+    total = (lastEnd >= 0 && m.index - lastEnd <= CHAIN_GAP) ? total + d.length : d.length;
+    lastEnd = m.index + m[0].length;
+    if (total >= CHAIN_DIGITS) return true;
+  }
+  return false;
+}
 
 // ---------------------------------------------------------------------------
 // 3. Validation
@@ -401,7 +481,7 @@ function validateLibrary(obj) {
           const at = 'contacts[' + i + ']';
           if (!isObj(x)) { add(F, at, 'shape'); return; }
           for (const k of Object.keys(x)) if (!['id', 'label', 'value', 'kind', 'note', 'checked'].includes(k)) add(F, at + '.' + k, 'unknown-field');
-          const idOk = isStr(x.id) && CONTACT_ID_RE.test(x.id) && x.id.length <= MAX_ID;
+          const idOk = isStr(x.id) && CONTACT_ID_RE.test(x.id) && x.id.length <= MAX_ID && digitsOf(x.id).length <= 5;
           if (!idOk) add(F, at + '.id', 'contact-id');
           else if (contacts.has(x.id)) add(F, at + '.id', 'duplicate-id');
           if (!CONTACT_KINDS.includes(x.kind)) add(F, at + '.kind', 'kind');
@@ -419,6 +499,8 @@ function validateLibrary(obj) {
           else if (seenValue.has(v.toLowerCase())) add(F, at + '.value', 'duplicate-value');
           else seenValue.add(v.toLowerCase());
           if (!isDay(x.checked)) add(F, at + '.checked', 'date');
+          // A name goes into every line that uses its placeholder, so it follows the text rules too.
+          if (valueOk && x.kind === 'name' && checkText(v, new Map(), { noPlaceholders: true }).length) { valueOk = false; add(F, at + '.value', 'value'); }
           if (idOk && valueOk && !contacts.has(x.id)) contacts.set(x.id, { id: x.id, value: v, kind: x.kind });
         });
         // Labels and notes are text a person reads, so they follow the text rules too.
@@ -439,9 +521,19 @@ function validateLibrary(obj) {
   const textList = (file, where, value, range, max) => {
     if (!Array.isArray(value) || value.length < range[0] || value.length > range[1]) { add(file, where, 'count'); if (!Array.isArray(value)) return; }
     value.forEach((s, i) => text(file, where + '[' + i + ']', s, max));
+    // Read down the page, the lines are one text: "starts with 0" / "800 and" / "111 and" / "6768."
+    if (value.every(isStr) && value.length > 1) {
+      const single = new Set();
+      for (const s of value) for (const code of checkText(s, contacts)) single.add(code);
+      for (const code of checkText(value.join(' '), contacts)) {
+        if ((code === 'phone-number' || code === 'web-address' || code === 'number-around-placeholder') && !single.has(code)) add(file, where, code);
+      }
+    }
   };
   // An id is never shown, but it must not be a way to carry a phone number either.
-  const idOk = (v) => isStr(v) && ID_RE.test(v) && v.length <= MAX_ID && !/\d(?:[^a-z\d]*\d){4,}/.test(v);
+  // At most seven digits in all ("500-to-5000" is a real tag id), no run of five, and no group that starts with 0.
+  const idOk = (v) => isStr(v) && ID_RE.test(v) && v.length <= MAX_ID && !/\d(?:[^a-z\d]*\d){4,}/.test(v) &&
+    digitsOf(v).length <= 7 && !/(?:^|[^0-9])0\d\d/.test(v);
   const fields = (file, where, o, allowed, required) => {
     for (const k of Object.keys(o)) if (!allowed.includes(k)) add(file, where + '.' + k, 'unknown-field');
     for (const k of required) if (!own(o, k)) add(file, where + '.' + k, 'missing-field');
@@ -484,7 +576,7 @@ function validateLibrary(obj) {
           if (!isStr(it.topic) || !own(topics, it.topic)) add(F, at + '.topic', 'kind');
           text(F, at + '.title', it.title, LIMITS.title);
           text(F, at + '.tip', it.tip, LIMITS.tipChars, { tip: true });
-          text(F, at + '.report', it.report, 0);
+          text(F, at + '.report', it.report, LIMITS.reportChars);
           if (isStr(it.report)) {
             let read = it.report;
             try { read = fillWith(it.report, contacts); } catch { /* reported above as a placeholder problem */ }
@@ -566,7 +658,7 @@ function validateLibrary(obj) {
         if (!isObj(block)) { add(F, name, 'shape'); return; }
         for (const key of Object.keys(block)) {
           const at = name + '.' + key; const g = block[key];
-          if (!/^[a-z][a-z0-9_]*$/.test(key) || tagValues.has(key)) add(F, at, 'duplicate-id');
+          if (!/^[a-z][a-z_]*$/.test(key) || key.length > MAX_ID || tagValues.has(key)) add(F, at, 'duplicate-id');   // no digits in a tag key
           if (!isObj(g)) { add(F, at, 'shape'); continue; }
           fields(F, at, g, ['label', 'pick', 'note', 'values'], ['label', 'pick', 'values']);
           text(F, at + '.label', g.label, LIMITS.label);
@@ -642,15 +734,18 @@ function validateLibrary(obj) {
 
       const typeIds = new Map();      // type id -> group
       const TYPE_FIELDS = ['id', 'group', 'title', 'summary', 'customer_story', 'how_it_works', 'signs', 'if_happening_now', 'afterwards', 'next_time',
-        'tricks', 'pc_traces', 'default_tags', 'advice', 'synonyms', 'tip', 'technician_note', 'sources'];
-      const TYPE_REQUIRED = TYPE_FIELDS.filter((k) => k !== 'technician_note' && k !== 'sources');
+        'tricks', 'pc_traces', 'default_tags', 'advice', 'synonyms', 'tip', 'technician_note', 'sources', 'misled'];
+      const TYPE_REQUIRED = TYPE_FIELDS.filter((k) => k !== 'technician_note' && k !== 'sources' && k !== 'misled');
       if (!Array.isArray(t.types) || !t.types.length) add(F, 'types', 'count');
       else {
         t.types.forEach((x, i) => {
           const at = 'types[' + i + ']';
           if (!isObj(x)) { add(F, at, 'shape'); return; }
           fields(F, at, x, TYPE_FIELDS, TYPE_REQUIRED);
-          if (!idOk(x.id)) add(F, at + '.id', 'id');
+          // "misled": was the customer misled about who they were dealing with? Left out means yes ("identity").
+          // "maybe" is for types where the firm may be a lawful business, so the report must not state it as fact.
+          if (own(x, 'misled') && !MISLED.includes(x.misled)) add(F, at + '.misled', 'kind');
+          if (!idOk(x.id) || /\d/.test(x.id)) add(F, at + '.id', 'id');      // no digits in a type id: it goes into a Backed pack
           else if (typeIds.has(x.id)) add(F, at + '.id', 'duplicate-id');
           else typeIds.set(x.id, x.group);
           if (!groupIds.has(x.group)) add(F, at + '.group', 'unknown-group');

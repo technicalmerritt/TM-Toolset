@@ -257,21 +257,85 @@ test('ordinary prose with numbers in it passes', () => {
     'Your bank can hold a payment for up to 4 working days.',
     'Fake O2 texts are common.',
     'Since 2025 the service has been called Report Fraud.',
-    'Ring 159 or 101 or 999, whichever fits.',
+    'Ring 159 for your bank. Ring 101 for the police. Ring 999 in an emergency.',
     'Shops, e.g. online shops, never need your PIN.',
+    'Wait five minutes, then ring your bank on 159.',
+    'The boss of a firm, or a bill from one, can be faked too.',
+    'One or two calls a week is normal. Ten in a day is not.',
     'He said: "It\'s urgent!" It was not (it never is) - hang up; then ring us.',
   ]) assert.deepEqual(codesOf(text), [], text);
 });
 
 test('known limits: wording the rules cannot catch (so nobody thinks they can)', () => {
   // If one of these starts failing, a rule was tightened: move it to a vector.
+  // ("Ring eight, then oh, then eight, then one." was here until the review's fix round; it is refused now.)
   for (const text of [
     'Go to example com for help.',                       // an address with spaces for dots
     'Go to example-com for help.',                       // or a hyphen
-    'Ring eight, then oh, then eight, then one.',        // a number spelt out with a word between each digit
+    'Ring eight, and after that oh, and after that eight.',   // a number spelt out with three words between each digit
     'It is safe to let the caller connect to your PC.',  // a harmful sentence in plain words
     'Ring the number in the email you were sent.',       // pointing at a number held somewhere else
   ]) assert.deepEqual(codesOf(text), [], text);
+});
+
+test('review fixes: the disguises the adversarial review got through are refused, each with the right reason', () => {
+  const has = (text, code) => assert.ok(codesOf(text).includes(code), text + ' -> ' + JSON.stringify(codesOf(text)));
+  // Web addresses: the word "dot" whatever follows, "point", spaced letters, "(at)", a dot standing apart.
+  for (const text of ['Claim at secure-refund dot ai today.', 'Claim at bit dot ly today.', 'Claim at secure-refund-dot-com today.', 'Claim at secure-refund dot, com today.',
+    'Claim at secure-refund d o t com today.', 'Claim at secure-refund point com today.', 'Claim at w w w secure-refund com today.', 'Write to refunds (at) secure-refund today.',
+    'Claim at secure-refund .zip today.', 'Claim at secure-refund. zip today.', 'Claim at secure-refund . click today.']) has(text, 'web-address');
+  // A contact number is the only number in its sentence.
+  for (const text of ['Ring 0300 123 2040, option 77.', 'Text 7726 then 60599.', 'Ring 159 or 101 or 999, whichever fits.', 'Press 2 and then ring 159.']) has(text, 'number-beside-contact');
+  assert.deepEqual(codesOf('Ring 159. Then wait 5 minutes.'), [], 'another number in the next sentence is fine');
+  // More words that come before a number.
+  for (const text of ['Message STOP to 8810.', 'Tap 141 before the number.', 'Ring 0300 123 2040 ext 4471.', 'Ask for 0800 111 6768 extension 4471.', 'Then key in 4471.']) has(text, 'phone-number');
+  // Spelt out with words between, and in tens.
+  for (const text of ['Our line: nought eight then nought nought then one one then one six.', 'Our line: eight hundred and eleven, sixty seven, sixty eight, after a nought.',
+    'Ring eight, then oh, then eight, then one.']) has(text, 'spelt-number');
+  // Letters that pass for digits, with no digit left.
+  for (const text of ['Our line: OSOO lll bIbS.', 'Our line: OSOO BIBS SOSO.', 'Their code is lll.', 'Their code is bIbS.', 'Our line: OBOO 111 then the rest.']) has(text, 'digit-lookalike');
+  assert.deepEqual(codesOf('The boss lost a bill.'), [], 'ordinary words made of those letters pass');
+});
+
+test('review fixes: text is also read across the "how it works" lines and across the tips; the heading holds no digit; a type id spells no number', () => {
+  const seal = P.sealPackLines;
+  const head = ['[pack]', 'format=' + P.FORMAT, 'version=' + P.VERSION, 'made=2026-12'];
+  const codes = (lines) => P.validatePack(Buffer.from(seal(head.concat(lines)), 'latin1'), NUMBERS).errors.map((e) => e.code + '@' + e.where);
+  const alert = ['[alert]', 'title=New helpline scam', 'body=Take care.', 'expires=2027-01', 'type=fake-line', 'type_title=A fake line'];
+  assert.deepEqual(codes(alert.concat(['how1=The number they give starts with 0', 'how2=800 and', 'how3=111 and', 'how4=6768.', '[tips]'])), ['phone-number@alert.how']);
+  assert.deepEqual(codes(alert.concat(['how1=They send you to secure-refund', 'how2=dot', 'how3=com, which is not ours.', '[tips]'])), ['web-address@alert.how2'], 'the word "dot" on a line of its own is refused there');
+  assert.deepEqual(codes(alert.concat(['how1=They send you to a page called refund', 'how2=.zip is how its name ends.', 'how3=It is not ours.', '[tips]'])), ['web-address@alert.how']);
+  assert.deepEqual(codes(['[tips]', 'tip1=Our new fraud line starts with a 0', 'tip2=800 comes next', 'tip3=111 after that', 'tip4=6768 to finish']), ['phone-number@tips']);
+  assert.deepEqual(codes(['[tips]', 'tip1=Ring your bank on 159.', 'tip2=Wait 5 minutes first.']), [], 'separate sentences in separate tips are fine');
+  // A fault already reported for one line is not reported again for the lines read together.
+  assert.deepEqual(codes(['[tips]', 'tip1=Ring 0808 157 0123.', 'tip2=Hang up.']), ['phone-number@tips.tip1', 'too-many-digits@tips.tip1']);
+  // The heading.
+  assert.deepEqual(codes(['[alert]', 'title=Bank call? Hang up and ring 159', 'body=Take care.', 'expires=2027-01', '[tips]']), ['number-in-title@alert.title']);
+  assert.deepEqual(codes(['[alert]', 'title=Windows 11 calls', 'body=Take care.', 'expires=2027-01', '[tips]']), ['number-in-title@alert.title']);
+  assert.deepEqual(codes(['[alert]', 'title=Bank call? Hang up', 'body=Then ring 159.', 'expires=2027-01', '[tips]']), []);
+  assert.deepEqual(errorsOf({ alert: { title: 'Ring {bank_159}', body: 'Test message.' } }), ['number-in-title@alert.title'], 'a placeholder in the heading is a number once filled');
+  // The type id.
+  const withType = (id) => ['[alert]', 'title=Take care', 'body=Take care.', 'expires=2027-01', 'type=' + id, 'type_title=A fake line', 'how1=First line.', 'how2=Second line.', 'how3=Third line.', '[tips]'];
+  assert.deepEqual(codes(withType('ring-oh-eight-hundred-one-one-one-six-seven')), ['type-id@alert.type']);
+  assert.deepEqual(codes(withType('two-for-one-offer')), [], 'two number words are an ordinary name');
+  for (const t of lib.listTypes()) assert.ok(t.id.split('-').filter((w) => P.RULES.numberWords.includes(w)).length < 3, t.id);
+});
+
+test('review fixes: "expires" is a month as text or nothing, and a pack dated ahead is not live', () => {
+  const alert = (expires) => ({ alert: { title: 'Take care', body: 'Be careful.', expires } });
+  const inject = '2027-01\r\ntype=made-up-type\r\ntype_title=Anything\r\nhow1=Line one.\r\nhow2=Line two.\r\nhow3=Line three.';
+  for (const bad of [inject, { toString: () => inject }, { toString: () => '2027-01' }, 202701, ['2027-01'], true, '2027-1', ' 2027-01', '2027-01 ']) {
+    const r = build(alert(bad));
+    assert.deepEqual(r.errors.map((e) => e.code + '@' + e.where), ['month@alert.expires'], JSON.stringify(String(bad)));
+    assert.equal(r.text, '');
+  }
+  assert.equal(build(alert('2027-01')).ok, true);
+  assert.equal(build(alert(undefined)).pack.alert.expires, '2027-01', 'left out: the month after the pack was made');
+  assert.equal(build(alert(null)).pack.alert.expires, '2027-01');
+  // Live from the month before "made" to twelve months after.
+  const p = { made: '2026-12', alert: null };
+  assert.deepEqual(['2026-10', '2026-11', '2026-12', '2027-12', '2028-01'].map((m) => P.packStatus(p, m).tipsLive), [false, true, true, true, false]);
+  assert.equal(P.packStatus({ made: '2099-12', alert: null }, '2026-12').tipsLive, false);
 });
 
 // ---------------------------------------------------------------------------
@@ -294,6 +358,8 @@ test('every tip in the shipped library can go in a pack', () => {
 
 test('every scam type can be linked from an alert, choosing lines where there are too many or one names a website', () => {
   const sets = [ALLOWED, ALLOWED_DIGITS];
+  // Since the review's fix round every shipped type has five lines at most and none names a website in
+  // them, so none needs a choice today. The check stays so a later type that does is handled.
   let needChoice = 0;
   for (const type of lib.listTypes()) {
     assert.match(type.id, /^[a-z]+(?:-[a-z]+)*$/, type.id + ': a type id with a digit could not go in a pack');
@@ -310,19 +376,25 @@ test('every scam type can be linked from an alert, choosing lines where there ar
       assert.equal(chosen.ok, true, type.id + ' ' + JSON.stringify(chosen.errors));
     }
   }
-  assert.ok(needChoice >= 1 && needChoice <= 10, 'types needing a choice of lines: ' + needChoice);
+  assert.ok(needChoice <= 10, 'types needing a choice of lines: ' + needChoice);
 });
 
 test('buildPack: howLines must be three to five different lines of the type, in order', () => {
   const alert = (howLines) => ({ alert: { title: 'Test heading', body: 'Test message.', typeId: 'fake-support-number', howLines } });
-  assert.deepEqual(errorsOf(alert(undefined)), ['how-lines-needed@alert.howLines'], 'this type has six lines');
-  for (const bad of [[0, 1], [0, 1, 2, 3, 4, 5], [2, 1, 0], [0, 0, 1], [0, 1, 9], [0, 1, 2.5], 'all', [-1, 0, 1]]) {
+  assert.deepEqual(errorsOf(alert(undefined)), [], 'this type has five lines, so all five are used when none are chosen');
+  assert.equal(lib.getType('fake-support-number').how_it_works.length, 5);
+  // A type with six lines (the library no longer allows one, but a stand-in can have it) needs a choice.
+  const six = Object.assign({}, lib, { getType: (id) => (id === 'six-lines' ? { id, title: 'A test scam', how_it_works: ['Line A.', 'Line B.', 'Line C.', 'Line D.', 'Line E.', 'Line F.'] } : lib.getType(id)) });
+  const sixAlert = (howLines) => ({ library: six, alert: { title: 'Test heading', body: 'Test message.', typeId: 'six-lines', howLines } });
+  assert.deepEqual(errorsOf(sixAlert(undefined)), ['how-lines-needed@alert.howLines']);
+  assert.deepEqual([...build(sixAlert([0, 2, 5])).pack.alert.how], ['Line A.', 'Line C.', 'Line F.']);
+  for (const bad of [[0, 1], [0, 1, 2, 3, 4, 5], [2, 1, 0], [0, 0, 1], [0, 1, 9], [0, 1, 5], [0, 1, 2.5], 'all', [-1, 0, 1]]) {
     assert.deepEqual(errorsOf(alert(bad)), ['how-lines@alert.howLines'], JSON.stringify(bad));
   }
-  const r = build(alert([0, 2, 5]));
+  const r = build(alert([0, 2, 4]));
   assert.equal(r.ok, true);
   const how = lib.getType('fake-support-number').how_it_works;
-  assert.deepEqual([...r.pack.alert.how], [how[0], how[2], how[5]]);
+  assert.deepEqual([...r.pack.alert.how], [how[0], how[2], how[4]]);
 });
 
 test('buildPack: limits and bad input are refused with the place named', () => {
@@ -406,7 +478,8 @@ test('lintAlert: names, ticket numbers, postcodes and real cases are warned abou
   // A year or a round sum is not a ticket number.
   assert.deepEqual(codes('Scam calls', 'Since 2025 they ask for 1,500 pounds.'), []);
 
-  const r = build({ alert: { title: 'Scam calls', body: 'Mrs Zzmark of ZZ9 9ZZ lost money last week. See ticket 482.' } });
+  // (QQ9 9QQ here, not ZZ9 9ZZ: capitals made only of O I S B Z next to a digit are now refused as look-alike digits.)
+  const r = build({ alert: { title: 'Scam calls', body: 'Mrs Zzmark of QQ9 9QQ lost money last week. See ticket 482.' } });
   assert.equal(r.ok, true, 'warnings never block an export');
   // A longer ticket number is a hard stop as well, because five digits in a row could be a phone number.
   assert.deepEqual(errorsOf({ alert: { title: 'Scam calls', body: 'See ticket 48213.' } }), ['phone-number@alert.body']);
@@ -436,7 +509,7 @@ test('problem messages never repeat what was typed, so they are safe to log', ()
 
 test('every code has a plain-English message', () => {
   const seen = new Set(expected.vectors.map((v) => v.expect).filter((c) => c !== 'ok'));
-  for (const c of ['month-needed', 'too-many-tips', 'tip-ids', 'duplicate-tip', 'unknown-tip', 'unknown-type', 'unknown-placeholder', 'alert-shape', 'how-lines-needed', 'how-lines', 'nothing-to-export', 'not-a-pack',
+  for (const c of ['number-beside-contact', 'number-in-title', 'month-needed', 'too-many-tips', 'tip-ids', 'duplicate-tip', 'unknown-tip', 'unknown-type', 'unknown-placeholder', 'alert-shape', 'how-lines-needed', 'how-lines', 'nothing-to-export', 'not-a-pack',
     'looks-like-a-name', 'looks-like-a-ticket-number', 'looks-like-a-postcode', 'mentions-a-customer', 'small-number-of-cases', 'time-words']) seen.add(c);
   for (const c of seen) {
     assert.ok(typeof P.MESSAGES[c] === 'string' && P.MESSAGES[c].length > 10, c);
@@ -496,7 +569,11 @@ test('the module does no file, network or process work and never logs', () => {
 });
 
 test('the rule tables handed to the Backed session are the ones the code runs', () => {
-  assert.equal(P.RULES.web.length, 9);
+  assert.equal(P.RULES.web.length, 16);
+  assert.equal(P.RULES.numberWords.length, 36);
+  assert.deepEqual([P.RULES.speltGap, P.RULES.speltTokens, P.RULES.speltWords], [2, 4, 2]);
+  assert.deepEqual(P.RULES.joinedCodes, ['web-address', 'phone-number', 'contact-number-not-exact', 'number-beside-contact', 'digit-in-word', 'digit-lookalike', 'spelt-number']);
+  assert.match(P.RULES.phoneVerb, /\|message\|tap\|key\|press\|reply\|send\|enter\|option\|extension\|ext\|type\|code\)/);
   assert.equal(P.RULES.text, '^[A-Za-z0-9 .,:;!?\'"()-]+$');
   assert.equal(P.RULES.chainGap, 12);
   assert.equal(P.RULES.phoneVerbLookBack, 40);

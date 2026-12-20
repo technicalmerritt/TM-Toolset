@@ -6,6 +6,7 @@
 // report needs from the library side, as plain data (no HTML):
 //   youToldUs        one short paragraph built from the interview answers
 //   whatToDoNow      the steps, most urgent first, never more than seven
+//   generalInformation  one fixed line for under the steps: general information, not legal or financial advice
 //   bankReminder     the "Worried about your bank account?" box, when no step already says ring the bank
 //   warning          the recovery-scam warning, on every report
 //   alsoForThisScam  steps that belong to this kind of scam and are not already covered above
@@ -46,6 +47,10 @@ const SCHEMA = 'tm-scam-plan/1';
 const NOT_ON_LIST = 'not-on-list';   // what the tab passes as typeId for the "Not on the list" choice
 const MAX_STEPS = 7;                 // the "Also" line counts as one of the seven
 const STEP_WORD_LIMIT = 60;
+const SIM_SWAP_TYPE = 'sim-swap-number-porting';
+// On every report, under "What to do now": the advice is information, not legal or financial advice.
+const GENERAL_INFORMATION = 'This page is general information from us, not legal or financial advice. '
+  + 'Your bank, your card company and Citizens Advice can tell you where you stand.';
 
 // ---------------------------------------------------------------------------
 // 1. The answers the tab may pass in
@@ -57,6 +62,8 @@ const CONNECTED = Object.freeze(['yes', 'no', 'not-sure']);
 const SEEN = Object.freeze(['card-number', 'bank-login', 'code', 'email-open', 'photo-id']);
 const WORK_USE = Object.freeze(['employer', 'own-business', 'yes']);   // 'yes' = used for work, not known which
 const REINSTALL_ADVICE = Object.freeze(['recommend', 'offer', 'none']);
+const NO_METHOD = Object.freeze(['none', 'not-known']);      // payment_method ids that are not a way of paying
+const NO_LOSS = Object.freeze(['none', 'not-said']);
 
 const isStr = (v) => typeof v === 'string';
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -68,11 +75,21 @@ const upperFirst = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 // customer's own report, so it is kept short and plain: letters, digits,
 // spaces and & ' - only. Anything else (a web address, a phone number) is
 // dropped and the plan falls back to the general wording.
+// It is the one thing a person types that reaches the customer's page, so it
+// is also refused when it could carry a phone number in pieces (more than
+// three digits in all), a web address in words ("www", "dot") or an accusation
+// ("Example Ltd who are fraudsters"): we never call a named company a fraudster.
+const NAME_WEB_RE = /(?:^|[^a-z])(?:www|dot|point|http|https|at)(?:[^a-z]|$)|(?:^|[^a-z])(?:com|net|org)$/i;
+const NAME_ACCUSES_RE = /fraud|scam|crook|crim|thie[fv]|cheat|liar|rogue|swindl|robber|con\s?m[ae]n|cowboy|bogus|fake|dodgy|illegal/i;
+const NAME_VERB_RE = /(?:^|[^a-z])(?:ring|call|phone|text|dial|tel|telephone|whatsapp|email|visit|pay|send)(?:[^a-z]|$)/i;
+const NAME_MAX_WORDS = 4;
 function cleanName(v) {
   if (!isStr(v)) return null;
   const s = v.replace(/\s+/g, ' ').trim();
   if (!/^[A-Za-z][A-Za-z0-9 &'-]{0,29}$/.test(s)) return null;
-  if (/\d{3,}/.test(s)) return null;
+  if (/\d{3,}/.test(s) || s.replace(/\D/g, '').length > 3) return null;
+  if (s.split(' ').length > NAME_MAX_WORDS) return null;
+  if (NAME_WEB_RE.test(s) || NAME_ACCUSES_RE.test(s) || NAME_VERB_RE.test(s)) return null;
   return s;
 }
 
@@ -84,7 +101,10 @@ function tagIds(lib, key) {
 // Unknown or badly shaped answers are left out, never guessed at. Their field
 // names (never their values) go into `problems`.
 function readAnswers(raw, lib, problems) {
-  const src = isObj(raw) ? raw : {};
+  // Only what was put on the answers object itself is read: nothing inherited.
+  const given = isObj(raw) ? raw : {};
+  const src = {};
+  for (const k of Object.keys(given)) if (k !== '__proto__') src[k] = given[k];
   if (raw !== undefined && raw !== null && !isObj(raw)) problems.push('answers');
   const oneOf = (field, allowed) => {
     const v = src[field];
@@ -124,14 +144,31 @@ function readAnswers(raw, lib, problems) {
     if (!name) problems.push('answers.pretendedName');
   }
 
-  const paid = manyOf('paymentMethod', tagIds(lib, 'payment_method')) || [];
+  // How it was paid. "None" and "not known" mean nothing beside a real method,
+  // and plain "card" adds nothing beside "credit card" or "debit card", so
+  // those are dropped. When the way of paying and the loss band still disagree
+  // ("no money was paid" with a loss, or a payment with "no money was lost"),
+  // the loss band is left off the page and 'answers.lossBand' is raised so the
+  // technician is asked again.
+  let paid = manyOf('paymentMethod', tagIds(lib, 'payment_method')) || [];
+  const real = paid.filter((p) => !NO_METHOD.includes(p));
+  if (real.length) paid = real;
+  else if (paid.length > 1) paid = [paid[0]];
+  if (paid.includes('card') && (paid.includes('credit-card') || paid.includes('debit-card'))) paid = paid.filter((p) => p !== 'card');
+  let lossBand = oneOf('lossBand', tagIds(lib, 'loss_band'));
+  const moneyWent = paid.some((p) => !NO_METHOD.includes(p) && p !== 'recurring-card');
+  if ((lossBand === 'none' && moneyWent) || (paid.includes('none') && lossBand && !NO_LOSS.includes(lossBand))) {
+    problems.push('answers.lossBand');
+    lossBand = null;
+    if (paid.includes('none')) paid = [];
+  }
   return {
     pretendedToBe: oneOf('pretendedToBe', tagIds(lib, 'pretended_to_be')),
     pretendedName: name,
     channel: oneOf('channel', tagIds(lib, 'channel')),
     connected: oneOf('connected', CONNECTED),
     paid,                                                    // payment_method ids, the main one first
-    lossBand: oneOf('lossBand', tagIds(lib, 'loss_band')),
+    lossBand,
     seen: manyOf('seen', SEEN),                              // null = the question was not answered
     phone: yesNo('phoneInvolved'),
     work,                                                    // 'employer' | 'own-business' | 'yes' | 'no' | null
@@ -188,6 +225,7 @@ const TOLD_US_STARTED = Object.freeze({
   post: 'A letter or leaflet arrived.',
   doorstep: 'Someone came to you in person.',
   'qr-code': 'You scanned a QR code.',
+  other: 'It began in some other way.',
 });
 
 // [ without a name, with the name the technician typed (or null when a name would not fit) ]
@@ -224,7 +262,7 @@ const TOLD_US_PAID = Object.freeze({
   'debit-card': 'You paid by debit card.',
   'credit-card': 'You paid by credit card.',
   card: 'You paid by card.',
-  'bank-transfer': 'You paid by bank transfer.',
+  'bank-transfer': 'Money left your account by bank transfer.',     // not "you paid": the caller may have moved it
   'recurring-card': 'A repeating card payment or Direct Debit was set up.',
   cash: 'Cash or valuables were handed over or posted.',
   'gift-cards': 'You paid with gift cards.',
@@ -252,10 +290,13 @@ const TOLD_US_SEEN_NOTHING = 'They did not see or get a card number, a bank log-
 const TOLD_US_NO_BANK_LOGIN = 'You did not give bank log-in details.';
 const TOLD_US_EMAIL_OPEN = 'Your email was open at the time.';
 
+// The tick box means a phone or tablet was used as a device (an app, a shared
+// screen, a code), not that a phone rang. "No" adds no fact, so it prints nothing.
 const TOLD_US_PHONE = Object.freeze({
-  true: 'A phone or tablet was involved too.',
-  false: 'No phone or tablet was involved.',
+  true: 'A phone or tablet was used as well: something was installed on it, its screen was shared, or a code came to it.',
+  false: null,
 });
+const TOLD_US_BOTH_CARDS = 'You paid by credit card and by debit card.';
 
 const TOLD_US_WORK = Object.freeze({
   employer: 'This computer is also used for work.',
@@ -283,7 +324,11 @@ function buildToldUs(a, typeInfo) {
 
   add('connected', a.connected ? TOLD_US_CONNECTED[a.connected] : null);
 
-  for (const id of a.paid) add('paid-' + id, TOLD_US_PAID[id]);
+  const bothCards = a.paid.includes('credit-card') && a.paid.includes('debit-card');
+  for (const id of a.paid) {
+    if (bothCards && id === 'debit-card') continue;
+    if (bothCards && id === 'credit-card') add('paid-cards', TOLD_US_BOTH_CARDS); else add('paid-' + id, TOLD_US_PAID[id]);
+  }
   const saidNoMoney = a.paid.includes('none');
   if (a.lossBand && !(a.lossBand === 'none' && saidNoMoney)) add('loss', TOLD_US_LOSS[a.lossBand]);
 
@@ -367,6 +412,8 @@ const FACTS = [
 
   // Phone, ID, work.
   ['phoneInvolved', ({ a }) => a.phone === true],
+  // The mobile number itself is at risk when a code was seen or read out, or the scam is a SIM swap.
+  ['numberAtRisk', ({ t, is }) => is.codeSeen || t.simSwap],
   ['workEmployer', ({ a }) => a.work === 'employer'],
   ['workOwnBusiness', ({ a }) => a.work === 'own-business'],
   ['workNotKnownWhich', ({ a }) => a.work === 'yes'],
@@ -375,9 +422,15 @@ const FACTS = [
   // "Misled about who you were dealing with" fits when they claimed to be somebody. A threat from nobody in particular does not.
   ['misled', ({ a, t }) => { const who = a.pretendedToBe || (a.pretendedName ? 'other' : t.pretended); return !!who && !NOT_MISLED_BY.includes(who); }],
   // The Citizens Advice consumer helpline is named where the scam type names it, and for a card payment to a type we do not know.
+  // Some types may be a lawful business (a costly support plan, a copycat website), or the customer was not misled
+  // about who they paid (a seller, a doorstep trader). There the report must not state "you were misled" as a fact.
+  ['misledMaybe', ({ t }) => t.misled === 'maybe'],
+  ['misledSure', ({ is }) => is.misled && !is.misledMaybe],
+  ['notMisled', ({ is }) => !is.misled && !is.misledMaybe],
   ['consumerMatter', ({ t, is }) => t.namesCitizensAdvice || (!t.known && (is.paidCard || is.walletPaid))],
   ['always', () => true],
-];
+].map((row) => Object.freeze(row));
+Object.freeze(FACTS);
 
 function workOutFacts(a, f, t) {
   const is = {};
@@ -395,6 +448,7 @@ function workOutFacts(a, f, t) {
 //   number     the contact printed large beside the step (a contact id), if any
 //   reference  true leaves a line for the reference the customer is given
 //   pinned     true keeps the step as a full step when the list has to be shortened
+//   mergeFirst true makes the step one of the first to go into the "Also" line
 //   body       the sentences, in order. A plain string is always printed.
 //              ['fact', 'sentence'] is printed only when that fact is true
 //              ('!fact' means when it is not). Keep a body to about 60 words.
@@ -409,13 +463,15 @@ const STEP_RULES = [
     title: 'Ring your bank now',
     number: 'bank_159', reference: true,
     body: [
-      'From a different phone, dial {bank_159} or the number on your card.',
+      ['!cashNotTransfer', 'From a different phone, ring {bank_159} or the number on your card.'],
+      // The card may be what was handed over, so do not send them to read a number off it.
+      ['cashNotTransfer', 'From a different phone, ring {bank_159} or the number on a bank statement.'],
       ['bankLoginAndCode', 'Say that someone may have seen your bank log-in and a code sent to your phone.'],
       ['bankLoginOnly', 'Say that someone you do not trust may have seen your bank log-in.'],
       ['bankCodeOnly', 'Say that a code sent to your phone was seen or read out.'],
       ['bankSiteOnly', 'Say that your bank\'s website was open while someone else controlled this computer.'],
-      ['bankDetailsAtRisk', 'Ask them to check every account, savings included, and to look for new payees.'],
-      ['bankTransfer', 'Ask if the money you sent can be reimbursed. It often can, but not automatically, so ring today.'],
+      ['bankDetailsAtRisk', 'Ask them to check every account for new payees and payments you did not make.'],
+      ['bankTransfer', 'Ask if the money can be reimbursed. It often can, but not automatically, so ring today.'],
       ['cashNotTransfer', 'Tell them what was handed over or posted.'],
     ],
     also: 'ring your bank on {bank_159}',
@@ -426,8 +482,9 @@ const STEP_RULES = [
     reference: true,
     body: [
       'Use the number on the back of your card.',
-      'Say you were misled about who you were paying.',
-      'Ask them to dispute the payment (a \'chargeback\') and to block any more payments to that company.',
+      ['misledSure', 'Say you were misled about who you were paying.'],
+      ['!misledSure', 'Say what you were told and what you paid for.'],
+      'Ask them to dispute the payment (a \'chargeback\') and block further payments to that company.',
       ['section75', 'As it was a credit card and over 100 pounds, also ask about Section 75.'],
       ['section75Maybe', 'If it was a credit card and over 100 pounds, also ask about Section 75.'],
       ['directDebitPossible', 'If it is a Direct Debit, ask your bank to cancel it.'],
@@ -448,7 +505,7 @@ const STEP_RULES = [
     also: 'ask your card company for a new card',
   },
   {
-    id: 'wallet-dispute', rank: 22, when: 'walletPaid',
+    id: 'wallet-dispute', rank: 22, when: 'walletPaid', mergeFirst: true,
     title: 'Ask the payment service to dispute it',
     reference: true,
     body: [
@@ -468,7 +525,7 @@ const STEP_RULES = [
     also: 'check your statements for payments you do not recognise',
   },
   {
-    id: 'gift-cards', rank: 30, when: 'giftCards',
+    id: 'gift-cards', rank: 30, when: 'giftCards', mergeFirst: true,
     title: 'Ring the company named on the gift cards',
     reference: true,
     body: [
@@ -492,7 +549,7 @@ const STEP_RULES = [
     also: 'tell the police on {police_101} what was handed over',
   },
   {
-    id: 'crypto', rank: 40, when: 'crypto',
+    id: 'crypto', rank: 40, when: 'crypto', mergeFirst: true,
     title: 'Keep a record of the cryptocurrency payment',
     body: [
       'Write down the wallet address, the date, the amount and the website or app you used, and give them to Report Fraud.',
@@ -503,24 +560,25 @@ const STEP_RULES = [
     also: 'keep the cryptocurrency payment details for Report Fraud',
   },
   {
-    id: 'email-password', rank: 50, when: 'emailOpen',
+    id: 'email-password', rank: 50, when: 'emailOpen', pinned: true,
     title: 'Change your email password first',
     body: [
       'Do it from your phone or another computer, not this one.',
-      'Then change your banking password, then anything else that was open while they were connected.',
-      'Choose \'sign out everywhere\' where it is offered.',
-      'Turn on 2-step verification, and look for mail forwarding rules you did not set up.',
+      'Then your banking password, then anything else that was open.',
+      'Choose \'sign out everywhere\' where offered.',
+      'Turn on 2-step verification (a second check when you sign in).',
+      'Ask us to check your email is not being copied to someone else.',
       ['savedPasswords', 'Change the passwords saved in this computer\'s browser too.'],
     ],
     also: 'change your email password from another device',
   },
   {
-    id: 'passwords', rank: 50, when: 'passwordsNotEmail',
+    id: 'passwords', rank: 50, when: 'passwordsNotEmail', pinned: true,
     title: 'Change your passwords from another device',
     body: [
       'Use your phone or another computer, not this one.',
       'Start with your email, then your bank, then anything else you opened while they were connected.',
-      'Choose \'sign out everywhere\' where it is offered, and turn on 2-step verification.',
+      'Choose \'sign out everywhere\' where it is offered, and turn on 2-step verification (a second check when you sign in).',
       ['savedPasswords', 'Change the passwords saved in this computer\'s browser too.'],
     ],
     also: 'change your passwords from another device, email first',
@@ -542,6 +600,7 @@ const STEP_RULES = [
     body: [
       'If details about your customers or staff could have been seen, this may be a personal data breach.',
       'Where it is likely to put those people at risk, a business must tell the Information Commissioner\'s Office, normally within 72 hours of finding out.',
+      'Its website, {ico_web}, explains how.',
       'Write down what was on this computer and what you have done.',
     ],
     also: 'check whether your business must report a data breach',
@@ -556,7 +615,7 @@ const STEP_RULES = [
     also: 'tell your employer, or check your duties as a business',
   },
   {
-    id: 'reinstall', rank: 70, when: 'reinstallRecommended',
+    id: 'reinstall', rank: 70, when: 'reinstallRecommended', pinned: true,
     title: 'Let us reinstall Windows',
     body: [
       'We recommend it for this computer[because].',
@@ -569,13 +628,14 @@ const STEP_RULES = [
     id: 'reinstall-offer', rank: 75, when: 'reinstallOffered',
     title: 'Ask us about reinstalling Windows',
     body: [
-      'We are not recommending it, but we offer it[because].',
+      'It is your choice, not our recommendation.',
+      'We offer it[because].',
       'A fresh copy of Windows removes anything a check could have missed, and we keep your documents and photos.',
     ],
     also: 'ask us about reinstalling Windows',
   },
   {
-    id: 'phone-number', rank: 80, when: 'phoneInvolved',
+    id: 'phone-number', rank: 80, when: 'numberAtRisk',
     title: 'Protect your mobile number',
     body: [
       'Ring your mobile network, using the number on your bill.',
@@ -611,8 +671,9 @@ const STEP_RULES = [
     title: 'Report what happened',
     number: 'report_fraud_phone', reference: true,
     body: [
-      ['misled', 'You were misled about who you were dealing with, and you can report that.'],
-      ['!misled', 'You can report this, whether or not any money was lost.'],
+      ['misledSure', 'You were misled about who you were dealing with, and you can report that.'],
+      ['misledMaybe', 'If you were misled about who they were or what you were paying for, you can report that.'],
+      ['notMisled', 'You can report this, whether or not any money was lost.'],
       'Ring Report Fraud on {report_fraud_phone} or go to {report_fraud_web}.',
       'In Scotland, ring Police Scotland on {police_101}.',
       ['consumerMatter', 'Also tell the Citizens Advice consumer helpline on {citizens_advice_phone}, which passes cases to Trading Standards.'],
@@ -621,12 +682,16 @@ const STEP_RULES = [
   },
 ];
 
+// Frozen all the way down: step text reaches every later report, so no other code may change it.
+for (const rule of STEP_RULES) { for (const line of rule.body) Object.freeze(line); Object.freeze(rule.body); Object.freeze(rule); }
+Object.freeze(STEP_RULES);
+
 const ALSO_STEP = Object.freeze({ id: 'also', title: 'Also' });
 
 // Why Windows should be reinstalled, in the customer's words. The ids are the
 // reason ids of the PC check (REINSTALL_REASONS in the engine's schema.js).
 // Each one finishes the sentence "We recommend it for this computer, because ...",
-// and must still read well after "..., but we offer it, because ...".
+// and must still read well after "We offer it, because ...".
 const REINSTALL_REASONS = Object.freeze({
   'unattended-sessions-outside-call': 'someone connected again when nobody was at the computer',
   'malware-found': 'harmful software was found on it',
@@ -674,15 +739,18 @@ function buildSteps(is, f, lib) {
     .sort((x, y) => x.r.rank - y.r.rank || x.i - y.i)
     .map((x) => x.r);
 
-  // Never more than seven. The pinned steps and the most urgent of the rest
+  // Never more than seven. The pinned steps (the report, the passwords and a
+  // reinstall we recommend: at most three of them apply at once) and the most urgent of the rest
   // stay as full steps; what is left is merged into one last "Also" line.
   let full = chosen;
   let merged = [];
   if (chosen.length > MAX_STEPS) {
     const room = MAX_STEPS - 1;
     const pinned = chosen.filter((r) => r.pinned);
+    // The steps marked mergeFirst (gift cards, cryptocurrency, payment service) give way before the others.
     const others = chosen.filter((r) => !r.pinned);
-    const kept = new Set(pinned.concat(others.slice(0, Math.max(0, room - pinned.length))));
+    const inOrder = others.filter((r) => !r.mergeFirst).concat(others.filter((r) => r.mergeFirst));
+    const kept = new Set(pinned.concat(inOrder.slice(0, Math.max(0, room - pinned.length))));
     full = chosen.filter((r) => kept.has(r));
     merged = chosen.filter((r) => !kept.has(r));
   }
@@ -777,7 +845,7 @@ const GENERIC_TYPE = Object.freeze({
   next_time: [
     'Ring us first on {shop_phone}.',
     '[remote_access_rule]',     // the library's own rule, with the exception for the shop
-    'Hang up, then ring back on a number you already trust. For your bank, dial {bank_159}.',
+    'Hang up, then ring back on a number you already trust. For your bank, ring {bank_159}.',
     'Not sure? Stop and talk to someone you trust before you pay or share anything.',
   ],
 });
@@ -812,7 +880,7 @@ const AFTERWARDS_TOPICS = [
   // The PC is being checked on this job, so "have the PC checked" is already done.
   { saidBy: null, re: /have the PC checked/i, contacts: [] },
   // The warning box says this on every report.
-  { saidBy: null, re: /charges up front/i, contacts: [] },
+  { saidBy: null, re: /(?:charges|fee) up front/i, contacts: [] },
 ];
 // "If you use online banking on that PC ..." and "If your banking was open on the screen ...".
 const NOT_ASKED_RE = /online banking|banking was open/i;
@@ -845,11 +913,11 @@ function buildAlsoForThisScam(type, stepIds, interviewDone, cardsIncluded, lib) 
 
 const FACTS_PAGE = Object.freeze({
   title: 'Facts for your bank or the police',
-  intro: 'Hand over this page if they ask what happened. A copy of the program\'s own records is kept with our job notes.',
+  intro: 'Hand over this page if they ask what happened. A copy of the records the remote-control program left on your computer is kept with our job notes.',
   fields: [
     { id: 'remote-tool', label: 'Remote-control program', source: 'records', when: 'always' },
     { id: 'remote-computer', label: 'Computer that connected', source: 'records', when: 'always' },
-    { id: 'sessions', label: 'Sessions, UK time', source: 'records', when: 'always' },
+    { id: 'sessions', label: 'Times they were connected (UK time)', source: 'records', when: 'always' },
     { id: 'source-website', label: 'Website the number came from', source: 'records', when: 'foundOnline' },
     { id: 'payment-page', label: 'Payment page', source: 'records', when: 'paymentPageLikely' },
     { id: 'bank-website', label: 'Bank website opened while they were connected', source: 'records', when: 'bankSiteSeen' },
@@ -883,7 +951,7 @@ function buildFactsPage(is, a, f, typeInfo) {
 // ---------------------------------------------------------------------------
 
 function typeInfoFor(type) {
-  if (!type) return { known: false, channel: null, pretended: null, namesCitizensAdvice: false };
+  if (!type) return { known: false, channel: null, pretended: null, namesCitizensAdvice: false, misled: 'identity', simSwap: false };
   const tags = isObj(type.default_tags) ? type.default_tags : {};
   const single = (key) => (Array.isArray(tags[key]) && tags[key].length === 1 ? tags[key][0] : null);
   const first = (key) => (Array.isArray(tags[key]) && tags[key].length ? tags[key][0] : null);
@@ -892,6 +960,8 @@ function typeInfoFor(type) {
     channel: single('channel'),            // only when the type has one usual way of starting
     pretended: first('pretended_to_be'),
     namesCitizensAdvice: type.afterwards.some((s) => s.includes('{citizens_advice_phone}')),
+    misled: type.misled === 'maybe' ? 'maybe' : 'identity',
+    simSwap: type.id === SIM_SWAP_TYPE,
   };
 }
 
@@ -952,6 +1022,7 @@ function buildPlan(input, options) {
     notOnList: !type,
     youToldUs: buildToldUs(a, typeInfo),
     whatToDoNow,
+    generalInformation: GENERAL_INFORMATION,
     bankReminder: stepIds.includes('bank-now') ? null : {
       title: BANK_REMINDER.title,
       bigNumber: lib.fill('{' + BANK_REMINDER.number + '}'),
@@ -988,6 +1059,7 @@ module.exports = {
   GENERIC_TYPE,
   FACTS_PAGE,
   SHOP_EXCEPTION,
+  GENERAL_INFORMATION,
   // Internals the tests reach for.
   _internals: { workOutFacts, ruleBody, becausePhrase, holds, wordCount, readAnswers, readFindings, typeInfoFor,
     TOLD_US_STARTED, TOLD_US_WHO, TOLD_US_CONNECTED, TOLD_US_PAID, TOLD_US_LOSS, TOLD_US_SEEN, TOLD_US_PHONE, TOLD_US_WORK,

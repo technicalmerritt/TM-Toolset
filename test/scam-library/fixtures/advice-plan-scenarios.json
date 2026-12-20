@@ -29,14 +29,15 @@
       "steps": ["card-dispute", "email-password", "reinstall", "report"],
       "bankReminder": true,
       "says": {
-        "youToldUs": ["You searched online", "They said they were from HP\\.", "You paid by debit card\\.", "under 100 pounds", "your card number", "You did not give bank log-in details\\.", "Your email was open", "No phone or tablet was involved\\."],
-        "card-dispute": ["number on the back of your card", "misled about who you were paying", "chargeback", "block any more payments", "new card"],
-        "email-password": ["another computer, not this one", "sign out everywhere", "2-step verification", "forwarding rules", "saved in this computer's browser"],
+        "youToldUs": ["You searched online", "They said they were from HP\\.", "You paid by debit card\\.", "under 100 pounds", "your card number", "You did not give bank log-in details\\.", "Your email was open"],
+        "card-dispute": ["number on the back of your card", "misled about who you were paying", "chargeback", "block further payments to that company", "new card"],
+        "email-password": ["another computer, not this one", "sign out everywhere", "2-step verification", "check your email is not being copied to someone else", "a second check when you sign in", "saved in this computer's browser"],
         "reinstall": ["We recommend it for this computer, for two reasons", "nobody was at the computer", "could not be identified", "We keep your documents and photos", "do not use this computer for banking"],
         "report": ["You were misled about who you were dealing with, and you can report that", "0300 123 2040", "reportfraud\\.police\\.uk", "Police Scotland on 101", "Citizens Advice consumer helpline on 0808 223 1133"],
         "nextTime": ["01923 549008", "who is not us connect to your computer, unless"]
       },
       "neverSays": {
+        "youToldUs": ["phone or tablet"],
         "card-dispute": ["Section 75", "Direct Debit"],
         "whatToDoNow": ["reimburs", "159"]
       }
@@ -69,10 +70,10 @@
       "steps": ["bank-now", "passwords", "reinstall-offer", "report"],
       "bankReminder": false,
       "says": {
-        "youToldUs": ["Someone rang you\\.", "They said they were from BT\\.", "You paid by bank transfer\\.", "between 500 and 5,000 pounds", "your bank log-in"],
-        "bank-now": ["From a different phone, dial 159", "may have seen your bank log-in", "every account, savings included", "new payees", "Ask if the money you sent can be reimbursed", "It often can, but not automatically", "ring today"],
+        "youToldUs": ["Someone rang you\\.", "They said they were from BT\\.", "Money left your account by bank transfer\\.", "between 500 and 5,000 pounds", "your bank log-in"],
+        "bank-now": ["From a different phone, ring 159 or the number on your card", "may have seen your bank log-in", "check every account for new payees and payments you did not make", "Ask if the money can be reimbursed", "It often can, but not automatically", "ring today"],
         "passwords": ["not this one", "Start with your email, then your bank"],
-        "reinstall-offer": ["We are not recommending it, but we offer it, because the remote-control program ran with full control of the computer", "we keep your documents and photos"],
+        "reinstall-offer": ["It is your choice, not our recommendation\\. We offer it, because the remote-control program ran with full control of the computer", "we keep your documents and photos"],
         "report": ["You were misled about who you were dealing with", "0300 123 2040", "Police Scotland on 101"],
         "alsoForThisScam": ["Tell your real provider, using the number on your bill\\."],
         "nextTime": ["The one exception is us, when you asked for help and were expecting the call\\."]
@@ -110,8 +111,8 @@
       "steps": ["bank-now", "passwords", "phone-number", "phone-device", "report"],
       "bankReminder": false,
       "says": {
-        "youToldUs": ["They said they were from Amazon\\.", "You paid by bank transfer\\.", "more than 5,000 pounds", "a code sent to your phone", "You did not give bank log-in details\\.", "A phone or tablet was involved too\\."],
-        "bank-now": ["dial 159", "a code sent to your phone was seen or read out", "every account, savings included", "can be reimbursed", "not automatically"],
+        "youToldUs": ["They said they were from Amazon\\.", "Money left your account by bank transfer\\.", "more than 5,000 pounds", "a code sent to your phone", "You did not give bank log-in details\\.", "A phone or tablet was used as well: something was installed on it, its screen was shared, or a code came to it\\."],
+        "bank-now": ["ring 159", "a code sent to your phone was seen or read out", "check every account", "can be reimbursed", "not automatically"],
         "phone-number": ["mobile network", "PIN or password on your account", "another SIM", "call forwarding", "No service"],
         "phone-device": ["phone or tablet", "until it has been checked"],
         "report": ["You were misled about who you were dealing with", "0300 123 2040"],

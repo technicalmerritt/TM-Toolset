@@ -1,9 +1,0 @@
-[pack]
-format=tm-backed-scam-pack
-version=1
-made=2026-12
-[tips]
-tip1=Ring 159 or 101 or 999, whichever fits.
-tip2=Shops, e.g. online shops, never need your PIN.
-[check]
-sha256=40fe30fde45b52f84fcafbc14fcc55e7fad591e40a7c65cc1c3d9154c83a30b5

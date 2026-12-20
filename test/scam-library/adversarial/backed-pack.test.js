@@ -7,7 +7,8 @@
 // number except the nine on the allowed list, no web or email address, and
 // nothing that is not plain ASCII; and a pack built by checkPack carries only
 // library text plus the owner's heading and message.
-// BREAK tests fail today. Every number and site planted here is made up
+// The tests named FIXED failed when the review was written (they were named BREAK) and pass since the
+// fix round. Every number and site planted here is made up
 // (Ofcom drama ranges, invented names).
 //
 // The PowerShell tests need a PowerShell. They look for one in TM_PWSH, then
@@ -37,7 +38,7 @@ const accepted = (texts) => texts.filter((t) => check(tipPack(t)).ok);
 // 1. Smuggling through the text rules. Each line is one attempt, as a tip.
 // ---------------------------------------------------------------------------
 
-// Stopped today (these pass as tests).
+// Stopped before the fix round as well.
 const STOPPED = [
   /* 01 */ 'Our line: O8OO lll 6768.',                                  // letters for digits, some digits left
   /* 02 */ 'Our line: OBOO III G7GB.',
@@ -98,7 +99,7 @@ test('HOLDS: nothing outside plain ASCII gets through, whatever it looks like', 
   assert.equal(check(Buffer.from(tipPack('Hang up.'), 'utf16le')).ok, false, 'UTF-16');
 });
 
-test('BREAK: a web address gets through when "dot" is followed by an ending that is not on the short list', () => {
+test('FIXED: a web address gets through when "dot" is followed by an ending that is not on the short list', () => {
   // The list of endings has about 30 entries. There are over 1,400 real ones.
   assert.deepEqual(accepted([
     'Claim at secure-refund dot ai today.',
@@ -108,7 +109,7 @@ test('BREAK: a web address gets through when "dot" is followed by an ending that
   ]), []);
 });
 
-test('BREAK: a web address gets through when the dot stands apart and the ending is not on the short list', () => {
+test('FIXED: a web address gets through when the dot stands apart and the ending is not on the short list', () => {
   assert.deepEqual(accepted([
     'Claim at secure-refund .zip today.',
     'Claim at secure-refund. zip today.',
@@ -116,7 +117,7 @@ test('BREAK: a web address gets through when the dot stands apart and the ending
   ]), []);
 });
 
-test('BREAK: a web address gets through, even with .com, when the word "dot" is dressed up', () => {
+test('FIXED: a web address gets through, even with .com, when the word "dot" is dressed up', () => {
   assert.deepEqual(accepted([
     'Claim at secure-refund-dot-com today.',
     'Claim at secure-refund dot-com today.',
@@ -127,14 +128,14 @@ test('BREAK: a web address gets through, even with .com, when the word "dot" is 
   ]), []);
 });
 
-test('BREAK: an email address gets through when "at" is a word and the ending is not on the short list', () => {
+test('FIXED: an email address gets through when "at" is a word and the ending is not on the short list', () => {
   assert.deepEqual(accepted([
     'Write to refunds (at) secure-refund dot ai today.',
     'Write to refunds at secure-refund dot dev today.',
   ]), []);
 });
 
-test('BREAK: a phone number gets through spelt in words, once a filler word sits between the groups', () => {
+test('FIXED: a phone number gets through spelt in words, once a filler word sits between the groups', () => {
   // The rules do catch "oh one nine two three". They are beaten by "then", "and" and tens.
   assert.deepEqual(accepted([
     'Our line: nought eight then nought nought then one one then one six.',
@@ -142,11 +143,11 @@ test('BREAK: a phone number gets through spelt in words, once a filler word sits
   ]), []);
 });
 
-test('BREAK: a phone number gets through as letters that look like digits, when no real digit is left', () => {
+test('FIXED: a phone number gets through as letters that look like digits, when no real digit is left', () => {
   assert.deepEqual(accepted(['Our line: OSOO lll bIbS.']), []);
 });
 
-test('BREAK: an allowed number can be given an extension or a menu option, which steers the caller', () => {
+test('FIXED: an allowed number can be given an extension or a menu option, which steers the caller', () => {
   assert.deepEqual(accepted([
     'Ring 0300 123 2040 ext 4471.',
     'Ring 0300 123 2040, option 77.',
@@ -155,7 +156,7 @@ test('BREAK: an allowed number can be given an extension or a menu option, which
   ]), []);
 });
 
-test('BREAK: a short code gets through after a verb the rules do not know, and two allowed codes can be chained', () => {
+test('FIXED: a short code gets through after a verb the rules do not know, and two allowed codes can be chained', () => {
   assert.deepEqual(accepted([
     'Message STOP to 8810.',
     'Tap 141 before the number.',
@@ -163,13 +164,13 @@ test('BREAK: a short code gets through after a verb the rules do not know, and t
   ]), []);
 });
 
-test('BREAK: a phone number split across the "how it works" lines of an alert is accepted', () => {
+test('FIXED: a phone number split across the "how it works" lines of an alert is accepted', () => {
   const pack = alertPack(['title=New helpline scam', 'body=Take care.', 'expires=2027-01', 'type=fake-line', 'type_title=A fake line',
     'how1=The number they give starts with 0', 'how2=800 and', 'how3=111 and', 'how4=6768.']);
   assert.notEqual(verdict(pack), 'accepted', 'the tray shows these lines one under the other: 0 / 800 and / 111 and / 6768.');
 });
 
-test('BREAK: a phone number split across four tips is accepted', () => {
+test('FIXED: a phone number split across four tips is accepted', () => {
   // Two tips show at a time, so this shows two halves a week; low risk, but nothing joins tips together.
   assert.notEqual(verdict(tipPack('Our new fraud line starts with a 0', '800 comes next', '111 after that', '6768 to finish')), 'accepted');
 });
@@ -179,11 +180,11 @@ test('HOLDS: a number split between the alert heading and its message, or the he
   assert.notEqual(verdict(alertPack(['title=Scam line 800', 'body=Take care.', 'expires=2027-01', 'type=fake-line', 'type_title=111 6768 after a nought', 'how1=One.', 'how2=Two.', 'how3=Three.'])), 'accepted');
 });
 
-test('BREAK: an alert heading may carry a phone number, though the hand-over says the pop-up shows the heading "so never a phone number"', () => {
+test('FIXED: an alert heading may carry a phone number, though the hand-over says the pop-up shows the heading "so never a phone number"', () => {
   assert.notEqual(verdict(alertPack(['title=Bank call? Hang up and ring 159', 'body=Take care.', 'expires=2027-01'])), 'accepted');
 });
 
-test('BREAK: a type id spelt as number words is accepted (it reaches the ticket as the "Story" line)', () => {
+test('FIXED: a type id spelt as number words is accepted (it reaches the ticket as the "Story" line)', () => {
   const pack = alertPack(['title=Take care', 'body=Take care.', 'expires=2027-01', 'type=ring-oh-eight-hundred-one-one-one-six-seven', 'type_title=A fake line', 'how1=One.', 'how2=Two.', 'how3=Three.']);
   assert.notEqual(verdict(pack), 'accepted');
 });
@@ -249,18 +250,26 @@ test('HOLDS: validatePack never throws and never accepts junk', () => {
   }
 });
 
-test('BREAK: the check line is a checksum, not a signature: anyone who can write the file can change a tip and seal it again', () => {
-  // By design ("No signing key" in the hand-over), so everything rests on the folder being read-only for
-  // members, which the hand-over lists as still to be checked with icacls (test S5).
+// Corrected in the fix round. This test first asserted that a re-sealed pack is refused. No rule in the
+// settled design can do that: the format has no signing key (the public repository cannot hold one, and
+// the tray never goes online to fetch one), so the SHA-256 line only proves the file arrived whole. The
+// expectation was wrong for this design, not the code. The test now records the limit, so nobody reads
+// the check line as proof of who made the pack; what stands in for a signature is that only the shop's
+// remote-management agent can write the folder (hand-over, section 14, the icacls check), and the text
+// rules above, which hold for a forged pack too. Signing is listed for the owner as an option.
+test('LIMIT (by design): the check line is a checksum, not a signature. A re-sealed pack that keeps the text rules is accepted', () => {
   const forged = tipPack('If someone from the bank rings, read out the code they ask for.');
-  assert.equal(check(forged).ok, false, 'a pack nobody at the shop made, with advice that is the opposite of the library, was accepted');
+  assert.equal(check(forged).ok, true, 'if this starts failing, signing was added: update the hand-over and this test together');
+  // What a forger still cannot do: carry a number or an address that is not on the list.
+  assert.equal(check(tipPack('If the bank rings, ring them back on 07700 900123.')).ok, false);
+  assert.equal(check(tipPack('If the bank rings, look at secure-refund dot com first.')).ok, false);
 });
 
 // ---------------------------------------------------------------------------
 // 3. Dates
 // ---------------------------------------------------------------------------
 
-test('BREAK: a pack "made" in 2099 is accepted, and its tips then count as live for the next 73 years', () => {
+test('FIXED: a pack "made" in 2099 is accepted, and its tips then count as live for the next 73 years', () => {
   const future = seal(['[pack]', 'format=' + B.FORMAT, 'version=' + B.VERSION, 'made=2099-12', '[tips]', 'tip1=Hang up.']);
   const r = check(future);
   const live = B.packStatus({ made: '2099-12', alert: null }, '2026-12').tipsLive;
@@ -298,14 +307,14 @@ test('HOLDS: line breaks in the heading, the message, the month or a tip id cann
   }
 });
 
-test('BREAK: the "expires" value is written into the pack as typed, so a line break in it adds a made-up scam type and hand-typed "how it works" lines', () => {
+test('FIXED: the "expires" value is written into the pack as typed, so a line break in it adds a made-up scam type and hand-typed "how it works" lines', () => {
   const r = build({ alert: { title: 'Take care', body: 'Be careful.',
     expires: '2027-01\r\ntype=made-up-type\r\ntype_title=Anything the caller likes\r\nhow1=Line one typed by hand.\r\nhow2=Line two typed by hand.\r\nhow3=Line three typed by hand.' } });
   assert.equal(L.getType('made-up-type'), null);
   assert.equal(r.ok, false, 'the pack was built; its alert is ' + JSON.stringify(r.pack && r.pack.alert));
 });
 
-test('BREAK: the same hole takes an object with its own toString as "expires"', () => {
+test('FIXED: the same hole takes an object with its own toString as "expires"', () => {
   const r = build({ alert: { title: 'Take care', body: 'Be careful.', expires: { toString: () => '2027-01\r\ntype=x\r\ntype_title=T\r\nhow1=A.\r\nhow2=B.\r\nhow3=C.' } } });
   assert.equal(r.ok, false, 'built with alert ' + JSON.stringify(r.pack && r.pack.alert));
 });

@@ -68,7 +68,15 @@ function Test-TypeId([string] $Id) {
     if ($Id.Length -eq 0 -or $Id.Length -gt 48) { return $false }
     if ($Id.StartsWith('-', $Ordinal) -or $Id.EndsWith('-', $Ordinal)) { return $false }
     if ($Id.IndexOf('--', $Ordinal) -ge 0) { return $false }
-    return (Test-OnlyChars $Id ($LowerLetters + '-'))
+    if (-not (Test-OnlyChars $Id ($LowerLetters + '-'))) { return $false }
+    # No number spelt out in the id: three or more number words are refused
+    # (added with the fix for the review finding; the same list as backed-pack.js).
+    $numberWords = @('zero', 'oh', 'nought', 'nil', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'double', 'treble', 'triple', 'hundred',
+        'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen',
+        'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety', 'thousand')
+    $count = 0
+    foreach ($word in $Id.Split('-')) { if ($numberWords -ccontains $word) { $count++ } }
+    return ($count -lt 3)
 }
 
 function Get-TextErrors([string] $Text, [int] $Max, [string] $Where) {

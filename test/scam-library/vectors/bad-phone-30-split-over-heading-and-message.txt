@@ -3,8 +3,8 @@ format=tm-backed-scam-pack
 version=1
 made=2026-12
 [alert]
-title=Scam calls: hang up and ring 159
-body=1234 is the code they ask for. Never give it.
+title=The fake line starts oh eight
+body=Oh eight comes next. Never ring it.
 expires=2027-01
 type=fake-support-number
 type_title=A helpline number found by searching that was not the real company
@@ -15,4 +15,4 @@ how3=They quote a high price. If you hesitate, the price drops.
 tip1=Unexpected call about your money? Hang up and ring 159.
 tip2=Never ring a phone number from a search result, an advert or a pop-up.
 [check]
-sha256=d4eacfec73c9ab9bca86df29b024d441bcfffc4c07c20902aca84c916251bca4
+sha256=c353fccdf53e058c857059bcfbcb88cb6a7ececdd3db07b8875c8ac681a8b2b5

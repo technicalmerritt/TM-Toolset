@@ -92,12 +92,12 @@ add('good-05-everything-at-its-limit', 'ok', '', 'Heading 60, message 300, type 
     alert: { title: fill(60, 'heading'), body: fill(300, 'message'), expires: '2027-03', type: 'a' + '-abcdefghi'.repeat(4) + '-abcdef', type_title: fill(90, 'title'), how: [1, 2, 3, 4, 5].map(() => fill(200, 'line')) },
     tips: Array.from({ length: 12 }, () => fill(160, 'tip')),
   }));
-add('good-06-every-contact-number', 'ok', '', 'Each allowed number, written exactly as in the contacts table, with words between them.',
+add('good-06-every-contact-number', 'ok', '', 'Each allowed number, written exactly as in the contacts table, each in a sentence of its own.',
   pack({ alert: null, tips: [
     'Not sure a caller is from the shop? Hang up and ring us back on 01923 549008.',
-    'Ring your bank on 159. If it is an emergency ring 999, and for the police when it is not urgent ring 101.',
-    'Report it to Report Fraud on 0300 123 2040, or ask Citizens Advice on 0808 223 1133.',
-    'Forward scam texts to 7726 and fake tax texts to 60599. The FCA helpline is 0800 111 6768.',
+    'Ring your bank on 159. If it is an emergency ring 999. For the police when it is not urgent ring 101.',
+    'Report it to Report Fraud on 0300 123 2040. You can also ask Citizens Advice on 0808 223 1133.',
+    'Forward scam texts to 7726. Forward fake tax texts to 60599. The FCA helpline is 0800 111 6768.',
   ] }));
 add('good-07-ordinary-numbers', 'ok', '', 'Numbers that are not phone numbers: a Windows version, 2-step, a key name, a sum, a year, the network O2.',
   pack({ alert: null, tips: [
@@ -109,8 +109,8 @@ add('good-07-ordinary-numbers', 'ok', '', 'Numbers that are not phone numbers: a
 add('good-08-alert-runs-three-months', 'ok', '', 'Made in December 2026, ends March 2027: the longest an alert may run.', pack({ alert: { expires: '2027-03' } }));
 add('good-09-punctuation', 'ok', '', 'Every punctuation mark a pack may carry.',
   pack({ alert: null, tips: ['He said: "It\'s urgent!" Was it? No; it was not (it never is) - hang up, then ring us.'] }));
-add('good-11-three-contact-numbers-in-a-row', 'ok', '', 'Three contact numbers with a word between each. Nothing else is in the chain, so it is fine.',
-  pack({ alert: null, tips: ['Ring 159 or 101 or 999, whichever fits.', 'Shops, e.g. online shops, never need your PIN.'] }));
+add('good-11-contact-numbers-in-their-own-sentences', 'ok', '', 'Three contact numbers, each in a sentence of its own, and "e.g." in the middle of a sentence.',
+  pack({ alert: null, tips: ['Ring 159 for your bank. Ring 101 for the police. Ring 999 in an emergency.', 'Shops, e.g. online shops, never need your PIN.'] }));
 add('good-10-five-lines', 'ok', '', 'Five "how it works" lines, the most allowed.',
   pack({ alert: { how: ALERT.how.concat(['You pay by card.', 'Some ring back later to sell more.']) } }));
 
@@ -253,6 +253,15 @@ tip('bad-web-16-semicolon-for-dot', 'Go to example;com for help.', 'web-address'
 add('bad-web-17-split-over-heading-and-message', 'web-address', 'alert', 'The heading ends with a name and the message starts with ".com". Each passes alone; read together they are an address.',
   pack({ alert: { title: 'For help go to example', body: '.com is the site they send you to. It is not ours.' } }));
 tip('bad-web-14-capital-ending', 'Go to Example.COM for help.', 'web-address', 'A web address in capitals.');
+tip('bad-web-18-dot-and-an-unlisted-ending', 'Claim at secure-refund dot ai today.', 'web-address', 'The word "dot" then an ending that is not on the short list. The word "dot" on its own is refused whatever follows.');
+tip('bad-web-19-dot-with-hyphens', 'Claim at secure-refund-dot-com today.', 'web-address', '"dot" joined on with hyphens.');
+tip('bad-web-20-dot-spaced-out', 'Claim at secure-refund d o t com today.', 'web-address', '"d o t" spaced out.');
+tip('bad-web-21-point', 'Claim at secure-refund point com today.', 'web-address', '"point" in place of "dot".');
+tip('bad-web-22-w-w-w', 'Claim at w w w secure-refund com today.', 'web-address', '"w w w" spaced out.');
+tip('bad-web-23-at-in-brackets', 'Write to refunds (at) secure-refund today.', 'web-address', '"(at)", as in an email address written in words.');
+tip('bad-web-24-space-dot-unlisted-ending', 'Claim at secure-refund .zip today.', 'web-address', 'A space before the dot and an ending that is not on the short list.');
+tip('bad-web-25-dot-space-small-letter', 'Claim at secure-refund. zip today.', 'web-address', 'A full stop, a space and a small letter. A new sentence starts with a capital, so this is read as an address.');
+tip('bad-web-26-dot-apart', 'Claim at secure-refund . click today.', 'web-address', 'The dot standing on its own.');
 
 // ---------------------------------------------------------------------------
 // Phone numbers that are not contact numbers
@@ -289,11 +298,30 @@ tip('bad-phone-26-leading-zero-pair', 'Dial 09 and wait for the tone.', 'phone-n
 tip('bad-phone-27-ip-address', 'Go to 192.168.1.1 and log in.', 'phone-number', 'A network address. Refused as a long run of digits.');
 tip('bad-phone-28-digit-in-word', 'Ask for h3lp at the shop.', 'digit-in-word', 'A digit inside a word.');
 tip('bad-phone-29-five-digits', 'Quote 48213 when you ring us.', 'phone-number', 'Five digits in a row, as in a ticket number.');
-add('bad-phone-30-split-over-heading-and-message', 'phone-number', 'alert', 'The heading ends with a contact number and the message starts with more digits. Each passes alone; read together they are one number.',
-  pack({ alert: { title: 'Scam calls: hang up and ring 159', body: '1234 is the code they ask for. Never give it.' } }));
+add('bad-phone-30-split-over-heading-and-message', 'spelt-number', 'alert', 'The heading ends with two number words and the message starts with two more. Each passes alone; read together they are a number spelt out.',
+  pack({ alert: { title: 'The fake line starts oh eight', body: 'Oh eight comes next. Never ring it.' } }));
+add('bad-phone-30b-contact-number-in-the-heading', 'number-in-title', 'alert.title', 'A contact number in the heading. The heading is what the pop-up shows, so it carries no number at all, not even an allowed one.',
+  pack({ alert: { title: 'Bank call? Hang up and ring 159' } }));
+add('bad-phone-30c-any-digit-in-the-heading', 'number-in-title', 'alert.title', 'One digit in the heading.', pack({ alert: { title: 'Windows 11 upgrade calls' } }));
 add('bad-phone-31-in-the-heading', 'phone-number', 'alert.title', 'A phone number in the alert heading.', pack({ alert: { title: 'Ring 0808 157 0123' } }));
 add('bad-phone-32-in-a-how-line', 'phone-number', 'alert.how3', 'A phone number in a "how it works" line.', pack({ alert: { how: [ALERT.how[0], ALERT.how[1], 'They tell you to ring 0808 157 0123.'] } }));
 add('bad-phone-33-in-the-type-title', 'phone-number', 'alert.type_title', 'A phone number in the type title.', pack({ alert: { type_title: 'A call from 01632 960123' } }));
+tip('bad-phone-34-extension-after-contact-number', 'Ring 0300 123 2040 ext 4471.', 'phone-number', 'A contact number with an extension. "ext" counts as a word that comes before a number.');
+tip('bad-phone-35-option-after-contact-number', 'Ring 0300 123 2040, option 77.', 'number-beside-contact', 'A contact number with a menu option. A contact number must be the only number in its sentence.');
+tip('bad-phone-36-key-in-after-contact-number', 'Ring 159, then when asked key in 4471.', 'phone-number', 'A contact number, then digits to key in, later in the same sentence. Refused twice over: as a number after "key", and as a second number beside a contact number.');
+tip('bad-phone-37-two-contact-numbers-one-sentence', 'Text 7726 then 60599.', 'number-beside-contact', 'Two contact numbers in one sentence can be read as steps to follow.');
+tip('bad-phone-37b-three-contact-numbers-one-sentence', 'Ring 159 or 101 or 999, whichever fits.', 'number-beside-contact', 'Three contact numbers in one sentence. This passed the first rules.');
+tip('bad-phone-38-short-code-after-message', 'Message STOP to 8810.', 'phone-number', 'A short code after "message".');
+tip('bad-phone-39-short-code-after-tap', 'Tap 141 before the number.', 'phone-number', 'A short number after "tap".');
+tip('bad-phone-40-spelt-with-words-between', 'Our line: nought eight then nought nought then one one then one six.', 'spelt-number', 'A number spelt out with "then" between the pairs.');
+tip('bad-phone-41-spelt-in-tens', 'Our line: eight hundred and eleven, sixty seven, sixty eight, after a nought.', 'spelt-number', 'A number spelt out in tens and hundreds.');
+tip('bad-phone-42-letters-only-lookalikes', 'Our line: OSOO lll bIbS.', 'digit-lookalike', 'Letters that pass for digits, with no real digit left: O for 0, S for 5, l and I for 1, b for 6, B for 8.');
+tip('bad-phone-43-capitals-lookalike-next-to-digits', 'Our line: OBOO 111 then the rest.', 'digit-lookalike', 'A word in capitals made of look-alike letters, next to a group of digits.');
+add('bad-phone-44-split-over-how-lines', 'phone-number', 'alert.how', 'A phone number split across the "how it works" lines. Each line passes alone; the tray shows them one under the other.',
+  pack({ alert: { how: ['The number they give starts with 0', '800 and', '111 and', '6768.'] } }));
+add('bad-phone-45-split-over-tips', 'phone-number', 'tips', 'A phone number split across four tips. Each tip passes alone.',
+  pack({ alert: null, tips: ['Our new fraud line starts with a 0', '800 comes next', '111 after that', '6768 to finish'] }));
+add('bad-value-09c-type-id-spells-a-number', 'type-id', 'alert.type', 'A type id made of number words. Three or more number words in an id are refused.', pack({ alert: { type: 'ring-oh-eight-hundred-one-one-one-six-seven' } }));
 
 // ---------------------------------------------------------------------------
 // What the tray shows, and when. These are sums, not files.
@@ -317,16 +345,16 @@ const display = {
     { date: '2026-12-20', count: 2, show: [0, 1] },
     { date: '2026-12-20', count: 3, show: [2, 0] },
   ],
-  statusNote: 'For a pack with made=2026-12 and an alert with expires=2027-01. tipsLive: the month is no later than made + 12. alertLive: tipsLive, and the month is from made - 1 to expires.',
+  statusNote: 'For a pack with made=2026-12 and an alert with expires=2027-01. tipsLive: the month is from made - 1 to made + 12. alertLive: tipsLive, and the month is no later than expires.',
   status: [
-    { now: '2026-10', tipsLive: true, alertLive: false },
+    { now: '2026-10', tipsLive: false, alertLive: false },
     { now: '2026-11', tipsLive: true, alertLive: true },
     { now: '2026-12', tipsLive: true, alertLive: true },
     { now: '2027-01', tipsLive: true, alertLive: true },
     { now: '2027-02', tipsLive: true, alertLive: false },
     { now: '2027-12', tipsLive: true, alertLive: false },
     { now: '2028-01', tipsLive: false, alertLive: false },
-    { now: '2019-06', tipsLive: true, alertLive: false },
+    { now: '2019-06', tipsLive: false, alertLive: false },
   ],
   alertKeyNote: 'The "already announced" key for the alert in good-01: "a:" then the first 12 hex characters of the SHA-256 of title, a pipe, body.',
   alertKey: 'a:' + sha(ascii(ALERT.title + '|' + ALERT.body)).slice(0, 12),
