@@ -4896,7 +4896,7 @@ body.tm-rescue #ticketQuote, body.tm-rescue #ticketAgent, body.tm-rescue #ticket
    --ok-text / --warn-text / --bad-text / --info-text (set by theme.js for light
    themes) with the sample's dark-theme colours as the fallback; tinted
    backgrounds are mixed with transparent so text keeps its contrast. The
-   library view (#scamLibRoot) is styled by scam-library.css, not here. */
+   library view (#scamLibRoot) has its own block below, "Scam library" (scl- classes). */
 #panel-scam {
   --scm-ok: var(--ok-text, #3ec07a); --scm-warn: var(--warn-text, #f3b23c); --scm-bad: var(--bad-text, #ff5c6c); --scm-info: var(--info-text, #6ea4ff);
   --scm-ok-bg: color-mix(in srgb, var(--scm-ok) 14%, transparent); --scm-warn-bg: color-mix(in srgb, var(--scm-warn) 14%, transparent);
@@ -4965,6 +4965,13 @@ body.tm-rescue #ticketQuote, body.tm-rescue #ticketAgent, body.tm-rescue #ticket
 .scm-field { display: grid; gap: 4px; font-size: 12.5px; color: var(--text-dim); min-width: 0; }
 .scm-input { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; color: var(--text); font: inherit; font-size: 13.5px; min-width: 0; width: 100%; color-scheme: inherit; }
 .scm-input:focus { border-color: var(--accent); }
+/* Keyboard focus ring, like the rest of the panel (wiring review N6). */
+.scm-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.scm-checkcount { color: var(--text-dim); }
+/* Switched-off buttons on this screen: a plain outline with readable dim text,
+   not a faded accent (wiring review N8). The reason is shown beside each one. */
+#panel-scam .btn:disabled, #panel-scam .btn[aria-disabled="true"] { opacity: 1; filter: none; background: transparent; border-color: var(--border); color: var(--text-dim); }
+#panel-scam .btn:disabled:hover, #panel-scam .btn[aria-disabled="true"]:hover { background: transparent; border-color: var(--border); }
 .scm-pill { border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 12.5px; color: var(--text); background: var(--bg); cursor: pointer; text-align: left; }
 .scm-pill:hover { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); }
 .scm-pill[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 20%, var(--bg)); font-weight: 500; }
@@ -5101,6 +5108,7 @@ body.tm-rescue #ticketQuote, body.tm-rescue #ticketAgent, body.tm-rescue #ticket
 .scl-field { display: grid; gap: 4px; font-size: 12.5px; color: var(--text-dim); min-width: 0; }
 .scl-input { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; color: var(--text); font: inherit; font-size: 13.5px; min-width: 0; width: 100%; color-scheme: inherit; }
 .scl-input:focus { border-color: var(--accent); outline: none; }
+.scl-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #sclSearchStatus:empty { display: none; }
 /* The list of types */
 .scl-list { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--bg-elev); font-size: 13px; display: grid; }

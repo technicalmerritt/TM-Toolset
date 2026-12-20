@@ -1003,6 +1003,7 @@
     COLLECTORS.forEach(([id, label]) => { const li = el('li', null, label); li.dataset.c = id; ol.appendChild(li); });
     $('scmProg').max = 100; $('scmProg').value = 0;
     $('scmCheckText').textContent = 'Starting the checks…';
+    $('scmCheckCount').textContent = '';
   }
   function onProgress(p) {
     if (!p || typeof p !== 'object' || st.busy !== 'scan') return;
@@ -1011,7 +1012,11 @@
     const n = Number(p.n) || 0; const total = Number(p.total) || 0;
     st.progress = { collector: p.collector, n, total };
     const label = COLLECTORS[idx][1];
-    $('scmCheckText').textContent = 'Checking: ' + label + (total > 0 ? ' (' + Math.min(n, total) + ' of ' + total + ')' : '');
+    // The live region is told only when a new group of checks starts; the count sits
+    // beside it, hidden from screen readers, so a scan is not read out step by step (review N7).
+    const live = 'Checking: ' + label;
+    if ($('scmCheckText').textContent !== live) $('scmCheckText').textContent = live;
+    $('scmCheckCount').textContent = total > 0 ? '(' + Math.min(n, total) + ' of ' + total + ')' : '';
     const part = total > 0 ? Math.min(1, Math.max(0, (n - 1) / total)) : 0;
     $('scmProg').value = Math.round(((idx + part) / COLLECTORS.length) * 100);
     $('scmCheckList').querySelectorAll('li').forEach((li, i) => { li.classList.toggle('done', i < idx); li.classList.toggle('scm-now', i === idx); });
@@ -1034,6 +1039,7 @@
     updateStart();
     if (!r.ok || !r.data) {
       $('scmCheckText').textContent = 'The checks stopped.';
+      $('scmCheckCount').textContent = '';
       const back = st.view ? { label: 'Back to the results', fn: () => { setStep('results'); renderResults(); } } : { label: 'Back to set up', fn: () => enterSetup() };
       showErr($('scmCheckErr'), r, [st.psMissing ? null : { label: 'Try again', primary: true, fn: () => runScan(kind) }, back]);
       return;

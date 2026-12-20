@@ -987,7 +987,7 @@
           <div class="scm-card scm-card--narrow">
             <h2 id="scmCheckHead" class="scm-h" tabindex="-1">Checking this PC</h2>
             <p class="scm-hint">Read-only: nothing on this PC is changed. Most PCs take a few minutes; a slow PC can take up to 15.</p>
-            <p id="scmCheckText" role="status" aria-live="polite">Starting the checks…</p>
+            <p><span id="scmCheckText" role="status" aria-live="polite">Starting the checks…</span> <span id="scmCheckCount" class="scm-checkcount" aria-hidden="true"></span></p>
             <progress id="scmProg" class="scm-prog" max="5" value="0" aria-labelledby="scmCheckText"></progress>
             <ol id="scmCheckList" class="scm-checklist" aria-label="The checks, in order"></ol>
             <div id="scmCheckErr" class="scm-err" role="alert" hidden></div>
