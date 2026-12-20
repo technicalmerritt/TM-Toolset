@@ -6204,6 +6204,23 @@ function registerIpc() {
   // that answer is shown as "Confirmed". Logs record ids only, never names.
   const NO_LINK_MSG = 'No account-wide Syncro installer link is saved. Paste it from ' + syncroAgent.ACCOUNT_LINK_HELP + '. It is kept on this USB stick only.';
   const OLD_LINK_MSG = 'An old installer link that was tied to one customer has been removed, because it enrolled every PC to that customer. ';
+  // The customer's top-level policy folder, which Syncro's installer must be
+  // given with the customer id (see syncro-agent.js). No folder, no install.
+  const agentFolderFor = async ({ subdomain, token, custId, name, nothing }) => {
+    const f = await syncro.agentFolder({ subdomain, token, customerId: custId });
+    if (f.ok) return f;
+    const why = f.reason === 'auth'
+      ? 'Syncro would not list ' + name + '’s policy folders: the API token needs the policy folders permission. In Syncro go to Admin, then API Tokens, open this token, tick the permission to list policy folders, then try again.'
+      : f.reason === 'offline'
+        ? 'Could not reach Syncro to look up ' + name + '’s policy folder. Check the internet connection, then try again.'
+        : f.reason === 'http404'
+          ? 'Syncro did not recognise TM Toolset’s request for policy folders (HTTP 404). Tell the developer, as this needs a fix in TM Toolset.'
+          : f.reason === 'notFound'
+            ? noDot(f.message) + '. Open ' + name + ' in Syncro and check they have one top-level policy folder, then try again.'
+            : 'Syncro’s reply about ' + name + '’s policy folders could not be used: ' + noDot(f.message).replace(/^Syncro returned /, 'it returned ') + '. Try again in a moment; if it keeps happening, tell the developer.';
+    tmLog('syncro-agent', 'policy folder', 'not found for customer #' + custId, f.reason || '');
+    return { ok: false, message: why + ' Syncro’s installer needs it, or it files the PC under the installer link’s default customer. ' + nothing };
+  };
   const noDot = (m) => String(m || '').trim().replace(/[.\s]+$/, '');
   const agentSafe = (fn) => async (evt, args) => {
     try { return await fn(evt, args); } catch (e) {
@@ -6344,6 +6361,9 @@ function registerIpc() {
     const { a } = await loadAgentStore();
     const url = pickAgentLink(a);
     if (!url) return fail((a._removed ? OLD_LINK_MSG : '') + NO_LINK_MSG + ' Nothing was installed.', { needsLink: true });
+    // 3b. The customer's own policy folder.
+    const folder = await agentFolderFor({ subdomain, token, custId, name: expectedName, nothing: 'Nothing was installed.' });
+    if (!folder.ok) return fail(folder.message);
     // 4. Snapshot what Syncro already holds for this PC. Without it the result
     //    afterwards could not be trusted, so no snapshot means no install.
     const ident = await syncroAgent.thisPcIdentity();
@@ -6357,7 +6377,7 @@ function registerIpc() {
     const sendProgress = (p) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('agent:progress', p); };
     const onProgress = (msg) => sendProgress(msg && typeof msg === 'object' ? msg : { phase: 'install', message: String(msg || '') });
     const destDir = path.join(app.getPath('temp'), 'tm-syncro-agent');
-    const run = await syncroAgent.installForCustomer({ url, customerId: custId, expectedNames, destDir, onProgress });
+    const run = await syncroAgent.installForCustomer({ url, customerId: custId, folderId: folder.folderId, expectedNames, destDir, onProgress });
     const base = { ticketNumber: ticketNo, customerId: custId, expectedName };
 
     if (!run.ok && run.verdict === 'refused' && run.bakedCustomer && run.bakedCustomer.id) {
@@ -6368,7 +6388,7 @@ function registerIpc() {
     // What Syncro's installer last printed, for the technician's window only.
     // Never logged (it can name the customer); the page leaves it out while
     // PC Builder's Customer view is showing.
-    const said = syncroAgent.installerSaid(run.installerOutput);
+    const said = [syncroAgent.installerSaid(run.installerOutput), run.logSaid ? 'Syncro’s log: ' + run.logSaid : ''].filter(Boolean).join(' / ');
     const saidField = said ? { installerSaid: said } : {};
     const pcName = (ident.hostnames && ident.hostnames[0]) || '';
     const findBy = [pcName ? 'name ' + pcName : '', syncroAgent.meaningfulSerial(ident.serial) ? 'serial number ' + String(ident.serial).trim() : ''].filter(Boolean).join(', ');
@@ -6408,8 +6428,8 @@ function registerIpc() {
           // Nothing in Settings > Apps to uninstall: do not send them looking for it.
           let entry = 'unknown';
           try { entry = (await syncroAgent.uninstallEntry()).state || 'unknown'; } catch { entry = 'unknown'; }
-          if (entry === 'none') msg += ' Files from an old Syncro agent are on this PC, which can make Syncro’s installer skip the install, but there is nothing to uninstall in Settings > Apps. Restart the PC and try again. If it fails again, use Download installer and run it yourself, or use the removal tool on Syncro’s “Uninstall Syncro Agents” help page, restart the PC, then install again.';
-          else msg += ' Parts of an old Syncro agent are on this PC, which can make Syncro’s installer skip the install. To fix it, ' + removeOld + '.';
+          if (entry === 'none') msg += ' Files from an earlier Syncro agent install (possibly an earlier attempt on this PC) are here, which can make Syncro’s installer skip the install, but there is nothing to uninstall in Settings > Apps. Restart the PC and try again. If it fails again, use Download installer and run it yourself, or use the removal tool on Syncro’s “Uninstall Syncro Agents” help page, restart the PC, then install again.';
+          else msg += ' Parts of an earlier Syncro agent install are on this PC, which can make Syncro’s installer skip the install. To fix it, ' + removeOld + '.';
         } else if (st === 'none') {
           msg += ' No Syncro service was set up. Check the internet connection (the installer downloads more files from Syncro while it runs) and that antivirus or a firewall is not blocking Syncro, then try again. On a PC without .NET 4.6.2 or later, restart it first.';
         } else {
@@ -6476,10 +6496,12 @@ function registerIpc() {
     }
     if (v.status === 'mismatch') {
       const ids = v.assets.map((x) => 'asset #' + x.id).join(', ');
+      const dflt = syncroAgent.linkDefaultCustomer(url);
+      const dfltNote = dflt && String(dflt.customerId) === String(v.asset.customerId) ? ' That is the installer link’s default customer, so Syncro’s installer did not take the customer TM Toolset gave it.' : '';
       tmLog('syncro-agent', 'install agent', 'MISMATCH in Syncro: ' + ids + ' (asset #' + v.asset.id + ' under customer #' + v.asset.customerId + '), ticket customer #' + custId, '');
       return Object.assign({}, base, {
         ok: false, verdict: 'mismatch', assetId: v.asset.id, syncroCustomerId: v.asset.customerId, syncroCustomerName: otherName,
-        message: 'Wrong customer. Syncro filed this PC (asset #' + v.asset.id + ') under ' + otherName + ', not ' + expectedName + ' from ticket #' + ticketNo + '. Do not hand this PC back yet. In Syncro, open asset #' + v.asset.id + ', move it to the right customer (or delete it) and check its policy, then check the installer link in Settings.',
+        message: 'Wrong customer. Syncro filed this PC (asset #' + v.asset.id + ') under ' + otherName + ', not ' + expectedName + ' from ticket #' + ticketNo + '.' + dfltNote + ' Do not hand this PC back yet. In Syncro, tick asset #' + v.asset.id + ' in Assets & RMM, choose Bulk Actions, then Change Customer…, pick ' + expectedName + ' and their policy folder, and save.',
       });
     }
     tmLog('syncro-agent', 'install agent', 'UNCONFIRMED (ticket customer #' + custId + ')', run.timedOut ? 'installer timed out' : ((failedButSeen || failedButRunning) ? 'installer ' + (run.installerFailed === 'exit' ? exitText : 'agent not running') : ''));
@@ -6533,6 +6555,8 @@ function registerIpc() {
       const { a } = await loadAgentStore();
       const url = pickAgentLink(a);
       if (!url) return fail((a._removed ? OLD_LINK_MSG : '') + NO_LINK_MSG + ' Nothing was saved.', { needsLink: true });
+      const folder = await agentFolderFor({ subdomain, token, custId, name: expectedName, nothing: 'Nothing was saved.' });
+      if (!folder.ok) return fail(folder.message);
       // 4. Download and check it (prepare refuses a per-customer link or download).
       const sendProgress = (p) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('agent:progress', p); };
       const onProgress = (msg) => sendProgress({ phase: 'download', message: String((msg && msg.message) || msg || '') });
@@ -6552,7 +6576,7 @@ function registerIpc() {
       const downloadsDir = app.getPath('downloads');
       let out;
       try {
-        out = syncroAgentSave.saveForTechnician({ prep, downloadsDir, customerId: custId, ticketNumber: ticketNo });
+        out = syncroAgentSave.saveForTechnician({ prep, downloadsDir, customerId: custId, folderId: folder.folderId, ticketNumber: ticketNo });
       } catch (e) {
         tmLog('syncro-agent', 'download installer', 'not saved (ticket customer #' + custId + ')', (e && e.code) || '');
         const why = e && e.code === 'CHANGED' ? noDot(e.message) : 'it could not be written to the Downloads folder (' + ((e && e.code) || 'unknown error') + ')';

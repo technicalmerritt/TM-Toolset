@@ -3,8 +3,17 @@
 // Install the Syncro RMM agent on THIS PC for a chosen customer.
 //
 // Syncro's account-wide installer (Admin → RMM Settings → Migration Tools →
-// Agent Installer) is run with `--customerid <id> --console`. The customer id
-// comes from the active ticket.
+// Agent Installer) is run with
+//   --customerid <id> --folderid <folder> --console
+// The customer id comes from the active ticket and the folder is that
+// customer's top-level policy folder, read from Syncro (syncro.agentFolder).
+//
+// The folder is not optional. The "account-wide" link is not neutral: its
+// token decodes to "<customer>-<time>-<n>-<folder>", the customer and policy
+// folder Syncro uses when nothing else is said (run with no arguments it
+// enrols that customer). Given only --customerid, the installer keeps that
+// other customer's folder, which is how installs failed (exit code 7) or
+// landed on the link's default customer. So every run names both.
 //
 // FAIL-SAFES. Enrolling a PC to the wrong customer is a data-protection
 // problem, so nothing here ever ASSUMES the customer. It checks, and stops
@@ -83,6 +92,23 @@ function linkCustomer(url) {
         if (m) return { customerId: m[1], name: '', source: 'link' };
       }
     }
+  }
+  return null;
+}
+
+// The account-wide link's DEFAULT customer and policy folder. Its token has no
+// "v1-" prefix: "<customerId>-<unix time>-<n>-<folderId>". This is who Syncro
+// enrols when the installer is given no customer, so it is reported (never
+// trusted) to explain a wrong-customer install. Returns
+// { customerId, folderId } or null.
+const DEFAULT_TOKEN = /^(\d{1,12})-(\d{9,11})-(\d{1,12})-(\d{1,12})$/;
+function linkDefaultCustomer(url) {
+  let u;
+  try { u = new URL(String(url)); } catch { return null; }
+  for (const p of u.pathname.split('/').filter(Boolean).map(safeDecode)) {
+    const dec = b64text(p.replace(/\.(?:exe|msi)$/i, '')).trim();
+    const m = dec && DEFAULT_TOKEN.exec(dec);
+    if (m) return { customerId: m[1], folderId: m[4] };
   }
   return null;
 }
@@ -580,7 +606,8 @@ function cleanOutputLine(line) {
     .replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, '')                  // terminal colour codes
     .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, ' ')
     .replace(/\b(?:https?|ftp):\/\/\S+/gi, '[link]')
-    .replace(/\b((?:lookup[ _-]?)?(?:token|key|secret|password|apikey|api[ _-]key))(\s*[:=]\s*)\S+/gi, '$1$2[hidden]')
+    .replace(/\b((?:lookup[ _-]?)?(?:token|key|secret|password|apikey|api[ _-]key))("?\s*[:=]\s*"?)[^"\s,}]+/gi, '$1$2[hidden]')
+    .replace(/\b(authorization|bearer)\b(\s*:?\s*)(?:bearer\s+)?\S+/gi, '$1$2[hidden]')
     .replace(/\s+/g, ' ').trim();
   if (s.length > OUTPUT_LINE_MAX) s = s.slice(0, OUTPUT_LINE_MAX - 1).trimEnd() + '…';
   return s;
@@ -705,19 +732,80 @@ async function afterInstallerRun({ code, getState, onProgress, waitMs, pollMs, s
   return { ok: false, verdict: 'failed', installerFailed: 'notRunning', exitCode: 0, agentState: last, installedLocally: false };
 }
 
+// The installer's arguments for one customer. Digits only, checked here too.
+function installerArgs(customerId, folderId) {
+  if (!isId(customerId) || !isId(folderId)) throw new Error('The customer id or policy folder id is not a number');
+  return ['--customerid', String(customerId), '--folderid', String(folderId), '--console'];
+}
+
+// The last lines of Syncro's own log files written since `since` (ms), to say
+// WHY an install failed. Read-only, memory only: never logged or saved, since
+// they can name the customer. Looks only in fixed folders, only at plain files
+// (no links), only at *.log / *.txt with "syncro" or "install" in the name, and
+// reads at most the last 16 KB of each of the 3 newest. Lines are cleaned by
+// the caller (installerSaid → cleanOutputLine).
+const LOG_TAIL_BYTES = 16 * 1024;
+function syncroLogDirs() {
+  const pd = process.env.ProgramData || 'C:\\ProgramData';
+  return [path.join(pd, 'Syncro', 'logs'), path.join(pd, 'Syncro', 'Logs'), path.join(pd, 'Syncro'), os.tmpdir()];
+}
+function syncroLogTail({ since, dirs } = {}) {
+  const from = Number(since) || 0;
+  const seen = new Set();
+  const files = [];
+  for (const d of (dirs || syncroLogDirs())) {
+    let names = [];
+    try { const st = fs.lstatSync(d); if (!st.isDirectory() || st.isSymbolicLink()) continue; names = fs.readdirSync(d); } catch { continue; }
+    // Syncro's own folders: its install logs. The temp folder is shared with
+    // every other program, so only files named for Syncro count there. Filter
+    // first, then cap (a full temp folder lists Syncro's files near the end).
+    const want = d === os.tmpdir() ? /syncro/i : /syncro|install/i;
+    for (const n of names.filter((x) => /\.(?:log|txt)$/i.test(x) && want.test(x)).slice(0, 200)) {
+      const f = path.join(d, n);
+      const key = f.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      try { const st = fs.lstatSync(f); if (st.isFile() && !st.isSymbolicLink() && st.mtimeMs >= from - 5000) files.push({ f, mtime: st.mtimeMs, size: st.size, installer: /install/i.test(n) }); } catch { /* ignore */ }
+    }
+  }
+  // Installer logs first: a running agent keeps writing its own service log,
+  // which would otherwise crowd out the installer's error.
+  const pool = files.some((x) => x.installer) ? files.filter((x) => x.installer) : files;
+  const lines = [];
+  for (const x of pool.sort((a, b) => a.mtime - b.mtime).slice(-3)) {
+    let fd = null;
+    try {
+      const len = Math.min(x.size, LOG_TAIL_BYTES);
+      const buf = Buffer.alloc(len);
+      fd = fs.openSync(x.f, 'r');
+      fs.readSync(fd, buf, 0, len, Math.max(0, x.size - len));
+      let text = buf.toString('utf8');
+      if (text.includes('\u0000')) text = buf.toString('utf16le');
+      const parts = text.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/);
+      // Only a read that started part-way into the file has a cut first line.
+      lines.push(...(x.size > len ? parts.slice(1) : parts));
+    } catch { /* ignore */ } finally { if (fd != null) { try { fs.closeSync(fd); } catch { /* ignore */ } } }
+  }
+  return lines.slice(-OUTPUT_KEEP);
+}
+
 // Run the account installer for ONE customer:
-//   SyncroSetup-account.exe --customerid <id> --console
+//   SyncroSetup-account.exe --customerid <id> --folderid <folder> --console
 // `expectedNames` are the customer's names AS SYNCRO HOLDS THEM (looked up by
 // main.js from the customer id, never taken from the screen). If the installer
 // announces anyone else — or a name that cannot be read — it is stopped. This
 // function never claims success for a customer: main.js confirms that with
 // Syncro afterwards.
-async function installForCustomer({ url, customerId, expectedNames, destDir, onProgress, timeoutMs }) {
+async function installForCustomer({ url, customerId, folderId, expectedNames, destDir, onProgress, timeoutMs }) {
   if (process.platform !== 'win32') return { ok: false, message: 'The Syncro agent installer only runs on Windows.' };
   if (!isId(customerId)) return { ok: false, message: 'This ticket has no usable Syncro customer id, so nothing was installed. Pick the ticket again.' };
+  // Without the customer's own policy folder the installer falls back to the
+  // link's default customer and folder (see the top of this file).
+  if (!isId(folderId)) return { ok: false, verdict: 'refused', message: 'TM Toolset could not find this customer’s policy folder in Syncro, so nothing was installed. Without it Syncro’s installer files the PC under the installer link’s default customer.' };
   const names = (Array.isArray(expectedNames) ? expectedNames : [expectedNames]).map((n) => String(n || '').trim()).filter(Boolean);
   if (!names.length) return { ok: false, message: 'The customer could not be confirmed with Syncro, so nothing was installed. Check the Syncro connection in Settings and try again.' };
-  const args = ['--customerid', String(customerId), '--console'];
+  const args = installerArgs(customerId, folderId);
+  const startedAt = Date.now();
   const prep = await prepare({ url, destDir, onProgress, customerId });
   if (!prep.ok) return prep;
   // The file must be exactly the one whose signature was checked.
@@ -749,11 +837,13 @@ async function installForCustomer({ url, customerId, expectedNames, destDir, onP
     return { ok: true, timedOut: true, signer: prep.signer, installedLocally, agentState: st, reportedName: reported, installerOutput };
   }
   const after = await afterInstallerRun({ code: run.code, onProgress });
-  return Object.assign({ signer: prep.signer, reportedName: reported, installerOutput }, after);
+  // A failed run: what Syncro's own log files said, for the technician only.
+  const logSaid = after.ok ? '' : installerSaid(syncroLogTail({ since: startedAt }), 4);
+  return Object.assign({ signer: prep.signer, reportedName: reported, installerOutput }, logSaid ? { logSaid } : {}, after);
 }
 
 module.exports = {
-  parseInstallerLink, decodeInstaller, linkCustomer, isInstalled, agentState, parseAgentState, uninstallEntry, parseUninstallEntries, prepare, installForCustomer,
+  parseInstallerLink, decodeInstaller, linkCustomer, linkDefaultCustomer, installerArgs, syncroLogTail, isInstalled, agentState, parseAgentState, uninstallEntry, parseUninstallEntries, prepare, installForCustomer,
   afterInstallerRun, installerSaid, cleanOutputLine,
   namesMatch, nameMatchesAny, installerLineCustomer, installerNamedCustomer, meaningfulSerial,
   isThisPc, snapshotAssets, pickAsset, bakedCustomer, thisPcIdentity,

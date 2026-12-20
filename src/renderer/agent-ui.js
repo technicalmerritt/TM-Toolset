@@ -57,9 +57,9 @@
     const st = s && s.agentState;
     if (st === 'running') return 'The Syncro agent is already installed and running on this PC. Installing again runs Syncro’s installer for the ticket’s customer, and TM Toolset then checks with Syncro which customer this PC is filed under.';
     // Nothing to uninstall in Settings > Apps: do not send them looking for it.
-    if (st === 'leftovers' && s.uninstallEntry === 'none') return 'Files from an old Syncro agent are on this PC, but it is not installed or running, and there is nothing to uninstall in Settings > Apps. You can still install: use Install agent, or Download installer and run it yourself.';
-    if (st === 'stopped' && s.uninstallEntry === 'none') return 'Parts of an old Syncro agent are on this PC, but it is not running, and there is nothing to uninstall in Settings > Apps. You can still install: use Install agent, or Download installer and run it yourself.';
-    if (st === 'stopped' || st === 'leftovers') return 'Parts of an old Syncro agent are on this PC, but it is not running. Syncro’s installer may skip the install because of them. If the install does not finish, remove the old agent first (Settings > Apps > Syncro; it may ask for the uninstall code shown in the asset’s policy in Syncro), restart the PC, then try again.';
+    if (st === 'leftovers' && s.uninstallEntry === 'none') return 'Files from an earlier Syncro agent install are on this PC, but it is not installed or running, and there is nothing to uninstall in Settings > Apps. You can still install: use Install agent, or Download installer and run it yourself.';
+    if (st === 'stopped' && s.uninstallEntry === 'none') return 'Parts of an earlier Syncro agent install are on this PC, but it is not running, and there is nothing to uninstall in Settings > Apps. You can still install: use Install agent, or Download installer and run it yourself.';
+    if (st === 'stopped' || st === 'leftovers') return 'Parts of an earlier Syncro agent install are on this PC, but it is not running. Syncro’s installer may skip the install because of them. If the install does not finish, remove the old agent first (Settings > Apps > Syncro; it may ask for the uninstall code shown in the asset’s policy in Syncro), restart the PC, then try again.';
     if (s && s.installed) return 'Syncro agent files are on this PC, but TM Toolset could not check whether the agent is running.';
     return '';
   }
@@ -238,7 +238,7 @@
   // is for the technician only: left out while Customer view is showing.
   function savedText(d) {
     const cmd = String(d.cmdName || '');
-    let msg = 'Saved to ' + String(d.folder || 'Downloads') + '. Double-click ‘' + cmd + '’ (or right-click it and choose Run as administrator).';
+    let msg = 'Saved to ' + String(d.folder || 'Downloads') + '. Double-click ‘' + cmd + '’ (or right-click it and choose Run as administrator). Do not run the installer in the ‘Do not open’ folder by itself: on its own it enrols the installer link’s default customer.';
     const name = typeof d.expectedName === 'string' ? d.expectedName.trim() : '';
     if (name && !customerView()) msg += ' The installer should name ' + name + ', the customer on ticket #' + d.ticketNumber + '. If it names anyone else, close it.';
     else msg += ' If the installer names anyone other than the customer on ticket #' + d.ticketNumber + ', close it.';

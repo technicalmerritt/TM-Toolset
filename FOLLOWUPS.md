@@ -4380,3 +4380,54 @@ renderer errors. Nothing has run on Windows, in WinPE or on a real stick. The Re
 appears inside TM Rescue, and the builder's Prepare stays off until the PhoenixPE profile is proven
 at the bench, so the part a technician can use straight away on Windows is Menu sticks, which
 needs a TM Rescue build in the library first. Bench steps are in sections 37, 38 and 39.
+
+## 40. Syncro agent install: the customer's policy folder (0.93.1)
+
+**What was wrong.** The "account-wide" installer link from Syncro's Agent
+Installer Utility is not neutral. Its token decodes to
+`<customer>-<time>-<n>-<folder>`: a default customer and policy folder (in our
+account, a real customer set when the utility was first used). Run with no
+arguments it enrols that customer. TM Toolset passed only `--customerid`, so
+the installer kept the default customer's folder: installs either failed
+(exit code 7) or landed on the default customer. Syncro's own generic script
+also passes only `--customerid`, so it has the same problem. The safety check
+only recognised per-customer tokens with a `v1-` prefix, so it treated this
+link as neutral.
+
+**Fix.**
+- Every run now passes `--customerid <id> --folderid <folder> --console`, the
+  form Syncro documents for a per-organisation silent install. The folder is
+  the customer's top-level policy folder from `GET /policy_folders?customer_id=`
+  (`syncro.agentFolder`). No folder (not found, more than one top-level folder,
+  or the token lacks permission) means no install and no download, with a plain
+  message. The installed-name check and the Syncro after-check are unchanged.
+- `linkDefaultCustomer()` reads the link's default customer. A wrong-customer
+  result on that customer says the installer ignored the customer it was given,
+  and the mismatch message now gives Syncro's move steps (Assets & RMM, Bulk
+  Actions, Change Customer…).
+- On a failed run, the last lines of Syncro's own log files written during the
+  run (ProgramData\Syncro, ProgramData\Syncro\logs, and Syncro-named files in
+  temp) are shown in the dialog only. Never logged or saved.
+- Download installer: the exe is now `Do not open - used by the .cmd\syncro-installer.exe`
+  (a loose `SyncroSetup-account.exe` from older versions is deleted), the .cmd
+  is named after the ticket (`Install Syncro agent - ticket <n>.cmd`), passes
+  `--folderid` and prints the installer's exit code.
+- "Old Syncro agent" wording now says "an earlier Syncro agent install", since
+  the files are usually from an earlier attempt on the same PC.
+
+**Still needs the owner / a real PC.**
+1. Confirm which id `--folderid` takes: in Syncro open any customer, +New, RMM
+   Agent Installer, choose Command Line, and read the
+   `--customerid … --folderid …` line at the bottom. That folder id should
+   match the customer's top-level policy folder. If it does not, tell the
+   developer what it matches.
+2. The API token may need a permission to list policy folders. If Install
+   agent says Syncro would not list them, tick it in Admin, API Tokens.
+3. The exact JSON shape of `GET /policy_folders` was not confirmed (the API docs
+   site is a JS app). The parser accepts `policy_folders`, `data`, `folders` or
+   a bare array, and needs `id` and `parent_id`. Check one real reply.
+4. Install on a spare PC for a test customer and check the asset lands on that
+   customer and folder. If the installer still exits with an error, the dialog
+   now shows Syncro's log lines: send them to the developer.
+5. The laptop that went to the default customer earlier is now under the
+   right customer in Syncro. No action needed unless it shows again.
