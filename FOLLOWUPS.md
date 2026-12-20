@@ -4438,20 +4438,30 @@ Fix release: Syncro agent install passes the customer's policy folder
 failure, and Download installer keeps the installer in a "Do not open" folder
 with a ticket-named .cmd. See §40 for the bench checks still needed.
 
-## 41. Scam recovery (engine, checks, screen and library wired in; fixes switched off; not released)
+## 41. Scam recovery (engine, checks, screen and library wired in; fixes switched off; 0.94.0)
 
-Branch `feat/scam` (local, in a worktree). **Wired into the app, not released.**
+Branch `feat/scam`, merged for 0.94.0 on `integ/0940`. **Wired into the app.**
 - The "Scam recovery" tab (under Diagnose), its IPC channels, the preload
   entries, the library, the safe phrase cards and the report PDF are in. See
   41h for what is wired and 41i for the bench list before fixes are turned on.
 - **Every fix is switched off** by `src/main/scam/release-flags.js`
-  (`FIXES_ENABLED: false`). Turning that to `true` is the only change needed
-  to turn fixes on, and only after 41i.
-- Not in any release zip, `package.json` not bumped, `update/` not touched.
+  (`FIXES_ENABLED: false`). Turning that to `true` turns on every fix row,
+  but only after 41i. Two things need engine work as well, not just the flag:
+  Disconnect from the internet has no engine call yet, and the Make safe
+  "Stop now" button needs a job first (41d.9, 41e).
+- Second-review items N5-N9 were checked by hand after the fix stage: N2, N3
+  and N5 were already covered; N6-N9 fixed in 58e617c.
 
 **Nothing here has run on Windows.** Every PowerShell script was parsed, and
 run under PowerShell 7 on Linux against stubs. That proves the parsing and the
 logic only, not how Windows behaves.
+
+### 41z. Release 0.94.0
+New feature: the Scam recovery tab (Diagnose), the scam library and safe
+phrase cards, and the three-page Scam check report. Checks are read-only.
+Every fix is switched off (`FIXES_ENABLED: false`): fix rows show the steps to
+do it by hand; "leave it, with a reason" works. Nothing has run on a real
+Windows PC yet: the 41c and 41i bench lists are still owed.
 
 ### 41a. What exists
 Everything is under `src/main/scam/` (code) and `test/scam/` (tests).
