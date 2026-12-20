@@ -1,6 +1,6 @@
 {
-  "version": "0.93.0",
-  "notes": "TM Rescue: a home screen for TM Toolset inside TM Rescue (ticket, jobs, job folders, upload to the ticket, customer drives kept offline), Menu sticks on the Boot drive tab (2023 and 2011 start-up sticks with TM Rescue and Install Windows 11), and the TM Rescue builder card (Prepare stays off until the first hand build is done at the bench).",
-  "zip": "tmtoolset-app-0.93.0.zip",
-  "sha256": "a204f15a55b9f93c2a4ea505b025acccb03a12de325ec9f57210413831ef1f17"
+  "version": "0.93.1",
+  "notes": "Syncro agent install fix: installs now go to the ticket's customer and their policy folder, not the installer link's default customer. Clearer messages when it cannot, and Syncro's own log lines are shown if the installer fails. Download installer keeps the installer in a 'Do not open' folder; run the ticket-named .cmd instead.",
+  "zip": "tmtoolset-app-0.93.1.zip",
+  "sha256": "773ea29b62c9ff300a3409cf6328924eb2f052394b4d078541c5e568476b57c6"
 }
