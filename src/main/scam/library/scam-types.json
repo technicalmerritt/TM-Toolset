@@ -38,7 +38,8 @@
         "grant-rebate-message",
         "fake-antivirus-renewal-invoice",
         "sextortion-email",
-        "qr-code-scam"
+        "qr-code-scam",
+        "data-breach-follow-up"
       ]
     },
     {
@@ -1099,7 +1100,8 @@
         "Your bank will never ask you to move money to another account to keep it safe.",
         "They ask for a code that has just been texted to you. The text itself usually says 'never share this code'.",
         "They tell you to ignore your bank's warnings or to lie about what the payment is for.",
-        "They do not want you to hang up and ring back."
+        "They do not want you to hang up and ring back.",
+        "The call shows the real number of your bank or of the police. The number on the screen can be faked."
       ],
       "if_happening_now": [
         "Say you will ring back. Hang up.",
@@ -1166,7 +1168,9 @@
         "suspicious payment",
         "move my money",
         "card company",
-        "one-time code"
+        "one-time code",
+        "spoofed number",
+        "caller display"
       ],
       "tip": "Your bank will never ask you to move money to a \"safe account\". Hang up and ring {bank_159}.",
       "technician_note": "Do not promise a refund. Say 'ask your bank today'. Card payments and bank transfers follow different rules.",
@@ -1180,7 +1184,7 @@
       "id": "courier-fraud",
       "group": "rang-me",
       "title": "A call from 'the police' or 'the bank' and someone comes to collect cash, cards or gold",
-      "summary": "A caller poses as a police officer or a bank investigator. They ask you to help an investigation by taking out cash, buying gold or handing over your bank card and PIN. A courier then comes to the house to collect it.",
+      "summary": "A caller poses as a police officer or a bank investigator. They ask you to help an investigation by taking out cash, buying gold or handing over your bank card and PIN. A courier then comes to the house to collect it. Some of these calls show a real police number on your phone, and some never send a courier.",
       "customer_story": "A policeman rang and said my bank was under investigation, and a courier would collect my card as evidence.",
       "how_it_works": [
         "The caller says someone has been arrested with your card, or that staff at your bank branch are under investigation.",
@@ -1193,22 +1197,25 @@
         "The police and banks never send anyone to collect cash, cards, PINs or valuables.",
         "You are told to keep it secret, even from family and bank staff.",
         "You are asked to withdraw money or buy gold as part of an 'investigation'.",
-        "You are told to ring back to check, but on the same phone straight away."
+        "You are told to ring back to check, but on the same phone straight away.",
+        "The call shows a real police number. That proves nothing. The number on the screen can be faked."
       ],
       "if_happening_now": [
         "Hang up. Wait five minutes, or use a different phone, so the line is clear.",
-        "Ring {police_101}, or {emergency_999} if someone is on their way to your home.",
+        "Ring {police_101} and ask whether the call was genuine. Ring {emergency_999} if someone is on their way to your home.",
         "Do not hand anything to anyone at the door."
       ],
       "afterwards": [
-        "Ring your bank on {bank_159} and cancel any card that was handed over.",
+        "Ring your bank on {bank_159} at once if you handed over a card, gave bank or card details, or moved money. Ask for any card to be cancelled.",
+        "If you sent money by bank transfer, ask your bank at once whether it can be reimbursed. It often can be, but it is not automatic, so ring today.",
         "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}. Keep any phone numbers, taxi details and doorbell video.",
         "Tell a family member or neighbour. These callers often ring again."
       ],
       "next_time": [
         "The police and banks never send anyone to collect cash, cards, PINs or valuables.",
         "Told to keep it secret from your family or the bank? That is the sign of a scam.",
-        "To check a caller, wait five minutes or use a different phone, then ring {police_101}."
+        "To check a caller, wait five minutes or use a different phone, then ring {police_101}.",
+        "A police number on your screen proves nothing. The number can be faked."
       ],
       "tricks": [
         "safe-account",
@@ -1256,13 +1263,18 @@
         "cash collection",
         "gold",
         "taxi",
-        "PIN"
+        "PIN",
+        "police number",
+        "spoofed number",
+        "caller display"
       ],
       "tip": "The police and your bank will never send someone to collect cash, cards or a PIN. Hang up, wait five minutes, then ring {police_101}.",
       "technician_note": "Not a computer job, but customers ask. Give the police and bank numbers; do not try to investigate.",
       "sources": [
         "Report Fraud and City of London Police: courier fraud warning (2026)",
-        "UK Finance: Annual Fraud Report 2026"
+        "UK Finance: Annual Fraud Report 2026",
+        "Report Fraud Alert: police impersonated with spoofed numbers (2026)",
+        "Hertfordshire Constabulary: calls that appear to come from police numbers (2026)"
       ]
     },
     {
@@ -1840,8 +1852,8 @@
     {
       "id": "official-body-phishing",
       "group": "message",
-      "title": "A text or email from 'HMRC', 'DVLA', 'TV Licensing' or the 'NHS' with a link",
-      "summary": "A message that looks official says a tax refund is waiting, a car tax or TV licence payment failed, or you have a fine. Its link opens a copy of the real website. The copy collects your card and bank details.",
+      "title": "A text or email from 'HMRC', 'DVLA', 'TV Licensing', the 'NHS' or a council, with a link",
+      "summary": "A message that looks official says a tax or council tax refund is waiting, a car tax or TV licence payment failed, or you have a fine. Its link opens a copy of the real website. The copy collects your card and bank details.",
       "customer_story": "I had a text saying my TV licence payment had failed, so I put my card details in.",
       "how_it_works": [
         "The message says a payment failed, a refund is waiting, or a fine must be paid today.",
@@ -1854,7 +1866,8 @@
         "A link in a message you did not expect, with a deadline.",
         "The web address is not the organisation's real one. Check it against a letter or bill you already have.",
         "A refund or a fine that needs your full card details.",
-        "The sender is a mobile number or an odd email address."
+        "The sender is a mobile number or an odd email address.",
+        "An email saying your council tax account is in credit, with a link to claim the money."
       ],
       "if_happening_now": [
         "Do not tap the link. If unsure, type the organisation's real address into the address bar at the top yourself, or start from {gov_uk_web}.",
@@ -1870,7 +1883,8 @@
       "next_time": [
         "Do not follow links in messages you were not expecting. Type the address yourself or use the organisation's own app.",
         "A refund or fine that needs your full card details by text or email is a warning sign.",
-        "After a fake message, expect a call from a fake 'bank'. Hang up and ring {bank_159}."
+        "After a fake message, expect a call from a fake 'bank'. Hang up and ring {bank_159}.",
+        "For council tax, check with the council yourself, using the details on your paper bill, not the ones in the message."
       ],
       "tricks": [
         "second-hit"
@@ -1919,6 +1933,9 @@
         "TV Licensing",
         "NHS",
         "council",
+        "council tax",
+        "council tax refund",
+        "council tax credit",
         "DWP",
         "parking fine",
         "DVSA",
@@ -1929,7 +1946,8 @@
       "technician_note": "If only a link was tapped and nothing typed, say so: on an up-to-date phone or PC that alone is very unlikely to cause harm.",
       "sources": [
         "National Cyber Security Centre: Report a scam email",
-        "HMRC: scams warning as Self Assessment customers targeted (2025)"
+        "HMRC: scams warning as Self Assessment customers targeted (2025)",
+        "Three Rivers District Council: Council Tax scam warning (2026)"
       ]
     },
     {
@@ -2352,6 +2370,103 @@
       "tip": "QR code on a parking machine? Check it is not a sticker. If in doubt, pay another way.",
       "sources": [
         "Which?: Quishing scams warning, how to spot and avoid dodgy QR codes"
+      ]
+    },
+    {
+      "id": "data-breach-follow-up",
+      "group": "message",
+      "title": "A call, text or email after a company you use has been hacked",
+      "summary": "Soon after a company you deal with has had its customer records stolen, someone contacts you about it. They already know your name, address, or an order or account number, so they sound genuine. They may say they are that company, your bank or the police.",
+      "customer_story": "The message had my address and the thing I had ordered, so I was sure it was the real company.",
+      "how_it_works": [
+        "A company you use is hacked. Its customer records are copied: names, addresses, emails, phone numbers, and sometimes orders or account details.",
+        "Criminals use those records to ring, text or email the customers. They quote your real details, so the contact seems genuine.",
+        "They say they are the company, its customer services, your bank or the police.",
+        "They ask you to follow a link and log in, to confirm your card or bank details, or to read out a code.",
+        "Some ask to connect to your computer or phone 'to make it secure'."
+      ],
+      "signs": [
+        "It talks about a hack or a 'security incident' at a company you really use.",
+        "It quotes your name, address or an order to show it is genuine. After a hack, criminals have those details too.",
+        "It gives you a link or a phone number to use, and says you must act quickly.",
+        "It asks for your card details, your bank log-in or a payment to put things right.",
+        "The caller asks for a code, a password, or to connect to your computer or phone."
+      ],
+      "if_happening_now": [
+        "Do not use a link or a phone number from the message. If it is a call, say you will ring back, then hang up.",
+        "Contact the company yourself. Use its own app, type its web address yourself, or use the number on a bill or statement from before this happened.",
+        "If they say they are your bank or the police, hang up. Wait five minutes or use another phone, then ring {bank_159} or {police_101}.",
+        "Do not read out a code. Do not let anyone who contacted you connect to your computer or phone. The one exception is us, when you asked for help and were expecting the call."
+      ],
+      "afterwards": [
+        "If you gave card or bank details, or read out a code, ring your bank on {bank_159} or the number on the back of your card. Ask for the card to be replaced and for recent payments to be checked.",
+        "If you sent money by bank transfer, ask your bank at once whether it can be reimbursed. It often can be, but it is not automatic, so ring today.",
+        "Change your password for the company that was hacked. Type its web address yourself to get there. If you used that password anywhere else, change it there too, starting with your email. Turn on 2-step verification for your email and for that account.",
+        "Watch your bank and card statements for the next few months. Check your credit report for loans or accounts you did not open. If your date of birth, passport or driving licence details were taken, think about Cifas Protective Registration at {cifas_web}. There is a fee.",
+        "If anyone connected, have the PC checked for remote-control programs before you use it for banking again.",
+        "Forward a scam text to {scam_text_7726} and a scam email to {phishing_email}.",
+        "If you lost money or gave bank details, report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}."
+      ],
+      "next_time": [
+        "Someone who knows your name, address or order is not proved genuine. After a company is hacked, criminals know those things too.",
+        "Do not use a link or a phone number from a message about a hack. Reach the company through its own app, or a bill or statement from before it happened.",
+        "Your bank and the police will never ask you to move money to a 'safe account'. Hang up and ring back on a number you already trust.",
+        "Use a different password for every account. Then a password stolen from one company will not work on your other accounts."
+      ],
+      "tricks": [],
+      "pc_traces": {
+        "level": "nothing-on-pc",
+        "text": "Usually nothing on the PC. The details most likely came from the company's records, but check before you say so. If a link was followed, look at the browser. If the caller asked to connect, look for a remote-control program.",
+        "sections": [
+          "BRW",
+          "RAT"
+        ]
+      },
+      "default_tags": {
+        "channel": [
+          "cold-call",
+          "text",
+          "email"
+        ],
+        "pretended_to_be": [
+          "retailer",
+          "bank",
+          "police-or-fraud-team",
+          "other"
+        ],
+        "hook": [
+          "fraud-on-account",
+          "other"
+        ],
+        "asked_for": [
+          "personal-details",
+          "password-or-login",
+          "card-payment",
+          "one-time-code"
+        ]
+      },
+      "advice": [
+        "b6",
+        "c3",
+        "c1",
+        "f4",
+        "f1",
+        "f5",
+        "k5"
+      ],
+      "synonyms": [
+        "data breach",
+        "breach",
+        "data leak",
+        "customer records",
+        "hacked company",
+        "cyber attack"
+      ],
+      "tip": "After a company is hacked, a caller or message may know your name and address. That proves nothing. Do not use its link or number. Contact the company yourself.",
+      "technician_note": "The details probably came from the company's records, not the customer's PC. Say so only after the check, or when the customer has the company's own notice of the hack. Do not name a company as hacked unless the customer already has its own letter or email saying so. Ask whether a link was followed, a code read out, or anyone connected. If anyone connected, run the full PC check.",
+      "sources": [
+        "Hertfordshire Constabulary: alert on criminals using data breaches (2026)",
+        "Trading Standards Scotland: Scam Share bulletin, scams after data breaches (2026)"
       ]
     },
     {

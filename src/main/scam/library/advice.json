@@ -91,8 +91,8 @@
       "id": "b3",
       "topic": "b",
       "title": "The number on the screen can be faked",
-      "tip": "The number shown on your phone can be faked, even the number of your bank or a relative. Never trust a call because of it. Hang up and ring back yourself.",
-      "report": "Criminals can make any number appear on your phone, including the real number of your bank or of a family member. Phone companies now block many faked calls from abroad, but not all. So the number on the screen tells you nothing. If a call is about money, your accounts or your computer, hang up and ring back on a number you find yourself.",
+      "tip": "The number shown on your phone can be faked, even that of your bank, the police or a relative. Never trust a call because of it. Hang up and ring back yourself.",
+      "report": "Criminals can make any number appear on your phone, including the real number of your bank, the police or a family member. Phone companies now block many faked calls from abroad, but not all. So the number on the screen tells you nothing. If a call is about money, your accounts or your computer, hang up and ring back on a number you find yourself. To check a police caller, wait five minutes or use another phone, then ring {police_101}.",
       "evidence_level": "strong",
       "audience": [
         "home"
@@ -115,6 +115,17 @@
       "title": "A famous face selling an investment is a fake",
       "tip": "If a famous face online recommends an investment or giveaway, treat it as fake. Check any firm on the FCA Register before you pay a penny.",
       "report": "Criminals make false videos of well-known people appearing to recommend investments. If a famous face is selling you an investment online, treat it as fake. Before investing anything, check the firm on the Financial Conduct Authority Register ({fca_register_web}), and use the contact details shown there, not the ones in the advert.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "b6",
+      "topic": "b",
+      "title": "Knowing your name, address or order proves nothing",
+      "tip": "A caller or message that knows your name, address or order is not proved genuine. Stolen customer records give criminals those details. Check another way.",
+      "report": "We used to think: they know my name, my address and what I ordered, so it must be the real company. That no longer works. When a company is hacked, its customer records can reach criminals. They then ring, text or email, quoting those details. So knowing your details proves nothing. Do not use a link or a phone number from the message. Contact the company yourself, through its own app, or an old bill or statement.",
       "evidence_level": "official",
       "audience": [
         "home"
@@ -569,9 +580,9 @@
     {
       "id": "j2",
       "topic": "j",
-      "title": "Once caught, you are on a list",
-      "tip": "Scammers sell lists of people they have caught once. After a scam, be extra wary of surprise calls, letters and emails, even months later.",
-      "report": "Criminals sell lists of people who have paid before. So after one scam you may get more calls, texts, emails and letters, sometimes about something quite different. This is not bad luck, and it is not your fault. Treat every surprise contact with extra care. Consider a call blocker and call screening. Tell family, so they can back you up.",
+      "title": "After one scam, expect more contact",
+      "tip": "After one scam, expect more. Criminals pass on the details of people who have paid. Be extra wary of surprise calls, letters and emails, even months later.",
+      "report": "Criminals pass on the details of people who have paid before. So after one scam you may get more calls, texts, emails and letters, sometimes about something quite different. This is not bad luck, and it is not your fault. Treat every surprise contact with extra care. Consider a call blocker and call screening. Tell family, so they can back you up.",
       "evidence_level": "official",
       "audience": [
         "home"

@@ -49,12 +49,17 @@ const TYPE_IDS = [
   'bank-safe-account-call', 'courier-fraud', 'voice-clone-family-emergency', 'tech-support-subscription-trap',
   'fake-support-number', 'scareware-popup', 'clickfix-paste-command', 'copycat-government-site',
   'official-body-phishing', 'parcel-delivery-text', 'grant-rebate-message', 'fake-antivirus-renewal-invoice', 'sextortion-email', 'qr-code-scam',
+  'data-breach-follow-up',
   'hi-mum-hi-dad', 'hacked-account-message', 'romance-scam',
   'investment-crypto-account-manager', 'marketplace-ticket-purchase', 'recovery-scam',
   'sim-swap-number-porting', 'invoice-ceo-fraud',
   'doorstep-caller', 'fake-charity-appeal',
 ];
 const GROUP_IDS = ['rang-me', 'on-screen', 'message', 'someone-i-know', 'money', 'accounts-business', 'at-the-door'];
+// Counts. 20 December 2026: one type (data-breach-follow-up) and one advice item (b6) were added from the
+// scam watch's first finding, so 28 types became 29 and 58 advice items became 59.
+const TYPE_COUNT = 29;
+const ADVICE_COUNT = 59;
 
 // ---------------------------------------------------------------------------
 // The shipped files
@@ -63,8 +68,9 @@ const GROUP_IDS = ['rang-me', 'on-screen', 'message', 'someone-i-know', 'money',
 test('the shipped library loads and passes every check', () => {
   assert.deepEqual(lib.validateLibrary(shipped()), []);
   const meta = lib.load();
-  assert.equal(meta.typeCount, 28);
-  assert.equal(meta.adviceCount, 58);
+  assert.equal(TYPE_IDS.length, TYPE_COUNT);
+  assert.equal(meta.typeCount, TYPE_COUNT);
+  assert.equal(meta.adviceCount, ADVICE_COUNT);
   assert.deepEqual(meta.schema, { types: 'tm-scam-types/1', advice: 'tm-scam-advice/1', contacts: 'tm-scam-contacts/1' });
   for (const k of ['types', 'advice', 'contacts']) assert.match(meta.dated[k], /^\d{4}-\d{2}-\d{2}$/);
 });
@@ -80,7 +86,7 @@ test('each data file has "schema" and "dated"', () => {
   expectProblem((c) => { c.contacts.dated = '2026-02-30'; }, 'contacts.json', 'dated', 'date');
 });
 
-test('seven picker groups hold the 28 types, in a fixed order', () => {
+test('seven picker groups hold the 29 types, in a fixed order', () => {
   const groups = lib.getGroups();
   assert.deepEqual(groups.map((g) => g.id), GROUP_IDS);
   assert.deepEqual(groups.flatMap((g) => g.types), TYPE_IDS);
@@ -91,11 +97,12 @@ test('seven picker groups hold the 28 types, in a fixed order', () => {
   }
 });
 
-test('type ids are permanent: the 26 from the draft are all still here, plus the two the review asked for', () => {
+test('type ids are permanent: the 26 from the draft are all still here, plus the two the review asked for and the one from the scam watch', () => {
   // Case records hold type ids, so an id that has shipped must never be renamed or dropped.
   for (const id of TYPE_IDS) assert.ok(lib.getType(id), id);
   assert.equal(lib.getType('digital-landline-switchover-call').group, 'rang-me');
   assert.equal(lib.getType('copycat-government-site').group, 'on-screen');
+  assert.equal(lib.getType('data-breach-follow-up').group, 'message');
   assert.equal(lib.getType('no-such-type'), null);
   assert.equal(lib.getType(undefined), null);
 });
@@ -268,7 +275,7 @@ test('contacts.json is the one table of numbers and addresses, each with a check
 
 test('tips are ASCII, 160 characters or fewer once filled, with no apostrophe', () => {
   const tips = lib.listAdvice().map((a) => ['advice ' + a.id, a.tip]).concat(lib.listTypes().map((t) => ['type ' + t.id, t.tip]));
-  assert.equal(tips.length, 58 + 28);
+  assert.equal(tips.length, ADVICE_COUNT + TYPE_COUNT);
   for (const [where, tip] of tips) {
     const read = lib.fill(tip);
     assert.match(read, /^[\x20-\x7E]+$/, where + ' is not plain ASCII');
@@ -806,7 +813,7 @@ test('the files are read and checked once', () => {
 
 test('a byte-order mark at the start of a file is tolerated', () => {
   const { readFile } = fakeFiles((f) => { f['contacts.json'] = '\uFEFF' + f['contacts.json']; });
-  assert.equal(lib.createLibrary({ readFile }).load().typeCount, 28);
+  assert.equal(lib.createLibrary({ readFile }).load().typeCount, TYPE_COUNT);
 });
 
 test('fail closed: a missing file stops the load and the error names the file', () => {
@@ -938,6 +945,94 @@ test('search: synonyms and brand names', () => {
   assert.ok(lib.searchTypes('refund').includes('fake-antivirus-renewal-invoice'));
   assert.ok(lib.searchTypes('BT').includes('digital-landline-switchover-call'));
   assert.ok(lib.searchTypes('Microsoft').includes('scareware-popup'));
+});
+
+test('scam watch additions: contact after a data breach, council tax emails, and a faked police number', () => {
+  const all = (t) => [t.title, t.summary, t.tip].concat(t.how_it_works, t.signs, t.if_happening_now, t.afterwards, t.next_time).map((s) => lib.fill(s)).join(' ');
+
+  // 1. A new type: contact that follows a company data breach.
+  const breach = lib.getType('data-breach-follow-up');
+  assert.equal(breach.group, 'message');
+  for (const q of ['data breach', 'cyber attack', 'hacked company', 'my details were stolen']) assert.equal(first(q), 'data-breach-follow-up', q);
+  // Fix of 20 December 2026 (review F1): phrases about a live scam still find the live scam's type, which is not
+  // "nothing-on-pc". "knew my details" and "compensation" were taken out of the search words for this reason.
+  assert.equal(first('someone from the bank knew my details and asked for a code'), 'bank-safe-account-call');
+  assert.notEqual(first('compensation'), 'data-breach-follow-up');
+  const breachText = all(breach);
+  assert.match(breachText, /is not proved genuine/, 'knowing your details proves nothing');
+  assert.match(breachText, /Do not use a link or a phone number from the message/);
+  // Review F3: a number from a source that existed before the contact, never "a letter you already had".
+  assert.match(breachText, /a bill or statement from before this happened/);
+  assert.doesNotMatch(breachText, /you already had/);
+  assert.match(breachText, /If you used that password anywhere else, change it there too/);
+  assert.match(breachText, /2-step verification/);
+  assert.match(breachText, /Watch your bank and card statements/);
+  // Review F6: the sources name the company, the bank and the police as poses; letters, compensation and fees have no source.
+  assert.ok(breach.if_happening_now.some((s) => s.includes('{bank_159}') && s.includes('{police_101}') && /Wait five minutes or use another phone/.test(s)));
+  assert.ok(breach.default_tags.pretended_to_be.includes('police-or-fraud-team'));
+  assert.doesNotMatch(breachText, /compensation|letter|government/i);
+  assert.ok(!breach.default_tags.channel.includes('post'));
+  // Review F11: nothing reads as a promise of safety.
+  assert.doesNotMatch(breachText, /does not open the others/);
+  // Money back by bank transfer: ask at once, often possible, never promised.
+  assert.match(breachText, /It often can be, but it is not automatic/);
+  // The line about connecting carries the exception for the shop.
+  const connect = breach.if_happening_now.find((s) => /connect to your computer/.test(s));
+  assert.ok(connect.endsWith('The one exception is us, when you asked for help and were expecting the call.'), connect);
+  // Most of these never touch the PC, and the record says so, but the story alone never skips the check.
+  assert.equal(breach.pc_traces.level, 'nothing-on-pc');
+  assert.match(breach.pc_traces.text, /^Usually nothing on the PC\./);
+  // Review F2: the story alone never clears the PC.
+  assert.doesNotMatch(breach.pc_traces.text + ' ' + breach.technician_note, /not from this computer|relief/);
+  assert.match(breach.technician_note, /Say so only after the check/);
+  assert.ok(breach.pc_traces.sections.includes('RAT'), 'some of these lead to a remote-access request');
+  // The credit report and Cifas routes are the ones the library already carried, with Cifas through its placeholder.
+  assert.ok(breach.afterwards.some((s) => s.includes('{cifas_web}') && /There is a fee/.test(s)));
+  // Review F7: Cifas only when identity details were taken, not for everyone whose details were in a breach.
+  assert.ok(breach.afterwards.some((s) => s.includes('{cifas_web}') && /date of birth, passport or driving licence/.test(s)));
+  // Review F4 and F5: the house wording for the PC check, and Report Fraud on a line of its own.
+  assert.ok(breach.afterwards.includes('If anyone connected, have the PC checked for remote-control programs before you use it for banking again.'));
+  assert.ok(!breach.afterwards.some((s) => s.includes('{scam_text_7726}') && s.includes('{report_fraud_phone}')));
+  assert.ok(breach.advice.includes('b6') && breach.advice.includes('k5'));
+  // Public repository: no company is named as hacked, and no brand as the one imitated.
+  const brands = /\b(?:Amazon|Microsoft|BT|Sky|Virgin|TalkTalk|HMRC|DVLA|DWP|NHS|Royal Mail|Evri|DPD|PayPal|Apple|Google|Facebook|WhatsApp)\b/;
+  assert.doesNotMatch(breachText + ' ' + breach.synonyms.join(' ') + ' ' + breach.technician_note, brands);
+  assert.match(breach.technician_note, /Do not name a company as hacked unless the customer already has its own letter or email saying so/);
+  assert.equal(breach.sources.length, 2, 'two sources named (a count cannot show they are independent; the scam watch notes say they are)');
+
+  // The advice item that goes with it.
+  const b6 = lib.getAdvice('b6');
+  assert.equal(b6.topic, 'b');
+  assert.match(b6.report, /knowing your details proves nothing/);
+  assert.doesNotMatch(lib.fill(b6.tip + ' ' + b6.report), brands);
+
+  // 2. Council tax refund or credit emails, on the type for fake messages from official bodies.
+  const official = lib.getType('official-body-phishing');
+  assert.match(official.title, /or a council/);
+  assert.match(official.summary, /council tax refund/);
+  assert.ok(official.signs.some((s) => /council tax account is in credit/.test(s)));
+  assert.ok(official.next_time.some((s) => /^For council tax, check with the council yourself/.test(s)));
+  assert.equal(first('council tax'), 'official-body-phishing');
+  assert.equal(first('council tax refund'), 'official-body-phishing');
+  assert.equal(first('HMRC'), 'official-body-phishing', 'the old search words still lead here');
+
+  // 3. A call that shows a real police number, with or without a courier.
+  const courier = lib.getType('courier-fraud');
+  assert.match(courier.summary, /a real police number on your phone, and some never send a courier/);
+  assert.ok(courier.signs.some((s) => /real police number/.test(s) && /can be faked/.test(s)));
+  assert.ok(courier.if_happening_now.some((s) => s.includes('{police_101}') && /ask whether the call was genuine/.test(s)));
+  assert.match(courier.if_happening_now[0], /Wait five minutes, or use a different phone/);
+  // Review F8: callers who ask for bank details or a transfer and send no courier.
+  assert.ok(courier.afterwards.some((s) => s.includes('{bank_159}') && /gave bank or card details, or moved money/.test(s)));
+  assert.ok(courier.afterwards.some((s) => /It often can be, but it is not automatic/.test(s)));
+  assert.ok(lib.getType('bank-safe-account-call').signs.some((s) => /of the police/.test(s) && /can be faked/.test(s)));
+  assert.equal(first('police number'), 'courier-fraud');
+  assert.ok(lib.searchTypes('spoofed number').slice(0, 2).includes('courier-fraud'));
+  assert.ok(lib.searchTypes('spoofed number').slice(0, 2).includes('bank-safe-account-call'));
+  const b3 = lib.getAdvice('b3');
+  assert.match(b3.tip, /the police/);
+  assert.match(b3.report, /wait five minutes or use another phone, then ring \{police_101\}/);
+  for (const id of ['courier-fraud', 'bank-safe-account-call']) assert.ok(lib.getType(id).advice.includes('b3'), id + ' links the caller-display advice');
 });
 
 test('search: every type can be found by its own title and by its customer story', () => {
