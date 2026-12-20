@@ -574,12 +574,14 @@ function register(ipcMain, deps) {
     pick('pretendedName', 60);
     pick('channel', 40);
     if (CONNECTED.includes(a.connected)) out.connected = a.connected;
-    if (Array.isArray(a.paymentMethod)) { const pm = a.paymentMethod.filter((v) => isStr(v) && isId(v)).slice(0, 8); if (pm.length) out.paymentMethod = pm; }
+    // One payment_method id, or a list with the main one first (advice-plan checks the ids against the library).
+    if (Array.isArray(a.paymentMethod)) { const pm = a.paymentMethod.filter((v) => isStr(v) && isId(v)).slice(0, 8); if (pm.length) out.paymentMethod = pm; } else if (isId(a.paymentMethod)) out.paymentMethod = a.paymentMethod;
     pick('lossBand', 40);
     if (typeof a.amountPaid === 'number' && Number.isFinite(a.amountPaid) && a.amountPaid >= 0 && a.amountPaid <= 1e7) out.amountPaid = a.amountPaid;
-    if (Array.isArray(a.seen)) { const s = a.seen.filter((v) => ANSWER_SEEN.includes(v)).slice(0, 6); if (s.length) out.seen = Array.from(new Set(s)); }
+    // An empty list is an answer ("none of them"); no list means the question was not answered.
+    if (Array.isArray(a.seen)) out.seen = Array.from(new Set(a.seen.filter((v) => ANSWER_SEEN.includes(v)))).slice(0, 6);
     if (typeof a.phoneInvolved === 'boolean') out.phoneInvolved = a.phoneInvolved;
-    if (typeof a.workUse === 'boolean') out.workUse = a.workUse;
+    if (typeof a.workUse === 'boolean' || a.workUse === 'employer' || a.workUse === 'own-business') out.workUse = a.workUse;
     return out;
   }
   async function technicianName() {
@@ -787,7 +789,7 @@ function register(ipcMain, deps) {
 
   ipcMain.handle('scamLib:caseTags', wrap('scamLib:caseTags', libSafe(async () => {
     const t = library.getCaseTags();
-    return { ok: true, data: JSON.parse(JSON.stringify({ case_tags: t.case_tags, optional_case_tags: t.optional_case_tags || null, not_on_list: t.not_on_list || null })) };
+    return { ok: true, data: fill(JSON.parse(JSON.stringify({ case_tags: t.case_tags, optional_case_tags: t.optional_case_tags || null, not_on_list: t.not_on_list || null }))) };
   })));
 
   // The approved sample has no shop numbers under the wallet card, so the footer stays off (safe-phrase.js default).

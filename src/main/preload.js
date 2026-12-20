@@ -744,9 +744,14 @@ const scArr = (v, max, each) => (Array.isArray(v) ? v.slice(0, max).map((x) => s
 const scBool = (v) => (typeof v === 'boolean' ? v : undefined);
 const scAnswers = (a) => (a && typeof a === 'object' && !Array.isArray(a) ? {
   pretendedToBe: scS(a.pretendedToBe, 40), pretendedName: scS(a.pretendedName, 60), channel: scS(a.channel, 40),
-  connected: scS(a.connected, 10), paymentMethod: scArr(a.paymentMethod, 8, 40), lossBand: scS(a.lossBand, 40),
+  connected: scS(a.connected, 10), lossBand: scS(a.lossBand, 40),
+  // One payment_method id, or a list with the main one first.
+  paymentMethod: Array.isArray(a.paymentMethod) ? scArr(a.paymentMethod, 8, 40) : scS(a.paymentMethod, 40),
   amountPaid: typeof a.amountPaid === 'number' && Number.isFinite(a.amountPaid) ? a.amountPaid : null,
-  seen: scArr(a.seen, 6, 20), phoneInvolved: a.phoneInvolved === true, workUse: a.workUse === true,
+  // Not answered (null) is not the same as "none of them" ([]) or "no" (false).
+  seen: Array.isArray(a.seen) ? scArr(a.seen, 6, 20) : null,
+  phoneInvolved: typeof a.phoneInvolved === 'boolean' ? a.phoneInvolved : null,
+  workUse: typeof a.workUse === 'boolean' ? a.workUse : (a.workUse === 'employer' || a.workUse === 'own-business' ? a.workUse : null),
 } : {});
 const scReport = (o) => ({
   jobId: scS(o && o.jobId, 64), answers: scAnswers(o && o.answers), typeId: scS(o && o.typeId, 64),
