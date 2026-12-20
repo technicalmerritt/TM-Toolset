@@ -1,6 +1,6 @@
 {
-  "version": "0.93.1",
-  "notes": "Syncro agent install fix: installs now go to the ticket's customer and their policy folder, not the installer link's default customer. Clearer messages when it cannot, and Syncro's own log lines are shown if the installer fails. Download installer keeps the installer in a 'Do not open' folder; run the ticket-named .cmd instead.",
-  "zip": "tmtoolset-app-0.93.1.zip",
-  "sha256": "773ea29b62c9ff300a3409cf6328924eb2f052394b4d078541c5e568476b57c6"
+  "version": "0.94.0",
+  "notes": "New: Scam recovery tab (under Diagnose) for a PC a scammer has connected to. Read-only checks find remote-control programs, what changed since the scam and anything left to let them back in, then a three-page Scam check report. Includes the scam library and safe phrase cards. Syncro posting is off while a scam job is open on that PC. Fixes are switched off in this version: each one shows the steps to do it by hand.",
+  "zip": "tmtoolset-app-0.94.0.zip",
+  "sha256": "a0da418e2b069c74a3257b2b8c047b900ee433263696881e3b7dfa3d506ffa2d"
 }
