@@ -1,0 +1,36 @@
+{
+  "about": "Scam recovery (CR-05): the date each Windows 10 and 11 version stops getting security updates, for Home and Pro editions only. Read by judge-settings.js. A build that is not listed here is 'could not tell', never 'supported'. Re-read every source page and move checkedOn forward at each release.",
+  "checkedOn": "2026-12-20",
+  "dateRule": "endOfUpdates is the last calendar day of updates. Microsoft's lifecycle pages give each end as 06:59:59 Pacific time on the following day; the release information page gives the same date as here.",
+  "homeProEditions": [
+    "Core", "CoreN", "CoreSingleLanguage", "CoreCountrySpecific",
+    "Professional", "ProfessionalN", "ProfessionalEducation", "ProfessionalEducationN",
+    "ProfessionalWorkstation", "ProfessionalWorkstationN"
+  ],
+  "homeProEditionsNote": "EditionID values for Home, Pro, Pro Education and Pro for Workstations: the editions Microsoft's 'Windows 11 Home and Pro' and 'Windows 10 Home and Pro' lifecycle pages cover. The EditionID strings themselves are from memory (OWN): bench item.",
+  "sources": {
+    "w11-release": { "title": "Windows 11 release information (Microsoft Learn, Windows release health)", "url": "https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information", "read": "2026-12-20" },
+    "w11-lifecycle": { "title": "Windows 11 Home and Pro (Microsoft Lifecycle)", "url": "https://learn.microsoft.com/en-us/lifecycle/products/windows-11-home-and-pro", "read": "2026-12-20" },
+    "w10-lifecycle": { "title": "Windows 10 Home and Pro (Microsoft Lifecycle)", "url": "https://learn.microsoft.com/en-us/lifecycle/products/windows-10-home-and-pro", "read": "2026-12-20" },
+    "w10-esu": { "title": "Windows 10 Extended Security Updates | Microsoft Windows (en-gb)", "url": "https://www.microsoft.com/en-gb/windows/extended-security-updates", "read": "2026-12-20" },
+    "iot-history": { "title": "Windows IoT Enterprise release history (Microsoft Learn): build numbers of Windows 10 versions", "url": "https://learn.microsoft.com/en-us/windows/iot/iot-enterprise/whats-new/release-history", "read": "2026-12-20" }
+  },
+  "versions": [
+    { "windows": 11, "version": "26H2", "build": 26300, "endOfUpdates": "2028-10-10", "source": "Windows 11 release information; Windows 11 Home and Pro (Microsoft Lifecycle)" },
+    { "windows": 11, "version": "26H1", "build": 28000, "endOfUpdates": "2028-03-14", "source": "Windows 11 release information; Windows 11 Home and Pro (Microsoft Lifecycle)", "note": "Only on new devices from early 2026; not offered as an update to existing PCs." },
+    { "windows": 11, "version": "25H2", "build": 26200, "endOfUpdates": "2027-10-12", "source": "Windows 11 release information; Windows 11 Home and Pro (Microsoft Lifecycle)" },
+    { "windows": 11, "version": "24H2", "build": 26100, "endOfUpdates": "2026-10-13", "source": "Windows 11 release information (Home and Pro: 'End of updates'); Windows 11 Home and Pro (Microsoft Lifecycle)" },
+    { "windows": 11, "version": "23H2", "build": 22631, "endOfUpdates": "2025-11-11", "source": "Windows 11 Home and Pro (Microsoft Lifecycle)", "buildSure": "OWN: the build number is not on the pages read today" },
+    { "windows": 11, "version": "22H2", "build": 22621, "endOfUpdates": "2024-10-08", "source": "Windows 11 Home and Pro (Microsoft Lifecycle)", "buildSure": "OWN: the build number is not on the pages read today" },
+    { "windows": 11, "version": "21H2", "build": 22000, "endOfUpdates": "2023-10-10", "source": "Windows 11 Home and Pro (Microsoft Lifecycle)", "buildSure": "OWN: the build number is not on the pages read today" },
+    { "windows": 10, "version": "22H2", "build": 19045, "endOfUpdates": "2025-10-14", "esu": { "until": "2027-10-12", "source": "Windows 10 Extended Security Updates | Microsoft Windows (en-gb): 'You can enroll in ESU any time until the programme ends on 12 October, 2027'; 'Devices need to be running Windows 10, version 22H2 Home, Professional, Pro Education or Workstations edition'; the Microsoft account used to sign in must be an administrator." }, "source": "Windows 10 Home and Pro (Microsoft Lifecycle); build from Windows IoT Enterprise release history" },
+    { "windows": 10, "version": "21H2", "build": 19044, "endOfUpdates": "2023-06-13", "source": "Windows 10 Home and Pro (Microsoft Lifecycle); build from Windows IoT Enterprise release history" },
+    { "windows": 10, "version": "21H1", "build": 19043, "endOfUpdates": "2022-12-13", "source": "Windows 10 Home and Pro (Microsoft Lifecycle); build from Windows IoT Enterprise release history" },
+    { "windows": 10, "version": "20H2", "build": 19042, "endOfUpdates": "2022-05-10", "source": "Windows 10 Home and Pro (Microsoft Lifecycle); build from Windows IoT Enterprise release history" },
+    { "windows": 10, "version": "2004", "build": 19041, "endOfUpdates": "2021-12-14", "source": "Windows 10 Home and Pro (Microsoft Lifecycle); build from Windows IoT Enterprise release history" },
+    { "windows": 10, "version": "1909", "build": 18363, "endOfUpdates": "2021-05-11", "source": "Windows 10 Home and Pro (Microsoft Lifecycle); build from Windows IoT Enterprise release history" },
+    { "windows": 10, "version": "1903", "build": 18362, "endOfUpdates": "2020-12-08", "source": "Windows 10 Home and Pro (Microsoft Lifecycle); build from Windows IoT Enterprise release history" },
+    { "windows": 10, "version": "1809", "build": 17763, "endOfUpdates": "2020-11-10", "source": "Windows 10 Home and Pro (Microsoft Lifecycle); build from Windows IoT Enterprise release history" },
+    { "windows": 10, "version": "1803", "build": 17134, "endOfUpdates": "2019-11-12", "source": "Windows 10 Home and Pro (Microsoft Lifecycle); build from Windows IoT Enterprise release history" }
+  ]
+}

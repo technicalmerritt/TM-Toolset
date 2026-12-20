@@ -39,6 +39,7 @@
 const S = require('./schema.js');
 const T = require('./timeline.js');
 const O = require('./owner.js');
+const JS = require('./judge-settings.js');
 
 // ---------------------------------------------------------------------------
 // The matcher (identify.js), behind a parameter so tests can pass a stub
@@ -1160,7 +1161,16 @@ function judgeScan(input, deps) {
       findings.push({ id: 'check:' + id, kind: 'check', title: def.title, checkId: id, status: 'clear', severity: null, why: [text].concat(why), reason: null, reasons: [], errorCode: null, detail: null, rowsRead: rows, notApplicable: false, notes, evidence: [], checkIds: [id] });
     }
   }
-  const checksRun = { all: S.CHECK_IDS.length, expected: expected.length, looked };
+  // ---- 7b. The second-stage checks (settings, accounts): judge-settings.js --
+  // Its rows carry a `group`; when no second-stage check was handed in it adds nothing.
+  const oursIds = new Set(findings.filter((f) => f.kind === 'remote-tool' && f.owner && f.owner.owner === 'ours').map((f) => f.id));
+  const stage2 = JS.judgeSettings({ checks: inp.checks, expectedChecks: inp.expectedChecks, sinceUtc: since, scanUtc: now, utcOffsetMinutes: offset, workPc: inp.workPc,
+    jobStartUtc: inp.jobStartUtc, sessions: sessions.filter((s) => !oursIds.has(s.findingId)), programs: programFindings, matcher: m });
+  for (const f of stage2.findings) findings.push(f);
+  for (const p of stage2.problems) problems.push(p);
+  const checksRun = stage2.checks.expected
+    ? { all: S.ALL_CHECK_IDS.length, expected: expected.length + stage2.checks.expected, looked: looked + stage2.checks.looked }
+    : { all: S.CHECK_IDS.length, expected: expected.length, looked };
 
   // ---- 8. Order, counts, advice, timeline ----------------------------------
   sortFindings(findings);
@@ -1174,7 +1184,7 @@ function judgeScan(input, deps) {
     ranNotMatched: { count: ranOnly.length, items: ranOnly },
     hereBefore,
   };
-  const reinstall = reinstallAdvice({ findings, sessions, facts: inp.facts, callWindows: inp.callWindows, sinceUtc: since, checks: checksRun }, deps && deps.reinstallThresholds);
+  const reinstall = reinstallAdvice({ findings, sessions, facts: JS.mergeFacts(stage2.facts, inp.facts), callWindows: inp.callWindows, sinceUtc: since, checks: checksRun }, deps && deps.reinstallThresholds);
   const timeline = T.buildTimeline({ findings, sessions: sessions.filter((s) => findings.some((f) => f.id === s.findingId)), sinceUtc: since, nowUtc: now });
   const counts = countTiles(findings);
 
@@ -1302,7 +1312,7 @@ function reinstallAdvice(input, thresholds) {
   const add = (id, detail, findingIds) => {
     const cur = reasons.find((r) => r.id === id);
     if (cur) { if (detail && !cur.details.includes(detail)) cur.details.push(detail); for (const f of findingIds || []) if (!cur.findingIds.includes(f)) cur.findingIds.push(f); return; }
-    const def = REINSTALL_REASONS[id];
+    const def = REINSTALL_REASONS[id] || JS.REINSTALL_REASONS_STAGE2[id];
     reasons.push({ id, level: def.level, text: def.note, details: detail ? [detail] : [], findingIds: (findingIds || []).slice() });
   };
 
@@ -1371,6 +1381,8 @@ function reinstallAdvice(input, thresholds) {
   const notAllRun = !!ck && ck.expected < ck.all;
   if (noneLooked && !couldNot.length) add('checks-could-not-run', 'No check was able to look.');
   if (facts.customerWantsCertainty === true) add('customer-wants-certainty');
+  // The reasons the second-stage findings carry (judge-settings.js REINSTALL_REASONS_STAGE2, plus 'logs-cleared' and 'deep-persistence').
+  for (const extra of JS.reinstallReasons(findings, thresholds)) add(extra.id, extra.detail, extra.findingIds);
 
   // --- the grounds for "no reason found" ---
   const grounds = [];

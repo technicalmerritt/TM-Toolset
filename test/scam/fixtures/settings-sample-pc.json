@@ -1,0 +1,1555 @@
+{
+  "schema": 1,
+  "collector": "settings",
+  "collectorVersion": "1.0.0",
+  "generatedAtUtc": "2026-12-20T10:25:00Z",
+  "input": {
+    "sinceUtc": "2026-12-09T14:00:00Z",
+    "profileSid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+    "mode": "scan",
+    "toolNameGiven": false
+  },
+  "host": {
+    "computerName": "DESKTOP-7Q2K",
+    "isAdmin": true,
+    "languageMode": "FullLanguage",
+    "psVersion": "5.1.26100.1",
+    "processArch": "AMD64",
+    "osArch": "AMD64",
+    "pointerSize": 8,
+    "osBuild": 26200,
+    "lastBootUtc": "2026-12-19T08:00:00Z",
+    "utcOffsetMinutes": 0
+  },
+  "profile": {
+    "sid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+    "path": "C:\\Users\\Sam Carter",
+    "pathExists": true,
+    "hiveLoaded": true
+  },
+  "checks": [
+    {
+      "id": "settings.windows",
+      "status": "ok",
+      "rows": [
+        {
+          "productName": "Windows 10 Home",
+          "editionId": "Core",
+          "displayVersion": "25H2",
+          "build": 26200,
+          "updateRevision": 7462,
+          "installationType": "Client",
+          "sMode": false,
+          "smartAppControl": "off",
+          "esuEligibility": null,
+          "dates": [
+            {
+              "utc": "2026-09-14T10:00:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "settings.defender",
+      "status": "ok",
+      "rows": [
+        {
+          "statusRead": true,
+          "serviceEnabled": true,
+          "antivirusEnabled": true,
+          "realTimeProtection": true,
+          "behaviourMonitor": true,
+          "downloadScanning": true,
+          "tamperProtection": true,
+          "runningMode": "Normal",
+          "signatureAgeDays": 0,
+          "prefRealTimeOff": false,
+          "prefUnwantedAppBlocking": 1,
+          "policyDisableAntiSpyware": null,
+          "policyRealTimeOff": null,
+          "policyHideExclusions": null
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "settings.exclusions",
+      "status": "ok",
+      "rows": [
+        {
+          "kind": "path",
+          "source": "preference",
+          "value": "C:\\Users\\sam\\AppData\\Roaming\\svc",
+          "dates": [
+            {
+              "utc": "2026-12-10T14:31:04Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "settings.defenderevents",
+      "status": "ok",
+      "rows": [
+        {
+          "eventId": 5007,
+          "oldValue": null,
+          "newValue": "HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\Exclusions\\Paths\\C:\\Users\\sam\\AppData\\Roaming\\svc = 0x0",
+          "dates": [
+            {
+              "utc": "2026-12-10T14:31:02Z",
+              "source": "event-time"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": "2026-11-01T08:00:00Z",
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "settings.antivirus",
+      "status": "ok",
+      "rows": [
+        {
+          "displayName": "Windows Defender",
+          "instanceGuid": "{D68DDC3A-831F-4FAE-9E44-DA132C1ACF46}",
+          "productState": 397568,
+          "productExe": "windowsdefender://",
+          "reportingExe": "%ProgramFiles%\\Windows Defender\\MsMpeng.exe"
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "settings.antivirushistory",
+      "status": "empty",
+      "rows": [],
+      "coverageFrom": "2026-11-01T08:00:00Z",
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "settings.update",
+      "status": "ok",
+      "rows": [
+        {
+          "settingId": "update.pause-expiry",
+          "scope": "machine",
+          "present": true,
+          "valueKind": "string",
+          "number": null,
+          "text": "2027-01-14T14:33:00Z",
+          "textCut": false,
+          "dates": [
+            {
+              "utc": "2026-12-10T14:33:01Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "settingId": "update.pause-start",
+          "scope": "machine",
+          "present": true,
+          "valueKind": "string",
+          "number": null,
+          "text": "2026-12-10T14:33:00Z",
+          "textCut": false,
+          "dates": [
+            {
+              "utc": "2026-12-10T14:33:01Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "settingId": "update.pause-feature-start",
+          "scope": "machine",
+          "present": true,
+          "valueKind": "string",
+          "number": null,
+          "text": "2026-12-10T14:33:00Z",
+          "textCut": false,
+          "dates": [
+            {
+              "utc": "2026-12-10T14:33:01Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "settingId": "update.pause-feature-end",
+          "scope": "machine",
+          "present": true,
+          "valueKind": "string",
+          "number": null,
+          "text": "2027-01-14T14:33:00Z",
+          "textCut": false,
+          "dates": [
+            {
+              "utc": "2026-12-10T14:33:01Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "settingId": "update.pause-quality-start",
+          "scope": "machine",
+          "present": true,
+          "valueKind": "string",
+          "number": null,
+          "text": "2026-12-10T14:33:00Z",
+          "textCut": false,
+          "dates": [
+            {
+              "utc": "2026-12-10T14:33:01Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "settingId": "update.pause-quality-end",
+          "scope": "machine",
+          "present": true,
+          "valueKind": "string",
+          "number": null,
+          "text": "2027-01-14T14:33:00Z",
+          "textCut": false,
+          "dates": [
+            {
+              "utc": "2026-12-10T14:33:01Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "settingId": "update.policy-no-auto-update",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "update.policy-use-wu-server",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "update.policy-wu-server",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "update.policy-wu-status-server",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "update.policy-disable-access",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "update.policy-no-internet-locations",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "update.policy-disable-ux-access",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "settings.services",
+      "status": "ok",
+      "rows": [
+        {
+          "name": "WinDefend",
+          "installed": true,
+          "state": "running",
+          "startMode": "auto",
+          "delayedStart": false,
+          "dates": []
+        },
+        {
+          "name": "wscsvc",
+          "installed": true,
+          "state": "running",
+          "startMode": "auto",
+          "delayedStart": false,
+          "dates": []
+        },
+        {
+          "name": "SecurityHealthService",
+          "installed": true,
+          "state": "running",
+          "startMode": "auto",
+          "delayedStart": false,
+          "dates": []
+        },
+        {
+          "name": "mpssvc",
+          "installed": true,
+          "state": "running",
+          "startMode": "auto",
+          "delayedStart": false,
+          "dates": []
+        },
+        {
+          "name": "BFE",
+          "installed": true,
+          "state": "running",
+          "startMode": "auto",
+          "delayedStart": false,
+          "dates": []
+        },
+        {
+          "name": "wuauserv",
+          "installed": true,
+          "state": "running",
+          "startMode": "auto",
+          "delayedStart": false,
+          "dates": []
+        },
+        {
+          "name": "UsoSvc",
+          "installed": true,
+          "state": "stopped",
+          "startMode": "manual",
+          "delayedStart": false,
+          "dates": []
+        },
+        {
+          "name": "WaaSMedicSvc",
+          "installed": true,
+          "state": "stopped",
+          "startMode": "manual",
+          "delayedStart": false,
+          "dates": []
+        },
+        {
+          "name": "BITS",
+          "installed": true,
+          "state": "stopped",
+          "startMode": "manual",
+          "delayedStart": false,
+          "dates": []
+        },
+        {
+          "name": "EventLog",
+          "installed": true,
+          "state": "running",
+          "startMode": "auto",
+          "delayedStart": false,
+          "dates": []
+        },
+        {
+          "name": "VSS",
+          "installed": true,
+          "state": "stopped",
+          "startMode": "manual",
+          "delayedStart": false,
+          "dates": []
+        },
+        {
+          "name": "Schedule",
+          "installed": true,
+          "state": "running",
+          "startMode": "auto",
+          "delayedStart": false,
+          "dates": []
+        },
+        {
+          "name": "TermService",
+          "installed": true,
+          "state": "stopped",
+          "startMode": "manual",
+          "delayedStart": false,
+          "dates": []
+        },
+        {
+          "name": "RemoteRegistry",
+          "installed": true,
+          "state": "stopped",
+          "startMode": "disabled",
+          "delayedStart": false,
+          "dates": []
+        },
+        {
+          "name": "WinRM",
+          "installed": true,
+          "state": "stopped",
+          "startMode": "manual",
+          "delayedStart": false,
+          "dates": []
+        },
+        {
+          "name": "sshd",
+          "installed": false,
+          "state": null,
+          "startMode": null,
+          "delayedStart": null,
+          "dates": []
+        }
+      ],
+      "coverageFrom": "2026-11-01T08:00:00Z",
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "settings.remote",
+      "status": "ok",
+      "rows": [
+        {
+          "settingId": "rdp.deny-connections",
+          "scope": "machine",
+          "present": true,
+          "valueKind": "dword",
+          "number": 0,
+          "text": null,
+          "textCut": false,
+          "dates": [
+            {
+              "utc": "2026-05-03T18:00:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "settingId": "rdp.policy-deny-connections",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "rdp.port",
+          "scope": "machine",
+          "present": true,
+          "valueKind": "dword",
+          "number": 3389,
+          "text": null,
+          "textCut": false,
+          "dates": [
+            {
+              "utc": "2026-09-14T10:00:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "settingId": "rdp.network-level-auth",
+          "scope": "machine",
+          "present": true,
+          "valueKind": "dword",
+          "number": 1,
+          "text": null,
+          "textCut": false,
+          "dates": [
+            {
+              "utc": "2026-09-14T10:00:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "settingId": "rdp.service-dll",
+          "scope": "machine",
+          "present": true,
+          "valueKind": "string",
+          "number": null,
+          "text": "%SystemRoot%\\System32\\termsrv.dll",
+          "textCut": false,
+          "dates": [
+            {
+              "utc": "2026-09-14T10:00:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "settingId": "assist.allow-help",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "assist.allow-full-control",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "settings.firewall",
+      "status": "ok",
+      "rows": [
+        {
+          "profile": "domain",
+          "enabled": true,
+          "inbound": "block",
+          "outbound": "allow",
+          "dates": [
+            {
+              "utc": "2026-09-14T10:00:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "profile": "private",
+          "enabled": true,
+          "inbound": "block",
+          "outbound": "allow",
+          "dates": [
+            {
+              "utc": "2026-09-14T10:00:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "profile": "public",
+          "enabled": true,
+          "inbound": "block",
+          "outbound": "allow",
+          "dates": [
+            {
+              "utc": "2026-09-14T10:00:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "settings.smartscreen",
+      "status": "ok",
+      "rows": [
+        {
+          "settingId": "smartscreen.explorer",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "smartscreen.policy",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "smartscreen.edge-policy",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "smartscreen.edge-policy",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "smartscreen.edge-user",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "settings.uac",
+      "status": "ok",
+      "rows": [
+        {
+          "settingId": "uac.enable-lua",
+          "scope": "machine",
+          "present": true,
+          "valueKind": "dword",
+          "number": 1,
+          "text": null,
+          "textCut": false,
+          "dates": [
+            {
+              "utc": "2026-09-14T10:00:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "settingId": "uac.consent-admin",
+          "scope": "machine",
+          "present": true,
+          "valueKind": "dword",
+          "number": 5,
+          "text": null,
+          "textCut": false,
+          "dates": [
+            {
+              "utc": "2026-09-14T10:00:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "settingId": "uac.consent-user",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "uac.secure-desktop",
+          "scope": "machine",
+          "present": true,
+          "valueKind": "dword",
+          "number": 1,
+          "text": null,
+          "textCut": false,
+          "dates": [
+            {
+              "utc": "2026-09-14T10:00:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "settingId": "uac.remote-token-filter",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "settings.lockin",
+      "status": "ok",
+      "rows": [
+        {
+          "settingId": "lockin.task-manager",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.task-manager",
+          "scope": "profile",
+          "present": true,
+          "valueKind": "dword",
+          "number": 1,
+          "text": null,
+          "textCut": false,
+          "dates": [
+            {
+              "utc": "2026-12-10T14:35:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "settingId": "lockin.registry-editor",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.registry-editor",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.lock-workstation",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.lock-workstation",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.change-password",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.change-password",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.fast-user-switching",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.display-settings",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.display-settings",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.forced-wallpaper",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.command-prompt",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.command-prompt",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.run",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.run",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.control-panel",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.control-panel",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.folder-options",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.folder-options",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.desktop",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.desktop",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.shut-down",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.shut-down",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.log-off",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.log-off",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.start-menu-log-off",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.start-menu-log-off",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.search",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.search",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.right-click",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.right-click",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.taskbar-right-click",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.taskbar-right-click",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.windows-key",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.windows-key",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.hide-drives",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.hide-drives",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.block-drives",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.block-drives",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.taskbar-settings",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.taskbar-settings",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.settings-folders",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.settings-folders",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.disallow-run",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.disallow-run",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.restrict-run",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.restrict-run",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.keyboard-remap",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.swap-mouse",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.hide-icons",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "lockin.screensaver",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "settings.blockedtools",
+      "status": "empty",
+      "rows": [],
+      "coverageFrom": null,
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "settings.winlogon",
+      "status": "ok",
+      "rows": [
+        {
+          "settingId": "winlogon.shell",
+          "scope": "machine",
+          "present": true,
+          "valueKind": "string",
+          "number": null,
+          "text": "explorer.exe",
+          "textCut": false,
+          "dates": [
+            {
+              "utc": "2026-09-14T10:00:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "settingId": "winlogon.userinit",
+          "scope": "machine",
+          "present": true,
+          "valueKind": "string",
+          "number": null,
+          "text": "C:\\Windows\\system32\\userinit.exe,",
+          "textCut": false,
+          "dates": [
+            {
+              "utc": "2026-09-14T10:00:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "settingId": "winlogon.user-shell",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "winlogon.policy-shell",
+          "scope": "profile",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "winlogon.legal-caption",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "winlogon.legal-text",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "winlogon.legal-caption-old",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "winlogon.legal-text-old",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "winlogon.oem-phone",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "winlogon.oem-url",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "winlogon.oem-maker",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "settings.recovery",
+      "status": "ok",
+      "rows": [
+        {
+          "settingId": "recovery.syskey-mode",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "recovery.safe-mode-shell",
+          "scope": "machine",
+          "present": true,
+          "valueKind": "string",
+          "number": null,
+          "text": "cmd.exe",
+          "textCut": false,
+          "dates": [
+            {
+              "utc": "2026-09-14T10:00:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "settingId": "recovery.restore-policy-off",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "recovery.restore-policy-config-off",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "recovery.restore-interval",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "settings.boot",
+      "status": "ok",
+      "rows": [
+        {
+          "safeBoot": null,
+          "safeBootAlternateShell": null,
+          "recoveryEnabled": true,
+          "bootStatusPolicy": null,
+          "testSigning": false,
+          "integrityChecksOff": false,
+          "recoveryEnvironment": true
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "settings.safeboot",
+      "status": "ok",
+      "rows": [
+        {
+          "mode": "network",
+          "name": "Netlogon",
+          "kind": "Service",
+          "dates": [
+            {
+              "utc": "2026-09-14T10:00:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "settings.encryption",
+      "status": "ok",
+      "rows": [
+        {
+          "mountPoint": "C:",
+          "volumeType": "OperatingSystem",
+          "volumeStatus": "FullyEncrypted",
+          "protectionOn": true,
+          "locked": false,
+          "encryptedPercent": 100,
+          "protectorTypes": [
+            "Tpm",
+            "RecoveryPassword"
+          ]
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "settings.devices",
+      "status": "empty",
+      "rows": [],
+      "coverageFrom": "2026-11-01T08:00:00Z",
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "settings.recyclebin",
+      "status": "ok",
+      "rows": [
+        {
+          "drive": "C:",
+          "recordName": "$IZ9Y8X7.txt",
+          "originalPath": "C:\\Users\\Sam Carter\\Desktop\\shopping list.txt",
+          "sizeBytes": 220,
+          "isFolder": false,
+          "contentThere": true,
+          "dates": [
+            {
+              "utc": "2026-12-15T18:02:00Z",
+              "source": "recycle-deleted"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": "2026-11-01T08:00:00Z",
+      "ms": 20,
+      "error": null
+    }
+  ]
+}
