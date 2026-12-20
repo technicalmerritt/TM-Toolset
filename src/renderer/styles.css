@@ -5062,3 +5062,101 @@ body.tm-rescue #ticketQuote, body.tm-rescue #ticketAgent, body.tm-rescue #ticket
   .scm-item--hands .scm-sev { grid-row: 1 / span 3; }
 }
 /* ===== end of Scam recovery ===== */
+/* ===== Scam library ===== (scam-library-ui.js, inside #scamLibRoot; drawn as
+   the library frame of the approved second sample). Every class starts scl-.
+   Status and accent text use the theme's light-theme tokens with the dark
+   colours as the fallback. The safe phrase cards are shown on white paper, as
+   they print, in both themes. */
+#scamLibRoot {
+  --scl-acc: var(--accent-text, var(--accent));
+  --scl-bad: var(--bad-text, #ff5c6c);
+  --scl-paper: #ffffff; --scl-ink: #14213a; --scl-ink-dim: #4b5872; --scl-ink-acc: #a83c08; --scl-rule: #7c879c;
+}
+/* Light themes: the theme's dim text is too faint on white for this much reading. */
+:root[data-tone="light"] #scamLibRoot { --text-dim: color-mix(in srgb, var(--text) 74%, var(--bg)); }
+.scl { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.scl-head { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.scl-head__text { display: grid; gap: 2px; min-width: 0; max-width: 80ch; }
+.scl-h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.scl-h2:focus { outline: none; }
+.scl-h3 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.35; }
+.scl-h4 { margin: 0 0 4px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-dim); }
+.scl-dim { margin: 0; color: var(--text-dim); font-size: 13px; }
+.scl-small { font-size: 12.5px; margin: 0; }
+.scl-chip { background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; font-size: 12px; color: var(--text); white-space: nowrap; }
+.scl-err { border: 1px solid var(--danger); border-radius: 8px; background: var(--bg-elev); padding: 10px 12px; display: grid; gap: 6px; font-size: 13px; }
+.scl-err p { margin: 0; }
+.scl-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.scl-lib { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 14px; align-items: start; }
+.scl-left { display: grid; gap: 6px; min-width: 0; }
+.scl-col { display: grid; gap: 12px; min-width: 0; align-content: start; }
+.scl-field { display: grid; gap: 4px; font-size: 12.5px; color: var(--text-dim); min-width: 0; }
+.scl-input { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; color: var(--text); font: inherit; font-size: 13.5px; min-width: 0; width: 100%; color-scheme: inherit; }
+.scl-input:focus { border-color: var(--accent); outline: none; }
+#sclSearchStatus:empty { display: none; }
+/* The list of types */
+.scl-list { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--bg-elev); font-size: 13px; display: grid; }
+.scl-lg { padding: 7px 12px; font-size: 11px; letter-spacing: .07em; text-transform: uppercase; color: var(--text-dim); background: var(--bg-elev-2); border-top: 1px solid var(--border); }
+.scl-lg:first-child { border-top: 0; }
+.scl-lt { all: unset; box-sizing: border-box; padding: 7px 12px; border-top: 1px solid var(--border); display: flex; gap: 8px; justify-content: space-between; align-items: baseline; cursor: pointer; color: var(--text); line-height: 1.4; }
+.scl-lt:hover { background: color-mix(in srgb, var(--accent) 7%, var(--bg-elev)); }
+.scl-lt:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.scl-lt--on { background: color-mix(in srgb, var(--accent) 14%, var(--bg-elev)); box-shadow: inset 3px 0 0 var(--accent); }
+.scl-lt i { font-style: normal; font-size: 11.5px; color: var(--text-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.scl-lt--more { color: var(--text-dim); }
+.scl-lt--more:hover { color: var(--text); }
+/* The type page */
+.scl-card { background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; display: grid; gap: 10px; min-width: 0; align-content: start; }
+.scl-stat { display: flex; gap: 6px 18px; flex-wrap: wrap; font-size: 12.5px; color: var(--text-dim); }
+.scl-stat b { color: var(--text); font-weight: 600; }
+.scl-sec { display: grid; gap: 0; min-width: 0; align-content: start; }
+.scl-plain { margin: 0; padding-left: 18px; display: grid; gap: 5px; align-content: start; font-size: 13px; color: var(--text-dim); }
+.scl-plain b { color: var(--text); font-weight: 500; }
+.scl-quote { margin: 0; font-size: 13px; font-style: italic; color: var(--text); }
+.scl-how { border-left: 3px solid var(--accent); padding: 2px 0 2px 12px; font-size: 13px; color: var(--text-dim); display: grid; gap: 4px; }
+.scl-how b { color: var(--text); font-weight: 500; }
+.scl-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.scl-advice { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 13px; }
+.scl-advice li { display: grid; gap: 1px; border-left: 2px solid var(--border); padding-left: 10px; }
+.scl-advice b { font-weight: 500; color: var(--text); }
+.scl-advice span { color: var(--text-dim); }
+/* Below the library: cards, habits, numbers */
+.scl-more { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.scl-side { display: grid; gap: 14px; min-width: 0; }
+.scl-ten { gap: 6px; }
+.scl-kv { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; font-size: 13px; }
+.scl-kv dt { color: var(--text-dim); }
+.scl-kv dd { margin: 0; color: var(--text); font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.scl-rules { font-size: 12.5px; color: var(--text-dim); }
+.scl-rules summary { cursor: pointer; width: max-content; max-width: 100%; }
+.scl-rules summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.scl-rules .scl-plain { margin-top: 6px; font-size: 12.5px; }
+/* The safe phrase cards on paper, as they print */
+.scl-paper { background: var(--scl-paper); color: var(--scl-ink); border-radius: 6px; padding: 18px 20px; display: grid; gap: 14px; font-size: 13.5px; line-height: 1.5; box-shadow: 0 6px 22px rgba(0, 0, 0, .25); }
+.scl-paper p { margin: 0; }
+.scl-paper__intro { display: grid; gap: 4px; }
+.scl-paper__h6 { font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--scl-ink-acc); font-weight: 600; }
+.scl-cards2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.scl-cut { border: 2px dashed var(--scl-rule); border-radius: 10px; padding: 12px 14px; display: grid; gap: 6px; align-content: start; min-width: 0; }
+.scl-scis { font-size: 11.5px; color: var(--scl-ink-dim); }
+.scl-ct { font-weight: 700; font-size: 16px; color: #193661; border-bottom: 3px solid #f26419; padding-bottom: 5px; }
+.scl-write { border-bottom: 1px solid var(--scl-ink-dim); height: 26px; }
+.scl-n { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.scl-strong { font-weight: 700; }
+.scl-foot { font-size: 12px; color: var(--scl-ink-dim); }
+/* The case record question */
+.modal__panel.scl-case { max-width: 560px; display: grid; gap: 12px; }
+.modal__panel.scl-case h2 { margin: 0; font-size: 17px; }
+.scl-case__kv { margin: 0; display: grid; grid-template-columns: minmax(0, 13em) minmax(0, 1fr); gap: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; font-size: 13px; }
+.scl-case__kv dt, .scl-case__kv dd { margin: 0; padding: 7px 10px; border-top: 1px solid var(--border); }
+.scl-case__kv dt:first-of-type, .scl-case__kv dt:first-of-type + dd { border-top: 0; }
+.scl-case__kv dt { color: var(--text-dim); background: var(--bg-elev-2); }
+.scl-case__kv dd { color: var(--text); }
+:root[data-tone="light"] .scl-case { --text-dim: color-mix(in srgb, var(--text) 74%, var(--bg)); }
+@media (max-width: 1040px) {
+  .scl-lib, .scl-more { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .scl-two, .scl-cards2 { grid-template-columns: minmax(0, 1fr); }
+}
+/* ===== end of Scam library ===== */
