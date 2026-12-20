@@ -784,6 +784,7 @@ contextBridge.exposeInMainWorld('scam', {
   fullScan: (o) => ipcRenderer.invoke('scam:fullScan', { jobId: scS(o && o.jobId, 64), toolName: scS(o && o.toolName, 60), workPc: scBool(o && o.workPc) }),
   checkAgain: (o) => ipcRenderer.invoke('scam:checkAgain', { jobId: scS(o && o.jobId, 64), toolName: scS(o && o.toolName, 60), workPc: scBool(o && o.workPc) }),
   results: (jobId) => ipcRenderer.invoke('scam:results', { jobId: scS(jobId, 64) }),
+  saveAnswers: (o) => ipcRenderer.invoke('scam:saveAnswers', { jobId: scS(o && o.jobId, 64), typeId: scS(o && o.typeId, 64), answers: scAnswers(o && o.answers), connectHow: scS(o && o.connectHow, 10) }),
   listJobs: () => ipcRenderer.invoke('scam:listJobs'),
   closeJob: (jobId) => ipcRenderer.invoke('scam:closeJob', { jobId: scS(jobId, 64) }),
   listActions: (jobId, findingId) => ipcRenderer.invoke('scam:listActions', { jobId: scS(jobId, 64), findingId: scS(findingId, 400) }),

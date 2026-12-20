@@ -198,6 +198,10 @@ function stubEngine(answers) {
       seen.push(k);
       if (typeof a[k] === 'function') return a[k](...args);
       if (a[k] !== undefined) return a[k];
+      // scam-ipc now reads the job first on every job channel (is it this PC's?
+      // is it already clean?), so the default results answer is an open job of
+      // this PC. Before the wiring fixes it was { ok: true, data: {} }.
+      if (k === 'results') return { ok: true, data: { job: { jobId: args[0], state: 'open', computerName: PC, profileSid: SID, sinceUtc: SINCE } } };
       return { ok: true, data: {} };
     };
   }

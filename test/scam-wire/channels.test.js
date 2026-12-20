@@ -22,6 +22,8 @@ const BAD = {
   'scam:fullScan': [{}, { jobId: '../x' }, { jobId: JOB, toolName: LONG(61) }, { jobId: JOB, workPc: 'yes' }],
   'scam:checkAgain': [{}, { jobId: 7 }, { jobId: JOB, workPc: 1 }],
   'scam:results': [{}, { jobId: 'scam-1' }],
+  // Added with scam:saveAnswers (wiring review M2).
+  'scam:saveAnswers': [{}, { jobId: 'x' }, { jobId: JOB, typeId: 'Bad Type' }, { jobId: JOB, connectHow: 'carrier pigeon' }, { jobId: JOB, answers: 'all of them' }],
   'scam:closeJob': [{}, { jobId: JOB + 'x' }],
   'scam:listActions': [{ jobId: JOB }, { jobId: JOB, findingId: 'nope' }, { jobId: JOB, findingId: 'tool:' + LONG(301) }, { findingId: FID }],
   'scam:prepareAction': [{ jobId: JOB, findingId: FID }, { jobId: JOB, findingId: FID, actionId: 'format-disk' },
@@ -51,7 +53,9 @@ test('every channel the plan names is registered, once, and nothing else', () =>
       'scam:checkAgain', 'scam:results', 'scam:listJobs', 'scam:closeJob', 'scam:listActions', 'scam:prepareAction', 'scam:runAction',
       'scam:putBack', 'scam:markClean', 'scam:reportData', 'scam:reportPdf', 'scam:openReport', 'scam:openJobFolder', 'scam:notePreview',
       'scam:sendNote', 'scamLib:meta', 'scamLib:type', 'scamLib:advice', 'scamLib:search', 'scamLib:caseTags', 'scamLib:safePhrase',
-      'scamLib:topTen', 'scamLib:contacts', 'scamLib:printCards', 'scamLib:printTopTen', 'scamCases:add', 'scamCases:addSuggestion', 'scamCases:stats'];
+      'scamLib:topTen', 'scamLib:contacts', 'scamLib:printCards', 'scamLib:printTopTen', 'scamCases:add', 'scamCases:addSuggestion', 'scamCases:stats',
+      // Not in the first plan: added for wiring review M2, so the set-up answers are kept with the job and come back on resume.
+      'scam:saveAnswers'];
     assert.deepEqual([...t.ipc.handlers.keys()].sort(), want.slice().sort());
   } finally { t.cleanup(); }
 });
@@ -115,7 +119,8 @@ test('leave needs a reason; undo-leave does not', async () => {
     assert.deepEqual(eng.seen, []);
     const u = await t.call('scam:runAction', { jobId: JOB, findingId: FID, actionId: 'undo-leave' });
     assert.equal(u.ok, true);
-    assert.deepEqual(eng.seen, ['runAction']);
+    // 'results' first: every job channel now checks the job is this PC's (wiring review, FAULT 3).
+    assert.deepEqual(eng.seen, ['results', 'runAction']);
   } finally { t.cleanup(); }
 });
 

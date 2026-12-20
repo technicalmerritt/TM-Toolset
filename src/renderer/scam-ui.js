@@ -61,6 +61,23 @@
     'remove-port-proxy': 'Remove forwarding', 'disable-firewall-rule': 'Switch rule off', 'disable-account': 'Switch account off',
     'delete-expired-quarantine': 'Delete expired files', 'put-back': 'Put back',
   };
+  // Short labels from the approved sample. The library's own titles stay as
+  // the button's tooltip; an id the library no longer has is not shown.
+  const GROUP_SHORT = {
+    'rang-me': 'Someone rang me', 'on-screen': 'It started on my screen, or I searched for help', message: 'A text, email or QR code',
+    'someone-i-know': 'Someone I know', money: 'Buying or investing', 'accounts-business': 'My phone or accounts', 'at-the-door': 'At the door',
+  };
+  // The first answers shown for "Who" and "How paid"; the rest are under "Other…".
+  const WHO_FIRST = [['device-maker', 'HP'], ['tech-company', 'Microsoft'], ['broadband-or-phone', 'BT'], ['retailer', 'Amazon'], ['bank', 'A bank']];
+  const PAY_FIRST = [['card', 'Card'], ['bank-transfer', 'Bank transfer'], ['gift-cards', 'Gift cards'], ['crypto', 'Crypto'], ['cash', 'Cash or courier'], ['none', 'Nothing paid']];
+  const LOSS_SHORT = { none: 'Nothing', 'under-100': 'Under £100', '100-to-500': '£100 to £500', '500-to-5000': '£500 to £5,000', 'over-5000': 'More', 'not-said': 'Not said' };
+  // The by-hand box's heading for each fix: says what is done, not the button's words.
+  const HAND_LABELS = {
+    'stop-process': 'End the program', 'stop-service': 'Stop the service', 'disable-service': 'Switch the service off',
+    'remove-program': 'Uninstall it', 'quarantine-file': 'Move the file away', 'remove-startup-entry': 'Switch off its start-up entry',
+    'remove-startup-shortcut': 'Move its start-up shortcut away', 'disable-scheduled-task': 'Switch off the scheduled task',
+    'disable-firewall-rule': 'Switch off its firewall rule', 'put-back': 'Put it back',
+  };
   const SEEN = [['card-number', 'Card number'], ['bank-login', 'Bank log-in'], ['code', 'A code sent to the phone'], ['email-open', 'Email was open'], ['photo-id', 'Photo ID']];
   const CONNECTED = [['yes', 'Yes'], ['no', 'No'], ['not-sure', 'Not sure']];
   const IDENTITY_WORDS = {
@@ -99,6 +116,7 @@
     answers: { pretendedToBe: '', pretendedName: '', connected: '', paymentMethod: [], lossBand: '', seen: [], phoneInvolved: false, workUse: false },
     whenValue: '', whenPick: '', profileKey: '',
     toolText: '', toolName: '', connectHow: '',
+    whoMore: false, payMore: false,   // "Other…" opened on the Who / How paid questions
     // the job
     job: null, jobId: '',
     view: null,            // { job, scanNumber, scanFinishedUtc, results, fixesOff, ... } from main
@@ -284,17 +302,22 @@
     const r = await call(api(), 'listJobs');
     if (!r.ok) { if (fromCreate) showErr($('scmStartErr'), r); return; }
     const jobs = arr(r.data && r.data.jobs).filter((j) => j && j.readable !== false && j.state && j.state !== 'closed');
-    jobs.sort((a, b) => (msOf(b.updatedUtc) || 0) - (msOf(a.updatedUtc) || 0));
+    // This PC's jobs first; another PC's job can only be closed from here.
+    jobs.sort((a, b) => (b.thisPc === true) - (a.thisPc === true) || (msOf(b.updatedUtc) || 0) - (msOf(a.updatedUtc) || 0));
     const j = jobs[0];
     if (!j || (st.jobId && st.jobId === j.jobId)) return;
-    const res = await call(api(), 'results', j.jobId);
-    const job = res.ok && res.data && res.data.job ? res.data.job : null;
+    const mine = j.thisPc === true;
+    const job = mine ? await (async () => { const res = await call(api(), 'results', j.jobId); return res.ok && res.data && res.data.job ? res.data.job : null; })() : null;
     const box = $('scmResume');
     const parts = ['Started ' + (dateTime(j.createdUtc) || 'on an unknown date')];
     if (job && job.computerName) parts.push('on ' + job.computerName);
     if (j.ticketNumber) parts.push('for ticket #' + j.ticketNumber);
     parts.push(j.state === 'clean' ? 'Marked clean, not finished yet.' : (j.scans ? plural(j.scans, 'check', 'checks') + ' so far.' : 'No checks yet.'));
-    $('scmResumeText').textContent = parts.slice(0, -1).join(' ') + '. ' + parts[parts.length - 1] + ' Only one job can be open for a PC at a time.';
+    $('scmResumeText').textContent = mine
+      ? parts.slice(0, -1).join(' ') + '. ' + parts[parts.length - 1] + ' Only one job can be open for a PC at a time.'
+      : 'This USB stick holds an open scam recovery job from another PC (' + parts.slice(0, -1).join(' ').replace(/^Started/, 'started') + '). Carry it on from that PC, or close it here. Its findings are not shown on this PC.';
+    setHidden($('scmResumeGo'), !mine);
+    $('scmResumeNew').textContent = mine ? 'Close it and start a new job' : 'Close that job';
     box.dataset.jobId = j.jobId;
     hideErr($('scmResumeErr'));
     box.hidden = false;
@@ -308,6 +331,8 @@
     if (!r.ok) { showErr($('scmResumeErr'), r, [{ label: 'Try again', fn: resumeJob }]); return; }
     st.job = r.data.job; st.jobId = r.data.job.jobId;
     st.actions = {}; st.panels = null;
+    applySetup(r.data.setup);
+    if (!st.toolList) loadToolList();
     if (r.data.results) {
       st.view = r.data;
       st.againDone = Number(r.data.scanNumber) > 1;
@@ -324,7 +349,7 @@
   async function closeOpenAndRestart() {
     const id = $('scmResume').dataset.jobId;
     if (!id) return;
-    const ok = window.tmConfirm ? await window.tmConfirm({ title: 'Close the open job?', message: 'The open job is closed as it stands. Its findings stay on the USB stick for 90 days and are not changed. Then you can start a new job for this PC.', okLabel: 'Close it' }) : false;
+    const ok = window.tmConfirm ? await window.tmConfirm({ title: 'Close the open job?', message: 'The open job is closed as it stands. Its findings stay on the USB stick for 90 days and are not changed. Syncro posting comes back on for that PC. Then you can start a new job.', okLabel: 'Close it' }) : false;
     if (!ok) return;
     const r = await call(api(), 'closeJob', id);
     if (!r.ok) { showErr($('scmResumeErr'), r, [{ label: 'Try again', fn: closeOpenAndRestart }]); return; }
@@ -371,6 +396,15 @@
     if (Array.isArray(own) && own.length) return own;
     const gen = st.status && st.status.byHand && Array.isArray(st.status.byHand[actionId]) ? st.status.byHand[actionId] : null;
     return gen || [];
+  }
+  // "Look for": what the steps' "shown above" means, from the stored scan (main's lookFor).
+  function lookForBox(box, lines) {
+    if (!lines || !lines.length) return;
+    const p = el('div', 'scm-lookfor');
+    p.appendChild(el('b', null, 'Look for: '));
+    lines.slice(0, 6).forEach((l, i) => { if (i) p.appendChild(el('br')); p.appendChild(el('span', 'scm-path', l)); });
+    const cap = box.querySelector('.scm-byhand-cap');
+    if (cap && cap.nextSibling) box.insertBefore(p, cap.nextSibling); else box.appendChild(p);
   }
   function handBox(title, steps, reason) {
     const box = el('div', 'scm-handbox');
@@ -460,7 +494,10 @@
       list.appendChild(line);
     }
     $('scmLiveCard').classList.toggle('scm-card--live', live.length > 0 || res.online === true);
-    $('scmQuickWho').textContent = 'Checked at ' + dateTime(new Date().toISOString()).split(', ')[1] + '. Only what is running now; nothing was changed.';
+    const sumBits = [live.length ? plural(live.length, 'program to look at is', 'programs to look at are') + ' running' : 'No remote-control program is running'];
+    if (res.online === true) sumBits.push('this PC is online');
+    else if (res.online === false) sumBits.push('this PC is not online');
+    $('scmQuickWho').textContent = 'Checked at ' + dateTime(new Date().toISOString()).split(', ')[1] + ': ' + sumBits.join(', ') + '. Only what is running now; nothing was changed.';
   }
 
   // ---------- step 2: set up ----------
@@ -517,19 +554,24 @@
     st.meta = r.data;
     const groups = arr(r.data.groups);
     $('scmTypeHint').textContent = 'Start with how it began. ' + plural(Number(r.data.typeCount) || 0, 'type', 'types') + ' in ' + plural(groups.length, 'group', 'groups') + ', or search.';
-    if (!st.groupId && groups.length) st.groupId = groups[0].id;
+    if (!st.groupId && groups.length) st.groupId = groupOfType(st.typeId) || groups[0].id;
     renderGroups();
     renderTypes();
   }
 
+  function groupOfType(id) {
+    if (!id || !st.meta) return '';
+    const g = arr(st.meta.groups).find((x) => arr(x.types).some((t) => t && t.id === id));
+    return g ? g.id : '';
+  }
   function renderGroups() {
     const box = $('scmTypeGroups');
     clear(box);
     arr(st.meta && st.meta.groups).forEach((g) => {
-      const b = el('button', 'scm-pill', str(g.title));
+      const b = el('button', 'scm-pill', GROUP_SHORT[g.id] || str(g.title));
       b.type = 'button';
       b.setAttribute('aria-pressed', String(!st.searchHits && st.groupId === g.id));
-      if (g.ask) b.title = str(g.ask);
+      b.title = [str(g.title), str(g.ask)].filter(Boolean).join(': ');
       b.addEventListener('click', () => {
         st.groupId = g.id; st.searchHits = null; st.search = ''; $('scmTypeSearch').value = '';
         renderGroups(); renderTypes();
@@ -664,6 +706,35 @@
     return q;
   }
 
+  // A question with the sample's short first answers and the rest under "Other…".
+  // Only ids the library has are shown; an answer already picked from the rest
+  // keeps the rest open so it can be seen.
+  function shortQuestion(label, all, first, moreKey, get, set, many) {
+    const have = new Map(all);
+    const firstIds = first.filter(([id]) => have.has(id)).map(([id]) => id);
+    const top = first.filter(([id]) => have.has(id)).map(([id, text]) => [id, text]);
+    const rest = all.filter(([id]) => !firstIds.includes(id));
+    const cur = get();
+    const picked = many ? cur : (cur ? [cur] : []);
+    if (picked.some((id) => !firstIds.includes(id))) st[moreKey] = true;
+    const q = pillQuestion(label, st[moreKey] ? top.concat(rest) : top, get, set, many);
+    if (rest.length) {
+      const row = q.querySelector('.scm-row');
+      const b = el('button', 'scm-pill scm-pill--more', st[moreKey] ? 'Fewer' : 'Other…');
+      b.type = 'button';
+      b.setAttribute('aria-expanded', String(!!st[moreKey]));
+      b.addEventListener('click', () => {
+        st[moreKey] = !st[moreKey];
+        renderQs();
+        const again = $('scmQs').querySelectorAll('.scm-pill--more');
+        again.forEach((x) => { if (x.dataset.k === moreKey) focusEl(x); });
+      });
+      b.dataset.k = moreKey;
+      row.appendChild(b);
+    }
+    return q;
+  }
+
   function tagValues(key) {
     const t = st.caseTags && st.caseTags[key];
     return arr(t && t.values).filter((v) => v && typeof v.id === 'string').map((v) => [v.id, str(v.label)]);
@@ -675,16 +746,17 @@
     const a = st.answers;
     const who = tagValues('pretended_to_be');
     if (who.length) {
-      box.appendChild(pillQuestion('Who did they say they were?', who, () => a.pretendedToBe, (v) => {
+      const setWho = (v) => {
         a.pretendedToBe = v;
         setHidden($('scmOtherNameWrap'), v !== 'other');
         if (v !== 'other') { a.pretendedName = ''; $('scmOtherName').value = ''; }
-      }, false));
+      };
+      box.appendChild(shortQuestion('Who did they say they were?', who, WHO_FIRST, 'whoMore', () => a.pretendedToBe, setWho, false));
     }
     box.appendChild(pillQuestion('Did anyone connect to this computer, or did you install anything they asked for?', CONNECTED, () => a.connected, (v) => { a.connected = v; }, false));
     const pay = tagValues('payment_method');
-    if (pay.length) box.appendChild(pillQuestion('How did they ask to be paid? Tick all that apply.', pay, () => a.paymentMethod, (v) => { a.paymentMethod = v; }, true));
-    const loss = tagValues('loss_band');
+    if (pay.length) box.appendChild(shortQuestion('How did they ask to be paid? Tick all that apply.', pay, PAY_FIRST, 'payMore', () => a.paymentMethod, (v) => { a.paymentMethod = v; }, true));
+    const loss = tagValues('loss_band').filter(([id]) => id !== 'not-said').map(([id, text]) => [id, LOSS_SHORT[id] || text]);
     if (loss.length) box.appendChild(pillQuestion('About how much was lost?', loss, () => a.lossBand, (v) => { a.lossBand = v; }, false));
     box.appendChild(pillQuestion('Did they see or get any of these? Tick all that apply.', SEEN, () => a.seen, (v) => { a.seen = v; }, true));
     setHidden($('scmOtherNameWrap'), a.pretendedToBe !== 'other');
@@ -861,6 +933,7 @@
     const b = $('scmStart');
     const why = $('scmStartWhy');
     const p = st.busy === 'scan' ? ['The checks are running.'] : startProblems();
+    b.textContent = st.jobId && st.view && st.view.results ? 'Save and back to the results' : 'Start checks';
     if (p.length) {
       offBtn(b, '');
       why.textContent = p.length === 1 && /[.]$/.test(p[0]) ? ' ' + p[0] : ' To start: ' + p.join(', ') + '.';
@@ -892,7 +965,34 @@
       }
       st.job = r.data.job; st.jobId = r.data.job.jobId;
     }
+    await saveAnswers();
+    if (st.view && st.view.results) { setStep('results'); renderResults(); toast('The answers were saved with the job.'); return; }
     runScan('full');
+  }
+
+  // The set-up answers go with the job on the USB stick, so they come back when
+  // the job is carried on. Not saving them only loses the answers, never the job.
+  async function saveAnswers() {
+    if (!st.jobId || !api() || typeof api().saveAnswers !== 'function') return;
+    const r = await call(api(), 'saveAnswers', { jobId: st.jobId, typeId: typeOut(), answers: answersOut(), connectHow: st.connectHow || '' });
+    if (!r.ok) toast('The answers could not be saved on the USB stick: ' + str(r.error), true);
+  }
+  // The answers saved with a job, put back on the set-up screen.
+  function applySetup(su) {
+    if (!su || typeof su !== 'object') return;
+    const a = su.answers && typeof su.answers === 'object' ? su.answers : {};
+    st.answers = {
+      pretendedToBe: str(a.pretendedToBe), pretendedName: str(a.pretendedName), connected: str(a.connected),
+      paymentMethod: Array.isArray(a.paymentMethod) ? a.paymentMethod.filter((x) => typeof x === 'string') : (a.paymentMethod ? [str(a.paymentMethod)] : []),
+      lossBand: str(a.lossBand), seen: arr(a.seen).filter((x) => typeof x === 'string'),
+      phoneInvolved: a.phoneInvolved === true, workUse: a.workUse === true,
+    };
+    if (typeof su.typeId === 'string' && su.typeId) { st.typeId = su.typeId; st.typeTitle = ''; st.groupId = groupOfType(su.typeId) || st.groupId; }
+    st.connectHow = typeof su.connectHow === 'string' ? su.connectHow : '';
+    $('scmOtherName').value = st.answers.pretendedName;
+    $('scmHowPills').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.how === st.connectHow)));
+    if (st.meta) { renderGroups(); renderTypes(); }
+    if (st.caseTags) renderQs();
   }
 
   // ---------- step 3 / 5: checking ----------
@@ -940,7 +1040,11 @@
     }
     $('scmProg').value = 100;
     st.view = r.data;
-    if (r.data.job) st.job = r.data.job;
+    if (r.data.job) { st.job = r.data.job; st.jobId = str(r.data.job.jobId) || st.jobId; }
+    if (r.data.movedToNewJob) {
+      toast(str(r.data.movedToNewJob.why) || 'A new job was started for what this check found.');
+      saveAnswers();
+    }
     if (kind === 'again') st.againDone = true;
     st.actions = {}; st.panels = null; st.pdfMade = false;
     setStep('results');
@@ -995,6 +1099,21 @@
 
   function renderGroupsList(res) {
     const host = $('scmGroups');
+    // Keep the keyboard where it was: the same row's same button, or the row.
+    const ae = document.activeElement;
+    const keep = ae && host.contains(ae) ? (() => {
+      const row = ae.closest('[data-fid],[data-fold]');
+      return row ? { fid: row.dataset.fid || '', fold: row.dataset.fold || '', text: ae.textContent, tag: ae.tagName } : null;
+    })() : null;
+    renderGroupsListInner(res, host);
+    if (keep) {
+      const row = keep.fid ? host.querySelector('[data-fid="' + CSS.escape(keep.fid) + '"]') : host.querySelector('[data-fold="' + CSS.escape(keep.fold) + '"]');
+      const same = row ? Array.from(row.querySelectorAll(keep.tag)).find((x) => x.textContent === keep.text && !x.disabled) : null;
+      if (same) focusEl(same);
+      else if (row) { row.tabIndex = -1; focusEl(row); }
+    }
+  }
+  function renderGroupsListInner(res, host) {
     clear(host);
     const fs = arr(res.findings);
     const by = {};
@@ -1020,9 +1139,10 @@
       sec.appendChild(head);
       // New programs past the first few are folded under "n others"; checks that found nothing under one line.
       const folded = (f) => f.kind === 'new-program' && f.collapsed === true && f.status !== 'clear';
-      const open = list.filter((f) => f.status !== 'clear' && !folded(f));
+      const open = list.filter((f) => (f.status !== 'clear' || (f.status === 'clear' && f.outcome === 'ours')) && !folded(f));
       const collapsedProgs = list.filter(folded);
-      const clearRows = list.filter((f) => f.status === 'clear');
+      const isOurs = (f) => f.status === 'clear' && f.outcome === 'ours';
+      const clearRows = list.filter((f) => f.status === 'clear' && !isOurs(f));
       const body = el('div');
       open.forEach((f) => body.appendChild(findingRow(f)));
       if (collapsedProgs.length) {
@@ -1078,7 +1198,11 @@
       return 'Not signed, or the signature is not valid. Not on any list.';
     }
     if (f.when && typeof f.when === 'object' && f.when.timing) {
-      return f.when.timing === 'inside' || f.when.timing === 'after' ? 'Changed since the chosen date.' : f.when.timing === 'before' ? 'This was already so before the chosen date.' : 'When it changed is not known.';
+      const tm = f.when.timing;
+      if (tm === 'inside' || tm === 'after') return 'Changed since the chosen date.';
+      if (tm === 'possibly-inside') return 'Changed on or after the chosen date, or set earlier: Windows only shows when it last changed.';
+      if (tm === 'before') return 'This was already so before the chosen date.';
+      return '';
     }
     return '';
   }
@@ -1136,7 +1260,8 @@
       acts.appendChild(el('span', 'scm-tag scm-tag--warn', 'Left as it is'));
       if (f.leftReason) what.appendChild(el('span', null, 'Reason given (goes in the report): ' + str(f.leftReason)));
       if (f.outcome === 'left' && st.job && st.job.state !== 'closed') acts.appendChild(btn('Change', 'btn--sm btn--ghost', () => undoLeave(f, err)));
-    } else if (status === 'clear') acts.appendChild(el('span', 'scm-tag scm-tag--ok', 'Clear'));
+    } else if (status === 'clear' && f.outcome === 'ours') acts.appendChild(el('span', 'scm-tag scm-tag--ok', 'No action'));
+    else if (status === 'clear') acts.appendChild(el('span', 'scm-tag scm-tag--ok', 'Clear'));
     else if (status === 'could-not-check') acts.appendChild(el('span', 'scm-tag scm-tag--na', 'Could not check'));
     acts.appendChild(err);
     item.appendChild(what);
@@ -1156,17 +1281,28 @@
       const reason = off ? fixesOffMsg() : (x.available === false ? (str(x.why) || 'This fix is not available for this row now.') : '');
       if (reason) offBtn(b, reason);
       acts.appendChild(b);
-      if (reason) hands.push({ label, steps: Array.isArray(x.byHand) && x.byHand.length ? x.byHand : byHandFor(f, x.actionId), reason });
+      if (reason) hands.push({ actionId: x.actionId, label, lookFor: arr(x.lookFor).filter((v) => typeof v === 'string'), steps: Array.isArray(x.byHand) && x.byHand.length ? x.byHand : byHandFor(f, x.actionId), reason });
     });
-    if (hands.length) {
-      const reason = hands[0].reason;
-      const sameReason = hands.every((h) => h.reason === reason);
-      hands.forEach((h, i) => what.appendChild(handBox('To ' + h.label.charAt(0).toLowerCase() + h.label.slice(1) + ' by hand:', h.steps, sameReason ? (i === 0 ? reason : null) : h.reason)));
-    }
     const withheld = la && Array.isArray(la.withheld) ? la.withheld : arr(f.offersWithheld);
-    if (withheld.length) {
-      what.appendChild(el('span', 'scm-why', 'This one has more than one copy, so it is done by hand:'));
-      withheld.forEach((w) => { if (w && w.actionId) what.appendChild(handBox((ACTION_LABELS[w.actionId] || 'Fix') + (w.targets ? ' (' + w.targets + ' copies)' : '') + ':', byHandFor(f, w.actionId), null)); });
+    if (hands.length || withheld.length) {
+      // One "Do it by hand" per row, the reason said once.
+      const d = el('details', 'scm-handwrap');
+      d.dataset.k = f.id;
+      if (st.showAll['hand:' + f.id]) d.open = true;
+      d.addEventListener('toggle', () => { st.showAll['hand:' + f.id] = d.open; });
+      d.appendChild(el('summary', null, 'Do it by hand'));
+      const reasons = Array.from(new Set(hands.map((h) => h.reason)));
+      if (reasons.length === 1) d.appendChild(el('p', 'scm-off', reasons[0]));
+      hands.forEach((h) => {
+        const hb = handBox(HAND_LABELS[h.actionId] || h.label, h.steps, reasons.length === 1 ? null : h.reason);
+        lookForBox(hb, h.lookFor);
+        d.appendChild(hb);
+      });
+      if (withheld.length) {
+        d.appendChild(el('p', 'scm-why', 'This one has more than one copy, so it is done by hand:'));
+        withheld.forEach((w) => { if (w && w.actionId) d.appendChild(handBox((HAND_LABELS[w.actionId] || ACTION_LABELS[w.actionId] || 'Fix') + (w.targets ? ' (' + w.targets + ' copies)' : ''), byHandFor(f, w.actionId), null)); });
+      }
+      what.appendChild(d);
     }
     const fbh = la && typeof la.fixByHand === 'string' ? la.fixByHand : str(f.fixByHand);
     if (fbh && !fixes.length) { const hb = handBox(null, null, null); hb.appendChild(el('p', 'scm-byhand-cap', 'By hand: ' + fbh)); what.appendChild(hb); }
@@ -1199,6 +1335,8 @@
       else st.view = Object.assign({}, st.view, { results: data.results });
       if (data.fixesOff !== undefined) st.view.fixesOff = data.fixesOff;
     }
+    // A decision or a put back can open a clean job again: the footer and Mark clean read st.job.
+    if (data && data.job) st.job = data.job;
     st.actions = {}; st.panels = null; st.pdfMade = false;
     renderResults();
     loadActions();
@@ -1464,12 +1602,12 @@
     const state = st.job ? st.job.state : 'open';
     const ok = window.tmConfirm ? await window.tmConfirm({
       title: 'Finish this job?',
-      message: state === 'clean' ? 'The job is closed. Its folder stays on the USB stick for 90 days, then it is deleted.' : 'This job is not marked clean, so it is closed as not finished. Its folder stays on the USB stick for 90 days, then it is deleted.',
+      message: state === 'clean' ? 'The job is closed. Its folder stays on the USB stick for 90 days, then it is deleted.' : 'This job is not marked clean, so it is closed as not finished. Syncro posting comes back on for this PC. Its folder stays on the USB stick for 90 days, then it is deleted.',
       okLabel: 'Finish the job',
     }) : false;
     if (!ok) return;
     if (window.tmScamCase && typeof window.tmScamCase.offer === 'function' && st.typeId && st.typeId !== 'not-on-list') {
-      try { await window.tmScamCase.offer({ typeId: st.typeId, answers: answersOut(), toolName: st.toolName || '' }); } catch { /* the case record is optional */ }
+      try { await window.tmScamCase.offer({ typeId: st.typeId, answers: answersOut(), toolName: st.toolName || '', connectHow: st.connectHow || '' }); } catch { /* the case record is optional */ }
     }
     const r = await call(api(), 'closeJob', st.jobId);
     if (!r.ok) { showErr($('scmFinishErr'), r, [{ label: 'Try again', fn: finishJob }]); return; }
@@ -1490,6 +1628,7 @@
     st.typeId = ''; st.typeTitle = ''; st.otherText = ''; st.search = ''; st.searchHits = null;
     st.answers = { pretendedToBe: '', pretendedName: '', connected: '', paymentMethod: [], lossBand: '', seen: [], phoneInvolved: false, workUse: false };
     st.whenValue = ''; st.whenPick = ''; st.toolText = ''; st.toolName = ''; st.connectHow = ''; st.money = '';
+    st.whoMore = false; st.payMore = false;
     $('scmTypeSearch').value = ''; $('scmOtherText').value = ''; $('scmOtherName').value = ''; $('scmWhen').value = ''; $('scmToolText').value = '';
     document.querySelectorAll('input[name="scmMoney"]').forEach((i) => { i.checked = false; });
     clear($('scmToolSuggest')); $('scmToolSuggest').hidden = true;
@@ -1559,7 +1698,7 @@
       $('scmHowPills').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.how === st.connectHow)));
       if (st.connectHow === 'phone') { st.answers.phoneInvolved = true; $('scmPhone').checked = true; }
     }));
-    $('scmBackSafe').addEventListener('click', () => setStep('make-safe'));
+    $('scmBackSafe').addEventListener('click', () => { if (st.jobId && st.view && st.view.results) { setStep('results'); renderResults(); } else setStep('make-safe'); });
     $('scmStart').addEventListener('click', startChecks);
 
     $('scmReview').addEventListener('click', reviewFirst);
@@ -1574,6 +1713,7 @@
     $('scmRepFolder').addEventListener('click', () => openFolder($('scmPdfErr')));
     $('scmSendNote').addEventListener('click', sendNote);
     $('scmBackResults').addEventListener('click', () => { setStep('results'); renderResults(); });
+    $('scmEditSetup').addEventListener('click', () => enterSetup());
     $('scmFinish').addEventListener('click', finishJob);
 
     $('scmLibBtn').addEventListener('click', openLibrary);

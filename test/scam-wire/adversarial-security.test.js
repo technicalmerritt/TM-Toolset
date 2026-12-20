@@ -336,5 +336,6 @@ test('guard: every preload invoke channel has exactly one ipcMain.handle (commen
   walk(H.MAIN);
   const bad = [...inv].filter((c) => counts[c] !== 1).map((c) => c + ' x' + (counts[c] || 0));
   assert.deepEqual(bad, []);
-  assert.equal([...inv].filter((c) => /^scam(Lib|Cases)?:/.test(c)).length, 35);
+  // 36, not 35: scam:saveAnswers was added for wiring review M2 (the set-up answers kept with the job).
+  assert.equal([...inv].filter((c) => /^scam(Lib|Cases)?:/.test(c)).length, 36);
 });

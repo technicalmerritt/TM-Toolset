@@ -11,8 +11,9 @@
 //   scam:quickCheck      { jobId?, profileKey?, toolName? }    "Is anyone connected right now?" (read-only)
 //   scam:fullScan        { jobId, toolName?, workPc? }         all five collectors; progress on scam:progress
 //   scam:checkAgain      { jobId, toolName?, workPc? }         the same, after the fixes
-//   scam:results         { jobId }                             the job and its latest results
-//   scam:listJobs        (none)                                the jobs on the stick (no names)
+//   scam:results         { jobId }                             the job, its latest results and the saved set-up answers
+//   scam:saveAnswers     { jobId, typeId, answers, connectHow } keep the set-up answers with the job (on the stick only)
+//   scam:listJobs        (none)                                the jobs on the stick (no names; thisPc true/false)
 //   scam:closeJob        { jobId }
 //   scam:listActions     { jobId, findingId }                  what can be done with one row, with by-hand steps
 //   scam:prepareAction   { jobId, findingId, actionId, reason? } the words for one fix (changes nothing)
@@ -38,6 +39,10 @@
 //
 // FIXES ARE SWITCHED OFF in this version (scam/release-flags.js). The guard is
 // here, in main, before any confirm dialog, engine call or PowerShell.
+//
+// A job belongs to the PC it was started on (its computer name). On any other
+// PC, and always in WinPE, a job can only be listed (as "another PC's job")
+// and closed: its findings, report and note never reach this PC's screen.
 //
 // The log gets counts and outcomes only: never a name, path, program, SID,
 // ticket number, answer, subdomain or token.
@@ -78,12 +83,23 @@ const PROFILES_MSG = 'The Windows accounts on this PC could not be read, so noth
 const NO_PROFILE_MSG = 'That Windows account is no longer in the list. Choose the account again, then try again.';
 const NO_PROFILES_MSG = 'No Windows accounts were found on this PC, so nothing was checked. Restart TM Toolset and try again.';
 const LIB_MSG = 'The scam library could not be read. Close TM Toolset, open it again and try again.';
+const OTHER_PC_MSG = 'This job was started on another PC. Carry it on from that PC, or close it.';
+const ALREADY_CLEAN_MSG = 'This job is already marked clean, so nothing was changed.';
+const SETUP_FILE = 'setup.json';
+const CONNECT_HOW = ['video', 'phone', 'unknown'];
+// The programs shown first under "How did they connect?": the approved
+// sample's 24, the ones that turn up most in scams. Names only; the counts
+// always come from rmm-db.json, and a name the list no longer has is skipped.
+const FEATURED_TOOLS = ['anydesk', 'teamviewer', 'ultraviewer', 'supremo', 'zoho-assist', 'screenconnect', 'rustdesk', 'deskin', 'hoptodesk',
+  'iperius-remote', 'todesk', 'getscreen', 'aeroadmin', 'ammyy-admin', 'remotepc', 'remote-utilities', 'logmein-rescue', 'gotomypc',
+  'chrome-remote-desktop', 'quick-assist', 'tightvnc', 'parsec', 'netsupport-manager', 'splashtop'];
 
 const FIXES_OFF = () => ({ ok: false, code: 'fixes-off', error: FIXES_OFF_MSG });
 const NO_PS = () => ({ ok: false, code: 'no-powershell', error: NO_PS_MSG });
 const BAD = () => ({ ok: false, code: 'bad-input', error: BAD_MSG });
 const BUSY = () => ({ ok: false, code: 'busy', error: BUSY_MSG });
 const FAILED = () => ({ ok: false, code: 'failed', error: FAILED_MSG });
+const OTHER_PC = () => ({ ok: false, code: 'other-pc', error: OTHER_PC_MSG });
 const CANCELLED = (what) => ({ ok: false, code: 'cancelled', cancelled: true, error: what || 'Cancelled. Nothing was changed.' });
 
 const REPORT_FILE = 'Scam check report.pdf';
@@ -299,6 +315,67 @@ function register(ipcMain, deps) {
     return r && r.ok && isObj(r.data) && isObj(r.data.job) ? { job: r.data.job } : { error: errOf(r) };
   }
 
+  // A job belongs to the PC it was started on. In WinPE no job is this PC's:
+  // the computer name there is never the customer PC's own. A job with no
+  // computer name (none is made that way by createJob) cannot be told apart,
+  // so it is treated as this PC's outside WinPE.
+  const sameName = (x, y) => isStr(x) && isStr(y) && x.trim().toLowerCase() === y.trim().toLowerCase();
+  function forThisPc(job) {
+    if (d.isWinPE === true || !isObj(job)) return false;
+    if (job.computerName === null || job.computerName === undefined || job.computerName === '') return true;
+    return sameName(job.computerName, hostname());
+  }
+  /** The job, only when it is this PC's: { job } or { error }. */
+  async function thisPcJob(jobId) {
+    const j = await jobOf(jobId);
+    if (j.error) return j;
+    return forThisPc(j.job) ? j : { error: OTHER_PC() };
+  }
+
+  // ---- setup.json: the set-up answers and the PC's facts, kept with the job on the stick ----
+  // Never logged, never synced, never in the note. The store does not check
+  // files it does not know, and removing the job removes this with it.
+  async function jobDir(jobId) {
+    const f = await getEngine().jobFolderPath(jobId);
+    return f && f.ok === true && isStr(f.data && f.data.path) ? f.data.path : null;
+  }
+  function setupOf(raw) {
+    const x = isObj(raw) ? raw : {};
+    const out = {};
+    if (isId(x.typeId)) out.typeId = x.typeId;
+    if (CONNECT_HOW.includes(x.connectHow)) out.connectHow = x.connectHow;
+    out.answers = answersOf(x.answers);
+    if (isObj(x.computer)) out.computer = { model: cleanLine(x.computer.model, 80), serial: cleanLine(x.computer.serial, 40), windows: cleanLine(x.computer.windows, 80) };
+    return out;
+  }
+  async function readSetup(jobId) {
+    const dir = await jobDir(jobId);
+    if (!dir) return null;
+    try {
+      const buf = await fsp.readFile(path.join(dir, SETUP_FILE));
+      if (buf.length > 64 * 1024) return null;
+      return setupOf(JSON.parse(buf.toString('utf8')));
+    } catch { return null; }
+  }
+  async function writeSetup(jobId, next) {
+    const dir = await jobDir(jobId);
+    if (!dir) return false;
+    const text = JSON.stringify(setupOf(next), null, 2);
+    // Never the shop's Syncro subdomain or token, even typed into an answer by mistake.
+    const low = text.toLowerCase();
+    if ((cache.subdomain && low.includes(cache.subdomain)) || (cache.token && text.includes(cache.token))) return false;
+    const file = path.join(dir, SETUP_FILE);
+    const tmp = file + '.tmp-' + process.pid;
+    try {
+      await fsp.writeFile(tmp, text);
+      await fsp.rename(tmp, file);
+      return true;
+    } catch {
+      await fsp.rm(tmp, { force: true }).catch(() => {});
+      return false;
+    }
+  }
+
   // =========================================================================
   // Main-only channels
   // =========================================================================
@@ -339,13 +416,15 @@ function register(ipcMain, deps) {
     const c = IDENTIFY.countTools(list);
     const tools = Array.isArray(list.tools) ? list.tools : [];
     const rc = tools.filter((t) => isObj(t) && [1, 2, 3].includes(t.tier) && isStr(t.name));
+    const byId = new Map(rc.map((t) => [t.id, t]));
+    const featured = FEATURED_TOOLS.map((id) => byId.get(id)).filter(Boolean);
     return {
       ok: true,
       data: {
         total: c.total, remoteControl: c.remoteControl, context: c.context, byTier: Object.assign({}, c.byTier),
         dated: isStr(list.dated) ? list.dated : null,
-        names: rc.filter((t) => t.tier === 1).slice(0, 24).map((t) => t.name),
-        allNames: rc.map((t) => t.name),
+        names: featured.map((t) => t.name),
+        allNames: rc.filter((t) => !featured.includes(t)).map((t) => t.name),
       },
     };
   }));
@@ -389,6 +468,8 @@ function register(ipcMain, deps) {
     if (ticketNumber !== undefined) req.ticketNumber = ticketNumber;
     const r = await getEngine().createJob(req);
     log('scam', 'job', r && r.ok ? 'started' : 'not started', r && !r.ok && isStr(r.code) ? r.code : '');
+    // This PC's model, serial and Windows go with the job, so its report always shows the PC it was for.
+    if (r && r.ok && isObj(r.data) && isObj(r.data.job) && A.isJobId(r.data.job.jobId)) await writeSetup(r.data.job.jobId, { computer: await computerOf(), answers: {} });
     return pass(r);
   }));
 
@@ -403,11 +484,14 @@ function register(ipcMain, deps) {
       await refreshSecrets();
       let req;
       if (hasJob) {
-        const j = await jobOf(a.jobId);
+        // The job's account and dates, but not saved into the job: a quick check
+        // looks at one collector only, so saving it would drop the full scan's
+        // findings and let the job be marked clean with them never decided.
+        const j = await thisPcJob(a.jobId);
         if (j.error) return j.error;
         const profilePath = await profilePathFor(j.job.profileSid);
         if (!profilePath) return { ok: false, code: 'bad-input', error: NO_PROFILE_MSG };
-        req = { jobId: a.jobId, profilePath, toolName };
+        req = { profileSid: j.job.profileSid, profilePath, sinceUtc: S.isIsoUtc(j.job.sinceUtc) ? j.job.sinceUtc : isoNow(nowMs() - 30 * 86400000), toolName };
       } else {
         if (!profiles.size) {
           try { await loadProfiles(); } catch { return { ok: false, code: 'profiles-failed', error: PROFILES_MSG }; }
@@ -433,7 +517,7 @@ function register(ipcMain, deps) {
     if (!psAvailable()) return NO_PS();
     return exclusive(async () => {
       await refreshSecrets();
-      const j = await jobOf(jobId);
+      const j = await thisPcJob(jobId);
       if (j.error) return j.error;
       const profilePath = await profilePathFor(j.job.profileSid);
       if (!profilePath) return { ok: false, code: 'bad-input', error: NO_PROFILE_MSG };
@@ -453,27 +537,69 @@ function register(ipcMain, deps) {
     const jobId = jobIdOf(a);
     if (!jobId) return BAD();
     await refreshSecrets();
-    return pass(await getEngine().results(jobId));
+    const r = await getEngine().results(jobId);
+    if (!r || r.ok !== true) return errOf(r);
+    if (!isObj(r.data) || !forThisPc(r.data.job)) return OTHER_PC();
+    const out = pass(r);
+    if (out.ok) {
+      const su = await readSetup(jobId);
+      // The answers and the type only; the PC's facts stay in main for the report.
+      out.data.setup = su ? { typeId: su.typeId || null, connectHow: su.connectHow || null, answers: su.answers || {} } : null;
+    }
+    return out;
+  }));
+
+  ipcMain.handle('scam:saveAnswers', wrap('scam:saveAnswers', async (a) => {
+    const jobId = jobIdOf(a);
+    if (!jobId) return BAD();
+    if (a.typeId !== undefined && a.typeId !== null && a.typeId !== '' && !isId(a.typeId)) return BAD();
+    if (a.connectHow !== undefined && a.connectHow !== null && a.connectHow !== '' && !CONNECT_HOW.includes(a.connectHow)) return BAD();
+    if (a.answers !== undefined && a.answers !== null && !isObj(a.answers)) return BAD();
+    await refreshSecrets();
+    const j = await thisPcJob(jobId);
+    if (j.error) return j.error;
+    if (j.job.state === 'closed') return { ok: false, code: 'job-closed', error: 'This job is closed, so its answers cannot be changed. Start a new job if you need to.' };
+    const old = (await readSetup(jobId)) || {};
+    const next = { computer: old.computer, answers: answersOf(a.answers) };
+    if (isId(a.typeId)) next.typeId = a.typeId;
+    if (CONNECT_HOW.includes(a.connectHow)) next.connectHow = a.connectHow;
+    if (!(await writeSetup(jobId, next))) return { ok: false, code: 'not-saved', error: 'The answers could not be saved on the USB stick. Check the stick is plugged in and not full, then try again.' };
+    return { ok: true, data: { saved: true } };
   }));
 
   ipcMain.handle('scam:listJobs', wrap('scam:listJobs', async () => {
     await refreshSecrets();
-    return pass(await getEngine().listJobs());
+    const r = await getEngine().listJobs();
+    if (!r || r.ok !== true) return errOf(r);
+    // Whether each job is this PC's: worked out here, the computer names stay in main.
+    const names = new Map();
+    try {
+      const all = await getStore().readJobs();
+      for (const x of all && all.ok && isObj(all.data) && Array.isArray(all.data.jobs) ? all.data.jobs : []) if (isObj(x) && x.job) names.set(x.jobId, x.job);
+    } catch { /* every job is then "not this PC's" */ }
+    const data = isObj(r.data) ? r.data : {};
+    const jobs = (Array.isArray(data.jobs) ? data.jobs : []).map((x) => (isObj(x) ? Object.assign({}, x, { thisPc: names.has(x.jobId) && forThisPc(names.get(x.jobId)) }) : x));
+    return pass({ ok: true, data: Object.assign({}, data, { jobs }) });
   }));
 
+  // Allowed for any job on the stick, from any PC: closing is how another PC's job is put away.
   ipcMain.handle('scam:closeJob', wrap('scam:closeJob', async (a) => {
     const jobId = jobIdOf(a);
     if (!jobId) return BAD();
-    await refreshSecrets();
-    const r = await getEngine().closeJob(jobId);
-    log('scam', 'job', r && r.ok ? 'closed' : 'not closed', r && !r.ok && isStr(r.code) ? r.code : '');
-    return pass(r);
+    return exclusive(async () => {
+      await refreshSecrets();
+      const r = await getEngine().closeJob(jobId);
+      log('scam', 'job', r && r.ok ? 'closed' : 'not closed', r && !r.ok && isStr(r.code) ? r.code : '');
+      return pass(r);
+    });
   }));
 
   ipcMain.handle('scam:listActions', wrap('scam:listActions', async (a) => {
     const jobId = jobIdOf(a);
     if (!jobId || !A.isFindingId(a.findingId)) return BAD();
     await refreshSecrets();
+    const j = await thisPcJob(jobId);
+    if (j.error) return j.error;
     const r = await getEngine().listActions({ jobId, findingId: a.findingId });
     if (!r || r.ok !== true) return errOf(r);
     const x = r.data;
@@ -487,6 +613,14 @@ function register(ipcMain, deps) {
     const putBack = (Array.isArray(x.putBack) ? x.putBack : []).map((pb) => Object.assign({}, pb, { byHand: BH.stepsFor('put-back') }, on ? { available: true } : { available: false, why: FIXES_OFF_MSG }));
     return { ok: true, data: forScreen(Object.assign({}, x, { fixes, withheld, putBack, fixesOff: !on })) };
   }));
+
+  // A fix or a put back can move the job (a put back on a clean job opens it
+  // again), so its answer always carries the job as it now is.
+  async function withJob(jobId, r) {
+    if (!r || r.ok !== true || !isObj(r.data) || isObj(r.data.job)) return pass(r);
+    const j = await jobOf(jobId);
+    return pass(j.error ? r : { ok: true, data: Object.assign({}, r.data, { job: j.job }) });
+  }
 
   // The request the engine gets: exactly these keys (actions-schema refuses any other, even one set to undefined).
   function actionRequest(a) {
@@ -504,6 +638,8 @@ function register(ipcMain, deps) {
     const req = actionRequest(a);
     if (!req || A.DECISION_IDS.includes(req.actionId)) return BAD();
     await refreshSecrets();
+    const j = await thisPcJob(req.jobId);
+    if (j.error) return j.error;
     // Changes nothing: it only works out the words, so it is allowed while fixes are off.
     const r = await getEngine().prepareAction(req);
     return r && r.ok ? { ok: true, data: forScreen(Object.assign({}, r.data, { byHand: BH.stepsFor(req.actionId), fixesOff: !fixesOn() })) } : errOf(r);
@@ -517,6 +653,8 @@ function register(ipcMain, deps) {
       if (req.actionId === 'leave' && !(isStr(req.reason) && req.reason.trim())) return { ok: false, code: 'bad-input', error: 'Say why this is being left as it is, then try again.' };
       return exclusive(async () => {
         await refreshSecrets();
+        const j = await thisPcJob(req.jobId);
+        if (j.error) return j.error;
         const r = await getEngine().runAction(req);
         log('scam', req.actionId === 'leave' ? 'left as it is' : 'leave taken back', r && r.ok ? 'recorded' : 'not recorded', r && !r.ok && isStr(r.code) ? r.code : '');
         return pass(r);
@@ -528,6 +666,8 @@ function register(ipcMain, deps) {
     if (typeof d.askDestructive !== 'function') return FAILED();
     return exclusive(async () => {
       await refreshSecrets();
+      const j = await thisPcJob(req.jobId);
+      if (j.error) return j.error;
       const prepared = await getEngine().prepareAction(req);
       if (!prepared || prepared.ok !== true) return errOf(prepared);
       const yes = await d.askDestructive(String(prepared.data.confirm || 'Make this change?'), String(prepared.data.kindSays || ''), 'Go ahead');
@@ -535,7 +675,7 @@ function register(ipcMain, deps) {
       const r = await getEngine().runAction(req, { confirmed: true });
       const st = r && r.ok && r.data && r.data.outcome ? r.data.outcome.status : '';
       log('scam', 'fix', r && r.ok ? (isStr(st) ? st : 'done') : 'failed', r && !r.ok && isStr(r.code) ? r.code : '');
-      return pass(r);
+      return withJob(req.jobId, r);
     });
   }));
 
@@ -551,22 +691,30 @@ function register(ipcMain, deps) {
     if (reason !== undefined && reason !== '') req.reason = reason;
     return exclusive(async () => {
       await refreshSecrets();
+      const j = await thisPcJob(jobId);
+      if (j.error) return j.error;
       const yes = await d.askDestructive('Put this change back as it was before?', 'TM Toolset undoes this one fix, recorded in this job, and checks it first. Nothing else is changed.', 'Put back');
       if (!yes) return CANCELLED();
       const r = await getEngine().putBack(req, { confirmed: true });
       log('scam', 'put back', r && r.ok ? 'done' : 'failed', r && !r.ok && isStr(r.code) ? r.code : '');
-      return pass(r);
+      return withJob(jobId, r);
     });
   }));
 
   ipcMain.handle('scam:markClean', wrap('scam:markClean', async (a) => {
     const jobId = jobIdOf(a);
     if (!jobId) return BAD();
-    await refreshSecrets();
-    // Records a state only; nothing on the PC changes, so it is allowed while fixes are off.
-    const r = await getEngine().markClean({ jobId, couldNotCheckAccepted: a.couldNotCheckAccepted === true, confirmed: a.confirmed === true });
-    log('scam', 'mark clean', r && r.ok ? 'done' : 'refused', r && !r.ok && isStr(r.code) ? r.code : '');
-    return pass(r);
+    // Held back while a check or a change runs: marking clean opens the Syncro gate.
+    return exclusive(async () => {
+      await refreshSecrets();
+      const j = await thisPcJob(jobId);
+      if (j.error) return j.error;
+      if (j.job.state === 'clean') return { ok: false, code: 'already-clean', error: ALREADY_CLEAN_MSG };
+      // Records a state only; nothing on the PC changes, so it is allowed while fixes are off.
+      const r = await getEngine().markClean({ jobId, couldNotCheckAccepted: a.couldNotCheckAccepted === true, confirmed: a.confirmed === true });
+      log('scam', 'mark clean', r && r.ok ? 'done' : 'refused', r && !r.ok && isStr(r.code) ? r.code : '');
+      return pass(r);
+    });
   }));
 
   // ---- the report ----
@@ -604,14 +752,28 @@ function register(ipcMain, deps) {
       return { model: cleanLine([sys.manufacturer, sys.model].filter(isStr).join(' '), 80), serial: cleanLine(sys.serial, 40), windows: cleanLine(sys.os || sys.windows, 80) };
     } catch { return { model: '', serial: '', windows: '' }; }
   }
-  async function reportArgs(a) {
+  // The report's PC facts: those saved with the job when it was started on
+  // that PC. Read live only for a job of this PC that has none saved; a job
+  // from another PC never gets this PC's model or serial.
+  async function computerForJob(jobId, job) {
+    const su = await readSetup(jobId);
+    if (su && isObj(su.computer) && (su.computer.model || su.computer.serial || su.computer.windows)) return su.computer;
+    if (forThisPc(job)) return computerOf();
+    return { model: '', serial: '', windows: '' };
+  }
+  // Checked before the job is read, so a bad request never reaches the engine.
+  function reportInputOk(a) {
+    if (!jobIdOf(a)) return false;
+    if (a.typeId !== undefined && a.typeId !== null && a.typeId !== '' && !isId(a.typeId)) return false;
+    if (a.customerName !== undefined && a.customerName !== null && !isStr(a.customerName)) return false;
+    return true;
+  }
+  async function reportArgs(a, job) {
+    if (!reportInputOk(a)) return null;
     const jobId = jobIdOf(a);
-    if (!jobId) return null;
-    if (a.typeId !== undefined && a.typeId !== null && a.typeId !== '' && !isId(a.typeId)) return null;
-    if (a.customerName !== undefined && a.customerName !== null && !isStr(a.customerName)) return null;
     const customerName = cleanLine(a.customerName, 80);
     const options = {
-      computer: await computerOf(),
+      computer: await computerForJob(jobId, job),
       reportDateUtc: isoNow(nowMs()),
       largePrint: a.largePrint === true,
       safePhraseCards: a.safePhraseCards !== false,
@@ -624,9 +786,12 @@ function register(ipcMain, deps) {
   }
 
   ipcMain.handle('scam:reportData', wrap('scam:reportData', async (a) => {
-    const args = await reportArgs(a);
-    if (!args) return BAD();
+    if (!reportInputOk(a)) return BAD();
     await refreshSecrets();
+    const j = await thisPcJob(a.jobId);
+    if (j.error) return j.error;
+    const args = await reportArgs(a, j.job);
+    if (!args) return BAD();
     return pass(await getEngine().reportData(args));
   }));
 
@@ -653,36 +818,45 @@ function register(ipcMain, deps) {
   }
 
   let pdfBusy = false;
+  const NOT_SAVED_MSG = 'The report was made but could not be saved on the USB stick. Check the stick is plugged in and not full, then try again.';
   ipcMain.handle('scam:reportPdf', wrap('scam:reportPdf', async (a) => {
-    const args = await reportArgs(a);
-    if (!args) return BAD();
+    if (!reportInputOk(a)) return BAD();
     if (pdfBusy) return { ok: false, code: 'busy', error: 'A PDF is already being made. Wait for it to finish, then try again.' };
     pdfBusy = true;
     try {
       await refreshSecrets();
+      const j = await thisPcJob(a.jobId);
+      if (j.error) return j.error;
+      const args = await reportArgs(a, j.job);
+      if (!args) return BAD();
       const r = await getEngine().reportData(args);
       if (!r || r.ok !== true) return errOf(r);
+      const f = await getEngine().jobFolderPath(args.jobId);
+      if (!f || f.ok !== true || !isStr(f.data && f.data.path)) return errOf(f);
+      // The page to print (the customer's name and findings) is written in the
+      // job's report folder on the stick, never the PC's temp folder.
+      const dir = path.join(f.data.path, 'report');
+      try { await fsp.mkdir(dir, { recursive: true }); } catch {
+        log('scam', 'report pdf', 'not saved', '0 files');
+        return { ok: false, code: 'pdf-not-saved', error: NOT_SAVED_MSG };
+      }
       const html = REPORT_HTML.buildHtml(r.data, { branding: await branding(), safePhraseCards: args.options.safePhraseCards });
       let bytes;
       try {
-        bytes = await (typeof d.printToPdf === 'function' ? d.printToPdf(html) : PDF.printHtmlToPdf(html, { BrowserWindow: d.BrowserWindow }));
+        bytes = await (typeof d.printToPdf === 'function' ? d.printToPdf(html) : PDF.printHtmlToPdf(html, { BrowserWindow: d.BrowserWindow, tmpDir: dir }));
       } catch (e) {
         log('scam', 'report pdf', 'failed', '0 files');
         return { ok: false, code: 'pdf-failed', error: e && e.message === 'timeout' ? 'Making the PDF took too long. Try again.' : 'The report could not be turned into a PDF. Try again; if it keeps happening, restart TM Toolset.' };
       }
-      const f = await getEngine().jobFolderPath(args.jobId);
-      if (!f || f.ok !== true || !isStr(f.data && f.data.path)) return errOf(f);
-      const dir = path.join(f.data.path, 'report');
       const file = path.join(dir, REPORT_FILE);
       const tmp = file + '.tmp-' + process.pid;
       try {
-        await fsp.mkdir(dir, { recursive: true });
         await fsp.writeFile(tmp, bytes);
         await fsp.rename(tmp, file);
       } catch {
         await fsp.rm(tmp, { force: true }).catch(() => {});
         log('scam', 'report pdf', 'not saved', '0 files');
-        return { ok: false, code: 'pdf-not-saved', error: 'The report was made but could not be saved on the USB stick. Check the stick is plugged in and not full, then try again.' };
+        return { ok: false, code: 'pdf-not-saved', error: NOT_SAVED_MSG };
       }
       log('scam', 'report pdf', 'ok', '1 file, 3 pages');
       const meta = isObj(r.data.meta) ? r.data.meta : {};
@@ -719,6 +893,8 @@ function register(ipcMain, deps) {
     const jobId = jobIdOf(a);
     if (!jobId) return BAD();
     await refreshSecrets();
+    const j = await thisPcJob(jobId);
+    if (j.error) return j.error;
     return pass(await getEngine().syncroNotePreview(jobId));
   }));
 
@@ -726,7 +902,7 @@ function register(ipcMain, deps) {
     const jobId = jobIdOf(a);
     if (!jobId) return BAD();
     await refreshSecrets();
-    const j = await jobOf(jobId);
+    const j = await thisPcJob(jobId);
     if (j.error) return j.error;
     if (!j.job.ticketNumber) return { ok: false, code: 'no-ticket', error: NO_TICKET_MSG };
     // Gated inside by syncro-gate.mayPostForJob: only once the job is clean, once, counts only.
@@ -890,9 +1066,26 @@ function register(ipcMain, deps) {
    * message, why? }). Fails closed: anything unexpected refuses.
    */
   const refusal = (why) => Object.assign({ ok: false, code: 'scam-open', refused: true, error: SCAM_OPEN_MSG, message: SCAM_OPEN_MSG }, isStr(why) && why ? { why } : {});
+  // In WinPE the computer name is never the customer PC's own (MINWINPC,
+  // MININT-...), so matching by name would let every tab post while the
+  // customer's job is open. There, any open job on the stick, or any job that
+  // cannot be read, keeps Syncro posting shut.
+  async function winpeGate() {
+    const all = await getStore().readJobs();
+    if (!all || all.ok !== true || !isObj(all.data) || !Array.isArray(all.data.jobs)) return refusal(null);
+    for (const x of all.data.jobs) {
+      if (!isObj(x) || !x.job) return refusal(null);
+      if (x.job.state !== 'clean' && x.job.state !== 'closed') return refusal(null);
+    }
+    return null;
+  }
   async function gateForPc() {
     try {
       await refreshSecrets();
+      if (d.isWinPE === true) {
+        const g = await winpeGate();
+        if (g) { log('scam', 'syncro gate', 'refused', 'winpe'); return g; }
+      }
       const r = await getEngine().syncroGateForPc({ computerName: hostname() });
       if (r && r.ok === true && isObj(r.data) && r.data.allowed === true) return null;
       log('scam', 'syncro gate', 'refused', '');
@@ -917,7 +1110,16 @@ function register(ipcMain, deps) {
       const c = await getCases().prune(nowMs());
       if (c && (c.removed || c.suggestionsRemoved)) log('scam', 'prune cases', 'done', (c.removed || 0) + ' cases, ' + (c.suggestionsRemoved || 0) + ' notes');
     } catch { /* never block */ }
-    try { await PDF.sweepTmpPages(); } catch { /* never block */ }
+    try { await PDF.sweepTmpPages(); } catch { /* never block: pages from before 0.94.0 */ }
+    // A page left in a job's report folder by a crash or a pulled stick.
+    try {
+      const all = await getStore().readJobs();
+      for (const x of all && all.ok && isObj(all.data) && Array.isArray(all.data.jobs) ? all.data.jobs : []) {
+        if (!isObj(x) || !A.isJobId(x.jobId)) continue;
+        const dir = await jobDir(x.jobId);
+        if (dir) { try { await PDF.sweepTmpPages(path.join(dir, 'report')); } catch { /* never block */ } }
+      }
+    } catch { /* never block */ }
   }
 
   return { gateForPc, store: storeHook, pruneOnStart, isBusy: () => busy || pdfBusy };

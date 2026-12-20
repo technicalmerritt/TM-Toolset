@@ -612,6 +612,29 @@ async function runPutBack(plan, deps) {
  * @returns {object[]} [{ actionId, label, confirm, kindSays, kind, canPutBack, rows, available, why }]
  *   available: true / false (why: the sentence) / null when no context was given
  */
+// LOCAL EXTENSION (wiring review S1): what a technician doing a fix by hand
+// looks for, from the target built against the STORED row: the process or
+// service name, the file, the hosts line, or the registry values. These are
+// facts from the customer's PC, for the screen only (shown with textContent,
+// never logged, never in a Syncro note). Up to 6 short lines.
+function lookForOf(actionId, target) {
+  const t = isPlainObject(target) ? target : {};
+  const def = A.ACTIONS[actionId];
+  const out = [];
+  const add = (v) => { if (typeof v === 'string' && v.trim() && out.length < 6 && !out.includes(v.trim())) out.push(v.trim().slice(0, 300)); };
+  if (def && typeof def.thing === 'string') add(t[def.thing]);
+  if (actionId === 'stop-process' || actionId === 'quarantine-file' || actionId === 'remove-startup-shortcut') add(t.path);
+  if (actionId === 'stop-service' || actionId === 'disable-service') add(t.exePath);
+  if (actionId === 'remove-hosts-line') add(t.raw);
+  if (actionId === 'remove-port-proxy' && typeof t.connect === 'string') add('to ' + t.connect);
+  for (const v of Array.isArray(t.values) ? t.values : []) {
+    if (!isPlainObject(v)) continue;
+    const key = [v.hive, v.key, v.path].filter((x) => typeof x === 'string' && x).join('\\');
+    add([key, typeof v.name === 'string' ? v.name : ''].filter(Boolean).join(' : '));
+  }
+  return out;
+}
+
 function listActionsFor(finding, context) {
   if (!isPlainObject(finding) || !Array.isArray(finding.offers)) return [];
   if (ownerOf(finding) === 'ours') return [];
@@ -637,7 +660,7 @@ function listActionsFor(finding, context) {
       }
     }
     const text = A.actionText(offer.actionId, target);
-    out.push({ actionId: offer.actionId, label: text.label, confirm: text.confirm, kindSays: text.kindSays, kind: def.kind, canPutBack: def.putBack !== null, rows: offer.rows.length, available, why });
+    out.push({ actionId: offer.actionId, label: text.label, confirm: text.confirm, kindSays: text.kindSays, kind: def.kind, canPutBack: def.putBack !== null, rows: offer.rows.length, available, why, lookFor: lookForOf(offer.actionId, target) });
   }
   return out;
 }

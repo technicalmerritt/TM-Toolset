@@ -587,12 +587,20 @@ function readJournal(entries) {
   const list = Array.isArray(entries) ? entries : [];
   const sound = A.validateJournal(list).length === 0;
   const byFinding = new Map();
-  const get = (id) => { if (!byFinding.has(id)) byFinding.set(id, { fixes: [], undone: [], decision: null, interrupted: false }); return byFinding.get(id); };
+  const get = (id) => { if (!byFinding.has(id)) byFinding.set(id, { fixes: [], undone: [], decision: null, interrupted: false, lastChange: null }); return byFinding.get(id); };
   if (!sound) return { sound, byFinding, standing: [], interrupted: [], putBackable: [] };
   const standing = standingFixes(list);
   const standingSeqs = new Set(standing.map((e) => e.seq));
   const putBackDone = new Set(list.filter((e) => e.phase === 'result' && e.actionId === A.PUT_BACK_ID && e.result.status === 'done').map((e) => e.reverses));
   for (const e of list) {
+    if (e.phase === 'result' && e.result.status === 'done' && (own(A.ACTIONS, e.actionId) || e.actionId === A.PUT_BACK_ID) && !NOT_A_ROW.includes(e.actionId)) {
+      // Wiring review (end-to-end C): a change made to a finding after it was
+      // left replaces that decision. The PC is no longer as it was when the
+      // technician decided, so the row is decided again if it is still found.
+      const g = get(e.findingId);
+      g.lastChange = e;
+      if (g.decision && g.decision.seq < e.seq) g.decision = null;
+    }
     if (e.phase === 'result' && own(A.ACTIONS, e.actionId) && e.result.status === 'done') {
       if (standingSeqs.has(e.seq)) get(e.findingId).fixes.push(e);
       else if (putBackDone.has(e.seq)) get(e.findingId).undone.push(e);
@@ -680,22 +688,41 @@ function typedReason(text, problems, findingId) {
  * @param {object[]} findingsIn          judge.js findings of the latest scan
  * @param {object[]} [journal]           the job's journal entries
  * @param {object[]} [earlierJudgements] judgements of earlier scans (for the titles of findings now gone)
+ * @param {string} [scanUtc]             when the judged scan finished (a fix is 'fixed' unless a later scan still finds it)
  * @returns {{jr: object, merged: {f: object, out: object}[], tiles: object, findings: object[], findFinding: Function}}
  */
-function mergeWithJournal(findingsIn, journal, earlierJudgements) {
+function mergeWithJournal(findingsIn, journal, earlierJudgements, scanUtc) {
   const jr = readJournal(journal);
   const findings = (Array.isArray(findingsIn) ? findingsIn : []).filter(plain);
   const earlier = (Array.isArray(earlierJudgements) ? earlierJudgements : []).filter((x) => plain(x) && Array.isArray(x.findings));
   const findFinding = (id) => findings.find((f) => f.id === id) || earlier.map((x) => x.findings.find((f) => plain(f) && f.id === id)).filter(Boolean).pop() || null;
+  const scanMs = isStr(scanUtc) && S.isIsoUtc(scanUtc) ? Date.parse(scanUtc) : null;
+  const inLatest = new Set(findings.map((f) => f.id));
+  const ownerOf = (f) => (plain(f.owner) && isStr(f.owner.owner) ? f.owner.owner : isStr(f.owner) ? f.owner : null);
 
   // The merged status of one finding: the journal wins over the scan.
   const outcome = (f) => {
-    const jf = jr.byFinding.get(f.id) || { fixes: [], undone: [], decision: null, interrupted: false };
+    const jf = jr.byFinding.get(f.id) || { fixes: [], undone: [], decision: null, interrupted: false, lastChange: null };
     const fixes = jf.fixes.filter((e) => !NOT_A_ROW.includes(e.actionId));
     if (jf.interrupted) return { status: 'needs-decision', kind: 'interrupted', fixes: [], decision: null };
-    if (fixes.length) return { status: 'fixed', kind: 'fixed', fixes, decision: null };
+    if (fixes.length) {
+      // Wiring review (end-to-end C): one fix does not make the whole finding
+      // fixed when a scan that finished after the last change still finds it
+      // needing a decision (say the service still runs after its start mode
+      // was changed). It needs a decision again; the fixes made stay listed
+      // and can still be put back.
+      const last = jf.lastChange && S.isIsoUtc(jf.lastChange.atUtc) ? Date.parse(jf.lastChange.atUtc) : null;
+      const stillFound = scanMs !== null && last !== null && scanMs > last && inLatest.has(f.id) && f.status === 'needs-decision';
+      if (!stillFound) return { status: 'fixed', kind: 'fixed', fixes, decision: null };
+      if (jf.decision) return { status: 'left', kind: 'left', fixes, decision: jf.decision };
+      return { status: 'needs-decision', kind: 'still-found', fixes, decision: null };
+    }
     if (jf.decision) return { status: 'left', kind: 'left', fixes: [], decision: jf.decision, undone: jf.undone.length > 0 };
     if (f.status === 'fixed') return { status: 'needs-decision', kind: 'undecided', fixes: [], decision: null };   // a fix the journal cannot show is not claimed
+    // Wiring review (end-to-end A): our own tools (Syncro, Splashtop) are not
+    // "left as it is" by anyone; the approved sample shows them as "No action"
+    // and counts only what the technician left. They count as nothing to do.
+    if (f.status === 'left' && ownerOf(f) === 'ours' && !(plain(f.owner) && plain(f.owner.override))) return { status: 'clear', kind: 'ours', fixes: [], decision: null };
     return { status: f.status, kind: jf.undone.length ? 'undone' : f.status, fixes: [], decision: null, undone: jf.undone.length > 0 };
   };
 
@@ -735,6 +762,7 @@ function mergeWithJournal(findingsIn, journal, earlierJudgements) {
  *   computer            { model, serial, windows } for the facts block
  *   recheck             { atUtc, afterRestart, judgement } the "Check again" scan
  *   earlierJudgements   judgements of earlier scans (local extension)
+ *   scanUtc             when the latest scan finished (local extension; see mergeWithJournal)
  *   manifest            evidence\manifest.json, for the evidence panel's counts
  *   largePrint, safePhraseCards, walletFooter, library
  * @returns {{ok: true, data: object}|{ok: false, error: string}}
@@ -755,7 +783,7 @@ function buildReport(input) {
   if (isStr(j.sinceUtc) && j.sinceUtc !== job.sinceUtc) problems.push({ code: 'since-differs' });
 
   // --- the journal and the findings, merged (mergeWithJournal: the engine counts the same way) ---
-  const mj = mergeWithJournal(j.findings, inp.journal, o.earlierJudgements);
+  const mj = mergeWithJournal(j.findings, inp.journal, o.earlierJudgements, o.scanUtc);
   const jr = mj.jr;
   if (!jr.sound && Array.isArray(inp.journal) && inp.journal.length) problems.push({ code: 'journal-unsound' });
   const merged = mj.merged;

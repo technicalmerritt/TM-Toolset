@@ -10,7 +10,7 @@
 //
 // Exposes:
 //   window.tmScamLibrary = { show(), hide() }
-//   window.tmScamCase    = { offer({ typeId, answers, toolName }) }
+//   window.tmScamCase    = { offer({ typeId, answers, toolName, connectHow }) }
 //     offer() shows the technician exactly what will be saved (month, type,
 //     answers, loss band; never a name, an amount or a ticket number) and
 //     saves it through scamCases:add only if they say yes. Resolves
@@ -628,7 +628,8 @@
 
   // Tags exactly as cases.js keeps them: one value for a "pick one" list,
   // a list for a "pick many" list, and only ids the library has.
-  function buildCase(typeId, answers, toolName) {
+  // connectHow: the set-up's "Other ways they connected" ('video', 'phone' or 'unknown').
+  function buildCase(typeId, answers, toolName, connectHow) {
     const a = isObj(answers) ? answers : {};
     const tags = {};
     const rows = [];   // what the technician is shown, in order
@@ -652,14 +653,19 @@
     }
     let tool = remoteToolId(toolName);
     if (!tool && str(toolName).trim() && has('remote_tool', 'other')) tool = 'other';
+    // A video call or a phone's screen shared: the case list's phone-screen-share. "Don't know": not-known.
+    if (!tool && (connectHow === 'video' || connectHow === 'phone') && has('remote_tool', 'phone-screen-share')) tool = 'phone-screen-share';
+    if (!tool && connectHow === 'unknown' && has('remote_tool', 'not-known')) tool = 'not-known';
     if (!tool && a.connected === 'no' && has('remote_tool', 'none')) tool = 'none';
     if (tool) {
       tags.remote_tool = tool;
       rows.push({ title: 'Remote-control program', detail: tool === 'other' ? 'Another program (its name is not saved)' : tagLabel('remote_tool', tool) });
     }
     let loss = str(a.lossBand);
-    if (!loss || !has('loss_band', loss)) loss = has('loss_band', 'not-said') ? 'not-said' : '';
-    rows.push({ title: 'Money lost', detail: loss ? tagLabel('loss_band', loss) : 'Not answered' });
+    const answered = !!loss && has('loss_band', loss);
+    // cases.js needs a band, so an unanswered question is kept as not-said, but shown as what it is.
+    if (!answered) loss = has('loss_band', 'not-said') ? 'not-said' : '';
+    rows.push({ title: 'Money lost', detail: answered ? tagLabel('loss_band', loss) : 'Not answered' });
     return { input: { typeId, tags, lossBand: loss }, rows };
   }
 
@@ -715,7 +721,7 @@
     }
     const title = typeTitle(typeId);
     if (!title) return { saved: false, reason: 'no-type' };
-    const c = buildCase(typeId, o && o.answers, o && o.toolName);
+    const c = buildCase(typeId, o && o.answers, o && o.toolName, str(o && o.connectHow));
     const rows = [{ title: 'Month', detail: thisMonthLong() }, { title: 'Type of scam', detail: title }].concat(c.rows);
     const yes = await askCase(rows);
     if (!yes) return { saved: false, reason: 'declined' };

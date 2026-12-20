@@ -298,12 +298,15 @@ test('the sample: the Syncro note is counts only, from syncro-gate, and may be s
   const d = build(fx);
   assert.equal(d.syncro.mayPost, true);
   assert.equal(d.syncro.why, G.WHY.allowed);
-  assert.deepEqual(d.syncro.counts, { remoteToolsFound: 1, remoteToolsRemoved: 1, newProgramsFound: 2, programsRemoved: 2, filesQuarantined: 1, settingsPutRight: 3, accountsSwitchedOff: 0, findingsLeft: 3, checksNotRun: 1, reinstallAdvised: 1 });
+  // Wiring review (end-to-end A): "left as they are, each with a reason" counts
+  // only what the technician left (1, Remote Desktop), not our own Syncro and
+  // Splashtop, which count as nothing to do (the approved sample: "1 Left as it is").
+  assert.deepEqual(d.syncro.counts, { remoteToolsFound: 1, remoteToolsRemoved: 1, newProgramsFound: 2, programsRemoved: 2, filesQuarantined: 1, settingsPutRight: 3, accountsSwitchedOff: 0, findingsLeft: 1, checksNotRun: 1, reinstallAdvised: 1 });
   assert.ok(Object.values(d.syncro.counts).every((v) => Number.isInteger(v)));
   // Nothing about the customer or the PC is in the Syncro part.
   const s = JSON.stringify(d.syncro);
   for (const x of ['Sam', 'Carter', 'DESKTOP', '5CG1234ABC', 'Supremo', 'svc', 'Users', '48213']) assert.ok(!s.includes(x), x);
-  assert.deepEqual(d.tiles, { 'needs-decision': 0, fixed: 6, left: 3, clear: 8, 'could-not-check': 1, total: 18 });
+  assert.deepEqual(d.tiles, { 'needs-decision': 0, fixed: 6, left: 1, clear: 10, 'could-not-check': 1, total: 18 });
   // Once sent, it may not be sent again.
   const sent = clone(fx); sent.job.syncro.notePostedUtc = '2026-12-16T16:50:00Z';
   assert.equal(build(sent).syncro.mayPost, false);

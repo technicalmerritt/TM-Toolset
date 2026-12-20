@@ -6,7 +6,12 @@
 // back because one finding has more than one target, the screen shows these
 // steps under the finding's own title. They are fixed words: nothing from the
 // finding (a name, a path, an account) is put into them here. The screen shows
-// what the row is about above them.
+// what to look for (actions.js lookForOf: the program, path, service or
+// setting) in a "Look for" box above them, which "shown above" refers to.
+//
+// Nothing found on a customer's PC is ever moved or copied onto the USB stick:
+// the stick goes from PC to PC. A file is kept on the PC, under a name that
+// cannot run, as the real quarantine does (actions-schema.js, Quarantine).
 //
 // One entry for every action id in actions-schema.js ACTION_IDS, plus
 // 'put-back'. A test checks every id has 2 to 5 steps.
@@ -16,12 +21,12 @@ const A = require('./actions-schema.js');
 const BY_HAND = Object.freeze({
   'stop-process': [
     'Open Task Manager (Ctrl+Shift+Esc).',
-    'On the Details tab, find the program named in this row.',
+    'On the Details tab, find the program shown above.',
     'Right-click it and choose End task.',
   ],
   'stop-service': [
     'Press Windows+R, type services.msc and press Enter.',
-    'Find the service named in this row and double-click it.',
+    'Find the service shown above and double-click it.',
     'Select Stop, then OK.',
   ],
   'disconnect-network': [
@@ -31,21 +36,21 @@ const BY_HAND = Object.freeze({
   ],
   'remove-program': [
     'Open Settings > Apps > Installed apps.',
-    'Find the program named in this row.',
+    'Find the program shown above.',
     'Select the three dots beside it, choose Uninstall and follow its steps.',
     'Then run Check again to see that it has gone.',
   ],
   'quarantine-file': [
-    'Open File Explorer at the folder shown in this row.',
-    'Make a folder on the USB stick for this job, if there is not one.',
-    'Move the file named in this row into that folder (cut, then paste).',
-    'Then run Check again.',
+    'Make a folder called TM Quarantine on the same drive as the file (for example C:\\TM Quarantine). Never use the USB stick.',
+    'Open File Explorer at the folder shown above and move the file into TM Quarantine (cut, then paste).',
+    'Rename it so it cannot run: add .tmq to the end of its name.',
+    'Then run Check again. Delete the folder after 30 days if nothing needed it.',
   ],
   'remove-defender-exclusion': [
     'Open Windows Security > Virus & threat protection.',
     'Under Virus & threat protection settings, select Manage settings.',
     'Under Exclusions, select Add or remove exclusions.',
-    'Remove the exclusion shown in this row.',
+    'Remove the exclusion shown above.',
   ],
   'resume-windows-update': [
     'Open Settings > Windows Update.',
@@ -53,7 +58,7 @@ const BY_HAND = Object.freeze({
   ],
   'remove-lockin-policy': [
     'Press Windows+R, type gpedit.msc and press Enter (or regedit on Home editions).',
-    'Find the policy shown in this row and set it back to Not configured.',
+    'Find the policy shown above and set it back to Not configured.',
     'Sign out and back in, then run Check again.',
   ],
   'switch-off-remote-desktop': [
@@ -67,46 +72,46 @@ const BY_HAND = Object.freeze({
   ],
   'remove-startup-entry': [
     'Open Task Manager (Ctrl+Shift+Esc) and go to Startup apps.',
-    'Find the entry named in this row.',
+    'Find the entry shown above.',
     'Right-click it and choose Disable.',
   ],
   'remove-startup-shortcut': [
     'Press Windows+R, type shell:startup and press Enter.',
     'Also look in shell:common startup the same way.',
-    'Move the shortcut named in this row into a folder on the USB stick for this job.',
+    'Move the shortcut shown above into a TM Quarantine folder on the PC\'s own drive (never the USB stick), and add .tmq to the end of its name.',
   ],
   'disable-scheduled-task': [
     'Press Windows+R, type taskschd.msc and press Enter.',
-    'Find the task named in this row in the Task Scheduler Library.',
+    'Find the task shown above in the Task Scheduler Library.',
     'Right-click it and choose Disable.',
   ],
   'disable-service': [
     'Press Windows+R, type services.msc and press Enter.',
-    'Find the service named in this row and double-click it.',
+    'Find the service shown above and double-click it.',
     'Set Startup type to Disabled, select Stop if it is running, then OK.',
   ],
   'remove-hosts-line': [
     'Open Notepad as administrator.',
     'Open C:\\Windows\\System32\\drivers\\etc\\hosts (choose All files).',
-    'Copy the file to the USB stick first, then delete the line shown in this row and save.',
+    'Save a copy first as hosts.tm-backup in the same folder (never on the USB stick), then delete the line shown above and save.',
   ],
   'remove-port-proxy': [
     'Open Command Prompt as administrator.',
     'Type netsh interface portproxy show all to see the forwarding rules.',
-    'Delete the rule shown in this row with netsh interface portproxy delete, using the same address and port.',
+    'Delete the rule shown above with netsh interface portproxy delete, using the same address and port.',
   ],
   'disable-firewall-rule': [
     'Press Windows+R, type wf.msc and press Enter.',
-    'Under Inbound Rules, find the rule for the program shown in this row.',
+    'Under Inbound Rules, find the rule for the program shown above.',
     'Right-click it and choose Disable Rule.',
   ],
   'disable-account': [
     'Press Windows+R, type lusrmgr.msc and press Enter (or use Settings > Accounts > Other users on Home editions).',
-    'Open the account named in this row.',
+    'Open the account shown above.',
     'Tick Account is disabled, then OK. Never switch off the account the customer uses.',
   ],
   'delete-expired-quarantine': [
-    'Open the quarantine folder from an earlier visit, shown in this row.',
+    'Open the quarantine folder from an earlier visit, shown above.',
     'Check the files are more than 30 days old.',
     'Delete them, then empty the Recycle Bin.',
   ],

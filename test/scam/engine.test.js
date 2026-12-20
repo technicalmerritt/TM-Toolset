@@ -221,8 +221,11 @@ test('the sample, start to finish: quick check, scan, five decisions, one put ba
   assert.equal(r2.counts['could-not-check'], 1, 'the security log that only reaches back part way');
   assert.deepEqual(r2.findings.filter((f) => f.status === 'needs-decision').map((f) => f.id).sort(),
     ['change:lockin.task-manager', 'change:remote-desktop', 'change:update-paused', EXCLUSION, WINHELPER, 'tool:supremo'].sort());
-  // Ours is left alone and offered nothing.
-  for (const id of ['tool:syncro', 'tool:splashtop']) { assert.equal(byId(scan.data, id).status, 'left'); assert.deepEqual(byId(scan.data, id).offers, []); }
+  // Ours is left alone and offered nothing. Wiring review (end-to-end A):
+  // ours counts as "No action" (merged status 'clear', outcome 'ours'), not as
+  // "Left as it is", which is only what the technician left with a reason
+  // (the approved sample shows "1 Left as it is" with Syncro and Splashtop listed).
+  for (const id of ['tool:syncro', 'tool:splashtop']) { assert.equal(byId(scan.data, id).status, 'clear'); assert.equal(byId(scan.data, id).outcome, 'ours'); assert.equal(byId(scan.data, id).scanStatus, 'left'); assert.deepEqual(byId(scan.data, id).offers, []); }
   assertScreenSafe(scan.data, 'full scan');
   // The stored scan holds no subdomain, and the stored judge input none either.
   for (const name of fs.readdirSync(path.join(w.store.scamRoot, jobId))) {
@@ -281,7 +284,8 @@ test('the sample, start to finish: quick check, scan, five decisions, one put ba
   assert.equal(after5.findings.find((f) => f.id === 'change:remote-desktop').leftReason, 'The customer uses Remote Desktop to reach a work computer.');
   assert.equal(after5.counts['needs-decision'], 1, 'Task Manager still needs a decision');
   assert.equal(after5.counts.fixed, 4);
-  assert.equal(after5.counts.left, 3, 'ours twice, and Remote Desktop');
+  // Wiring review (end-to-end A): ours is not counted as left; only Remote Desktop, which the technician left.
+  assert.equal(after5.counts.left, 1, 'Remote Desktop only');
 
   // --- put one back: the Windows Update pause ---
   const updRow = after5.findings.find((f) => f.id === 'change:update-paused');
@@ -311,10 +315,17 @@ test('the sample, start to finish: quick check, scan, five decisions, one put ba
   // The exclusion and the quarantined program are gone from the PC: still counted, as fixed.
   assert.equal(r3.findings.find((f) => f.id === EXCLUSION).status, 'fixed');
   assert.equal(r3.findings.find((f) => f.id === WINHELPER).status, 'fixed');
-  assert.equal(r3.findings.find((f) => f.id === 'tool:supremo').status, 'fixed');
+  // Wiring review (end-to-end C): switching Supremo's service off did not stop
+  // it (the fake PC, like a real one, still shows it running and installed), so
+  // the check again still finds it: it needs a decision again, and the fix made
+  // stays listed and can still be put back. It is no longer claimed as fixed.
+  const sup3 = r3.findings.find((f) => f.id === 'tool:supremo');
+  assert.equal(sup3.status, 'needs-decision');
+  assert.equal(sup3.outcome, 'still-found');
+  assert.equal(sup3.putBack.length, 1);
   // The put-back pause is there again, and needs a decision.
   assert.equal(r3.findings.find((f) => f.id === 'change:update-paused').status, 'needs-decision');
-  assert.equal(r3.counts['needs-decision'], 2);
+  assert.equal(r3.counts['needs-decision'], 3);
 
   // --- step 6: the report data ---
   const rep = await E1.reportData({ jobId, typeId: 'fake-support-number', answers: { pretendedToBe: 'device-maker', pretendedName: 'HP', channel: 'search-result', connected: 'yes', paymentMethod: 'debit-card', lossBand: 'under-100', seen: ['card-number'], phoneInvolved: false, workUse: false }, technician: { name: 'Alex Green' }, options: { customerName: 'Sam Carter', computer: { model: 'HP Laptop 15', serial: '5CG1234ABC', windows: 'Windows 11 Home 25H2' } } });
@@ -322,7 +333,7 @@ test('the sample, start to finish: quick check, scan, five decisions, one put ba
   assertScreenSafe(rep.data, 'report');
   const reportText = JSON.stringify(rep.data);
   assert.match(reportText, /We checked again on/);
-  assert.match(reportText, /2 things still to deal with/);
+  assert.match(reportText, /3 things still to deal with/);
   assert.match(reportText, /Changed, then put back as it was/);
   assert.match(reportText, /The customer uses Remote Desktop to reach a work computer\./);
 
@@ -330,6 +341,8 @@ test('the sample, start to finish: quick check, scan, five decisions, one put ba
   await fix('change:lockin.task-manager', 'remove-lockin-policy');
   const left2 = await E1.runAction({ jobId, findingId: 'change:update-paused', actionId: 'leave', reason: 'The customer will let Windows update tonight.' });
   assert.equal(left2.ok, true);
+  const left3 = await E1.runAction({ jobId, findingId: 'tool:supremo', actionId: 'leave', reason: 'Its service is switched off; the customer will have it removed at the shop.' });
+  assert.equal(left3.ok, true, JSON.stringify(left3));
   assert.equal((await E1.markClean({ jobId, couldNotCheckAccepted: true, confirmed: true })).code, 'not-clean-yet', 'the last fix came after the last scan');
   const final = await E1.checkAgain({ jobId, profilePath: PROFILE, toolName: 'supr', workPc: false });
   assert.equal(final.data.results.counts['needs-decision'], 0);
@@ -340,8 +353,9 @@ test('the sample, start to finish: quick check, scan, five decisions, one put ba
   const clean = await E1.markClean({ jobId, couldNotCheckAccepted: true, confirmed: true });
   assert.equal(clean.ok, true, JSON.stringify(clean));
   assert.equal(clean.data.job.state, 'clean');
-  // Fixed: Supremo's service, the exclusion, the quarantined program, Task Manager. Left: ours twice, Remote Desktop, the update pause.
-  assert.deepEqual(clean.data.counts, { 'needs-decision': 0, fixed: 4, left: 4, clear: final.data.results.counts.clear, 'could-not-check': 1 });
+  // Fixed: the exclusion, the quarantined program, Task Manager. Left: Remote Desktop, the update pause and Supremo
+  // (its service was switched off but it is still there). Ours is "No action", counted with clear: wiring review end-to-end A and C.
+  assert.deepEqual(clean.data.counts, { 'needs-decision': 0, fixed: 3, left: 3, clear: final.data.results.counts.clear, 'could-not-check': 1 });
   // Once clean, no fix may start.
   assert.equal((await E1.runAction({ jobId, findingId: 'tool:supremo', actionId: 'stop-service' }, { confirmed: true })).ok, false);
 
@@ -352,7 +366,7 @@ test('the sample, start to finish: quick check, scan, five decisions, one put ba
   assert.equal(preview.ok, true, JSON.stringify(preview));
   assert.deepEqual(preview.data.counts, {
     remoteToolsFound: 1, remoteToolsRemoved: 0, newProgramsFound: 1, programsRemoved: 0, filesQuarantined: 1,
-    settingsPutRight: 3, accountsSwitchedOff: 0, findingsLeft: 4, checksNotRun: 1, reinstallAdvised: preview.data.counts.reinstallAdvised,
+    settingsPutRight: 3, accountsSwitchedOff: 0, findingsLeft: 3, checksNotRun: 1, reinstallAdvised: preview.data.counts.reinstallAdvised,
   });
   const posted = [];
   const sent = await E1.sendSyncroNote({ jobId, post: async (n) => { posted.push(n); return { ok: true }; } });

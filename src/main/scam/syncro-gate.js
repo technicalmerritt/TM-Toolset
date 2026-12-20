@@ -30,13 +30,13 @@
 // then see a refusal and need a plain message.
 //
 // src/main/main.js (IPC handlers that write to Syncro)
-//   6145  ipcMain.handle('syncro:postScan')      -> syncro.postComment at 6152 (Issue Scan note)
-//   6163  ipcMain.handle('syncro:postNote')      -> syncro.postComment at 6166 (every tab's note: the main choke point)
-//   6176  ipcMain.handle('syncro:upsertProduct') -> syncro.upsertProduct at 6179
-//   6196  ipcMain.handle('syncro:addTicketPart') -> quote-check.js ticketPartHandler (upsertProduct at quote-check.js:182, add_line_item)
-//   6197  ipcMain.handle('syncro:createEstimate')-> quote-check.js estimateHandler (createEstimate at quote-check.js:232)
-//   6343  ipcMain.handle('agent:install')        -> runs Syncro's installer, which enrols this PC in Syncro
-//   6626  ipcMain.handle('syncro:createAsset')   -> syncro.createAsset at 6643
+//   6145  handler 'syncro:postScan'      -> syncro.postComment at 6152 (Issue Scan note)
+//   6163  handler 'syncro:postNote'      -> syncro.postComment at 6166 (every tab's note: the main choke point)
+//   6176  handler 'syncro:upsertProduct' -> syncro.upsertProduct at 6179
+//   6196  handler 'syncro:addTicketPart' -> quote-check.js ticketPartHandler (upsertProduct at quote-check.js:182, add_line_item)
+//   6197  handler 'syncro:createEstimate'-> quote-check.js estimateHandler (createEstimate at quote-check.js:232)
+//   6343  handler 'agent:install'        -> runs Syncro's installer, which enrols this PC in Syncro
+//   6626  handler 'syncro:createAsset'   -> syncro.createAsset at 6643
 //   Modules main.js registers that write to Syncro:
 //   6080  syncro-ticket-ipc.js: 'syncro:setTicketStatus' (104), 'syncro:timerStart' (132), 'syncro:timerStop' (143)
 //   6082  rescue/rescue-ipc.js: 'rescue:upload' (345) -> rescue/upload.js:146 syncro.postComment

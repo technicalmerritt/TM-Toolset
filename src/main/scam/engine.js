@@ -262,8 +262,8 @@ function createEngine(deps) {
   }
 
   /** The judgement with the journal merged in: statuses, tiles and headline as the screen, the report and the note count them. */
-  function mergedOf(j, entries) {
-    const mj = RM.mergeWithJournal(j.findings, entries);
+  function mergedOf(j, entries, scanUtc) {
+    const mj = RM.mergeWithJournal(j.findings, entries, undefined, scanUtc);
     const standing = mj.jr.putBackable;
     const rows = mj.merged.map((m) => {
       const backs = standing.filter((e) => e.findingId === m.f.id).map((e) => ({ entrySeq: e.seq, actionId: e.actionId, label: 'Put back', says: A.ACTIONS[e.actionId].putBack }));
@@ -279,8 +279,10 @@ function createEngine(deps) {
     return Object.assign({}, j, { findings: rows, counts: tiles, summary: J.summarise(rows, tiles, j.checks), journalSound: mj.jr.sound, interrupted: mj.jr.interrupted.length });
   }
 
+  const scanUtcOf = (l) => (l && l.scan && typeof l.scan.finishedUtc === 'string' ? l.scan.finishedUtc : undefined);
+
   function viewOf(l, j) {
-    const m = mergedOf(j, l.entries);
+    const m = mergedOf(j, l.entries, scanUtcOf(l));
     return forScreen({
       job: l.job,
       scanNumber: l.scan ? l.scan.number : null,
@@ -351,6 +353,49 @@ function createEngine(deps) {
     return { number: saved.data.number, runs };
   }
 
+  /**
+   * A clean job whose note was sent, and whose new scan found something: start
+   * a new job for the same PC, account, date and ticket, put that scan in it,
+   * then close the old one (closed as clean). The new job is made first, so
+   * there is never a moment with no open job while something is unsettled.
+   * Returns { l } (the new job loaded) or { error }.
+   */
+  async function rollToNewJob(l) {
+    const old = l.job;
+    const nj = await store.createJob({ computerName: old.computerName, profileSid: old.profileSid, profileName: old.profileName, sinceUtc: old.sinceUtc, ticketNumber: old.ticketNumber });
+    if (!nj.ok) return { error: fromStore(nj) };
+    const newId = nj.data.job.jobId;
+    const extra = { finishedUtc: l.scan.finishedUtc };
+    if (isPlainObject(l.scan.judgeInput)) extra.judgeInput = l.scan.judgeInput;
+    const saved = await store.saveScan(newId, l.scan.checks, extra);
+    if (!saved.ok) return { error: saved.code === 'forbidden-content' || saved.code === 'scan-too-big' ? fromStore(saved) : fail('scan-not-saved') };
+    await store.closeJob(old.jobId);   // a failure leaves it clean, which keeps nothing open: the new job holds the gate shut
+    let nl = await load(newId, true);
+    if (nl.error) return { error: nl.error };
+    // What the technician left as it is in the old job, with a reason, is
+    // still left in the new one: the same reason, marked as carried over, so
+    // only what is new needs a decision. A fix is not carried over (its put
+    // back stays with the old job's journal).
+    const carried = mergedOf(judgeStored(old, l.scan), l.entries, scanUtcOf(l)).findings
+      .filter((f) => f.outcome === 'left' && typeof f.leftReason === 'string' && f.leftReason.trim());
+    const fresh = new Set(mergedOf(judgeStored(nl.job, nl.scan), nl.entries, scanUtcOf(nl)).findings.filter((f) => f.status === 'needs-decision').map((f) => f.id));
+    let seq = nl.entries.length;
+    for (const f of carried) {
+      if (!fresh.has(f.id)) continue;
+      const entry = {
+        v: A.JOURNAL_VERSION, jobId: newId, seq: seq + 1, atUtc: nowUtc(), phase: 'decision', intentSeq: null,
+        actionId: 'leave', findingId: f.id, target: null, before: null, after: null, result: null, reverses: null,
+        reason: ('Carried over from the last job: ' + f.leftReason.trim()).slice(0, A.REASON_MAX_CHARS),
+      };
+      let line;
+      try { line = A.journalLine(entry); } catch (_) { continue; }
+      const w = await store.appendJournal(newId, entry, line);
+      if (w.ok) seq += 1;
+    }
+    if (seq !== nl.entries.length) { nl = await load(newId, true); if (nl.error) return { error: nl.error }; }
+    return { l: nl };
+  }
+
   async function scanAndView(jobId, a, collectors, extra) {
     const l0 = await load(jobId, false);
     if (l0.error) return l0.error;
@@ -359,13 +404,25 @@ function createEngine(deps) {
     if (s.error) return s.error;
     let l = await load(jobId, true);
     if (l.error) return l.error;
-    const j = judgeStored(l.job, l.scan);
+    let j = judgeStored(l.job, l.scan);
     // A clean job whose new scan finds something that needs a decision is open again.
-    if (l.job.state === 'clean' && mergedOf(j, l.entries).counts['needs-decision'] > 0) {
+    let moved = null;
+    if (l.job.state === 'clean' && mergedOf(j, l.entries, scanUtcOf(l)).counts['needs-decision'] > 0) {
       const re = await store.reopenJob(jobId);
       if (re.ok) { l = await load(jobId, true); if (l.error) return l.error; }
+      else if (re.code === 'note-already-sent') {
+        // Wiring review (end-to-end E): the note already told Syncro this PC
+        // was clean, so this job cannot open again. Something new was found,
+        // so Syncro posting must be shut again: a new job is started for this
+        // PC with this scan in it, and this one is closed as clean.
+        const nj = await rollToNewJob(l);
+        if (nj.error) return nj.error;
+        l = nj.l;
+        j = judgeStored(l.job, l.scan);
+        moved = { fromJobId: jobId, why: 'The Syncro note for the last job was already sent, so a new job was started for what this check found. Syncro posting is off again until this PC is marked clean.' };
+      }
     }
-    return done(Object.assign(viewOf(l, j), { collectors: s.runs }, extra || {}));
+    return done(Object.assign(viewOf(l, j), { collectors: s.runs }, moved ? { movedToNewJob: moved } : {}, extra || {}));
   }
 
   /**
@@ -412,7 +469,7 @@ function createEngine(deps) {
     const l = await load(jobId, true);
     if (l.error) return l;
     const j = judgeStored(l.job, l.scan);
-    const m = mergedOf(j, l.entries);
+    const m = mergedOf(j, l.entries, scanUtcOf(l));
     const row = m.findings.find((f) => f.id === findingId) || null;
     const raw = j.findings.find((f) => f.id === findingId) || null;
     return { l, j, m, row, raw };
@@ -576,7 +633,7 @@ function createEngine(deps) {
     const x = isPlainObject(a) ? a : {};
     const l = await load(x.jobId, true);
     if (l.error) return l.error;
-    const m = mergedOf(judgeStored(l.job, l.scan), l.entries);
+    const m = mergedOf(judgeStored(l.job, l.scan), l.entries, scanUtcOf(l));
     const counts = {};
     for (const k of S.FINDING_STATUSES) counts[k] = m.counts[k];
     const r = await store.markClean(x.jobId, { counts, couldNotCheckAccepted: x.couldNotCheckAccepted === true, confirmed: x.confirmed === true });
@@ -601,11 +658,12 @@ function createEngine(deps) {
     const lastChange = results.length ? results[results.length - 1].atUtc : null;
     const options = Object.assign({}, isPlainObject(x.options) ? x.options : {});
     options.earlierJudgements = earlier;
+    options.scanUtc = scanUtcOf(l);
     const host = isPlainObject(l.scan.judgeInput) && isPlainObject(l.scan.judgeInput.host) ? l.scan.judgeInput.host : null;
     if (options.utcOffsetMinutes === undefined && host && typeof host.utcOffsetMinutes === 'number') options.utcOffsetMinutes = host.utcOffsetMinutes;
     // The latest scan is the "check again" when it came after the last change and there was a scan before it.
     if (l.scan.number > 1 && lastChange && Date.parse(l.scan.finishedUtc) > Date.parse(lastChange)) {
-      options.recheck = { atUtc: l.scan.finishedUtc, afterRestart: x.afterRestart === true, judgement: mergedOf(j, l.entries) };
+      options.recheck = { atUtc: l.scan.finishedUtc, afterRestart: x.afterRestart === true, judgement: mergedOf(j, l.entries, scanUtcOf(l)) };
     }
     const man = await store.readManifest(l.job.jobId);
     if (man.ok) options.manifest = man.data;
@@ -629,7 +687,7 @@ function createEngine(deps) {
   async function mergedJudgementFor(jobId) {
     const l = await load(jobId, true);
     if (l.error) return l;
-    return { l, judgement: mergedOf(judgeStored(l.job, l.scan), l.entries) };
+    return { l, judgement: mergedOf(judgeStored(l.job, l.scan), l.entries, scanUtcOf(l)) };
   }
 
   /** The note as it would be sent (counts only), for the screen to show first. Sends nothing. */

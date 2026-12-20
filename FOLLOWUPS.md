@@ -4438,15 +4438,16 @@ Fix release: Syncro agent install passes the customer's policy folder
 failure, and Download installer keeps the installer in a "Do not open" folder
 with a ticket-named .cmd. See §40 for the bench checks still needed.
 
-## 41. Scam recovery (engine, second-stage checks, fixes; not wired in, not released)
+## 41. Scam recovery (engine, checks, screen and library wired in; fixes switched off; not released)
 
-Branch `feat/scam` (local, in a worktree). **None of this is in the app yet.**
-- No IPC channel, no preload entry and no tab.
-- No change to `main.js`, `preload.js`, the renderer, `package.json`,
-  `ps-runner.js` or `update/`.
-- Not in any release zip, and the version was not bumped.
-- The second sample was approved on 20 December, but the screens have not been
-  built yet.
+Branch `feat/scam` (local, in a worktree). **Wired into the app, not released.**
+- The "Scam recovery" tab (under Diagnose), its IPC channels, the preload
+  entries, the library, the safe phrase cards and the report PDF are in. See
+  41h for what is wired and 41i for the bench list before fixes are turned on.
+- **Every fix is switched off** by `src/main/scam/release-flags.js`
+  (`FIXES_ENABLED: false`). Turning that to `true` is the only change needed
+  to turn fixes on, and only after 41i.
+- Not in any release zip, `package.json` not bumped, `update/` not touched.
 
 **Nothing here has run on Windows.** Every PowerShell script was parsed, and
 run under PowerShell 7 on Linux against stubs. That proves the parsing and the
@@ -4755,8 +4756,20 @@ Collectors only read. `act.ps1` changes the PC.
   from the stored scan forgets it. The job store needs a field for it before
   the screens offer that choice.
 - **"Disconnect from the internet" is never offered** on a finding. It exists
-  in `act.ps1` and `actions.js`, but no finding produces it. The screens need
-  a Make safe button that calls it directly.
+  in `act.ps1` and `actions.js`, but no finding produces it and no engine call
+  runs it on its own. Make safe shows the by-hand steps only.
+- **Make safe "Stop now" needs a job (41d.9).** With the wiring fixes, a quick
+  check with a job no longer saves into the job (it would drop the full scan's
+  findings), so there is still nothing for Stop to act on before step 3. Make
+  safe shows the by-hand steps; that is the release-1 behaviour.
+- **One damaged job on the stick keeps Syncro posting shut** for that PC (and,
+  in WinPE, for every PC) until it is removed in "Data on this stick". Fails
+  closed on purpose; the screen does not yet say which job is the problem.
+- **The Syncro timer and other tabs** only see the plain "scam job is open"
+  refusal; they do not link to the Scam recovery tab.
+- **Review findings not seen:** the second wiring review's list was cut off in
+  the hand-over after its item N4. Anything after N4 was not seen, so not
+  fixed or answered.
 - **"After a restart" is not stored.** `reportData({afterRestart})` takes it
   from the caller each time.
 - `collect-accounts.ps1` has no 32-bit (Wow64) guard (bench item 10).
@@ -4795,6 +4808,100 @@ Collectors only read. `act.ps1` changes the PC.
    check starts (`scan.js:169-176`). Send it to the screen as progress only.
 
 ### 41g. Before this can ship
-The screens (the approved sample), one IPC channel per call with its handler,
-the saved-subdomain setting in Connections, bench items 1 to 4 at least, and
-only then a release.
+Bench items 1 to 4 (41c) at least, then a release with fixes still switched
+off. Fixes are turned on only after 41i, in a later release.
+
+### 41h. What is wired (0.94.0 candidate)
+- `src/main/scam-ipc.js` registers 36 channels (23 `scam:*`, 10 `scamLib:*`,
+  3 `scamCases:*`) and the `scam:progress` event; `preload.js` exposes
+  `window.scam` and `window.scamLib`. Each channel has exactly one handler.
+- **Fixes off:** `scam:runAction` (any fix) and `scam:putBack` are refused
+  with `code: 'fixes-off'` in main before any dialog, engine call or
+  PowerShell. Leave (with a reason) and taking it back still work. Every fix
+  button is shown disabled with that reason, and one "Do it by hand" box per
+  row gives the steps (`by-hand.js`) and what to look for (`actions.js`
+  `lookFor`: the program, path, service or setting from the stored scan).
+- **A job belongs to the PC it was started on.** On another PC, and always in
+  WinPE, a job can only be listed (as another PC's job) and closed: results,
+  checks, actions, mark clean, the report, the note and saving answers are
+  refused with `code: 'other-pc'`.
+- **The PC's facts** (model, serial, Windows) are saved in the job's
+  `setup.json` when it starts, and the report uses those, never the facts of
+  the PC it is printed on.
+- **The set-up answers** (type, who, paid, lost, seen, how they connected)
+  are saved with the job (`scam:saveAnswers`, `setup.json`) and come back when
+  the job is carried on. They stay on the stick: never logged, synced or put in
+  the note.
+- **The report page to print** is written in the job's `report` folder on the
+  stick, not the PC's temp folder; a page left by a crash is swept at start.
+- **Syncro gate:** every other tab's Syncro write asks `gateForPc`. In WinPE
+  any open or unreadable job on the stick keeps it shut (the computer name
+  there is never the customer PC's).
+- **Once the note is sent,** a check again that finds something new starts a
+  new job for that PC with that scan, carries over what was left (with the
+  same reason, marked "Carried over from the last job"), closes the old job,
+  and keeps Syncro shut until the new job is marked clean.
+- **Our own tools** (Syncro, Splashtop) count as "Nothing found" with a "No
+  action" tag, not as "Left as it is".
+- **One fix is not "fixed"** while a later check still finds the thing: the
+  row needs a decision again with its other fixes. A decision made before a
+  later change is void.
+- Mark clean and Close job wait while a check or change runs; marking an
+  already-clean job says so.
+
+### 41i. Bench list before FIXES_ENABLED is turned on
+Do this on a spare PC or a VM with a snapshot, never a customer's PC, with a
+dev build where `release-flags.js` says `true`. For every fix:
+1. Set up the condition (below), take a snapshot.
+2. Run the full check; the row shows with the fix offered.
+3. Run the fix and read the confirm words: they must match what happens.
+4. Check in Windows itself (the screen named below) that it changed, and
+   nothing else did.
+5. Check again: the row reads Fixed, or needs a decision again if the thing
+   is still there.
+6. Put back (where offered): Windows shows it as before; check again shows
+   the row again.
+7. Open the job folder: `journal.jsonl` has the intent and the result, and
+   nothing from the customer's PC was copied to the stick.
+
+The condition and the Windows screen for each fix:
+- **stop-process**: a remote tool running (AnyDesk portable). Task Manager >
+  Details. Our own TM Toolset and Syncro processes must be refused.
+- **stop-service**: a remote tool's service running. services.msc.
+- **disable-service**: same service; start type Disabled, then put back to
+  its old start type (including Automatic (Delayed)).
+- **disconnect-network**: not offered on a finding yet (41e); test only when
+  a button calls it.
+- **remove-program**: a remote tool installed with an uninstall entry.
+  Settings > Apps. Must be refused when the identity is not certain. No put
+  back (say so on screen).
+- **quarantine-file**: a stray .exe in Downloads. The file moves to
+  `%ProgramData%\TM Toolset\Quarantine\<jobId>\` as `.tmq`, folder locked
+  to SYSTEM and Administrators (check the ACL; the SDDL was from memory). A
+  file on the stick or a USB drive must be refused. Put back restores it.
+- **delete-expired-quarantine**: change the PC clock past the keep-until date;
+  only our own quarantine files go.
+- **remove-defender-exclusion**: add a path exclusion. Windows Security >
+  Exclusions. Tamper Protection on: the fix must say it could not.
+- **resume-windows-update**: pause updates. Settings > Windows Update.
+- **remove-lockin-policy**: set DisableTaskMgr (and a registry-tools policy)
+  for the account. Task Manager opens again after sign-out and in.
+- **switch-off-remote-desktop**: Remote Desktop on. Settings > System >
+  Remote Desktop.
+- **remove-proxy**: a manual proxy and a setup script for the account.
+  Settings > Network > Proxy.
+- **remove-startup-entry**: a Run key value. Task Manager > Startup apps.
+- **remove-startup-shortcut**: a shortcut in shell:startup. It must stay on
+  the PC (never the stick).
+- **disable-scheduled-task**: a task that starts the tool. Task Scheduler.
+- **remove-hosts-line**: a bad hosts line. Only that line goes; the copy is
+  kept on the PC.
+- **remove-port-proxy**: `netsh interface portproxy add v4tov4 ...`. Check
+  with `netsh interface portproxy show all`.
+- **disable-firewall-rule**: an inbound allow rule for the tool. wf.msc.
+- **disable-account**: a new local admin account. lusrmgr.msc. The
+  customer's own account and the last admin must be refused.
+
+Then once more on a non-English Windows (the locked folder is set by SID),
+and once with the stick pulled out half way through a fix: the job must say
+the fix was interrupted, and Check again must show the true state.
