@@ -8,6 +8,8 @@ Part of the tool list in rmm-db.json is derived from LOLRMM
   Source:   https://github.com/magicsword-io/LOLRMM
   Licence:  Apache License, Version 2.0
             https://www.apache.org/licenses/LICENSE-2.0
+            The full, unchanged text is in LICENSE-lolrmm-apache-2.0.txt
+            beside this file (fetched from apache.org on 20 December 2026).
   Snapshot: https://lolrmm.io/api/rmm_tools.json, 358 entries,
             downloaded 20 December 2026
 
@@ -31,6 +33,10 @@ Changes made to the LOLRMM data (this file is NOT a copy of it):
     ("sha256:..."). The matcher compares hashes, so the entry still
     works and this public file names no individual.
   - Where one file name was listed for two tools it was left on one.
+
+rmm-db.json is a modified work: the changes above were made by TM Toolset
+in December 2026. It is distributed under the Apache License 2.0, and
+this notice must be kept with it.
 
 LOLRMM is provided under the Apache License 2.0 "AS IS", without
 warranties or conditions of any kind. Its authors do not endorse

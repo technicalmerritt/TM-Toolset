@@ -4438,168 +4438,363 @@ Fix release: Syncro agent install passes the customer's policy folder
 failure, and Download installer keeps the installer in a "Do not open" folder
 with a ticket-named .cmd. See §40 for the bench checks still needed.
 
-## 41. Scam checker engine (groundwork; not wired in, not released)
+## 41. Scam recovery (engine, second-stage checks, fixes; not wired in, not released)
 
-Branch `feat/scam-engine`. **Nothing here is in the app yet**: no IPC channel,
-no preload entry, no tab, no change to `main.js`, `preload.js`, the renderer,
-`package.json` or `update/`. It is not in any release zip and the version was
-not bumped. The owner has not approved the screens, so there is no UI.
+Branch `feat/scam` (local, in a worktree). **None of this is in the app yet.**
+- No IPC channel, no preload entry and no tab.
+- No change to `main.js`, `preload.js`, the renderer, `package.json`,
+  `ps-runner.js` or `update/`.
+- Not in any release zip, and the version was not bumped.
+- The second sample was approved on 20 December, but the screens have not been
+  built yet.
+
+**Nothing here has run on Windows.** Every PowerShell script was parsed, and
+run under PowerShell 7 on Linux against stubs. That proves the parsing and the
+logic only, not how Windows behaves.
 
 ### 41a. What exists
-All under `src/main/scam/` (engine) and `test/scam/` (tests):
-- `schema.js`: the contract. The 16 checks, the three collectors and their time
-  limits, the one result shape `{id, status, rows, coverageFrom, ms, error,
-  notes}`, the failure codes, the validators, and `stripMainOnly`, which removes
-  the Syncro subdomain before anything leaves the main process.
-- `collect-quick.ps1`, `collect-remote.ps1`, `collect-new.ps1`: the read-only
-  collectors (running programs and services; remote tools, their start-up
-  entries, files, logs and the Syncro agent; what is new since the chosen date).
-  They share one block, byte for byte; a test fails if the copies drift.
-- `identify.js` + `rmm-db.json` (+ `NOTICE-lolrmm.txt`): names a remote tool
-  from a file, service or installed entry, at four levels of certainty.
-- `owner.js`: whose a tool is (ours, the customer's, unknown, someone else's).
-- `timeline.js`: reads the tools' own log lines into sessions.
-- `judge.js`: turns check results into findings, counts, a headline, a row per
-  check and reinstall advice. A check that failed is never shown as clear.
-- `scan.js`: runs the collectors through `ps-runner.js` (unchanged), settles
-  every check, compares the Syncro subdomain in main, strips it, and calls the
-  judge. Exported for a future IPC handler; nothing calls it today. It logs
-  nothing.
+Everything is under `src/main/scam/` (code) and `test/scam/` (tests).
+
+**First stage: is a remote tool on the PC?**
+- `schema.js`: the contract.
+- `collect-quick.ps1`, `collect-remote.ps1`, `collect-new.ps1`: read-only
+  collectors.
+- `identify.js`, `rmm-db.json` and `owner.js`: which tool it is, and whose.
+- `timeline.js`: when the tool was used.
+- `judge.js`: turns the checks into findings.
+
+**Second stage: settings and accounts**
+- `collect-settings.ps1`: Defender, exclusions, antivirus, Windows Update,
+  services, Remote Desktop, firewall, SmartScreen, UAC, lock-in policies,
+  blocked tools, Winlogon, recovery, boot, Safe Mode, encryption, devices and
+  the recycle bin.
+- `collect-accounts.ps1`: local accounts, groups, audit settings, sign-ins,
+  remote sign-ins, cleared logs, auto-logon (present or not, never the value),
+  proxy, hosts file, DNS, port proxies and browser extensions.
+- `judge-settings.js`: the judgement for those checks.
+- `windows-support.json`: Windows builds and their end-of-support dates.
+
+**Fixes**
+- `actions-schema.js` and `actions.js` plan and check every fix.
+- `act.ps1` makes the change, one fix per run.
+- There are 19 fixes, listed at `act.ps1:81-101`.
+  - Each one checks the PC again before it acts.
+  - Put back is offered for every fix of kind "put-back" or "quarantine".
+- `job.js` keeps the job on the stick:
+  - the job folder, with its stored scans (including the judge's inputs);
+  - the journal (intent, then result, then decision);
+  - the hosts-file copy and the quarantine records;
+  - the job states: open, clean, closed.
+- `syncro-gate.js`: no Syncro posting while a scam job is open, and then one
+  note with counts only.
+- `report-model.js`: the customer report data. Its `mergeWithJournal` is also
+  used by the engine.
+- The fixture `case-supremo-helpline` follows the approved sample.
+
+**Joined in this stage**
+- `scan.js` runs all five collectors one after another, within one budget
+  (`SCAN_BUDGET_MS` = 15 minutes, `scan.js:54`).
+  - A collector that cannot get at least 30 seconds is not started. Its checks
+    read "timed out" and are never shown as clear.
+  - It returns the judge's inputs, so a scan can be judged again later from
+    what was stored.
+  - The time zone is filled in from `collect-new`.
+- `engine.js` is **the single doorway** the IPC layer will call. Section 41f
+  lists its calls.
+  - Every judgement is made from the stored scan, with the journal merged in.
+  - Only fixes with exactly one target are offered on a first-stage finding.
+  - Everything is passed through `forScreen`, which removes the Syncro
+    subdomain, the protect list, the job folder path and the judge's inputs.
+- `judge.js`: each evidence line now carries the scan rows behind it, so the
+  engine can offer fixes.
+- `LICENSE-lolrmm-apache-2.0.txt`: the full Apache 2.0 text (the canonical
+  file from apache.org, ASCII).
+  - `NOTICE-lolrmm.txt` points to it.
+  - The notice says `rmm-db.json` is a modified work, and lists what was
+    changed.
 
 ### 41b. What was tested, and how
-- `node --check` on all 31 JS files: pass. PowerShell parse of all 22 `.ps1`
-  files (collectors, stubs, harnesses, fixtures): 0 problems. No non-ASCII
-  character in any `.ps1`.
-- `node --test test/scam/`: 508 tests, 508 pass, 0 fail, with PowerShell 7
-  available (`TM_TEST_PWSH`). Without it: 508 tests, 380 pass, 0 fail, 128
-  skipped (the skipped ones are the PowerShell cases).
-- **The collectors have never run on Windows.** They were run under PowerShell
-  7 on Linux against stubs for the registry, WMI, the event log and the file
-  system. That proves parsing and logic only. Fixtures are made up (Sam Carter,
-  DESKTOP-7Q2K, `.example` addresses).
-- `scan.js` was tested with a fake runner. With the real runner on Linux it
-  gives "PowerShell could not be started" for every check, as it should.
+- `node --check` on every JS file in `src/main/scam` and `test/scam`: pass.
+- PowerShell parse of all 51 `.ps1` files there: 0 problems.
+- No non-ASCII character in any `.ps1` file.
+- `node --test test/scam/`, with and without PowerShell 7 (`TM_TEST_PWSH`):
+  see the counts at the end of this subsection.
+- `node --test test/scam-library/` with `TM_PWSH`: 304 tests, 303 pass,
+  0 fail, 1 skipped. The skipped test needs `TM_BACKED_HANDOVER`.
+- `test/scam/engine.test.js` walks the approved sample end to end:
+  - a real job store in a temporary folder;
+  - a fake PowerShell runner, built from the Supremo fixture;
+  - quick check, full scan, three fixes, a leave with a reason, a quarantine,
+    a put back, check again, the report, mark clean, the Syncro note sent once
+    (counts only, no names), and a second send refused;
+  - a put back after the note was sent is refused.
+- The review findings from all three adversarial suites were reproduced and
+  then fixed or rejected. Any test whose expectation was wrong was corrected
+  with a comment saying why; none was deleted.
+- The fixes (`act.ps1`) have only been run against a fake PC (stubs). **No fix
+  has changed a real Windows PC yet.**
+
+- Counts on 20 December, after the last change:
+  - With PowerShell 7.4.6 (`DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+    TM_TEST_PWSH=<pwsh>`): **1067 tests, 1067 pass, 0 fail, 0 skipped.**
+  - Without it: **900 tests, 659 pass, 0 fail, 241 skipped.** The skipped
+    tests are the PowerShell cases. With PowerShell, more cases are listed
+    from the PowerShell fixtures, which is why the totals differ.
 
 ### 41c. Bench list (needs a real Windows PC), most important first
-Run each collector by hand first: set `TM_SCAM_INPUT` to the JSON that
-`schema.collectorEnv()` builds, then
-`powershell -NoProfile -ExecutionPolicy Bypass -File collect-quick.ps1`.
-All three are read-only.
+**Every item that changes a PC is tried first on a spare Windows PC, never on a
+customer's.** To run a collector by hand:
+1. Set `TM_SCAM_INPUT` to the JSON that `schema.collectorEnv()` builds.
+2. Run `powershell -NoProfile -ExecutionPolicy Bypass -File <script>`.
 
-1. **Run all three collectors on Windows PowerShell 5.1, elevated, on a
-   Windows 10 and a Windows 11 PC.** Check each prints one JSON object that
-   passes `schema.validateCollectorOutput`, that every check has a status, and
-   how long each takes against its budget. `collect-quick.ps1:1`,
-   `collect-remote.ps1:1`, `collect-new.ps1:1`.
-2. **A file Windows refuses to show must not read as "not there".**
+Collectors only read. `act.ps1` changes the PC.
+
+1. **Every fix, done and then put back, on a spare PC (changes the PC).**
+   The handlers start at `act.ps1:1261`.
+   - For each fix: run it from a real scan, then check that:
+     - the change is made;
+     - the result is written to the journal;
+     - Put back restores exactly what was there.
+   - Each fix and where it is:
+
+     | Fix | Line |
+     |---|---|
+     | stop-process | `act.ps1:1261` |
+     | stop-service | `act.ps1:1311` |
+     | disable-service | `act.ps1:1333` |
+     | disconnect-network | `act.ps1:1373` |
+     | remove-program (waits up to 10 minutes for the uninstaller) | `act.ps1:1455` |
+     | quarantine-file | `act.ps1:1638` |
+     | remove-startup-shortcut | `act.ps1:1660` |
+     | remove-defender-exclusion | `act.ps1:1682` |
+     | the four settings fixes | `act.ps1:1721`, `act.ps1:1788` |
+     | remove-startup-entry | `act.ps1:1791` |
+     | disable-scheduled-task | `act.ps1:1828` |
+     | remove-hosts-line | `act.ps1:1927` |
+     | remove-port-proxy | `act.ps1:2016` |
+     | disable-firewall-rule | `act.ps1:2046` |
+     | disable-account | `act.ps1:2075` |
+     | delete-expired-quarantine | `act.ps1:2141` |
+
+   - Also check:
+     - The re-check refuses when the thing changed after the scan.
+     - TM Toolset's own folders and processes, and the shop's Syncro agent,
+       are refused (`protect`).
+2. **Writing the hosts file (changes the PC).** `Write-TmFileBytes`
+   (`act.ps1:1026`) writes a temporary file, then calls `[IO.File]::Replace`.
+   On Windows 10 and 11, with Defender watching the hosts file, check:
+   - the write works;
+   - the permissions and attributes are kept;
+   - no `.tm-*.tmp` file is left behind.
+3. **The quarantine folder lock (changes the PC).** `New-TmLockedFolder` and
+   `Test-TmLockedFolder` (`act.ps1:996-1011`).
+   - Check that only SYSTEM and Administrators can open it.
+   - Check that a quarantined exe cannot be run from there.
+   - Check that a put back restores the file with its original permissions.
+     The quarantine record stores `sddl: null` from the engine
+     (`engine.js:531`); `act.ps1` reads the permissions itself.
+4. **Run all five collectors on Windows PowerShell 5.1, elevated, on a Windows
+   10 PC and a Windows 11 PC.**
+   - Check that each prints one JSON object that passes
+     `schema.validateCollectorOutput`.
+   - Check that every check has a status.
+   - Time each collector, and **measure the whole scan against the 15-minute
+     budget** (`scan.js:286-312`).
+   - Collectors: `collect-quick.ps1`, `collect-remote.ps1`, `collect-new.ps1`,
+     `collect-settings.ps1`, `collect-accounts.ps1`.
+5. **A file Windows refuses to show must not read as "not there".**
    `Get-FileItem` / `Test-FileUnread` in the shared block
    (`collect-remote.ps1:431-445`, `collect-quick.ps1:418-432`,
-   `collect-new.ps1:454-468`). `Test-Path` is believed to answer false, with no
-   error, for a path inside a folder that cannot be looked into. Make a folder
-   that Administrators are denied, put an exe in it, point a service at it, and
-   check the row says the file could not be read and the check is "failed".
-3. **Warnings must not land on stdout in front of the JSON.** The preferences
-   at `collect-remote.ps1:75-80` (same lines in the shared block of the other
-   two). Under `-File` on 5.1, force a warning (a module that warns on load)
-   and confirm stdout still starts at the first `{`.
-4. **Time limits.** `-OperationTimeoutSec` (`$CimTimeoutSec`,
-   `collect-remote.ps1:254`) is on every WMI call, but `Get-AuthenticodeSignature`
-   (`collect-remote.ps1:502`), `Get-WinEvent` (`collect-remote.ps1:907`,
-   `collect-new.ps1:858`) and the task-folder walk (`collect-remote.ps1:1097`)
-   cannot be interrupted. Time them on a slow PC with a spinning disk. If the
-   whole script is killed at its limit, the checks that had finished are lost
-   too (`scan.js:60` reports every check of that script as timed out): decide
-   whether the scripts should print each check as it finishes.
-5. **Tool log paths, layouts and encodings.** Every path in `$ToolLogs`
-   (`collect-remote.ps1:1345`) is desk research. Install Supremo, AnyDesk,
-   TeamViewer and RustDesk on a spare PC, make one session with each, and check
-   the files are found and the lines are read. `Read-LogLines`
-   (`collect-remote.ps1:1424-1427`) reads UTF-8 first and re-reads as UTF-16
-   when the text is full of NULs: confirm with each tool's real log. Whether a
-   log's times are local or UTC is also unconfirmed (`timeline.js:170`).
-6. **The Syncro agent row.** Service names, the registry key and the
-   `shop_subdomain` and `uuid` values (`collect-remote.ps1:1567-1610`) are
-   research. On a PC with our agent: the row is found in the right registry
-   view, `serviceRunning` is true, and after the comparison in main the agent
-   is labelled ours. On a PC with a stranger's agent (a second Syncro trial):
-   labelled someone else's. Confirm the subdomain never appears in the judge's
-   output or a log.
-7. **Scheduled tasks that run as the customer.** `collect-remote.ps1:1117`
-   assumes the task file holds the account's SID in `<UserId>`. Check with
-   OneDrive's own update task: its program path under `%LOCALAPPDATA%` should
-   resolve into the chosen account's folder, scope "profile".
-8. **The compatibility record (newprog.pca), Windows 11 22H2 and 24H2.**
-   `collect-new.ps1:1646-1679`: the file names, the two layouts, lower-cased
-   paths with `%USERNAME%`, and UTC times. Also `collect-new.ps1:1663`: that a
-   disabled PcaSvc really stops the files being written. And
-   `collect-new.ps1:1757`: a record that simply stopped long ago still reads as
-   "empty"; a staleness test was tried and taken out because it was a guess.
-   Work out a sound one from real files.
-9. **What newprog.files searches, and what it costs.** The folder list at
-   `collect-new.ps1:1438-1491` now includes Public, ProgramData and
-   Windows\Temp. Time it on a real PC with a full ProgramData; check the
-   depths. Program Files, the rest of Windows, other accounts and other drives
-   are still not searched (`collect-new.ps1:1412`); the screen must say so.
-10. **Constrained Language.** The comment at `collect-remote.ps1:145` says
-    AppLocker and WDAC cause it; whether Smart App Control does is not
-    confirmed. On a PC with Smart App Control on, run a collector and see
-    whether every check says "constrained-language".
-11. **Firewall rule dates.** `$FirewallAddedIds` (`collect-new.ps1:1781`) is
-    2004 / 2097 / 2071. Add a rule on Windows 10 and on 11 and see which event
-    is written; 2099 is left out on purpose as "changed" (`collect-new.ps1:1778`).
-12. **The 3000-event cap on service installs** (`collect-remote.ps1:904`).
-    See how far back 3000 events reach on a PC that has been in use for years,
-    and that the note appears when the cap is hit.
-13. **The download mark (Zone.Identifier).** `Get-ZoneText`
-    (`collect-remote.ps1:809`, `collect-new.ps1:842`) must tell "no mark" from
-    "could not read" on 5.1, and on a FAT or exFAT stick where there are no
-    marks at all.
-14. **Account names in error text.** `Hide-Account` (`collect-remote.ps1:586`)
-    removes the chosen account's folder from errors and notes. Check an error
-    that names another account's folder, and a non-English Windows.
-15. **The account folder.** `collect-remote.ps1:684-689` takes it from
-    ProfileList. Check an account whose folder was renamed and one with a
-    redirected Desktop or Downloads (OneDrive backup on).
-16. **The clock test.** `$ToolBuiltUtc` (`collect-new.ps1:930`) is a fixed date;
-    it must be moved forward at each release, or set at build time.
-17. **Quick Assist.** The research names Security event 5058 as a possible mark
-    of a Quick Assist session. Nothing reads it (`collect-remote.ps1:1345` is
-    where it would go). Run a Quick Assist session and see what is written.
-18. **`scan.js` with the real runner on Windows.** `failKind` (`scan.js:60`)
-    recognises ps-runner's rejections by the start of the message
-    (`src/main/ps-runner.js:78-181`). Run a real scan, then one with a 1 ms
-    limit and one with a script renamed, and check each reads correctly.
-19. **Who a running program runs as.** `GetOwnerSid`
-    (`collect-quick.ps1:814`) per process, within its time share: check the
-    note appears when the limit is reached and that protected processes do not
-    fail the check.
+   `collect-new.ps1:454-468`). Make a folder that Administrators are denied,
+   put an exe in it, point a service at it, then check that:
+   - the row says the file could not be read;
+   - the check is "failed".
+6. **Microsoft Defender and the antivirus list.**
+   - `productState` is decoded at `judge-settings.js:636` (our own reading):
+     check it with Defender on, with Defender off, and with a second
+     antivirus installed.
+   - Passive mode (`judge-settings.js:651-666`): install a trial antivirus,
+     uninstall it, and check that "Nothing is protecting this PC" appears only
+     when nothing is on.
+   - Tamper protection: `collect-settings.ps1:1259`.
+7. **Services and device events are read oldest first.**
+   `Get-EventsOldest` (`collect-settings.ps1:1031`) is used for services
+   (`collect-settings.ps1:1481`) and for devices
+   (`collect-settings.ps1:1824`). On a PC that has been in use for years,
+   check:
+   - the window starts at the chosen date;
+   - the cap note appears when the cap is hit.
+8. **Time zone and the clocks going forward or back.** Only the EU/UK zones
+   in `EU_RULE_ZONES` (`judge-settings.js:286`) get daylight-saving rules.
+   - On a UK PC, check that a date from the summer and one from the winter
+     both show the right local time.
+   - Check that `timeZoneId` from `collect-new` matches the Windows zone
+     name.
+9. **The date a registry key last changed.** `RegQueryInfoKeyW`
+   (`collect-settings.ps1:294-312`) reads when a key was last written. The
+   Terminal Server key (`collect-settings.ps1:799-802`) may be rewritten by
+   Windows itself (updates, restarts), which would make "switched on, on
+   <date>" wrong. Compare the key's date after a Windows update.
+10. **Accounts and groups.**
+    - `Get-LocalGroupMember` fails when a member's account has gone.
+      `collect-accounts.ps1:1227-1272` reads those members another way: test
+      by deleting an account that was in Administrators.
+    - ProfileList (`collect-accounts.ps1:1149`).
+    - **32-bit PowerShell:** `collect-accounts.ps1` has no Wow64 guard. Run
+      it from 32-bit PowerShell and check that it refuses or reads the
+      64-bit view (`collect-accounts.ps1:181`).
+11. **Browser extension dates and manifests.** `collect-accounts.ps1:1684-1888`.
+    - Install an extension in Chrome and in Edge, then check that the folder
+      dates read as the install date.
+    - Check that a OneDrive-only manifest is not downloaded (the
+      "cloudManifests" count).
+12. **Warnings must not land on stdout in front of the JSON.** The preferences
+    are at `collect-remote.ps1:75-80` (the same lines in each copy of the
+    shared block). Under `-File` on 5.1, force a warning and confirm that
+    stdout still starts at the first `{`.
+13. **Time limits within a collector.** These calls cannot be interrupted:
+    - `Get-AuthenticodeSignature` (`collect-remote.ps1:502`);
+    - `Get-WinEvent` (`collect-remote.ps1:907`, `collect-new.ps1:858`);
+    - the task-folder walk (`collect-remote.ps1:1097`).
 
-### 41d. Decisions for the owner
-1. **Named people in the signer list.** Some remote tools are signed with a
-   certificate issued to a private person. `rmm-db.json` now holds those as
-   `sha256:` hashes of the name (`identify.js:111-116`), so no person's name is
-   in the list. The plain names are still in earlier commits of this unpushed
-   branch: squash-merge it if they must never reach GitHub.
-2. A program whose arrival date cannot be read firmly now makes the headline
-   "could not check" (`judge.js:1020`). Stricter, and it will show more often.
-3. One unreadable file now fails its whole check (item 2 above). Stricter on
-   purpose; say if a note would be enough.
-4. Remote-sounding utilities from routine publishers (HP, Dell, Lenovo support
-   tools) are no longer shown as findings (`judge.js:99`, `judge.js:136`).
-5. Splashtop's own log is not read, so "Splashtop came with our Syncro" rests
-   on dates alone (`owner.js:186-212`). Splashtop SOS still shares one entry
-   with the Streamer in `rmm-db.json`; a second copy is caught by the
-   stray-copy rule instead. Say if SOS should be an entry of its own.
-6. A stray copy means a copy in the account folders, Windows\Temp, the
-   recycle bin or the top of a drive (`judge.js:350`, `judge.js:725`). A copy
-   dropped in ProgramData is not counted as stray.
-7. The LOLRMM list is Apache-2.0. `NOTICE-lolrmm.txt` credits it; the full
-   licence text has not been added to the repository.
-8. `collect-new.ps1` also reports context (Windows updates in the window, this
-   tool's own footprint, whether the clock looks wrong). `scan.js` passes it on
-   checked; the judge does not use it yet.
+    Time them on a slow PC with a spinning disk. A script that is killed at
+    its limit loses the checks it had finished, because `scan.js:70` maps
+    that to "timed out" for all of its checks.
+14. **Tool log paths, layouts and encodings.**
+    - Every path in `$ToolLogs` (`collect-remote.ps1:1345`) comes from desk
+      research. Install Supremo, AnyDesk, TeamViewer and RustDesk on a spare
+      PC, make one session with each, and check that the logs are found and
+      read.
+    - `Read-LogLines` is at `collect-remote.ps1:1424-1427`.
+    - Whether log times are local or UTC is not confirmed
+      (`timeline.js:170`).
+15. **The Syncro agent row** (`collect-remote.ps1:1567-1610`).
+    - On a PC with our agent, it should read as ours.
+    - On a PC with a stranger's agent, it should read as someone else's.
+    - Confirm the subdomain never appears in the output or a log.
+16. **Scheduled tasks that run as the customer** (`collect-remote.ps1:1117`).
+    Check with OneDrive's own update task.
+17. **The compatibility record on Windows 11 22H2 and 24H2**
+    (`collect-new.ps1:1646-1679`, `collect-new.ps1:1757`).
+18. **What newprog.files searches, and what it costs.** The folders are at
+    `collect-new.ps1:1438-1491`. What is not searched
+    (`collect-new.ps1:1412`) must be said on screen.
+19. **Constrained Language.** Does Smart App Control cause it
+    (`collect-remote.ps1:145`)?
+20. **Firewall rule dates.** The event ids are 2004, 2097 and 2071
+    (`collect-new.ps1:1781`).
+21. **The 3000-event cap on service installs** (`collect-remote.ps1:904`).
+22. **The download mark (Zone.Identifier)** (`collect-remote.ps1:809`,
+    `collect-new.ps1:842`). Test on NTFS, FAT and exFAT.
+23. **Account names in error text.** `Hide-Account` is at
+    `collect-remote.ps1:586`. Test on a non-English Windows.
+24. **An account folder that was renamed or redirected**
+    (`collect-remote.ps1:684-689`).
+25. **The clock test.** `$ToolBuiltUtc` (`collect-new.ps1:930`) must be moved
+    forward at each release.
+26. **Quick Assist and Security event 5058.** Nothing reads it yet.
+27. **`scan.js` with the real runner.** `failKind` (`scan.js:70`) and
+    ps-runner's messages (`src/main/ps-runner.js:78-181`). Test:
+    - a real scan;
+    - a scan with a 1 ms limit;
+    - a scan with a script renamed.
+28. **Who a running program runs as.** `GetOwnerSid` is at
+    `collect-quick.ps1:814`.
+29. **The Windows build list.** The build numbers and end dates in
+    `windows-support.json` were written from memory and are marked
+    `buildSure`. Check them against Microsoft's release pages.
 
-### 41e. Before this can ship
-The screens (sample first, then approval), one IPC channel with its handler,
-the saved-subdomain setting in Connections, the bench list above, and only
-then a release.
+### 41d. Decisions for the owner (the default that was built)
+1. **Signer names.** The engine branch was squashed (d436fba) before it was
+   pushed, so the plain names of the private signers never reached GitHub.
+   `rmm-db.json` holds them only as `sha256:` hashes. Nothing to decide.
+2. **Scan budget:** 15 minutes for the whole scan, with at least 30 seconds
+   for each collector (`scan.js:54-55`). Say if a slow PC needs longer.
+3. **Daylight-saving rules for the UK and EU zones only.** Built: dates on a
+   PC in any other zone use the offset at scan time. Fine for a UK shop.
+4. **The organisation** is taken only from the "this is a work PC" answer
+   (`workPc`), never guessed from the PC.
+5. **Process Explorer:** it may replace Task Manager without being a finding
+   only when it sits in a folder that only administrators can write to
+   (`judge-settings.js:917`).
+6. **Deleted accounts:** worded as in the sample ("Items were deleted
+   from ...").
+7. **New programs** are offered Remove and Quarantine, as in the sample. The
+   first-stage judge marks them `offerRemoval: false` (`judge.js:1099`), but
+   the engine still offers the fixes. Remove is refused unless the program's
+   identity is certain.
+8. **A fix with more than one target is held back, not guessed.** The screen's
+   request is `{jobId, findingId, actionId, reason?}`, with no row. So when one
+   finding has, for example, two copies of the same file, Quarantine is listed
+   in `offersWithheld` and the technician does it by hand (`engine.js:151-191`).
+   In the Supremo fixture this holds back Stop program (×2) and Quarantine
+   (×2). Remove is not offered there because Supremo is a portable copy with no
+   uninstall entry.
+
+   Option: add a `rowKey` to the request so that each target can be chosen.
+9. **A job is needed before Make safe.** A quick check without a job only
+   reads, and saves nothing. Stop and Disconnect need a job, and a job needs
+   the "since" date, which is chosen in step 2. Suggested default (for the
+   screens; the engine allows both): create the job first, with the date the
+   customer gives for the call, then run the quick check on it.
+10. A program whose arrival date cannot be read firmly makes the headline
+    "could not check" (`judge.js:1020`). Stricter, and it will show more
+    often.
+11. One unreadable file fails its whole check. Stricter on purpose.
+12. Remote-sounding utilities from routine publishers (HP, Dell, Lenovo) are
+    not shown as findings (`judge.js:99`, `judge.js:136`).
+13. "Splashtop came with our Syncro" rests on dates alone
+    (`owner.js:186-212`). Splashtop SOS shares one entry with the Streamer.
+14. A stray copy is one in the account folders, Windows\Temp, the recycle bin
+    or the top of a drive. A copy in ProgramData does not count.
+15. **The quarantine note** in `act.ps1` was made plainer but left as "done":
+    the file was moved, so "done" is true.
+
+### 41e. Not done yet (known gaps)
+- **The technician's "whose is this" choice is not stored.** Judging again
+  from the stored scan forgets it. The job store needs a field for it before
+  the screens offer that choice.
+- **"Disconnect from the internet" is never offered** on a finding. It exists
+  in `act.ps1` and `actions.js`, but no finding produces it. The screens need
+  a Make safe button that calls it directly.
+- **"After a restart" is not stored.** `reportData({afterRestart})` takes it
+  from the caller each time.
+- `collect-accounts.ps1` has no 32-bit (Wow64) guard (bench item 10).
+
+### 41f. What the wiring stage must do
+1. In main, create the store once:
+   `job.createStore({ dataRoot: <data folder on the stick>, forbidden: () => [subdomain], secrets: () => [syncro token] })`.
+2. Create the engine:
+   `engine.createEngine({ store, runner: runPowerShellScript, protect: () => ({ appRoots, pids, paths, windowsDir, sids }), shopSubdomain: () => <saved subdomain or null> })`.
+   - `protect` and `shopSubdomain` are main-only.
+   - `jobFolderPath` is main-only too. Never send it to the renderer.
+3. Give each engine call one IPC channel with one handler. Every call returns
+   `{ ok: true, data }` or `{ ok: false, code, error, why? }`, already cleaned
+   by `forScreen`. Calls, in the order a job uses them:
+   - `createJob({ computerName, profileSid, profileName, sinceUtc, ticketNumber? })`
+   - `quickCheck({ jobId, profilePath, toolName? })`
+   - `fullScan({ jobId, profilePath, toolName?, workPc?, onProgress? })`
+   - `listActions({ jobId, findingId })`
+   - `prepareAction({ jobId, findingId, actionId, reason? })`, which gives the
+     words to show
+   - `runAction(req, { confirmed: true })`. A leave or undo-leave goes through
+     the same call; a leave needs a reason.
+   - `putBack({ jobId, entrySeq, reason? }, { confirmed: true })`
+   - `checkAgain(...)`, with the same arguments as `fullScan`
+   - `reportData({ jobId, answers, typeId, technician, afterRestart, options })`
+   - `markClean({ jobId, couldNotCheckAccepted, confirmed })`
+   - `syncroNotePreview(jobId)`
+   - `sendSyncroNote({ jobId, post })`
+   - `results(jobId)`, `listJobs()` and `closeJob(jobId)`, at any time
+4. `profilePath` comes from ProfileList for the chosen SID. Never use
+   `%USERPROFILE%`.
+5. **Every other tab's Syncro handler** must first ask
+   `syncroGateForPc({ computerName: os.hostname() })` and refuse to post while
+   a scam job is open on this PC.
+6. `onProgress` is called with `{ collector, n, total, checkId }` as each
+   check starts (`scan.js:169-176`). Send it to the screen as progress only.
+
+### 41g. Before this can ship
+The screens (the approved sample), one IPC channel per call with its handler,
+the saved-subdomain setting in Connections, bench items 1 to 4 at least, and
+only then a release.
