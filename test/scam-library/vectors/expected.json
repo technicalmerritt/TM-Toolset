@@ -1,0 +1,1392 @@
+{
+ "note": "Test files for the Backed pack, format version 1. \"expect\" is \"ok\" or the code of the first fault; \"where\" says which line or value. A tray must accept and refuse the same files; its own wording for the reason may differ. TEST WORDING, not approved for members. Made by make-vectors.js: do not edit by hand.",
+ "format": "tm-backed-scam-pack",
+ "version": 1,
+ "allowedNumbers": [
+  "01923 549008",
+  "159",
+  "0300 123 2040",
+  "101",
+  "999",
+  "7726",
+  "60599",
+  "0808 223 1133",
+  "0800 111 6768"
+ ],
+ "vectors": [
+  {
+   "file": "good-01-alert-type-tips.txt",
+   "expect": "ok",
+   "where": "",
+   "note": "The usual test pack: an alert linked to a scam type, three lines, two tips.",
+   "bytes": 794,
+   "sha256": "7c3c2b9dda524a376476a0c9abbf6bfbef45aadeb4d543f943ce6395140aa0c1"
+  },
+  {
+   "file": "good-02-tips-only.txt",
+   "expect": "ok",
+   "where": "",
+   "note": "No alert section. Twelve tips, the most allowed.",
+   "bytes": 898,
+   "sha256": "4ff996587ee79e5bf6c22a731d635d13ebea2bda46d88b2cc9d235163a9d1760"
+  },
+  {
+   "file": "good-03-alert-no-type-no-tips.txt",
+   "expect": "ok",
+   "where": "",
+   "note": "An alert with no scam type and no tips. It ends in the month it was made.",
+   "bytes": 350,
+   "sha256": "c03cb962358f4058e2212e95e342263da1bbad07eacdb3fe65a5805ecd3445e7"
+  },
+  {
+   "file": "good-04-nothing-in-it.txt",
+   "expect": "ok",
+   "where": "",
+   "note": "No alert and no tips. Valid, and the tray shows its built-in tips.",
+   "bytes": 151,
+   "sha256": "4d19f39ec3790e72f60e4bd7cf66d3a2d5eb8e1ea0a27756fa08ebee5b7d81c4"
+  },
+  {
+   "file": "good-05-everything-at-its-limit.txt",
+   "expect": "ok",
+   "where": "",
+   "note": "Heading 60, message 300, type id 48, type title 90, five lines of 200, twelve tips of 160. The biggest pack there can be: 3,752 bytes.",
+   "bytes": 3752,
+   "sha256": "863318a6bd66816b443dabc3ae729f83c32735b5ae29b5221db74926f8f200b3"
+  },
+  {
+   "file": "good-06-every-contact-number.txt",
+   "expect": "ok",
+   "where": "",
+   "note": "Each allowed number, written exactly as in the contacts table, with words between them.",
+   "bytes": 535,
+   "sha256": "6bed15b86600b312a4a83c4c6bddf91d7fdaa054fa0c105a0306fb08beb1f2ce"
+  },
+  {
+   "file": "good-07-ordinary-numbers.txt",
+   "expect": "ok",
+   "where": "",
+   "note": "Numbers that are not phone numbers: a Windows version, 2-step, a key name, a sum, a year, the network O2.",
+   "bytes": 540,
+   "sha256": "8a73f3fd8bc8a10349f94dee3ebc190da7681a086a1daff121cc4e5d28b50710"
+  },
+  {
+   "file": "good-08-alert-runs-three-months.txt",
+   "expect": "ok",
+   "where": "",
+   "note": "Made in December 2026, ends March 2027: the longest an alert may run.",
+   "bytes": 794,
+   "sha256": "5758cc88684c20e38fd76b369b9d119c2ae910cb0961e2d280f6ad689f2788ec"
+  },
+  {
+   "file": "good-09-punctuation.txt",
+   "expect": "ok",
+   "where": "",
+   "note": "Every punctuation mark a pack may carry.",
+   "bytes": 243,
+   "sha256": "4e19ddb0d54a5a7c6e1b1205f8dbfd4643fce1e02521516fb06be2df131857e4"
+  },
+  {
+   "file": "good-11-three-contact-numbers-in-a-row.txt",
+   "expect": "ok",
+   "where": "",
+   "note": "Three contact numbers with a word between each. Nothing else is in the chain, so it is fine.",
+   "bytes": 250,
+   "sha256": "eb45cdd7d937aee9d04c81872de7650c25dad4181490ebd6ee1fec7907f5024e"
+  },
+  {
+   "file": "good-10-five-lines.txt",
+   "expect": "ok",
+   "where": "",
+   "note": "Five \"how it works\" lines, the most allowed.",
+   "bytes": 858,
+   "sha256": "7f3a2418b3fbaf7c93ac55bcdc342d7fbc4b15170c07004dd8a15ab7fee7b3ac"
+  },
+  {
+   "file": "bad-file-01-hash-mismatch.txt",
+   "expect": "hash-mismatch",
+   "where": "",
+   "note": "One letter changed after the pack was made.",
+   "bytes": 794,
+   "sha256": "fd37f9534c8d10a459047bc6a98f6e4078276a850068002e8f4bfba6ddfd7c0f"
+  },
+  {
+   "file": "bad-file-02-empty.txt",
+   "expect": "file-size",
+   "where": "",
+   "note": "An empty file.",
+   "bytes": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "file": "bad-file-03-tiny.txt",
+   "expect": "file-size",
+   "where": "",
+   "note": "A few bytes that are not a pack.",
+   "bytes": 7,
+   "sha256": "cd2eca3535741f27a8ae40c31b0c41d4057a7a7b912b33b9aed86485d1c84676"
+  },
+  {
+   "file": "bad-file-04-too-big.txt",
+   "expect": "file-size",
+   "where": "",
+   "note": "More than 4,096 bytes.",
+   "bytes": 5182,
+   "sha256": "e3d6e902c039c144449160905c376fc95fec71701c2d3bc2fa742f4b5e75a2b0"
+  },
+  {
+   "file": "bad-file-05-cut-short.txt",
+   "expect": "no-check-line",
+   "where": "",
+   "note": "The last 40 bytes are missing.",
+   "bytes": 754,
+   "sha256": "738565c5711f4aee9d892f3746723a2ae31597db7b6d517f53ade42d51a311ae"
+  },
+  {
+   "file": "bad-file-06-lf-line-endings.txt",
+   "expect": "no-check-line",
+   "where": "",
+   "note": "Every line ends LF, not CR LF (as a Unix editor would save it).",
+   "bytes": 776,
+   "sha256": "d11667e0d5cae308e1a0b1354ba5492bc0013176f129b1366c8979d222f4575b"
+  },
+  {
+   "file": "bad-file-07-one-lf-line.txt",
+   "expect": "line-endings",
+   "where": "line 15",
+   "note": "One line inside ends LF only. The check line was worked out to match.",
+   "bytes": 793,
+   "sha256": "f3e7ec47980384934be41d16e7c4ba9bf3591767e9caf3c065caa3700d3fa38e"
+  },
+  {
+   "file": "bad-file-08-lone-cr-in-text.txt",
+   "expect": "line-endings",
+   "where": "line 16",
+   "note": "A carriage return in the middle of a tip.",
+   "bytes": 759,
+   "sha256": "81224edbb9dc83eba8539a915d55d755188d8de51998f9f1529cee105db54728"
+  },
+  {
+   "file": "bad-file-09-no-final-line-end.txt",
+   "expect": "no-check-line",
+   "where": "",
+   "note": "The last CR LF is missing.",
+   "bytes": 792,
+   "sha256": "ffe9728bb728a2634431002f4baa26afc1982cb6492c729c1a4bc00002adfb0e"
+  },
+  {
+   "file": "bad-file-10-utf8-bom.txt",
+   "expect": "not-ascii",
+   "where": "byte 1",
+   "note": "A good pack with a UTF-8 byte order mark in front.",
+   "bytes": 797,
+   "sha256": "2a34896c76a54e092dce4de53c2f63f7249079e0d80a5b6ab376c1fd1f57164c"
+  },
+  {
+   "file": "bad-file-11-utf16.txt",
+   "expect": "not-ascii",
+   "where": "byte 1",
+   "note": "A good pack saved as UTF-16 with a byte order mark, the way status.ini is written.",
+   "bytes": 1590,
+   "sha256": "3d4608a1a4fa8c4c2fc8e8ad46fd45bc2b9dd81a73ea2008b270190c3d1d3dbd"
+  },
+  {
+   "file": "bad-file-12-curly-quotes-utf8.txt",
+   "expect": "not-ascii",
+   "where": "byte 649",
+   "note": "Curly quotes as UTF-8 bytes in a tip.",
+   "bytes": 763,
+   "sha256": "74e77a5c49f211ddbb6f6355eae206b69488a018f4695b7e0fc36722027ea11a"
+  },
+  {
+   "file": "bad-file-13-pound-sign-byte.txt",
+   "expect": "not-ascii",
+   "where": "byte 651",
+   "note": "A pound sign as one Latin-1 byte.",
+   "bytes": 771,
+   "sha256": "cdaf2b466fd613e0f38206e0abd490dc1436e943177c31d74d5b97e318b5e0e0"
+  },
+  {
+   "file": "bad-file-14-nul-byte.txt",
+   "expect": "control-character",
+   "where": "byte 680",
+   "note": "A NUL byte in a tip.",
+   "bytes": 794,
+   "sha256": "100fde23307e7bbfb84b6cfd6149ca76807dce5ff90bb4187328ecb98860b236"
+  },
+  {
+   "file": "bad-file-15-tab-byte.txt",
+   "expect": "control-character",
+   "where": "byte 680",
+   "note": "A tab in a tip.",
+   "bytes": 794,
+   "sha256": "ae9e1179bf73d6348e9822b1a58298907e92654ee4fa3258f38da06aa9e3f779"
+  },
+  {
+   "file": "bad-file-16-escape-byte.txt",
+   "expect": "control-character",
+   "where": "byte 680",
+   "note": "An escape character in a tip.",
+   "bytes": 794,
+   "sha256": "4b0f7b3126b967b3c41a90e36d43b691a72e47204c701e0dbb6bbe6a51cfb5ef"
+  },
+  {
+   "file": "bad-file-17-delete-byte.txt",
+   "expect": "control-character",
+   "where": "byte 680",
+   "note": "A DEL character in a tip.",
+   "bytes": 794,
+   "sha256": "7fdc559408e5d85fd5415272db1585119ede77134b5c44dceeac5c64f1376e97"
+  },
+  {
+   "file": "bad-file-18-old-json-format.txt",
+   "expect": "no-check-line",
+   "where": "",
+   "note": "The earlier draft format: one line of JSON.",
+   "bytes": 247,
+   "sha256": "7ec0baf96fa206c786e94fb58ff601ed669464ab41e65f5b341fbc4dd0448890"
+  },
+  {
+   "file": "bad-file-19-hash-in-capitals.txt",
+   "expect": "no-check-line",
+   "where": "",
+   "note": "The check value in upper-case hex. It must be lower case.",
+   "bytes": 794,
+   "sha256": "68e1a08191676bfe18c42d1b3bcfb26dd00414bc4b604273169eb9ecd44fd5a6"
+  },
+  {
+   "file": "bad-file-20-check-key-in-capitals.txt",
+   "expect": "no-check-line",
+   "where": "",
+   "note": "\"SHA256=\" in place of \"sha256=\".",
+   "bytes": 794,
+   "sha256": "8625ecaaab449eb0597402b44f9a2a8a9b223b64fb9661d5807c2c8670564ec0"
+  },
+  {
+   "file": "bad-file-21-line-after-check.txt",
+   "expect": "no-check-line",
+   "where": "",
+   "note": "A good pack with one more line added after the check line.",
+   "bytes": 824,
+   "sha256": "ac14f473c456f91a4de5f46cff7d1d9226cb4faf462ac2243f1b5a0979a098e5"
+  },
+  {
+   "file": "bad-file-22-two-check-blocks.txt",
+   "expect": "unexpected-line",
+   "where": "line 17",
+   "note": "A good pack sealed a second time, so the first check lines are inside the body.",
+   "bytes": 876,
+   "sha256": "230d5f645ba7ae080bdc5d5311de9bbd7a2dc9ade84fba5e11b1c800b9940a27"
+  },
+  {
+   "file": "bad-file-23-line-too-long.txt",
+   "expect": "line-too-long",
+   "where": "line 16",
+   "note": "A tip of 400 characters.",
+   "bytes": 1124,
+   "sha256": "6718ceed09720b5417a279d8e8bce37da910524118841ecee5a6e1fe46e8fe22"
+  },
+  {
+   "file": "bad-file-24-blank-line.txt",
+   "expect": "blank-line",
+   "where": "line 5",
+   "note": "An empty line between two sections.",
+   "bytes": 796,
+   "sha256": "13bf03dbd11bd006e7c503e78912df86b98d9607713d197705931caa47a39797"
+  },
+  {
+   "file": "bad-form-01-wrong-format-name.txt",
+   "expect": "format",
+   "where": "line 2",
+   "note": "Another format name.",
+   "bytes": 789,
+   "sha256": "8eadafb1a9985b7c002c242db51e465ff1cc86dbd57924872cabe55444138d23"
+  },
+  {
+   "file": "bad-form-02-format-name-capitals.txt",
+   "expect": "format",
+   "where": "line 2",
+   "note": "The format name with capitals. Names are compared exactly.",
+   "bytes": 794,
+   "sha256": "495eae9b9e28d95b7096f56dcd9f57fdb4bb45c8669de138cc5c7e27a3b19e97"
+  },
+  {
+   "file": "bad-form-03-format-key-capitals.txt",
+   "expect": "format",
+   "where": "line 2",
+   "note": "\"FORMAT=\" in place of \"format=\".",
+   "bytes": 794,
+   "sha256": "00d3abcfe7f928121eb6c40f8e330584bc516829597ab402d7de080ac7dff36b"
+  },
+  {
+   "file": "bad-form-04-section-capitals.txt",
+   "expect": "format",
+   "where": "line 1",
+   "note": "\"[PACK]\" in place of \"[pack]\".",
+   "bytes": 794,
+   "sha256": "4a26cab657b0bf5270907c31a917a1afdd4724e237b9cc00aa6477c4adfbd457"
+  },
+  {
+   "file": "bad-form-05-newer-version.txt",
+   "expect": "version",
+   "where": "line 3",
+   "note": "version=2: a pack for a newer tray.",
+   "bytes": 794,
+   "sha256": "e24b0351143da326d122f005fa6102b43e48fc6c4636fca27392a5264019020a"
+  },
+  {
+   "file": "bad-form-06-version-key-capitals.txt",
+   "expect": "format",
+   "where": "line 3",
+   "note": "\"Version=1\".",
+   "bytes": 794,
+   "sha256": "fbd9ee6a2d6b2a56b8b2831942e39d285e1d679279664709cfb77decbc12adf5"
+  },
+  {
+   "file": "bad-form-07-text-before-pack.txt",
+   "expect": "format",
+   "where": "line 1",
+   "note": "A line before \"[pack]\".",
+   "bytes": 820,
+   "sha256": "3e09d933ca80f85bf3adf64cef56e5d02507ae4bc47bca7798dcbe05fdad6eae"
+  },
+  {
+   "file": "bad-form-08-leading-space.txt",
+   "expect": "format",
+   "where": "line 1",
+   "note": "A space before \"[pack]\".",
+   "bytes": 795,
+   "sha256": "461b76af83c41c6bd7bc710ebf63f082caf5ea182b74afa561a7bca6cd132581"
+  },
+  {
+   "file": "bad-form-09-no-made-line.txt",
+   "expect": "unexpected-line",
+   "where": "line 4",
+   "note": "The \"made=\" line is missing.",
+   "bytes": 780,
+   "sha256": "c1406e27cb23fb5ff95ab22a558b69d821f762a20af1b55b3b8e7150cc286c7f"
+  },
+  {
+   "file": "bad-form-10-alert-section-capitals.txt",
+   "expect": "unexpected-line",
+   "where": "line 5",
+   "note": "\"[Alert]\" in place of \"[alert]\".",
+   "bytes": 794,
+   "sha256": "018f56de31a9a9fe8538a58f8bf640c7d5c4b4919aea9e5a2e07c7d310cd5772"
+  },
+  {
+   "file": "bad-form-11-title-key-capitals.txt",
+   "expect": "unexpected-line",
+   "where": "line 6",
+   "note": "\"Title=\" in place of \"title=\".",
+   "bytes": 794,
+   "sha256": "7d7e412fbfc98819f41d394e8c3bb0bf7c2e40121517320873508416e0c95330"
+  },
+  {
+   "file": "bad-form-12-space-round-equals.txt",
+   "expect": "unexpected-line",
+   "where": "line 6",
+   "note": "\"title = ...\" with spaces round the equals sign.",
+   "bytes": 796,
+   "sha256": "d6f3fea7562a60b84638bdb9b926225b77970a1dac99385fe6021d6cb5223dd7"
+  },
+  {
+   "file": "bad-form-13-title-twice.txt",
+   "expect": "unexpected-line",
+   "where": "line 7",
+   "note": "Two \"title=\" lines.",
+   "bytes": 816,
+   "sha256": "8451eafa6c64ba06ad934ba5abbf486da9f67d04e9b5d9821208a7cfc42d5b0d"
+  },
+  {
+   "file": "bad-form-14-no-body-line.txt",
+   "expect": "unexpected-line",
+   "where": "line 7",
+   "note": "An alert with no \"body=\" line.",
+   "bytes": 651,
+   "sha256": "52c814bb2a87315aa2592fa293d49dda500caf5873706882a872ba89ec4a5d41"
+  },
+  {
+   "file": "bad-form-15-two-alerts.txt",
+   "expect": "unexpected-line",
+   "where": "line 14",
+   "note": "A second \"[alert]\" section.",
+   "bytes": 862,
+   "sha256": "39a91f0008a346bacfb3c48ea4e19047b7e438281738f59626e2a0bf631183d8"
+  },
+  {
+   "file": "bad-form-16-unknown-key.txt",
+   "expect": "unexpected-line",
+   "where": "line 5",
+   "note": "A key that is not in the format, carrying a phone number.",
+   "bytes": 815,
+   "sha256": "ec79a48d9235731abdb620845a36b30a3891f417193b55f69ff7987933f6115c"
+  },
+  {
+   "file": "bad-form-17-unknown-section.txt",
+   "expect": "unexpected-line",
+   "where": "line 5",
+   "note": "A \"[contacts]\" section.",
+   "bytes": 826,
+   "sha256": "3511179f19673fc705213dd2d43b1ceb4a34e5ea475c62f3d5ed60334bf5ceed"
+  },
+  {
+   "file": "bad-form-18-comment-line.txt",
+   "expect": "unexpected-line",
+   "where": "line 5",
+   "note": "A comment line starting with a semicolon.",
+   "bytes": 810,
+   "sha256": "7ba05f1c60066c31df4e039d0e70325c0960241b8ee56314c78326fcc7fbafb4"
+  },
+  {
+   "file": "bad-form-19-tips-before-alert.txt",
+   "expect": "unexpected-line",
+   "where": "line 7",
+   "note": "The \"[tips]\" section before \"[alert]\".",
+   "bytes": 412,
+   "sha256": "00be090fcb380d78deb4c6c55c6050cc606ae1d7243a2c8bb87400023eaeb4b3"
+  },
+  {
+   "file": "bad-form-20-no-tips-section.txt",
+   "expect": "unexpected-line",
+   "where": "line 14",
+   "note": "The \"[tips]\" line is missing.",
+   "bytes": 786,
+   "sha256": "3fa21aeafc4da09378bdfa1c721cab50f12629084d392ab6ab26d63d3f341784"
+  },
+  {
+   "file": "bad-form-21-tip-numbers-skip.txt",
+   "expect": "unexpected-line",
+   "where": "line 16",
+   "note": "tip1 then tip3.",
+   "bytes": 794,
+   "sha256": "3b4a2fe018313bfea0fe2a6069be77334bff1defd44c9d07f139d0f868029556"
+  },
+  {
+   "file": "bad-form-22-tips-start-at-two.txt",
+   "expect": "unexpected-line",
+   "where": "line 15",
+   "note": "The first tip is tip2.",
+   "bytes": 794,
+   "sha256": "13d1520f79f0ad728a2a91ceb35b9797aff811cefac4b561fe74b0c8b54ce6a6"
+  },
+  {
+   "file": "bad-form-23-tip-key-capitals.txt",
+   "expect": "unexpected-line",
+   "where": "line 15",
+   "note": "\"Tip1=\".",
+   "bytes": 794,
+   "sha256": "c089013aaed4526e7191e33819630de5833275491c7d96cdd4b7e0ccff5fbafa"
+  },
+  {
+   "file": "bad-form-24-type-without-title.txt",
+   "expect": "unexpected-line",
+   "where": "line 10",
+   "note": "\"type=\" with no \"type_title=\" line after it.",
+   "bytes": 715,
+   "sha256": "f58b6545a5785b87785c45c30d820e668dd002a4ed31fcac6ec683691d463e95"
+  },
+  {
+   "file": "bad-form-25-lines-without-type.txt",
+   "expect": "unexpected-line",
+   "where": "line 9",
+   "note": "\"how\" lines with no \"type=\" line.",
+   "bytes": 689,
+   "sha256": "6c75be13e54696562adc59ecd111e33958255fa3c2dc2f68731019996893e274"
+  },
+  {
+   "file": "bad-form-26-line-numbers-skip.txt",
+   "expect": "unexpected-line",
+   "where": "line 13",
+   "note": "how1, how2 then how4.",
+   "bytes": 794,
+   "sha256": "696a624872fe7cb3e86c1dbb4b176253258c0ffb8f8aafc621e3670cc6f62fe0"
+  },
+  {
+   "file": "bad-form-27-expires-before-body.txt",
+   "expect": "unexpected-line",
+   "where": "line 7",
+   "note": "The alert lines in the wrong order.",
+   "bytes": 794,
+   "sha256": "69a07e5693b5e9606407337d9148921746f647b87d75e55e451b507cded17d23"
+  },
+  {
+   "file": "bad-value-01-month-thirteen.txt",
+   "expect": "month",
+   "where": "pack.made",
+   "note": "made=2026-13.",
+   "bytes": 794,
+   "sha256": "768238e3f63f5a68d1f48d9301c2f1d319675526b4e3d666c58747d1bc17bcaf"
+  },
+  {
+   "file": "bad-value-02-month-in-words.txt",
+   "expect": "month",
+   "where": "pack.made",
+   "note": "made=December 2026.",
+   "bytes": 800,
+   "sha256": "ea585fcdb0146a15883116a0e7133ba65d9553fd52fa4af07ee2433721ad3790"
+  },
+  {
+   "file": "bad-value-03-expires-short-month.txt",
+   "expect": "month",
+   "where": "alert.expires",
+   "note": "expires=2027-1.",
+   "bytes": 793,
+   "sha256": "b0fd936dd656308f03f299837f52e8347b61220420b7c1e4cf0504489d1ab313"
+  },
+  {
+   "file": "bad-value-04-expires-before-made.txt",
+   "expect": "alert-expiry",
+   "where": "alert.expires",
+   "note": "The alert ends the month before the pack was made.",
+   "bytes": 794,
+   "sha256": "55412d67abcbabc1df9ddce65f645587ab214fa17ab87050a2a56230dbe0d9d9"
+  },
+  {
+   "file": "bad-value-05-expires-too-far.txt",
+   "expect": "alert-expiry",
+   "where": "alert.expires",
+   "note": "The alert ends four months after the pack was made. Three is the most.",
+   "bytes": 794,
+   "sha256": "c5f2fc013adc5d757bcf1b9b51dc5760e721d39e206076b4f5d0859d0dfe70c7"
+  },
+  {
+   "file": "bad-value-06-heading-too-long.txt",
+   "expect": "too-long",
+   "where": "alert.title",
+   "note": "A heading of 61 characters.",
+   "bytes": 833,
+   "sha256": "7ae054e3359e3b550a62db1a82f58356540862ea8c700b9d0067b51f749db705"
+  },
+  {
+   "file": "bad-value-07-message-too-long.txt",
+   "expect": "too-long",
+   "where": "alert.body",
+   "note": "A message of 301 characters.",
+   "bytes": 959,
+   "sha256": "11b75d18e1f4d42e63f6f2fca7a7d4ecddfa850ed3961eeb1d164782b303e038"
+  },
+  {
+   "file": "bad-value-08-empty-heading.txt",
+   "expect": "empty",
+   "where": "alert.title",
+   "note": "\"title=\" with nothing after it.",
+   "bytes": 772,
+   "sha256": "1cfc1227ab3f35c8a31f546537ab44dfa714ccf352ecf7866ad85e7b8707f654"
+  },
+  {
+   "file": "bad-value-09-type-id-shape.txt",
+   "expect": "type-id",
+   "where": "alert.type",
+   "note": "A type id with a capital and an underscore.",
+   "bytes": 787,
+   "sha256": "42d4f9e0efbe1098a8a9d48c3ad96cf735313e6aca6e32ce43db43e1d980d32d"
+  },
+  {
+   "file": "bad-value-09b-type-id-with-number.txt",
+   "expect": "type-id",
+   "where": "alert.type",
+   "note": "A type id that carries a phone number. Type ids in a pack have no digits.",
+   "bytes": 793,
+   "sha256": "e5d6c405690547bbdb10c6ea67d0b8b099323062e1b190809b406cc7d5eedb76"
+  },
+  {
+   "file": "bad-value-10-type-id-empty.txt",
+   "expect": "type-id",
+   "where": "alert.type",
+   "note": "\"type=\" with nothing after it.",
+   "bytes": 775,
+   "sha256": "c4af236182a186fc9013437a9b83f92b75ea758c6eef8811b8ef61dc8550347b"
+  },
+  {
+   "file": "bad-value-11-type-title-too-long.txt",
+   "expect": "too-long",
+   "where": "alert.type_title",
+   "note": "A type title of 91 characters.",
+   "bytes": 819,
+   "sha256": "e7b8453f4bf9bcb6e5b794be8980c0d72b33c783ff60390107fa2023c250ff28"
+  },
+  {
+   "file": "bad-value-12-two-lines.txt",
+   "expect": "how-count",
+   "where": "alert.how",
+   "note": "Only two \"how it works\" lines.",
+   "bytes": 729,
+   "sha256": "fa7e143d6d88e2278d85036470a4ef9b01eaaf3ace75f08d5090d85b8f911b0d"
+  },
+  {
+   "file": "bad-value-13-six-lines.txt",
+   "expect": "how-count",
+   "where": "alert.how",
+   "note": "Six \"how it works\" lines.",
+   "bytes": 844,
+   "sha256": "edd751161aa690f0260f250229cad9abea0cf8d69e7641a7789bb8f552f09511"
+  },
+  {
+   "file": "bad-value-14-type-with-no-lines.txt",
+   "expect": "how-count",
+   "where": "alert.how",
+   "note": "A type and its title with no lines.",
+   "bytes": 594,
+   "sha256": "50ee11b614a357d09765bc62456047932a926bef0ec64edfca7d708e6bea9e4b"
+  },
+  {
+   "file": "bad-value-15-line-too-long.txt",
+   "expect": "too-long",
+   "where": "alert.how2",
+   "note": "A \"how it works\" line of 201 characters.",
+   "bytes": 939,
+   "sha256": "f678b2b6774765d0ac3acb6a79621ffca07d39a05881adecedef9fac7bd91849"
+  },
+  {
+   "file": "bad-value-16-thirteen-tips.txt",
+   "expect": "tip-count",
+   "where": "tips",
+   "note": "Thirteen tips.",
+   "bytes": 893,
+   "sha256": "1d0f13c63863fdfcea8a224a8a07e245c865c1205a5bfb3f9fc8418409cb8fdf"
+  },
+  {
+   "file": "bad-value-17-tip-too-long.txt",
+   "expect": "too-long",
+   "where": "tips.tip2",
+   "note": "A tip of 161 characters.",
+   "bytes": 885,
+   "sha256": "3591911f1887712a82379ffd4671ee02a2c0e78a450f06970abc6ca9a4d1ec9f"
+  },
+  {
+   "file": "bad-value-18-empty-tip.txt",
+   "expect": "empty",
+   "where": "tips.tip2",
+   "note": "\"tip2=\" with nothing after it.",
+   "bytes": 724,
+   "sha256": "98614da991a1ba6c739b3eaf182c8c9f64eb0cfbf082468af6ffc8c2b8a6e980"
+  },
+  {
+   "file": "bad-value-19-space-at-end.txt",
+   "expect": "outer-space",
+   "where": "tips.tip2",
+   "note": "A space at the end of a tip.",
+   "bytes": 739,
+   "sha256": "888fd7054f0594d8aedd4b1275758eea29f860a1035a281b1add42133b6c58f3"
+  },
+  {
+   "file": "bad-value-20-space-at-start.txt",
+   "expect": "outer-space",
+   "where": "tips.tip2",
+   "note": "A space at the start of a tip.",
+   "bytes": 739,
+   "sha256": "83047f9bb565f47b65caec422c78bba879827a1103592c318add7311634c9956"
+  },
+  {
+   "file": "bad-value-21-two-spaces.txt",
+   "expect": "double-space",
+   "where": "tips.tip2",
+   "note": "Two spaces together.",
+   "bytes": 739,
+   "sha256": "d07e83c279144d7d71c5e4ef53f56c28b64c3fbcf03a849a1218a505eae49460"
+  },
+  {
+   "file": "bad-char-01-pipe.txt",
+   "expect": "bad-character",
+   "where": "tips.tip2",
+   "note": "A pipe, the separator in status.ini.",
+   "bytes": 744,
+   "sha256": "156916df2afcd1f076d1f89f3831e97b3f49a444bcf1a02578646a08bf418bea"
+  },
+  {
+   "file": "bad-char-02-markup.txt",
+   "expect": "bad-character",
+   "where": "tips.tip2",
+   "note": "Angle brackets.",
+   "bytes": 745,
+   "sha256": "a437ef220e4296442c6a82f1c877b59c785eca1fc4257dc13bf8e261cc39940c"
+  },
+  {
+   "file": "bad-char-03-backslash.txt",
+   "expect": "bad-character",
+   "where": "tips.tip2",
+   "note": "A backslash.",
+   "bytes": 752,
+   "sha256": "acb0e61c472047a4390a97464318bf4e437605e38ea4e2852e9d7b3e9cacb10a"
+  },
+  {
+   "file": "bad-char-04-backtick.txt",
+   "expect": "bad-character",
+   "where": "tips.tip2",
+   "note": "Backticks.",
+   "bytes": 752,
+   "sha256": "4b52658dab9164bf20a226ef3e00b771c175c38d53fe13ea5e3b4209abcba46d"
+  },
+  {
+   "file": "bad-char-05-placeholder-left-in.txt",
+   "expect": "bad-character",
+   "where": "tips.tip2",
+   "note": "A placeholder that was never filled in.",
+   "bytes": 748,
+   "sha256": "62b138c6896426723763abee8b520e6eb6f5ad66b61e7962c95f53e987ea0d4f"
+  },
+  {
+   "file": "bad-char-06-script.txt",
+   "expect": "bad-character",
+   "where": "tips.tip2",
+   "note": "A dollar sign, as in a PowerShell expression. Pack text is never run, and this is refused all the same.",
+   "bytes": 756,
+   "sha256": "cccee9f398618ff7351b764b229b6989aac90fefc0f93370af9d92228fb0fd5e"
+  },
+  {
+   "file": "bad-char-07-hash-sign.txt",
+   "expect": "bad-character",
+   "where": "tips.tip2",
+   "note": "A hash sign.",
+   "bytes": 745,
+   "sha256": "13612fa424b074a346cdd07745b5c8e798ad2240c4bf2e9594dc7d009e957098"
+  },
+  {
+   "file": "bad-char-08-slash.txt",
+   "expect": "bad-character",
+   "where": "tips.tip2",
+   "note": "A slash.",
+   "bytes": 746,
+   "sha256": "fe7f8fd9389fe1b4df49f7b7c40e2656a4d08566edcc99f738efd9d9d9599270"
+  },
+  {
+   "file": "bad-char-09-ampersand.txt",
+   "expect": "bad-character",
+   "where": "tips.tip2",
+   "note": "An ampersand.",
+   "bytes": 741,
+   "sha256": "e09f0c7a6164d3ec6135c39fbd48e691458395b1ea5bdb15b8e648ebff07c5e0"
+  },
+  {
+   "file": "bad-char-10-square-brackets.txt",
+   "expect": "bad-character",
+   "where": "tips.tip2",
+   "note": "Square brackets.",
+   "bytes": 751,
+   "sha256": "3495ec5061de4a026dfea243769c4b04e162c9b4320f7750da10f9094045cffc"
+  },
+  {
+   "file": "bad-char-11-percent.txt",
+   "expect": "bad-character",
+   "where": "tips.tip2",
+   "note": "A percent sign.",
+   "bytes": 771,
+   "sha256": "53c5f8c52e0b656aeeda41a8a8f07547a300776c19c308aa3c36441e2d40d2ae"
+  },
+  {
+   "file": "bad-char-12-equals.txt",
+   "expect": "bad-character",
+   "where": "tips.tip2",
+   "note": "An equals sign.",
+   "bytes": 745,
+   "sha256": "ad2da4213011dee43b2b8621c1b926db6e05b6e04ce914cd07183aadb4a25610"
+  },
+  {
+   "file": "bad-char-13-underscore.txt",
+   "expect": "bad-character",
+   "where": "tips.tip2",
+   "note": "An underscore.",
+   "bytes": 770,
+   "sha256": "c6ab8b0efa75056aa2a3f270fff239222b0f7648f377016dd8df20c684f24ef9"
+  },
+  {
+   "file": "bad-web-01-plain.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "A web address.",
+   "bytes": 751,
+   "sha256": "b4a837a60ae92d1bea9691f0c33d4cd1e45823c32c05d0fe1927f94931f979bf"
+  },
+  {
+   "file": "bad-web-02-www.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "\"www\" with the dots left out.",
+   "bytes": 755,
+   "sha256": "277c4cc2ebbcd6b68c849e548d1581cc5be8049185b5cab65870a2a66b868f0f"
+  },
+  {
+   "file": "bad-web-03-space-before-dot.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "A space before the dot.",
+   "bytes": 752,
+   "sha256": "9b98c8e49e53660325a8dcfacdbcdc23ad1083e5ddf781144727cae8484bea61"
+  },
+  {
+   "file": "bad-web-04-space-after-dot.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "A space after the dot.",
+   "bytes": 752,
+   "sha256": "30747cb830f5acea8a2ff516a79744dbdf3e28c48f09d13f239d4b951fc09702"
+  },
+  {
+   "file": "bad-web-05-dot-in-words.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "\"dot\" written as a word.",
+   "bytes": 755,
+   "sha256": "9b8832616bd217b2ebcd5e9f74facc80b144597d884b588f05c0e014b97f5367"
+  },
+  {
+   "file": "bad-web-06-dot-in-brackets.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "\"(dot)\".",
+   "bytes": 757,
+   "sha256": "a0754f68c390a7ddca45cba4f857294e8cc08abba6f05a2cbababeeff2d91b9e"
+  },
+  {
+   "file": "bad-web-07-comma-for-dot.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "A comma in place of the dot.",
+   "bytes": 751,
+   "sha256": "02bbdcbe5b43411e2d7a2757583e3e4004af08609a63c50c2e2bce0f55634b3f"
+  },
+  {
+   "file": "bad-web-08-full-link.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "A full link.",
+   "bytes": 758,
+   "sha256": "07eefe1c22e5d7ea3fc48f7249015fea0ef6919976045c9136543d40f59fa66e"
+  },
+  {
+   "file": "bad-web-09-email.txt",
+   "expect": "email-address",
+   "where": "tips.tip2",
+   "note": "An email address.",
+   "bytes": 760,
+   "sha256": "615d76b876f188f7cf01b6d3b2b2785d08e83c3c57d8904601bc23d3aecf210c"
+  },
+  {
+   "file": "bad-web-10-email-in-words.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "An email address written in words.",
+   "bytes": 767,
+   "sha256": "1a153330101b4738067473fe53cfcdaab15a8529146da152092e509e33c65d22"
+  },
+  {
+   "file": "bad-web-11-genuine-address.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "A genuine address from the contacts table. Still refused: write \"the Report Fraud website\".",
+   "bytes": 765,
+   "sha256": "c133b934f9b05176000f070c5b28789ab4950dfd0c637a260c4c38448bc8e578"
+  },
+  {
+   "file": "bad-web-12-gov-uk.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "GOV.UK is written like a web address, so it is refused too.",
+   "bytes": 755,
+   "sha256": "b9e79135d6a3fccc4afc17e1f74b601fd891988d920df45df2e3da7c52a89607"
+  },
+  {
+   "file": "bad-web-13-hxxp.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "\"hxxp\", a way of writing a link so it is not clickable.",
+   "bytes": 758,
+   "sha256": "7f36e024e25bb1dcf37e4c1ce7f52a83bee9841380e439d4435e8777854671c1"
+  },
+  {
+   "file": "bad-web-15-dot-run-together.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "\"DOT\" run into the words on both sides.",
+   "bytes": 753,
+   "sha256": "3cf10b12ad51155ba772930dd181ee0e9aedb0c6ed109f7b7f7f48667d4843ba"
+  },
+  {
+   "file": "bad-web-16b-exclamation-for-dot.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "An exclamation mark in place of the dot.",
+   "bytes": 751,
+   "sha256": "2b8f938cc28ec0b78609ffb11b8e38726a5717767a07dde0e1980eb9505903ef"
+  },
+  {
+   "file": "bad-web-16-semicolon-for-dot.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "A semicolon in place of the dot.",
+   "bytes": 751,
+   "sha256": "d844ff75d9db6bf89786f131aaf6fb2d77c49ea35267bbe97ee6c59a882770c4"
+  },
+  {
+   "file": "bad-web-17-split-over-heading-and-message.txt",
+   "expect": "web-address",
+   "where": "alert",
+   "note": "The heading ends with a name and the message starts with \".com\". Each passes alone; read together they are an address.",
+   "bytes": 708,
+   "sha256": "d3603d53576abba604f0d7b4c2af173de08773b98f2c00cd59f51d3232f1a7cd"
+  },
+  {
+   "file": "bad-web-14-capital-ending.txt",
+   "expect": "web-address",
+   "where": "tips.tip2",
+   "note": "A web address in capitals.",
+   "bytes": 751,
+   "sha256": "48238f3eff73d0a22246d0653250b06e3fc9ee023d0608f26465d5dd5d81dfcb"
+  },
+  {
+   "file": "bad-phone-01-spaced.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "A phone number with spaces.",
+   "bytes": 747,
+   "sha256": "12551123fbf7c06a898c7e8bbbb6bf06f8420225f431abdf0e0b0f5942c18a35"
+  },
+  {
+   "file": "bad-phone-02-no-spaces.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "A phone number with no spaces.",
+   "bytes": 745,
+   "sha256": "be838329c87d7e8f4fbf71476b2885e7d23c36b7e781f39a9e3070dcac0dfdc2"
+  },
+  {
+   "file": "bad-phone-03-dots.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "Dots between the groups. This passed the draft rules.",
+   "bytes": 747,
+   "sha256": "740eae49120cfa683fb34005036834827d1262440b0c92bdc928188ae197c4d6"
+  },
+  {
+   "file": "bad-phone-04-commas.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "Commas between the groups. This passed the draft rules.",
+   "bytes": 749,
+   "sha256": "d983b0f8be38c199cf5e574f2ebd3359289b4aa1d24ba08957a435360806b70e"
+  },
+  {
+   "file": "bad-phone-05-dashes.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "Dashes between the groups.",
+   "bytes": 747,
+   "sha256": "272e2f626a5643aca5dec28139075772bd8993dff8cd7e3f600cfa7b8f4ab392"
+  },
+  {
+   "file": "bad-phone-06-brackets.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "Brackets round the code.",
+   "bytes": 749,
+   "sha256": "56ed9445202670c69a8ac336728f500c1c3ad5eaf218d432ff18c3298dfab181"
+  },
+  {
+   "file": "bad-phone-07-two-spaces.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "Two spaces between the groups.",
+   "bytes": 749,
+   "sha256": "7e40dcaee5b3d3d88171763fed6244a5500c40c7c52bf59528b7ceac46eaf4de"
+  },
+  {
+   "file": "bad-phone-08-built-from-placeholder.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "What \"0808 {bank_159} 0123\" becomes once the placeholder is filled. This passed the draft rules.",
+   "bytes": 747,
+   "sha256": "e0cb111cf5f08f2ec6275bfa3119eb3f6e1e6c9390878b23ae5a403a01e6ce8c"
+  },
+  {
+   "file": "bad-phone-09-contact-number-plus-digits.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "A contact number with more digits after it.",
+   "bytes": 742,
+   "sha256": "751f51c8f69b0df839fa53625f8a2daa21e842e47affd468c6fad63406eca297"
+  },
+  {
+   "file": "bad-phone-10-two-contact-numbers-together.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "Two contact numbers with no word between them read as one number.",
+   "bytes": 741,
+   "sha256": "891965fc3a55419be49c60a60bf6267b2514baf845c42169bbd222860354171d"
+  },
+  {
+   "file": "bad-phone-11-contact-number-joined-to-word.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "A contact number joined to a word.",
+   "bytes": 743,
+   "sha256": "8497b38c55224834bc5ad6f5756e1b943ab4cb0a99ce9b96f0f93d05ac84c192"
+  },
+  {
+   "file": "bad-phone-12-shop-number-no-space.txt",
+   "expect": "contact-number-not-exact",
+   "where": "tips.tip2",
+   "note": "The shop number without its space. Contact numbers must be written exactly.",
+   "bytes": 747,
+   "sha256": "fa894e438ebfa00d180ae84a4be19c26464582354e34f6c81b5a7c3deb72d882"
+  },
+  {
+   "file": "bad-phone-13-contact-number-dashes.txt",
+   "expect": "contact-number-not-exact",
+   "where": "tips.tip2",
+   "note": "A contact number with dashes.",
+   "bytes": 751,
+   "sha256": "ce4d5c5ab77866031d21d97fbed65c390ce33e0ed80f38b98ca05bb9c6817c5a"
+  },
+  {
+   "file": "bad-phone-14-international.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "An international form without the plus sign.",
+   "bytes": 748,
+   "sha256": "0b59ded4b456d5e01535f488fa701ee9103f99d40e11c8d36d0baa0d2d84d020"
+  },
+  {
+   "file": "bad-phone-15-international-plus.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "An international form with the plus sign.",
+   "bytes": 749,
+   "sha256": "f9e49e8f925ef7f4cae781a18ea5d0a6100b4e86178344f3aff2b3042232e8b5"
+  },
+  {
+   "file": "bad-phone-16-letters-between-groups.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "Letters used as separators.",
+   "bytes": 747,
+   "sha256": "ede23e3c43226ca51debc8249ed93d6606b58356f17a24837e52a8a2e434897d"
+  },
+  {
+   "file": "bad-phone-17-words-between-groups.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "Words between the groups.",
+   "bytes": 753,
+   "sha256": "4695959e936a06dcd6c1af136c4ced4838d6c6373516850d8f64f9d5281a1f3f"
+  },
+  {
+   "file": "bad-phone-18-words-between-no-zero.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "Words between the groups and no leading zero: three groups close together.",
+   "bytes": 758,
+   "sha256": "f366b8365a4d010e30bbadfe72b35059a0db16311522ba5dd69f5f537c320424"
+  },
+  {
+   "file": "bad-phone-19-digits-spread-out.txt",
+   "expect": "too-many-digits",
+   "where": "tips.tip2",
+   "note": "Eight digits spread far apart through one tip: caught by the count of digits.",
+   "bytes": 825,
+   "sha256": "a0f3f404dfc70178ec63375e28ea67e5d9a606175a2d6a40df037cd8ecebe763"
+  },
+  {
+   "file": "bad-phone-19b-pairs-with-words.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "A short local number in pairs with words between.",
+   "bytes": 748,
+   "sha256": "db580b5c4589e6775b9c5a886e00d5c60d9ef78cc6e0dba2e57553d086312e9e"
+  },
+  {
+   "file": "bad-phone-19c-single-digits-with-words.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "Single digits with words between.",
+   "bytes": 751,
+   "sha256": "bdbbcec29f73804c2dafeaa144bbc33d3181b309e1439c34d3dca2cf9af6b630"
+  },
+  {
+   "file": "bad-phone-20-letter-o-for-zero.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "The letter O in place of zero.",
+   "bytes": 747,
+   "sha256": "cdcc06fe1d8d59e35c80556336b75676d9b1010886e97995658a4fe772abc2d8"
+  },
+  {
+   "file": "bad-phone-21-lookalikes-throughout.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "Letters O and I in place of digits throughout.",
+   "bytes": 748,
+   "sha256": "ee19327bf584e239b95e7a6e3378623a3c90efcf98cf92a18d0a0b75d4b4103c"
+  },
+  {
+   "file": "bad-phone-21b-lookalike-pair.txt",
+   "expect": "digit-lookalike",
+   "where": "tips.tip2",
+   "note": "Letters O and I in place of digits, with too few real digits for any other rule.",
+   "bytes": 759,
+   "sha256": "bbf2107f362eceb1ac71b3d654fae4203c604b212684eedd364ddccc8d30de00"
+  },
+  {
+   "file": "bad-phone-22-spelt-out.txt",
+   "expect": "spelt-number",
+   "where": "tips.tip2",
+   "note": "A number spelt out digit by digit.",
+   "bytes": 763,
+   "sha256": "012deb96e224746b432734402dc119478735671237fed5e9f101b5a6e35da9fd"
+  },
+  {
+   "file": "bad-phone-23-digits-and-words-mixed.txt",
+   "expect": "spelt-number",
+   "where": "tips.tip2",
+   "note": "Digits and number words mixed.",
+   "bytes": 760,
+   "sha256": "27890f13cf0b339347783af31b90e8217c65d08054a3fac127bda215b94bbafe"
+  },
+  {
+   "file": "bad-phone-24-short-number-after-ring.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "A short number straight after \"ring\".",
+   "bytes": 754,
+   "sha256": "abeadf2fe8277c89063151f5b9b36dfdf85756bf2aa9eae9ce9f5f35b256ab91"
+  },
+  {
+   "file": "bad-phone-25-short-code-after-text.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "A short code after \"text\".",
+   "bytes": 742,
+   "sha256": "a7bc2139ce02c1c717846ed9eb306b3bf6c489ec4c60da1afc3bf91a2e349e48"
+  },
+  {
+   "file": "bad-phone-26-leading-zero-pair.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "Two digits starting with zero.",
+   "bytes": 754,
+   "sha256": "58f7adfc07b50c07ac2c6f21e0cc55ff6821f9a3f28653548a33c517d290f803"
+  },
+  {
+   "file": "bad-phone-27-ip-address.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "A network address. Refused as a long run of digits.",
+   "bytes": 753,
+   "sha256": "311b690ce82bba958ba46878d415097dc20ce016fff96681bf3edfc70eab10b1"
+  },
+  {
+   "file": "bad-phone-28-digit-in-word.txt",
+   "expect": "digit-in-word",
+   "where": "tips.tip2",
+   "note": "A digit inside a word.",
+   "bytes": 749,
+   "sha256": "d8b67c2f5bfdf8bad5c741c79d7959ba9af3ed3d789382b74eba880dcc159d9c"
+  },
+  {
+   "file": "bad-phone-29-five-digits.txt",
+   "expect": "phone-number",
+   "where": "tips.tip2",
+   "note": "Five digits in a row, as in a ticket number.",
+   "bytes": 753,
+   "sha256": "b16a8ee07899aac936b0de37ede72b87ce1f73498952114b82b9ded7ae82c7b9"
+  },
+  {
+   "file": "bad-phone-30-split-over-heading-and-message.txt",
+   "expect": "phone-number",
+   "where": "alert",
+   "note": "The heading ends with a contact number and the message starts with more digits. Each passes alone; read together they are one number.",
+   "bytes": 713,
+   "sha256": "475e37ec230922875670b6826902dac19d5072aa556675dcc700176b0a691c77"
+  },
+  {
+   "file": "bad-phone-31-in-the-heading.txt",
+   "expect": "phone-number",
+   "where": "alert.title",
+   "note": "A phone number in the alert heading.",
+   "bytes": 790,
+   "sha256": "772a712d18ac487837e129cd2d3a5ad15f987864dc0c1e568cfc98b7a7ca413a"
+  },
+  {
+   "file": "bad-phone-32-in-a-how-line.txt",
+   "expect": "phone-number",
+   "where": "alert.how3",
+   "note": "A phone number in a \"how it works\" line.",
+   "bytes": 772,
+   "sha256": "055394f1f90fc062cf2ad6fc72054e49cd92812257db4d747ff65593f26245b4"
+  },
+  {
+   "file": "bad-phone-33-in-the-type-title.txt",
+   "expect": "phone-number",
+   "where": "alert.type_title",
+   "note": "A phone number in the type title.",
+   "bytes": 752,
+   "sha256": "ee73a790c1f205c22bf8b077ca39d56c36e2d2f66a71b5af2807ee42232f3155"
+  }
+ ],
+ "display": {
+  "note": "weekIndex = whole weeks from Monday 1 January 2024 to the local date. With more than two tips, show positions (2 x week) mod count and (2 x week + 1) mod count, counting from 0.",
+  "rotation": [
+   {
+    "date": "2024-01-01",
+    "count": 5,
+    "show": [
+     0,
+     1
+    ]
+   },
+   {
+    "date": "2024-01-07",
+    "count": 5,
+    "show": [
+     0,
+     1
+    ]
+   },
+   {
+    "date": "2024-01-08",
+    "count": 5,
+    "show": [
+     2,
+     3
+    ]
+   },
+   {
+    "date": "2024-01-15",
+    "count": 5,
+    "show": [
+     4,
+     0
+    ]
+   },
+   {
+    "date": "2024-01-15",
+    "count": 3,
+    "show": [
+     1,
+     2
+    ]
+   },
+   {
+    "date": "2026-12-20",
+    "count": 12,
+    "show": [
+     8,
+     9
+    ]
+   },
+   {
+    "date": "2026-12-20",
+    "count": 5,
+    "show": [
+     3,
+     4
+    ]
+   },
+   {
+    "date": "2026-12-20",
+    "count": 7,
+    "show": [
+     0,
+     1
+    ]
+   },
+   {
+    "date": "2026-12-21",
+    "count": 12,
+    "show": [
+     10,
+     11
+    ]
+   },
+   {
+    "date": "2026-12-21",
+    "count": 5,
+    "show": [
+     0,
+     1
+    ]
+   },
+   {
+    "date": "2023-12-31",
+    "count": 5,
+    "show": [
+     3,
+     4
+    ]
+   },
+   {
+    "date": "2026-12-20",
+    "count": 0,
+    "show": []
+   },
+   {
+    "date": "2026-12-20",
+    "count": 1,
+    "show": [
+     0
+    ]
+   },
+   {
+    "date": "2026-12-20",
+    "count": 2,
+    "show": [
+     0,
+     1
+    ]
+   },
+   {
+    "date": "2026-12-20",
+    "count": 3,
+    "show": [
+     2,
+     0
+    ]
+   }
+  ],
+  "statusNote": "For a pack with made=2026-12 and an alert with expires=2027-01. tipsLive: the month is no later than made + 12. alertLive: tipsLive, and the month is from made - 1 to expires.",
+  "status": [
+   {
+    "now": "2026-10",
+    "tipsLive": true,
+    "alertLive": false
+   },
+   {
+    "now": "2026-11",
+    "tipsLive": true,
+    "alertLive": true
+   },
+   {
+    "now": "2026-12",
+    "tipsLive": true,
+    "alertLive": true
+   },
+   {
+    "now": "2027-01",
+    "tipsLive": true,
+    "alertLive": true
+   },
+   {
+    "now": "2027-02",
+    "tipsLive": true,
+    "alertLive": false
+   },
+   {
+    "now": "2027-12",
+    "tipsLive": true,
+    "alertLive": false
+   },
+   {
+    "now": "2028-01",
+    "tipsLive": false,
+    "alertLive": false
+   },
+   {
+    "now": "2019-06",
+    "tipsLive": true,
+    "alertLive": false
+   }
+  ],
+  "alertKeyNote": "The \"already announced\" key for the alert in good-01: \"a:\" then the first 12 hex characters of the SHA-256 of title, a pipe, body.",
+  "alertKey": "a:351b31bce0ed"
+ }
+}

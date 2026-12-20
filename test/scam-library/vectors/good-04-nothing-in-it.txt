@@ -1,0 +1,7 @@
+[pack]
+format=tm-backed-scam-pack
+version=1
+made=2026-12
+[tips]
+[check]
+sha256=9f0620a6167bab4b4ae6bccea6e2520a3accd0836178201391afec95bcdfb44d

@@ -1,0 +1,37 @@
+[pack]
+format=tm-backed-scam-pack
+version=1
+made=2026-12
+[tips]
+tip1=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip2=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip3=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip4=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip5=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip6=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip7=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip8=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip9=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip10=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip11=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip12=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip13=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip14=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip15=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip16=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip17=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip18=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip19=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip20=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip21=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip22=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip23=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip24=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip25=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip26=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip27=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip28=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip29=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip30=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+[check]
+sha256=43782a7bd9abee1d90b8c09f16b5d87ceec1e822d3df651873f2b41b3e998f9c
