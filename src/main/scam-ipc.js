@@ -76,6 +76,7 @@ const NO_TICKET_MSG = 'This job has no ticket number, so the note has nowhere to
 const NO_SYNCRO_MSG = 'Syncro is not set up in Settings, so the note was not sent. Set it up, or add the note in Syncro by hand.';
 const PROFILES_MSG = 'The Windows accounts on this PC could not be read, so nothing was checked. Restart TM Toolset and try again.';
 const NO_PROFILE_MSG = 'That Windows account is no longer in the list. Choose the account again, then try again.';
+const NO_PROFILES_MSG = 'No Windows accounts were found on this PC, so nothing was checked. Restart TM Toolset and try again.';
 const LIB_MSG = 'The scam library could not be read. Close TM Toolset, open it again and try again.';
 
 const FIXES_OFF = () => ({ ok: false, code: 'fixes-off', error: FIXES_OFF_MSG });
@@ -268,7 +269,7 @@ function register(ipcMain, deps) {
     return profiles.size;
   }
   async function profilePathFor(sid) {
-    if (!profiles.has(sid)) await loadProfiles();
+    if (!profiles.has(sid)) { try { await loadProfiles(); } catch { return null; } }
     const p = profiles.get(sid);
     return p ? p.path : null;
   }
@@ -408,7 +409,10 @@ function register(ipcMain, deps) {
         if (!profilePath) return { ok: false, code: 'bad-input', error: NO_PROFILE_MSG };
         req = { jobId: a.jobId, profilePath, toolName };
       } else {
-        if (!profiles.size) await loadProfiles();
+        if (!profiles.size) {
+          try { await loadProfiles(); } catch { return { ok: false, code: 'profiles-failed', error: PROFILES_MSG }; }
+        }
+        if (!profiles.size) return { ok: false, code: 'no-profiles', error: NO_PROFILES_MSG };
         const sid = S.isSid(a.profileKey) ? a.profileKey : likelySid();
         const p = sid ? profiles.get(sid) : null;
         if (!p) return { ok: false, code: 'bad-input', error: NO_PROFILE_MSG };
@@ -734,11 +738,7 @@ function register(ipcMain, deps) {
       if (!t || t.ok !== true || !t.ticket) return { ok: false };
       return d.syncro.postComment({ subdomain: cache.subdomain, token: cache.token, ticketId: t.ticket.id, subject: note.subject, body: note.body, hidden: true });
     };
-    if (!cache.subdomain || !cache.token) {
-      const g = await getEngine().syncroGateForJob(jobId);
-      if (!(g && g.ok && g.data && g.data.allowed)) return { ok: false, code: 'syncro', error: g && g.data && isStr(g.data.why) ? g.data.why : NO_SYNCRO_MSG };
-      return { ok: false, code: 'no-syncro', error: NO_SYNCRO_MSG };
-    }
+    if (!cache.subdomain || !cache.token) return { ok: false, code: 'no-syncro', error: NO_SYNCRO_MSG };
     const r = await getEngine().sendSyncroNote({ jobId, post });
     log('scam', 'syncro note', r && r.ok ? 'sent' : 'not sent', '');
     return pass(r);
