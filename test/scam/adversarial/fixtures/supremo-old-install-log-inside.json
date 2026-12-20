@@ -1,0 +1,80 @@
+{
+  "about": "Supremo installed long before the chosen date. Its incoming-connections log was written after the chosen date and holds two dated lines from 12 Dec 2026.",
+  "synthetic": true,
+  "sinceUtc": "2026-12-10T09:00:00Z",
+  "scanUtc": "2026-12-20T10:30:00Z",
+  "rows": {
+    "remote.files": [
+      {
+        "path": "C:\\Program Files (x86)\\Supremo\\Supremo.exe",
+        "origins": [
+          "uninstall"
+        ],
+        "exists": true,
+        "cloudOnly": false,
+        "sizeBytes": 1048576,
+        "company": "Nanosystems S.r.l.",
+        "product": "Supremo Remote Desktop",
+        "description": null,
+        "originalFilename": "Supremo.exe",
+        "fileVersion": null,
+        "sigStatus": "Valid",
+        "signerName": "Nanosystems S.r.l.",
+        "signerSubject": "CN=Nanosystems S.r.l., O=Nanosystems S.r.l., C=GB",
+        "isOsBinary": false,
+        "zoneText": null,
+        "dates": [
+          {
+            "utc": "2025-03-01T10:00:00Z",
+            "source": "file-created"
+          }
+        ]
+      }
+    ],
+    "remote.uninstall": [
+      {
+        "hive": "HKLM32",
+        "keyName": "Supremo",
+        "displayName": "Supremo",
+        "publisher": "Nanosystems S.r.l.",
+        "displayVersion": null,
+        "installLocation": "C:\\Program Files (x86)\\Supremo",
+        "uninstallString": null,
+        "systemComponent": false,
+        "dates": [
+          {
+            "utc": "2025-03-01T10:00:00Z",
+            "source": "folder-created"
+          }
+        ]
+      }
+    ],
+    "remote.toollogs": [
+      {
+        "artefact": "supremo.log-incoming",
+        "scope": "machine",
+        "path": "C:\\ProgramData\\SupremoRemoteDesktop\\Log\\Supremo.00.Incoming.log",
+        "sizeBytes": 4096,
+        "contentRead": true,
+        "lines": [
+          "2026-12-12 11:00:05 Incoming connection from 123456789",
+          "2026-12-12 11:20:44 Session closed"
+        ],
+        "linesCut": false,
+        "value": null,
+        "eventId": null,
+        "dates": [
+          {
+            "utc": "2025-03-01T10:00:00Z",
+            "source": "file-created"
+          },
+          {
+            "utc": "2026-12-12T11:00:00Z",
+            "source": "file-modified"
+          }
+        ]
+      }
+    ]
+  },
+  "extra": {}
+}

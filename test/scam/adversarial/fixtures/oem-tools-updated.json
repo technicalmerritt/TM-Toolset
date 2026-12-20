@@ -1,0 +1,92 @@
+{
+  "about": "Two everyday maker utilities that changed after the chosen date: HP Support Solutions (a signed service in Program Files) and a Brother printer Remote Setup tool (signed, started at sign-in).",
+  "synthetic": true,
+  "sinceUtc": "2026-12-10T09:00:00Z",
+  "scanUtc": "2026-12-20T10:30:00Z",
+  "rows": {
+    "remote.files": [
+      {
+        "path": "C:\\Program Files (x86)\\Hewlett-Packard\\HP Support Solutions\\HPSupportSolutionsFrameworkService.exe",
+        "origins": [
+          "service"
+        ],
+        "exists": true,
+        "cloudOnly": false,
+        "sizeBytes": 1048576,
+        "company": "HP Inc.",
+        "product": "HP Support Solutions Framework",
+        "description": "HP Support Solutions Framework Service",
+        "originalFilename": null,
+        "fileVersion": null,
+        "sigStatus": "Valid",
+        "signerName": "HP Inc.",
+        "signerSubject": "CN=HP Inc., O=HP Inc., C=GB",
+        "isOsBinary": false,
+        "zoneText": null,
+        "dates": [
+          {
+            "utc": "2026-12-12T11:00:00Z",
+            "source": "file-created"
+          }
+        ]
+      },
+      {
+        "path": "C:\\Program Files (x86)\\Brother\\Brmfl14c\\RemoteSetup.exe",
+        "origins": [
+          "autorun"
+        ],
+        "exists": true,
+        "cloudOnly": false,
+        "sizeBytes": 1048576,
+        "company": "Brother Industries, Ltd.",
+        "product": "Remote Setup",
+        "description": "Remote Setup Program",
+        "originalFilename": null,
+        "fileVersion": null,
+        "sigStatus": "Valid",
+        "signerName": "Brother Industries, Ltd.",
+        "signerSubject": "CN=Brother Industries, Ltd., O=Brother Industries, Ltd., C=GB",
+        "isOsBinary": false,
+        "zoneText": null,
+        "dates": [
+          {
+            "utc": "2026-12-12T11:00:00Z",
+            "source": "file-created"
+          }
+        ]
+      }
+    ],
+    "remote.services": [
+      {
+        "name": "HPSupportSolutionsFrameworkService",
+        "displayName": "HP Support Solutions Framework Service",
+        "state": "running",
+        "startMode": "auto",
+        "account": "LocalSystem",
+        "imagePath": "\"C:\\Program Files (x86)\\Hewlett-Packard\\HP Support Solutions\\HPSupportSolutionsFrameworkService.exe\"",
+        "exePath": "C:\\Program Files (x86)\\Hewlett-Packard\\HP Support Solutions\\HPSupportSolutionsFrameworkService.exe",
+        "exeExists": true,
+        "dates": [
+          {
+            "utc": "2026-12-12T11:00:00Z",
+            "source": "reg-key-lastwrite"
+          }
+        ]
+      }
+    ],
+    "remote.autoruns": [
+      {
+        "kind": "run-key",
+        "scope": "machine",
+        "location": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run",
+        "name": "BrRemoteSetup",
+        "command": "\"C:\\Program Files (x86)\\Brother\\Brmfl14c\\RemoteSetup.exe\"",
+        "exePath": "C:\\Program Files (x86)\\Brother\\Brmfl14c\\RemoteSetup.exe",
+        "exeExists": true,
+        "enabled": true,
+        "dates": []
+      }
+    ]
+  },
+  "extra": {}
+}

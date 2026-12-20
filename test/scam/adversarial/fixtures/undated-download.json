@@ -1,0 +1,31 @@
+{
+  "about": "An unsigned program in Downloads, marked as coming from the internet, for which the collector could read no dates at all.",
+  "synthetic": true,
+  "sinceUtc": "2026-12-10T09:00:00Z",
+  "scanUtc": "2026-12-20T10:30:00Z",
+  "rows": {
+    "newprog.files": [
+      {
+        "path": "C:\\Users\\Sam Carter\\Downloads\\helper-tool.exe",
+        "origins": [
+          "user-writable"
+        ],
+        "exists": true,
+        "cloudOnly": false,
+        "sizeBytes": 1048576,
+        "company": null,
+        "product": null,
+        "description": null,
+        "originalFilename": null,
+        "fileVersion": null,
+        "sigStatus": "NotSigned",
+        "signerName": null,
+        "signerSubject": null,
+        "isOsBinary": false,
+        "zoneText": "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://files.example/helper-tool.exe\r\n",
+        "dates": []
+      }
+    ]
+  },
+  "extra": {}
+}

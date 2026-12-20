@@ -1,0 +1,37 @@
+TM Toolset: notice for src/main/scam/rmm-db.json
+
+Part of the tool list in rmm-db.json is derived from LOLRMM
+("Living Off The Land Remote Monitoring and Management").
+
+  Project:  LOLRMM, by the LOLRMM project contributors (MagicSword)
+  Website:  https://lolrmm.io/
+  Source:   https://github.com/magicsword-io/LOLRMM
+  Licence:  Apache License, Version 2.0
+            https://www.apache.org/licenses/LICENSE-2.0
+  Snapshot: https://lolrmm.io/api/rmm_tools.json, 358 entries,
+            downloaded 20 December 2026
+
+Changes made to the LOLRMM data (this file is NOT a copy of it):
+
+  - Duplicate entries were merged and entries with nothing usable on
+    Windows were dropped (358 entries became 280 tools).
+  - Certificate blobs, thumbprints, detection-rule links, network
+    domains, registry paths and non-Windows paths were removed.
+  - Generic file names (svchost.exe, setup.exe, agent.exe and others),
+    campaign lure names, analyst notes stored as product names, and
+    signers that belong to other products were removed or down-ranked.
+  - Every tool was given a tier. File sync tools, terminals, tunnels,
+    meeting apps and the NVDA screen reader are marked "context only".
+  - Signers, service names, folders and installed-program names were
+    corrected or added by hand for the tools in tiers 1 and 2.
+  - Entries marked "source": "hand" were written for TM Toolset and are
+    not from LOLRMM.
+  - Where a code-signing certificate was issued to a private person, the
+    person's name was replaced by a SHA-256 hash of the normalised name
+    ("sha256:..."). The matcher compares hashes, so the entry still
+    works and this public file names no individual.
+  - Where one file name was listed for two tools it was left on one.
+
+LOLRMM is provided under the Apache License 2.0 "AS IS", without
+warranties or conditions of any kind. Its authors do not endorse
+TM Toolset. Any mistakes in rmm-db.json are ours, not theirs.
