@@ -221,7 +221,10 @@ test('half the checks failed: never reads as clean, and each failed part is name
   assert.doesNotMatch(sec.title, /Firewall|SmartScreen|tamper|antivirus/);
   for (const p of sec.parts) for (const id of p.checks) assert.ok(['ok', 'empty'].includes(checksOf('half-failed').find((c) => c.id === id).status), p.part);
   const dmg = byId(r, 'clear:damage');
-  assert.equal(dmg.title, 'No deleted accounts, no bulk file deletions');
+  // CORRECTED in the fix-and-join step (logic ADV2-06): accounts.events stopped at one
+  // item here, and only its event 4726 can show an account made and removed without a
+  // folder, so "no deleted accounts" is no longer claimed.
+  assert.equal(dmg.title, 'No bulk file deletions');
   assert.equal(dmg.why[0], 'Recycle Bin checked.');
   assert.doesNotMatch(allText(byId(r, 'clear:accounts-network')), /Proxy|hosts file|browser extensions|who is an administrator/);
   // The truncated check says so, in English.
@@ -245,12 +248,17 @@ test('a work PC: organisation policies are said to be set by an organisation, ne
     assert.ok(f.why.some((w) => /organisation looks after/.test(w)));
   }
   for (const f of r.findings) assert.doesNotMatch(allText(f), /scam/i);
-  assert.equal(r.findings.filter((f) => f.kind === 'change' && f.severity !== 'info').length, 0);
+  // CORRECTED in the fix-and-join step (logic ADV2-04): a value dated inside the chosen
+  // period is never put down to an organisation, even on a work PC. The extension a
+  // policy forces, installed on 10 Dec, is therefore a finding of its own.
+  assert.deepEqual(r.findings.filter((f) => f.kind === 'change' && f.severity !== 'info').map((f) => f.id.split(':').slice(0, 2).join(':')), ['change:extension']);
   assert.equal(r.facts.protectionOff, undefined, 'an organisation\'s exclusion does not count as protection switched off');
   assert.equal(r.facts.standardUser, true, 'the work account is not in Administrators (matched by SID)');
-  // A work or school account alone (no answer from the technician) is enough to tell.
+  // CORRECTED in the fix-and-join step (logic ADV2-04): a work or school account alone is
+  // NOT enough to tell (anyone in a family can sign in with a school account); only the
+  // technician's "used for work" answer is. No collector reads a domain or Entra join yet.
   const viaEntra = JS.judgeSettings({ checks: checksOf('work-pc'), sinceUtc: SINCE, scanUtc: SCAN, utcOffsetMinutes: 0 });
-  assert.equal(viaEntra.organisation, true);
+  assert.equal(viaEntra.organisation, false);
   // The same policies on a home PC are not excused.
   const home = JS.judgeSettings({ checks: load('settings-work-pc').checks.concat(load('accounts-clean-pc').checks), sinceUtc: SINCE, scanUtc: SCAN, utcOffsetMinutes: 0 });
   assert.equal(home.organisation, false);
@@ -412,8 +420,13 @@ test('a debugger on Task Manager or a replaced shell recommends a reinstall; Pro
   const f = r.findings.find((x) => x.id.startsWith('change:blocked:'));
   assert.equal(f.title, 'taskmgr.exe is set to start something else');
   assert.deepEqual(f.reinstall, ['debugger-or-shell-replaced']);
-  const pe = cleanWith({ 'settings.blockedtools': () => [Object.assign(X.clone(X.SAMPLE.blockedTool), { command: '"C:\\Tools\\procexp64.exe"' })] });
+  // CORRECTED in the fix-and-join step (logic ADV2-08): Process Explorer's swap is let
+  // through only from a folder that needs an administrator to write to. C:\Tools does
+  // not, so it is raised; from Program Files it is not.
+  const pe = cleanWith({ 'settings.blockedtools': () => [Object.assign(X.clone(X.SAMPLE.blockedTool), { command: '"C:\\Program Files\\Sysinternals\\procexp64.exe"' })] });
   assert.ok(!pe.findings.some((x) => x.id.startsWith('change:blocked:')));
+  const tools = cleanWith({ 'settings.blockedtools': () => [Object.assign(X.clone(X.SAMPLE.blockedTool), { command: '"C:\\Tools\\procexp64.exe"' })] });
+  assert.ok(tools.findings.some((x) => x.id.startsWith('change:blocked:')));
   const sh = cleanWith({ 'settings.winlogon': setRow('winlogon.shell', null, { valueKind: 'string', text: 'explorer.exe, C:\\ProgramData\\svc\\run.exe', dates: T('2026-12-10T14:20:00Z') }) });
   assert.deepEqual(byId(sh, 'change:winlogon.shell').reinstall, ['debugger-or-shell-replaced']);
 });
@@ -503,7 +516,8 @@ test('a bulk deletion is 20 items within an hour; a few deletions are not', () =
   const r = cleanWith({ 'settings.recyclebin': () => many });
   const f = byId(r, 'change:recycle-bulk');
   assert.equal(f.title, '24 files and folders were deleted at once');
-  assert.match(f.why[0], /^Deleted from 10 Dec, 15:10, during the remote session\./);
+  // Review ADV2-24: "Deleted from 10 Dec" was not a sentence; the wording now says what was deleted.
+  assert.match(f.why[0], /^Items were deleted from 10 Dec, 15:10, during the remote session\./);
   assert.ok(!r.findings.some((x) => x.id === 'clear:damage' && /no bulk file deletions/.test(x.title)));
   const few = cleanWith({ 'settings.recyclebin': () => many.slice(0, 5) });
   assert.ok(!few.findings.some((x) => x.id === 'change:recycle-bulk'));
@@ -637,6 +651,9 @@ test('judgeScan: the new reasons reach the advice, and lowering it still needs a
 test('judgeScan without second-stage checks is unchanged', () => {
   const stage1 = load('case-clean-pc');
   const r = J.judgeScan(Object.assign({}, stage1.input, { checks: stage1.checks }));
-  assert.equal(r.checks.all, S.CHECK_IDS.length);
+  // CORRECTED in the fix-and-join step (logic ADV2-11): "all" counts every check that
+  // exists, so a first-stage-only run reads as part of a scan.
+  assert.equal(r.checks.all, S.ALL_CHECK_IDS.length);
+  assert.equal(r.checks.expected, S.CHECK_IDS.length);
   assert.ok(r.findings.every((f) => !JS.GROUPS.includes(f.group)));
 });

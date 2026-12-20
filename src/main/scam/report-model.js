@@ -70,6 +70,7 @@ const S = require('./schema.js');
 const A = require('./actions-schema.js');
 const G = require('./syncro-gate.js');
 const P = require('./library/advice-plan.js');
+const JS = require('./judge-settings.js');
 
 const REPORT_SCHEMA = 'tm-scam-report/1';
 
@@ -155,7 +156,8 @@ function planFindings(judgement, extra) {
       reinstallReasons: reasonIds.filter(planKnowsReason),
     },
     // Engine reasons (not the grounds for "no reason found") the plan has no words for.
-    droppedReasons: reasonIds.filter((id) => !planKnowsReason(id) && own(S.REINSTALL_REASONS, id) && S.REINSTALL_REASONS[id].level !== 'no-reason-found'),
+    // Fix-and-join (logic ADV2-20): the second-stage reasons are listed here too.
+    droppedReasons: reasonIds.filter((id) => !planKnowsReason(id) && ((own(S.REINSTALL_REASONS, id) && S.REINSTALL_REASONS[id].level !== 'no-reason-found') || own(JS.REINSTALL_REASONS_STAGE2, id))),
     sources: PLAN_FIELD_SOURCES,
   };
 }
@@ -257,6 +259,42 @@ const CUSTOMER_WHAT = Object.freeze({
   'accounts.portproxy': 'Network traffic forwarded to another computer',
   'accounts.extensions': 'A browser extension added',
 });
+// Fix-and-join (logic ADV2-19): what a second-stage finding is, by its id, where
+// the check alone does not say (a password change is not "a new account", and a
+// service switched ON is not "switched off"). Looked up before CUSTOMER_WHAT.
+const FINDING_WHAT = Object.freeze([
+  [/^change:password:/, 'A Windows password changed'],
+  [/^change:service-on:/, 'A remote-access service switched on'],
+  [/^change:service-missing:/, 'A security or update service missing'],
+  [/^change:account-event:4725:/, 'A Windows account switched off'],
+  [/^change:account-event:4726:/, 'A Windows account removed'],
+  [/^change:account-event:4733:/, 'An account taken out of the administrators'],
+  [/^change:account-event:4781:/, 'A Windows account renamed'],
+  [/^change:account-gone:/, 'A Windows account removed'],
+  [/^change:made-admin:/, 'An account made an administrator'],
+  [/^change:antivirus-new:/, 'New virus protection that arrived in this period'],
+  [/^change:antivirus-removed:/, 'Virus protection removed'],
+  [/^change:defender-passive$/, 'Virus protection not running'],
+  [/^change:defender-out-of-date$/, 'Virus protection out of date'],
+  [/^change:tamper-blocked$/, 'Something tried to change virus protection settings'],
+  [/^change:windows-support$/, 'This version of Windows no longer gets security updates'],
+  [/^change:smart-app-control$/, 'Smart App Control is off'],
+  [/^change:failed-signins$/, 'Many failed sign-ins'],
+  [/^change:encryption-locked:/, 'A drive is locked'],
+]);
+// Accounts: the title the judge wrote says which kind of account row it is.
+const ACCOUNT_WHAT = Object.freeze([
+  [/^A new administrator account/, 'A new administrator account'],
+  [/^A new Windows account/, 'A new Windows account'],
+  [/^A hidden administrator account/, 'A hidden administrator account'],
+  [/^A hidden account/, 'A hidden account'],
+  [/was made an administrator$/, 'An account made an administrator'],
+  [/^An account we cannot date/, 'An account we could not date'],
+]);
+// Programs a "debugger" can stand in for, in the customer's words.
+const PROGRAM_WORDS = Object.freeze({ 'taskmgr.exe': 'Task Manager', 'regedit.exe': 'Registry Editor', 'cmd.exe': 'Command Prompt', 'powershell.exe': 'PowerShell',
+  'msconfig.exe': 'System Configuration', 'mmc.exe': 'Windows management tools', 'control.exe': 'Control Panel', 'systemsettings.exe': 'Settings', 'rstrui.exe': 'System Restore',
+  'msmpeng.exe': 'Microsoft Defender', 'mrt.exe': 'Windows\' malware removal tool' });
 const EXCLUSION_WORDS = Object.freeze({ path: 'a folder or file', process: 'a program', extension: 'a type of file', ip: 'a network address' });
 // One registry value that has a name of its own for the customer.
 const SETTING_WORDS = Object.freeze({
@@ -336,6 +374,15 @@ const CHECK_WORDS = Object.freeze({
   'accounts.extensions': 'Chrome and Edge extensions',
 });
 
+// Fix-and-join (logic ADV2-17, ADV2-18): what a second-stage "nothing found" row
+// lists is built from the parts its clear row really claims. A phrase is used
+// only when every part it names is in that clear row; the last phrase of a group
+// (no parts) stands for the rest of that group's clear row.
+const STAGE2_NOTHING_WORDS = Object.freeze({
+  security: [[[], 'other security settings']],
+  damage: [[[], 'other signs of damage or lock-in']],
+  'accounts-network': [[['new-accounts'], 'new accounts'], [['password-changes'], 'password changes'], [['proxy', 'hosts', 'dns'], 'internet settings'], [[], 'other account and network settings']],
+});
 // What a row of "Nothing found in what we checked" lists, by group.
 const GROUP_WORDS = Object.freeze({
   'remote-tools': 'other remote-control programs on our list',
@@ -350,6 +397,11 @@ const GROUP_WORDS = Object.freeze({
 const REINSTALL_WORDS = Object.freeze(Object.assign({}, P.REINSTALL_REASONS, {
   'unidentified-program-persists': 'a program they left could not be identified, and it was set to start by itself',
   'grounds-not-confirmed': 'we could not confirm that nothing else was done',
+  // Fix-and-join (logic ADV2-20, ADV2-21): the four second-stage reasons.
+  'new-or-hidden-admin-account': 'an administrator account was made, or an account was made an administrator, in this period, or an administrator account is hidden from the sign-in screen',
+  'exclusion-holds-unknown-program': 'virus protection was told to ignore a folder that holds a program we could not identify',
+  'debugger-or-shell-replaced': 'a program was set to start in place of a part of Windows',
+  'windows-out-of-support': 'this version of Windows no longer gets security updates. Reinstalling the same version would not fix that: it needs updating to a version that still gets them, or the computer replacing (see "Windows updates" above)',
 }));
 const REINSTALL_LEVEL_TEXT = Object.freeze({
   recommend: { title: 'We recommend reinstalling Windows', text: 'We recommend it for this computer, for these reasons:' },
@@ -480,11 +532,26 @@ function weakDate(source, precision) {
   return def.resets === true || def.precision === 'day' || precision === 'day';
 }
 
+/**
+ * Fix-and-join (logic ADV2-15, ADV2-16): when a finding happened. First-stage
+ * findings carry firstSeen; second-stage findings carry `when` (judge-settings).
+ * A `when` that rests only on a registry key's last change ("possibly inside")
+ * or a weak date is shown as "About".
+ */
+function seenOf(f) {
+  if (!plain(f)) return null;
+  if (plain(f.firstSeen)) return f.firstSeen;
+  if (!plain(f.when)) return null;
+  const w = f.when;
+  return { timing: w.timing, utc: w.utc, source: w.source, approximate: w.strength === 'weak' || w.timing === 'possibly-inside' };
+}
+const seenIn = (f) => { const x = seenOf(f); return !!x && (x.timing === 'inside' || x.timing === 'possibly-inside') && S.isIsoUtc(x.utc); };
+
 function whenCell(firstSeen, c) {
   const fs = plain(firstSeen) ? firstSeen : null;
   if (!fs || fs.timing === 'unknown' || !S.isIsoUtc(fs.utc)) return { text: WHEN_TEXT.unknown, approximate: false };
   if (fs.timing === 'before') return { text: WHEN_TEXT.before, approximate: false };
-  const weak = weakDate(fs.source, fs.precision);
+  const weak = typeof fs.approximate === 'boolean' ? fs.approximate : weakDate(fs.source, fs.precision);
   const day = fs.precision === 'day' || (own(S.DATE_SOURCES, fs.source) && S.DATE_SOURCES[fs.source].precision === 'day');
   const text = day ? c.short(fs.utc) : c.short(fs.utc) + ' ' + c.time(fs.utc);
   return { text: (weak ? WHEN_TEXT.about : '') + text, approximate: weak };
@@ -570,6 +637,15 @@ function customerWhat(f) {
   const checkId = isStr(f.checkId) ? f.checkId : null;
   const fromSettings = settingsWhat(f);
   if (fromSettings) return fromSettings;
+  if (f.kind === 'change' && isStr(f.id)) {
+    const hit = FINDING_WHAT.find(([re]) => re.test(f.id));
+    if (hit) return hit[1];
+    if (f.id.startsWith('change:account:') && isStr(f.title)) { const a = ACCOUNT_WHAT.find(([re]) => re.test(f.title)); if (a) return a[1]; }
+    if (f.id.startsWith('change:blocked:') && isStr(f.blockedTarget) && own(PROGRAM_WORDS, f.blockedTarget.toLowerCase())) {
+      const name = PROGRAM_WORDS[f.blockedTarget.toLowerCase()];
+      return f.blockedKind === 'silent-exit-monitor' ? 'A program set to start whenever ' + name + ' closes' : name + ' swapped for another program';
+    }
+  }
   if (checkId && own(CUSTOMER_WHAT, checkId)) {
     const ex = isStr(f.exclusionKind) && own(EXCLUSION_WORDS, f.exclusionKind) ? EXCLUSION_WORDS[f.exclusionKind] : 'part of this computer';
     return CUSTOMER_WHAT[checkId].replace('{exclusion}', ex);
@@ -592,6 +668,52 @@ function typedReason(text, problems, findingId) {
   const t = text.replace(/\s+/g, ' ').trim();
   if (ownTextFault(t, TYPED_BANS) || PC_CLAIM_BAN.test(t) || /https?:|www\.|@|\d{5,}/i.test(t)) { problems.push({ code: 'typed-reason-not-printed', findingId }); return null; }
   return t;
+}
+
+/**
+ * The findings of the latest scan merged with the journal: the journal wins
+ * over the scan (a finished fix that still stands is 'fixed', a 'leave' with
+ * a reason is 'left', an interrupted fix needs a decision), and findings a
+ * standing fix was made to that the latest scan no longer shows are added as
+ * 'fixed'. The report and the engine (markClean, the Syncro note) both count
+ * from this, so the tiles on screen, in the report and in the note agree.
+ * @param {object[]} findingsIn          judge.js findings of the latest scan
+ * @param {object[]} [journal]           the job's journal entries
+ * @param {object[]} [earlierJudgements] judgements of earlier scans (for the titles of findings now gone)
+ * @returns {{jr: object, merged: {f: object, out: object}[], tiles: object, findings: object[], findFinding: Function}}
+ */
+function mergeWithJournal(findingsIn, journal, earlierJudgements) {
+  const jr = readJournal(journal);
+  const findings = (Array.isArray(findingsIn) ? findingsIn : []).filter(plain);
+  const earlier = (Array.isArray(earlierJudgements) ? earlierJudgements : []).filter((x) => plain(x) && Array.isArray(x.findings));
+  const findFinding = (id) => findings.find((f) => f.id === id) || earlier.map((x) => x.findings.find((f) => plain(f) && f.id === id)).filter(Boolean).pop() || null;
+
+  // The merged status of one finding: the journal wins over the scan.
+  const outcome = (f) => {
+    const jf = jr.byFinding.get(f.id) || { fixes: [], undone: [], decision: null, interrupted: false };
+    const fixes = jf.fixes.filter((e) => !NOT_A_ROW.includes(e.actionId));
+    if (jf.interrupted) return { status: 'needs-decision', kind: 'interrupted', fixes: [], decision: null };
+    if (fixes.length) return { status: 'fixed', kind: 'fixed', fixes, decision: null };
+    if (jf.decision) return { status: 'left', kind: 'left', fixes: [], decision: jf.decision, undone: jf.undone.length > 0 };
+    if (f.status === 'fixed') return { status: 'needs-decision', kind: 'undecided', fixes: [], decision: null };   // a fix the journal cannot show is not claimed
+    return { status: f.status, kind: jf.undone.length ? 'undone' : f.status, fixes: [], decision: null, undone: jf.undone.length > 0 };
+  };
+
+  const ids = new Set(findings.map((f) => f.id));
+  // Findings a standing fix was made to that the latest scan no longer shows.
+  const gone = [];
+  for (const e of jr.standing) {
+    if (NOT_A_ROW.includes(e.actionId) || ids.has(e.findingId)) continue;
+    ids.add(e.findingId);
+    const f = findFinding(e.findingId);
+    gone.push(f ? Object.assign({}, f, { status: 'fixed' }) : { id: e.findingId, kind: 'gone', title: targetName(e) || 'Something we found', status: 'fixed', firstSeen: null });
+  }
+  const all = findings.concat(gone);
+  const merged = all.map((f) => ({ f, out: outcome(f) }));
+  const tiles = Object.fromEntries(S.FINDING_STATUSES.map((s) => [s, 0]));
+  for (const m of merged) tiles[own(tiles, m.out.status) ? m.out.status : 'needs-decision'] += 1;
+  tiles.total = merged.length;
+  return { jr, merged, tiles, findings, findFinding, all };
 }
 
 // ---------------------------------------------------------------------------
@@ -632,38 +754,15 @@ function buildReport(input) {
   const c = clock(offset);
   if (isStr(j.sinceUtc) && j.sinceUtc !== job.sinceUtc) problems.push({ code: 'since-differs' });
 
-  // --- the journal and the findings, merged ---
-  const jr = readJournal(inp.journal);
+  // --- the journal and the findings, merged (mergeWithJournal: the engine counts the same way) ---
+  const mj = mergeWithJournal(j.findings, inp.journal, o.earlierJudgements);
+  const jr = mj.jr;
   if (!jr.sound && Array.isArray(inp.journal) && inp.journal.length) problems.push({ code: 'journal-unsound' });
-  const findings = j.findings.filter(plain);
-  const earlier = (Array.isArray(o.earlierJudgements) ? o.earlierJudgements : []).filter((x) => plain(x) && Array.isArray(x.findings));
-  const findFinding = (id) => findings.find((f) => f.id === id) || earlier.map((x) => x.findings.find((f) => plain(f) && f.id === id)).filter(Boolean).pop() || null;
-
-  // The merged status of one finding: the journal wins over the scan.
-  const outcome = (f) => {
-    const jf = jr.byFinding.get(f.id) || { fixes: [], undone: [], decision: null, interrupted: false };
-    const fixes = jf.fixes.filter((e) => !NOT_A_ROW.includes(e.actionId));
-    if (jf.interrupted) return { status: 'needs-decision', kind: 'interrupted', fixes: [], decision: null };
-    if (fixes.length) return { status: 'fixed', kind: 'fixed', fixes, decision: null };
-    if (jf.decision) return { status: 'left', kind: 'left', fixes: [], decision: jf.decision, undone: jf.undone.length > 0 };
-    if (f.status === 'fixed') return { status: 'needs-decision', kind: 'undecided', fixes: [], decision: null };   // a fix the journal cannot show is not claimed
-    return { status: f.status, kind: jf.undone.length ? 'undone' : f.status, fixes: [], decision: null, undone: jf.undone.length > 0 };
-  };
-
-  const ids = new Set(findings.map((f) => f.id));
-  // Findings a standing fix was made to that the latest scan no longer shows.
-  const gone = [];
-  for (const e of jr.standing) {
-    if (NOT_A_ROW.includes(e.actionId) || ids.has(e.findingId)) continue;
-    ids.add(e.findingId);
-    const f = findFinding(e.findingId);
-    gone.push(f ? Object.assign({}, f, { status: 'fixed' }) : { id: e.findingId, kind: 'gone', title: targetName(e) || 'Something we found', status: 'fixed', firstSeen: null });
-  }
-  const all = findings.concat(gone);
-  const merged = all.map((f) => ({ f, out: outcome(f) }));
-  const tiles = Object.fromEntries(S.FINDING_STATUSES.map((s) => [s, 0]));
-  for (const m of merged) tiles[own(tiles, m.out.status) ? m.out.status : 'needs-decision'] += 1;
-  tiles.total = merged.length;
+  const merged = mj.merged;
+  const tiles = mj.tiles;
+  const findings = mj.findings;
+  const findFinding = mj.findFinding;
+  const all = mj.all;
 
   // --- the plan ---
   const pf = planFindings(j, { journal: jr.sound ? inp.journal : [], observed: tech.observed });
@@ -764,11 +863,20 @@ function buildReport(input) {
     timesNote: offset === null ? 'Times are in UTC, because this computer\'s time zone could not be read.' : 'Times are from this computer\'s own clock.',
   };
 
+  // Fix-and-join (logic ADV2-21): Windows out of support is its own block on page 1,
+  // with what to do about it. Reinstalling the same version would not fix it.
+  const ws = merged.map((m) => m.f).find((f) => f.id === 'change:windows-support' && plain(f.windowsSupport));
+  const windowsUpdates = ws ? {
+    title: ws.windowsSupport.status === 'ended' ? 'Windows updates: this version no longer gets security updates' : 'Windows updates: only with Extended Security Updates',
+    text: [ws.windowsSupport.sentence, ws.windowsSupport.advice].filter(isStr).join(' ').replace(/\bthe PC\b/g, 'the computer'),
+  } : null;
+
   const page1 = {
     title: TITLES.page1,
     facts,
     inShort: { title: TITLES.inShort, sentences: inShort },
     reinstall: reinstallBlock,
+    windowsUpdates,
     steps: { from: 'library', title: TITLES.page1, items: plan.whatToDoNow, generalInformation: plan.generalInformation },
     bankReminder: plan.bankReminder ? Object.assign({ from: 'library' }, plan.bankReminder) : null,
     warning: Object.assign({ from: 'library' }, plan.warning),
@@ -793,8 +901,13 @@ function buildReport(input) {
   for (const s of sessionLines) records.push({ id: s.id, text: s.text });
   const newProgs = merged.filter((m) => m.f.kind === 'new-program' && plain(m.f.firstSeen) && m.f.firstSeen.timing === 'inside');
   if (newProgs.length) records.push({ id: 'new-programs', text: countCap(newProgs.length, 'other program was', 'other programs were') + ' added since ' + c.date(job.sinceUtc) + ': ' + listPhrase(newProgs.map((m) => m.f.title)) + '.' });
-  const changed = merged.filter((m) => !['remote-tool', 'context-tool', 'new-program', 'check', 'gone'].includes(m.f.kind) && plain(m.f.firstSeen) && m.f.firstSeen.timing === 'inside');
-  if (changed.length) records.push({ id: 'settings', text: countCap(changed.length, 'Windows setting was', 'Windows settings were') + ' changed in the same period. ' + (changed.length === 1 ? 'It is' : 'They are') + ' in the table below.' });
+  const isChange = (m) => !['remote-tool', 'context-tool', 'new-program', 'check', 'gone'].includes(m.f.kind);
+  const changed = merged.filter((m) => isChange(m) && seenIn(m.f) && seenOf(m.f).timing === 'inside');
+  const maybe = merged.filter((m) => isChange(m) && seenIn(m.f) && seenOf(m.f).timing === 'possibly-inside');
+  const accountsToo = changed.some((m) => m.f.group === 'accounts-network' && /^change:(account|made-admin|password)/.test(String(m.f.id)));
+  const thing = accountsToo ? ['Windows setting or account was', 'Windows settings or accounts were'] : ['Windows setting was', 'Windows settings were'];
+  if (changed.length) records.push({ id: 'settings', text: countCap(changed.length, thing[0], thing[1]) + ' changed in the same period. ' + (changed.length === 1 ? 'It is' : 'They are') + ' in the table below.' });
+  if (maybe.length) records.push({ id: 'settings-maybe', text: countCap(maybe.length, 'more setting', 'more settings') + (maybe.length === 1 ? ' may have been' : ' may have been') + ' changed in the same period: Windows only shows that ' + (maybe.length === 1 ? 'it' : 'they') + ' changed on or after ' + c.date(job.sinceUtc) + '. ' + (maybe.length === 1 ? 'It is' : 'They are') + ' in the table below.' });
   if (!records.length) records.push({ id: 'none', text: 'In what we checked, this computer\'s records show no remote-control program and no other change since ' + c.date(job.sinceUtc) + '.' + (couldNot.length ? ' Some checks could not be completed: see "What we could not check" below.' : '') });
   records.push({ id: 'times', text: meta.timesNote });
 
@@ -820,15 +933,29 @@ function buildReport(input) {
     else if (m.out.status === 'left') result = { kind: 'left', text: RESULT_TEXT.left };
     else if (m.out.status === 'clear') continue;
     else result = { kind: 'needs-decision', text: RESULT_TEXT.undecided };
-    rows.push({ findingId: f.id, when: whenCell(f.firstSeen, c), what: customerWhat(f), result });
+    rows.push({ findingId: f.id, when: whenCell(seenOf(f), c), what: customerWhat(f), result });
   }
   const order = (r) => (r.when.text === WHEN_TEXT.before ? 2 : r.when.text === WHEN_TEXT.unknown ? 3 : 1);
-  const firstUtc = (id) => { const f = all.find((x) => x.id === id); return f && plain(f.firstSeen) && S.isIsoUtc(f.firstSeen.utc) ? Date.parse(f.firstSeen.utc) : 0; };
+  const firstUtc = (id) => { const f = all.find((x) => x.id === id); const fs = seenOf(f); return fs && S.isIsoUtc(fs.utc) ? Date.parse(fs.utc) : 0; };
   rows.sort((a, b) => order(a) - order(b) || firstUtc(a.findingId) - firstUtc(b.findingId));
-  const clearGroups = Array.from(new Set(merged.filter((m) => m.f.kind === 'check' && m.out.status === 'clear' && own(S.CHECKS, m.f.checkId)).map((m) => S.CHECKS[m.f.checkId].group)));
-  if (clearGroups.length) {
-    const ordered = Object.keys(GROUP_WORDS).filter((g) => clearGroups.includes(g));
-    rows.push({ findingId: null, when: { text: '\u2014', approximate: false }, what: upperFirst(listPhrase(ordered.map((g) => GROUP_WORDS[g]))), result: { kind: 'nothing-found', text: RESULT_TEXT.nothingFound } });
+  const clearRows = merged.filter((m) => m.f.kind === 'check' && m.out.status === 'clear' && own(S.CHECKS, m.f.checkId));
+  // First-stage groups by their check; second-stage groups by the parts their clear row claims.
+  const clearGroups = Array.from(new Set(clearRows.filter((m) => !Array.isArray(m.f.parts)).map((m) => S.CHECKS[m.f.checkId].group)));
+  const stage2Words = new Map();
+  for (const m of clearRows.filter((x) => Array.isArray(x.f.parts) && own(STAGE2_NOTHING_WORDS, x.f.group))) {
+    const parts = new Set(m.f.parts.map((p) => p && p.part));
+    const phrases = STAGE2_NOTHING_WORDS[m.f.group];
+    const named = phrases.filter(([need]) => need.length && need.every((p) => parts.has(p)));
+    const covered = new Set(named.flatMap(([need]) => need));
+    const rest = phrases.find(([need]) => !need.length);
+    const words = named.map(([, w]) => w);
+    if (rest && Array.from(parts).some((p) => !covered.has(p))) words.push(rest[1]);
+    if (words.length) stage2Words.set(m.f.group, words);
+  }
+  if (clearGroups.length || stage2Words.size) {
+    const ordered = Object.keys(GROUP_WORDS).filter((g) => clearGroups.includes(g) || stage2Words.has(g));
+    const what = ordered.flatMap((g) => (stage2Words.has(g) ? stage2Words.get(g) : [GROUP_WORDS[g]]));
+    rows.push({ findingId: null, when: { text: '\u2014', approximate: false }, what: upperFirst(listPhrase(what)), result: { kind: 'nothing-found', text: RESULT_TEXT.nothingFound } });
   }
   if (couldNot.length) rows.push({ findingId: null, when: { text: '\u2014', approximate: false }, what: countCap(couldNot.length, 'check', 'checks') + ' that could not be completed', result: { kind: 'could-not-check', text: RESULT_TEXT.couldNotCheck } });
 
@@ -1005,7 +1132,7 @@ module.exports = {
   TITLES, RESULT_WORDS, RESULT_TEXT, CUSTOMER_WHAT, SETTING_WORDS, EXCLUSION_WORDS, CHECK_WORDS, GROUP_WORDS,
   REINSTALL_WORDS, REINSTALL_LEVEL_TEXT, LIMITS, DISCLAIMER, QUICK_ASSIST, OWNER_WORDS,
   OWN_TEXT_BANS, OWN_TEXT_ALLOWED, PC_CLAIM_BAN,
-  planFindings, buildReport,
+  planFindings, buildReport, mergeWithJournal,
   ownText, pageText, ownTextFault, weakDate, customerWhat,
   TYPED_BANS,
   _internals: { readJournal, standingFixes, whenCell, duration, clock, isEvidenceTool, typedReason, collectText },

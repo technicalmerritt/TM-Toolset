@@ -492,7 +492,7 @@ const KIND_TEXT = {
  * Turn check results into findings.
  *
  * @param {object} input
- * @param {object[]} input.checks        settled CheckResults from all three collectors (schema.settleChecks)
+ * @param {object[]} input.checks        settled CheckResults from the collectors (schema.settleChecks)
  * @param {string} input.sinceUtc        the chosen date
  * @param {string} [input.scanUtc]       when the scan ran (a collector's generatedAtUtc); used to refuse dates in the future
  * @param {object} [input.host]          a collector's host block (utcOffsetMinutes, computerName)
@@ -507,6 +507,10 @@ const KIND_TEXT = {
  * @param {string[]} [input.expectedChecks]   check ids that should be present (default: all of them). A check
  *        that was handed in is always judged, whether or not it is named here; a list that names no check we
  *        know counts as "all of them". So this can only ever ask for more rows, never fewer.
+ * @param {boolean|null} [input.workPc]    the technician's answer: the PC is used for work (second stage)
+ * @param {string} [input.jobStartUtc]   when the job began: later events are the app's own (second stage)
+ * @param {string} [input.timeZoneId]    the PC's Windows time zone id (collect-new context.clock.timeZoneId),
+ *        so second-stage times from the other side of a clock change show that day's clock time
  * @param {{matcher?: object, reinstallThresholds?: object}} [deps]
  */
 function judgeScan(input, deps) {
@@ -583,13 +587,18 @@ function judgeScan(input, deps) {
     if ((LEVEL_RANK[match.level] || 0) + (match.disguised ? 0.5 : 0) > (LEVEL_RANK[g.match.level] || 0) + (g.match.disguised ? 0.5 : 0)) g.match = match;
     const k = item.kind + '|' + item.key;
     const cur = g.items.get(k);
+    // Fix-and-join: which stored rows this item came from, so the engine can
+    // offer a fix on one of them ({ checkId, rowKey }, as judge-settings does).
+    const rk = item.row ? S.rowKey(item.checkId, item.row) : null;
+    const ref = rk ? { checkId: item.checkId, rowKey: rk } : null;
     if (cur) {
+      if (ref && !cur.rows.some((x) => x.checkId === ref.checkId && x.rowKey === ref.rowKey)) cur.rows.push(ref);
       if (!cur.checkIds.includes(item.checkId)) cur.checkIds.push(item.checkId);
       for (const d of item.dates || []) if (!cur.dates.some((x) => x.utc === d.utc && x.source === d.source)) cur.dates.push(d);
       cur.extra = Object.assign({}, item.extra, cur.extra);
       if (!cur.path && item.path) cur.path = item.path;
     } else {
-      g.items.set(k, { kind: item.kind, key: item.key, what: item.what, path: item.path || null, dates: (item.dates || []).map((d) => ({ utc: d.utc, source: d.source })), checkIds: [item.checkId], extra: item.extra || {} });
+      g.items.set(k, { kind: item.kind, key: item.key, what: item.what, path: item.path || null, dates: (item.dates || []).map((d) => ({ utc: d.utc, source: d.source })), checkIds: [item.checkId], rows: ref ? [ref] : [], extra: item.extra || {} });
     }
     if (item.path && item.kind !== 'uninstall') claimed.add(S.pathKey(item.path));
     if (item.path) claimedNames.add(leaf(item.path).toLowerCase());
@@ -614,39 +623,39 @@ function judgeScan(input, deps) {
   };
 
   for (const r of rowsOf('quick.processes')) {
-    note(m.identifyFile(r), { checkId: 'quick.processes', kind: 'process', key: r.path ? S.pathKey(r.path) : r.name.toLowerCase(), what: 'Running now: ' + r.name, path: r.path, dates: r.dates, extra: { sessionId: r.sessionId, ownerSid: r.ownerSid } });
+    note(m.identifyFile(r), { row: r, checkId: 'quick.processes', kind: 'process', key: r.path ? S.pathKey(r.path) : r.name.toLowerCase(), what: 'Running now: ' + r.name, path: r.path, dates: r.dates, extra: { sessionId: r.sessionId, ownerSid: r.ownerSid } });
   }
   for (const r of rowsOf('quick.services')) {
     const proc = procByPid.get(r.pid);
     // A shared host process (svchost) holds many services: its file says nothing about this one.
     const match = best([m.identifyService(r), r.exePath ? fileMatch(r.exePath) : proc && proc.path ? m.identifyFile(proc) : null]);
-    note(match, { checkId: 'quick.services', kind: 'service', key: r.name.toLowerCase(), what: 'Background service: ' + (r.displayName || r.name), path: r.exePath, dates: [], extra: { startMode: r.startMode, running: true } });
+    note(match, { row: r, checkId: 'quick.services', kind: 'service', key: r.name.toLowerCase(), what: 'Background service: ' + (r.displayName || r.name), path: r.exePath, dates: [], extra: { startMode: r.startMode, running: true } });
   }
   for (const id of ['remote.services', 'newprog.services']) for (const r of rowsOf(id)) {
-    note(best([m.identifyService(r), fileMatch(r.exePath)]), { checkId: id, kind: 'service', key: r.name.toLowerCase(), what: 'Background service: ' + (r.displayName || r.name), path: r.exePath, dates: r.dates, extra: { startMode: r.startMode, exeExists: r.exeExists, running: r.state === 'running' ? true : undefined } });
+    note(best([m.identifyService(r), fileMatch(r.exePath)]), { row: r, checkId: id, kind: 'service', key: r.name.toLowerCase(), what: 'Background service: ' + (r.displayName || r.name), path: r.exePath, dates: r.dates, extra: { startMode: r.startMode, exeExists: r.exeExists, running: r.state === 'running' ? true : undefined } });
   }
   for (const id of ['remote.uninstall', 'newprog.uninstall']) for (const r of rowsOf(id)) {
-    note(m.identifyUninstall(r), { checkId: id, kind: 'uninstall', key: r.hive + '|' + r.keyName.toLowerCase(), what: 'Installed program: ' + r.displayName, path: r.installLocation, dates: r.dates, extra: { hive: r.hive } });
+    note(m.identifyUninstall(r), { row: r, checkId: id, kind: 'uninstall', key: r.hive + '|' + r.keyName.toLowerCase(), what: 'Installed program: ' + r.displayName, path: r.installLocation, dates: r.dates, extra: { hive: r.hive } });
   }
   for (const r of rowsOf('remote.autoruns')) {
-    note(fileMatch(r.exePath), { checkId: 'remote.autoruns', kind: 'autorun', key: (r.location + '|' + r.name).toLowerCase(), what: 'Starts with Windows: ' + r.name + ' (' + AUTORUN_TEXT[r.kind] + ')', path: r.exePath, dates: r.dates, extra: { enabled: r.enabled, scope: r.scope, exeExists: r.exeExists } });
+    note(fileMatch(r.exePath), { row: r, checkId: 'remote.autoruns', kind: 'autorun', key: (r.location + '|' + r.name).toLowerCase(), what: 'Starts with Windows: ' + r.name + ' (' + AUTORUN_TEXT[r.kind] + ')', path: r.exePath, dates: r.dates, extra: { enabled: r.enabled, scope: r.scope, exeExists: r.exeExists } });
   }
   for (const id of ['remote.files', 'newprog.files']) for (const r of rowsOf(id)) {
     const zone = readZone(r.zoneText);
-    note(m.identifyFile(r), { checkId: id, kind: 'file', key: S.pathKey(r.path), what: 'Program file: ' + leaf(r.path) + (r.exists ? '' : ' (no longer there)'), path: r.path, dates: r.dates, extra: { exists: r.exists, origins: r.origins, sigStatus: r.sigStatus, downloadedFrom: zone && zone.fromInternet ? zone.host : null } });
+    note(m.identifyFile(r), { row: r, checkId: id, kind: 'file', key: S.pathKey(r.path), what: 'Program file: ' + leaf(r.path) + (r.exists ? '' : ' (no longer there)'), path: r.path, dates: r.dates, extra: { exists: r.exists, origins: r.origins, sigStatus: r.sigStatus, downloadedFrom: zone && zone.fromInternet ? zone.host : null } });
   }
   for (const id of ['remote.prefetch', 'newprog.prefetch']) for (const r of rowsOf(id)) {
     const match = m.identifyName(r.exeName, { nameCut: r.nameCut });
-    if (note(match, { checkId: id, kind: 'prefetch', key: r.pfName.toLowerCase(), what: 'Windows\' record of it running: ' + r.exeName, path: null, dates: r.dates, extra: {} })) claimedNames.add(r.exeName.toLowerCase());
+    if (note(match, { row: r, checkId: id, kind: 'prefetch', key: r.pfName.toLowerCase(), what: 'Windows\' record of it running: ' + r.exeName, path: null, dates: r.dates, extra: {} })) claimedNames.add(r.exeName.toLowerCase());
   }
   for (const r of rowsOf('newprog.pca')) {
-    note(m.identifyName(r.path), { checkId: 'newprog.pca', kind: 'pca', key: (r.file + '|' + r.path).toLowerCase(), what: 'Windows 11\'s record of it being opened: ' + leaf(r.path), path: null, dates: r.dates, extra: {} });
+    note(m.identifyName(r.path), { row: r, checkId: 'newprog.pca', kind: 'pca', key: (r.file + '|' + r.path).toLowerCase(), what: 'Windows 11\'s record of it being opened: ' + leaf(r.path), path: null, dates: r.dates, extra: {} });
   }
   // Only a rule that lets connections IN, and is switched on, says anything.
   const letsIn = (r) => r.action !== 'block' && r.direction !== 'out' && r.active !== false;
   for (const r of rowsOf('newprog.firewall')) {
     if (!letsIn(r)) continue;
-    note(fileMatch(r.appPath), { checkId: 'newprog.firewall', kind: 'firewall', key: r.ruleId.toLowerCase(), what: 'Firewall rule: ' + (r.name || leaf(r.appPath)), path: r.appPath, dates: r.dates, extra: { queryUser: r.queryUser } });
+    note(fileMatch(r.appPath), { row: r, checkId: 'newprog.firewall', kind: 'firewall', key: r.ruleId.toLowerCase(), what: 'Firewall rule: ' + (r.name || leaf(r.appPath)), path: r.appPath, dates: r.dates, extra: { queryUser: r.queryUser } });
   }
   const toolLogRows = rowsOf('remote.toollogs');
   for (const r of toolLogRows) {
@@ -662,13 +671,13 @@ function judgeScan(input, deps) {
       if (last.utc !== lines.events[0].utc) dates.push({ utc: last.utc, source: 'tool-log-line' });
     }
     const whatKind = def.kind === 'registry' ? 'a setting' : def.kind === 'event' ? 'a Windows event' : def.read === 'times' ? 'a file (dates only, not opened)' : 'a log file';
-    note(match, { checkId: 'remote.toollogs', kind: 'toollog', key: (r.artefact + '|' + r.path).toLowerCase(), what: match.name + '\'s own records: ' + whatKind, path: null, dates, extra: { artefact: r.artefact, value: def.read === 'count' ? r.value : undefined, read: def.read, contentRead: r.contentRead, linesRead: r.lines.length, undatedLines: lines.undatedLines, offsetUnknown: lines.reason === 'local-time-offset-unknown' } });
+    note(match, { row: r, checkId: 'remote.toollogs', kind: 'toollog', key: (r.artefact + '|' + r.path).toLowerCase(), what: match.name + '\'s own records: ' + whatKind, path: null, dates, extra: { artefact: r.artefact, value: def.read === 'count' ? r.value : undefined, read: def.read, contentRead: r.contentRead, linesRead: r.lines.length, undatedLines: lines.undatedLines, offsetUnknown: lines.reason === 'local-time-offset-unknown' } });
   }
   const syncroRows = rowsOf('remote.syncro');
   for (const r of syncroRows) {
     // Only these named fields are read. The account name is never touched.
     const match = infoMatch('syncro', { name: 'Syncro', tier: 3, kind: 'rmm-agent', ownerCheck: 'syncro' }, 'strong', ['own-records']);
-    note(match, { checkId: 'remote.syncro', kind: 'syncro', key: r.regView, what: r.regView === 'none' ? 'Syncro services or folders, with no settings in the registry' : 'Syncro agent settings in the registry', path: null, dates: r.dates, extra: { serviceNames: r.serviceNames.slice(), serviceRunning: r.serviceRunning, hasUuid: r.hasUuid } });
+    note(match, { row: r, checkId: 'remote.syncro', kind: 'syncro', key: r.regView, what: r.regView === 'none' ? 'Syncro services or folders, with no settings in the registry' : 'Syncro agent settings in the registry', path: null, dates: r.dates, extra: { serviceNames: r.serviceNames.slice(), serviceRunning: r.serviceRunning, hasUuid: r.hasUuid } });
   }
 
   // ---- 4. Remote sessions ---------------------------------------------------
@@ -839,7 +848,7 @@ function judgeScan(input, deps) {
       }
     }
 
-    const evidence = all.map((i) => Object.assign({ kind: i.kind, what: i.what, path: i.path, dates: i.dates, checkIds: i.checkIds }, i.extra.downloadedFrom ? { downloadedFrom: i.extra.downloadedFrom } : {}));
+    const evidence = all.map((i) => Object.assign({ kind: i.kind, what: i.what, path: i.path, dates: i.dates, checkIds: i.checkIds, rows: i.rows.slice() }, i.extra.downloadedFrom ? { downloadedFrom: i.extra.downloadedFrom } : {}));
     const checkIds = Array.from(new Set(all.flatMap((i) => i.checkIds)));
     markUsed(checkIds, id);
     if (urgent) markUsed(['quick.online'], id);
@@ -881,11 +890,15 @@ function judgeScan(input, deps) {
   const cands = new Map();
   const blank = () => ({ key: null, path: null, name: null, facts: null, exists: false, origins: [], zone: null, dates: [], fileDates: [], checkIds: [], evidence: [], service: false, autorun: false, firewall: null, fileGone: false, ranOnly: false, cloudOnly: false, installedEntry: false, perUserOnly: true });
   const cand = (key, seed) => { let c = cands.get(key); if (!c) { c = Object.assign(blank(), { key }, seed); cands.set(key, c); } return c; };
-  const addEv = (c, checkId, what, dates) => {
+  const addEv = (c, checkId, what, dates, row) => {
     if (!c.checkIds.includes(checkId)) c.checkIds.push(checkId);
+    const rk = row ? S.rowKey(checkId, row) : null;
     const e = c.evidence.find((x) => x.what === what);
-    if (e) { if (!e.checkIds.includes(checkId)) e.checkIds.push(checkId); for (const d of dates) if (!e.dates.some((x) => x.utc === d.utc && x.source === d.source)) e.dates.push(d); }
-    else c.evidence.push({ kind: 'program', what, path: c.path, dates: dates.map((d) => ({ utc: d.utc, source: d.source })), checkIds: [checkId] });
+    if (e) {
+      if (!e.checkIds.includes(checkId)) e.checkIds.push(checkId);
+      for (const d of dates) if (!e.dates.some((x) => x.utc === d.utc && x.source === d.source)) e.dates.push(d);
+      if (rk && !e.rows.some((x) => x.checkId === checkId && x.rowKey === rk)) e.rows.push({ checkId, rowKey: rk });
+    } else c.evidence.push({ kind: 'program', what, path: c.path, dates: dates.map((d) => ({ utc: d.utc, source: d.source })), checkIds: [checkId], rows: rk ? [{ checkId, rowKey: rk }] : [] });
     for (const d of dates) c.dates.push(d);
   };
   const free = (path) => !!path && !claimed.has(S.pathKey(path));
@@ -899,7 +912,7 @@ function judgeScan(input, deps) {
     c.zone = c.zone || readZone(r.zoneText);
     c.cloudOnly = c.cloudOnly || r.cloudOnly;
     for (const d of r.dates) c.fileDates.push(d);       // the file's OWN dates, apart from what points at it
-    addEv(c, id, 'Program file: ' + leaf(r.path), r.dates);
+    addEv(c, id, 'Program file: ' + leaf(r.path), r.dates, r);
   }
   for (const r of rowsOf('newprog.services')) {
     if (r.exePath && !free(r.exePath)) continue;
@@ -907,7 +920,7 @@ function judgeScan(input, deps) {
     const c = cand(r.exePath ? S.pathKey(r.exePath) : 'service:' + r.name.toLowerCase(), { path: r.exePath, name: r.exePath ? leaf(r.exePath) : r.name });
     c.service = true; c.perUserOnly = false;
     if (r.exeExists === false) c.fileGone = true; else if (r.exeExists === true) c.exists = true;
-    addEv(c, 'newprog.services', 'Background service: ' + (r.displayName || r.name), r.dates);
+    addEv(c, 'newprog.services', 'Background service: ' + (r.displayName || r.name), r.dates, r);
   }
   for (const r of rowsOf('newprog.firewall')) {
     if (!free(r.appPath) || !letsIn(r)) continue;
@@ -916,21 +929,21 @@ function judgeScan(input, deps) {
     const c = cand(k, { path: r.appPath, name: leaf(r.appPath) });
     c.firewall = { queryUser: r.queryUser };
     if (r.appExists === false && !c.facts) c.fileGone = true; else if (r.appExists === true) c.exists = true;
-    addEv(c, 'newprog.firewall', 'Firewall rule: ' + (r.name || leaf(r.appPath)), r.dates);
+    addEv(c, 'newprog.firewall', 'Firewall rule: ' + (r.name || leaf(r.appPath)), r.dates, r);
   }
   // Things that attach to a program already in the list (they do not add one).
   for (const id of ['remote.services', 'quick.services']) for (const r of rowsOf(id)) {
     const c = r.exePath ? cands.get(S.pathKey(r.exePath)) : null;
     if (!c || (id === 'remote.services' && r.exeExists === false)) continue;
     c.service = true; c.perUserOnly = false;
-    addEv(c, id, 'Background service: ' + (r.displayName || r.name), id === 'remote.services' ? r.dates : []);
+    addEv(c, id, 'Background service: ' + (r.displayName || r.name), id === 'remote.services' ? r.dates : [], r);
   }
   for (const r of rowsOf('remote.autoruns')) {
     const c = r.exePath ? cands.get(S.pathKey(r.exePath)) : null;
     if (!c || r.enabled === false) continue;
     c.autorun = true;
     if (r.scope === 'machine') c.perUserOnly = false;
-    addEv(c, 'remote.autoruns', 'Starts with Windows: ' + r.name + ' (' + AUTORUN_TEXT[r.kind] + ')', r.dates);
+    addEv(c, 'remote.autoruns', 'Starts with Windows: ' + r.name + ' (' + AUTORUN_TEXT[r.kind] + ')', r.dates, r);
   }
   for (const c of cands.values()) {
     const procs = c.path ? procByPath.get(S.pathKey(c.path)) || [] : [];
@@ -938,7 +951,7 @@ function judgeScan(input, deps) {
     c.running = true;
     c.desktopProcess = procs.some((p) => typeof p.sessionId === 'number' && p.sessionId >= 1);
     c.systemInUserSession = procs.some((p) => p.ownerSid === 'S-1-5-18' && typeof p.sessionId === 'number' && p.sessionId >= 1 && p.isOsBinary !== true);
-    addEv(c, 'quick.processes', 'Running now: ' + procs[0].name, procs[0].dates);
+    addEv(c, 'quick.processes', 'Running now: ' + procs[0].name, procs[0].dates, procs[0]);
   }
   // Records of programs RUNNING, joined by file name (Prefetch cuts long names at 29 characters).
   const byLeaf = new Map();
@@ -950,7 +963,7 @@ function judgeScan(input, deps) {
     if (claimedNames.has(name)) continue;
     let hits = byLeaf.get(name) || [];
     if (!hits.length && r.nameCut) hits = Array.from(byLeaf.entries()).filter(([k]) => k.startsWith(name)).flatMap(([, v]) => v);
-    if (hits.length) { for (const c of hits) addEv(c, 'newprog.prefetch', 'Windows\' record of it running: ' + r.exeName, r.dates); continue; }
+    if (hits.length) { for (const c of hits) addEv(c, 'newprog.prefetch', 'Windows\' record of it running: ' + r.exeName, r.dates, r); continue; }
     const builtInRemote = NEVER_HIDE.builtInRemote.includes(name);
     const typedHit = typed !== '' && name.includes(typed);
     if (builtInRemote || typedHit || soundsRemote(r.exeName, null)) {
@@ -958,7 +971,7 @@ function judgeScan(input, deps) {
       // there is not known. That is said, not guessed (a part of Windows is there).
       const c = cand('ran:' + name, { path: null, name: r.exeName, ranOnly: !builtInRemote, exists: builtInRemote });
       if (typedHit) c.origins.push('typed-name');
-      addEv(c, 'newprog.prefetch', 'Windows\' record of it running: ' + r.exeName, r.dates);
+      addEv(c, 'newprog.prefetch', 'Windows\' record of it running: ' + r.exeName, r.dates, r);
     } else {
       ranOnly.push({ name: r.exeName, whenUtc: (r.dates.find((d) => d.source === 'prefetch-created') || {}).utc || null, checkId: 'newprog.prefetch' });
     }
@@ -967,7 +980,7 @@ function judgeScan(input, deps) {
     const name = leaf(r.path).toLowerCase();
     if (claimedNames.has(name)) continue;
     const hits = byLeaf.get(name) || [];
-    if (hits.length) for (const c of hits) addEv(c, 'newprog.pca', 'Windows 11\'s record of it being opened: ' + leaf(r.path), r.dates);
+    if (hits.length) for (const c of hits) addEv(c, 'newprog.pca', 'Windows 11\'s record of it being opened: ' + leaf(r.path), r.dates, r);
     else ranOnly.push({ name: leaf(r.path), whenUtc: (r.dates[0] || {}).utc || null, checkId: 'newprog.pca' });
   }
   // Installed-programs entries with no listed tool behind them.
@@ -1095,9 +1108,11 @@ function judgeScan(input, deps) {
     const r = it.row;
     if (r.systemComponent && !it.facts) { const fsU = T.firstSeen(r.dates, dateOpts); if (fsU.timing === 'before') hereBefore += 1; else quiet.push({ name: r.displayName, path: r.installLocation, signer: null, firstSeenUtc: fsU.utc }); continue; }
     const c = Object.assign(blank(), { key: 'installed:' + it.key, path: r.installLocation, name: r.displayName, facts: it.facts, exists: true, installedEntry: true, perUserOnly: r.hive === 'HKU' });
-    addEv(c, 'newprog.uninstall', 'Installed program: ' + r.displayName, r.dates);
+    addEv(c, 'newprog.uninstall', 'Installed program: ' + r.displayName, r.dates, r);
     // The files of an installed program are listed on their own when they are new; do not list it twice.
-    if (it.facts && cands.has(S.pathKey(it.facts.path))) continue;
+    // Fix-and-join: the entry is still added to that program's evidence (the
+    // finding shares the evidence list), so "Remove" can be offered on it.
+    if (it.facts && cands.has(S.pathKey(it.facts.path))) { const owner = cands.get(S.pathKey(it.facts.path)); addEv(owner, 'newprog.uninstall', 'Installed program: ' + r.displayName, [], r); continue; }
     place(c, 'prog:' + c.key, r.displayName);
   }
 
@@ -1165,12 +1180,12 @@ function judgeScan(input, deps) {
   // Its rows carry a `group`; when no second-stage check was handed in it adds nothing.
   const oursIds = new Set(findings.filter((f) => f.kind === 'remote-tool' && f.owner && f.owner.owner === 'ours').map((f) => f.id));
   const stage2 = JS.judgeSettings({ checks: inp.checks, expectedChecks: inp.expectedChecks, sinceUtc: since, scanUtc: now, utcOffsetMinutes: offset, workPc: inp.workPc,
-    jobStartUtc: inp.jobStartUtc, sessions: sessions.filter((s) => !oursIds.has(s.findingId)), programs: programFindings, matcher: m });
+    timeZoneId: typeof inp.timeZoneId === 'string' ? inp.timeZoneId : undefined, jobStartUtc: inp.jobStartUtc, sessions: sessions.filter((s) => !oursIds.has(s.findingId)), programs: programFindings, matcher: m });
   for (const f of stage2.findings) findings.push(f);
   for (const p of stage2.problems) problems.push(p);
-  const checksRun = stage2.checks.expected
-    ? { all: S.ALL_CHECK_IDS.length, expected: expected.length + stage2.checks.expected, looked: looked + stage2.checks.looked }
-    : { all: S.CHECK_IDS.length, expected: expected.length, looked };
+  // Fix-and-join (logic ADV2-11): "all" is every check that exists, first and second
+  // stage, so a first-stage-only scan reads as part of a scan and never "Every check ran".
+  const checksRun = { all: S.ALL_CHECK_IDS.length, expected: expected.length + stage2.checks.expected, looked: looked + stage2.checks.looked };
 
   // ---- 8. Order, counts, advice, timeline ----------------------------------
   sortFindings(findings);

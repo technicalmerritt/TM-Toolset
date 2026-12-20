@@ -132,10 +132,24 @@ const BASE = {
 // goes back past the chosen date unless a test says otherwise: after review
 // (FC-04) a reach that is not reported is "could not check", not "clear".
 const COVERAGE = { 'remote.prefetch': '2026-10-01T07:30:00Z', 'newprog.services': '2026-09-15T06:00:00Z', 'newprog.prefetch': '2026-10-01T07:30:00Z', 'newprog.pca': '2026-11-01T00:00:00Z' };
+// FIX-AND-JOIN: judge.js now counts every check that exists, first and second
+// stage (logic ADV2-11), so a run of the sixteen first-stage checks alone is
+// "part of a scan" and never gives "no reason found". These tests are about the
+// first-stage rules, so the helpers hand in the 34 second-stage checks of the
+// clean PC as well (STAGE2_CLEAN), with the chosen account left unmarked so
+// that the tests' own facts still decide "standard user".
+function stage2Clean() {
+  const read = (n) => JSON.parse(fs.readFileSync(path.join(FIXTURES, n), 'utf8')).checks;
+  const checks = JSON.parse(JSON.stringify(read('settings-clean-pc.json').concat(read('accounts-clean-pc.json'))));
+  for (const c of checks) if (c.id === 'accounts.local') for (const r of c.rows) r.isChosen = false;
+  return checks;
+}
+const STAGE2_CLEAN = stage2Clean();
+const withStage2 = (checks) => checks.concat(JSON.parse(JSON.stringify(STAGE2_CLEAN)));
 function scan(rows, extra, opts) {
   const o = opts || {};
   const cov = (id) => (o.coverage && Object.prototype.hasOwnProperty.call(o.coverage, id) ? o.coverage[id] : COVERAGE[id]);
-  const checks = S.CHECK_IDS.map((id) => (o.checks && o.checks[id]) || ok(id, (BASE[id] || []).concat((rows && rows[id]) || []), cov(id)));
+  const checks = withStage2(S.CHECK_IDS.map((id) => (o.checks && o.checks[id]) || ok(id, (BASE[id] || []).concat((rows && rows[id]) || []), cov(id))));
   if (!o.allowInvalid) for (const c of checks) assert.deepEqual(S.validateCheck(c), [], 'the test\'s own rows for ' + c.id + ' do not match the contract');
   const deps = { matcher: o.matcher || STUB };
   if (o.thresholds) deps.reinstallThresholds = o.thresholds;
@@ -166,6 +180,10 @@ function invariants(r, label) {
     assert.ok(S.FINDING_STATUSES.includes(f.status), label + ': status of ' + f.id);
     assert.ok(typeof f.title === 'string' && f.title, label + ': title of ' + f.id);
     assert.ok(Array.isArray(f.why) && f.why.length > 0 && f.why.every((w) => typeof w === 'string' && w.trim().length > 5), label + ': ' + f.id + ' says why');
+    // FIX-AND-JOIN: the second-stage rows the helpers now hand in (judge-settings.js) have
+    // their own shape and their own invariants (judge-settings.test.js); only the shared
+    // ones are checked here.
+    if (Array.isArray(f.checkIds) && f.checkIds.length > 0 && f.checkIds.every((id) => S.STAGE2_CHECK_IDS.includes(id))) continue;
     assert.ok(Array.isArray(f.checkIds) && f.checkIds.length > 0 && f.checkIds.every((id) => S.CHECK_IDS.includes(id)), label + ': ' + f.id + ' names its checks');
     assert.ok(Array.isArray(f.evidence), label);
     if (f.kind === 'check') {
@@ -322,9 +340,16 @@ test('blank and missing values the contract allows never break judgement or show
 
 test('clean PC: sixteen checks, sixteen "nothing found" rows, and the wording stops short of "clean"', () => {
   const fx = load('clean-pc');
-  const r = J.judgeScan(Object.assign({}, fx.input, { checks: fx.checks }));
-  assert.deepEqual(r.counts, { 'needs-decision': 0, fixed: 0, left: 0, clear: 16, 'could-not-check': 0, total: 16 });
-  assert.deepEqual(ids(r).sort(), S.CHECK_IDS.map((id) => 'check:' + id).sort());
+  // CORRECTED in the fix-and-join step (logic ADV2-11): the sixteen first-stage checks
+  // alone are part of a scan now that 34 second-stage checks exist, so they never
+  // read "Every check ran" or give "no reason found". The whole scan does.
+  const part = J.judgeScan(Object.assign({}, fx.input, { checks: fx.checks }));
+  assert.equal(part.summary.partial, true);
+  assert.match(part.summary.text, /The other 34 checks were not part of it, so this is not a full result\./);
+  assert.equal(part.reinstall.level, 'offer');
+  const r = J.judgeScan(Object.assign({}, fx.input, { checks: withStage2(fx.checks) }));
+  assert.deepEqual(r.counts, { 'needs-decision': 0, fixed: 0, left: 0, clear: 19, 'could-not-check': 0, total: 19 }, 'sixteen first-stage rows and the three second-stage clear rows');
+  assert.deepEqual(ids(r).filter((id) => id.startsWith('check:')).sort(), S.CHECK_IDS.map((id) => 'check:' + id).sort());
   assert.equal(r.summary.headline, 'nothing-found');
   assert.equal(r.summary.actionNow, 0);
   assert.match(r.summary.text, /not the same as proof that nothing happened/);
@@ -562,9 +587,11 @@ test('a Syncro that matches but arrived in the period is not marked ours by itse
 test('NVDA: accessibility wording, context only, never a remote-control row and never offered for removal', () => {
   const fx = load('nvda');
   for (const [label, deps] of Object.entries(MATCHERS)) {
-    const r = J.judgeScan(Object.assign({}, fx.input, { checks: fx.checks }), deps);
+    // CORRECTED in the fix-and-join step (logic ADV2-11): the whole scan, with the clean
+    // PC's second-stage checks, is needed for "no reason found"; they add three clear rows.
+    const r = J.judgeScan(Object.assign({}, fx.input, { checks: withStage2(fx.checks) }), deps);
     assert.equal(r.counts['needs-decision'], 0, label);
-    assert.equal(r.counts.clear, 16, label);
+    assert.equal(r.counts.clear, 19, label);
     assert.equal(r.summary.headline, 'nothing-found', label);
     assert.ok(!find(r, 'tool:nvda'), label + ': no row for NVDA');
     assert.equal(r.context.length, 1, label);
@@ -697,8 +724,10 @@ test('CR-01: what a failed check did read is used, and the check still shows as 
   assert.equal(row.rowsRead, 1);
   assert.equal(r.counts['needs-decision'], 1);
   assert.equal(r.counts['could-not-check'], 1);
-  assert.equal(r.counts.clear, 15);
-  assert.equal(r.counts.total, 17, 'sixteen checks, one of them failed, plus the tool it still found');
+  // CORRECTED in the fix-and-join step: scan() now hands in the clean second-stage checks
+  // too (logic ADV2-11), which add three clear rows.
+  assert.equal(r.counts.clear, 18);
+  assert.equal(r.counts.total, 20, 'sixteen checks, one of them failed, plus the tool it still found, plus three second-stage clear rows');
   assert.match(r.summary.text, /^One thing needs a decision\. One check could not be completed\.$/);
 });
 
@@ -1638,8 +1667,10 @@ test('after review: a collector\'s notes reach the technician, on the check\'s r
 
 test('after review: a run of some of the checks never says "every check ran" and never "no reason found"', () => {
   const clean = load('clean-pc');
-  const full = J.judgeScan(Object.assign({}, clean.input, { checks: clean.checks }), { matcher: STUB });
-  assert.deepEqual(full.checks, { all: 16, expected: 16, looked: 16 });
+  // CORRECTED in the fix-and-join step (logic ADV2-11): "all" is every check that exists,
+  // first and second stage (50); the full run is all of them.
+  const full = J.judgeScan(Object.assign({}, clean.input, { checks: withStage2(clean.checks) }), { matcher: STUB });
+  assert.deepEqual(full.checks, { all: 50, expected: 50, looked: 50 });
   assert.equal(full.summary.partial, false);
   assert.match(full.summary.text, /^Every check ran/);
   assert.equal(full.reinstall.level, 'no-reason-found');
@@ -1647,11 +1678,11 @@ test('after review: a run of some of the checks never says "every check ran" and
   const quick = clean.checks.filter((c) => c.id.startsWith('quick.'));
   const part = J.judgeScan(Object.assign({}, clean.input, { checks: quick, expectedChecks: S.COLLECTORS.quick.checks }), { matcher: STUB });
   invariants(part, 'quick only');
-  assert.deepEqual(part.checks, { all: 16, expected: 3, looked: 3 });
+  assert.deepEqual(part.checks, { all: 50, expected: 3, looked: 3 });
   assert.equal(part.summary.headline, 'nothing-found');
   assert.equal(part.summary.partial, true);
   assert.doesNotMatch(part.summary.text, /Every check ran/);
-  assert.match(part.summary.text, /The 3 checks in this part of the scan ran .* The other 13 checks were not part of it, so this is not a full result\./);
+  assert.match(part.summary.text, /The 3 checks in this part of the scan ran .* The other 47 checks were not part of it, so this is not a full result\./);
   assert.equal(part.reinstall.level, 'offer');
   assert.equal(part.reinstall.grounds.find((g) => g.id === 'nothing-else-found').state, 'not-known');
   // summarise on its own: no checks at all is "could not check".

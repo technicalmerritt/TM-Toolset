@@ -204,9 +204,18 @@ test('ADV2-12 a time from before the clocks went back is shown in the PC\'s cloc
   const v = 'C:\\Users\\sam\\AppData\\Roaming\\svc';
   put(checks, 'settings.exclusions', { id: 'settings.exclusions', status: 'ok', rows: [Object.assign(exclusion(v), { dates: [{ utc: '2026-10-20T13:31:04Z', source: 'reg-key-lastwrite' }] })], coverageFrom: null, ms: 10, error: null, notes: [] });
   put(checks, 'settings.defenderevents', { id: 'settings.defenderevents', status: 'ok', rows: [ev5007(v, '2026-10-20T13:31:02Z')], coverageFrom: '2026-09-01T08:00:00Z', ms: 10, error: null, notes: [] });
-  const r = JS.judgeSettings({ checks, sinceUtc: '2026-10-01T00:00:00Z', scanUtc: SCAN_UTC, utcOffsetMinutes: 0, sessions: [] });
+  // CORRECTED in the fix-and-join step: the review passed only utcOffsetMinutes 0,
+  // and an offset of 0 in December is also Iceland, Ghana or Morocco, which do
+  // not change their clocks, so 14:31 cannot be told from the offset alone. The
+  // judge now takes the PC's time zone id (collect-new.ps1 reads it as
+  // context.clock.timeZoneId) and knows the UK and EU rule; the PC in this
+  // story is a UK PC, so the zone is given here.
+  const r = JS.judgeSettings({ checks, sinceUtc: '2026-10-01T00:00:00Z', scanUtc: SCAN_UTC, utcOffsetMinutes: 0, timeZoneId: 'GMT Standard Time', sessions: [] });
   const f = changes(r).find((x) => x.id.startsWith('change:exclusion:'));
   assert.match(textOf(f), /20 Oct, 14:31/, 'the PC\'s clock read 14:31 that day; the row says: ' + f.why[0]);
+  // Without a zone, today's offset is used for every time, as before (added in the fix-and-join step).
+  const r0 = JS.judgeSettings({ checks, sinceUtc: '2026-10-01T00:00:00Z', scanUtc: SCAN_UTC, utcOffsetMinutes: 0, sessions: [] });
+  assert.match(textOf(changes(r0).find((x) => x.id.startsWith('change:exclusion:'))), /20 Oct, 13:31/);
 });
 
 // ---------------------------------------------------------------------------

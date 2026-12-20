@@ -40,7 +40,7 @@ function outputFor(fx, collector) {
   };
 }
 const inputFor = (fx) => ({ sinceUtc: fx.input.sinceUtc, profileSid: SID, profilePath: PROFILE, toolName: fx.input.typedName || '', mode: 'scan' });
-const collectorOf = (scriptPath) => S.COLLECTOR_IDS.find((id) => path.basename(scriptPath) === S.COLLECTORS[id].script);
+const collectorOf = (scriptPath) => S.ALL_COLLECTOR_IDS.find((id) => path.basename(scriptPath) === S.COLLECTORS[id].script);
 
 // A runner that answers from a table: collector id -> an output object, an
 // Error to reject with, or a function (opts) => either.
@@ -320,27 +320,35 @@ test('syncroMatch: true, false or null for each registry view, and nothing but b
 // runScan
 // ---------------------------------------------------------------------------
 
+// FIX-AND-JOIN: runScan runs all five collectors by default now, so the fake
+// answers for the two second-stage collectors too, with the clean PC's
+// second-stage checks (the case fixtures hold first-stage checks only).
+const STAGE2_CLEAN = ['settings-clean-pc.json', 'accounts-clean-pc.json'].flatMap((n) => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', n), 'utf8')).checks);
+const withStage2 = (fx) => Object.assign({}, fx, { checks: fx.checks.concat(clone(STAGE2_CLEAN)) });
 function tableFor(fx) {
-  return Object.fromEntries(S.COLLECTOR_IDS.map((id) => [id, (opts) => { steps(opts, id); return outputFor(fx, id); }]));
+  const all = withStage2(fx);
+  return Object.fromEntries(S.ALL_COLLECTOR_IDS.map((id) => [id, (opts) => { steps(opts, id); return outputFor(all, id); }]));
 }
 
-test('runScan: the three collectors run in order, quick first, and the judgement is the one judge.js gives for the same checks', async () => {
+// CORRECTED in the fix-and-join step: all five collectors run by default (one scan
+// judges every check), quick first and in the contract's order.
+test('runScan: the five collectors run in order, quick first, and the judgement is the one judge.js gives for the same checks', async () => {
   const fx = load('supremo-helpline');
   const calls = [];
   const seen = [];
   const r = await SCAN.runScan(inputFor(fx), { runner: fakeRunner(tableFor(fx), calls), shopSubdomain: 'example-shop', onProgress: (p) => seen.push(p.checkId) });
-  assert.deepEqual(calls.map((c) => c.id), ['quick', 'remote', 'newprog']);
-  assert.deepEqual(seen, S.CHECK_IDS);
-  assert.deepEqual(r.checks.map((c) => c.id), S.CHECK_IDS);
-  assert.deepEqual(r.collectors.map((c) => [c.collector, c.script, c.scriptError]), [['quick', 'ok', null], ['remote', 'ok', null], ['newprog', 'ok', null]]);
+  assert.deepEqual(calls.map((c) => c.id), ['quick', 'remote', 'newprog', 'settings', 'accounts']);
+  assert.deepEqual(seen, S.ALL_CHECK_IDS);
+  assert.deepEqual(r.checks.map((c) => c.id), S.ALL_CHECK_IDS);
+  assert.deepEqual(r.collectors.map((c) => [c.collector, c.script, c.scriptError]), [['quick', 'ok', null], ['remote', 'ok', null], ['newprog', 'ok', null], ['settings', 'ok', null], ['accounts', 'ok', null]]);
   assert.deepEqual(r.syncroMatched, { HKLM32: true });
   assert.equal(r.scanUtc, fx.input.scanUtc);
   assert.deepEqual(r.host, fx.input.host);
-  assert.deepEqual(Object.keys(r.timings).sort(), Array.from(S.CHECK_IDS).sort());
+  assert.deepEqual(Object.keys(r.timings).sort(), Array.from(S.ALL_CHECK_IDS).sort());
 
   const direct = J.judgeScan({
-    checks: fx.checks.map((c) => S.stripMainOnly(c)), sinceUtc: fx.input.sinceUtc, scanUtc: fx.input.scanUtc, host: fx.input.host,
-    syncroMatched: { HKLM32: true }, typedName: fx.input.typedName, expectedChecks: Array.from(S.CHECK_IDS),
+    checks: withStage2(fx).checks.map((c) => S.stripMainOnly(c)), sinceUtc: fx.input.sinceUtc, scanUtc: fx.input.scanUtc, host: fx.input.host,
+    syncroMatched: { HKLM32: true }, typedName: fx.input.typedName, expectedChecks: Array.from(S.ALL_CHECK_IDS),
   });
   assert.deepEqual(r.judgement, direct);
   // ...and the fixture's own expectation of the headline still holds through the runner.
@@ -378,12 +386,14 @@ test('CR-01 through runScan: a collector that fails or times out shows as "could
   const r = await SCAN.runScan(inputFor(fx), { runner: fakeRunner(table) });
   assert.deepEqual(r.collectors.map((c) => [c.collector, c.script, c.scriptError, c.stalledAt]), [
     ['quick', 'ok', null, null], ['remote', 'timedOut', 'timeout', 'remote.services'], ['newprog', 'failed', 'stopped', null],
+    ['settings', 'ok', null, null], ['accounts', 'ok', null, null],   // fix-and-join: all five run by default
   ]);
   for (const c of r.checks) {
     const col = S.CHECKS[c.id].collector;
     if (col === 'remote') assert.deepEqual([c.status, S.errorCode(c)], ['timedOut', 'script-timeout'], c.id);
     if (col === 'newprog') assert.deepEqual([c.status, S.errorCode(c)], ['failed', 'script-failed'], c.id);
-    assert.notEqual(col !== 'quick' && c.status, 'empty', c.id);
+    // fix-and-join: only the two collectors that failed are in question; the second-stage ones ran and may be empty.
+    assert.notEqual((col === 'remote' || col === 'newprog') && c.status, 'empty', c.id);
   }
   assert.notEqual(r.judgement.summary.headline, 'nothing-found');
   assert.equal(r.judgement.summary.headline, 'could-not-check');
@@ -407,6 +417,37 @@ test('runScan: only the collectors asked for are run, always in the contract\'s 
   // A partial run never claims that every check ran.
   assert.equal(r.judgement.summary.partial, true);
   await assert.rejects(() => SCAN.runScan(inputFor(fx), { runner: fakeRunner(tableFor(fx)), collectors: ['nope'] }), /No known collector/);
+});
+
+// FIX-AND-JOIN: one overall time budget for the whole scan, and no collector name dropped silently.
+test('runScan: one time budget for all five collectors; a part that would start with too little time left is "timed out", never silent', async () => {
+  const fx = load('clean-pc');
+  let t = 0;
+  const calls = [];
+  const table = tableFor(fx);
+  const slow = (id, ms) => (opts) => { t += ms; return table[id](opts); };
+  // Budget 200 s: quick takes 50 s, so remote is given the 150 s left (less than its own limit).
+  const r1 = await SCAN.runScan(inputFor(fx), { runner: fakeRunner(Object.assign({}, table, { quick: slow('quick', 50000), remote: slow('remote', 140000) }), calls), now: () => t, budgetMs: 200000 });
+  assert.equal(calls[1].id, 'remote');
+  assert.equal(calls[1].opts.timeoutMs, 150000);
+  // remote then took 140 s: 10 s left is under MIN_COLLECTOR_MS, so the last three never start.
+  assert.deepEqual(calls.map((c) => c.id), ['quick', 'remote']);
+  assert.deepEqual(r1.collectors.map((c) => [c.collector, c.script, c.scriptError]), [
+    ['quick', 'ok', null], ['remote', 'ok', null], ['newprog', 'timedOut', 'budget'], ['settings', 'timedOut', 'budget'], ['accounts', 'timedOut', 'budget'],
+  ]);
+  for (const c of r1.checks.filter((x) => ['newprog', 'settings', 'accounts'].includes(S.CHECKS[x.id].collector))) {
+    assert.deepEqual([c.status, S.errorCode(c)], ['timedOut', 'script-timeout'], c.id);
+    assert.match(c.error, /ran out of time before this part could start/);
+  }
+  const seen = new Set(r1.judgement.findings.flatMap((f) => f.checkIds || []));
+  assert.deepEqual(S.ALL_CHECK_IDS.filter((id) => !seen.has(id)), [], 'every check of a part that never started still has a row');
+  assert.equal(r1.judgement.summary.headline, 'could-not-check');
+  assert.ok(SCAN.SCAN_BUDGET_MS >= 10 * 60000 && SCAN.MIN_COLLECTOR_MS > 0);
+});
+
+test('runScan: a collector name that does not exist is refused, not dropped', async () => {
+  const fx = load('clean-pc');
+  await assert.rejects(() => SCAN.runScan(inputFor(fx), { runner: fakeRunner(tableFor(fx)), collectors: ['quick', 'setings'] }), /does not exist/);
 });
 
 test('runScan: settings that are not sound are refused before anything runs, without repeating a value', async () => {

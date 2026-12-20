@@ -87,7 +87,13 @@ const RULES = Object.freeze({
 // Security products that make Defender exclusions for themselves, by a word
 // in the path. The shop's own antivirus is Emsisoft. FROM MEMORY: bench item
 // (record the exclusions each product really adds).
-const SELF_EXCLUDING_PRODUCTS = Object.freeze(['emsisoft', 'malwarebytes', 'eset', 'bitdefender', 'kaspersky', 'norton', 'avast', 'avg', 'sophos', 'mcafee', 'trend micro', 'webroot', 'f-secure', 'syncro', 'repairtech', 'splashtop']);
+// Fix-and-join (logic ADV2-01): a word here only counts when a product of that
+// name is REGISTERED with Security Center on this PC (settings.antivirus), it
+// must match a whole word of one folder name ("reset" is not "eset"), and an
+// exclusion dated inside the chosen period is never hidden. Remote-support
+// names (Syncro, RepairTech, Splashtop) were taken out: they are not
+// antivirus, and a stranger's Syncro is exactly what the sample warns about.
+const SELF_EXCLUDING_PRODUCTS = Object.freeze(['emsisoft', 'malwarebytes', 'eset', 'bitdefender', 'kaspersky', 'norton', 'avast', 'avg', 'sophos', 'mcafee', 'trend micro', 'webroot', 'f-secure']);
 
 // Names that mean Microsoft Defender in Security Center and its history.
 const DEFENDER_NAMES = Object.freeze(['windows defender', 'microsoft defender', 'microsoft defender antivirus', 'windows defender antivirus']);
@@ -270,26 +276,56 @@ function usableOffset(v) {
   return Number.isInteger(v) && v >= -720 && v <= 840 ? v : null;
 }
 
+// Fix-and-join (logic ADV2-12): the offset a PC reports is today's offset.
+// A time from the other side of a clock change needs the zone's rules. Only
+// zones that change their clocks at 01:00 UTC on the last Sunday of March and
+// October (the UK and EU rule) are known here; Windows zone ids from memory
+// [VERIFY on the bench]. Any other zone, or no zone, keeps today's offset for
+// every time, as before: the offset alone cannot tell the UK from a zone that
+// never changes its clocks.
+const EU_RULE_ZONES = Object.freeze(['GMT Standard Time', 'W. Europe Standard Time', 'Romance Standard Time', 'Central Europe Standard Time', 'Central European Standard Time']);
+function lastSundayAt1Utc(year, month) {
+  const last = new Date(Date.UTC(year, month + 1, 0));
+  return Date.UTC(year, month, last.getUTCDate() - last.getUTCDay(), 1);
+}
+function euSummer(ms) {
+  const y = new Date(ms).getUTCFullYear();
+  return ms >= lastSundayAt1Utc(y, 2) && ms < lastSundayAt1Utc(y, 9);
+}
+/**
+ * The offset to show times in: a number (or null for UTC), or, for a zone
+ * with known rules, a function from a UTC time to that day's offset.
+ */
+function zoneOffset(offset, timeZoneId, scanMs) {
+  if (offset === null || scanMs === null || !EU_RULE_ZONES.includes(timeZoneId)) return offset;
+  const standard = offset - (euSummer(scanMs) ? 60 : 0);
+  return (utc) => { const t = toMs(utc); return t === null ? offset : standard + (euSummer(t) ? 60 : 0); };
+}
+const offsetAt = (offset, utc) => (typeof offset === 'function' ? offset(utc) : offset);
+
 /** "10 Dec, 14:31" in the PC's own time (with "(UTC)" when the offset is not known). */
 function fmtTime(utc, offset) {
   const t = toMs(utc);
   if (t === null) return 'an unknown time';
-  const d = new Date(t + (offset === null ? 0 : offset * 60000));
+  const off = offsetAt(offset, utc);
+  const d = new Date(t + (off === null ? 0 : off * 60000));
   const two = (n) => String(n).padStart(2, '0');
-  return d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] + ', ' + two(d.getUTCHours()) + ':' + two(d.getUTCMinutes()) + (offset === null ? ' (UTC)' : '');
+  return d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] + ', ' + two(d.getUTCHours()) + ':' + two(d.getUTCMinutes()) + (off === null ? ' (UTC)' : '');
 }
 /** "Sat 12 Dec" in the PC's own time. */
 function fmtDay(utc, offset) {
   const t = toMs(utc);
   if (t === null) return 'an unknown day';
-  const d = new Date(t + (offset === null ? 0 : offset * 60000));
+  const off = offsetAt(offset, utc);
+  const d = new Date(t + (off === null ? 0 : off * 60000));
   return DAYS[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()];
 }
 /** "12 Dec" in the PC's own time. */
 function fmtShortDay(utc, offset) {
   const t = toMs(utc);
   if (t === null) return 'an unknown day';
-  const d = new Date(t + (offset === null ? 0 : offset * 60000));
+  const off = offsetAt(offset, utc);
+  const d = new Date(t + (off === null ? 0 : off * 60000));
   return d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()];
 }
 /** "13 October 2026" from a table date "2026-10-13". */
@@ -339,6 +375,22 @@ function timingOf(dates, ctx) {
   const weak = list.filter((d) => d.strength === 'weak' && d.ms >= ctx.sinceMs);
   if (weak.length) return out('possibly-inside', weak[weak.length - 1]);
   return out('unknown', null);
+}
+
+/**
+ * Fix-and-join (logic ADV2-05): the timing of a finding that rests on several
+ * rows (several policy values). Each row is dated on its own, and "inside"
+ * beats "possibly inside", which beats "before": one old value must not make
+ * a newly set one read "already like this before the chosen date".
+ */
+function timingOfRows(rows, ctx) {
+  const list = (Array.isArray(rows) ? rows : []).map((r) => timingOf(r && r.dates, ctx));
+  const all = list.flatMap((t) => t.dates);
+  const pick = (timing, latest) => {
+    const xs = list.filter((t) => t.timing === timing).sort((a, b) => Date.parse(a.utc) - Date.parse(b.utc));
+    return xs.length ? Object.assign({}, latest ? xs[xs.length - 1] : xs[0], { dates: all }) : null;
+  };
+  return pick('inside', false) || pick('possibly-inside', true) || pick('before', false) || { timing: 'unknown', utc: null, source: null, strength: null, dates: all };
 }
 
 /** Is a firm time inside one of the remote sessions (with a few minutes' margin)? null when it cannot be shown. */
@@ -440,7 +492,7 @@ function judgeSettings(input) {
     sinceMs: Date.parse(inp.sinceUtc),
     scanMs: toMs(inp.scanUtc),
     jobStartMs: toMs(inp.jobStartUtc),
-    offset: usableOffset(inp.utcOffsetMinutes),
+    offset: zoneOffset(usableOffset(inp.utcOffsetMinutes), typeof inp.timeZoneId === 'string' ? inp.timeZoneId : null, toMs(inp.scanUtc)),
     sessions: (Array.isArray(inp.sessions) ? inp.sessions : []).map((s) => ({ from: toMs(s && s.startUtc), to: toMs(s && s.endUtc) })).filter((s) => s.from !== null && s.to !== null && s.to >= s.from),
   };
   const problems = [];
@@ -485,8 +537,14 @@ function judgeSettings(input) {
   const numberIs = (r, n) => present(r) && typeof r.number === 'number' && r.number === n;
 
   const accounts = rowsOf('accounts.local');
-  const organisation = inp.workPc === true || accounts.some((a) => a.source === 'entra');
-  const orgWhy = 'This PC looks like one an organisation looks after' + (inp.workPc === true ? ' (the customer said it is used for work)' : ' (it has a work or school account)')
+  // Fix-and-join (logic ADV2-04): only the technician's "used for work" answer
+  // makes this an organisation's PC. A work or school account is not enough:
+  // anyone in the family can sign in with a school account. No collector reads
+  // a domain or Entra join state yet (bench and wiring item). And a value dated
+  // inside the chosen period is never put down to an organisation (orgFor).
+  const organisation = inp.workPc === true;
+  const orgFor = (tm) => organisation && !(tm && tm.timing === 'inside');
+  const orgWhy = 'This PC looks like one an organisation looks after (the customer said it is used for work)'
     + ', and organisations set this kind of policy themselves. Ask their IT before changing it.';
 
   // ---- 2. Findings ---------------------------------------------------------
@@ -500,7 +558,7 @@ function judgeSettings(input) {
    *                    actionId, policy (bool: a policy value), fixByHand, reinstall [ids], extra
    */
   function addChange(f) {
-    const policyOnOrgPc = !!f.policy && organisation;
+    const policyOnOrgPc = !!f.policy && orgFor(f.tm);
     let sev = f.severity;
     if (f.tm && f.tm.timing === 'before' && !f.keepSeverity) sev = lowerSev(sev);
     if (policyOnOrgPc) sev = 'info';
@@ -515,6 +573,10 @@ function judgeSettings(input) {
     const tm = f.tm || { timing: 'unknown', utc: null, source: null, strength: null, dates: [] };
     const id = f.id.length > 300 ? f.id.slice(0, 280) + ':' + shortHash(f.id) : f.id;
     if (f.part) usedParts.add(f.part);
+    // Fix-and-join (logic ADV2-23): the setting ids a finding rests on, so the
+    // report can name the thing ("Task Manager switched off") and not only the check.
+    const settingIds = Array.from(new Set((Array.isArray(f.rows) ? f.rows : []).map((r) => r && r.row && r.row.settingId)
+      .concat(f.id.startsWith('change:') && own(S.SETTINGS, f.id.slice(7)) ? [f.id.slice(7)] : []).filter((x) => typeof x === 'string' && own(S.SETTINGS, x))));
     findings.push(Object.assign({
       id,
       kind: 'change',
@@ -535,9 +597,10 @@ function judgeSettings(input) {
       evidence: [],
       checkId: f.checkIds[0],
       checkIds: f.checkIds.slice(),
+      settingIds,
     }, f.extra || {}));
   }
-  const settingTm = (rows) => timingOf(rows.flatMap((r) => r.dates || []), ctx);
+  const settingTm = (rows) => timingOfRows(rows, ctx);
   const fixRows = (checkId, rows, actionId) => rows.filter((r) => { const x = A.settingFix(r); return x.fix && x.fix.action === actionId; }).map((row) => ({ checkId, row }));
   const isPolicy = (settingId) => S.SETTINGS[settingId].key.toLowerCase().includes('\\policies\\');
 
@@ -572,9 +635,20 @@ function judgeSettings(input) {
   // Security Center's productState: the second byte from the top says on (0x1x) [OWN; VERIFY].
   const productOn = (p) => typeof p.productState === 'number' && ((p.productState >> 12) & 0xF) === 1;
   const others = products.filter((p) => !isDefenderName(p.displayName));
-  const otherActive = others.filter(productOn);
+  // Fix-and-join (logic ADV2-03): a product Windows first heard from inside the
+  // chosen period may be the scammer's "antivirus". It is a finding to ask
+  // about, and it never stands in for Defender in a clear row.
+  const historyRows = rowsOf('settings.antivirushistory');
+  const firstHeard = (name) => {
+    const h = historyRows.filter((x) => plain(x) && lower(x.productName).trim() === lower(name).trim());
+    const ds = h.flatMap((x) => x.dates || []).filter((d) => d && S.isIsoUtc(d.utc)).map((d) => d.utc).sort();
+    return ds.length ? ds[0] : null;
+  };
+  const arrivedInPeriod = (p) => { const t = toMs(firstHeard(p.displayName)); return t !== null && t >= ctx.sinceMs; };
+  const otherActiveAll = others.filter(productOn);
+  const otherActive = otherActiveAll.filter((p) => !arrivedInPeriod(p));
   const defRow = rowsOf('settings.defender')[0] || null;
-  const passive = !!defRow && (/passive/i.test(String(defRow.runningMode || '')) || otherActive.length > 0);
+  const passive = !!defRow && (/passive/i.test(String(defRow.runningMode || '')) || otherActiveAll.length > 0);
   const defenderInCharge = !!defRow && defRow.statusRead === true && !passive;
   if (sound('settings.defender') && defRow) {
     if (defRow.statusRead === true) {
@@ -582,6 +656,14 @@ function judgeSettings(input) {
         addChange({ id: 'change:defender-off', group: 'security', part: 'defender', checkIds: ['settings.defender'], title: defRow.antivirusEnabled === false ? 'Microsoft Defender is switched off' : 'Defender\'s real-time protection is off',
           why: ['No other antivirus is protecting this PC in its place, so programs are not checked as they arrive.'], severity: 'action', keepSeverity: true,
           fixByHand: 'Switch it back on in Windows Security, Virus and threat protection.' });
+        facts.protectionOffNow = true;
+      }
+      // Fix-and-join (logic ADV2-02): Defender stood down (passive) with no other
+      // antivirus switched on in its place means nothing is protecting the PC.
+      if (passive && !otherActiveAll.length) {
+        addChange({ id: 'change:defender-passive', group: 'security', part: 'defender', checkIds: ['settings.defender', 'settings.antivirus'], title: 'Nothing is protecting this PC from viruses',
+          why: ['Microsoft Defender is standing down (passive mode) as if another antivirus were in charge, but no other antivirus is switched on.'], severity: 'action', keepSeverity: true,
+          fixByHand: 'Remove what put Defender in passive mode, or install and switch on an antivirus, then check Windows Security.' });
         facts.protectionOffNow = true;
       }
       if (defRow.policyDisableAntiSpyware === 1 || defRow.policyRealTimeOff === 1) {
@@ -622,19 +704,33 @@ function judgeSettings(input) {
     }
   }
 
+  for (const p of others.filter(arrivedInPeriod)) {
+    const tm = timingOf([{ utc: firstHeard(p.displayName), source: 'event-time' }], ctx);
+    addChange({ id: 'change:antivirus-new:' + lower(p.displayName).trim(), group: 'security', part: 'antivirus', checkIds: ['settings.antivirus', 'settings.antivirushistory'],
+      title: cut(p.displayName, 80) + ' first appeared in the period',
+      why: [whenSentence(tm, 'Windows first heard from it', ctx), 'Check that the customer chose it. Fake antivirus programs are a common part of these scams.'],
+      severity: 'ask', tm, keepSeverity: true, fixByHand: 'If the customer did not choose it, remove it in Settings, Apps, and switch Defender back on.' });
+  }
+
   // --- Defender exclusions ---
   const defEvents = rowsOf('settings.defenderevents').filter((e) => !(ctx.jobStartMs !== null && e.dates && e.dates.some((d) => toMs(d.utc) >= ctx.jobStartMs)));
   const KIND_KEY = { path: 'paths', process: 'processes', extension: 'extensions', ip: 'ipaddresses' };
-  const productWords = SELF_EXCLUDING_PRODUCTS.concat(others.map((p) => lower(p.displayName).split(/\s+/)[0]).filter((w) => w && w.length >= 3));
-  const productDirs = others.flatMap((p) => [p.productExe, p.reportingExe]).filter((x) => typeof x === 'string' && x).map((x) => lower(x).slice(0, lower(x).lastIndexOf('\\') + 1)).filter(Boolean);
+  const words = (t) => ' ' + String(t).replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+  const registered = others.filter((p) => !arrivedInPeriod(p));
+  const productWords = Array.from(new Set(registered.flatMap((p) => {
+    const n = lower(p.displayName);
+    return SELF_EXCLUDING_PRODUCTS.filter((w) => words(n).includes(words(w))).concat([n.split(/\s+/)[0]].filter((w) => w && w.length >= 3));
+  })));
+  const wordInFolders = (v) => v.split('\\').some((part) => productWords.some((w) => words(part).includes(words(w))));
+  const productDirs = registered.flatMap((p) => [p.productExe, p.reportingExe]).filter((x) => typeof x === 'string' && x).map((x) => lower(x).slice(0, lower(x).lastIndexOf('\\') + 1)).filter(Boolean);
   let selfExclusions = 0;
   for (const r of rowsOf('settings.exclusions')) {
     const value = String(r.value);
     const v = lower(value);
-    const mine = productWords.some((w) => v.includes(w)) || productDirs.some((d) => v.startsWith(d));
-    if (mine) { selfExclusions += 1; continue; }
     const ev = defEvents.filter((e) => e.eventId === 5007 && lower(e.newValue).includes('\\exclusions\\' + KIND_KEY[r.kind] + '\\' + v));
     const tm = timingOf((r.dates || []).concat(ev.flatMap((e) => e.dates || [])), ctx);
+    const mine = wordInFolders(v) || productDirs.some((d) => v.startsWith(d));
+    if (mine && tm.timing !== 'inside') { selfExclusions += 1; continue; }
     const folder = r.kind === 'path' ? (v.endsWith('\\') ? v : v + '\\') : null;
     const holds = programs.filter((p) => p.status !== 'fixed' && (folder ? lower(p.path).startsWith(folder) || lower(p.path) === v : r.kind === 'process' ? leaf(p.path) === leaf(v) : false));
     const unknownInside = holds.filter((p) => p.signature && ['NotSigned', 'HashMismatch', 'NotTrusted', 'UnknownError'].includes(p.signature.status));
@@ -646,8 +742,8 @@ function judgeSettings(input) {
     if (unknownInside.length) reinstall.push('exclusion-holds-unknown-program');
     addChange({ id: 'change:exclusion:' + S.rowKey('settings.exclusions', r), group: 'security', part: 'exclusions', checkIds: ['settings.exclusions'],
       title: 'Defender told to ignore ' + what, why, severity: 'action', tm, policy: r.source === 'policy',
-      rows: [{ checkId: 'settings.exclusions', row: r }], actionId: 'remove-defender-exclusion', reinstall, extra: { holdsPrograms: holds.map((p) => p.id).filter(Boolean) } });
-    const orgPolicy = r.source === 'policy' && organisation && !REINSTALL_THRESHOLDS_STAGE2.organisationCounts;
+      rows: [{ checkId: 'settings.exclusions', row: r }], actionId: 'remove-defender-exclusion', reinstall, extra: { holdsPrograms: holds.map((p) => p.id).filter(Boolean), exclusionKind: r.kind } });
+    const orgPolicy = r.source === 'policy' && orgFor(tm) && !REINSTALL_THRESHOLDS_STAGE2.organisationCounts;
     if (!orgPolicy && (tm.timing === 'inside' || (tm.timing === 'possibly-inside' && REINSTALL_THRESHOLDS_STAGE2.exclusionPossiblyInsideCounts))) facts.exclusionAdded = true;
   }
 
@@ -657,7 +753,7 @@ function judgeSettings(input) {
     const first = offEvents.sort((a, b) => toMs(a.tm.utc) - toMs(b.tm.utc))[0];
     const onNow = !!defRow && defRow.statusRead === true && defRow.realTimeProtection === true;
     addChange({ id: 'change:defender-switched-off-event', group: 'security', part: 'defenderevents', checkIds: ['settings.defenderevents'], title: 'Defender\'s protection was switched off',
-      why: [whenSentence(first.tm, 'Defender recorded it being switched off', ctx), onNow ? 'It is on again now.' : 'It may still be off.'],
+      why: [whenSentence(first.tm, 'Defender recorded that protection was switched off on', ctx), onNow ? 'It is on again now.' : 'It may still be off.'],
       severity: 'action', tm: first.tm, fixByHand: onNow ? 'Nothing to switch back on: record it and leave it with a reason.' : 'Switch it back on in Windows Security.' });
     facts.protectionOffInPeriod = true;
   }
@@ -703,7 +799,8 @@ function judgeSettings(input) {
     if (SERVICES_KEEP_ON.includes(s.name) && s.installed && s.startMode === 'disabled') {
       if (s.name === 'WinDefend' && otherActive.length) continue;
       addChange({ id: 'change:service-off:' + s.name, group: 'security', part: 'services', checkIds: ['settings.services'], title: 'The ' + label + ' service has been switched off',
-        why: [tm.timing === 'inside' ? whenSentence(tm, 'Switched off', ctx) : tm.timing === 'unknown' ? 'Windows has no record of when it was switched off.' : whenSentence(tm, 'Switched off', ctx), 'Windows needs it to keep itself safe or up to date.'],
+        // Review: "Windows has no record" was said even when the record was simply not read; whenSentence says only what is known.
+        why: [whenSentence(tm, 'Switched off', ctx), 'Windows needs it to keep itself safe or up to date.'],
         severity: 'action', tm, fixByHand: 'Set its start type back to Automatic (or Manual) in Services, then restart.' });
     } else if (SERVICES_MUST_EXIST.includes(s.name) && !s.installed) {
       addChange({ id: 'change:service-missing:' + s.name, group: 'security', part: 'services', checkIds: ['settings.services'], title: 'The ' + label + ' service is missing',
@@ -813,11 +910,16 @@ function judgeSettings(input) {
     if (b.kind === 'ifeo-debugger' || b.kind === 'silent-exit-monitor') {
       const cmd = String(b.command || '');
       // Process Explorer's own "Replace Task Manager" (set on purpose).
-      if (b.kind === 'ifeo-debugger' && leaf(b.target) === 'taskmgr.exe' && /^procexp(64|64a)?\.exe$/.test(leaf(cmd.split(/\s+(?=[-/])/)[0]))) continue;
+      // Fix-and-join (logic ADV2-08): only when the file is in a folder that needs an
+      // administrator to write to (Program Files or Windows). Any other folder is raised.
+      const exe = lower(cmd.split(/\s+(?=[-/])/)[0]).replace(/^"+|"+$/g, '');
+      const adminFolder = /^[a-z]:\\(program files( \(x86\))?|windows)\\/.test(exe) && !/\\temp\\/.test(exe);
+      if (b.kind === 'ifeo-debugger' && leaf(b.target) === 'taskmgr.exe' && /^procexp(64|64a)?\.exe$/.test(leaf(exe)) && adminFolder) continue;
       addChange({ id: 'change:blocked:' + S.rowKey('settings.blockedtools', b), group: 'damage', part: 'blockedtools', checkIds: ['settings.blockedtools'],
         title: b.kind === 'ifeo-debugger' ? cut(b.target, 60) + ' is set to start something else' : 'A program starts whenever ' + cut(b.target, 60) + ' closes',
         why: [b.kind === 'ifeo-debugger' ? 'Starting it runs this instead: ' + cut(cmd, 200) : 'This runs each time: ' + cut(cmd, 200), whenSentence(tm, 'Set', ctx)],
-        severity: 'action', tm, reinstall: ['debugger-or-shell-replaced'], fixByHand: 'Remove the value by hand after copying it for the evidence.' });
+        severity: 'action', tm, reinstall: ['debugger-or-shell-replaced'], fixByHand: 'Remove the value by hand after copying it for the evidence.',
+        extra: { blockedKind: b.kind, blockedTarget: leaf(b.target) } });
     }
   }
   for (const kind of ['disallow-run', 'restrict-run']) {
@@ -951,9 +1053,14 @@ function judgeSettings(input) {
     if (dv.kind === 'deleted' && tm.timing === 'inside') {
       addChange({ id: 'change:device:' + S.rowKey('settings.devices', dv), group: 'damage', part: 'devices', checkIds: ['settings.devices'], title: name + ' was removed',
         why: [whenSentence(tm, 'Removed', ctx), 'Windows usually puts it back at the next restart.'], severity: 'action', tm, fixByHand: 'Restart, or use "Scan for hardware changes" in Device Manager.' });
-    } else if (dv.kind === 'disabled' && RULES.devicesThatMatter.includes(cls)) {
+    } else if (dv.kind === 'disabled') {
+      // Fix-and-join (logic ADV2-07): every switched-off device is a row, so the clear
+      // row never says "no devices disabled" beside one. Ones the customer is less
+      // likely to miss are worded and ranked lower.
+      const matters = RULES.devicesThatMatter.includes(cls);
       addChange({ id: 'change:device:' + S.rowKey('settings.devices', dv), group: 'damage', part: 'devices', checkIds: ['settings.devices'], title: name + ' is switched off',
-        why: ['Windows does not record when it was switched off. The customer may have done it on purpose.'], severity: 'ask', keepSeverity: true, fixByHand: 'Switch it back on in Device Manager if the customer did not do it.' });
+        why: ['Windows does not record when it was switched off. The customer may have done it on purpose.'].concat(matters ? [] : ['It is not one of the devices people need to use the PC, so this is less likely to matter.']),
+        severity: matters ? 'ask' : 'info', keepSeverity: true, fixByHand: 'Switch it back on in Device Manager if the customer did not do it.' });
     }
   }
 
@@ -968,7 +1075,7 @@ function judgeSettings(input) {
     const fromUtc = new Date(bulk.from.t).toISOString().replace(/\.\d{3}Z$/, 'Z');
     const tm = timingOf([{ utc: fromUtc, source: 'recycle-deleted' }], ctx);
     addChange({ id: 'change:recycle-bulk', group: 'damage', part: 'bulk-deletions', checkIds: ['settings.recyclebin'], title: bulk.n + ' files and folders were deleted at once',
-      why: [whenSentence(tm, 'Deleted from', ctx), recycled.length + ' items in all went into the Recycle Bin since the chosen date; ' + recycled.filter((x) => x.r.contentThere === true).length + ' can still be restored from it.'],
+      why: [whenSentence(tm, 'Items were deleted from', ctx), recycled.length + ' items in all went into the Recycle Bin since the chosen date; ' + recycled.filter((x) => x.r.contentThere === true).length + ' can still be restored from it.'],
       severity: 'action', tm, fixByHand: 'Restore them from the Recycle Bin with the customer, if they did not delete them.' });
   }
 
@@ -978,7 +1085,9 @@ function judgeSettings(input) {
   const members = rowsOf('accounts.groups');
   const adminSids = new Set(members.filter((m) => m.groupSid === 'S-1-5-32-544').map((m) => m.memberSid));
   const chosen = accounts.find((a) => a.isChosen) || null;
-  if (sound('accounts.groups') && chosen) facts.standardUser = !adminSids.has(chosen.sid);
+  // Fix-and-join (logic ADV2-09): only a group list that was read properly can say
+  // the account is not an administrator.
+  if (looked('accounts.groups') && chosen) facts.standardUser = !adminSids.has(chosen.sid);
   const rid = (sid) => String(sid).split('-').pop();
   const nameOf = (sid, fallback) => { const a = accounts.find((x) => x.sid === sid); return cut((a && a.name) || fallback || 'an account with no name', 60); };
   const madeAdmin = new Map();
@@ -1029,8 +1138,10 @@ function judgeSettings(input) {
     else if (e.eventId === 4726) title = 'An account was removed: ' + cut(e.targetName || 'no name recorded', 60);
     else if (e.eventId === 4781) title = 'An account was renamed: ' + cut(e.targetName || 'no name recorded', 60);
     if (!title) continue;
-    addChange({ id: 'change:account-event:' + e.eventId + ':' + (e.targetSid || e.memberSid || shortHash(x.tm.utc)), group: 'accounts-network', part: e.eventId === 4726 ? 'deleted-accounts' : 'new-accounts', checkIds: ['accounts.events'],
-      title, why: [whenSentence(x.tm, 'Done', ctx), e.subjectName ? 'Windows records it as done by ' + cut(e.subjectName, 60) + '.' : ''], severity: 'action', tm: x.tm,
+    // Fix-and-join (logic ADV2-13): the event time is part of the id, so two events of
+    // one kind for one account are two rows.
+    addChange({ id: 'change:account-event:' + e.eventId + ':' + (e.targetSid || e.memberSid || 'unnamed') + ':' + x.tm.utc, group: 'accounts-network', part: e.eventId === 4726 ? 'deleted-accounts' : 'new-accounts', checkIds: ['accounts.events'],
+      title, why: [whenSentence(x.tm, 'Windows recorded this on', ctx), e.subjectName ? 'Windows records it as done by ' + cut(e.subjectName, 60) + '.' : ''], severity: 'action', tm: x.tm,
       fixByHand: 'Put it right with the customer present.' });
   }
   // Accounts gone but their folder is still there.
@@ -1092,7 +1203,7 @@ function judgeSettings(input) {
   for (const r of rowsOf('accounts.audit')) {
     if (!own(AUDIT_THAT_MATTERS, r.subcategory) || r.settingValue !== 0) continue;
     addChange({ id: 'change:audit:' + r.subcategory, group: 'accounts-network', part: 'audit', checkIds: ['accounts.audit'], title: 'Windows is not recording ' + AUDIT_THAT_MATTERS[r.subcategory],
-      why: ['So the security log cannot show them. Windows records them on a normal PC.'], severity: 'ask', keepSeverity: true, policy: true, fixByHand: 'Switch it back on with auditpol by hand.' });
+      why: ['So the security log cannot show when they happen. Windows records them on a normal PC.'], severity: 'ask', keepSeverity: true, policy: true, fixByHand: 'Switch it back on with auditpol by hand.' });
   }
 
   // --- Signing in without a password ---
@@ -1181,8 +1292,8 @@ function judgeSettings(input) {
     const perms = (x.permissions || []).map((p) => lower(p));
     const risky = perms.filter((p) => RULES.riskyPermissions.includes(p));
     const oddPlace = RULES.oddInstallLocations.includes(x.installLocation) || !!x.outsidePath;
-    const forced = x.forcedByPolicy === true && !organisation;
-    const orgForced = x.forcedByPolicy === true && organisation && !oddPlace;
+    const forced = x.forcedByPolicy === true && !orgFor(tm);
+    const orgForced = x.forcedByPolicy === true && orgFor(tm) && !oddPlace;
     const recent = tm.timing === 'inside' || tm.timing === 'possibly-inside';
     if (!oddPlace && !forced && !recent) continue;
     const why = [];
@@ -1233,7 +1344,8 @@ function judgeSettings(input) {
       notes: st === 'sound' && Array.isArray(c.notes) ? c.notes.slice() : [], evidence: [], checkIds: [id],
     };
     for (const n of row.notes) row.why.push('Note: ' + n);
-    if (reasons.includes('coverage-short')) coverageRows.push({ row, from: c.coverageFrom, id });
+    // Fix-and-join (logic ADV2-22): the date the record reaches back to travels with the row.
+    if (reasons.includes('coverage-short')) { row.coverageFrom = c.coverageFrom; coverageRows.push({ row, from: c.coverageFrom, id }); }
     findings.push(row);
   }
   // Coverage wording: "Sign-ins before Sat 12 Dec" and its likes. One row for the Security log.
@@ -1244,6 +1356,7 @@ function judgeSettings(input) {
     keep.row.title = 'Sign-ins before ' + fmtDay(from, ctx.offset);
     keep.row.id = 'check:security-log';
     keep.row.checkIds = sec.map((x) => x.id);
+    keep.row.coverageFrom = from;
     keep.row.why.unshift('Windows\' security log only goes back to ' + fmtShortDay(from, ctx.offset) + ' on this PC.');
     if (sec.some((x) => x.id === 'accounts.events')) keep.row.why.push('Accounts made, changed or removed before then were checked from the list of accounts and their folders instead, which shows new and removed accounts and password changes but not every change.');
     for (const x of sec) if (x !== keep) findings.splice(findings.indexOf(x.row), 1);
@@ -1270,7 +1383,14 @@ function judgeSettings(input) {
       // Parts that need more than "the check looked".
       if (p === 'tamper') return defenderInCharge && defRow.tamperProtection === true;
       if (p === 'defender') return defenderInCharge || otherActive.length > 0;
-      if (p === 'antivirus') return products.length > 0;
+      // Fix-and-join (logic ADV2-02): "antivirus" is only claimed when some product is on.
+      if (p === 'antivirus') return products.length > 0 && (defenderInCharge || otherActive.length > 0);
+      // Fix-and-join (logic ADV2-06): an account made and removed without ever being
+      // signed in to leaves no folder, so only event 4726 shows it. "No deleted
+      // accounts" needs the account events check to have run (ok or empty, not cut
+      // short). A log that does not reach back far enough is allowed, because its
+      // own row ("Sign-ins before ...") says what that means, as the approved sample does.
+      if (p === 'deleted-accounts') { const ev = byId.get('accounts.events'); return sound('accounts.events') && (ev.status === 'ok' || ev.status === 'empty') && ev.truncated !== true; }
       if (p === 'windows') return !!winRow;
       return true;
     });
@@ -1304,7 +1424,7 @@ function judgeSettings(input) {
       const oldClear = cleared.filter((x) => x.tm.timing === 'before');
       if (oldClear.length && !usedParts.has('logscleared')) why.push('A log was last wiped before the chosen date, on ' + fmtShortDay(oldClear[oldClear.length - 1].tm.utc, ctx.offset) + '.');
     }
-    if (extras.length) why.push('Also checked and as expected: ' + listText(extras.map(label)) + '.');
+    if (extras.length) why.push('Also checked: ' + listText(extras.map(label)) + '.');   // review ADV2-24: no double negative after "as expected"
     // CR-01: only an 'empty' check is worded as nothing found, and always "in what we checked".
     const emptyParts = ok.filter((p) => PART_CHECKS[p].every((id) => byId.get(id).status === 'empty'));
     if (emptyParts.length) why.push('For ' + listText(emptyParts.map((p) => EMPTY_NOUNS[p] || spec.labels[p])) + ': nothing found in what we checked.');

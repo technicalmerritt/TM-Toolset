@@ -29,10 +29,19 @@ const FX = path.join(__dirname, 'fixtures');
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const readJson = (name) => JSON.parse(fs.readFileSync(path.join(FX, name), 'utf8'));
 
+// FIX-AND-JOIN: judge.js now counts every check that exists (logic ADV2-11), so an
+// engine case of the sixteen first-stage checks alone is "part of a scan". The
+// report fixtures stand for whole scans, so the clean PC's 34 second-stage checks
+// are handed in as well (the chosen account left unmarked, so they add no facts).
+function stage2Clean() {
+  const checks = clone(readJson('settings-clean-pc.json').checks.concat(readJson('accounts-clean-pc.json').checks));
+  for (const c of checks) if (c.id === 'accounts.local') for (const r of c.rows) r.isChosen = false;
+  return checks;
+}
 function judgeCase(name, edit) {
   const c = clone(readJson(name));
   if (edit) edit(c);
-  return J.judgeScan(Object.assign({}, c.input, { checks: c.checks }));
+  return J.judgeScan(Object.assign({}, c.input, { checks: c.checks.concat(stage2Clean()) }));
 }
 
 /** A fixture as buildReport's input; `judgeFrom` is run through the real judge. */
@@ -307,7 +316,9 @@ test('the sample\'s scan result has the engine\'s own shapes for the kinds the e
     for (const f of findings) (m[f.kind] = m[f.kind] || new Set()).add(Object.keys(f).filter((k) => k !== 'coverageFrom').sort().join());
     return m;
   };
-  const want = keysBy(real.findings);
+  // FIX-AND-JOIN: judgeCase now hands in the second-stage checks too; their rows
+  // (judge-settings.js) have shapes of their own, so only first-stage rows are compared.
+  const want = keysBy(real.findings.filter((f) => (f.checkIds || []).some((id) => S.CHECK_IDS.includes(id))));
   const got = keysBy(load('report-sample.json').scanResult.findings);
   for (const kind of ['remote-tool', 'new-program', 'check']) assert.deepEqual([...got[kind]], [...want[kind]], kind);
   // The only kind the engine does not make is the local 'setting' extension.

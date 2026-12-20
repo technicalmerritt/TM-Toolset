@@ -3,7 +3,7 @@
 // Scam recovery: the scan runner.
 //
 // NOT WIRED IN. Nothing in the app calls this yet: there is no IPC channel,
-// no screen and no release. It is the seam between the three collector
+// no screen and no release. It is the seam between the five collector
 // scripts and the judgement, written so the main process can call it later
 // from one ipcMain.handle.
 //
@@ -45,6 +45,15 @@ const SCRIPT_DIR = __dirname;
 // second line: if the runner itself never answers, the scan still ends.
 const GUARD_EXTRA_MS = 5000;
 
+// Fix-and-join: one whole scan (all five collectors) has one time budget. The
+// five collectors' own limits add up to 21 minutes; the scan as a whole stops
+// at 15. Each collector is given what is left of the budget (or its own limit,
+// whichever is shorter), and a collector that would get less than
+// MIN_COLLECTOR_MS is not started: its checks are "timed out" rows with their
+// reason, never silence. OWNER DECISION (default built): 15 minutes.
+const SCAN_BUDGET_MS = 15 * 60000;
+const MIN_COLLECTOR_MS = 30000;
+
 // Why a script gave nothing. Fixed sentences: the runner's own words are not used.
 const SCRIPT_FAIL_TEXT = Object.freeze({
   'bad-input': 'script-failed: the scan settings were not valid, so the script was not run',
@@ -54,6 +63,7 @@ const SCRIPT_FAIL_TEXT = Object.freeze({
   stopped: 'script-failed: the script stopped without returning anything',
   timeout: 'script-timeout: the script was stopped when it ran past its time limit',
   'runner-silent': 'script-timeout: the script runner did not answer within the time limit',
+  budget: 'script-timeout: the scan ran out of time before this part could start; scan again with fewer parts to finish it',
 });
 
 // ps-runner's rejection messages, by how they start (src/main/ps-runner.js).
@@ -79,7 +89,7 @@ const HEADER_PROBLEM = /^(schema|collector|collectorVersion|generatedAtUtc|input
  * Never rejects: whatever goes wrong, the answer is one CheckResult for every
  * check the collector owns.
  *
- * @param {'quick'|'remote'|'newprog'} collectorId
+ * @param {'quick'|'remote'|'newprog'|'settings'|'accounts'} collectorId
  * @param {object} input   CollectorInput (schema.js): sinceUtc, profileSid, profilePath, toolName?, mode?
  * @param {object} [opts]
  * @param {Function} [opts.runner]      stands in for ps-runner's runPowerShellScript (tests)
@@ -87,7 +97,9 @@ const HEADER_PROBLEM = /^(schema|collector|collectorVersion|generatedAtUtc|input
  * @param {string}   [opts.scriptDir]   where the collector scripts are (default: this folder)
  * @param {Function} [opts.now]         a clock in milliseconds (tests)
  * @param {number}   [opts.guardMs]     for tests: how long to wait for the runner before giving up on it
- *                                      (default: the collector's time limit plus GUARD_EXTRA_MS)
+ *                                      (default: the time limit plus GUARD_EXTRA_MS)
+ * @param {number}   [opts.timeoutMs]   a shorter time limit than the collector's own (what is left of a
+ *                                      whole scan's budget); never longer than the collector's own
  * @returns {Promise<{
  *   collector: string,
  *   script: 'ok'|'failed'|'timedOut',        did the script itself give a result
@@ -144,14 +156,15 @@ async function runCollector(collectorId, input, opts) {
 
   let child = null;
   let guard = null;
-  const guardMs = Number.isFinite(o.guardMs) && o.guardMs > 0 ? o.guardMs : def.timeoutMs + GUARD_EXTRA_MS;
+  const timeoutMs = Number.isFinite(o.timeoutMs) && o.timeoutMs > 0 ? Math.min(def.timeoutMs, Math.floor(o.timeoutMs)) : def.timeoutMs;
+  const guardMs = Number.isFinite(o.guardMs) && o.guardMs > 0 ? o.guardMs : timeoutMs + GUARD_EXTRA_MS;
   const silent = new Promise((resolve) => { guard = setTimeout(() => resolve({ silent: true }), guardMs); });
   let answer;
   try {
     const run = Promise.resolve().then(() => runner({
       scriptPath: path.join(o.scriptDir || SCRIPT_DIR, def.script),
       env,
-      timeoutMs: def.timeoutMs,
+      timeoutMs,
       onChild: (c) => { child = c; },
       onProgress: (text) => {
         const step = S.parseStep(text);
@@ -244,17 +257,21 @@ function syncroMatch(checks, ourSubdomain) {
 // ---------------------------------------------------------------------------
 
 /**
- * Run the collectors one after another and judge what they found.
+ * Run the collectors one after another, within one time budget, and judge
+ * what they found: the first-stage checks and the second-stage checks
+ * (settings, accounts) together.
  *
  * @param {object} input   CollectorInput for every collector
  * @param {object} [opts]
- * @param {string[]} [opts.collectors]   which to run, in this order (default: all three; quick first)
+ * @param {string[]} [opts.collectors]   which to run, always in the contract's order (default: all five;
+ *                                       quick first). An id that is not a collector is refused.
+ * @param {number} [opts.budgetMs]       the whole scan's time budget (default SCAN_BUDGET_MS)
  * @param {string|null} [opts.shopSubdomain]  the shop's Syncro subdomain from Settings (main-only; see the top of this file)
  * @param {object} [opts.judge]          more input for judge.judgeScan: overrides, facts, callWindows,
- *                                       ourPathPrefixes, routinePublishers
+ *                                       ourPathPrefixes, routinePublishers, workPc, jobStartUtc, timeZoneId
  * @param {object} [opts.judgeDeps]      judgeScan's second argument
  * @param {Function} [opts.runner] [opts.onProgress] [opts.scriptDir] [opts.now]   as runCollector
- * Rejects only when the settings are not sound or no known collector was asked for.
+ * Rejects only when the settings are not sound, or an unknown collector (or none) was asked for.
  * @returns {Promise<{
  *   checks: object[],        every settled check, main-only fields REMOVED: safe to hand on
  *   collectors: object[],    per collector: collector, script, scriptError, stalledAt, ms, contextDropped
@@ -262,6 +279,7 @@ function syncroMatch(checks, ourSubdomain) {
  *   context: object|null,    collect-new's context (validated), or null
  *   host: object|null, profile: object|null, scanUtc: string|null,
  *   syncroMatched: null|Object<string, boolean|null>,
+ *   judgeInput: object,      what job.js saveScan stores as extra.judgeInput (no checks, no secrets)
  *   judgement: object        what judge.judgeScan returned
  * }>}
  */
@@ -271,9 +289,15 @@ async function runScan(input, opts) {
   // refuse them outright. (The problems name fields, never their values.)
   const problems = S.validateCollectorInput(input);
   if (problems.length) throw new Error('Scan settings are not valid: ' + problems.join('; '));
-  const wanted = Array.isArray(o.collectors) && o.collectors.length ? o.collectors : S.COLLECTOR_IDS;
-  const ids = S.COLLECTOR_IDS.filter((id) => wanted.includes(id));
+  // Fix-and-join (logic ADV2-10): the second-stage collectors are runnable here,
+  // and a name that is not a collector is refused rather than dropped.
+  const wanted = Array.isArray(o.collectors) && o.collectors.length ? o.collectors : S.ALL_COLLECTOR_IDS;
+  const ids = S.ALL_COLLECTOR_IDS.filter((id) => wanted.includes(id));
   if (!ids.length) throw new Error('No known collector was asked for');
+  if (wanted.some((id) => !S.ALL_COLLECTOR_IDS.includes(id))) throw new Error('A collector that does not exist was asked for');
+  const now = typeof o.now === 'function' ? o.now : Date.now;
+  const budgetMs = Number.isFinite(o.budgetMs) && o.budgetMs > 0 ? o.budgetMs : SCAN_BUDGET_MS;
+  const deadline = now() + budgetMs;
 
   const raw = [];
   const runs = [];
@@ -281,7 +305,14 @@ async function runScan(input, opts) {
   let context = null;
   let header = null;
   for (const id of ids) {
-    const r = await runCollector(id, input, { runner: o.runner, onProgress: o.onProgress, scriptDir: o.scriptDir, now: o.now, guardMs: o.guardMs });
+    const left = deadline - now();
+    if (left < MIN_COLLECTOR_MS) {
+      raw.push(...S.checksWhenScriptFails(id, 'timedOut', SCRIPT_FAIL_TEXT.budget));
+      for (const c of S.COLLECTORS[id].checks) timings[c] = { ms: 0, wallMs: null };
+      runs.push({ collector: id, script: 'timedOut', scriptError: 'budget', stalledAt: null, ms: 0, contextDropped: false });
+      continue;
+    }
+    const r = await runCollector(id, input, { runner: o.runner, onProgress: o.onProgress, scriptDir: o.scriptDir, now: o.now, guardMs: o.guardMs, timeoutMs: left });
     raw.push(...r.checks);
     Object.assign(timings, r.timings);
     if (r.context) context = r.context;
@@ -305,10 +336,20 @@ async function runScan(input, opts) {
     // that went missing shows as "could not check" and never as silence.
     expectedChecks: [].concat(...ids.map((id) => S.COLLECTORS[id].checks)),
   };
-  for (const k of ['overrides', 'facts', 'callWindows', 'ourPathPrefixes', 'routinePublishers']) {
+  for (const k of ['overrides', 'facts', 'callWindows', 'ourPathPrefixes', 'routinePublishers', 'workPc', 'jobStartUtc', 'timeZoneId']) {
     if (Object.prototype.hasOwnProperty.call(extra, k)) judgeInput[k] = extra[k];
   }
+  // Fix-and-join: the PC's Windows time zone comes from collect-new's context
+  // when the caller did not give one (the UK and EU summer-time rule needs it).
+  if (judgeInput.timeZoneId === undefined && context && context.clock && typeof context.clock.timeZoneId === 'string') judgeInput.timeZoneId = context.clock.timeZoneId;
   const judgement = J.judgeScan(judgeInput, o.judgeDeps);
+  // What job.js stores beside the checks so the stored scan can be judged
+  // again to the same answer (job.js JUDGE_INPUT_KEYS). The checks are not
+  // repeated, and overrides, facts and the like stay with the caller.
+  const stored = {};
+  for (const k of ['scanUtc', 'host', 'syncroMatched', 'typedName', 'expectedChecks', 'workPc', 'jobStartUtc', 'timeZoneId']) {
+    if (judgeInput[k] !== undefined) stored[k] = judgeInput[k];
+  }
 
   return {
     checks,
@@ -319,8 +360,9 @@ async function runScan(input, opts) {
     profile: header ? header.profile : null,
     scanUtc: header ? header.generatedAtUtc : null,
     syncroMatched,
+    judgeInput: stored,
     judgement,
   };
 }
 
-module.exports = { runCollector, runScan, syncroMatch, subdomainKey, failKind, SCRIPT_FAIL_TEXT, GUARD_EXTRA_MS };
+module.exports = { runCollector, runScan, syncroMatch, subdomainKey, failKind, SCRIPT_FAIL_TEXT, GUARD_EXTRA_MS, SCAN_BUDGET_MS, MIN_COLLECTOR_MS };
