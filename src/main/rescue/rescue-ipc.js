@@ -122,6 +122,8 @@ function register(ipcMain, deps) {
   const settings = deps.settings;
   const syncro = deps.syncro;
   const log = typeof deps.tmLog === 'function' ? deps.tmLog : () => {};
+  // Scam recovery: while a scam job is open on this PC, Syncro writes are refused (null: go ahead).
+  const scamGate = typeof deps.scamGate === 'function' ? deps.scamGate : async () => null;
   const runPs = deps.runPowerShellScript;
   const sys32 = deps.sys32 || ((f) => path.join(process.env.SystemRoot || 'X:\\Windows', 'System32', f));
   const jobsRunning = typeof deps.jobsRunning === 'function' ? deps.jobsRunning : () => false;
@@ -343,6 +345,7 @@ function register(ipcMain, deps) {
   }));
 
   ipcMain.handle('rescue:upload', guard('rescue:upload', async (a) => {
+    const scamRefused = await scamGate(); if (scamRefused) return scamRefused;
     const id = typeof a.id === 'string' ? a.id : '';
     const w = where();
     if (!w.root) return NO_STICK;

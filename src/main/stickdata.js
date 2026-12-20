@@ -41,6 +41,7 @@ const MAX_WALK = 20000;
 // ('/' separators). Matched case-insensitively, as Windows names are.
 const CORRUPT = '\\.corrupt(?:-\\d{10,16})?(?:\\.bak)?';
 const TMP = '\\.tmp-[A-Za-z0-9-]{1,40}';
+const REMOVED = '\\.removed-\\d{10,16}\\.bak';
 const ALLOWED = [
   new RegExp('^pcb-builds\\.json(?:' + TMP + ')?$', 'i'),
   new RegExp('^checklists\\.json(?:' + TMP + ')?$', 'i'),
@@ -57,11 +58,17 @@ const ALLOWED = [
   new RegExp('^tools\\.json' + CORRUPT + '$', 'i'),
   new RegExp('^(?:pcb-builds|checklists|job-records|jobs|parts-history|feedback|backup-register)\\.json' + CORRUPT + '$', 'i'),
   /^BitLocker-recovery-keys[A-Za-z0-9 ()_.-]{0,80}\.txt$/i,
+  // Scam recovery: the case records and "Not on the list" notes, with the copies
+  // kept aside when one was damaged or pruned (scam/library/cases.js).
+  new RegExp('^scam-(?:cases|suggestions)\\.json(?:' + TMP + ')?$', 'i'),
+  new RegExp('^scam-(?:cases|suggestions)\\.json(?:' + CORRUPT + '|' + REMOVED + ')$', 'i'),
 ];
 const SETTINGS_COPY_RE = new RegExp('^tools\\.json' + CORRUPT + '$', 'i');
 const DATA_COPY_RE = new RegExp('^(?:pcb-builds|checklists|job-records|jobs|parts-history|feedback|backup-register)\\.json' + CORRUPT + '$', 'i');
+// The scam case files' copies kept aside, listed and aged out with the other data copies.
+const SCAM_COPY_RE = new RegExp('^scam-(?:cases|suggestions)\\.json(?:' + CORRUPT + '|' + REMOVED + ')$', 'i');
 const BITLOCKER_RE = /^BitLocker-recovery-keys[A-Za-z0-9 ()_.-]{0,80}\.txt$/i;
-const STAMP_RE = /\.corrupt-(\d{10,16})/i;
+const STAMP_RE = /\.(?:corrupt|removed)-(\d{10,16})/i;
 
 // ---------------------------------------------------------------------------
 // Path guards
@@ -472,7 +479,7 @@ const STORES = {
 
   'data-copies': {
     name: ['copy of a damaged data file', 'copies of damaged data files'], keepDays: 30, allJobs: true,
-    async list(ctx) { return (await filesIn(ctx, '', DATA_COPY_RE)).map((f) => ({ full: f.full, at: stampOf(f.name, f.st), bytes: f.st.size })); },
+    async list(ctx) { return (await filesIn(ctx, '', DATA_COPY_RE)).concat(await filesIn(ctx, '', SCAM_COPY_RE)).map((f) => ({ full: f.full, at: stampOf(f.name, f.st), bytes: f.st.size })); },
     async scan(ctx) { const l = await this.list(ctx); return { items: l, bytes: l.reduce((a, b) => a + b.bytes, 0) }; },
     async remove(ctx, test) { let removed = 0; for (const f of await this.list(ctx)) if (test(f.at) && await unlinkChecked(ctx, f.full)) removed++; return { removed }; },
   },
@@ -646,9 +653,53 @@ const STORES = {
   },
 };
 
+// Scam recovery: the case records and notes (no names, no tickets; 23 to 24 months).
+Object.assign(STORES, require('./scam/library/cases').STICK_STORES);
+
+// Scam recovery job folders (scam\<job id>), through the job store main hands
+// over (hooks.scamStore: readJobs, removeJob), which removes a folder without
+// following links. Only a CLOSED job is ever removed here, or, when everything
+// is being deleted, one that cannot be read (a damaged job keeps Syncro posting
+// shut on every PC, so this is the way out). An open or clean job is never
+// removed: it is the record of a scam job still in progress. Closed jobs are
+// also removed by the job store itself 90 days after closing.
+function scamJobsOf(ctx) {
+  const st = ctx.hooks && ctx.hooks.scamStore;
+  if (!st || typeof st.readJobs !== 'function' || typeof st.removeJob !== 'function') return null;
+  return st;
+}
+async function scamJobList(ctx) {
+  const st = scamJobsOf(ctx);
+  if (!st) return [];
+  const r = await st.readJobs();
+  if (!r || r.ok !== true || !r.data || !Array.isArray(r.data.jobs)) throw new Error('unreadable');
+  return r.data.jobs.map((x) => {
+    const j = x && x.job;
+    const when = j ? Date.parse(j.state === 'closed' ? (j.closedUtc || j.updatedUtc) : j.createdUtc) : NaN;
+    return { jobId: x && x.jobId, damaged: !j, closed: !!j && j.state === 'closed', at: Number.isFinite(when) ? when : NaN };
+  });
+}
+const scamRemovable = (j, test, days) => (j.closed && test(j.at)) || (j.damaged && days === 0);
+STORES['scam-jobs'] = {
+  name: ['scam recovery job folder', 'scam recovery job folders'], keepDays: null, allJobs: true,
+  async scan(ctx) { const l = await scamJobList(ctx); return { items: l.map((j) => ({ at: j.at })), bytes: 0 }; },
+  async count(ctx, test, days) { return { count: (await scamJobList(ctx)).filter((j) => scamRemovable(j, test, days)).length }; },
+  async remove(ctx, test, days) {
+    const st = scamJobsOf(ctx);
+    let removed = 0;
+    for (const j of await scamJobList(ctx)) {
+      if (!scamRemovable(j, test, days)) continue;
+      const r = await st.removeJob(j.jobId, { allowDamaged: j.damaged });
+      if (r && r.ok === true) removed++;
+    }
+    return { removed };
+  },
+};
+
 // The order the page lists them in.
 const STORE_IDS = ['pcb-saved', 'checklists', 'job-records', 'activity-log', 'identity', 'jobs', 'settings-copies',
-  'pcb-history', 'bitlocker', 'data-copies', 'backup-register', 'feedback', 'parts-history', 'signatures', 'firmware-extracted'];
+  'pcb-history', 'bitlocker', 'data-copies', 'backup-register', 'feedback', 'parts-history', 'signatures', 'firmware-extracted',
+  'scam-jobs', 'scam-cases', 'scam-suggestions'];
 // "Delete everything about jobs and customers". Not included, on purpose:
 // the old settings copies (they are the saved keys and settings), the NAS
 // backup register (the only record of what to delete from the NAS, and

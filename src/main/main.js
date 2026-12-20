@@ -83,6 +83,10 @@ let isBootBusy = () => false;   // set once the boot drive handlers are register
 let isBootRepairBusy = () => false;   // set once the boot repair handlers are registered
 let bootRepairBusyKind = () => '';     // 'repair', 'check' (Check this Windows) or 'drivers' (loading storage drivers) while busy
 let isRestoreBusy = () => false;      // set once Restore files is registered (true from its first check, before PowerShell starts)
+// Scam recovery: while a scam job is open on this PC, every Syncro write is refused (scam-ipc.js gateForPc).
+// null means go ahead; otherwise the refusal to return as it is. Set once the scam handlers are registered.
+let scamGate = async () => null;
+let isScamBusy = () => false;
 let placeBootFixLauncher = async () => ({ ok: false });   // set with them: TM-BootFix.cmd next to the exe
 // A boot repair gives a customer drive's boot partition a temporary letter and
 // writes to it: a backup, an image, a partition change or a stick erase must not
@@ -102,7 +106,7 @@ const bootRepairRefusal = () => {
 };
 let _updateBusy = false;        // an update is being downloaded or copied over the app
 function jobsRunning() {
-  try { return psActiveCount() > 0 || !!packChild || !!isBootBusy() || !!isBootRepairBusy() || !!isRestoreBusy() || _updateBusy; } catch { return false; }
+  try { return psActiveCount() > 0 || !!packChild || !!isBootBusy() || !!isBootRepairBusy() || !!isRestoreBusy() || !!isScamBusy() || _updateBusy; } catch { return false; }
 }
 // The same, leaving out boot repair itself: what a boot repair checks before it starts,
 // and again after its confirm dialog (by then its own busy flag is set).
@@ -6074,18 +6078,34 @@ function registerIpc() {
     try { if (p) shell.showItemInFolder(p); return { ok: true }; } catch (e) { return { ok: false, message: (e && e.message) || String(e) }; }
   });
 
+  // ---- Scam recovery (scam:*, scamLib:*, scamCases:*): one register; fixes are off in this version ----
+  // Before every module that posts to Syncro, so they all get the gate.
+  let scamStoreHook = null;
+  {
+    const sc = require('./scam-ipc').register(ipcMain, {
+      getDataDir, settings, syncro, tmLog, runPowerShellScript, powershellPath, shell, dialog, BrowserWindow, app,
+      askDestructive, readConfig, brandName, exportDefaultPath, scanner, getWindow: () => mainWindow, isWinPE: IS_WINPE,
+    });
+    scamGate = sc.gateForPc;
+    isScamBusy = sc.isBusy;
+    scamStoreHook = sc.store;
+    // Old closed jobs, old case records and any left-over PDF pages: tidied a little after start-up (counts only in the log).
+    setTimeout(() => { sc.pruneOnStart().catch(() => {}); }, 8000).unref();
+  }
+  const scamGateDep = () => scamGate();
+
   // ---- Is this PC already in Syncro, and which open ticket is it here for? (no arguments) ----
   require('./syncro-thispc-ipc').register(ipcMain, { syncro, syncroAgent, settings, tmLog });
   // ---- Ticket panel and labour timer (syncro:ticket*, syncro:timer*) ----
-  require('./syncro-ticket-ipc').register(ipcMain, { settings, syncro, tmLog });
+  require('./syncro-ticket-ipc').register(ipcMain, { settings, syncro, tmLog, scamGate: scamGateDep });
   // ---- TM Rescue home (rescue:*): TM Toolset inside WinPE ----
-  require('./rescue/rescue-ipc').register(ipcMain, { app, shell, settings, syncro, tmLog, runPowerShellScript, sys32, jobsRunning, isWinPE: IS_WINPE });
+  require('./rescue/rescue-ipc').register(ipcMain, { app, shell, settings, syncro, tmLog, runPowerShellScript, sys32, jobsRunning, isWinPE: IS_WINPE, scamGate: scamGateDep });
   // Create ticket for a walk-in (Group C): search first, create on confirm, one ticket per request.
-  require('./syncro-create-ipc').register(ipcMain, { settings, syncro, tmLog });
+  require('./syncro-create-ipc').register(ipcMain, { settings, syncro, tmLog, scamGate: scamGateDep });
   // ---- Save this PC to Syncro without duplicates (syncro:findAssets, syncro:saveAsset) ----
-  require('./syncro-asset-ipc').register(ipcMain, { settings, syncro, syncroAgent, tmLog });
+  require('./syncro-asset-ipc').register(ipcMain, { settings, syncro, syncroAgent, tmLog, scamGate: scamGateDep });
   // ---- Settings > Data on this stick (stickdata:summary, stickdata:delete) ----
-  require('./stickdata-ipc').register(ipcMain, { getDataDir, askDestructive, tmLog, settings, pcbStore, jobsStore, checklistSerial, historySerial });
+  require('./stickdata-ipc').register(ipcMain, { getDataDir, askDestructive, tmLog, settings, pcbStore, jobsStore, checklistSerial, historySerial, scamStore: scamStoreHook });
   // ---- Boot repair (bootRepair:*): rebuild a customer drive's boot files, bench or rescue stick ----
   {
     const br = require('./bootrepair/bootrepair-ipc').register(ipcMain, {
@@ -6102,7 +6122,7 @@ function registerIpc() {
     placeBootFixLauncher = br.placeLauncher;
   }
   // ---- Issue Scanner cards: Windows 11 readiness and the security check (scan:card*) ----
-  require('./scanner/cards-ipc').register(ipcMain, { settings, syncro, tmLog, scanner, dialog, readConfig, brandName, exportDefaultPath, getWindow: () => mainWindow });
+  require('./scanner/cards-ipc').register(ipcMain, { settings, syncro, tmLog, scanner, dialog, readConfig, brandName, exportDefaultPath, getWindow: () => mainWindow, scamGate: scamGateDep });
   // ---- Microsoft 365 sign-in, only for adding report PDFs to Syncro tickets (ms:*) ----
   // Inert until the client and tenant IDs are saved and someone signs in.
   const msAuth = require('./ms-auth').createMsAuth({ readConfig, updateConfig, openExternal: (u) => shell.openExternal(u), log: tmLog });
@@ -6118,7 +6138,7 @@ function registerIpc() {
   }
   // ---- Customer report and its per-ticket job record (jobrec:*, report:snapshot/scanFacts/backupHeld/branding/setTechnician/attachToTicket) ----
   require('./report-ipc').register(ipcMain, { getDataDir, getMachineId, readConfig, updateConfig, readPcbSettings, brandName, exportDefaultPath, dialog, BrowserWindow, app, shell, scanner, runPowerShellScript, tmLog, getWindow: () => mainWindow,
-    msAuth, getSyncro: () => settings.getForApi(), lookupTicket: (o) => syncro.lookupTicket(o), syncro });
+    msAuth, getSyncro: () => settings.getForApi(), lookupTicket: (o) => syncro.lookupTicket(o), syncro, scamGate: scamGateDep });
 
   // ---- Look up a ticket by its human number (→ id + customer) ----
   ipcMain.handle('syncro:lookup', async (_evt, args) => {
@@ -6143,6 +6163,7 @@ function registerIpc() {
 
   // ---- Post an Issue Scan as a comment on an existing Syncro ticket ----
   ipcMain.handle('syncro:postScan', async (_evt, args) => {
+    const scamRefused = await scamGate(); if (scamRefused) return scamRefused;
     const { subdomain, token } = await settings.getForApi();
     if (!subdomain || !token) return { ok: false, message: 'Configure Syncro in the Settings tab first.' };
     // Built from main's own copy of the last scan, never from an object the page sends.
@@ -6161,6 +6182,7 @@ function registerIpc() {
 
   // ---- Post an arbitrary HTML note (from any tab) to the active ticket ----
   ipcMain.handle('syncro:postNote', async (_evt, args) => {
+    const scamRefused = await scamGate(); if (scamRefused) return scamRefused;
     const { subdomain, token } = await settings.getForApi();
     if (!subdomain || !token) return { ok: false, message: 'Configure Syncro in the Settings tab first.' };
     return syncro.postComment({
@@ -6174,6 +6196,7 @@ function registerIpc() {
   });
 
   ipcMain.handle('syncro:upsertProduct', async (_evt, args) => {
+    const scamRefused = await scamGate(); if (scamRefused) return scamRefused;
     const { subdomain, token } = await settings.getForApi();
     if (!subdomain || !token) return { ok: false, message: 'Configure Syncro in the Settings tab first.' };
     return syncro.upsertProduct({
@@ -6193,8 +6216,10 @@ function registerIpc() {
   // digits only, at most 30 lines, names 1 to 200 characters, quantity 1 to 99,
   // price and cost 0 to 100,000, taxable true or false. The estimate's customer
   // is read from Syncro's own copy of the ticket, never taken from the page.
-  ipcMain.handle('syncro:addTicketPart', safe(quoteCheck.ticketPartHandler({ settings, syncro })));
-  ipcMain.handle('syncro:createEstimate', safe(quoteCheck.estimateHandler({ settings, syncro })));
+  // Both refuse first while a scam job is open on this PC.
+  const scamGated = (fn) => async (evt, args) => { const r = await scamGate(); return r || fn(evt, args); };
+  ipcMain.handle('syncro:addTicketPart', scamGated(safe(quoteCheck.ticketPartHandler({ settings, syncro }))));
+  ipcMain.handle('syncro:createEstimate', scamGated(safe(quoteCheck.estimateHandler({ settings, syncro }))));
 
   // ---- Install the Syncro RMM agent on this PC for the active ticket's customer ----
   // Nothing here trusts a customer NAME from the renderer. The customer is
@@ -6341,6 +6366,8 @@ function registerIpc() {
   }
 
   ipcMain.handle('agent:install', agentSafe(async (_evt, args) => {
+    // Enrolling the PC in Syncro is a Syncro write too: refused while a scam job is open on this PC.
+    const scamRefused = await scamGate(); if (scamRefused) return Object.assign({ verdict: 'refused' }, scamRefused);
     const custId = String((args && args.customerId) || '').trim();
     const ticketNo = String((args && args.ticketNumber) || '').trim().replace(/^#/, '');
     const fail = (message, extra) => Object.assign({ ok: false, verdict: 'refused', message }, extra || {});
@@ -6624,6 +6651,7 @@ function registerIpc() {
   // customers). The page can only carry on by sending force: true, which it
   // does after the technician has read the message and chosen to.
   ipcMain.handle('syncro:createAsset', async (_evt, args) => {
+    const scamRefused = await scamGate(); if (scamRefused) return scamRefused;
     const { subdomain, token } = await settings.getForApi();
     if (!subdomain || !token) return { ok: false, message: 'Configure Syncro in the Settings tab first.' };
     const serial = String((args && args.serial) || '').trim();

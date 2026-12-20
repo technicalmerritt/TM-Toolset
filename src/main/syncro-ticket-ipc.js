@@ -25,6 +25,8 @@ function register(ipcMain, deps) {
   const settings = deps.settings;
   const syncro = deps.syncro;
   const log = typeof deps.tmLog === 'function' ? deps.tmLog : () => {};
+  // Scam recovery: while a scam job is open on this PC, Syncro writes are refused (null: go ahead).
+  const scamGate = typeof deps.scamGate === 'function' ? deps.scamGate : async () => null;
 
   const NOT_SET = { ok: false, error: 'Syncro is not set up yet. Add your subdomain and API token in Settings, then try again.' };
   const BUSY = { ok: false, error: 'The app is still working on the last timer request for this ticket. Wait a moment, then try again.' };
@@ -102,6 +104,7 @@ function register(ipcMain, deps) {
   }));
 
   ipcMain.handle('syncro:setTicketStatus', wrap('syncro:setTicketStatus', async (c, a) => {
+    const scamRefused = await scamGate(); if (scamRefused) return scamRefused;
     const id = ticketIdOf(a);
     if (!id) return NO_TICKET;
     const list = await statusList(c);
@@ -130,6 +133,7 @@ function register(ipcMain, deps) {
   }
 
   ipcMain.handle('syncro:timerStart', wrap('syncro:timerStart', async (c, a) => {
+    const scamRefused = await scamGate(); if (scamRefused) return scamRefused;
     const id = ticketIdOf(a);
     if (!id) return NO_TICKET;
     return locked(id, async () => {
@@ -141,6 +145,7 @@ function register(ipcMain, deps) {
   }));
 
   ipcMain.handle('syncro:timerStop', wrap('syncro:timerStop', async (c, a) => {
+    const scamRefused = await scamGate(); if (scamRefused) return scamRefused;
     const id = ticketIdOf(a);
     if (!id) return NO_TICKET;
     return locked(id, async () => {

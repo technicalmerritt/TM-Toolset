@@ -174,6 +174,8 @@ function register(ipcMain, deps) {
   const syncro = d.syncro;
   const scanner = d.scanner;
   const log = typeof d.tmLog === 'function' ? d.tmLog : () => {};
+  // Scam recovery: while a scam job is open on this PC, Syncro writes are refused (null: go ahead).
+  const scamGate = typeof d.scamGate === 'function' ? d.scamGate : async () => null;
 
   const NOT_SET = { ok: false, error: 'Syncro is not set up yet. Add your subdomain and API token in Settings, then try again.' };
   const NO_TICKET = { ok: false, error: 'No ticket is set. Pick the ticket in the top bar first.' };
@@ -221,6 +223,7 @@ function register(ipcMain, deps) {
   });
 
   ipcMain.handle('scan:cardNote', async (_evt, args) => {
+    const scamRefused = await scamGate(); if (scamRefused) return scamRefused;
     const a = argsOf(args);
     const which = a.which === 'win11' || a.which === 'baseline' ? a.which : '';
     if (!which) return BAD_CARD;

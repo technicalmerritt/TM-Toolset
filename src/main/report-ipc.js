@@ -119,6 +119,8 @@ async function sweepTmpPages(dir) {
 
 function register(ipcMain, deps) {
   const d = deps || {};
+  // Scam recovery: while a scam job is open on this PC, Syncro writes are refused (null: go ahead).
+  const scamGate = typeof d.scamGate === 'function' ? d.scamGate : async () => null;
   const log = typeof d.tmLog === 'function' ? (...a) => { try { d.tmLog(...a); } catch { /* never break a handler */ } } : () => {};
   const dataDir = () => (typeof d.getDataDir === 'function' ? d.getDataDir() : String(d.getDataDir || ''));
   const recordFile = () => path.join(dataDir(), store.FILE);
@@ -394,6 +396,7 @@ function register(ipcMain, deps) {
     }
   }
   ipcMain.handle('report:attachToTicket', async (_evt, args) => {
+    const scamRefused = await scamGate(); if (scamRefused) return Object.assign({ retry: false }, scamRefused);
     if (!attacher) return { ok: false, error: 'Adding the PDF to the ticket is not available. Restart TM Toolset and try again.', code: 'failed', retry: false };
     const n = own(args, 'ticketNumber');
     if (typeof n !== 'string' || n.length > 12) return Object.assign({}, BAD, { code: 'bad', retry: false });

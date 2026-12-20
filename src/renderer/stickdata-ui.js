@@ -27,6 +27,9 @@
     'parts-history': { what: 'Parts search history', label: 'parts search history', holds: 'Nothing personal', tone: 'ok' },
     signatures: { what: 'Power signatures', label: 'power signatures', holds: 'Device notes', tone: 'flat' },
     'firmware-extracted': { what: 'Unpacked BIOS packages', label: 'unpacked BIOS packages', holds: 'Nothing personal', tone: 'ok' },
+    'scam-jobs': { what: 'Scam recovery job folders', label: 'closed scam recovery job folders', holds: 'Windows account names, ticket numbers, program names', tone: 'warn' },
+    'scam-cases': { what: 'Scam case records', label: 'scam case records', holds: 'Nothing personal', tone: 'ok' },
+    'scam-suggestions': { what: 'Scam library suggestions', label: 'scam library suggestions', holds: 'Your own notes', tone: 'flat' },
   };
   const SERVICES = { syncro: 'Syncro token', emsisoft: 'Emsisoft key', ebay: 'eBay keys', target: 'Target account', github: 'GitHub token', nas: 'NAS password' };
 

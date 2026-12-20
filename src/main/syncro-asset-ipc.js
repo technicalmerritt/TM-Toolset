@@ -25,6 +25,8 @@ function register(ipcMain, deps) {
   const syncro = deps.syncro;
   const syncroAgent = deps.syncroAgent || require('./syncro-agent');
   const log = typeof deps.tmLog === 'function' ? deps.tmLog : () => {};
+  // Scam recovery: while a scam job is open on this PC, Syncro writes are refused (null: go ahead).
+  const scamGate = typeof deps.scamGate === 'function' ? deps.scamGate : async () => null;
   // A PC saved: the "this PC" check (syncro-thispc-ipc.js) must not answer from its old copy.
   const pcSaved = typeof deps.onPcSaved === 'function' ? deps.onPcSaved : () => require('./syncro-thispc-ipc').forget();
 
@@ -98,6 +100,7 @@ function register(ipcMain, deps) {
   }));
 
   ipcMain.handle('syncro:saveAsset', wrap('syncro:saveAsset', async (c, a) => {
+    const scamRefused = await scamGate(); if (scamRefused) return scamRefused;
     const id = ticketIdOf(a);
     if (!id) return NO_TICKET;
     let assetId = '';
