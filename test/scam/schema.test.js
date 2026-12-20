@@ -61,6 +61,10 @@ const SAMPLE = {
   pca: { file: 'PcaAppLaunchDic', path: PROFILE + '\\Downloads\\Supremo.exe', recordType: null, product: null, company: null, fileVersion: null, programId: null, dates: [d('2026-12-10T14:02:11.000Z', 'pca-last-launch')] },
   firewall: { ruleId: 'TCP Query User{0A1B2C3D-0000-4000-8000-000000000001}' + PROFILE + '\\downloads\\supremo.exe', name: 'supremo.exe', action: 'allow', direction: 'in', active: true, appPath: PROFILE + '\\Downloads\\Supremo.exe', appExists: true, queryUser: true, dates: [] },
 };
+// The second stage's sample rows (settings and accounts) live in one shared
+// file, so the collectors', the judgement's and the fix actions' tests use the
+// same ones. Their own tests are in schema-stage2.test.js.
+Object.assign(SAMPLE, require('./fixtures/stage2-samples.js').SAMPLE);
 
 const okCheck = (id, rows) => ({ id, status: 'ok', rows: rows || [clone(SAMPLE[S.CHECKS[id].row])], coverageFrom: null, ms: 12, error: null });
 const emptyCheck = (id) => ({ id, status: 'empty', rows: [], coverageFrom: null, ms: 3, error: null });

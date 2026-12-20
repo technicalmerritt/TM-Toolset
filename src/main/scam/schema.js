@@ -2,11 +2,18 @@
 
 // Scam recovery checker: the one shared contract.
 //
-// Every other module under src/main/scam/ imports this file: the three
-// collectors' builders (collect-quick.ps1, collect-remote.ps1, collect-new.ps1)
-// work from the row fields named here, the runner uses the validators, and the
-// judgement code uses the lists (identity, tier, owner, status, severity,
-// reinstall advice). Data shapes only: no I/O and no judgement.
+// Every other module under src/main/scam/ imports this file: the collectors'
+// builders work from the row fields named here, the runner uses the
+// validators, and the judgement code uses the lists (identity, tier, owner,
+// status, severity, reinstall advice). Data shapes only: no I/O and no
+// judgement.
+//
+// First stage (what is running, remote-control programs, new programs):
+//   collect-quick.ps1, collect-remote.ps1, collect-new.ps1
+// Second stage (Windows settings, damage and lock-in, accounts and network):
+//   collect-settings.ps1, collect-accounts.ps1    (section 1b)
+// What a fix may do, the journal, the job folder and the Syncro gate are in
+// actions-schema.js, which builds on this file.
 //
 // Rules that hold everywhere (they come from the review, not from taste):
 //
@@ -41,6 +48,12 @@
 //  9. The contract enforces its own limits (rows per check, text length, tool
 //     log lines, Zone.Identifier text). Output over a limit is refused, so the
 //     check reads 'failed', never a cut-down success.
+// 10. A secret never leaves PowerShell and is never read: no password, no
+//     auto-logon password, no saved browser password, no Wi-Fi key, no product
+//     key, no drive-encryption recovery key. Where it matters that one exists,
+//     the row says true or false.
+// 11. Where a fact cannot be read without changing something, it is left out
+//     and the check's notes say so. Collectors never "try it and put it back".
 
 const SCHEMA_VERSION = 1;
 
@@ -105,6 +118,7 @@ const FAIL_CODES = deepFreeze({
   'access-denied': { status: 'failed', note: 'Windows refused access.' },
   'source-off': { status: 'failed', note: 'Windows was not keeping this record on this PC.' },
   'canary-failed': { status: 'failed', note: 'The check could not see something that is always there, so its result cannot be trusted.' },
+  'hidden-by-policy': { status: 'failed', note: 'Windows is set to hide this list, even from an administrator, so it could not be read. What is on the list still applies.' },
   error: { status: 'failed', note: 'An unexpected error.' },
   budget: { status: 'timedOut', note: 'The check ran past its own time budget.' },
   'script-timeout': { status: 'timedOut', note: 'The whole collector script was stopped by the runner.' },
@@ -132,6 +146,19 @@ const DATE_SOURCES = deepFreeze({
   'pca-last-launch': { precision: 'instant', resets: true, note: 'PcaAppLaunchDic.txt: last launch from the desktop (UTC).' },
   'pca-record': { precision: 'instant', resets: false, note: 'A PcaGeneralDb record (UTC).' },
   'tool-log-line': { precision: 'instant', resets: false, note: 'A time parsed by judgement from a remote tool\'s own log line. Never written by a collector.' },
+});
+
+// Dates that are facts in their own right and never say when something
+// ARRIVED: a password being set, an account last signing in, a file going into
+// the Recycle Bin. They ride in the same `dates` list, but only on a row shape
+// that names them in `moments`, and they are kept out of DATE_SOURCES on
+// purpose: everything that works out "first seen" (timeline.js) goes by
+// DATE_SOURCES and so leaves these alone.
+const MOMENT_SOURCES = deepFreeze({
+  'password-set': { precision: 'instant', note: 'When the account\'s password was last set (Get-LocalUser PasswordLastSet).' },
+  'account-last-logon': { precision: 'instant', note: 'The account\'s last sign-in as Windows records it (Get-LocalUser LastLogon). Often blank for a Microsoft account.' },
+  'recycle-deleted': { precision: 'instant', note: 'The deletion time written inside a Recycle Bin $I record.' },
+  'extension-installed': { precision: 'instant', note: 'The install time a browser keeps for an extension in the profile\'s preferences file.' },
 });
 
 // Authenticode: the PowerShell SignatureStatus names as they are, plus two of
@@ -216,11 +243,290 @@ const FILE_ORIGINS = deepFreeze(['process', 'service', 'autorun', 'uninstall', '
 const NEW_FILE_EXTENSIONS = deepFreeze(['.exe', '.msi']);
 const NEW_FILE_EXTENSIONS_NEAR = deepFreeze(['.exe', '.msi', '.scr', '.com', '.bat', '.cmd']);
 
+
+// ---------------------------------------------------------------------------
+// 1b. Second stage: Windows settings, damage, accounts and network
+// ---------------------------------------------------------------------------
+//
+// Two more READ-ONLY collectors (collect-settings.ps1, collect-accounts.ps1)
+// stand behind the approved sample's groups "Security settings", "Damage and
+// lock-in" and "Accounts and network". Same rules as the first three: facts
+// only, no judgement, HKEY_USERS\<SID> and the chosen account's folder, never
+// a hive loaded by us, never event message text.
+//
+// HOW SURE THE RESEARCH WAS. Every path, value name and event id below carries
+// one of these marks (in a `sure` field, or in the comment beside it):
+//   MS      Microsoft documents it, or the review's verifier confirmed it
+//           against a Microsoft page.
+//   WEB     confirmed from another page the research fetched.
+//   OWN     the researchers' own knowledge; not confirmed against a source.
+//   VERIFY  not confirmed, or sources disagree. Bench first.
+//   NEW     not in the research at all: added when this contract was written,
+//           from memory. Bench first.
+// NOTHING here has run on Windows. Every mark below MS is owed a bench test.
+const SURE_MARKS = deepFreeze(['MS', 'WEB', 'OWN', 'VERIFY', 'NEW']);
+
+// SECRETS. A collector never prints a password, the auto-logon password, a
+// saved browser password, a Wi-Fi key, a product key or a BitLocker recovery
+// key or password. Where the existence of one matters it prints true or false.
+// A setting marked `secret` is tested with GetValueNames(), never GetValue().
+
+// --- Settings read straight from the registry ---------------------------------
+// One table for every fact that is "one registry value". The collector carries
+// the table unchanged (settingsTable(collectorId) is what a test compares) and
+// prints exactly ONE ROW for every entry and every scope it has, whether the
+// value is there or not. So a check built on this table is never 'empty', and
+// judgement always sees either every setting or a failed check (CR-01).
+//
+//   check   the check the row belongs to.
+//   scopes  'machine' = under HKEY_LOCAL_MACHINE; 'profile' = under
+//           HKEY_USERS\<chosen SID>. An entry with both gives two rows.
+//   key     the key under that root.         value  the value name ('' = the key's default value).
+//   secret  true = presence only: the row's number and text are always null.
+//   sure    one of SURE_MARKS.               note   what the value is, in a few words.
+// What a value SHOULD be is judgement (it changes with the Windows version)
+// and is not in this file. What a fix writes is in actions-schema.js.
+const MACHINE = ['machine'];
+const PROFILE_ONLY = ['profile'];
+const BOTH_SCOPES = ['machine', 'profile'];
+const K_POL_SYSTEM = 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System';
+const K_POL_EXPLORER = 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer';
+const K_WINLOGON = 'SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon';
+const K_WU_UX = 'SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings';
+const K_WU_POL = 'SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate';
+const K_TS = 'SYSTEM\\CurrentControlSet\\Control\\Terminal Server';
+const K_INET = 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Internet Settings';
+const st = (check, scopes, key, value, sure, note, secret) => ({ check, scopes, key, value, sure, note, secret: !!secret });
+
+const SETTINGS = deepFreeze({
+  // -- settings.update: Windows Update paused or switched off (web.md SEC-05, playbook SEC-09) --
+  // The pause values hold a date as text (ISO 8601): judgement reads the date from the text.
+  'update.pause-expiry': st('settings.update', MACHINE, K_WU_UX, 'PauseUpdatesExpiryTime', 'OWN', 'Updates are paused until this time'),
+  'update.pause-start': st('settings.update', MACHINE, K_WU_UX, 'PauseUpdatesStartTime', 'NEW', 'When the pause began'),
+  'update.pause-feature-start': st('settings.update', MACHINE, K_WU_UX, 'PauseFeatureUpdatesStartTime', 'OWN', 'When feature updates were paused'),
+  'update.pause-feature-end': st('settings.update', MACHINE, K_WU_UX, 'PauseFeatureUpdatesEndTime', 'NEW', 'Feature updates are paused until this time'),
+  'update.pause-quality-start': st('settings.update', MACHINE, K_WU_UX, 'PauseQualityUpdatesStartTime', 'OWN', 'When monthly updates were paused'),
+  'update.pause-quality-end': st('settings.update', MACHINE, K_WU_UX, 'PauseQualityUpdatesEndTime', 'NEW', 'Monthly updates are paused until this time'),
+  'update.policy-no-auto-update': st('settings.update', MACHINE, K_WU_POL + '\\AU', 'NoAutoUpdate', 'OWN', '1 = automatic updates switched off by a policy'),
+  'update.policy-use-wu-server': st('settings.update', MACHINE, K_WU_POL + '\\AU', 'UseWUServer', 'MS', '1 = updates come from the server named below, not Microsoft'),
+  'update.policy-wu-server': st('settings.update', MACHINE, K_WU_POL, 'WUServer', 'MS', 'A private update server'),
+  'update.policy-wu-status-server': st('settings.update', MACHINE, K_WU_POL, 'WUStatusServer', 'MS', 'A private update status server'),
+  'update.policy-disable-access': st('settings.update', MACHINE, K_WU_POL, 'DisableWindowsUpdateAccess', 'MS', '1 = Windows Update features blocked'),
+  'update.policy-no-internet-locations': st('settings.update', MACHINE, K_WU_POL, 'DoNotConnectToWindowsUpdateInternetLocations', 'MS', '1 = never contact Microsoft for updates'),
+  'update.policy-disable-ux-access': st('settings.update', MACHINE, K_WU_POL, 'SetDisableUXWUAccess', 'OWN', '1 = the Windows Update page is hidden'),
+
+  // -- settings.remote: Remote Desktop and Remote Assistance (web.md REM-01, REM-02) --
+  'rdp.deny-connections': st('settings.remote', MACHINE, K_TS, 'fDenyTSConnections', 'OWN', '0 = Remote Desktop is on'),
+  'rdp.policy-deny-connections': st('settings.remote', MACHINE, 'SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services', 'fDenyTSConnections', 'NEW', '0 = Remote Desktop switched on by a policy'),
+  'rdp.port': st('settings.remote', MACHINE, K_TS + '\\WinStations\\RDP-Tcp', 'PortNumber', 'OWN', 'The Remote Desktop port (normally 3389)'),
+  'rdp.network-level-auth': st('settings.remote', MACHINE, K_TS + '\\WinStations\\RDP-Tcp', 'UserAuthentication', 'OWN', '0 = sign-in is not checked before the session starts'),
+  'rdp.service-dll': st('settings.remote', MACHINE, 'SYSTEM\\CurrentControlSet\\Services\\TermService\\Parameters', 'ServiceDll', 'OWN', 'Not termsrv.dll = a patched Remote Desktop (RDP Wrapper)'),
+  'assist.allow-help': st('settings.remote', MACHINE, 'SYSTEM\\CurrentControlSet\\Control\\Remote Assistance', 'fAllowToGetHelp', 'OWN', '1 = Remote Assistance invitations allowed'),
+  'assist.allow-full-control': st('settings.remote', MACHINE, 'SYSTEM\\CurrentControlSet\\Control\\Remote Assistance', 'fAllowFullControl', 'OWN', '1 = a helper may take control'),
+
+  // -- settings.smartscreen (web.md SEC-04) --
+  'smartscreen.explorer': st('settings.smartscreen', MACHINE, 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer', 'SmartScreenEnabled', 'OWN', '"Off" = downloaded programs are not checked'),
+  'smartscreen.policy': st('settings.smartscreen', MACHINE, 'SOFTWARE\\Policies\\Microsoft\\Windows\\System', 'EnableSmartScreen', 'OWN', '0 = switched off by a policy'),
+  'smartscreen.edge-policy': st('settings.smartscreen', BOTH_SCOPES, 'SOFTWARE\\Policies\\Microsoft\\Edge', 'SmartScreenEnabled', 'OWN', '0 = switched off in Edge by a policy'),
+  'smartscreen.edge-user': st('settings.smartscreen', PROFILE_ONLY, 'SOFTWARE\\Microsoft\\Edge\\SmartScreenEnabled', '', 'VERIFY', '0 = switched off in Edge by the user'),
+
+  // -- settings.uac: the "do you want to allow this app" prompt (web.md SEC-03, critic CR-09) --
+  'uac.enable-lua': st('settings.uac', MACHINE, K_POL_SYSTEM, 'EnableLUA', 'MS', '0 = the prompt is switched off altogether'),
+  'uac.consent-admin': st('settings.uac', MACHINE, K_POL_SYSTEM, 'ConsentPromptBehaviorAdmin', 'MS', 'How an administrator is asked (0 = never asked)'),
+  'uac.consent-user': st('settings.uac', MACHINE, K_POL_SYSTEM, 'ConsentPromptBehaviorUser', 'MS', 'How a standard user is asked'),
+  'uac.secure-desktop': st('settings.uac', MACHINE, K_POL_SYSTEM, 'PromptOnSecureDesktop', 'OWN', '0 = the prompt can be clicked by a remote tool'),
+  'uac.remote-token-filter': st('settings.uac', MACHINE, K_POL_SYSTEM, 'LocalAccountTokenFilterPolicy', 'NEW', '1 = local administrators keep full rights over the network'),
+
+  // -- settings.lockin: things switched off to stop the customer looking (playbook LCK-04, LCK-06) --
+  // None of the policy values exists on a normal home PC. The key's time is weak:
+  // Policies\Explorer normally exists and other things write to it.
+  'lockin.task-manager': st('settings.lockin', BOTH_SCOPES, K_POL_SYSTEM, 'DisableTaskMgr', 'OWN', '1 = Task Manager switched off'),
+  'lockin.registry-editor': st('settings.lockin', BOTH_SCOPES, K_POL_SYSTEM, 'DisableRegistryTools', 'OWN', '1 or 2 = Registry Editor switched off'),
+  'lockin.lock-workstation': st('settings.lockin', BOTH_SCOPES, K_POL_SYSTEM, 'DisableLockWorkstation', 'MS', '1 = the PC cannot be locked'),
+  'lockin.change-password': st('settings.lockin', BOTH_SCOPES, K_POL_SYSTEM, 'DisableChangePassword', 'MS', '1 = the password cannot be changed'),
+  'lockin.fast-user-switching': st('settings.lockin', MACHINE, K_POL_SYSTEM, 'HideFastUserSwitching', 'OWN', '1 = "Switch user" hidden'),
+  'lockin.display-settings': st('settings.lockin', BOTH_SCOPES, K_POL_SYSTEM, 'NoDispCPL', 'OWN', '1 = display settings switched off'),
+  'lockin.forced-wallpaper': st('settings.lockin', PROFILE_ONLY, K_POL_SYSTEM, 'Wallpaper', 'OWN', 'A picture forced as the desktop background'),
+  'lockin.command-prompt': st('settings.lockin', BOTH_SCOPES, 'SOFTWARE\\Policies\\Microsoft\\Windows\\System', 'DisableCMD', 'OWN', '1 or 2 = Command Prompt switched off'),
+  'lockin.run': st('settings.lockin', BOTH_SCOPES, K_POL_EXPLORER, 'NoRun', 'OWN', '1 = Run switched off'),
+  'lockin.control-panel': st('settings.lockin', BOTH_SCOPES, K_POL_EXPLORER, 'NoControlPanel', 'OWN', '1 = Control Panel and Settings switched off'),
+  'lockin.folder-options': st('settings.lockin', BOTH_SCOPES, K_POL_EXPLORER, 'NoFolderOptions', 'OWN', '1 = Folder Options switched off'),
+  'lockin.desktop': st('settings.lockin', BOTH_SCOPES, K_POL_EXPLORER, 'NoDesktop', 'OWN', '1 = desktop icons hidden and right-click off'),
+  'lockin.shut-down': st('settings.lockin', BOTH_SCOPES, K_POL_EXPLORER, 'NoClose', 'OWN', '1 = shut down and restart removed'),
+  'lockin.log-off': st('settings.lockin', BOTH_SCOPES, K_POL_EXPLORER, 'NoLogoff', 'MS', '1 = sign out removed'),
+  'lockin.start-menu-log-off': st('settings.lockin', BOTH_SCOPES, K_POL_EXPLORER, 'StartMenuLogOff', 'OWN', '1 = sign out removed from the Start menu'),
+  'lockin.search': st('settings.lockin', BOTH_SCOPES, K_POL_EXPLORER, 'NoFind', 'OWN', '1 = search switched off'),
+  'lockin.right-click': st('settings.lockin', BOTH_SCOPES, K_POL_EXPLORER, 'NoViewContextMenu', 'OWN', '1 = right-click menus switched off'),
+  'lockin.taskbar-right-click': st('settings.lockin', BOTH_SCOPES, K_POL_EXPLORER, 'NoTrayContextMenu', 'OWN', '1 = taskbar right-click switched off'),
+  'lockin.windows-key': st('settings.lockin', BOTH_SCOPES, K_POL_EXPLORER, 'NoWinKeys', 'OWN', '1 = Windows-key shortcuts switched off'),
+  'lockin.hide-drives': st('settings.lockin', BOTH_SCOPES, K_POL_EXPLORER, 'NoDrives', 'OWN', 'Drives hidden from This PC'),
+  'lockin.block-drives': st('settings.lockin', BOTH_SCOPES, K_POL_EXPLORER, 'NoViewOnDrive', 'OWN', 'Drives that cannot be opened'),
+  'lockin.taskbar-settings': st('settings.lockin', BOTH_SCOPES, K_POL_EXPLORER, 'NoSetTaskbar', 'OWN', '1 = taskbar settings switched off'),
+  'lockin.settings-folders': st('settings.lockin', BOTH_SCOPES, K_POL_EXPLORER, 'NoSetFolders', 'OWN', '1 = Settings removed from the Start menu'),
+  'lockin.disallow-run': st('settings.lockin', BOTH_SCOPES, K_POL_EXPLORER, 'DisallowRun', 'OWN', '1 = the programs listed in settings.blockedtools may not start'),
+  'lockin.restrict-run': st('settings.lockin', BOTH_SCOPES, K_POL_EXPLORER, 'RestrictRun', 'OWN', '1 = ONLY the programs listed in settings.blockedtools may start'),
+  // Prank-level tricks (playbook LCK-06; the verifier found no source for any of the four). Report only:
+  // a left-handed customer swaps the buttons on purpose and some PCs ship with a key map.
+  'lockin.keyboard-remap': st('settings.lockin', MACHINE, 'SYSTEM\\CurrentControlSet\\Control\\Keyboard Layout', 'Scancode Map', 'VERIFY', 'Keys remapped or switched off (binary)'),
+  'lockin.swap-mouse': st('settings.lockin', PROFILE_ONLY, 'Control Panel\\Mouse', 'SwapMouseButtons', 'VERIFY', '"1" = mouse buttons swapped'),
+  'lockin.hide-icons': st('settings.lockin', PROFILE_ONLY, 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced', 'HideIcons', 'VERIFY', '1 = desktop icons hidden'),
+  'lockin.screensaver': st('settings.lockin', PROFILE_ONLY, 'Control Panel\\Desktop', 'SCRNSAVE.EXE', 'VERIFY', 'The screen saver: a program that starts by itself'),
+
+  // -- settings.winlogon: what runs at sign-in, and messages shown before it (web.md SW-04, LCK-02; playbook LCK-07) --
+  'winlogon.shell': st('settings.winlogon', MACHINE, K_WINLOGON, 'Shell', 'OWN', 'The program that is the desktop (normally explorer.exe)'),
+  'winlogon.userinit': st('settings.winlogon', MACHINE, K_WINLOGON, 'Userinit', 'OWN', 'Runs at every sign-in (normally userinit.exe only)'),
+  'winlogon.user-shell': st('settings.winlogon', PROFILE_ONLY, K_WINLOGON, 'Shell', 'OWN', 'A different desktop program for this account (absent normally)'),
+  'winlogon.policy-shell': st('settings.winlogon', PROFILE_ONLY, K_POL_SYSTEM, 'Shell', 'OWN', 'A "custom user interface" policy for this account'),
+  'winlogon.legal-caption': st('settings.winlogon', MACHINE, K_POL_SYSTEM, 'LegalNoticeCaption', 'OWN', 'Title of a message shown before sign-in'),
+  'winlogon.legal-text': st('settings.winlogon', MACHINE, K_POL_SYSTEM, 'LegalNoticeText', 'OWN', 'Text of a message shown before sign-in'),
+  'winlogon.legal-caption-old': st('settings.winlogon', MACHINE, K_WINLOGON, 'LegalNoticeCaption', 'NEW', 'The same message, in its older place'),
+  'winlogon.legal-text-old': st('settings.winlogon', MACHINE, K_WINLOGON, 'LegalNoticeText', 'NEW', 'The same message, in its older place'),
+  'winlogon.oem-phone': st('settings.winlogon', MACHINE, 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\OEMInformation', 'SupportPhone', 'OWN', 'A "support" phone number shown in System'),
+  'winlogon.oem-url': st('settings.winlogon', MACHINE, 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\OEMInformation', 'SupportURL', 'OWN', 'A "support" web address shown in System'),
+  'winlogon.oem-maker': st('settings.winlogon', MACHINE, 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\OEMInformation', 'Manufacturer', 'OWN', 'The maker name shown in System'),
+
+  // -- settings.recovery: the old start-up password, safe mode, System Restore (web.md ACC-07, SEC-07) --
+  // Syskey was removed in Windows 10 1709. The research names no marker for it: this value is from memory.
+  'recovery.syskey-mode': st('settings.recovery', MACHINE, 'SYSTEM\\CurrentControlSet\\Control\\Lsa', 'SecureBoot', 'NEW', '1 = normal; 2 or 3 = an old-style start-up password or key disk'),
+  'recovery.safe-mode-shell': st('settings.recovery', MACHINE, 'SYSTEM\\CurrentControlSet\\Control\\SafeBoot', 'AlternateShell', 'NEW', 'The program for "safe mode with Command Prompt" (normally cmd.exe)'),
+  'recovery.restore-policy-off': st('settings.recovery', MACHINE, 'SOFTWARE\\Policies\\Microsoft\\Windows NT\\SystemRestore', 'DisableSR', 'OWN', '1 = System Restore switched off by a policy'),
+  'recovery.restore-policy-config-off': st('settings.recovery', MACHINE, 'SOFTWARE\\Policies\\Microsoft\\Windows NT\\SystemRestore', 'DisableConfig', 'NEW', '1 = System Restore settings locked'),
+  'recovery.restore-interval': st('settings.recovery', MACHINE, 'SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SystemRestore', 'RPSessionInterval', 'OWN', '0 = System Restore is off'),
+
+  // -- accounts.autologon: signing in with no password asked (web.md ACC-05) --
+  // The stored password is NEVER read: true or false only. A password kept by
+  // Windows as a protected secret instead (the Sysinternals way) cannot be seen
+  // without changing something, so it is left out and the check says so in a note.
+  'autologon.enabled': st('accounts.autologon', MACHINE, K_WINLOGON, 'AutoAdminLogon', 'OWN', '"1" = Windows signs in by itself'),
+  'autologon.user': st('accounts.autologon', MACHINE, K_WINLOGON, 'DefaultUserName', 'OWN', 'The account it signs in as'),
+  'autologon.domain': st('accounts.autologon', MACHINE, K_WINLOGON, 'DefaultDomainName', 'OWN', 'That account\'s computer or domain name'),
+  'autologon.count': st('accounts.autologon', MACHINE, K_WINLOGON, 'AutoLogonCount', 'OWN', 'How many more times it will happen'),
+  'autologon.force': st('accounts.autologon', MACHINE, K_WINLOGON, 'ForceAutoLogon', 'NEW', '1 = signs straight back in after signing out'),
+  'autologon.password': st('accounts.autologon', MACHINE, K_WINLOGON, 'DefaultPassword', 'OWN', 'A password stored in plain text for the automatic sign-in', true),
+
+  // -- accounts.proxy: traffic sent through someone else's computer (web.md NET-01) --
+  'proxy.enable': st('accounts.proxy', BOTH_SCOPES, K_INET, 'ProxyEnable', 'OWN', '1 = a proxy is in use'),
+  'proxy.server': st('accounts.proxy', BOTH_SCOPES, K_INET, 'ProxyServer', 'OWN', 'The proxy address'),
+  'proxy.auto-config': st('accounts.proxy', BOTH_SCOPES, K_INET, 'AutoConfigURL', 'OWN', 'A script that chooses the proxy'),
+  'proxy.override': st('accounts.proxy', BOTH_SCOPES, K_INET, 'ProxyOverride', 'NEW', 'Addresses that skip the proxy'),
+  'proxy.per-machine': st('accounts.proxy', MACHINE, 'SOFTWARE\\Policies\\Microsoft\\Windows\\CurrentVersion\\Internet Settings', 'ProxySettingsPerUser', 'NEW', '0 = the machine-wide proxy applies to every account'),
+  // WinHTTP: the proxy used by Windows itself and by services. Binary; the row gives
+  // its bytes as hex and judgement decodes them (layout from memory: VERIFY).
+  'proxy.winhttp': st('accounts.proxy', MACHINE, K_INET + '\\Connections', 'WinHttpSettings', 'VERIFY', 'The proxy used by Windows services (binary)'),
+  'proxy.chrome-mode': st('accounts.proxy', BOTH_SCOPES, 'SOFTWARE\\Policies\\Google\\Chrome', 'ProxyMode', 'NEW', 'A proxy forced on Chrome by a policy'),
+  'proxy.chrome-server': st('accounts.proxy', BOTH_SCOPES, 'SOFTWARE\\Policies\\Google\\Chrome', 'ProxyServer', 'NEW', 'That proxy\'s address'),
+  'proxy.chrome-auto-config': st('accounts.proxy', BOTH_SCOPES, 'SOFTWARE\\Policies\\Google\\Chrome', 'ProxyPacUrl', 'NEW', 'A script that chooses Chrome\'s proxy'),
+  'proxy.edge-mode': st('accounts.proxy', BOTH_SCOPES, 'SOFTWARE\\Policies\\Microsoft\\Edge', 'ProxyMode', 'NEW', 'A proxy forced on Edge by a policy'),
+  'proxy.edge-server': st('accounts.proxy', BOTH_SCOPES, 'SOFTWARE\\Policies\\Microsoft\\Edge', 'ProxyServer', 'NEW', 'That proxy\'s address'),
+  'proxy.edge-auto-config': st('accounts.proxy', BOTH_SCOPES, 'SOFTWARE\\Policies\\Microsoft\\Edge', 'ProxyPacUrl', 'NEW', 'A script that chooses Edge\'s proxy'),
+});
+const SETTING_IDS = deepFreeze(Object.keys(SETTINGS));
+const SETTING_SCOPES = deepFreeze(['machine', 'profile']);
+// How a registry value was stored. null in a row = the value is not there.
+const SETTING_KINDS = deepFreeze(['dword', 'qword', 'string', 'expand-string', 'multi-string', 'binary', 'other']);
+// Text longer than this is cut and the row says so (textCut). A fix refuses a cut value: it could not be put back.
+const SETTING_TEXT_MAX_CHARS = 4096;
+// For a binary value the row's text is the upper-case hex of at most this many
+// bytes from the start, and its number is the whole length in bytes.
+const SETTING_BINARY_MAX_BYTES = 512;
+
+// --- Services whose start mode matters (playbook SEC-09; web.md REM-05) -------
+// One row each, installed or not. What each start mode SHOULD be differs by
+// Windows version and is judgement. The key's last-write time is NOT used:
+// Defender's own updates rewrite it (verifier, PB-17). Dates come from System
+// event 7040 "start type changed" [MS], matched on the event's service-name
+// property, never its text [which property: VERIFY].
+const WATCHED_SERVICES = deepFreeze({
+  WinDefend: 'Microsoft Defender Antivirus',
+  wscsvc: 'Security Center',
+  SecurityHealthService: 'Windows Security',
+  mpssvc: 'Windows Firewall',
+  BFE: 'Base Filtering Engine (the firewall needs it)',
+  wuauserv: 'Windows Update',
+  UsoSvc: 'Update Orchestrator',
+  WaaSMedicSvc: 'Windows Update repair',
+  BITS: 'Background downloads (updates use it)',
+  EventLog: 'Windows Event Log',
+  VSS: 'Volume Shadow Copy (restore points)',
+  Schedule: 'Task Scheduler',
+  TermService: 'Remote Desktop',
+  RemoteRegistry: 'Remote Registry',
+  WinRM: 'Windows Remote Management',
+  sshd: 'OpenSSH server',
+});
+const SERVICE_START_CHANGED_EVENT = 7040;
+
+// --- Event ids. Always read from event Properties or XML, never .Message. ------
+// Microsoft-Windows-Windows Defender/Operational [MS]: 5001 real-time protection
+// off, 5004 its settings changed, 5007 a setting changed (old and new value:
+// this is where an added exclusion gets its time), 5010 / 5012 scanning off,
+// 5013 tamper protection blocked a change (someone tried).
+const DEFENDER_EVENT_IDS = deepFreeze([5001, 5004, 5007, 5010, 5012, 5013]);
+// Application log, provider "SecurityCenter", event 15: an antivirus reported
+// itself as on [WEB; some products write it every five minutes; VERIFY on 24H2].
+const SECURITY_CENTER_EVENT = 15;
+// Microsoft-Windows-Kernel-PnP/Configuration 420: a device was deleted [WEB, from a
+// manifest listing]. 400 and 410 fire at every USB plug-in and are not read.
+const DEVICE_DELETED_EVENT = 420;
+// Security log, Audit User Account Management (on by default on a home PC [MS]):
+// 4720 created, 4722 enabled, 4723 own password changed, 4724 password reset by
+// someone else, 4725 disabled, 4726 deleted, 4738 changed, 4781 renamed.
+// Audit Security Group Management (may NOT be on by default: VERIFY, and see
+// accounts.audit): 4732 added to a local group, 4733 removed from one.
+const ACCOUNT_EVENT_IDS = deepFreeze([4720, 4722, 4723, 4724, 4725, 4726, 4738, 4781, 4732, 4733]);
+// Security log [MS]: 4624 signed in, 4625 failed, 4648 signed in with typed
+// credentials. Kept logon types: 2 at the PC, 3 over the network, 7 unlock,
+// 10 Remote Desktop, 11 cached. Service and system accounts are left out by
+// SID (S-1-5-18, -19, -20, S-1-5-90-*, S-1-5-96-*), never by name.
+// Most scam tools drive the screen and create NONE of these (web.md key
+// finding 2): this check is "sign-ins to Windows", never "remote sessions".
+const SIGNIN_EVENT_IDS = deepFreeze([4624, 4625, 4648]);
+const SIGNIN_LOGON_TYPES = deepFreeze([2, 3, 7, 10, 11]);
+// Remote Desktop's own logs (web.md LOG-02) [OWN]:
+//   rcm      Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational 1149
+//   lsm      Microsoft-Windows-TerminalServices-LocalSessionManager/Operational 21, 24, 25
+//            (only where the source address is not the PC itself)
+//   rdpcore  Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational 131
+const REMOTE_SIGNIN_EVENTS = deepFreeze({ rcm: [1149], lsm: [21, 24, 25], rdpcore: [131] });
+// Security 1102 (the Security log was cleared) and System 104 (a named log was cleared) [OWN].
+const LOG_CLEARED_EVENTS = deepFreeze({ security: 1102, system: 104 });
+
+// Local groups read by SID, never by name (names are translated).
+const WATCHED_GROUPS = deepFreeze({
+  'S-1-5-32-544': 'Administrators',
+  'S-1-5-32-555': 'Remote Desktop Users',
+  'S-1-5-32-580': 'Remote Management Users',
+});
+
+// Audit settings that decide whether the events above are written at all, by the
+// GUID `auditpol /get /category:* /r` prints (the names are translated; the
+// GUIDs and the numeric "Setting Value" column are not). GUIDs from memory: VERIFY.
+const AUDIT_SUBCATEGORIES = deepFreeze({
+  '{0CCE9215-69AE-11D9-BED3-505054503030}': 'Logon',
+  '{0CCE921C-69AE-11D9-BED3-505054503030}': 'Other Logon/Logoff Events',
+  '{0CCE9235-69AE-11D9-BED3-505054503030}': 'User Account Management',
+  '{0CCE9237-69AE-11D9-BED3-505054503030}': 'Security Group Management',
+  '{0CCE922B-69AE-11D9-BED3-505054503030}': 'Process Creation',
+  '{0CCE922F-69AE-11D9-BED3-505054503030}': 'Audit Policy Change',
+});
+
+// Browsers whose extensions are listed, with their data folder under the chosen
+// account's folder and the policy key that forces extensions in (web.md BRW-01).
+// The collector walks every browser profile folder that has an Extensions folder.
+const EXTENSION_BROWSERS = deepFreeze({
+  chrome: { userData: 'AppData\\Local\\Google\\Chrome\\User Data', forcelistKey: 'SOFTWARE\\Policies\\Google\\Chrome\\ExtensionInstallForcelist', sure: 'OWN' },
+  edge: { userData: 'AppData\\Local\\Microsoft\\Edge\\User Data', forcelistKey: 'SOFTWARE\\Policies\\Microsoft\\Edge\\ExtensionInstallForcelist', sure: 'OWN' },
+});
+const HOSTS_LINE_MAX_CHARS = 1000;
+const EXTENSION_PERMISSIONS_MAX = 200;
+
 // --- Row fields --------------------------------------------------------------
 // Field types: 'string' (not empty), 'string?' (string or null), 'number',
 // 'number?', 'boolean', 'boolean?', 'string[]', { oneOf, nullable },
 // { listOf } (array of allowed strings), 'dates' (DateEntry[]; may be empty).
 // A row must have exactly the fields of its shape: no more, no fewer.
+// dateSources  the DATE_SOURCES its dates may carry (null = the shape has no dates).
+// moments      the MOMENT_SOURCES its dates may also carry (most shapes: none).
 
 const oneOf = (list, nullable) => ({ oneOf: list, nullable: !!nullable });
 
@@ -414,11 +720,493 @@ const ROWS = deepFreeze({
     },
     dateSources: ['event-time'],
   },
+
+  // ===== Second stage: collect-settings.ps1 =====================================
+
+  // settings.windows: exactly one row. Facts only (CR-05): whether this Windows
+  // still gets security fixes is worked out in Node from a dated table.
+  // HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion: ProductName, EditionID,
+  // DisplayVersion, CurrentBuildNumber, UBR, InstallationType [MS].
+  // ProductName still says "Windows 10" on Windows 11: go by build (22000 and up = 11).
+  windows: {
+    fields: {
+      productName: 'string?',
+      editionId: 'string?',          // "Core" = Home, "Professional", "CoreSingleLanguage" ...
+      displayVersion: 'string?',     // "25H2"
+      build: 'number',               // CurrentBuildNumber
+      updateRevision: 'number?',     // UBR
+      installationType: 'string?',   // "Client"
+      // S mode (CR-07): HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy, SkuPolicyRequired = 1 [OWN; VERIFY].
+      // null = the value is not there or could not be read (which is NOT "not in S mode": say "not known").
+      sMode: 'boolean?',
+      // Smart App Control (CR-07): same key, VerifiedAndReputablePolicyState 0 off, 1 enforce, 2 evaluation [MS; Windows 11 only].
+      smartAppControl: oneOf(['off', 'enforce', 'evaluation'], true),
+      // Windows 10 extended updates hint (CR-05): HKU\<SID>\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows\ConsumerESU,
+      // ESUEligibility [WEB, community answers that disagree on the meaning; VERIFY]. A hint only: the patch level is the fact.
+      esuEligibility: 'number?',
+      dates: 'dates',                // last-write of the CI\Policy key: "S mode or Smart App Control changed on or after" at best [VERIFY]
+    },
+    dateSources: ['reg-key-lastwrite'],
+  },
+
+  // settings.defender: exactly one row. Get-MpComputerStatus and Get-MpPreference [MS],
+  // plus three policy values. statusRead false = Defender would not answer (it is
+  // removed, broken, or another antivirus has taken over): every status field is
+  // then null and judgement must say "could not read", never "off" and never "fine".
+  defender: {
+    fields: {
+      statusRead: 'boolean',
+      serviceEnabled: 'boolean?',            // AMServiceEnabled
+      antivirusEnabled: 'boolean?',          // AntivirusEnabled
+      realTimeProtection: 'boolean?',        // RealTimeProtectionEnabled
+      behaviourMonitor: 'boolean?',          // BehaviorMonitorEnabled
+      downloadScanning: 'boolean?',          // IoavProtectionEnabled
+      tamperProtection: 'boolean?',          // IsTamperProtected. Can be read, cannot be set from PowerShell [MS].
+      runningMode: 'string?',                // AMRunningMode: "Normal", "Passive Mode" (another antivirus is in charge) ...
+      signatureAgeDays: 'number?',           // AntivirusSignatureAge
+      prefRealTimeOff: 'boolean?',           // Get-MpPreference DisableRealtimeMonitoring
+      prefUnwantedAppBlocking: 'number?',    // Get-MpPreference PUAProtection (0 off, 1 on, 2 audit)
+      // HKLM\SOFTWARE\Policies\Microsoft\Windows Defender [OWN]: raw numbers, null = not set.
+      policyDisableAntiSpyware: 'number?',   // DisableAntiSpyware
+      policyRealTimeOff: 'number?',          // Real-Time Protection\DisableRealtimeMonitoring
+      policyHideExclusions: 'number?',       // HideExclusionsFromLocalAdmins [MS]: see settings.exclusions
+    },
+    dateSources: null,
+  },
+
+  // settings.defenderevents: Defender's own record of settings being changed since the chosen date.
+  // For 5007 the old and new value are the event's own data fields (EventData "Old Value" /
+  // "New Value" [MS for the event; the field names VERIFY]); they hold a registry path, so an
+  // exclusion shows as "...\Exclusions\Paths\C:\Users\..." and gets a real time.
+  defenderEvent: {
+    fields: {
+      eventId: oneOf(DEFENDER_EVENT_IDS),
+      oldValue: 'string?',
+      newValue: 'string?',
+      dates: 'dates',
+    },
+    dateSources: ['event-time'],
+  },
+
+  // settings.exclusions: what Defender has been told to ignore. Read from Get-MpPreference
+  // (ExclusionPath, ExclusionProcess, ExclusionExtension, ExclusionIpAddress [MS]) and from the
+  // policy key HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Exclusions\{Paths,Processes,
+  // Extensions,IpAddresses} [OWN]. The date is the last-write of the registry key of that KIND
+  // (HKLM\SOFTWARE\Microsoft\Windows Defender\Exclusions\Paths and so on): it says some
+  // exclusion of that kind changed at or after then, not which. A firm time comes from a 5007 event.
+  // HIDDEN LISTS: with HideExclusionsFromLocalAdmins on, Windows hides the list from Get-MpPreference
+  // and from the registry even for an administrator [MS]. The exclusions still apply. The check is
+  // then 'failed' with 'hidden-by-policy', never 'empty'.
+  defenderExclusion: {
+    fields: {
+      kind: oneOf(['path', 'process', 'extension', 'ip']),
+      source: oneOf(['preference', 'policy']),
+      value: 'string',
+      dates: 'dates',
+    },
+    dateSources: ['reg-key-lastwrite'],
+  },
+
+  // settings.antivirus: products registered with Windows Security Center
+  // (root\SecurityCenter2, AntiVirusProduct [OWN]). Facts only: the shop's own
+  // antivirus is Emsisoft, and judgement decides what a missing one means.
+  securityProduct: {
+    fields: {
+      displayName: 'string',
+      instanceGuid: 'string?',
+      productState: 'number?',       // raw; judgement decodes "on" and "up to date" from its bytes [OWN; VERIFY]
+      productExe: 'string?',         // pathToSignedProductExe
+      reportingExe: 'string?',       // pathToSignedReportingExe
+    },
+    dateSources: null,
+  },
+
+  // settings.antivirushistory: one row per antivirus NAME ever seen in Security Center event 15,
+  // with how many events and the first and last of them (dates holds one or two 'event-time'
+  // entries: the earliest and the latest). A name here that is not in settings.antivirus now
+  // was removed (playbook SEC-08).
+  securityProductHistory: {
+    fields: {
+      productName: 'string',
+      events: 'number',
+      dates: 'dates',
+    },
+    dateSources: ['event-time'],
+  },
+
+  // settings.firewall: exactly three rows. Get-NetFirewallProfile [MS]; the date is the last-write of
+  // HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\<DomainProfile|StandardProfile|PublicProfile> [OWN].
+  firewallProfile: {
+    fields: {
+      profile: oneOf(['domain', 'private', 'public']),
+      enabled: 'boolean?',
+      inbound: oneOf(['block', 'allow', 'not-configured'], true),    // DefaultInboundAction
+      outbound: oneOf(['block', 'allow', 'not-configured'], true),   // DefaultOutboundAction
+      dates: 'dates',
+    },
+    dateSources: ['reg-key-lastwrite'],
+  },
+
+  // settings.services: one row for every name in WATCHED_SERVICES.
+  serviceState: {
+    fields: {
+      name: oneOf(Object.keys(WATCHED_SERVICES)),
+      installed: 'boolean',          // false = no such service on this PC (sshd normally)
+      state: oneOf(['running', 'stopped', 'other'], true),
+      startMode: oneOf(['boot', 'system', 'auto', 'manual', 'disabled'], true),
+      delayedStart: 'boolean?',
+      dates: 'dates',                // 7040 "start type changed" events for this service
+    },
+    dateSources: ['event-time'],
+  },
+
+  // settings.update, settings.remote, settings.smartscreen, settings.uac, settings.lockin,
+  // settings.winlogon, settings.recovery, accounts.autologon, accounts.proxy:
+  // one row for every SETTINGS entry of the check and every scope it has.
+  setting: {
+    fields: {
+      settingId: oneOf(SETTING_IDS),
+      scope: oneOf(SETTING_SCOPES),
+      present: 'boolean',            // the value exists
+      valueKind: oneOf(SETTING_KINDS, true),   // null when not present
+      number: 'number?',             // dword / qword value; for binary, the length in bytes; null for a secret
+      text: 'string?',               // string kinds as stored (multi-string joined with "\n"); binary as hex; null for a secret
+      textCut: 'boolean',            // the text was longer than SETTING_TEXT_MAX_CHARS (or the binary than SETTING_BINARY_MAX_BYTES)
+      dates: 'dates',                // last-write of the key the value sits in (weak: something in the key changed)
+    },
+    dateSources: ['reg-key-lastwrite'],
+  },
+
+  // settings.blockedtools: things that stop a named program starting, or start another in its place (playbook LCK-05).
+  //   ifeo-debugger        HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<exe>\Debugger,
+  //                        every subkey, 64-bit and WOW6432Node [OWN]. Process Explorer and Notepad++ set these on purpose.
+  //   silent-exit-monitor  ...\SilentProcessExit\<exe>\MonitorProcess [MS]: starts a program when another exits (persistence).
+  //   disallow-run / restrict-run   the list under ...\Policies\Explorer\DisallowRun or \RestrictRun, machine and chosen account.
+  blockedTool: {
+    fields: {
+      kind: oneOf(['ifeo-debugger', 'silent-exit-monitor', 'disallow-run', 'restrict-run']),
+      scope: oneOf(SETTING_SCOPES),
+      location: 'string',            // the registry key
+      target: 'string',              // the program it applies to: the subkey name, or the list entry's text
+      command: 'string?',            // the Debugger or MonitorProcess command; null for a list entry
+      dates: 'dates',
+    },
+    dateSources: ['reg-key-lastwrite'],
+  },
+
+  // settings.boot: exactly one row, read WITHOUT changing anything: `bcdedit /enum {current}`
+  // (read-only; element names such as "safeboot" are believed not to be translated [NEW; VERIFY on a
+  // non-English Windows]) and %SystemRoot%\System32\Recovery\ReAgent.xml [NEW; VERIFY].
+  // null = not set, or could not be told.
+  boot: {
+    fields: {
+      safeBoot: 'string?',           // "Minimal", "Network": the PC is set to start in safe mode every time
+      safeBootAlternateShell: 'boolean?',
+      recoveryEnabled: 'boolean?',   // recoveryenabled: false = automatic repair switched off
+      bootStatusPolicy: 'string?',   // "IgnoreAllFailures" = start-up failures are hidden
+      testSigning: 'boolean?',
+      integrityChecksOff: 'boolean?',   // nointegritychecks
+      recoveryEnvironment: 'boolean?',  // Windows RE installed and switched on, from ReAgent.xml
+    },
+    dateSources: null,
+  },
+
+  // settings.safeboot: every entry under HKLM\SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal and \Network [OWN].
+  // A remote tool that adds its service here still runs in safe mode. Judgement holds the baseline.
+  safeBootEntry: {
+    fields: {
+      mode: oneOf(['minimal', 'network']),
+      name: 'string',                // the subkey: a service, driver or device class
+      kind: 'string?',               // the key's default value: "Service", "Driver", "Driver Group" ...
+      dates: 'dates',
+    },
+    dateSources: ['reg-key-lastwrite'],
+  },
+
+  // settings.encryption: one row per volume from Get-BitLockerVolume (web.md LCK-01 [OWN]). A scammer
+  // can switch drive encryption on with a password only they hold. Protector TYPE names only
+  // ("Tpm", "RecoveryPassword", "Password", "ExternalKey" ...): the recovery password, key file
+  // and key ids are secrets and never leave PowerShell.
+  encryption: {
+    fields: {
+      mountPoint: 'string',
+      volumeType: 'string?',         // "OperatingSystem", "Data"
+      volumeStatus: 'string?',       // "FullyEncrypted", "FullyDecrypted", "EncryptionInProgress" ...
+      protectionOn: 'boolean?',
+      locked: 'boolean?',
+      encryptedPercent: 'number?',
+      protectorTypes: 'string[]',
+    },
+    dateSources: null,
+  },
+
+  // settings.devices: hardware switched off or removed (playbook DMG-02).
+  //   disabled  Get-PnpDevice -PresentOnly with problem code 22, and network adapters that are disabled [OWN]. No date.
+  //   deleted   Kernel-PnP/Configuration event 420 since the chosen date [WEB]. An uninstalled device comes
+  //             back at the next restart, so only the event shows it.
+  device: {
+    fields: {
+      kind: oneOf(['disabled', 'deleted']),
+      instanceId: 'string',
+      name: 'string?',
+      deviceClass: 'string?',        // "Net", "Keyboard", "Mouse", "Display", "MEDIA" ...
+      problemCode: 'number?',
+      dates: 'dates',
+    },
+    dateSources: ['event-time'],
+  },
+
+  // settings.recyclebin: what the chosen account's Recycle Bin shows as deleted since the chosen date:
+  // <drive>:\$Recycle.Bin\<SID>\$I* on every fixed drive (playbook DMG-01). Layout [WEB, several
+  // forensics write-ups, no Microsoft document; VERIFY on 24H2]: 8 bytes version (1 or 2), 8 bytes
+  // size, 8 bytes deletion time (FILETIME, UTC), then the original path (version 2: a 4-byte length
+  // then UTF-16). Names of the customer's own files: shown to the technician, never logged or synced.
+  // Shift+Delete, "del", files too big for the bin and cloud-only OneDrive files leave nothing here.
+  recycled: {
+    fields: {
+      drive: 'string',               // "C:"
+      recordName: 'string',          // "$IA1B2C3.docx"
+      originalPath: 'string',
+      sizeBytes: 'number?',
+      isFolder: 'boolean?',          // the matching $R item is a folder (one row for the whole folder)
+      contentThere: 'boolean?',      // the matching $R item still exists, so it can be restored
+      dates: 'dates',                // 'recycle-deleted' from inside the record; 'file-created' of the $I file as a second witness
+    },
+    dateSources: ['file-created'],
+    moments: ['recycle-deleted'],
+  },
+
+  // ===== Second stage: collect-accounts.ps1 =====================================
+
+  // accounts.local: every local account (Get-LocalUser, matched by SID [OWN]) and every account
+  // folder Windows knows of (ProfileList), joined by SID. accountExists false = a folder whose
+  // account has gone (deleted: playbook DMG-03). No password is ever read.
+  account: {
+    fields: {
+      sid: 'string',
+      name: 'string?',               // null when the account has gone
+      accountExists: 'boolean',
+      enabled: 'boolean?',
+      source: oneOf(['local', 'microsoft', 'entra', 'other'], true),   // PrincipalSource
+      passwordRequired: 'boolean?',
+      // HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList\<name> = 0 [OWN]
+      hiddenFromSignIn: 'boolean',
+      hasProfile: 'boolean',         // a ProfileList\<SID> key exists
+      profilePath: 'string?',        // ProfileImagePath
+      isChosen: 'boolean',           // the account this scan is about
+      isRunningAs: 'boolean',        // the account this scan is running as
+      // 'password-set' (PasswordLastSet), 'account-last-logon' (LastLogon); arrival: last-write of the
+      // ProfileList key and the creation time of the account's folder. Get-LocalUser has no created date.
+      dates: 'dates',
+    },
+    dateSources: ['reg-key-lastwrite', 'folder-created'],
+    moments: ['password-set', 'account-last-logon'],
+  },
+
+  // accounts.groups: members of the groups in WATCHED_GROUPS, group and member both by SID.
+  // resolved false = a SID with no account behind it (Get-LocalGroupMember is believed to
+  // throw on one in 5.1 [VERIFY]: read the group another way then).
+  groupMember: {
+    fields: {
+      groupSid: oneOf(Object.keys(WATCHED_GROUPS)),
+      memberSid: 'string',
+      memberName: 'string?',         // for display only
+      memberKind: oneOf(['user', 'group', 'other'], true),
+      resolved: 'boolean',
+    },
+    dateSources: null,
+  },
+
+  // accounts.audit: one row for every GUID in AUDIT_SUBCATEGORIES, from `auditpol /get /category:* /r`
+  // (read-only). settingValue: 0 nothing logged, 1 success, 2 failure, 3 both [NEW; VERIFY].
+  auditSetting: {
+    fields: {
+      subcategory: oneOf(Object.keys(AUDIT_SUBCATEGORIES)),
+      settingValue: 'number',
+    },
+    dateSources: null,
+  },
+
+  // accounts.events: account changes since the chosen date (ACCOUNT_EVENT_IDS), from event Properties / XML.
+  accountEvent: {
+    fields: {
+      eventId: oneOf(ACCOUNT_EVENT_IDS),
+      targetSid: 'string?',          // the account changed
+      targetName: 'string?',
+      subjectSid: 'string?',         // who did it
+      subjectName: 'string?',
+      groupSid: 'string?',           // 4732 / 4733: the group
+      memberSid: 'string?',          // 4732 / 4733: who was added or removed
+      dates: 'dates',
+    },
+    dateSources: ['event-time'],
+  },
+
+  // accounts.signins: sign-ins to Windows since the chosen date (SIGNIN_EVENT_IDS, SIGNIN_LOGON_TYPES).
+  // processName and elevated are there for CR-09: a 4624 from consent.exe with a full token is an
+  // administrator prompt being approved [WEB, one community script; VERIFY on 10 and 11]. This scan's
+  // own approval is in there too: judgement leaves out everything from the job's start.
+  signIn: {
+    fields: {
+      eventId: oneOf(SIGNIN_EVENT_IDS),
+      logonType: 'number?',
+      targetSid: 'string?',
+      targetName: 'string?',
+      address: 'string?',            // IpAddress
+      workstation: 'string?',        // WorkstationName
+      processName: 'string?',        // ProcessName
+      elevated: 'boolean?',          // ElevatedToken
+      dates: 'dates',
+    },
+    dateSources: ['event-time'],
+  },
+
+  // accounts.remotesignins: Remote Desktop's own logs since the chosen date (REMOTE_SIGNIN_EVENTS).
+  remoteSignIn: {
+    fields: {
+      log: oneOf(Object.keys(REMOTE_SIGNIN_EVENTS)),
+      eventId: 'number',
+      user: 'string?',
+      address: 'string?',
+      sessionId: 'number?',
+      dates: 'dates',
+    },
+    dateSources: ['event-time'],
+  },
+
+  // accounts.logscleared: every log-cleared event still on the PC, whatever its date (LOG_CLEARED_EVENTS).
+  logCleared: {
+    fields: {
+      log: oneOf(Object.keys(LOG_CLEARED_EVENTS)),
+      eventId: 'number',
+      clearedLog: 'string?',         // System 104: which log
+      subjectSid: 'string?',
+      subjectName: 'string?',
+      dates: 'dates',
+    },
+    dateSources: ['event-time'],
+  },
+
+  // accounts.hosts: the lines of the hosts file that do something (not blank, not a comment).
+  // The file is the one HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\DataBasePath
+  // points at [OWN]; defaultPath false = that value was changed, which is itself a finding.
+  hostsLine: {
+    fields: {
+      path: 'string',                // the file that was read
+      defaultPath: 'boolean',
+      lineNumber: 'number',          // 1-based
+      address: 'string',
+      names: 'string[]',
+      raw: 'string',                 // the line as written, at most HOSTS_LINE_MAX_CHARS
+      dates: 'dates',                // the hosts FILE's times (the same on every row)
+    },
+    dateSources: ['file-created', 'file-modified'],
+  },
+
+  // accounts.dns: name servers per network interface, from
+  // HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\{GUID} (NameServer = set by
+  // hand, DhcpNameServer = from the router) and the Tcpip6 twin [OWN]. Only interfaces that have one.
+  dnsServer: {
+    fields: {
+      interfaceGuid: 'string',
+      interfaceAlias: 'string?',
+      family: oneOf(['ipv4', 'ipv6']),
+      staticServers: 'string[]',     // set by hand
+      dhcpServers: 'string[]',       // handed out by the router
+      dates: 'dates',
+    },
+    dateSources: ['reg-key-lastwrite'],
+  },
+
+  // accounts.portproxy: Windows forwarding a port to somewhere else:
+  // HKLM\SYSTEM\CurrentControlSet\Services\PortProxy\<kind>\tcp [OWN; value layout VERIFY].
+  portProxy: {
+    fields: {
+      kind: oneOf(['v4tov4', 'v4tov6', 'v6tov4', 'v6tov6']),
+      listen: 'string',              // the value name, "address/port"
+      connect: 'string',             // the value data, "address/port"
+      dates: 'dates',
+    },
+    dateSources: ['reg-key-lastwrite'],
+  },
+
+  // accounts.extensions: Chrome and Edge extensions in the chosen account (EXTENSION_BROWSERS):
+  // <User Data>\<browser profile>\Extensions\<id>\<version>\manifest.json. name is the manifest's
+  // name, with a "__MSG_x__" name looked up in the extension's own _locales where it can be.
+  // installLocation comes from the profile's Secure Preferences / Preferences: 1 from the store,
+  // 4 unpacked, 7 forced by policy, 8 from a command line [WEB, Chromium source]. Those files can be
+  // megabytes and PowerShell 5.1's JSON reader has a size limit [VERIFY]: null = could not be read.
+  browserExtension: {
+    fields: {
+      browser: oneOf(Object.keys(EXTENSION_BROWSERS)),
+      browserProfile: 'string',      // the folder name: "Default", "Profile 1"
+      extensionId: 'string',
+      name: 'string?',
+      version: 'string?',
+      manifestVersion: 'number?',
+      permissions: 'string[]',       // permissions and host permissions, at most EXTENSION_PERMISSIONS_MAX
+      forcedByPolicy: 'boolean',     // the id is in a force-install policy list, machine or chosen account
+      installLocation: 'number?',
+      outsidePath: 'string?',        // an unpacked extension loaded from a folder outside the browser's own
+      enabled: 'boolean?',
+      dates: 'dates',                // the id folder's creation, the manifest's last write, and 'extension-installed'
+    },
+    dateSources: ['folder-created', 'file-modified'],
+    moments: ['extension-installed'],
+  },
 });
 
 // Fields that never leave the main process: not to the renderer, not to a log,
 // not to Syncro. Keyed by row shape.
 const MAIN_ONLY_FIELDS = deepFreeze({ syncro: ['shopSubdomain'] });
+
+// The fields that tell one row of a shape from another within one check.
+// [] = the check has one row at most. null = rows of this shape have no
+// identity (event lists and the like), so nothing can point at one of them and
+// no fix action applies to them. A fix names its rows as { checkId, rowKey }
+// with rowKey() below; a key that matches more than one row is refused there.
+// The contract only REFUSES repeated keys where the collector prints a fixed
+// set (setting, firewallProfile, serviceState, auditSetting).
+const ROW_KEYS = deepFreeze({
+  network: ['interfaceAlias'],
+  process: ['pid'],
+  liveService: ['name'],
+  uninstall: ['hive', 'keyName'],
+  service: ['name'],
+  autorun: ['kind', 'scope', 'location', 'name'],
+  file: ['path'],
+  prefetch: ['pfName'],
+  toollog: null,
+  syncro: null,
+  pca: null,
+  firewall: ['ruleId'],
+  windows: [],
+  defender: [],
+  defenderEvent: null,
+  defenderExclusion: ['kind', 'source', 'value'],
+  securityProduct: ['instanceGuid', 'displayName'],
+  securityProductHistory: ['productName'],
+  firewallProfile: ['profile'],
+  serviceState: ['name'],
+  setting: ['settingId', 'scope'],
+  blockedTool: ['kind', 'scope', 'location', 'target'],
+  boot: [],
+  safeBootEntry: ['mode', 'name'],
+  encryption: ['mountPoint'],
+  device: ['kind', 'instanceId'],
+  recycled: ['drive', 'recordName'],
+  account: ['sid'],
+  groupMember: ['groupSid', 'memberSid'],
+  auditSetting: ['subcategory'],
+  accountEvent: null,
+  signIn: null,
+  remoteSignIn: null,
+  logCleared: null,
+  hostsLine: ['path', 'lineNumber'],
+  dnsServer: ['interfaceGuid', 'family'],
+  portProxy: ['kind', 'listen'],
+  browserExtension: ['browser', 'browserProfile', 'extensionId'],
+});
 
 // --- The checks, in the order each collector runs them ------------------------
 // row        the ROWS shape of its rows.
@@ -437,6 +1225,8 @@ const MAIN_ONLY_FIELDS = deepFreeze({ syncro: ['shopSubdomain'] });
 //            that has one and returns null for it is "reach not known".
 // notApplicable  true = this source does not exist on some versions of
 //            Windows, so the check may come back 'skipped' / 'not-applicable'.
+// group      (added to every check below) which of the sample's five groups
+//            it is shown under: a key of CHECK_GROUPS.
 const check = (id, row, scope, usesSince, budgetMs, maxRows, canBeEmpty, title, emptyMeans, coverage, notApplicable) => ({
   id, collector: id.split('.')[0], row, scope, usesSince, budgetMs, maxRows, canBeEmpty, title, emptyMeans, coverage: coverage || null, notApplicable: !!notApplicable,
 });
@@ -481,23 +1271,206 @@ const CHECK_LIST = [
     'Firewall rules that name a program', 'No firewall rule names a program outside Windows and its Store apps.'),
 ];
 
-/** Every check by id. */
-const CHECKS = deepFreeze(Object.fromEntries(CHECK_LIST.map((c) => [c.id, c])));
+// --- Second stage: the checks of collect-settings.ps1 and collect-accounts.ps1 --
+// Same columns. A check built on the SETTINGS table has one row for every
+// setting and scope, so its cap is that count and it can never be empty.
+const settingRowCount = (checkId) => Object.values(SETTINGS).filter((s) => s.check === checkId).reduce((n, s) => n + s.scopes.length, 0);
+const settingScope = (checkId) => (Object.values(SETTINGS).some((s) => s.check === checkId && s.scopes.includes('profile')) ? 'both' : 'machine');
+const settingCheck = (id, budgetMs, title) => check(id, 'setting', settingScope(id), false, budgetMs, settingRowCount(id), false, title,
+  'Never: there is one row for every setting of this check in SETTINGS, whether the value exists or not.');
+
+const STAGE2_CHECK_LIST = [
+  // ---- collect-settings.ps1: "Security settings" ----
+  check('settings.windows', 'windows', 'both', false, 5000, 1, false,
+    'Which Windows this is', 'Never: there is always one row.'),
+  check('settings.defender', 'defender', 'machine', false, 20000, 1, false,
+    'Microsoft Defender', 'Never: there is always one row, even when Defender will not answer (statusRead false).'),
+  check('settings.exclusions', 'defenderExclusion', 'machine', false, 10000, 500, true,
+    'Things Microsoft Defender has been told to ignore', 'Defender\'s own list and the policy list were both read and neither names a folder, program, file type or address. (A list Windows hides from administrators is failed, hidden-by-policy, never this.)'),
+  check('settings.defenderevents', 'defenderEvent', 'machine', true, 20000, 500, true,
+    'Changes to Microsoft Defender\'s settings', 'Defender\'s own log holds none of the events in DEFENDER_EVENT_IDS on or after the chosen date.',
+    'TimeCreated of the oldest event still in the Defender log'),
+  check('settings.antivirus', 'securityProduct', 'machine', false, 10000, 20, true,
+    'Antivirus registered with Windows', 'Windows Security Center answered and lists no antivirus at all, Microsoft Defender included.', null, true),
+  check('settings.antivirushistory', 'securityProductHistory', 'machine', false, 20000, 50, true,
+    'Antivirus that has been on this PC', 'The Application log holds no Security Center event that names an antivirus.',
+    'TimeCreated of the oldest event still in the Application log'),
+  settingCheck('settings.update', 5000, 'Windows Update paused or switched off'),
+  check('settings.services', 'serviceState', 'machine', false, 20000, Object.keys(WATCHED_SERVICES).length, false,
+    'Security and update services', 'Never: there is one row for every service in WATCHED_SERVICES, installed or not.',
+    'TimeCreated of the oldest event still in the System log'),
+  settingCheck('settings.remote', 5000, 'Remote Desktop and Remote Assistance'),
+  check('settings.firewall', 'firewallProfile', 'machine', false, 15000, 3, false,
+    'Windows Firewall', 'Never: there is one row for each of the three firewall profiles.'),
+  settingCheck('settings.smartscreen', 5000, 'SmartScreen download checking'),
+  settingCheck('settings.uac', 5000, 'The "Do you want to allow this app" prompt'),
+
+  // ---- collect-settings.ps1: "Damage and lock-in" ----
+  settingCheck('settings.lockin', 10000, 'Windows tools that have been switched off'),
+  check('settings.blockedtools', 'blockedTool', 'both', false, 15000, 300, true,
+    'Programs that are blocked or swapped for another', 'No program has a debugger or an exit monitor set on it, and neither blocked-programs list has an entry, for the PC or for the chosen account.'),
+  settingCheck('settings.winlogon', 5000, 'What runs at sign-in and messages shown before it'),
+  settingCheck('settings.recovery', 5000, 'Start-up password, safe mode and System Restore settings'),
+  check('settings.boot', 'boot', 'machine', false, 15000, 1, false,
+    'How this PC is set to start', 'Never: there is always one row.'),
+  check('settings.safeboot', 'safeBootEntry', 'machine', false, 10000, 600, false,
+    'What is allowed to run in safe mode', 'Never: Windows always has safe-mode entries.'),
+  check('settings.encryption', 'encryption', 'machine', false, 20000, 30, true,
+    'Drive encryption', 'BitLocker answered and lists no drive.', null, true),
+  check('settings.devices', 'device', 'machine', true, 30000, 200, true,
+    'Devices switched off or removed', 'No device that is present is disabled, and the device log holds no "device deleted" event on or after the chosen date.',
+    'TimeCreated of the oldest event still in the Kernel-PnP Configuration log'),
+  check('settings.recyclebin', 'recycled', 'both', true, 30000, 1000, true,
+    'What the Recycle Bin shows was deleted', 'The chosen account\'s Recycle Bin on every fixed drive holds nothing deleted on or after the chosen date. (Files deleted with Shift+Delete, by a command, or too big for the bin never go there.)',
+    'the oldest deletion time still in the chosen account\'s Recycle Bin'),
+
+  // ---- collect-accounts.ps1: "Accounts and network" ----
+  check('accounts.local', 'account', 'machine', false, 15000, 200, false,
+    'Accounts on this PC', 'Never: the account this scan runs as exists.'),
+  check('accounts.groups', 'groupMember', 'machine', false, 15000, 300, false,
+    'Who is an administrator', 'Never: the Administrators group always has a member.'),
+  check('accounts.audit', 'auditSetting', 'machine', false, 10000, Object.keys(AUDIT_SUBCATEGORIES).length, false,
+    'Whether Windows is recording sign-ins and account changes', 'Never: Windows always has these audit settings.'),
+  check('accounts.events', 'accountEvent', 'machine', true, 30000, 500, true,
+    'Accounts created, changed or removed', 'The Security log holds none of the events in ACCOUNT_EVENT_IDS on or after the chosen date.',
+    'TimeCreated of the oldest event still in the Security log'),
+  check('accounts.signins', 'signIn', 'machine', true, 45000, 1000, true,
+    'Sign-ins to Windows', 'The Security log holds no sign-in of the kinds in SIGNIN_LOGON_TYPES by a person\'s account on or after the chosen date.',
+    'TimeCreated of the oldest event still in the Security log'),
+  check('accounts.remotesignins', 'remoteSignIn', 'machine', true, 20000, 300, true,
+    'Remote Desktop sign-ins', 'None of the three Remote Desktop logs holds an event in REMOTE_SIGNIN_EVENTS from another computer on or after the chosen date.',
+    'the LATEST of the three logs\' oldest events (the reach of the shortest log)'),
+  check('accounts.logscleared', 'logCleared', 'machine', false, 15000, 100, true,
+    'Windows logs that were wiped', 'Neither the Security log nor the System log holds a "log cleared" event.',
+    'the LATER of the oldest events still in the Security and System logs'),
+  settingCheck('accounts.autologon', 5000, 'Signing in without a password'),
+  settingCheck('accounts.proxy', 5000, 'Proxy settings'),
+  check('accounts.hosts', 'hostsLine', 'machine', false, 5000, 500, true,
+    'The hosts file', 'The hosts file was read (or does not exist, which Windows allows) and no line in it does anything.'),
+  check('accounts.dns', 'dnsServer', 'machine', false, 10000, 100, true,
+    'Name servers (DNS)', 'No network interface has a name server, set by hand or handed out by the router.'),
+  check('accounts.portproxy', 'portProxy', 'machine', false, 5000, 100, true,
+    'Ports forwarded to another computer', 'Windows is not forwarding any port.'),
+  check('accounts.extensions', 'browserExtension', 'both', false, 30000, 500, true,
+    'Chrome and Edge extensions', 'Neither Chrome nor Edge has an extension folder in any browser profile of the chosen account. (A browser that is not installed counts as none.)'),
+];
+
+// The sample's five groups. A display hint only: no judgement hangs on it.
+const CHECK_GROUPS = deepFreeze({
+  'remote-tools': 'Remote-control programs',
+  'new-programs': 'New programs since the chosen date',
+  security: 'Security settings',
+  damage: 'Damage and lock-in',
+  'accounts-network': 'Accounts and network',
+});
+const DAMAGE_CHECKS = ['settings.lockin', 'settings.blockedtools', 'settings.winlogon', 'settings.recovery', 'settings.boot', 'settings.safeboot', 'settings.encryption', 'settings.devices', 'settings.recyclebin'];
+const groupOf = (c) => {
+  if (c.collector === 'newprog') return 'new-programs';
+  if (c.collector === 'settings') return DAMAGE_CHECKS.includes(c.id) ? 'damage' : 'security';
+  if (c.collector === 'accounts') return 'accounts-network';
+  return 'remote-tools';
+};
+const ALL_CHECK_LIST = CHECK_LIST.concat(STAGE2_CHECK_LIST).map((c) => Object.assign({}, c, { group: groupOf(c) }));
+
+/** Every check by id, both stages. */
+const CHECKS = deepFreeze(Object.fromEntries(ALL_CHECK_LIST.map((c) => [c.id, c])));
+// CHECK_IDS and COLLECTOR_IDS are the FIRST stage only, as they were when the
+// scan runner and the judgement were written against them: both treat those
+// lists as "everything a scan must cover", so adding to them would make every
+// first-stage scan read as short of checks. New code uses ALL_CHECK_IDS and
+// ALL_COLLECTOR_IDS; the runner and the judgement move over when they learn
+// the second stage.
 const CHECK_IDS = deepFreeze(CHECK_LIST.map((c) => c.id));
+const STAGE2_CHECK_IDS = deepFreeze(STAGE2_CHECK_LIST.map((c) => c.id));
+const ALL_CHECK_IDS = deepFreeze(ALL_CHECK_LIST.map((c) => c.id));
 
 // ps-runner's own default is 120 s, so the runner must pass timeoutMs from
 // here: the checks' budgets plus an allowance for PowerShell to start.
 const SCRIPT_START_ALLOWANCE_MS = 60000;
-const collectorDef = (id, script) => {
-  const checks = CHECK_LIST.filter((c) => c.collector === id);
-  return { id, script, checks: checks.map((c) => c.id), timeoutMs: checks.reduce((n, c) => n + c.budgetMs, 0) + SCRIPT_START_ALLOWANCE_MS };
+const collectorDef = (id, script, stage) => {
+  const checks = ALL_CHECK_LIST.filter((c) => c.collector === id);
+  return { id, script, stage, checks: checks.map((c) => c.id), timeoutMs: checks.reduce((n, c) => n + c.budgetMs, 0) + SCRIPT_START_ALLOWANCE_MS };
 };
 const COLLECTORS = deepFreeze({
-  quick: collectorDef('quick', 'collect-quick.ps1'),      // what is running right now; run first
-  remote: collectorDef('remote', 'collect-remote.ps1'),   // everything the tool list is matched against
-  newprog: collectorDef('newprog', 'collect-new.ps1'),    // what first appeared since the date, on no list
+  quick: collectorDef('quick', 'collect-quick.ps1', 1),          // what is running right now; run first
+  remote: collectorDef('remote', 'collect-remote.ps1', 1),       // everything the tool list is matched against
+  newprog: collectorDef('newprog', 'collect-new.ps1', 1),        // what first appeared since the date, on no list
+  settings: collectorDef('settings', 'collect-settings.ps1', 2), // Windows' own settings: security, damage and lock-in
+  accounts: collectorDef('accounts', 'collect-accounts.ps1', 2), // accounts, sign-ins, network settings, browser extensions
 });
-const COLLECTOR_IDS = deepFreeze(Object.keys(COLLECTORS));
+const ALL_COLLECTOR_IDS = deepFreeze(Object.keys(COLLECTORS));
+const COLLECTOR_IDS = deepFreeze(ALL_COLLECTOR_IDS.filter((id) => COLLECTORS[id].stage === 1));
+const STAGE2_COLLECTOR_IDS = deepFreeze(ALL_COLLECTOR_IDS.filter((id) => COLLECTORS[id].stage === 2));
+
+// --- Helpers for the second stage ---------------------------------------------
+
+/**
+ * The rows a settings check must return, in order: one per setting and scope.
+ * This is also the table the collector carries (psSettingsTable).
+ * @param {'settings'|'accounts'} collectorId
+ * @returns {{id: string, check: string, scope: 'machine'|'profile', key: string, value: string, secret: boolean}[]}
+ */
+function settingsTable(collectorId) {
+  const out = [];
+  for (const id of SETTING_IDS) {
+    const s = SETTINGS[id];
+    if (s.check.split('.')[0] !== collectorId) continue;
+    for (const scope of s.scopes) out.push({ id, check: s.check, scope, key: s.key, value: s.value, secret: s.secret });
+  }
+  return out;
+}
+
+const psQuote = (t) => '\'' + String(t).replace(/'/g, '\'\'') + '\'';
+/**
+ * The settings table as the exact PowerShell lines a collector carries
+ * between "# ==== settings-table-begin ====" and "# ==== settings-table-end ====".
+ * A test compares the script's block with this, so the script cannot drift.
+ * @param {'settings'|'accounts'} collectorId
+ * @returns {string}  lines joined with "\n", no line ending after the last
+ */
+function psSettingsTable(collectorId) {
+  const lines = settingsTable(collectorId).map((e) => '  @{ id = ' + psQuote(e.id) + '; check = ' + psQuote(e.check) + '; scope = ' + psQuote(e.scope)
+    + '; key = ' + psQuote(e.key) + '; value = ' + psQuote(e.value) + '; secret = ' + (e.secret ? '$true' : '$false') + ' }');
+  return ['$SettingDefs = @('].concat(lines, [')']).join('\n');
+}
+
+/**
+ * Where one setting lives in the registry.
+ * @param {string} settingId   a key of SETTINGS
+ * @param {'machine'|'profile'} scope
+ * @param {string} [profileSid]  needed for scope 'profile'
+ * @returns {{root: string, key: string, value: string, display: string}|null}  null when the id, scope or SID is not valid
+ */
+function settingPath(settingId, scope, profileSid) {
+  if (typeof settingId !== 'string' || !own(SETTINGS, settingId)) return null;
+  const s = SETTINGS[settingId];
+  if (!s.scopes.includes(scope)) return null;
+  if (scope === 'profile' && !isSid(profileSid)) return null;
+  const root = scope === 'machine' ? 'HKEY_LOCAL_MACHINE' : 'HKEY_USERS';
+  const key = scope === 'machine' ? s.key : profileSid + '\\' + s.key;
+  return { root, key, value: s.value, display: root + '\\' + key + (s.value ? ' : ' + s.value : ' : (default)') };
+}
+
+/**
+ * What tells this row from the others of its check, as one string, or null
+ * when rows of its shape have no identity or a key field is missing.
+ * @param {string} checkId
+ * @param {object} row
+ * @returns {string|null}
+ */
+function rowKey(checkId, row) {
+  if (typeof checkId !== 'string' || !own(CHECKS, checkId) || !isPlainObject(row)) return null;
+  const fields = ROW_KEYS[CHECKS[checkId].row];
+  if (!fields) return null;
+  const parts = [];
+  for (const f of fields) {
+    const v = row[f];
+    if (!(v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')) return null;
+    if (!own(row, f)) return null;
+    parts.push(v);
+  }
+  return JSON.stringify(parts);
+}
 
 // ---------------------------------------------------------------------------
 // 2. Collector input and output
@@ -576,7 +1549,7 @@ function parseStep(text) {
  * -Depth 8 or the rows are flattened to text).
  * @typedef {object} CollectorOutput
  * @property {number} schema            SCHEMA_VERSION
- * @property {'quick'|'remote'|'newprog'} collector
+ * @property {'quick'|'remote'|'newprog'|'settings'|'accounts'} collector
  * @property {string} collectorVersion
  * @property {string} generatedAtUtc    ISO UTC
  * @property {{sinceUtc: string, profileSid: string, mode: string, toolNameGiven: boolean}} input  what the script understood (sinceUtc rebuilt from sinceUnixMs)
@@ -775,7 +1748,7 @@ function validateDates(v, allowed, where, problems) {
     if (!isPlainObject(d)) { problems.push(at + ': must be { utc, source }'); return; }
     for (const k of Object.keys(d)) if (k !== 'utc' && k !== 'source') problems.push(at + ': unexpected field ' + safeName(k));
     if (!isIsoUtc(d.utc)) problems.push(at + '.utc: must be an ISO date in UTC ending in Z');
-    if (typeof d.source !== 'string' || !own(DATE_SOURCES, d.source)) problems.push(at + '.source: is not a known date source');
+    if (typeof d.source !== 'string' || !(own(DATE_SOURCES, d.source) || own(MOMENT_SOURCES, d.source))) problems.push(at + '.source: is not a known date source');
     else if (!allowed || !allowed.includes(d.source)) problems.push(at + '.source: is not a date source this row can have');
   });
 }
@@ -803,6 +1776,93 @@ function validateRowLimits(shapeName, row, where, problems) {
     if (row.lines.length > TOOLLOG_MAX_LINES) problems.push(where + '.lines: has more than ' + TOOLLOG_MAX_LINES + ' lines');
     else if (row.lines.some((x) => typeof x === 'string' && x.length > TOOLLOG_MAX_LINE_CHARS)) problems.push(where + '.lines: has a line longer than ' + TOOLLOG_MAX_LINE_CHARS + ' characters');
   }
+}
+
+// Any well-formed SID (a group member can be S-1-5-11 or S-1-5-32-544 as well as an account).
+const ANY_SID = /^S-1-[0-9]+(-[0-9]+){1,14}$/;
+function isAnySid(v) { return typeof v === 'string' && v.length <= 184 && ANY_SID.test(v); }
+
+// Shapes of which a collector prints a fixed set: a repeated key is a fault, and
+// with status ok (and not truncated) every member of the set must be there.
+const FIXED_SETS = {
+  firewallProfile: { field: 'profile', all: ['domain', 'private', 'public'], needAll: true },
+  serviceState: { field: 'name', all: Object.keys(WATCHED_SERVICES), needAll: true },
+  // A GUID missing from the rows = "not known" (the GUIDs are owed a bench test), so not every one is demanded.
+  auditSetting: { field: 'subcategory', all: Object.keys(AUDIT_SUBCATEGORIES), needAll: false },
+};
+
+// Rules that belong to one second-stage check, on top of its row shape.
+// Problems never repeat a value (rule 7).
+function validateStage2(def, obj, where, problems) {
+  if (!Array.isArray(obj.rows)) return;
+  const complete = obj.status === 'ok' && obj.truncated !== true;
+  const rows = obj.rows.slice(0, def.maxRows);
+
+  if (def.row === 'setting') {
+    const seen = new Set();
+    rows.forEach((r, i) => {
+      if (!isPlainObject(r)) return;
+      const at = where + '.rows[' + i + ']';
+      const s = typeof r.settingId === 'string' && own(SETTINGS, r.settingId) ? SETTINGS[r.settingId] : null;
+      if (!s) return;   // the row shape has said so already
+      if (s.check !== def.id) { problems.push(at + '.settingId: belongs to another check'); return; }
+      if (!s.scopes.includes(r.scope)) { problems.push(at + '.scope: this setting is not read in that place'); return; }
+      const k = r.settingId + '|' + r.scope;
+      if (seen.has(k)) problems.push(at + ': this setting is listed twice');
+      seen.add(k);
+      if (r.present === false && (r.valueKind !== null || r.number !== null || r.text !== null || r.textCut !== false)) problems.push(at + ': a setting that is not there cannot have a value');
+      if (r.present === true && r.valueKind === null) problems.push(at + '.valueKind: is missing for a value that is there');
+      if (s.secret && (r.number !== null || r.text !== null)) problems.push(at + ': this setting is a secret, so only whether it exists may be reported');
+      if (typeof r.text === 'string') {
+        const max = r.valueKind === 'binary' ? SETTING_BINARY_MAX_BYTES * 2 : SETTING_TEXT_MAX_CHARS;
+        if (r.text.length > max) problems.push(at + '.text: is longer than the contract allows');
+        if (r.valueKind === 'binary' && !/^([0-9A-F]{2})*$/.test(r.text)) problems.push(at + '.text: a binary value must be upper-case hex');
+      }
+    });
+    if (complete && settingsTable(def.collector).some((e) => e.check === def.id && !seen.has(e.id + '|' + e.scope))) {
+      problems.push(where + '.rows: a setting of this check has no row (status ok needs every one)');
+    }
+    return;
+  }
+
+  const set = FIXED_SETS[def.row];
+  if (set) {
+    const seen = new Set();
+    rows.forEach((r, i) => {
+      if (!isPlainObject(r) || typeof r[set.field] !== 'string') return;
+      if (seen.has(r[set.field])) problems.push(where + '.rows[' + i + '].' + set.field + ': is listed twice');
+      seen.add(r[set.field]);
+    });
+    if (complete && set.needAll && set.all.some((v) => !seen.has(v))) problems.push(where + '.rows: one of the fixed set has no row (status ok needs every one)');
+  }
+
+  rows.forEach((r, i) => {
+    if (!isPlainObject(r)) return;
+    const at = where + '.rows[' + i + ']';
+    if (def.row === 'account') {
+      if (typeof r.sid === 'string' && !isSid(r.sid)) problems.push(at + '.sid: must be an account SID');
+      if (r.accountExists === false && (r.name !== null || r.enabled !== null)) problems.push(at + ': an account that has gone cannot have a name or be enabled');
+      if (r.accountExists === false && r.hasProfile === false) problems.push(at + ': a row needs an account or an account folder');
+    }
+    if (def.row === 'groupMember' && typeof r.memberSid === 'string' && !isAnySid(r.memberSid)) problems.push(at + '.memberSid: must be a SID');
+    if (def.row === 'accountEvent' || def.row === 'signIn' || def.row === 'logCleared') {
+      for (const f of ['targetSid', 'subjectSid', 'groupSid', 'memberSid']) {
+        if (own(r, f) && typeof r[f] === 'string' && !isAnySid(r[f])) problems.push(at + '.' + f + ': must be a SID or null');
+      }
+    }
+    if (def.row === 'hostsLine') {
+      if (typeof r.raw === 'string' && r.raw.length > HOSTS_LINE_MAX_CHARS) problems.push(at + '.raw: is longer than ' + HOSTS_LINE_MAX_CHARS + ' characters');
+      if (typeof r.lineNumber === 'number' && !(Number.isInteger(r.lineNumber) && r.lineNumber >= 1)) problems.push(at + '.lineNumber: must be a whole number, 1 or more');
+    }
+    if (def.row === 'browserExtension') {
+      if (Array.isArray(r.permissions) && r.permissions.length > EXTENSION_PERMISSIONS_MAX) problems.push(at + '.permissions: has more than ' + EXTENSION_PERMISSIONS_MAX + ' items');
+      if (typeof r.extensionId === 'string' && !/^[a-p]{32}$/.test(r.extensionId)) problems.push(at + '.extensionId: must be 32 letters a to p');
+    }
+    if (def.row === 'recycled' && typeof r.drive === 'string' && !/^[A-Za-z]:$/.test(r.drive)) problems.push(at + '.drive: must be a drive letter and a colon');
+    if (def.row === 'encryption' && Array.isArray(r.protectorTypes) && r.protectorTypes.some((x) => typeof x === 'string' && !/^[A-Za-z]{1,40}$/.test(x))) {
+      problems.push(at + '.protectorTypes: must be type names only');
+    }
+  });
 }
 
 // The codes at the start of each part of an error ("code: detail; code: detail").
@@ -853,11 +1913,13 @@ function validateCheck(obj) {
       const rowProblems = [];
       if (rows.length > def.maxRows) problems.push(where + '.rows: has more rows than this check may return');
       // Rows past the cap are not looked at: the check is refused already.
+      const sources = shape.moments ? shape.dateSources.concat(shape.moments) : shape.dateSources;
       rows.slice(0, def.maxRows).forEach((r, i) => {
         const at = where + '.rows[' + i + ']';
-        validateFields(shape.fields, r, at, rowProblems, shape.dateSources);
+        validateFields(shape.fields, r, at, rowProblems, sources);
         validateRowLimits(def.row, r, at, rowProblems);
       });
+      if (COLLECTORS[def.collector].stage === 2) validateStage2(def, obj, where, rowProblems);
       problems.push(...rowProblems.slice(0, MAX_ROW_PROBLEMS));
       if (rowProblems.length > MAX_ROW_PROBLEMS) problems.push(where + '.rows: and ' + (rowProblems.length - MAX_ROW_PROBLEMS) + ' more problems');
     }
@@ -906,7 +1968,7 @@ function validateContext(ctx) {
 function validateHeader(obj, problems) {
   if (obj.schema !== SCHEMA_VERSION) problems.push('schema: must be ' + SCHEMA_VERSION);
   const known = typeof obj.collector === 'string' && own(COLLECTORS, obj.collector);
-  if (!known) problems.push('collector: is not one of ' + COLLECTOR_IDS.join(', '));
+  if (!known) problems.push('collector: is not one of ' + ALL_COLLECTOR_IDS.join(', '));
   if (!(typeof obj.collectorVersion === 'string' && obj.collectorVersion)) problems.push('collectorVersion: must be a non-empty string');
   if (!isIsoUtc(obj.generatedAtUtc)) problems.push('generatedAtUtc: must be an ISO date in UTC ending in Z');
 
@@ -1054,7 +2116,7 @@ function normaliseCheck(check) {
  * Exactly one sound CheckResult for every check a collector owns, whatever
  * the script printed. A sound result passes through; anything else becomes
  * 'failed' (never 'empty'), so a broken collector cannot read as "nothing found".
- * @param {'quick'|'remote'|'newprog'} collectorId
+ * @param {'quick'|'remote'|'newprog'|'settings'|'accounts'} collectorId
  * @param {any} output  what ps-runner resolved with
  * @returns {CheckResult[]}
  */
@@ -1081,7 +2143,7 @@ function settleChecks(collectorId, output) {
 /**
  * Every check of a collector whose script gave nothing at all (ps-runner
  * rejected: timed out, crashed, blocked, not found).
- * @param {'quick'|'remote'|'newprog'} collectorId
+ * @param {'quick'|'remote'|'newprog'|'settings'|'accounts'} collectorId
  * @param {'failed'|'timedOut'} status
  * @param {string} error  e.g. "script-timeout: stalled at remote.files"
  * @returns {CheckResult[]}
@@ -1143,6 +2205,11 @@ const COLLECTOR_BANS = deepFreeze([
   { id: 'network', re: '\\b(Invoke-WebRequest|Invoke-RestMethod|Test-NetConnection|Test-Connection|Start-BitsTransfer|Resolve-DnsName)\\b|Net\\.WebClient|Net\\.Http', why: 'All network I/O happens in the main process, and a scan must not add traffic or DNS-cache entries of its own.' },
   { id: 'elevated-user-path', re: '\\$env:(APPDATA|LOCALAPPDATA|USERPROFILE|TEMP|TMP|USERNAME|HOMEPATH|OneDrive)\\b|\\$HOME\\b|\\bHKCU:|HKEY_CURRENT_USER|GetFolderPath', why: 'These point at the administrator who elevated, not the customer. Use HKEY_USERS\\<SID> and the profile folder passed in.' },
   { id: 'account-by-name', re: '\\bnet1?(\\.exe)?\\s+(localgroup|user)\\b|\\bGet-LocalGroupMember\\b.*-(Group|Name)\\b', why: 'Group and account names are translated. Match accounts by SID.' },
+  // Second stage. The three below widen the net for the settings and accounts
+  // collectors, which read places where the change is one word away from the read.
+  { id: 'read-only-tool', re: '\\bbcdedit(\\.exe)?\\b(?!.*/enum\\b)|\\breagentc(\\.exe)?\\b(?!.*/info\\b)|\\bmanage-bde(\\.exe)?\\b(?!.*-status\\b)|\\bauditpol(\\.exe)?\\b(?!.*/get\\b)|\\bwevtutil(\\.exe)?\\s+(cl|clear-log|sl|set-log|im|um)\\b|\\bvssadmin(\\.exe)?\\s+(delete|resize|create)\\b|\\bwbadmin\\b|\\bnet1?(\\.exe)?\\s+(accounts|share|stop|start|use)\\b|\\bwmic\\b', why: 'These tools are only ever run in their read-only form: bcdedit /enum, reagentc /info, manage-bde -status, auditpol /get. Anything else changes the PC.' },
+  { id: 'settings-change', re: '\\b(Enable|Disable|Suspend|Resume|Lock|Unlock|Clear|Add|Remove|Backup)-BitLocker\\w*|\\b(New|Set|Remove|Rename|Enable|Disable)-LocalUser\\b|\\b(Add|Remove)-LocalGroupMember\\b|\\b(New|Set|Remove|Rename)-LocalGroup\\b|\\b(Enable|Disable|Restart|Rename|Set)-NetAdapter\\w*|\\b(Enable|Disable)-ComputerRestore\\b|\\b(Checkpoint|Restore)-Computer\\b|\\bClear-RecycleBin\\b|\\b(Set|New|Remove)-(DnsClient\\w*|NetIPAddress|NetIPInterface|NetRoute|NetFirewallProfile|NetConnectionProfile|SmbServerConfiguration|SmbShare|ProcessMitigation|ExecutionPolicy|WinUserLanguageList|TimeZone|Date)\\b|\\b(Enable|Disable)-(WindowsOptionalFeature|PSRemoting|NetFirewallRule|LocalUser|ScheduledTask)\\b|\\b(Limit|Remove|New|Write)-EventLog\\b|\\bUpdate-MpSignature\\b|\\bStart-MpScan\\b|\\bRemove-MpThreat\\b', why: 'Collectors change no setting, account, network adapter, restore point or log.' },
+  { id: 'secret-read', re: 'GetValue\\s*\\([^)]*DefaultPassword|Get-ItemProperty(Value)?\\b.*DefaultPassword|key\\s*=\\s*clear|OA3xOriginalProductKey|DigitalProductId|BackupProductKeyDefault|\\.RecoveryPassword\\b|-protectors\\b|\\bLogin Data\\b|logins\\.json|key[34]\\.db|\\bcmdkey\\b|\\bvaultcmd\\b|\\bGet-StoredCredential\\b|ConvertFrom-SecureString|LsaRetrievePrivateData|\\bGet-Credential\\b', why: 'A secret never leaves PowerShell and is never read at all: no password, Wi-Fi key, product key, recovery key or saved browser password. Report only whether one exists (GetValueNames, never GetValue).' },
 ]);
 
 /**
@@ -1173,6 +2240,14 @@ module.exports = {
   TEXT_MAX_CHARS, LIST_MAX_ITEMS, ERROR_MAX_CHARS, NOTES_MAX, NOTE_MAX_CHARS,
   FILE_ORIGINS, NEW_FILE_EXTENSIONS, NEW_FILE_EXTENSIONS_NEAR,
   ROWS, MAIN_ONLY_FIELDS, CHECKS, CHECK_IDS, COLLECTORS, COLLECTOR_IDS, SCRIPT_START_ALLOWANCE_MS,
+  // second stage: settings and accounts
+  STAGE2_CHECK_IDS, ALL_CHECK_IDS, STAGE2_COLLECTOR_IDS, ALL_COLLECTOR_IDS, CHECK_GROUPS,
+  MOMENT_SOURCES, ROW_KEYS, SURE_MARKS,
+  SETTINGS, SETTING_IDS, SETTING_SCOPES, SETTING_KINDS, SETTING_TEXT_MAX_CHARS, SETTING_BINARY_MAX_BYTES,
+  WATCHED_SERVICES, SERVICE_START_CHANGED_EVENT, DEFENDER_EVENT_IDS, SECURITY_CENTER_EVENT, DEVICE_DELETED_EVENT,
+  ACCOUNT_EVENT_IDS, SIGNIN_EVENT_IDS, SIGNIN_LOGON_TYPES, REMOTE_SIGNIN_EVENTS, LOG_CLEARED_EVENTS,
+  WATCHED_GROUPS, AUDIT_SUBCATEGORIES, EXTENSION_BROWSERS, HOSTS_LINE_MAX_CHARS, EXTENSION_PERMISSIONS_MAX,
+  settingsTable, psSettingsTable, settingPath, rowKey, isAnySid,
   // collector input and output
   INPUT_ENV, MODES, DEFAULT_MODE, TOOL_NAME_MAX, TOOL_NAME_MIN, HOST_FIELDS, PROFILE_FIELDS,
   CONTEXT_STATUSES, CONTEXT_PARTS,
