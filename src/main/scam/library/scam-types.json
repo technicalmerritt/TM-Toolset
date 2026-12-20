@@ -1206,7 +1206,8 @@
         "Do not hand anything to anyone at the door."
       ],
       "afterwards": [
-        "Ring your bank on {bank_159} and cancel any card that was handed over.",
+        "Ring your bank on {bank_159} at once if you handed over a card, gave bank or card details, or moved money. Ask for any card to be cancelled.",
+        "If you sent money by bank transfer, ask your bank at once whether it can be reimbursed. It often can be, but it is not automatic, so ring today.",
         "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}. Keep any phone numbers, taxi details and doorbell video.",
         "Tell a family member or neighbour. These callers often ring again."
       ],
@@ -2374,48 +2375,48 @@
     {
       "id": "data-breach-follow-up",
       "group": "message",
-      "title": "A call, text, email or letter after a company you use has been hacked",
-      "summary": "Soon after a company you deal with has had its customer records stolen, someone contacts you about it. They already know your name, address, or an order or account number, so they sound genuine. They may say they are that company, your bank, a government office or a compensation service.",
-      "customer_story": "They knew my name, my address and what I had ordered, so I thought it really was the company.",
+      "title": "A call, text or email after a company you use has been hacked",
+      "summary": "Soon after a company you deal with has had its customer records stolen, someone contacts you about it. They already know your name, address, or an order or account number, so they sound genuine. They may say they are that company, your bank or the police.",
+      "customer_story": "The message had my address and the thing I had ordered, so I was sure it was the real company.",
       "how_it_works": [
         "A company you use is hacked. Its customer records are copied: names, addresses, emails, phone numbers, and sometimes orders or account details.",
-        "Criminals use those records to ring, text, email or write to the customers. They quote your real details, so the contact seems genuine.",
-        "They say they are the company, your bank, a government office, or a firm that can claim compensation for you.",
-        "They ask you to follow a link and log in, to confirm your card or bank details, to read out a code, or to pay a fee for a claim.",
+        "Criminals use those records to ring, text or email the customers. They quote your real details, so the contact seems genuine.",
+        "They say they are the company, its customer services, your bank or the police.",
+        "They ask you to follow a link and log in, to confirm your card or bank details, or to read out a code.",
         "Some ask to connect to your computer or phone 'to make it secure'."
       ],
       "signs": [
         "It talks about a hack or a 'security incident' at a company you really use.",
         "It quotes your name, address or an order to show it is genuine. After a hack, criminals have those details too.",
         "It gives you a link or a phone number to use, and says you must act quickly.",
-        "It offers compensation, but wants a fee, your card details or your bank log-in first.",
+        "It asks for your card details, your bank log-in or a payment to put things right.",
         "The caller asks for a code, a password, or to connect to your computer or phone."
       ],
       "if_happening_now": [
         "Do not use a link or a phone number from the message. If it is a call, say you will ring back, then hang up.",
-        "Contact the company yourself. Use its own app, type its web address yourself, or use the phone number on a bill or letter you already had.",
-        "If they say they are your bank, hang up, wait five minutes or use another phone, then ring {bank_159}.",
-        "Do not read out a code. Do not let anyone who contacted you connect to your computer or phone. The one exception is us, when you asked for help."
+        "Contact the company yourself. Use its own app, type its web address yourself, or use the number on a bill or statement from before this happened.",
+        "If they say they are your bank or the police, hang up. Wait five minutes or use another phone, then ring {bank_159} or {police_101}.",
+        "Do not read out a code. Do not let anyone who contacted you connect to your computer or phone. The one exception is us, when you asked for help and were expecting the call."
       ],
       "afterwards": [
         "If you gave card or bank details, or read out a code, ring your bank on {bank_159} or the number on the back of your card. Ask for the card to be replaced and for recent payments to be checked.",
         "If you sent money by bank transfer, ask your bank at once whether it can be reimbursed. It often can be, but it is not automatic, so ring today.",
-        "Change your password for the company that was hacked. Type its web address yourself to get there. If you used that password anywhere else, change it there too, starting with your email.",
-        "Turn on 2-step verification for your email and for that account. Watch your bank and card statements for the next few months, and tell your bank about any payment you do not recognise.",
-        "Check your credit report for loans or accounts you did not open. If your personal details were taken, Cifas Protective Registration at {cifas_web} makes lenders do extra checks. There is a fee.",
-        "If anyone connected to your computer or phone, have it checked before you use it for banking again.",
-        "Forward a scam text to {scam_text_7726} and a scam email to {phishing_email}. If you lost money or gave details, report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}."
+        "Change your password for the company that was hacked. Type its web address yourself to get there. If you used that password anywhere else, change it there too, starting with your email. Turn on 2-step verification for your email and for that account.",
+        "Watch your bank and card statements for the next few months. Check your credit report for loans or accounts you did not open. If your date of birth, passport or driving licence details were taken, think about Cifas Protective Registration at {cifas_web}. There is a fee.",
+        "If anyone connected, have the PC checked for remote-control programs before you use it for banking again.",
+        "Forward a scam text to {scam_text_7726} and a scam email to {phishing_email}.",
+        "If you lost money or gave bank details, report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}."
       ],
       "next_time": [
         "Someone who knows your name, address or order is not proved genuine. After a company is hacked, criminals know those things too.",
-        "Do not use a link or a phone number from a message about a hack. Reach the company through its own app, or a bill or letter you already had.",
-        "Nobody genuine asks for a fee up front, or for your bank log-in, to pay you compensation.",
-        "Use a different password for every account. Then one hacked company does not open the others."
+        "Do not use a link or a phone number from a message about a hack. Reach the company through its own app, or a bill or statement from before it happened.",
+        "Your bank and the police will never ask you to move money to a 'safe account'. Hang up and ring back on a number you already trust.",
+        "Use a different password for every account. Then a password stolen from one company will not work on your other accounts."
       ],
       "tricks": [],
       "pc_traces": {
         "level": "nothing-on-pc",
-        "text": "Usually nothing on the PC. The details came from the company that was hacked, not from this computer. If a link was followed, look at the browser. If the caller asked to connect, look for a remote-control program.",
+        "text": "Usually nothing on the PC. The details most likely came from the company's records, but check before you say so. If a link was followed, look at the browser. If the caller asked to connect, look for a remote-control program.",
         "sections": [
           "BRW",
           "RAT"
@@ -2425,19 +2426,17 @@
         "channel": [
           "cold-call",
           "text",
-          "email",
-          "post"
+          "email"
         ],
         "pretended_to_be": [
           "retailer",
           "bank",
-          "government",
+          "police-or-fraud-team",
           "other"
         ],
         "hook": [
-          "other",
-          "refund-owed",
-          "fraud-on-account"
+          "fraud-on-account",
+          "other"
         ],
         "asked_for": [
           "personal-details",
@@ -2459,20 +2458,12 @@
         "data breach",
         "breach",
         "data leak",
-        "leaked details",
-        "stolen details",
         "customer records",
         "hacked company",
-        "cyber attack",
-        "security incident",
-        "knew my details",
-        "knew my address",
-        "knew my order",
-        "compensation",
-        "compensation claim"
+        "cyber attack"
       ],
       "tip": "After a company is hacked, a caller or message may know your name and address. That proves nothing. Do not use its link or number. Contact the company yourself.",
-      "technician_note": "The details came from the company's records, not from the customer's PC. Say so: it is a relief to hear. Do not name a company as hacked unless the customer already has its own letter or email saying so. Ask whether a link was followed, a code read out, or anyone connected. If anyone connected, run the full PC check.",
+      "technician_note": "The details probably came from the company's records, not the customer's PC. Say so only after the check, or when the customer has the company's own notice of the hack. Do not name a company as hacked unless the customer already has its own letter or email saying so. Ask whether a link was followed, a code read out, or anyone connected. If anyone connected, run the full PC check.",
       "sources": [
         "Hertfordshire Constabulary: alert on criminals using data breaches (2026)",
         "Trading Standards Scotland: Scam Share bulletin, scams after data breaches (2026)"

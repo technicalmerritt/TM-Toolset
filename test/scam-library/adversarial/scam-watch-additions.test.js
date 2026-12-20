@@ -93,10 +93,16 @@ test('BREAK report: the Report Fraud number is not printed twice on a data-breac
 // to the customers". A frightened reader holding yesterday's scam letter
 // "already had" it. The safe sources are ones from before the contact: the
 // back of the card, a statement, an earlier bill, the company's own app.
+//
+// Fix of 20 December 2026: letters were dropped from the type (no source
+// describes them; the sources describe calls, texts and emails), so 'post' is
+// no longer one of its channels. The rule still holds: a scam text or email
+// the reader "already had" is just as wrong a place to find a number, so the
+// lines must name only sources from before the contact.
 
 test('BREAK advice: data-breach-follow-up never sends the reader to the number on "a letter you already had"', () => {
   const t = L.getType('data-breach-follow-up');
-  assert.ok(t.default_tags.channel.includes('post'), 'letters are one way this scam arrives');
-  const lines = [].concat(t.if_happening_now, t.next_time).filter((s) => /letter you already had/.test(s));
+  const lines = [].concat(t.if_happening_now, t.next_time).filter((s) => /letter you already had|you already had/.test(s));
   assert.deepEqual(lines, []);
+  assert.ok(t.if_happening_now.some((s) => /from before this happened/.test(s)), 'names a source from before the contact');
 });
