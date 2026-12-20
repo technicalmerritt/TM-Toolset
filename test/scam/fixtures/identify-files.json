@@ -1,0 +1,1476 @@
+{
+ "about": "Synthetic fixtures for test/scam/identify.test.js. Every name, path and id is made up (Sam Carter, DESKTOP-7Q2K, Northwind Example Ltd). No real customer data.",
+ "check": "remote.files",
+ "cases": [
+  {
+   "case": "Supremo, signed, in Downloads",
+   "row": {
+    "path": "C:\\Users\\Sam Carter\\Downloads\\Supremo.exe",
+    "origins": [
+     "user-writable"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": "Nanosystems S.r.l.",
+    "product": "Supremo Remote Desktop",
+    "description": "Supremo",
+    "originalFilename": null,
+    "fileVersion": "5.1.1.0",
+    "sigStatus": "Valid",
+    "signerName": "Nanosystems S.r.l.",
+    "signerSubject": "CN=Nanosystems S.r.l.",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "supremo",
+    "tier": 1,
+    "level": "certain",
+    "finding": true,
+    "remoteControl": true,
+    "offerRemoval": true,
+    "has": [
+     "signer-shared",
+     "product-name",
+     "file-name"
+    ]
+   }
+  },
+  {
+   "case": "Supremo renamed by the caller, still signed",
+   "row": {
+    "path": "C:\\Users\\Sam Carter\\Downloads\\Bank-Secure-Help.exe",
+    "origins": [
+     "user-writable"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": "Nanosystems S.r.l.",
+    "product": "Supremo",
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "NANOSYSTEMS SRL",
+    "signerSubject": "CN=NANOSYSTEMS SRL",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "supremo",
+    "level": "certain",
+    "finding": true,
+    "has": [
+     "signer-shared",
+     "product-name"
+    ],
+    "hasNot": [
+     "file-name"
+    ]
+   }
+  },
+  {
+   "case": "Supremo downloaded twice, unsigned copy",
+   "row": {
+    "path": "C:\\Users\\Sam Carter\\Downloads\\Supremo (2).exe",
+    "origins": [
+     "user-writable"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": null,
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "NotSigned",
+    "signerName": null,
+    "signerSubject": null,
+    "isOsBinary": null,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "supremo",
+    "level": "likely",
+    "finding": true,
+    "has": [
+     "file-name",
+     "unsigned"
+    ]
+   }
+  },
+  {
+   "case": "Uranium Backup, same signer as Supremo",
+   "row": {
+    "path": "C:\\Program Files (x86)\\Uranium Backup\\Uranium.exe",
+    "origins": [
+     "uninstall"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": "Nanosystems S.r.l.",
+    "product": "Uranium Backup",
+    "description": "Uranium Backup",
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "Nanosystems S.r.l.",
+    "signerSubject": "CN=Nanosystems S.r.l.",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "supremo",
+    "level": "weak",
+    "finding": false,
+    "has": [
+     "signer-shared",
+     "nothing-else-agrees"
+    ]
+   }
+  },
+  {
+   "case": "Iperius Backup, same signer as Iperius Remote",
+   "row": {
+    "path": "C:\\Program Files (x86)\\Iperius Backup\\Iperius.exe",
+    "origins": [
+     "uninstall"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": "Enter Srl",
+    "product": "Iperius Backup",
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "ENTER S.R.L.",
+    "signerSubject": "CN=ENTER S.R.L.",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "iperius-remote",
+    "level": "weak",
+    "finding": false
+   }
+  },
+  {
+   "case": "svchost.exe in System32, not checked",
+   "row": {
+    "path": "C:\\Windows\\System32\\svchost.exe",
+    "origins": [
+     "process"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": "Microsoft Corporation",
+    "product": "Microsoft Windows Operating System",
+    "description": "Host Process for Windows Services",
+    "originalFilename": "svchost.exe",
+    "fileVersion": null,
+    "sigStatus": "NotChecked",
+    "signerName": null,
+    "signerSubject": null,
+    "isOsBinary": null,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": null
+   }
+  },
+  {
+   "case": "svchost.exe in System32, Windows file",
+   "row": {
+    "path": "C:\\Windows\\System32\\svchost.exe",
+    "origins": [
+     "process"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": "Microsoft Windows Operating System",
+    "description": "Host Process for Windows Services",
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "Microsoft Windows Publisher",
+    "signerSubject": "CN=Microsoft Windows Publisher",
+    "isOsBinary": true,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": null
+   }
+  },
+  {
+   "case": "svchost.exe in a user folder, unsigned",
+   "row": {
+    "path": "C:\\Users\\Sam Carter\\AppData\\Roaming\\svchost.exe",
+    "origins": [
+     "user-writable"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": null,
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "NotSigned",
+    "signerName": null,
+    "signerSubject": null,
+    "isOsBinary": null,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": null
+   }
+  },
+  {
+   "case": "setup.exe in Downloads, unsigned",
+   "row": {
+    "path": "C:\\Users\\Sam Carter\\Downloads\\setup.exe",
+    "origins": [
+     "user-writable"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": null,
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "NotSigned",
+    "signerName": null,
+    "signerSubject": null,
+    "isOsBinary": null,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": null
+   }
+  },
+  {
+   "case": "setup.exe signed by an unrelated company",
+   "row": {
+    "path": "C:\\Users\\Sam Carter\\Downloads\\setup.exe",
+    "origins": [
+     "user-writable"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": "Northwind Example Ltd",
+    "product": "Photo Tidy",
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "Northwind Example Ltd",
+    "signerSubject": "CN=Northwind Example Ltd",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": null
+   }
+  },
+  {
+   "case": "agent.exe in ProgramData, unsigned",
+   "row": {
+    "path": "C:\\ProgramData\\Monitoring\\agent.exe",
+    "origins": [
+     "service"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": null,
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "NotSigned",
+    "signerName": null,
+    "signerSubject": null,
+    "isOsBinary": null,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": null
+   }
+  },
+  {
+   "case": "dwm.exe in System32, Windows file",
+   "row": {
+    "path": "C:\\Windows\\System32\\dwm.exe",
+    "origins": [
+     "process"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": null,
+    "description": "Desktop Window Manager",
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "Microsoft Windows",
+    "signerSubject": "CN=Microsoft Windows",
+    "isOsBinary": true,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": null
+   }
+  },
+  {
+   "case": "NVDA screen reader",
+   "row": {
+    "path": "C:\\Program Files (x86)\\NVDA\\nvda.exe",
+    "origins": [
+     "process",
+     "uninstall"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": "NV Access",
+    "product": "NVDA",
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "NV Access Limited",
+    "signerSubject": "CN=NV Access Limited",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "nvda",
+    "tier": 4,
+    "level": "certain",
+    "remoteControl": false,
+    "offerRemoval": false,
+    "accessibility": true,
+    "wording": "accessibility",
+    "has": [
+     "accessibility"
+    ],
+    "hasNot": [
+     "context-only"
+    ]
+   }
+  },
+  {
+   "case": "AnyDesk.exe in Downloads, unsigned, no details",
+   "row": {
+    "path": "C:\\Users\\Sam Carter\\Downloads\\AnyDesk.exe",
+    "origins": [
+     "user-writable"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": null,
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "NotSigned",
+    "signerName": null,
+    "signerSubject": null,
+    "isOsBinary": null,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "anydesk",
+    "level": "likely",
+    "finding": true,
+    "has": [
+     "file-name",
+     "unsigned"
+    ]
+   }
+  },
+  {
+   "case": "AnyDesk with a broken signature",
+   "row": {
+    "path": "C:\\Users\\Sam Carter\\Downloads\\AnyDesk.exe",
+    "origins": [
+     "user-writable"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": "AnyDesk Software GmbH",
+    "product": "AnyDesk",
+    "description": null,
+    "originalFilename": "AnyDesk.exe",
+    "fileVersion": null,
+    "sigStatus": "HashMismatch",
+    "signerName": "AnyDesk Software GmbH",
+    "signerSubject": "CN=AnyDesk Software GmbH",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "anydesk",
+    "level": "strong",
+    "finding": true,
+    "has": [
+     "signature-not-valid",
+     "product-name"
+    ],
+    "hasNot": [
+     "signer-only"
+    ]
+   }
+  },
+  {
+   "case": "AnyDesk with an untrusted signature",
+   "row": {
+    "path": "C:\\Users\\Sam Carter\\Downloads\\AnyDesk.exe",
+    "origins": [
+     "user-writable"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": "AnyDesk",
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "NotTrusted",
+    "signerName": "AnyDesk Software GmbH",
+    "signerSubject": "CN=AnyDesk Software GmbH",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "anydesk",
+    "level": "strong",
+    "has": [
+     "signature-not-valid"
+    ],
+    "hasNot": [
+     "signer-only"
+    ]
+   }
+  },
+  {
+   "case": "AnyDesk in OneDrive, content not read",
+   "row": {
+    "path": "C:\\Users\\Sam Carter\\OneDrive\\Desktop\\AnyDesk.exe",
+    "origins": [
+     "user-writable"
+    ],
+    "exists": true,
+    "cloudOnly": true,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": null,
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "NotChecked",
+    "signerName": null,
+    "signerSubject": null,
+    "isOsBinary": null,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "anydesk",
+    "level": "likely",
+    "has": [
+     "signature-not-checked"
+    ]
+   }
+  },
+  {
+   "case": "AnyDesk, valid signature",
+   "row": {
+    "path": "C:\\Users\\Sam Carter\\Downloads\\AnyDesk.exe",
+    "origins": [
+     "user-writable"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": "AnyDesk Software GmbH",
+    "product": "AnyDesk",
+    "description": null,
+    "originalFilename": "AnyDesk.exe",
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "AnyDesk Software GmbH",
+    "signerSubject": "CN=AnyDesk Software GmbH",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "anydesk",
+    "level": "certain",
+    "has": [
+     "signer-only"
+    ]
+   }
+  },
+  {
+   "case": "AnyDesk file that has gone",
+   "row": {
+    "path": "C:\\Users\\Sam Carter\\Downloads\\AnyDesk.exe",
+    "origins": [
+     "autorun"
+    ],
+    "exists": false,
+    "cloudOnly": false,
+    "sizeBytes": null,
+    "company": null,
+    "product": null,
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "NotChecked",
+    "signerName": null,
+    "signerSubject": null,
+    "isOsBinary": null,
+    "zoneText": null,
+    "dates": []
+   },
+   "expect": {
+    "tool": "anydesk",
+    "level": "likely"
+   }
+  },
+  {
+   "case": "TeamViewer QuickSupport",
+   "row": {
+    "path": "C:\\Users\\Sam Carter\\Downloads\\TeamViewerQS.exe",
+    "origins": [
+     "user-writable"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": "TeamViewer",
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "TeamViewer Germany GmbH",
+    "signerSubject": "CN=TeamViewer Germany GmbH",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "teamviewer",
+    "level": "certain",
+    "has": [
+     "signer-only"
+    ]
+   }
+  },
+  {
+   "case": "Named TeamViewer but signed by a stranger",
+   "row": {
+    "path": "C:\\Users\\Sam Carter\\Downloads\\TeamViewer.exe",
+    "origins": [
+     "user-writable"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": "TeamViewer",
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "Northwind Example Ltd",
+    "signerSubject": "CN=Northwind Example Ltd",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "teamviewer",
+    "level": "strong",
+    "has": [
+     "signer-not-listed"
+    ],
+    "hasNot": [
+     "signer-only"
+    ]
+   }
+  },
+  {
+   "case": "Syncro agent",
+   "row": {
+    "path": "C:\\ProgramData\\Syncro\\bin\\Syncro.Overmind.Service.exe",
+    "origins": [
+     "service"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": null,
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "Servably, Inc.",
+    "signerSubject": "CN=\"Servably, Inc.\", O=\"Servably, Inc.\", L=Example City, C=US",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "syncro",
+    "tier": 3,
+    "level": "certain",
+    "ownerCheck": "syncro",
+    "remoteControl": true,
+    "has": [
+     "signer-only"
+    ]
+   }
+  },
+  {
+   "case": "Syncro agent, signer written without the comma",
+   "row": {
+    "path": "C:\\ProgramData\\Syncro\\bin\\Syncro.Service.exe",
+    "origins": [
+     "service"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": null,
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "Servably Inc.",
+    "signerSubject": "CN=Servably Inc.",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "syncro",
+    "level": "certain",
+    "ownerCheck": "syncro"
+   }
+  },
+  {
+   "case": "Syncro agent, signer only in the certificate subject",
+   "row": {
+    "path": "C:\\ProgramData\\Syncro\\bin\\Syncro.Service.exe",
+    "origins": [
+     "service"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": null,
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": null,
+    "signerSubject": "CN=\"Servably, Inc.\", O=\"Servably, Inc.\", C=US",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "syncro",
+    "level": "certain"
+   }
+  },
+  {
+   "case": "Called Zoom, signed by a remote-control maker",
+   "row": {
+    "path": "C:\\Users\\Sam Carter\\Downloads\\Zoom_Update.exe",
+    "origins": [
+     "user-writable"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": "ScreenConnect Software",
+    "product": "ScreenConnect",
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "ConnectWise, LLC",
+    "signerSubject": "CN=ConnectWise, LLC",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "screenconnect",
+    "level": "certain",
+    "finding": true,
+    "disguised": true,
+    "claimsToBe": "zoom",
+    "has": [
+     "name-signer-disagree"
+    ]
+   }
+  },
+  {
+   "case": "Called a Teams meeting, signed by an RMM maker",
+   "row": {
+    "path": "C:\\Users\\Sam Carter\\Downloads\\Teams-Meeting-Setup.exe",
+    "origins": [
+     "user-writable"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": null,
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "Atera Networks Ltd",
+    "signerSubject": "CN=Atera Networks Ltd",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "atera",
+    "level": "certain",
+    "disguised": true,
+    "claimsToBe": "microsoft-teams",
+    "has": [
+     "name-signer-disagree",
+     "signer-only"
+    ]
+   }
+  },
+  {
+   "case": "Called zoom.exe, signed by a maker with several products",
+   "row": {
+    "path": "C:\\Users\\Sam Carter\\Downloads\\zoom.exe",
+    "origins": [
+     "user-writable"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": null,
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "GoTo Technologies USA, LLC",
+    "signerSubject": "CN=GoTo Technologies USA, LLC",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "level": "weak",
+    "finding": true,
+    "disguised": true,
+    "claimsToBe": "zoom",
+    "remoteControl": true
+   }
+  },
+  {
+   "case": "Real Zoom",
+   "row": {
+    "path": "C:\\Users\\Sam Carter\\AppData\\Roaming\\Zoom\\bin\\Zoom.exe",
+    "origins": [
+     "process"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": "Zoom Workplace",
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "Zoom Video Communications, Inc.",
+    "signerSubject": "CN=Zoom Video Communications, Inc.",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "zoom",
+    "tier": 4,
+    "remoteControl": false,
+    "offerRemoval": false,
+    "disguised": false,
+    "wording": "context",
+    "has": [
+     "context-only"
+    ]
+   }
+  },
+  {
+   "case": "GoTo Meeting is not a lure for the word meet",
+   "row": {
+    "path": "C:\\Users\\Sam Carter\\Downloads\\GoToMeeting Opener.exe",
+    "origins": [
+     "user-writable"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": null,
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "GoTo Technologies USA, LLC",
+    "signerSubject": "CN=GoTo Technologies USA, LLC",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "level": "weak",
+    "finding": false,
+    "disguised": false
+   }
+  },
+  {
+   "case": "Chrome itself",
+   "row": {
+    "path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "origins": [
+     "process"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": "Google LLC",
+    "product": "Google Chrome",
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "Google LLC",
+    "signerSubject": "CN=Google LLC",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": null
+   }
+  },
+  {
+   "case": "Chrome Remote Desktop host",
+   "row": {
+    "path": "C:\\Program Files (x86)\\Google\\Chrome Remote Desktop\\131.0.6778.9\\remoting_host.exe",
+    "origins": [
+     "service"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": "Google LLC",
+    "product": "Chrome Remote Desktop",
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "Google LLC",
+    "signerSubject": "CN=Google LLC",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "chrome-remote-desktop",
+    "level": "certain",
+    "has": [
+     "signer-shared"
+    ]
+   }
+  },
+  {
+   "case": "Quick Assist (Store app)",
+   "row": {
+    "path": "C:\\Program Files\\WindowsApps\\MicrosoftCorporationII.QuickAssist_2.0.35.0_x64__8wekyb3d8bbwe\\Microsoft.RemoteAssistance.QuickAssist\\QuickAssist.exe",
+    "origins": [
+     "process"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": null,
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "Microsoft Corporation",
+    "signerSubject": "CN=Microsoft Corporation",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "quick-assist",
+    "tier": 1,
+    "level": "certain"
+   }
+  },
+  {
+   "case": "WebView2 inside a remote tool folder",
+   "row": {
+    "path": "C:\\Program Files\\RustDesk\\msedgewebview2.exe",
+    "origins": [
+     "tool-folder"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": null,
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "Microsoft Corporation",
+    "signerSubject": "CN=Microsoft Corporation",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": null
+   }
+  },
+  {
+   "case": "Alpemix, signer with Turkish letters",
+   "row": {
+    "path": "C:\\Users\\Sam Carter\\Desktop\\Alpemix.exe",
+    "origins": [
+     "user-writable"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": null,
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "TEKNOPARS B\u0130L\u0130\u015e\u0130M TEKNOLOJ\u0130LER\u0130 SANAY\u0130 VE T\u0130CARET LTD.\u015eT\u0130.",
+    "signerSubject": "CN=TEKNOPARS B\u0130L\u0130\u015e\u0130M TEKNOLOJ\u0130LER\u0130 SANAY\u0130 VE T\u0130CARET LTD.\u015eT\u0130.",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "alpemix",
+    "level": "certain"
+   }
+  },
+  {
+   "case": "NoMachine, signer written with an accent",
+   "row": {
+    "path": "C:\\Program Files\\NoMachine\\bin\\nxplayer.exe",
+    "origins": [
+     "user-writable"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": null,
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "NoMachine S.\u00e0 r.l",
+    "signerSubject": "CN=NoMachine S.\u00e0 r.l",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "nomachine",
+    "level": "certain",
+    "has": [
+     "signer-only"
+    ]
+   }
+  },
+  {
+   "case": "Teramind hiding as dwm.exe in its own folder",
+   "row": {
+    "path": "C:\\ProgramData\\{4CEC2908-5CE4-48F0-A717-8FC833D8017A}\\dwm.exe",
+    "origins": [
+     "service"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": null,
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "NotSigned",
+    "signerName": null,
+    "signerSubject": null,
+    "isOsBinary": null,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "teramind",
+    "tier": 2,
+    "level": "likely",
+    "has": [
+     "folder"
+    ],
+    "hasNot": [
+     "file-name"
+    ]
+   }
+  },
+  {
+   "case": "ngrok tunnel",
+   "row": {
+    "path": "C:\\Users\\Sam Carter\\Downloads\\ngrok.exe",
+    "origins": [
+     "user-writable"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": null,
+    "product": null,
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "Ngrok, Inc.",
+    "signerSubject": "CN=Ngrok, Inc.",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": "ngrok",
+    "tier": 4,
+    "remoteControl": false,
+    "offerRemoval": false,
+    "wording": "context"
+   }
+  },
+  {
+   "case": "Something ordinary",
+   "row": {
+    "path": "C:\\Program Files\\Photo Tidy\\PhotoTidy.exe",
+    "origins": [
+     "process"
+    ],
+    "exists": true,
+    "cloudOnly": false,
+    "sizeBytes": 5120000,
+    "company": "Northwind Example Ltd",
+    "product": "Photo Tidy",
+    "description": null,
+    "originalFilename": null,
+    "fileVersion": null,
+    "sigStatus": "Valid",
+    "signerName": "Northwind Example Ltd",
+    "signerSubject": "CN=Northwind Example Ltd",
+    "isOsBinary": false,
+    "zoneText": null,
+    "dates": [
+     {
+      "utc": "2026-12-10T14:01:55Z",
+      "source": "file-created"
+     },
+     {
+      "utc": "2026-12-10T14:01:58Z",
+      "source": "file-modified"
+     }
+    ]
+   },
+   "expect": {
+    "tool": null
+   }
+  }
+ ]
+}

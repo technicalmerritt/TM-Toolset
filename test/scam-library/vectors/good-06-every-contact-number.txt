@@ -1,0 +1,11 @@
+[pack]
+format=tm-backed-scam-pack
+version=1
+made=2026-12
+[tips]
+tip1=Not sure a caller is from the shop? Hang up and ring us back on 01923 549008.
+tip2=Ring your bank on 159. If it is an emergency ring 999. For the police when it is not urgent ring 101.
+tip3=Report it to Report Fraud on 0300 123 2040. You can also ask Citizens Advice on 0808 223 1133.
+tip4=Forward scam texts to 7726. Forward fake tax texts to 60599. The FCA helpline is 0800 111 6768.
+[check]
+sha256=a012ed03f9876053003ea415e0f11c5c0b5e4b72fed89317e60f0a10f01602ce

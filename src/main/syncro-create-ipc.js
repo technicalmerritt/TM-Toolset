@@ -49,6 +49,8 @@ function register(ipcMain, deps) {
   const settings = deps.settings;
   const syncro = deps.syncro;
   const log = typeof deps.tmLog === 'function' ? deps.tmLog : () => {};
+  // Scam recovery: while a scam job is open on this PC, Syncro writes are refused (null: go ahead).
+  const scamGate = typeof deps.scamGate === 'function' ? deps.scamGate : async () => null;
   const now = typeof deps.now === 'function' ? deps.now : Date.now;
 
   const NOT_SET = { ok: false, error: 'Syncro is not set up yet. Add your subdomain and API token in Settings, then try again.' };
@@ -109,6 +111,7 @@ function register(ipcMain, deps) {
   }));
 
   ipcMain.handle('syncro:createTicket', wrap('syncro:createTicket', async (c, a) => {
+    const scamRefused = await scamGate(); if (scamRefused) return scamRefused;
     const requestId = typeof a.requestId === 'string' ? a.requestId.toLowerCase() : '';
     if (!UUID_RE.test(requestId)) return { ok: false, error: 'The request could not be checked. Close the panel and start again.' };
 

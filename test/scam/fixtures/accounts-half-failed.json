@@ -1,0 +1,337 @@
+{
+  "schema": 1,
+  "collector": "accounts",
+  "collectorVersion": "1.0.0",
+  "generatedAtUtc": "2026-12-20T10:25:00Z",
+  "input": {
+    "sinceUtc": "2026-12-09T14:00:00Z",
+    "profileSid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+    "mode": "scan",
+    "toolNameGiven": false
+  },
+  "host": {
+    "computerName": "DESKTOP-7Q2K",
+    "isAdmin": true,
+    "languageMode": "FullLanguage",
+    "psVersion": "5.1.26100.1",
+    "processArch": "AMD64",
+    "osArch": "AMD64",
+    "pointerSize": 8,
+    "osBuild": 26200,
+    "lastBootUtc": "2026-12-19T08:00:00Z",
+    "utcOffsetMinutes": 0
+  },
+  "profile": {
+    "sid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+    "path": "C:\\Users\\Sam Carter",
+    "pathExists": true,
+    "hiveLoaded": true
+  },
+  "checks": [
+    {
+      "id": "accounts.local",
+      "status": "ok",
+      "rows": [
+        {
+          "sid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+          "name": "Sam Carter",
+          "accountExists": true,
+          "enabled": true,
+          "source": "microsoft",
+          "passwordRequired": true,
+          "hiddenFromSignIn": false,
+          "hasProfile": true,
+          "profilePath": "C:\\Users\\Sam Carter",
+          "isChosen": true,
+          "isRunningAs": false,
+          "dates": [
+            {
+              "utc": "2024-03-02T11:00:00Z",
+              "source": "folder-created"
+            },
+            {
+              "utc": "2025-06-01T19:20:00Z",
+              "source": "password-set"
+            },
+            {
+              "utc": "2026-12-19T09:00:00Z",
+              "source": "account-last-logon"
+            }
+          ]
+        },
+        {
+          "sid": "S-1-5-21-1111111111-2222222222-3333333333-1002",
+          "name": "TM Technician",
+          "accountExists": true,
+          "enabled": true,
+          "source": "local",
+          "passwordRequired": true,
+          "hiddenFromSignIn": false,
+          "hasProfile": true,
+          "profilePath": "C:\\Users\\TM Technician",
+          "isChosen": false,
+          "isRunningAs": true,
+          "dates": [
+            {
+              "utc": "2025-02-10T10:00:00Z",
+              "source": "folder-created"
+            },
+            {
+              "utc": "2025-02-10T10:00:00Z",
+              "source": "password-set"
+            }
+          ]
+        },
+        {
+          "accountExists": true,
+          "source": "local",
+          "passwordRequired": true,
+          "hiddenFromSignIn": false,
+          "hasProfile": false,
+          "profilePath": null,
+          "isChosen": false,
+          "isRunningAs": false,
+          "dates": [],
+          "sid": "S-1-5-21-1111111111-2222222222-3333333333-500",
+          "name": "Administrator",
+          "enabled": false
+        },
+        {
+          "accountExists": true,
+          "source": "local",
+          "passwordRequired": true,
+          "hiddenFromSignIn": false,
+          "hasProfile": false,
+          "profilePath": null,
+          "isChosen": false,
+          "isRunningAs": false,
+          "dates": [],
+          "sid": "S-1-5-21-1111111111-2222222222-3333333333-501",
+          "name": "Guest",
+          "enabled": false
+        },
+        {
+          "accountExists": true,
+          "source": "local",
+          "passwordRequired": true,
+          "hiddenFromSignIn": false,
+          "hasProfile": false,
+          "profilePath": null,
+          "isChosen": false,
+          "isRunningAs": false,
+          "dates": [],
+          "sid": "S-1-5-21-1111111111-2222222222-3333333333-503",
+          "name": "DefaultAccount",
+          "enabled": false
+        },
+        {
+          "accountExists": true,
+          "source": "local",
+          "passwordRequired": true,
+          "hiddenFromSignIn": false,
+          "hasProfile": false,
+          "profilePath": null,
+          "isChosen": false,
+          "isRunningAs": false,
+          "dates": [],
+          "sid": "S-1-5-21-1111111111-2222222222-3333333333-504",
+          "name": "WDAGUtilityAccount",
+          "enabled": false
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "accounts.groups",
+      "status": "failed",
+      "rows": [],
+      "coverageFrom": null,
+      "ms": 40,
+      "error": "error: The group could not be read."
+    },
+    {
+      "id": "accounts.audit",
+      "status": "failed",
+      "rows": [],
+      "coverageFrom": null,
+      "ms": 40,
+      "error": "access-denied: auditpol was refused."
+    },
+    {
+      "id": "accounts.events",
+      "status": "ok",
+      "rows": [
+        {
+          "eventId": 4738,
+          "targetSid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+          "targetName": "Sam Carter",
+          "subjectSid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+          "subjectName": "Sam Carter",
+          "groupSid": null,
+          "memberSid": null,
+          "dates": [
+            {
+              "utc": "2026-12-11T08:00:00Z",
+              "source": "event-time"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": "2026-11-01T08:00:00Z",
+      "ms": 20,
+      "error": null,
+      "truncated": true
+    },
+    {
+      "id": "accounts.signins",
+      "status": "timedOut",
+      "rows": [],
+      "coverageFrom": null,
+      "ms": 45000,
+      "error": "budget: The check ran past its time."
+    },
+    {
+      "id": "accounts.remotesignins",
+      "status": "empty",
+      "rows": [],
+      "coverageFrom": "2026-11-01T08:00:00Z",
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "accounts.logscleared",
+      "status": "empty",
+      "rows": [],
+      "coverageFrom": "2026-11-01T08:00:00Z",
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "accounts.autologon",
+      "status": "ok",
+      "rows": [
+        {
+          "settingId": "autologon.enabled",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "autologon.user",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "autologon.domain",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "autologon.count",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "autologon.force",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        },
+        {
+          "settingId": "autologon.password",
+          "scope": "machine",
+          "present": false,
+          "valueKind": null,
+          "number": null,
+          "text": null,
+          "textCut": false,
+          "dates": []
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "accounts.proxy",
+      "status": "failed",
+      "rows": [],
+      "coverageFrom": null,
+      "ms": 40,
+      "error": "error: The value could not be read."
+    },
+    {
+      "id": "accounts.hosts",
+      "status": "failed",
+      "rows": [],
+      "coverageFrom": null,
+      "ms": 40,
+      "error": "access-denied: The hosts file could not be opened."
+    },
+    {
+      "id": "accounts.dns",
+      "status": "ok",
+      "rows": [
+        {
+          "interfaceGuid": "{0A1B2C3D-0000-4000-8000-000000000003}",
+          "interfaceAlias": "Wi-Fi",
+          "family": "ipv4",
+          "staticServers": [],
+          "dhcpServers": [
+            "192.168.1.1"
+          ],
+          "dates": [
+            {
+              "utc": "2026-09-14T10:00:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "accounts.portproxy",
+      "status": "empty",
+      "rows": [],
+      "coverageFrom": null,
+      "ms": 20,
+      "error": null
+    },
+    {
+      "id": "accounts.extensions",
+      "status": "failed",
+      "rows": [],
+      "coverageFrom": null,
+      "ms": 40,
+      "error": "hive-not-loaded: The account's folder could not be opened."
+    }
+  ]
+}

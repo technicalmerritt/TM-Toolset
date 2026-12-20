@@ -1,0 +1,53 @@
+{
+  "about": "A business PC: used for the customer's employer. A caller said they were from a well-known technology company; the customer is not sure whether anyone connected. Nothing paid. Synthetic.",
+  "judgeFrom": "case-clean-pc.json",
+  "typeId": "microsoft-cold-call",
+  "answers": {
+    "pretendedToBe": "tech-company",
+    "pretendedName": "Microsoft",
+    "channel": "cold-call",
+    "connected": "not-sure",
+    "paymentMethod": "none",
+    "lossBand": "none",
+    "seen": [],
+    "phoneInvolved": false,
+    "workUse": "employer"
+  },
+  "job": {
+    "v": 1,
+    "jobId": "scam-20261220T100000Z-5e6f7a8b",
+    "state": "open",
+    "createdUtc": "2026-12-20T10:00:00Z",
+    "updatedUtc": "2026-12-20T10:45:00Z",
+    "cleanUtc": null,
+    "closedUtc": null,
+    "closedAs": null,
+    "pcKey": "cc561e6b1c1253e4",
+    "computerName": "DESKTOP-7Q2K",
+    "profileSid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+    "profileName": "sam",
+    "sinceUtc": "2026-12-10T09:00:00Z",
+    "ticketNumber": 48213,
+    "scans": 1,
+    "journalSeq": 0,
+    "syncro": {
+      "notePostedUtc": null
+    },
+    "purgeAfterUtc": null
+  },
+  "technician": {
+    "name": "Alex Green",
+    "observed": {}
+  },
+  "options": {
+    "reportDateUtc": "2026-12-20T10:45:00Z",
+    "utcOffsetMinutes": 0,
+    "customerName": "Sam Carter",
+    "computer": {
+      "model": "HP Laptop 15",
+      "serial": "5CG1234ABC",
+      "windows": "Windows 11 Pro 24H2"
+    }
+  },
+  "journal": []
+}

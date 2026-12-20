@@ -1,0 +1,412 @@
+{
+  "about": "The same ordinary PC, but nine of the sixteen checks failed, timed out or were skipped (the chosen account was not signed in, Windows was not keeping its run records, a time budget ran out). Nothing was found, and that must NOT read as \"nothing found\".",
+  "note": "Synthetic.",
+  "input": {
+    "sinceUtc": "2026-12-10T09:00:00Z",
+    "scanUtc": "2026-12-20T10:30:00Z",
+    "host": {
+      "computerName": "DESKTOP-7Q2K",
+      "isAdmin": true,
+      "languageMode": "FullLanguage",
+      "psVersion": "5.1.26100.1",
+      "processArch": "AMD64",
+      "osArch": "AMD64",
+      "pointerSize": 8,
+      "osBuild": 26100,
+      "lastBootUtc": "2026-12-20T08:00:00Z",
+      "utcOffsetMinutes": 0
+    },
+    "profile": {
+      "sid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+      "path": "C:\\Users\\Sam Carter",
+      "pathExists": true,
+      "hiveLoaded": false
+    },
+    "syncroMatched": null,
+    "typedName": null
+  },
+  "checks": [
+    {
+      "id": "quick.online",
+      "status": "ok",
+      "rows": [
+        {
+          "interfaceAlias": "Wi-Fi",
+          "media": "wifi",
+          "connectivity": "internet"
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 103,
+      "error": null
+    },
+    {
+      "id": "quick.processes",
+      "status": "ok",
+      "rows": [
+        {
+          "pid": 4012,
+          "name": "explorer.exe",
+          "path": "C:\\Windows\\explorer.exe",
+          "sessionId": 1,
+          "ownerSid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+          "company": "Microsoft Corporation",
+          "product": "Microsoft Windows Operating System",
+          "description": null,
+          "originalFilename": null,
+          "fileVersion": null,
+          "sigStatus": "Valid",
+          "signerName": "Microsoft Windows",
+          "signerSubject": "CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+          "isOsBinary": true,
+          "dates": [
+            {
+              "utc": "2026-12-20T08:01:10Z",
+              "source": "process-start"
+            }
+          ]
+        },
+        {
+          "pid": 5120,
+          "name": "firefox.exe",
+          "path": "C:\\Program Files\\Mozilla Firefox\\firefox.exe",
+          "sessionId": 1,
+          "ownerSid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+          "company": "Mozilla Corporation",
+          "product": "Firefox",
+          "description": "Firefox",
+          "originalFilename": "firefox.exe",
+          "fileVersion": "133.0",
+          "sigStatus": "Valid",
+          "signerName": "Mozilla Corporation",
+          "signerSubject": "CN=Mozilla Corporation, O=Mozilla Corporation, L=San Francisco, S=California, C=US",
+          "isOsBinary": false,
+          "dates": [
+            {
+              "utc": "2026-12-20T09:40:02Z",
+              "source": "process-start"
+            }
+          ]
+        },
+        {
+          "pid": 2100,
+          "name": "spoolsv.exe",
+          "path": "C:\\Windows\\System32\\spoolsv.exe",
+          "sessionId": 0,
+          "ownerSid": "S-1-5-18",
+          "company": "Microsoft Corporation",
+          "product": "Microsoft Windows Operating System",
+          "description": null,
+          "originalFilename": null,
+          "fileVersion": null,
+          "sigStatus": "Valid",
+          "signerName": "Microsoft Windows",
+          "signerSubject": "CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+          "isOsBinary": true,
+          "dates": [
+            {
+              "utc": "2026-12-20T08:01:10Z",
+              "source": "process-start"
+            }
+          ]
+        },
+        {
+          "pid": 7300,
+          "name": "powershell.exe",
+          "path": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+          "sessionId": 1,
+          "ownerSid": "S-1-5-21-1111111111-2222222222-3333333333-500",
+          "company": "Microsoft Corporation",
+          "product": "Microsoft Windows Operating System",
+          "description": null,
+          "originalFilename": null,
+          "fileVersion": null,
+          "sigStatus": "Valid",
+          "signerName": "Microsoft Windows",
+          "signerSubject": "CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+          "isOsBinary": true,
+          "dates": [
+            {
+              "utc": "2026-12-20T10:29:40Z",
+              "source": "process-start"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 112,
+      "error": null
+    },
+    {
+      "id": "quick.services",
+      "status": "ok",
+      "rows": [
+        {
+          "name": "Spooler",
+          "displayName": "Print Spooler",
+          "pid": 2100,
+          "startMode": "auto",
+          "account": "LocalSystem",
+          "exePath": "C:\\Windows\\System32\\spoolsv.exe"
+        },
+        {
+          "name": "Dnscache",
+          "displayName": "DNS Client",
+          "pid": 1320,
+          "startMode": "auto",
+          "account": "LocalSystem",
+          "exePath": "C:\\Windows\\System32\\dnsrslvr.dll"
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 106,
+      "error": null
+    },
+    {
+      "id": "remote.uninstall",
+      "status": "failed",
+      "rows": [
+        {
+          "hive": "HKLM64",
+          "keyName": "Mozilla Firefox 133.0 (x64 en-GB)",
+          "displayName": "Mozilla Firefox (x64 en-GB)",
+          "publisher": "Mozilla",
+          "displayVersion": null,
+          "installLocation": "C:\\Program Files\\Mozilla Firefox",
+          "uninstallString": null,
+          "systemComponent": false,
+          "dates": [
+            {
+              "utc": "2026-11-28T00:00:00Z",
+              "source": "uninstall-installdate"
+            },
+            {
+              "utc": "2026-11-28T18:20:11Z",
+              "source": "reg-key-lastwrite"
+            },
+            {
+              "utc": "2024-05-03T11:02:40Z",
+              "source": "folder-created"
+            }
+          ]
+        },
+        {
+          "hive": "HKLM64",
+          "keyName": "7-Zip",
+          "displayName": "7-Zip 24.08 (x64)",
+          "publisher": "Igor Pavlov",
+          "displayVersion": null,
+          "installLocation": "C:\\Program Files\\7-Zip",
+          "uninstallString": null,
+          "systemComponent": false,
+          "dates": [
+            {
+              "utc": "2024-09-12T16:45:00Z",
+              "source": "reg-key-lastwrite"
+            },
+            {
+              "utc": "2024-09-12T16:44:30Z",
+              "source": "folder-created"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 40,
+      "error": "hive-not-loaded: the account is not signed in"
+    },
+    {
+      "id": "remote.services",
+      "status": "ok",
+      "rows": [
+        {
+          "name": "Spooler",
+          "displayName": "Print Spooler",
+          "state": "running",
+          "startMode": "auto",
+          "account": "LocalSystem",
+          "imagePath": "\"C:\\Windows\\System32\\spoolsv.exe\"",
+          "exePath": "C:\\Windows\\System32\\spoolsv.exe",
+          "exeExists": true,
+          "dates": [
+            {
+              "utc": "2024-05-01T08:00:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "name": "Dnscache",
+          "displayName": "DNS Client",
+          "state": "running",
+          "startMode": "auto",
+          "account": "NT AUTHORITY\\NetworkService",
+          "imagePath": "\"C:\\Windows\\System32\\dnsrslvr.dll\"",
+          "exePath": "C:\\Windows\\System32\\dnsrslvr.dll",
+          "exeExists": true,
+          "dates": [
+            {
+              "utc": "2024-05-01T08:00:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 106,
+      "error": null
+    },
+    {
+      "id": "remote.autoruns",
+      "status": "failed",
+      "rows": [],
+      "coverageFrom": null,
+      "ms": 40,
+      "error": "hive-not-loaded"
+    },
+    {
+      "id": "remote.files",
+      "status": "timedOut",
+      "rows": [
+        {
+          "path": "C:\\Program Files\\Mozilla Firefox\\firefox.exe",
+          "origins": [
+            "process",
+            "uninstall"
+          ],
+          "exists": true,
+          "cloudOnly": false,
+          "sizeBytes": 1048576,
+          "company": "Mozilla Corporation",
+          "product": "Firefox",
+          "description": "Firefox",
+          "originalFilename": "firefox.exe",
+          "fileVersion": "133.0",
+          "sigStatus": "Valid",
+          "signerName": "Mozilla Corporation",
+          "signerSubject": "CN=Mozilla Corporation, O=Mozilla Corporation, L=San Francisco, S=California, C=US",
+          "isOsBinary": false,
+          "zoneText": null,
+          "dates": [
+            {
+              "utc": "2026-11-28T18:19:50Z",
+              "source": "file-created"
+            },
+            {
+              "utc": "2026-11-20T03:12:00Z",
+              "source": "file-modified"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 40,
+      "error": "budget: stopped after 90 s"
+    },
+    {
+      "id": "remote.prefetch",
+      "status": "failed",
+      "rows": [],
+      "coverageFrom": null,
+      "ms": 40,
+      "error": "source-off: SysMain is disabled"
+    },
+    {
+      "id": "remote.toollogs",
+      "status": "failed",
+      "rows": [],
+      "coverageFrom": null,
+      "ms": 40,
+      "error": "access-denied"
+    },
+    {
+      "id": "remote.syncro",
+      "status": "empty",
+      "rows": [],
+      "coverageFrom": null,
+      "ms": 100,
+      "error": null
+    },
+    {
+      "id": "newprog.uninstall",
+      "status": "failed",
+      "rows": [],
+      "coverageFrom": null,
+      "ms": 40,
+      "error": "hive-not-loaded"
+    },
+    {
+      "id": "newprog.services",
+      "status": "empty",
+      "rows": [],
+      "coverageFrom": "2026-09-15T06:00:00Z",
+      "ms": 100,
+      "error": null
+    },
+    {
+      "id": "newprog.files",
+      "status": "failed",
+      "rows": [],
+      "coverageFrom": null,
+      "ms": 40,
+      "error": "profile-missing"
+    },
+    {
+      "id": "newprog.prefetch",
+      "status": "failed",
+      "rows": [],
+      "coverageFrom": null,
+      "ms": 40,
+      "error": "source-off: SysMain is disabled"
+    },
+    {
+      "id": "newprog.pca",
+      "status": "skipped",
+      "rows": [],
+      "coverageFrom": null,
+      "ms": 40,
+      "error": "not-applicable"
+    },
+    {
+      "id": "newprog.firewall",
+      "status": "ok",
+      "rows": [
+        {
+          "ruleId": "{0F1E2D3C-0001-4A5B-8C9D-000000000001}",
+          "name": "Firefox (C:\\Program Files\\Mozilla Firefox)",
+          "action": "allow",
+          "direction": "in",
+          "active": true,
+          "appPath": "C:\\Program Files\\Mozilla Firefox\\firefox.exe",
+          "appExists": true,
+          "queryUser": false,
+          "dates": []
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 103,
+      "error": null
+    }
+  ],
+  "expect": {
+    "needsDecision": 0,
+    "couldNotCheck": 9,
+    "clear": 7,
+    "headline": "could-not-check",
+    "reinstall": "offer",
+    "reinstallReasons": [
+      "checks-could-not-run"
+    ],
+    "failedIds": [
+      "remote.uninstall",
+      "remote.autoruns",
+      "remote.files",
+      "remote.prefetch",
+      "remote.toollogs",
+      "newprog.uninstall",
+      "newprog.files",
+      "newprog.prefetch",
+      "newprog.pca"
+    ]
+  }
+}

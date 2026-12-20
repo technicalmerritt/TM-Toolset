@@ -1,0 +1,11 @@
+[pack]
+format=tm-backed-scam-pack
+version=1
+made=2026-12
+[tips]
+tip1=Windows 10 and Windows 11 both warn you before a program is installed. Read the warning.
+tip2=Turn on 2-step verification. Hold Alt and press F4 to close a stuck page.
+tip3=For credit-card purchases over 100 pounds, ask about Section 75. A bank can hold a payment for up to 4 working days.
+tip4=Fake O2 texts are common. Since 2025 Report Fraud has been the place to report them.
+[check]
+sha256=5662a6049166a6c59cd3242f35dbac74cadcd7d779d5bc55e4d8b78c1dd4df10

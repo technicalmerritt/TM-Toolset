@@ -1,0 +1,885 @@
+{
+  "about": "A Syncro agent (with its Splashtop) was installed on 10 Dec 2026 and reports to a Syncro account that is not the shop's. Scammers have used Syncro itself, so \"is Syncro\" must not mean \"is ours\".",
+  "note": "Synthetic. \"someone-else-example\" stands in for the other account's subdomain: it must never appear in anything judge.js returns. The main process, not judge.js, compares subdomains and passes syncroMatched false.",
+  "input": {
+    "sinceUtc": "2026-12-10T09:00:00Z",
+    "scanUtc": "2026-12-20T10:30:00Z",
+    "host": {
+      "computerName": "DESKTOP-7Q2K",
+      "isAdmin": true,
+      "languageMode": "FullLanguage",
+      "psVersion": "5.1.26100.1",
+      "processArch": "AMD64",
+      "osArch": "AMD64",
+      "pointerSize": 8,
+      "osBuild": 26100,
+      "lastBootUtc": "2026-12-20T08:00:00Z",
+      "utcOffsetMinutes": 0
+    },
+    "profile": {
+      "sid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+      "path": "C:\\Users\\Sam Carter",
+      "pathExists": true,
+      "hiveLoaded": true
+    },
+    "syncroMatched": false,
+    "typedName": null
+  },
+  "checks": [
+    {
+      "id": "quick.online",
+      "status": "ok",
+      "rows": [
+        {
+          "interfaceAlias": "Wi-Fi",
+          "media": "wifi",
+          "connectivity": "internet"
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 103,
+      "error": null
+    },
+    {
+      "id": "quick.processes",
+      "status": "ok",
+      "rows": [
+        {
+          "pid": 4012,
+          "name": "explorer.exe",
+          "path": "C:\\Windows\\explorer.exe",
+          "sessionId": 1,
+          "ownerSid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+          "company": "Microsoft Corporation",
+          "product": "Microsoft Windows Operating System",
+          "description": null,
+          "originalFilename": null,
+          "fileVersion": null,
+          "sigStatus": "Valid",
+          "signerName": "Microsoft Windows",
+          "signerSubject": "CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+          "isOsBinary": true,
+          "dates": [
+            {
+              "utc": "2026-12-20T08:01:10Z",
+              "source": "process-start"
+            }
+          ]
+        },
+        {
+          "pid": 5120,
+          "name": "firefox.exe",
+          "path": "C:\\Program Files\\Mozilla Firefox\\firefox.exe",
+          "sessionId": 1,
+          "ownerSid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+          "company": "Mozilla Corporation",
+          "product": "Firefox",
+          "description": "Firefox",
+          "originalFilename": "firefox.exe",
+          "fileVersion": "133.0",
+          "sigStatus": "Valid",
+          "signerName": "Mozilla Corporation",
+          "signerSubject": "CN=Mozilla Corporation, O=Mozilla Corporation, L=San Francisco, S=California, C=US",
+          "isOsBinary": false,
+          "dates": [
+            {
+              "utc": "2026-12-20T09:40:02Z",
+              "source": "process-start"
+            }
+          ]
+        },
+        {
+          "pid": 2100,
+          "name": "spoolsv.exe",
+          "path": "C:\\Windows\\System32\\spoolsv.exe",
+          "sessionId": 0,
+          "ownerSid": "S-1-5-18",
+          "company": "Microsoft Corporation",
+          "product": "Microsoft Windows Operating System",
+          "description": null,
+          "originalFilename": null,
+          "fileVersion": null,
+          "sigStatus": "Valid",
+          "signerName": "Microsoft Windows",
+          "signerSubject": "CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+          "isOsBinary": true,
+          "dates": [
+            {
+              "utc": "2026-12-20T08:01:10Z",
+              "source": "process-start"
+            }
+          ]
+        },
+        {
+          "pid": 7300,
+          "name": "powershell.exe",
+          "path": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+          "sessionId": 1,
+          "ownerSid": "S-1-5-21-1111111111-2222222222-3333333333-500",
+          "company": "Microsoft Corporation",
+          "product": "Microsoft Windows Operating System",
+          "description": null,
+          "originalFilename": null,
+          "fileVersion": null,
+          "sigStatus": "Valid",
+          "signerName": "Microsoft Windows",
+          "signerSubject": "CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+          "isOsBinary": true,
+          "dates": [
+            {
+              "utc": "2026-12-20T10:29:40Z",
+              "source": "process-start"
+            }
+          ]
+        },
+        {
+          "pid": 3410,
+          "name": "Syncro.Service.exe",
+          "path": "C:\\Program Files\\RepairTech\\Syncro\\Syncro.Service.exe",
+          "sessionId": 0,
+          "ownerSid": "S-1-5-18",
+          "company": "Servably, Inc.",
+          "product": "Syncro",
+          "description": "Syncro",
+          "originalFilename": null,
+          "fileVersion": "1.0.190",
+          "sigStatus": "Valid",
+          "signerName": "Servably, Inc.",
+          "signerSubject": "CN=\"Servably, Inc.\", O=\"Servably, Inc.\", L=Seattle, S=Washington, C=US",
+          "isOsBinary": false,
+          "dates": [
+            {
+              "utc": "2026-12-20T08:01:10Z",
+              "source": "process-start"
+            }
+          ]
+        },
+        {
+          "pid": 3620,
+          "name": "SRService.exe",
+          "path": "C:\\Program Files (x86)\\Splashtop\\Splashtop Remote\\Server\\SRService.exe",
+          "sessionId": 0,
+          "ownerSid": "S-1-5-18",
+          "company": "Splashtop Inc.",
+          "product": "Splashtop Streamer",
+          "description": "Splashtop Streamer Service",
+          "originalFilename": null,
+          "fileVersion": "3.7.2.4",
+          "sigStatus": "Valid",
+          "signerName": "Splashtop Inc.",
+          "signerSubject": "CN=Splashtop Inc., O=Splashtop Inc., L=Cupertino, S=California, C=US",
+          "isOsBinary": false,
+          "dates": [
+            {
+              "utc": "2026-12-20T08:01:10Z",
+              "source": "process-start"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 118,
+      "error": null
+    },
+    {
+      "id": "quick.services",
+      "status": "ok",
+      "rows": [
+        {
+          "name": "Spooler",
+          "displayName": "Print Spooler",
+          "pid": 2100,
+          "startMode": "auto",
+          "account": "LocalSystem",
+          "exePath": "C:\\Windows\\System32\\spoolsv.exe"
+        },
+        {
+          "name": "Dnscache",
+          "displayName": "DNS Client",
+          "pid": 1320,
+          "startMode": "auto",
+          "account": "LocalSystem",
+          "exePath": "C:\\Windows\\System32\\dnsrslvr.dll"
+        },
+        {
+          "name": "Syncro",
+          "displayName": "Syncro",
+          "pid": 3410,
+          "startMode": "auto",
+          "account": "LocalSystem",
+          "exePath": "C:\\Program Files\\RepairTech\\Syncro\\Syncro.Service.exe"
+        },
+        {
+          "name": "SplashtopRemoteService",
+          "displayName": "Splashtop Remote Service",
+          "pid": 3620,
+          "startMode": "auto",
+          "account": "LocalSystem",
+          "exePath": "C:\\Program Files (x86)\\Splashtop\\Splashtop Remote\\Server\\SRService.exe"
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 112,
+      "error": null
+    },
+    {
+      "id": "remote.uninstall",
+      "status": "ok",
+      "rows": [
+        {
+          "hive": "HKLM64",
+          "keyName": "Mozilla Firefox 133.0 (x64 en-GB)",
+          "displayName": "Mozilla Firefox (x64 en-GB)",
+          "publisher": "Mozilla",
+          "displayVersion": null,
+          "installLocation": "C:\\Program Files\\Mozilla Firefox",
+          "uninstallString": null,
+          "systemComponent": false,
+          "dates": [
+            {
+              "utc": "2026-11-28T00:00:00Z",
+              "source": "uninstall-installdate"
+            },
+            {
+              "utc": "2026-11-28T18:20:11Z",
+              "source": "reg-key-lastwrite"
+            },
+            {
+              "utc": "2024-05-03T11:02:40Z",
+              "source": "folder-created"
+            }
+          ]
+        },
+        {
+          "hive": "HKLM64",
+          "keyName": "7-Zip",
+          "displayName": "7-Zip 24.08 (x64)",
+          "publisher": "Igor Pavlov",
+          "displayVersion": null,
+          "installLocation": "C:\\Program Files\\7-Zip",
+          "uninstallString": null,
+          "systemComponent": false,
+          "dates": [
+            {
+              "utc": "2024-09-12T16:45:00Z",
+              "source": "reg-key-lastwrite"
+            },
+            {
+              "utc": "2024-09-12T16:44:30Z",
+              "source": "folder-created"
+            }
+          ]
+        },
+        {
+          "hive": "HKLM32",
+          "keyName": "Syncro",
+          "displayName": "Syncro",
+          "publisher": "Servably, Inc.",
+          "displayVersion": null,
+          "installLocation": "C:\\Program Files\\RepairTech\\Syncro",
+          "uninstallString": null,
+          "systemComponent": false,
+          "dates": [
+            {
+              "utc": "2026-12-10T00:00:00Z",
+              "source": "uninstall-installdate"
+            },
+            {
+              "utc": "2026-12-10T15:10:20Z",
+              "source": "reg-key-lastwrite"
+            },
+            {
+              "utc": "2026-12-10T15:10:20Z",
+              "source": "folder-created"
+            }
+          ]
+        },
+        {
+          "hive": "HKLM32",
+          "keyName": "{B7C5EA94-B96A-41F5-BE95-25D78B486678}",
+          "displayName": "Splashtop Streamer",
+          "publisher": "Splashtop Inc.",
+          "displayVersion": null,
+          "installLocation": "C:\\Program Files (x86)\\Splashtop\\Splashtop Remote\\Server",
+          "uninstallString": null,
+          "systemComponent": false,
+          "dates": [
+            {
+              "utc": "2026-12-10T00:00:00Z",
+              "source": "uninstall-installdate"
+            },
+            {
+              "utc": "2026-12-10T15:12:05Z",
+              "source": "reg-key-lastwrite"
+            },
+            {
+              "utc": "2026-12-10T15:12:05Z",
+              "source": "folder-created"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 112,
+      "error": null
+    },
+    {
+      "id": "remote.services",
+      "status": "ok",
+      "rows": [
+        {
+          "name": "Spooler",
+          "displayName": "Print Spooler",
+          "state": "running",
+          "startMode": "auto",
+          "account": "LocalSystem",
+          "imagePath": "\"C:\\Windows\\System32\\spoolsv.exe\"",
+          "exePath": "C:\\Windows\\System32\\spoolsv.exe",
+          "exeExists": true,
+          "dates": [
+            {
+              "utc": "2024-05-01T08:00:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "name": "Dnscache",
+          "displayName": "DNS Client",
+          "state": "running",
+          "startMode": "auto",
+          "account": "NT AUTHORITY\\NetworkService",
+          "imagePath": "\"C:\\Windows\\System32\\dnsrslvr.dll\"",
+          "exePath": "C:\\Windows\\System32\\dnsrslvr.dll",
+          "exeExists": true,
+          "dates": [
+            {
+              "utc": "2024-05-01T08:00:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        },
+        {
+          "name": "Syncro",
+          "displayName": "Syncro",
+          "state": "running",
+          "startMode": "auto",
+          "account": "LocalSystem",
+          "imagePath": "\"C:\\Program Files\\RepairTech\\Syncro\\Syncro.Service.exe\"",
+          "exePath": "C:\\Program Files\\RepairTech\\Syncro\\Syncro.Service.exe",
+          "exeExists": true,
+          "dates": [
+            {
+              "utc": "2026-12-10T15:10:20Z",
+              "source": "reg-key-lastwrite"
+            },
+            {
+              "utc": "2026-12-10T15:10:20Z",
+              "source": "file-created"
+            },
+            {
+              "utc": "2026-12-10T15:10:20Z",
+              "source": "service-7045"
+            }
+          ]
+        },
+        {
+          "name": "SyncroOvermind",
+          "displayName": "SyncroOvermind",
+          "state": "running",
+          "startMode": "auto",
+          "account": "LocalSystem",
+          "imagePath": "\"C:\\Program Files\\RepairTech\\Syncro\\Syncro.Overmind.Service.exe\"",
+          "exePath": "C:\\Program Files\\RepairTech\\Syncro\\Syncro.Overmind.Service.exe",
+          "exeExists": true,
+          "dates": [
+            {
+              "utc": "2026-12-10T15:10:20Z",
+              "source": "reg-key-lastwrite"
+            },
+            {
+              "utc": "2026-12-10T15:10:20Z",
+              "source": "file-created"
+            }
+          ]
+        },
+        {
+          "name": "SplashtopRemoteService",
+          "displayName": "Splashtop Remote Service",
+          "state": "running",
+          "startMode": "auto",
+          "account": "LocalSystem",
+          "imagePath": "\"C:\\Program Files (x86)\\Splashtop\\Splashtop Remote\\Server\\SRService.exe\"",
+          "exePath": "C:\\Program Files (x86)\\Splashtop\\Splashtop Remote\\Server\\SRService.exe",
+          "exeExists": true,
+          "dates": [
+            {
+              "utc": "2026-12-10T15:12:05Z",
+              "source": "reg-key-lastwrite"
+            },
+            {
+              "utc": "2026-12-10T15:12:05Z",
+              "source": "file-created"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 115,
+      "error": null
+    },
+    {
+      "id": "remote.autoruns",
+      "status": "ok",
+      "rows": [
+        {
+          "kind": "run-key",
+          "scope": "machine",
+          "location": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run",
+          "name": "SecurityHealth",
+          "command": "\"C:\\Windows\\System32\\SecurityHealthSystray.exe\"",
+          "exePath": "C:\\Windows\\System32\\SecurityHealthSystray.exe",
+          "exeExists": true,
+          "enabled": true,
+          "dates": [
+            {
+              "utc": "2024-05-01T08:05:00Z",
+              "source": "reg-key-lastwrite"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 103,
+      "error": null
+    },
+    {
+      "id": "remote.files",
+      "status": "ok",
+      "rows": [
+        {
+          "path": "C:\\Program Files\\Mozilla Firefox\\firefox.exe",
+          "origins": [
+            "process",
+            "uninstall"
+          ],
+          "exists": true,
+          "cloudOnly": false,
+          "sizeBytes": 1048576,
+          "company": "Mozilla Corporation",
+          "product": "Firefox",
+          "description": "Firefox",
+          "originalFilename": "firefox.exe",
+          "fileVersion": "133.0",
+          "sigStatus": "Valid",
+          "signerName": "Mozilla Corporation",
+          "signerSubject": "CN=Mozilla Corporation, O=Mozilla Corporation, L=San Francisco, S=California, C=US",
+          "isOsBinary": false,
+          "zoneText": null,
+          "dates": [
+            {
+              "utc": "2026-11-28T18:19:50Z",
+              "source": "file-created"
+            },
+            {
+              "utc": "2026-11-20T03:12:00Z",
+              "source": "file-modified"
+            }
+          ]
+        },
+        {
+          "path": "C:\\Program Files\\7-Zip\\7zFM.exe",
+          "origins": [
+            "uninstall"
+          ],
+          "exists": true,
+          "cloudOnly": false,
+          "sizeBytes": 1048576,
+          "company": "Igor Pavlov",
+          "product": "7-Zip",
+          "description": "7-Zip File Manager",
+          "originalFilename": null,
+          "fileVersion": "24.08",
+          "sigStatus": "NotSigned",
+          "signerName": null,
+          "signerSubject": null,
+          "isOsBinary": false,
+          "zoneText": null,
+          "dates": [
+            {
+              "utc": "2024-09-12T16:44:31Z",
+              "source": "file-created"
+            },
+            {
+              "utc": "2024-08-11T12:00:00Z",
+              "source": "file-modified"
+            }
+          ]
+        },
+        {
+          "path": "C:\\Windows\\System32\\SecurityHealthSystray.exe",
+          "origins": [
+            "autorun"
+          ],
+          "exists": true,
+          "cloudOnly": false,
+          "sizeBytes": 1048576,
+          "company": "Microsoft Corporation",
+          "product": "Microsoft Windows Operating System",
+          "description": null,
+          "originalFilename": null,
+          "fileVersion": null,
+          "sigStatus": "NotChecked",
+          "signerName": null,
+          "signerSubject": null,
+          "isOsBinary": null,
+          "zoneText": null,
+          "dates": [
+            {
+              "utc": "2024-05-01T07:58:00Z",
+              "source": "file-created"
+            },
+            {
+              "utc": "2024-04-01T02:00:00Z",
+              "source": "file-modified"
+            }
+          ]
+        },
+        {
+          "path": "C:\\Program Files\\RepairTech\\Syncro\\Syncro.Service.exe",
+          "origins": [
+            "process",
+            "service",
+            "uninstall"
+          ],
+          "exists": true,
+          "cloudOnly": false,
+          "sizeBytes": 1048576,
+          "company": "Servably, Inc.",
+          "product": "Syncro",
+          "description": "Syncro",
+          "originalFilename": null,
+          "fileVersion": "1.0.190",
+          "sigStatus": "Valid",
+          "signerName": "Servably, Inc.",
+          "signerSubject": "CN=\"Servably, Inc.\", O=\"Servably, Inc.\", L=Seattle, S=Washington, C=US",
+          "isOsBinary": false,
+          "zoneText": null,
+          "dates": [
+            {
+              "utc": "2026-12-10T15:10:20Z",
+              "source": "file-created"
+            },
+            {
+              "utc": "2026-12-10T15:10:20Z",
+              "source": "file-modified"
+            }
+          ]
+        },
+        {
+          "path": "C:\\Program Files (x86)\\Splashtop\\Splashtop Remote\\Server\\SRService.exe",
+          "origins": [
+            "process",
+            "service",
+            "uninstall"
+          ],
+          "exists": true,
+          "cloudOnly": false,
+          "sizeBytes": 1048576,
+          "company": "Splashtop Inc.",
+          "product": "Splashtop Streamer",
+          "description": "Splashtop Streamer Service",
+          "originalFilename": null,
+          "fileVersion": "3.7.2.4",
+          "sigStatus": "Valid",
+          "signerName": "Splashtop Inc.",
+          "signerSubject": "CN=Splashtop Inc., O=Splashtop Inc., L=Cupertino, S=California, C=US",
+          "isOsBinary": false,
+          "zoneText": null,
+          "dates": [
+            {
+              "utc": "2026-12-10T15:12:05Z",
+              "source": "file-created"
+            },
+            {
+              "utc": "2026-12-10T15:12:05Z",
+              "source": "file-modified"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 115,
+      "error": null
+    },
+    {
+      "id": "remote.prefetch",
+      "status": "ok",
+      "rows": [
+        {
+          "pfName": "EXPLORER.EXE-0A1B2C3D.pf",
+          "exeName": "EXPLORER.EXE",
+          "hash": "0A1B2C3D",
+          "nameCut": false,
+          "dates": [
+            {
+              "utc": "2026-10-01T07:30:00Z",
+              "source": "prefetch-created"
+            },
+            {
+              "utc": "2026-12-20T08:01:20Z",
+              "source": "prefetch-modified"
+            }
+          ]
+        },
+        {
+          "pfName": "FIREFOX.EXE-1B2C3D4E.pf",
+          "exeName": "FIREFOX.EXE",
+          "hash": "1B2C3D4E",
+          "nameCut": false,
+          "dates": [
+            {
+              "utc": "2026-10-01T07:41:00Z",
+              "source": "prefetch-created"
+            },
+            {
+              "utc": "2026-12-20T09:40:12Z",
+              "source": "prefetch-modified"
+            }
+          ]
+        },
+        {
+          "pfName": "POWERSHELL.EXE-2C3D4E5F.pf",
+          "exeName": "POWERSHELL.EXE",
+          "hash": "2C3D4E5F",
+          "nameCut": false,
+          "dates": [
+            {
+              "utc": "2026-10-03T10:00:00Z",
+              "source": "prefetch-created"
+            },
+            {
+              "utc": "2026-12-20T10:29:50Z",
+              "source": "prefetch-modified"
+            }
+          ]
+        },
+        {
+          "pfName": "NOTEPAD.EXE-3D4E5F60.pf",
+          "exeName": "NOTEPAD.EXE",
+          "hash": "3D4E5F60",
+          "nameCut": false,
+          "dates": [
+            {
+              "utc": "2026-12-12T19:22:00Z",
+              "source": "prefetch-created"
+            },
+            {
+              "utc": "2026-12-12T19:22:00Z",
+              "source": "prefetch-modified"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": "2026-10-01T07:30:00Z",
+      "ms": 112,
+      "error": null
+    },
+    {
+      "id": "remote.toollogs",
+      "status": "empty",
+      "rows": [],
+      "coverageFrom": null,
+      "ms": 100,
+      "error": null
+    },
+    {
+      "id": "remote.syncro",
+      "status": "ok",
+      "rows": [
+        {
+          "regView": "HKLM32",
+          "keyPath": "HKLM\\SOFTWARE\\WOW6432Node\\RepairTech\\Syncro",
+          "shopSubdomain": "someone-else-example",
+          "hasUuid": true,
+          "serviceNames": [
+            "Syncro",
+            "SyncroOvermind"
+          ],
+          "serviceRunning": true,
+          "dates": [
+            {
+              "utc": "2026-12-10T15:10:20Z",
+              "source": "reg-key-lastwrite"
+            },
+            {
+              "utc": "2026-12-10T15:10:20Z",
+              "source": "folder-created"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 103,
+      "error": null
+    },
+    {
+      "id": "newprog.uninstall",
+      "status": "ok",
+      "rows": [
+        {
+          "hive": "HKLM32",
+          "keyName": "Syncro",
+          "displayName": "Syncro",
+          "publisher": "Servably, Inc.",
+          "displayVersion": null,
+          "installLocation": "C:\\Program Files\\RepairTech\\Syncro",
+          "uninstallString": null,
+          "systemComponent": false,
+          "dates": [
+            {
+              "utc": "2026-12-10T00:00:00Z",
+              "source": "uninstall-installdate"
+            },
+            {
+              "utc": "2026-12-10T15:10:20Z",
+              "source": "reg-key-lastwrite"
+            },
+            {
+              "utc": "2026-12-10T15:10:20Z",
+              "source": "folder-created"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 103,
+      "error": null
+    },
+    {
+      "id": "newprog.services",
+      "status": "ok",
+      "rows": [
+        {
+          "name": "Syncro",
+          "displayName": "Syncro",
+          "state": "running",
+          "startMode": "auto",
+          "account": "LocalSystem",
+          "imagePath": "\"C:\\Program Files\\RepairTech\\Syncro\\Syncro.Service.exe\"",
+          "exePath": "C:\\Program Files\\RepairTech\\Syncro\\Syncro.Service.exe",
+          "exeExists": true,
+          "dates": [
+            {
+              "utc": "2026-12-10T15:10:20Z",
+              "source": "service-7045"
+            },
+            {
+              "utc": "2026-12-10T15:10:20Z",
+              "source": "reg-key-lastwrite"
+            },
+            {
+              "utc": "2026-12-10T15:10:20Z",
+              "source": "file-created"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": "2026-09-15T06:00:00Z",
+      "ms": 103,
+      "error": null
+    },
+    {
+      "id": "newprog.files",
+      "status": "empty",
+      "rows": [],
+      "coverageFrom": null,
+      "ms": 100,
+      "error": null
+    },
+    {
+      "id": "newprog.prefetch",
+      "status": "ok",
+      "rows": [
+        {
+          "pfName": "NOTEPAD.EXE-3D4E5F60.pf",
+          "exeName": "NOTEPAD.EXE",
+          "hash": "3D4E5F60",
+          "nameCut": false,
+          "dates": [
+            {
+              "utc": "2026-12-12T19:22:00Z",
+              "source": "prefetch-created"
+            },
+            {
+              "utc": "2026-12-12T19:22:00Z",
+              "source": "prefetch-modified"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": "2026-10-01T07:30:00Z",
+      "ms": 103,
+      "error": null
+    },
+    {
+      "id": "newprog.pca",
+      "status": "ok",
+      "rows": [
+        {
+          "file": "PcaAppLaunchDic",
+          "path": "C:\\Program Files\\Mozilla Firefox\\firefox.exe",
+          "recordType": null,
+          "product": null,
+          "company": null,
+          "fileVersion": null,
+          "programId": null,
+          "dates": [
+            {
+              "utc": "2026-12-20T09:40:02Z",
+              "source": "pca-last-launch"
+            }
+          ]
+        }
+      ],
+      "coverageFrom": "2026-11-01T00:00:00Z",
+      "ms": 103,
+      "error": null
+    },
+    {
+      "id": "newprog.firewall",
+      "status": "ok",
+      "rows": [
+        {
+          "ruleId": "{0F1E2D3C-0001-4A5B-8C9D-000000000001}",
+          "name": "Firefox (C:\\Program Files\\Mozilla Firefox)",
+          "action": "allow",
+          "direction": "in",
+          "active": true,
+          "appPath": "C:\\Program Files\\Mozilla Firefox\\firefox.exe",
+          "appExists": true,
+          "queryUser": false,
+          "dates": []
+        }
+      ],
+      "coverageFrom": null,
+      "ms": 103,
+      "error": null
+    }
+  ],
+  "mustNotLeak": [
+    "someone-else-example"
+  ],
+  "expect": {
+    "headline": "needs-decision",
+    "syncro": {
+      "id": "tool:syncro",
+      "status": "needs-decision",
+      "severity": "action",
+      "owner": "not-recognised",
+      "syncroState": "someone-elses"
+    },
+    "splashtopOwner": "not-recognised",
+    "reinstallAtLeast": "offer"
+  }
+}

@@ -1,0 +1,9 @@
+[pack]
+format=tm-backed-scam-pack
+version=1
+made=2026-12
+[tips]
+tip1=Ring 159 for your bank. Ring 101 for the police. Ring 999 in an emergency.
+tip2=Shops, e.g. online shops, never need your PIN.
+[check]
+sha256=d486ed612f5790be1a431908fdea59e35faf7223ddcc53395cc14c3bc7c5aad2

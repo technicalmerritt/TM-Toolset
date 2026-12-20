@@ -1,0 +1,600 @@
+{
+ "about": "Synthetic fixtures for test/scam/identify.test.js. Every name, path and id is made up (Sam Carter, DESKTOP-7Q2K, Northwind Example Ltd). No real customer data.",
+ "checks": {
+  "services": "remote.services",
+  "uninstall": "remote.uninstall",
+  "prefetch": "remote.prefetch"
+ },
+ "cases": {
+  "services": [
+   {
+    "case": "Supremo unattended service",
+    "row": {
+     "name": "SupremoService",
+     "displayName": "Supremo Service",
+     "state": "running",
+     "startMode": "auto",
+     "account": "LocalSystem",
+     "imagePath": "\"C:\\ProgramData\\SupremoRemoteDesktop\\SupremoService.exe\"",
+     "exePath": "C:\\ProgramData\\SupremoRemoteDesktop\\SupremoService.exe",
+     "exeExists": true,
+     "dates": [
+      {
+       "utc": "2026-12-10T14:03:20.1234567Z",
+       "source": "reg-key-lastwrite"
+      }
+     ]
+    },
+    "expect": {
+     "tool": "supremo",
+     "level": "strong",
+     "has": [
+      "service-name"
+     ]
+    }
+   },
+   {
+    "case": "Supremo 5 agent service",
+    "row": {
+     "name": "SupremoAgent",
+     "displayName": "Supremo Agent",
+     "state": "running",
+     "startMode": "auto",
+     "account": "LocalSystem",
+     "imagePath": null,
+     "exePath": null,
+     "exeExists": null,
+     "dates": [
+      {
+       "utc": "2026-12-10T14:03:20.1234567Z",
+       "source": "reg-key-lastwrite"
+      }
+     ]
+    },
+    "expect": {
+     "tool": "supremo",
+     "level": "strong"
+    }
+   },
+   {
+    "case": "ScreenConnect client with its instance id",
+    "row": {
+     "name": "ScreenConnect Client (0123456789abcdef)",
+     "displayName": "ScreenConnect Client (0123456789abcdef)",
+     "state": "running",
+     "startMode": "auto",
+     "account": "LocalSystem",
+     "imagePath": null,
+     "exePath": null,
+     "exeExists": null,
+     "dates": [
+      {
+       "utc": "2026-12-10T14:03:20.1234567Z",
+       "source": "reg-key-lastwrite"
+      }
+     ]
+    },
+    "expect": {
+     "tool": "screenconnect",
+     "level": "strong"
+    }
+   },
+   {
+    "case": "Syncro service",
+    "row": {
+     "name": "SyncroOvermind",
+     "displayName": "Syncro Overmind",
+     "state": "running",
+     "startMode": "auto",
+     "account": "LocalSystem",
+     "imagePath": "\"C:\\ProgramData\\Syncro\\bin\\Syncro.Overmind.Service.exe\"",
+     "exePath": "C:\\ProgramData\\Syncro\\bin\\Syncro.Overmind.Service.exe",
+     "exeExists": true,
+     "dates": [
+      {
+       "utc": "2026-12-10T14:03:20.1234567Z",
+       "source": "reg-key-lastwrite"
+      }
+     ]
+    },
+    "expect": {
+     "tool": "syncro",
+     "level": "strong",
+     "ownerCheck": "syncro"
+    }
+   },
+   {
+    "case": "Windows Update, hosted by svchost",
+    "row": {
+     "name": "wuauserv",
+     "displayName": "Windows Update",
+     "state": "running",
+     "startMode": "auto",
+     "account": "LocalSystem",
+     "imagePath": "\"C:\\Windows\\System32\\wuaueng.dll\"",
+     "exePath": "C:\\Windows\\System32\\wuaueng.dll",
+     "exeExists": true,
+     "dates": [
+      {
+       "utc": "2026-12-10T14:03:20.1234567Z",
+       "source": "reg-key-lastwrite"
+      }
+     ]
+    },
+    "expect": {
+     "tool": null
+    }
+   },
+   {
+    "case": "A service that calls itself Windows Update Service",
+    "row": {
+     "name": "WinUpdSvc",
+     "displayName": "Windows Update Service",
+     "state": "running",
+     "startMode": "auto",
+     "account": "LocalSystem",
+     "imagePath": "\"C:\\ProgramData\\Updates\\agent.exe\"",
+     "exePath": "C:\\ProgramData\\Updates\\agent.exe",
+     "exeExists": true,
+     "dates": [
+      {
+       "utc": "2026-12-10T14:03:20.1234567Z",
+       "source": "reg-key-lastwrite"
+      }
+     ]
+    },
+    "expect": {
+     "tool": null
+    }
+   },
+   {
+    "case": "A hardware-monitor driver service",
+    "row": {
+     "name": "WinRing0_1_2_0",
+     "displayName": "WinRing0_1_2_0",
+     "state": "running",
+     "startMode": "auto",
+     "account": "LocalSystem",
+     "imagePath": null,
+     "exePath": null,
+     "exeExists": null,
+     "dates": [
+      {
+       "utc": "2026-12-10T14:03:20.1234567Z",
+       "source": "reg-key-lastwrite"
+      }
+     ]
+    },
+    "expect": {
+     "tool": null
+    }
+   },
+   {
+    "case": "A service simply called Level",
+    "row": {
+     "name": "Level",
+     "displayName": "Level",
+     "state": "running",
+     "startMode": "auto",
+     "account": "LocalSystem",
+     "imagePath": null,
+     "exePath": null,
+     "exeExists": null,
+     "dates": [
+      {
+       "utc": "2026-12-10T14:03:20.1234567Z",
+       "source": "reg-key-lastwrite"
+      }
+     ]
+    },
+    "expect": {
+     "tool": null
+    }
+   },
+   {
+    "case": "Unknown service whose program is AnyDesk",
+    "row": {
+     "name": "HelperSvc",
+     "displayName": "Helper",
+     "state": "running",
+     "startMode": "auto",
+     "account": "LocalSystem",
+     "imagePath": "\"C:\\Program Files (x86)\\AnyDesk\\AnyDesk.exe\"",
+     "exePath": "C:\\Program Files (x86)\\AnyDesk\\AnyDesk.exe",
+     "exeExists": true,
+     "dates": [
+      {
+       "utc": "2026-12-10T14:03:20.1234567Z",
+       "source": "reg-key-lastwrite"
+      }
+     ]
+    },
+    "expect": {
+     "tool": "anydesk",
+     "level": "likely",
+     "has": [
+      "file-name",
+      "folder"
+     ]
+    }
+   }
+  ],
+  "uninstall": [
+   {
+    "case": "AnyDesk",
+    "row": {
+     "hive": "HKLM64",
+     "keyName": "AnyDesk",
+     "displayName": "AnyDesk",
+     "publisher": "AnyDesk Software GmbH",
+     "displayVersion": "1.0",
+     "installLocation": "C:\\Program Files (x86)\\AnyDesk",
+     "uninstallString": null,
+     "systemComponent": false,
+     "dates": [
+      {
+       "utc": "2026-12-10T00:00:00Z",
+       "source": "uninstall-installdate"
+      }
+     ]
+    },
+    "expect": {
+     "tool": "anydesk",
+     "level": "strong",
+     "has": [
+      "uninstall-entry"
+     ]
+    }
+   },
+   {
+    "case": "TeamViewer with a version in the name",
+    "row": {
+     "hive": "HKLM64",
+     "keyName": "TeamViewer",
+     "displayName": "TeamViewer 15",
+     "publisher": "TeamViewer",
+     "displayVersion": "1.0",
+     "installLocation": null,
+     "uninstallString": null,
+     "systemComponent": false,
+     "dates": [
+      {
+       "utc": "2026-12-10T00:00:00Z",
+       "source": "uninstall-installdate"
+      }
+     ]
+    },
+    "expect": {
+     "tool": "teamviewer",
+     "level": "strong"
+    }
+   },
+   {
+    "case": "UltraViewer from an Inno Setup key",
+    "row": {
+     "hive": "HKLM64",
+     "keyName": "{A1B2C3D4-0000-4000-8000-000000000001}_is1",
+     "displayName": "UltraViewer version 6.6.113",
+     "publisher": "DucFabulous",
+     "displayVersion": "1.0",
+     "installLocation": null,
+     "uninstallString": null,
+     "systemComponent": false,
+     "dates": [
+      {
+       "utc": "2026-12-10T00:00:00Z",
+       "source": "uninstall-installdate"
+      }
+     ]
+    },
+    "expect": {
+     "tool": "ultraviewer",
+     "level": "strong"
+    }
+   },
+   {
+    "case": "Supremo MSI",
+    "row": {
+     "hive": "HKLM64",
+     "keyName": "{A1B2C3D4-0000-4000-8000-000000000002}",
+     "displayName": "Supremo",
+     "publisher": "Nanosystems S.r.l.",
+     "displayVersion": "1.0",
+     "installLocation": null,
+     "uninstallString": null,
+     "systemComponent": false,
+     "dates": [
+      {
+       "utc": "2026-12-10T00:00:00Z",
+       "source": "uninstall-installdate"
+      }
+     ]
+    },
+    "expect": {
+     "tool": "supremo",
+     "level": "strong"
+    }
+   },
+   {
+    "case": "Uranium Backup, same publisher as Supremo",
+    "row": {
+     "hive": "HKLM64",
+     "keyName": "{A1B2C3D4-0000-4000-8000-000000000003}",
+     "displayName": "Uranium Backup",
+     "publisher": "Nanosystems S.r.l.",
+     "displayVersion": "1.0",
+     "installLocation": "C:\\Program Files (x86)\\Uranium Backup",
+     "uninstallString": null,
+     "systemComponent": false,
+     "dates": [
+      {
+       "utc": "2026-12-10T00:00:00Z",
+       "source": "uninstall-installdate"
+      }
+     ]
+    },
+    "expect": {
+     "tool": "supremo",
+     "level": "weak",
+     "finding": false,
+     "has": [
+      "publisher"
+     ]
+    }
+   },
+   {
+    "case": "Radmin VPN is not Radmin",
+    "row": {
+     "hive": "HKLM64",
+     "keyName": "{A1B2C3D4-0000-4000-8000-000000000004}",
+     "displayName": "Radmin VPN 1.4.4642.1",
+     "publisher": "Famatech Corp.",
+     "displayVersion": "1.0",
+     "installLocation": null,
+     "uninstallString": null,
+     "systemComponent": false,
+     "dates": [
+      {
+       "utc": "2026-12-10T00:00:00Z",
+       "source": "uninstall-installdate"
+      }
+     ]
+    },
+    "expect": {
+     "level": "weak",
+     "finding": false
+    }
+   },
+   {
+    "case": "Radmin Server",
+    "row": {
+     "hive": "HKLM64",
+     "keyName": "{A1B2C3D4-0000-4000-8000-000000000005}",
+     "displayName": "Radmin Server 3.5.2",
+     "publisher": "Famatech Corp.",
+     "displayVersion": "1.0",
+     "installLocation": null,
+     "uninstallString": null,
+     "systemComponent": false,
+     "dates": [
+      {
+       "utc": "2026-12-10T00:00:00Z",
+       "source": "uninstall-installdate"
+      }
+     ]
+    },
+    "expect": {
+     "tool": "radmin",
+     "level": "strong"
+    }
+   },
+   {
+    "case": "NVDA",
+    "row": {
+     "hive": "HKLM64",
+     "keyName": "NVDA",
+     "displayName": "NVDA",
+     "publisher": "NV Access",
+     "displayVersion": "1.0",
+     "installLocation": "C:\\Program Files (x86)\\NVDA",
+     "uninstallString": null,
+     "systemComponent": false,
+     "dates": [
+      {
+       "utc": "2026-12-10T00:00:00Z",
+       "source": "uninstall-installdate"
+      }
+     ]
+    },
+    "expect": {
+     "tool": "nvda",
+     "tier": 4,
+     "accessibility": true,
+     "remoteControl": false,
+     "offerRemoval": false,
+     "wording": "accessibility"
+    }
+   },
+   {
+    "case": "Something ordinary",
+    "row": {
+     "hive": "HKLM64",
+     "keyName": "{A1B2C3D4-0000-4000-8000-000000000006}",
+     "displayName": "Photo Tidy 3",
+     "publisher": "Northwind Example Ltd",
+     "displayVersion": "1.0",
+     "installLocation": "C:\\Program Files\\Photo Tidy",
+     "uninstallString": null,
+     "systemComponent": false,
+     "dates": [
+      {
+       "utc": "2026-12-10T00:00:00Z",
+       "source": "uninstall-installdate"
+      }
+     ]
+    },
+    "expect": {
+     "tool": null
+    }
+   }
+  ],
+  "prefetch": [
+   {
+    "case": "Supremo was run",
+    "row": {
+     "pfName": "SUPREMO.EXE-1A2B3C4D.pf",
+     "exeName": "SUPREMO.EXE",
+     "hash": "1A2B3C4D",
+     "nameCut": false,
+     "dates": [
+      {
+       "utc": "2026-12-10T14:02:05Z",
+       "source": "prefetch-created"
+      }
+     ]
+    },
+    "expect": {
+     "tool": "supremo",
+     "level": "likely",
+     "has": [
+      "file-name"
+     ]
+    }
+   },
+   {
+    "case": "ScreenConnect, name cut at 29 characters",
+    "row": {
+     "pfName": "SCREENCONNECT.WINDOWSCLIENT.E-5E6F7A8B.pf",
+     "exeName": "SCREENCONNECT.WINDOWSCLIENT.E",
+     "hash": "5E6F7A8B",
+     "nameCut": true,
+     "dates": [
+      {
+       "utc": "2026-12-10T14:02:05Z",
+       "source": "prefetch-created"
+      }
+     ]
+    },
+    "expect": {
+     "tool": "screenconnect",
+     "level": "likely",
+     "has": [
+      "name-cut-29"
+     ]
+    }
+   },
+   {
+    "case": "TeamViewer QuickSupport",
+    "row": {
+     "pfName": "TEAMVIEWERQS.EXE-0A0B0C0D.pf",
+     "exeName": "TEAMVIEWERQS.EXE",
+     "hash": "0A0B0C0D",
+     "nameCut": false,
+     "dates": [
+      {
+       "utc": "2026-12-10T14:02:05Z",
+       "source": "prefetch-created"
+      }
+     ]
+    },
+    "expect": {
+     "tool": "teamviewer",
+     "level": "likely"
+    }
+   },
+   {
+    "case": "Quick Assist",
+    "row": {
+     "pfName": "QUICKASSIST.EXE-11223344.pf",
+     "exeName": "QUICKASSIST.EXE",
+     "hash": "11223344",
+     "nameCut": false,
+     "dates": [
+      {
+       "utc": "2026-12-10T14:02:05Z",
+       "source": "prefetch-created"
+      }
+     ]
+    },
+    "expect": {
+     "tool": "quick-assist",
+     "level": "likely"
+    }
+   },
+   {
+    "case": "svchost",
+    "row": {
+     "pfName": "SVCHOST.EXE-55667788.pf",
+     "exeName": "SVCHOST.EXE",
+     "hash": "55667788",
+     "nameCut": false,
+     "dates": [
+      {
+       "utc": "2026-12-10T14:02:05Z",
+       "source": "prefetch-created"
+      }
+     ]
+    },
+    "expect": {
+     "tool": null
+    }
+   },
+   {
+    "case": "setup",
+    "row": {
+     "pfName": "SETUP.EXE-99AABBCC.pf",
+     "exeName": "SETUP.EXE",
+     "hash": "99AABBCC",
+     "nameCut": false,
+     "dates": [
+      {
+       "utc": "2026-12-10T14:02:05Z",
+       "source": "prefetch-created"
+      }
+     ]
+    },
+    "expect": {
+     "tool": null
+    }
+   },
+   {
+    "case": "agent",
+    "row": {
+     "pfName": "AGENT.EXE-DDEEFF00.pf",
+     "exeName": "AGENT.EXE",
+     "hash": "DDEEFF00",
+     "nameCut": false,
+     "dates": [
+      {
+       "utc": "2026-12-10T14:02:05Z",
+       "source": "prefetch-created"
+      }
+     ]
+    },
+    "expect": {
+     "tool": null
+    }
+   },
+   {
+    "case": "NVDA",
+    "row": {
+     "pfName": "NVDA.EXE-12341234.pf",
+     "exeName": "NVDA.EXE",
+     "hash": "12341234",
+     "nameCut": false,
+     "dates": [
+      {
+       "utc": "2026-12-10T14:02:05Z",
+       "source": "prefetch-created"
+      }
+     ]
+    },
+    "expect": {
+     "tool": "nvda",
+     "accessibility": true,
+     "remoteControl": false
+    }
+   }
+  ]
+ }
+}

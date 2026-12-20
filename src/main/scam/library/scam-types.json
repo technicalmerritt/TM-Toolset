@@ -1,0 +1,3321 @@
+{
+  "schema": "tm-scam-types/1",
+  "dated": "2026-12-20",
+  "groups": [
+    {
+      "id": "rang-me",
+      "title": "Someone rang me",
+      "ask": "Did the phone ring first?",
+      "types": [
+        "microsoft-cold-call",
+        "broadband-provider-call",
+        "digital-landline-switchover-call",
+        "amazon-prime-refund-call",
+        "bank-safe-account-call",
+        "courier-fraud",
+        "voice-clone-family-emergency",
+        "tech-support-subscription-trap"
+      ]
+    },
+    {
+      "id": "on-screen",
+      "title": "It started on my screen, or I searched for help",
+      "ask": "Did you ring a number you found, use a website you searched for, or did something appear on the screen?",
+      "types": [
+        "fake-support-number",
+        "scareware-popup",
+        "clickfix-paste-command",
+        "copycat-government-site"
+      ]
+    },
+    {
+      "id": "message",
+      "title": "A text, email, letter or QR code",
+      "ask": "Did a message arrive first?",
+      "types": [
+        "official-body-phishing",
+        "parcel-delivery-text",
+        "grant-rebate-message",
+        "fake-antivirus-renewal-invoice",
+        "sextortion-email",
+        "qr-code-scam",
+        "data-breach-follow-up"
+      ]
+    },
+    {
+      "id": "someone-i-know",
+      "title": "A message from someone I know, or thought I knew",
+      "ask": "Did it seem to come from family, a friend or a partner?",
+      "types": [
+        "hi-mum-hi-dad",
+        "hacked-account-message",
+        "romance-scam"
+      ]
+    },
+    {
+      "id": "money",
+      "title": "Buying, investing or getting money back",
+      "ask": "Was it about a bargain, an investment or a refund of lost money?",
+      "types": [
+        "investment-crypto-account-manager",
+        "marketplace-ticket-purchase",
+        "recovery-scam"
+      ]
+    },
+    {
+      "id": "accounts-business",
+      "title": "My phone number, my accounts or my business",
+      "ask": "Did you lose your phone signal, an account, or was a work payment involved?",
+      "types": [
+        "sim-swap-number-porting",
+        "invoice-ceo-fraud"
+      ]
+    },
+    {
+      "id": "at-the-door",
+      "title": "At the door or in the street",
+      "ask": "Did someone come to you in person?",
+      "types": [
+        "doorstep-caller",
+        "fake-charity-appeal"
+      ]
+    }
+  ],
+  "pc_trace_levels": {
+    "remote-tool-likely": "A remote-control program is likely. Run the full PC check.",
+    "malware-possible": "Unwanted software may have run. Run the full PC check, with new software and start-up items first.",
+    "browser-only": "Usually nothing is installed. Look at the browser, and still ask whether anyone connected or anything was installed.",
+    "online-account": "Usually nothing on the PC. The evidence is in an online account, such as the mailbox. Still ask whether anyone connected or anything was installed.",
+    "nothing-on-pc": "Usually nothing on the PC. Never skip the check on the story alone: ask first whether anyone connected or anything was installed. If no check is run, say the PC was not checked, never that it was found clear."
+  },
+  "case_tags": {
+    "channel": {
+      "label": "How it started",
+      "pick": "one",
+      "values": [
+        {
+          "id": "search-result",
+          "label": "A search result or advert the customer clicked or rang"
+        },
+        {
+          "id": "popup",
+          "label": "A pop-up or full-screen warning on the PC, tablet or phone"
+        },
+        {
+          "id": "cold-call",
+          "label": "A phone call the customer did not expect"
+        },
+        {
+          "id": "text",
+          "label": "A text message (SMS)"
+        },
+        {
+          "id": "email",
+          "label": "An email"
+        },
+        {
+          "id": "messaging-app",
+          "label": "WhatsApp or another chat app"
+        },
+        {
+          "id": "social-media",
+          "label": "Facebook, Instagram, a dating site or similar"
+        },
+        {
+          "id": "post",
+          "label": "A letter or leaflet"
+        },
+        {
+          "id": "doorstep",
+          "label": "In person, at the door or in the street"
+        },
+        {
+          "id": "qr-code",
+          "label": "A QR code that was scanned"
+        },
+        {
+          "id": "other",
+          "label": "Something else"
+        },
+        {
+          "id": "not-known",
+          "label": "The customer is not sure"
+        }
+      ]
+    },
+    "pretended_to_be": {
+      "label": "Who they said they were",
+      "pick": "one",
+      "values": [
+        {
+          "id": "tech-company",
+          "label": "Microsoft, Windows, Apple or Google"
+        },
+        {
+          "id": "device-maker",
+          "label": "A printer or computer maker's helpline (HP, Canon, Epson, Dell...)"
+        },
+        {
+          "id": "broadband-or-phone",
+          "label": "A broadband or phone company (BT, Openreach, Sky, Virgin Media, TalkTalk...)"
+        },
+        {
+          "id": "retailer",
+          "label": "Amazon or another shop or subscription"
+        },
+        {
+          "id": "security-software",
+          "label": "An antivirus or 'computer protection' company"
+        },
+        {
+          "id": "bank",
+          "label": "The customer's bank or card company"
+        },
+        {
+          "id": "police-or-fraud-team",
+          "label": "The police, Report Fraud or another fraud team"
+        },
+        {
+          "id": "government",
+          "label": "HMRC, DVLA, DWP, the NHS, TV Licensing or a council"
+        },
+        {
+          "id": "delivery-company",
+          "label": "Royal Mail, Evri, DPD or another courier"
+        },
+        {
+          "id": "energy-or-utility",
+          "label": "An energy company, Ofgem or a water company"
+        },
+        {
+          "id": "family-or-friend",
+          "label": "A son, daughter, relative or friend"
+        },
+        {
+          "id": "romantic-partner",
+          "label": "Someone met online"
+        },
+        {
+          "id": "investment-firm",
+          "label": "An investment firm, 'account manager' or a famous person in an advert"
+        },
+        {
+          "id": "recovery-firm",
+          "label": "A firm, lawyer or official offering to get lost money back"
+        },
+        {
+          "id": "seller-or-buyer",
+          "label": "Someone selling or buying something"
+        },
+        {
+          "id": "boss-or-supplier",
+          "label": "The customer's boss, a supplier, a solicitor or a builder"
+        },
+        {
+          "id": "charity-or-trader",
+          "label": "A charity collector or a tradesperson"
+        },
+        {
+          "id": "nobody",
+          "label": "No one in particular (an anonymous threat or a web page)"
+        },
+        {
+          "id": "other",
+          "label": "Someone else"
+        },
+        {
+          "id": "not-known",
+          "label": "Not known"
+        }
+      ]
+    },
+    "hook": {
+      "label": "The reason they gave",
+      "pick": "one",
+      "values": [
+        {
+          "id": "customer-wanted-help",
+          "label": "The customer was looking for help with a real problem"
+        },
+        {
+          "id": "virus-or-fault",
+          "label": "'Your computer has a virus, a fault or has been hacked'"
+        },
+        {
+          "id": "internet-problem",
+          "label": "'Your internet, router or line has a problem'"
+        },
+        {
+          "id": "renewal-or-charge",
+          "label": "'A subscription is renewing' or 'you have been charged'"
+        },
+        {
+          "id": "refund-owed",
+          "label": "'You are owed a refund'"
+        },
+        {
+          "id": "fraud-on-account",
+          "label": "'There is fraud on your bank account'"
+        },
+        {
+          "id": "fine-tax-or-fee",
+          "label": "'You owe a fine, a tax bill or a small fee'"
+        },
+        {
+          "id": "parcel",
+          "label": "'We could not deliver your parcel'"
+        },
+        {
+          "id": "grant-or-payment",
+          "label": "'You can claim a grant, a rebate or a payment'"
+        },
+        {
+          "id": "family-emergency",
+          "label": "'I have lost my phone' or 'I am in trouble and need money'"
+        },
+        {
+          "id": "relationship",
+          "label": "Friendship or romance"
+        },
+        {
+          "id": "bargain-or-investment",
+          "label": "A bargain, a ticket or a way to make money"
+        },
+        {
+          "id": "get-money-back",
+          "label": "'We can get back the money you lost'"
+        },
+        {
+          "id": "threat",
+          "label": "A threat, blackmail or 'we recorded you'"
+        },
+        {
+          "id": "prove-human-or-fix",
+          "label": "'Prove you are human' or 'follow these steps to fix it'"
+        },
+        {
+          "id": "payment-details-changed",
+          "label": "'Our bank details have changed' or 'pay this today'"
+        },
+        {
+          "id": "other",
+          "label": "Something else"
+        }
+      ]
+    },
+    "asked_for": {
+      "label": "What they asked for (tick all that apply)",
+      "pick": "many",
+      "values": [
+        {
+          "id": "remote-access",
+          "label": "To connect to the PC, tablet or phone, or to share the screen"
+        },
+        {
+          "id": "run-something",
+          "label": "To install a program, or type or paste a command"
+        },
+        {
+          "id": "card-payment",
+          "label": "A card payment"
+        },
+        {
+          "id": "bank-transfer",
+          "label": "A bank transfer"
+        },
+        {
+          "id": "safe-account",
+          "label": "To move money to a 'safe account'"
+        },
+        {
+          "id": "cash-or-valuables",
+          "label": "Cash, gold, jewellery or a bank card to be collected or posted"
+        },
+        {
+          "id": "gift-cards",
+          "label": "Gift cards or vouchers"
+        },
+        {
+          "id": "crypto",
+          "label": "Bitcoin or another cryptocurrency"
+        },
+        {
+          "id": "password-or-login",
+          "label": "A password, PIN or to log in to a bank while they watched"
+        },
+        {
+          "id": "one-time-code",
+          "label": "A code sent by text, email or an app"
+        },
+        {
+          "id": "personal-details",
+          "label": "Name, address, date of birth or ID documents"
+        },
+        {
+          "id": "repeat-payment",
+          "label": "A monthly or yearly contract"
+        },
+        {
+          "id": "nothing-yet",
+          "label": "Nothing was asked for before it stopped"
+        }
+      ]
+    },
+    "payment_method": {
+      "label": "How the money went (the main one)",
+      "pick": "one",
+      "values": [
+        {
+          "id": "none",
+          "label": "No money left"
+        },
+        {
+          "id": "debit-card",
+          "label": "Debit card"
+        },
+        {
+          "id": "credit-card",
+          "label": "Credit card"
+        },
+        {
+          "id": "card",
+          "label": "A card (debit or credit not known)"
+        },
+        {
+          "id": "bank-transfer",
+          "label": "Bank transfer (Faster Payment or CHAPS)"
+        },
+        {
+          "id": "recurring-card",
+          "label": "A repeating card payment or Direct Debit"
+        },
+        {
+          "id": "cash",
+          "label": "Cash or valuables handed over or posted"
+        },
+        {
+          "id": "gift-cards",
+          "label": "Gift cards or vouchers"
+        },
+        {
+          "id": "crypto",
+          "label": "Cryptocurrency"
+        },
+        {
+          "id": "paypal-or-wallet",
+          "label": "PayPal, Apple Pay, Google Pay or similar"
+        },
+        {
+          "id": "not-known",
+          "label": "Not known"
+        }
+      ]
+    },
+    "remote_tool": {
+      "label": "Remote-control program used",
+      "pick": "one",
+      "note": "Filled in from the checker where it can be. The checker has a far longer list of tools; this one is only for counting.",
+      "values": [
+        {
+          "id": "none",
+          "label": "None used"
+        },
+        {
+          "id": "anydesk",
+          "label": "AnyDesk"
+        },
+        {
+          "id": "teamviewer",
+          "label": "TeamViewer"
+        },
+        {
+          "id": "ultraviewer",
+          "label": "UltraViewer"
+        },
+        {
+          "id": "zoho-assist",
+          "label": "Zoho Assist"
+        },
+        {
+          "id": "logmein-goto",
+          "label": "LogMeIn or GoTo (fastsupport)"
+        },
+        {
+          "id": "screenconnect",
+          "label": "ScreenConnect (ConnectWise)"
+        },
+        {
+          "id": "quick-assist",
+          "label": "Windows Quick Assist"
+        },
+        {
+          "id": "supremo",
+          "label": "Supremo"
+        },
+        {
+          "id": "rustdesk",
+          "label": "RustDesk"
+        },
+        {
+          "id": "chrome-remote-desktop",
+          "label": "Chrome Remote Desktop"
+        },
+        {
+          "id": "phone-screen-share",
+          "label": "Screen sharing on a phone or tablet (WhatsApp, Zoom, Teams or an app)"
+        },
+        {
+          "id": "other",
+          "label": "Another tool (named in the findings of the checker)"
+        },
+        {
+          "id": "not-known",
+          "label": "Remote access happened but the tool is not known"
+        }
+      ]
+    },
+    "loss_band": {
+      "label": "Money lost (a band, never the exact sum)",
+      "pick": "one",
+      "values": [
+        {
+          "id": "none",
+          "label": "Nothing"
+        },
+        {
+          "id": "under-100",
+          "label": "Under 100 pounds"
+        },
+        {
+          "id": "100-to-500",
+          "label": "100 to 500 pounds"
+        },
+        {
+          "id": "500-to-5000",
+          "label": "500 to 5,000 pounds"
+        },
+        {
+          "id": "over-5000",
+          "label": "More than 5,000 pounds"
+        },
+        {
+          "id": "not-said",
+          "label": "The customer would rather not say, or does not know yet"
+        }
+      ]
+    },
+    "outcome": {
+      "label": "How it ended (so far)",
+      "pick": "one",
+      "values": [
+        {
+          "id": "stopped-in-time",
+          "label": "Stopped before any money or details went"
+        },
+        {
+          "id": "details-only",
+          "label": "No money lost, but details or access were given"
+        },
+        {
+          "id": "money-lost-claim-open",
+          "label": "Money lost; the bank or card company is looking at it"
+        },
+        {
+          "id": "refunded-in-full",
+          "label": "Money lost and all of it returned"
+        },
+        {
+          "id": "refunded-in-part",
+          "label": "Money lost and some of it returned"
+        },
+        {
+          "id": "not-refunded",
+          "label": "Money lost and the claim was refused or not possible"
+        },
+        {
+          "id": "not-known",
+          "label": "Not known yet"
+        }
+      ]
+    }
+  },
+  "optional_case_tags": {
+    "found_on_pc": {
+      "label": "What the checker found",
+      "pick": "one",
+      "values": [
+        {
+          "id": "remote-tool-present",
+          "label": "A remote-control program was still installed"
+        },
+        {
+          "id": "remote-tool-traces",
+          "label": "Signs of a remote-control program that had been removed"
+        },
+        {
+          "id": "other-changes",
+          "label": "Other changes (settings, accounts, extra software)"
+        },
+        {
+          "id": "malware",
+          "label": "Malware found by the scanner"
+        },
+        {
+          "id": "nothing",
+          "label": "Nothing found in the records available"
+        },
+        {
+          "id": "not-checked",
+          "label": "The PC was not checked"
+        }
+      ]
+    },
+    "reported_to": {
+      "label": "Reported to (tick all that apply)",
+      "pick": "many",
+      "values": [
+        {
+          "id": "bank",
+          "label": "The bank or card company"
+        },
+        {
+          "id": "report-fraud",
+          "label": "Report Fraud, or Police Scotland"
+        },
+        {
+          "id": "consumer-helpline",
+          "label": "The Citizens Advice consumer helpline or Trading Standards"
+        },
+        {
+          "id": "scam-text-or-email",
+          "label": "The scam text or scam email reporting services ({scam_text_7726} or {phishing_email})"
+        },
+        {
+          "id": "the-real-company",
+          "label": "The real company whose name was used"
+        },
+        {
+          "id": "nobody-yet",
+          "label": "Nobody yet"
+        }
+      ]
+    },
+    "tricks_used": {
+      "label": "Tricks used (tick all that apply)",
+      "pick": "many",
+      "values": [
+        {
+          "id": "price-drop",
+          "label": "The price that halves when you say no"
+        },
+        {
+          "id": "refund-too-much",
+          "label": "'We refunded you too much, please send it back'"
+        },
+        {
+          "id": "safe-account",
+          "label": "'Move your money to keep it safe'"
+        },
+        {
+          "id": "keep-it-secret",
+          "label": "'Do not tell anyone, not even the bank'"
+        },
+        {
+          "id": "gift-cards",
+          "label": "Payment in gift cards"
+        },
+        {
+          "id": "blank-screen",
+          "label": "The screen goes black, or 'look away for a moment'"
+        },
+        {
+          "id": "stay-on-the-line",
+          "label": "'Ring back to check, I will hold'"
+        },
+        {
+          "id": "second-hit",
+          "label": "The second hit"
+        }
+      ]
+    }
+  },
+  "case_rules": [
+    "A case record holds the month (YYYY-MM), the scam type id, tag ids and a loss band. Nothing else.",
+    "No name, address, town, phone number, ticket number, device name, exact sum or free text.",
+    "Case records are still personal data in the shop's hands. They stay on the USB stick only: never synced, uploaded or logged. Logs record counts only.",
+    "A record is removed once its month is 24 months old. A record is never kept longer than 24 months.",
+    "Counts shown outside the shop are shown only when at least 5 cases share the same value.",
+    "A 'Not on the list' suggestion is a separate one-line note. It is not part of the case record.",
+    "Type ids and tag ids are permanent once a case has used them. Never rename one."
+  ],
+  "not_on_list": {
+    "label": "Not on the list",
+    "hint": "Describe it in one line, in words only. No names, no numbers of any kind, no amounts, no addresses and nothing else that could identify the customer."
+  },
+  "remote_access_rule": "No real company needs to connect to your computer because of a call, pop-up or message you did not ask for. The one exception is support you chose yourself and were expecting, such as ours.",
+  "tricks": [
+    {
+      "id": "price-drop",
+      "title": "The price that halves when you say no",
+      "text": "A high price for a 'fix' falls sharply the moment you hesitate. A real business has a price list. A price that halves on the spot was never a real price."
+    },
+    {
+      "id": "refund-too-much",
+      "title": "'We refunded you too much, please send it back'",
+      "text": "You are asked to log in to your bank to receive a refund. A much bigger sum seems to arrive. The caller panics and asks you to return the difference. No extra money was sent: what you saw on the screen was arranged by the caller. No real company rings and asks you to send a refund back by bank transfer or gift cards."
+    },
+    {
+      "id": "safe-account",
+      "title": "'Move your money to keep it safe'",
+      "text": "No bank, police force or official body will ask you to move money to another account to keep it safe."
+    },
+    {
+      "id": "keep-it-secret",
+      "title": "'Do not tell anyone, not even the bank'",
+      "text": "Being told to keep a payment secret, or what to say if the bank asks, is one of the clearest signs of a scam. Bank staff ask questions to protect you."
+    },
+    {
+      "id": "gift-cards",
+      "title": "Payment in gift cards",
+      "text": "Nobody genuine asks you to pay a bill, a fine or a fee with gift card codes. Microsoft says its support staff will never ask for cryptocurrency or gift cards."
+    },
+    {
+      "id": "blank-screen",
+      "title": "The screen goes black, or 'look away for a moment'",
+      "text": "Remote-control programs can hide the screen from the person sitting at it. If your screen goes blank while someone is connected, they are doing something they do not want you to see. Switch the PC off."
+    },
+    {
+      "id": "stay-on-the-line",
+      "title": "'Ring back to check, I will hold'",
+      "text": "If you ring 'the bank' or the police on the same phone straight away, the scammer may still be on the line. Wait five minutes or use a different phone."
+    },
+    {
+      "id": "second-hit",
+      "title": "The second hit",
+      "text": "People who have been scammed once are rung again, by 'the bank', 'the police' or a 'recovery firm'. Expect it. Nobody genuine charges up front to get your money back."
+    }
+  ],
+  "types": [
+    {
+      "id": "microsoft-cold-call",
+      "group": "rang-me",
+      "title": "A phone call from 'Microsoft' or 'Windows' about a problem with your computer",
+      "summary": "Someone rings out of the blue, says your computer is sending error reports or has been hacked, and asks to connect to it.",
+      "customer_story": "A man rang to say he was from Windows and my computer had a virus.",
+      "how_it_works": [
+        "The caller says your computer has been reporting errors or sending out viruses.",
+        "They ask you to open Event Viewer, or to read out a code that is the same on every Windows PC, as 'proof'.",
+        "They ask you to go to a website and install a remote-control program.",
+        "They 'find' problems and quote a fee for a fix or for years of 'protection'.",
+        "They may ask you to log in to your bank to pay, or offer a refund later as a way back in."
+      ],
+      "signs": [
+        "Microsoft does not make unexpected phone calls to offer technical support.",
+        "They know nothing specific about your PC until you tell them.",
+        "They want you to install something or read out a code.",
+        "They get pushy or frightening when you hesitate."
+      ],
+      "if_happening_now": [
+        "Put the phone down. You do not need to be polite.",
+        "If they are connected to the PC right now, hold the power button down until the screen goes dark. Then put the phone down."
+      ],
+      "afterwards": [
+        "Ring your bank on {bank_159}, or the number on the back of your card. Say a scammer may have seen your accounts.",
+        "If you paid by card, ask your card company to dispute the payment (a 'chargeback'). For a credit-card purchase over 100 pounds, also ask about Section 75.",
+        "From a different device, change the password for your email first, then your bank, then anything else you opened while they were connected.",
+        "Have the PC checked for remote-control programs before you use it for banking again.",
+        "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}.",
+        "If the call came to a mobile, you can report the number that rang you: send it in a text to {scam_text_7726}."
+      ],
+      "next_time": [
+        "Microsoft does not ring people out of the blue. If a caller says they are from Microsoft or 'Windows', put the phone down.",
+        "Never let anyone who rang you connect to your computer. The one exception is us, when you asked for help and were expecting the call.",
+        "Worried about your computer? Ring us on {shop_phone}."
+      ],
+      "tricks": [
+        "blank-screen"
+      ],
+      "pc_traces": {
+        "level": "remote-tool-likely",
+        "text": "A remote-control program, sometimes two. Event Viewer and other Windows tools in the recently-used lists. Sometimes a start-up password, a new user account, or hidden files.",
+        "sections": [
+          "RAT",
+          "ACC",
+          "LCK",
+          "DAT",
+          "SW"
+        ]
+      },
+      "default_tags": {
+        "channel": [
+          "cold-call"
+        ],
+        "pretended_to_be": [
+          "tech-company"
+        ],
+        "hook": [
+          "virus-or-fault"
+        ],
+        "asked_for": [
+          "remote-access",
+          "card-payment"
+        ]
+      },
+      "advice": [
+        "d1",
+        "d3",
+        "b3",
+        "f1",
+        "g2"
+      ],
+      "synonyms": [
+        "Microsoft",
+        "Windows",
+        "Microsoft scam call",
+        "Windows scam",
+        "tech support cold call",
+        "technical department",
+        "error reports",
+        "Event Viewer",
+        "virus call",
+        "computer software service fraud",
+        "Apple",
+        "Google"
+      ],
+      "tip": "Microsoft does not ring people about their computers. If a caller says they are from Microsoft or Windows, hang up.",
+      "sources": [
+        "Microsoft Support: Protect yourself from tech support scams",
+        "UK Finance: Annual Fraud Report 2026"
+      ]
+    },
+    {
+      "id": "broadband-provider-call",
+      "group": "rang-me",
+      "title": "A phone call from 'your broadband provider' about your internet or router",
+      "summary": "A caller says they are from BT, Openreach, Sky, Virgin Media or TalkTalk. They say your internet has been hacked or is about to be cut off. Then they ask to connect to your computer.",
+      "customer_story": "Someone rang from BT to say hackers were using my internet and it would be cut off.",
+      "how_it_works": [
+        "The caller says your router or 'IP address' has been hacked, or your broadband will be disconnected today.",
+        "They ask you to go to your computer and run a 'speed test' or install a program so an 'engineer' can check the line.",
+        "Once connected they show you ordinary screens as proof of hackers. They say they will catch them, or pay you compensation, and ask you to log in to your bank.",
+        "The screen goes blank or they ask you to look away. Money is moved while you wait.",
+        "Some finish with the refund trick: 'we paid you too much, please send it back'."
+      ],
+      "signs": [
+        "They rang you, and they want to connect to your computer. BT lists that as a sign of a scam call.",
+        "They cannot tell you which provider you are with, or your account number, until you say it.",
+        "A real line or router fault is fixed at the exchange or by sending a new router. Nobody needs your PC for it.",
+        "They ask you to log in to your bank 'to receive compensation'."
+      ],
+      "if_happening_now": [
+        "Put the phone down.",
+        "If they are connected to the PC right now, hold the power button down until the screen goes dark. Then put the phone down.",
+        "If you want to check, ring your provider on the number on your bill, from a different phone if you can."
+      ],
+      "afterwards": [
+        "Ring your bank on {bank_159}, or the number on the back of your card. Say a scammer may have seen your accounts.",
+        "If you sent money by bank transfer, ask your bank straight away whether it can be reimbursed. It often can be, but it is not automatic, so ring today.",
+        "From a different device, change the password for your email first, then your bank, then anything else you opened while they were connected.",
+        "Have the PC checked for remote-control programs before you use it for banking again.",
+        "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}.",
+        "Tell your real provider, using the number on your bill."
+      ],
+      "next_time": [
+        "Your broadband company does not need your computer to fix a line or router fault.",
+        "Never let anyone who rang you connect to your computer. The one exception is us, when you asked for help and were expecting the call.",
+        "To check a call, hang up and ring the number on your bill."
+      ],
+      "tricks": [
+        "refund-too-much",
+        "blank-screen"
+      ],
+      "pc_traces": {
+        "level": "remote-tool-likely",
+        "text": "A remote-control program. Bank websites opened during the call. Sometimes changed internet settings. On a phone or tablet, a screen-sharing app.",
+        "sections": [
+          "RAT",
+          "DAT",
+          "NET",
+          "ACC"
+        ]
+      },
+      "default_tags": {
+        "channel": [
+          "cold-call"
+        ],
+        "pretended_to_be": [
+          "broadband-or-phone"
+        ],
+        "hook": [
+          "internet-problem"
+        ],
+        "asked_for": [
+          "remote-access",
+          "password-or-login",
+          "bank-transfer"
+        ]
+      },
+      "advice": [
+        "d1",
+        "d3",
+        "b3",
+        "e3",
+        "c1",
+        "g2"
+      ],
+      "synonyms": [
+        "broadband",
+        "broadband provider",
+        "internet provider",
+        "ISP",
+        "BT",
+        "Openreach",
+        "Sky",
+        "Virgin Media",
+        "TalkTalk",
+        "Plusnet",
+        "EE",
+        "Vodafone",
+        "router",
+        "wifi",
+        "hub",
+        "internet hacked",
+        "IP address",
+        "cut off",
+        "disconnected",
+        "engineer",
+        "speed test"
+      ],
+      "tip": "A call saying your internet or router has been hacked is a scam call. Hang up and ring your provider on the number on your bill.",
+      "technician_note": "Say 'someone pretending to be BT', not 'the BT scam'. The provider is a victim too.",
+      "sources": [
+        "BT: Scams, how to spot and report them",
+        "UK Finance: Annual Fraud Report 2026"
+      ]
+    },
+    {
+      "id": "digital-landline-switchover-call",
+      "group": "rang-me",
+      "title": "A call saying your landline is 'going digital' and you must pay or be cut off",
+      "summary": "A caller says they are from BT, Openreach or your phone company. They say your landline is moving to a digital line, and ask for a payment or your card details to keep your number. Providers do not charge a fee for the switch-over itself.",
+      "customer_story": "Someone rang to say my landline was going digital and I had to pay or lose my phone line.",
+      "how_it_works": [
+        "Phone companies really are moving landlines on to digital lines that work through the broadband router. The caller uses that as a cover story.",
+        "They say you must pay a fee, or 'confirm' your card or bank details, so that your line can be switched.",
+        "They add a deadline: pay today or the line will be cut off.",
+        "Card or bank details given on the call are used to take money, or to make a later call from 'your bank' sound convincing."
+      ],
+      "signs": [
+        "Which? reports that the switch-over does not involve any fees, and that providers will not ask you to pay for it.",
+        "They rang you, and want card or bank details on that call.",
+        "A threat to cut you off today.",
+        "They cannot tell you your account number until you say it."
+      ],
+      "if_happening_now": [
+        "Put the phone down.",
+        "Do not give or 'confirm' any card or bank details.",
+        "If you want to check, ring your provider on the number on your bill, from a different phone if you can."
+      ],
+      "afterwards": [
+        "If you gave card or bank details, ring your bank on {bank_159}, or the number on the back of your card, and ask for the card to be replaced.",
+        "If a payment was taken, ask your card company to dispute it (a 'chargeback').",
+        "Tell your real provider, using the number on your bill.",
+        "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}.",
+        "Expect a follow-up call pretending to be your bank. Hang up on it and ring {bank_159} yourself."
+      ],
+      "next_time": [
+        "Your phone company will contact you before your line changes, and there is no fee for the switch-over itself.",
+        "Never give card or bank details to someone who rang you.",
+        "To check a call, hang up and ring the number on your bill."
+      ],
+      "tricks": [
+        "second-hit"
+      ],
+      "pc_traces": {
+        "level": "nothing-on-pc",
+        "text": "Nothing on the PC: this happens on the phone. If the caller also asked to connect to a computer, treat it as the broadband provider call.",
+        "sections": []
+      },
+      "default_tags": {
+        "channel": [
+          "cold-call"
+        ],
+        "pretended_to_be": [
+          "broadband-or-phone"
+        ],
+        "hook": [
+          "internet-problem",
+          "fine-tax-or-fee"
+        ],
+        "asked_for": [
+          "card-payment",
+          "personal-details"
+        ]
+      },
+      "advice": [
+        "b3",
+        "c1",
+        "e9",
+        "e11",
+        "g2"
+      ],
+      "synonyms": [
+        "digital landline",
+        "digital voice",
+        "landline",
+        "switchover",
+        "switch-over",
+        "going digital",
+        "digital switch",
+        "analogue",
+        "copper line",
+        "phone line",
+        "BT",
+        "Openreach",
+        "cut off",
+        "disconnected"
+      ],
+      "tip": "There is no fee for moving your landline to digital. A caller who asks you to pay for it, or be cut off, is not your phone company. Hang up.",
+      "technician_note": "Added December 2026 because the review asked for it. Phone-only: there is normally nothing to check on the PC.",
+      "sources": [
+        "Which?: Scam BT calls demanding payment for digital landline switchover (2025)",
+        "UK Government guidance: transition from analogue to digital landlines"
+      ]
+    },
+    {
+      "id": "amazon-prime-refund-call",
+      "group": "rang-me",
+      "title": "A call about your Amazon Prime, then a refund, then 'we refunded too much'",
+      "summary": "A caller says your Amazon Prime is renewing or that you are owed a refund. They connect to your device to 'process' it, then claim they sent too much and beg you to send the difference back.",
+      "customer_story": "They said they would refund my Amazon Prime, then said they had sent too much and he would lose his job.",
+      "how_it_works": [
+        "A call or recorded message says your Amazon Prime is renewing, or that someone has ordered on your account. You say you want to cancel, and are passed to a second person.",
+        "They ask you to install a remote-control program and to fill in a 'refund form'.",
+        "They ask you to log in to your bank to check the refund has arrived. The screen may go blank for a moment.",
+        "Your balance seems to show a refund far bigger than it should be. The caller becomes upset and says they will lose their job.",
+        "You are asked to send the 'extra' back by bank transfer, gift cards or cash. No extra money was ever sent."
+      ],
+      "signs": [
+        "Amazon told Which? it will never ask to connect to your device or for payment outside its website.",
+        "A refund that needs you to install something or log in to your bank. Real refunds go back to the card without you doing anything.",
+        "The refund is 'too big' and you are asked to return the difference.",
+        "Tears, panic or 'I will lose my job'. Staff in real companies do not ask customers to cover their mistakes.",
+        "They ask you not to tell the bank, or tell you what to say if the bank asks."
+      ],
+      "if_happening_now": [
+        "Put the phone down, however upset they sound.",
+        "If they are connected to the PC right now, hold the power button down until the screen goes dark. Then put the phone down.",
+        "Do not send anything 'back'. A real company that had overpaid you would sort it out in writing, not on this call."
+      ],
+      "afterwards": [
+        "Ring your bank on {bank_159}, or the number on the back of your card. Say a scammer may have seen your accounts. Ask them to check every account, savings included, for payments you did not make.",
+        "If you sent money by bank transfer, ask your bank straight away whether it can be reimbursed. It often can be, but it is not automatic, so ring today.",
+        "From a different device, change the password for your email first, then your bank, then anything else you opened while they were connected.",
+        "Have the PC checked for remote-control programs before you use it for banking again.",
+        "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}.",
+        "Check your real Amazon account by opening Amazon's own app, or by typing its address yourself. Change that password too."
+      ],
+      "next_time": [
+        "No real company rings to refund you and then asks for money back. If you hear 'we refunded too much', put the phone down.",
+        "A real refund goes back to your card. It never needs you to install anything or log in to your bank.",
+        "Never let anyone who rang you connect to your computer. The one exception is us, when you asked for help and were expecting the call."
+      ],
+      "tricks": [
+        "refund-too-much",
+        "gift-cards",
+        "blank-screen"
+      ],
+      "pc_traces": {
+        "level": "remote-tool-likely",
+        "text": "A remote-control program. The bank's website opened during the call. Sometimes a text file or web form the caller used to 'take details'. The trick with the balance leaves no trace on the PC.",
+        "sections": [
+          "RAT",
+          "DAT",
+          "BRW",
+          "ACC"
+        ]
+      },
+      "default_tags": {
+        "channel": [
+          "cold-call"
+        ],
+        "pretended_to_be": [
+          "retailer"
+        ],
+        "hook": [
+          "renewal-or-charge",
+          "refund-owed"
+        ],
+        "asked_for": [
+          "remote-access",
+          "password-or-login",
+          "bank-transfer",
+          "gift-cards"
+        ]
+      },
+      "advice": [
+        "e3",
+        "d1",
+        "d3",
+        "e2",
+        "e8",
+        "b3"
+      ],
+      "synonyms": [
+        "Amazon",
+        "Amazon Prime",
+        "Prime",
+        "Prime renewal",
+        "refund",
+        "refund scam",
+        "refunded too much",
+        "overpayment",
+        "over-refund",
+        "lose my job",
+        "press 1",
+        "subscription renewal",
+        "cancel Prime"
+      ],
+      "tip": "No real company rings to refund you, then says it paid \"too much\" and asks for money back. If you hear that, hang up.",
+      "technician_note": "Say 'someone pretending to be Amazon'. Do not promise that the money will come back: the customer sent it themselves, so the bank will look at the circumstances. Say 'ask your bank today'.",
+      "sources": [
+        "Which?: Amazon Prime scam, beware of unsolicited calls about your subscription",
+        "UK Finance: Annual Fraud Report 2026"
+      ]
+    },
+    {
+      "id": "bank-safe-account-call",
+      "group": "rang-me",
+      "title": "A call from 'your bank's fraud team' asking you to move your money",
+      "summary": "A caller says there is fraud on your account and you must move your money to a 'safe account', read out a code, or approve something in your banking app.",
+      "customer_story": "My bank rang to say someone was using my card, and I had to move my money to keep it safe.",
+      "how_it_works": [
+        "A text or call says there has been a suspicious payment. Often they already know your name, address and part of your card number from an earlier fake text or a data leak.",
+        "The caller is calm and helpful and says your account is at risk.",
+        "They ask you to move your money to a new 'safe' account set up in your name, or to read out a one-time code.",
+        "They tell you the bank's own warnings will pop up and to ignore them, or what to say if asked.",
+        "Some ask you to install an app or share your phone screen 'to secure it'."
+      ],
+      "signs": [
+        "Your bank will never ask you to move money to another account to keep it safe.",
+        "They ask for a code that has just been texted to you. The text itself usually says 'never share this code'.",
+        "They tell you to ignore your bank's warnings or to lie about what the payment is for.",
+        "They do not want you to hang up and ring back.",
+        "The call shows the real number of your bank or of the police. The number on the screen can be faked."
+      ],
+      "if_happening_now": [
+        "Say you will ring back. Hang up.",
+        "Wait five minutes or use a different phone, then ring {bank_159} or the number on your card.",
+        "Do not read out any code and do not approve anything in your app."
+      ],
+      "afterwards": [
+        "Ring your bank on {bank_159} straight away, or the number on your card. The bank can block further payments and start a claim.",
+        "Ask the bank whether the money can be reimbursed. Banks can often reimburse people tricked into a bank transfer, but it is not automatic and there are time limits, so ask today.",
+        "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}.",
+        "If you shared your phone or PC screen, have the device checked."
+      ],
+      "next_time": [
+        "Your bank will never ask you to move money to keep it safe.",
+        "A call about your money? Hang up, wait five minutes or use another phone, and ring {bank_159}.",
+        "Never read out a code that has been sent to your phone."
+      ],
+      "tricks": [
+        "safe-account",
+        "keep-it-secret",
+        "stay-on-the-line"
+      ],
+      "pc_traces": {
+        "level": "nothing-on-pc",
+        "text": "Usually nothing on the PC: it happens on the phone and in the banking app. If they asked for screen sharing, look for a screen-sharing or remote-control app on the phone, tablet or PC.",
+        "sections": [
+          "RAT"
+        ]
+      },
+      "default_tags": {
+        "channel": [
+          "cold-call",
+          "text"
+        ],
+        "pretended_to_be": [
+          "bank"
+        ],
+        "hook": [
+          "fraud-on-account"
+        ],
+        "asked_for": [
+          "safe-account",
+          "one-time-code",
+          "bank-transfer"
+        ]
+      },
+      "advice": [
+        "c1",
+        "e1",
+        "b3",
+        "f5",
+        "e7",
+        "e8",
+        "e4"
+      ],
+      "synonyms": [
+        "bank",
+        "fraud team",
+        "fraud department",
+        "safe account",
+        "bank impersonation",
+        "number spoofing",
+        "vishing",
+        "suspicious payment",
+        "move my money",
+        "card company",
+        "one-time code",
+        "spoofed number",
+        "caller display"
+      ],
+      "tip": "Your bank will never ask you to move money to a \"safe account\". Hang up and ring {bank_159}.",
+      "technician_note": "Do not promise a refund. Say 'ask your bank today'. Card payments and bank transfers follow different rules.",
+      "sources": [
+        "UK Finance: Annual Fraud Report 2026",
+        "Take Five to Stop Fraud",
+        "Citizens Advice: Banking security and fraud"
+      ]
+    },
+    {
+      "id": "courier-fraud",
+      "group": "rang-me",
+      "title": "A call from 'the police' or 'the bank' and someone comes to collect cash, cards or gold",
+      "summary": "A caller poses as a police officer or a bank investigator. They ask you to help an investigation by taking out cash, buying gold or handing over your bank card and PIN. A courier then comes to the house to collect it. Some of these calls show a real police number on your phone, and some never send a courier.",
+      "customer_story": "A policeman rang and said my bank was under investigation, and a courier would collect my card as evidence.",
+      "how_it_works": [
+        "The caller says someone has been arrested with your card, or that staff at your bank branch are under investigation.",
+        "They tell you to ring {emergency_999} or the bank to check, but stay on the line so your call goes straight back to them.",
+        "They ask you to withdraw cash, buy gold, watches or foreign currency, or to hand over your card and PIN 'as evidence'.",
+        "They tell you to lie to bank staff or the taxi driver because 'they may be involved'.",
+        "A courier or taxi comes to the door, sometimes with a password, to collect the package."
+      ],
+      "signs": [
+        "The police and banks never send anyone to collect cash, cards, PINs or valuables.",
+        "You are told to keep it secret, even from family and bank staff.",
+        "You are asked to withdraw money or buy gold as part of an 'investigation'.",
+        "You are told to ring back to check, but on the same phone straight away.",
+        "The call shows a real police number. That proves nothing. The number on the screen can be faked."
+      ],
+      "if_happening_now": [
+        "Hang up. Wait five minutes, or use a different phone, so the line is clear.",
+        "Ring {police_101} and ask whether the call was genuine. Ring {emergency_999} if someone is on their way to your home.",
+        "Do not hand anything to anyone at the door."
+      ],
+      "afterwards": [
+        "Ring your bank on {bank_159} at once if you handed over a card, gave bank or card details, or moved money. Ask for any card to be cancelled.",
+        "If you sent money by bank transfer, ask your bank at once whether it can be reimbursed. It often can be, but it is not automatic, so ring today.",
+        "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}. Keep any phone numbers, taxi details and doorbell video.",
+        "Tell a family member or neighbour. These callers often ring again."
+      ],
+      "next_time": [
+        "The police and banks never send anyone to collect cash, cards, PINs or valuables.",
+        "Told to keep it secret from your family or the bank? That is the sign of a scam.",
+        "To check a caller, wait five minutes or use a different phone, then ring {police_101}.",
+        "A police number on your screen proves nothing. The number can be faked."
+      ],
+      "tricks": [
+        "safe-account",
+        "keep-it-secret",
+        "stay-on-the-line"
+      ],
+      "pc_traces": {
+        "level": "nothing-on-pc",
+        "text": "Nothing. This scam does not touch the computer.",
+        "sections": []
+      },
+      "default_tags": {
+        "channel": [
+          "cold-call"
+        ],
+        "pretended_to_be": [
+          "police-or-fraud-team",
+          "bank"
+        ],
+        "hook": [
+          "fraud-on-account"
+        ],
+        "asked_for": [
+          "cash-or-valuables",
+          "password-or-login"
+        ]
+      },
+      "advice": [
+        "e1",
+        "c1",
+        "b3",
+        "k4",
+        "k1"
+      ],
+      "synonyms": [
+        "courier",
+        "courier scam",
+        "police",
+        "policeman",
+        "police officer",
+        "fake police",
+        "detective",
+        "investigation",
+        "collect card",
+        "cash collection",
+        "gold",
+        "taxi",
+        "PIN",
+        "police number",
+        "spoofed number",
+        "caller display"
+      ],
+      "tip": "The police and your bank will never send someone to collect cash, cards or a PIN. Hang up, wait five minutes, then ring {police_101}.",
+      "technician_note": "Not a computer job, but customers ask. Give the police and bank numbers; do not try to investigate.",
+      "sources": [
+        "Report Fraud and City of London Police: courier fraud warning (2026)",
+        "UK Finance: Annual Fraud Report 2026",
+        "Report Fraud Alert: police impersonated with spoofed numbers (2026)",
+        "Hertfordshire Constabulary: calls that appear to come from police numbers (2026)"
+      ]
+    },
+    {
+      "id": "voice-clone-family-emergency",
+      "group": "rang-me",
+      "title": "A call that sounds like a relative in trouble and needing money",
+      "summary": "A phone call or voice message that sounds like your son, daughter or grandchild says they have had an accident, been arrested or lost their phone, and need money now. The voice may be a computer copy made from a few seconds of video.",
+      "customer_story": "It sounded exactly like my grandson. He was crying and said he needed money for bail.",
+      "how_it_works": [
+        "The voice is upset and in a hurry: an accident, an arrest, a hospital, a stolen phone.",
+        "It asks you not to tell the rest of the family.",
+        "A second 'official' voice explains how much is needed and how to pay.",
+        "Payment is by bank transfer to a stranger's account, by gift cards, or by cash collected by a courier.",
+        "If you ask questions, the line 'breaks up' or they get angry or more tearful."
+      ],
+      "signs": [
+        "Urgency and secrecy together: 'I need it now' and 'do not tell Mum'.",
+        "The money has to go to an account in someone else's name.",
+        "They cannot answer a question only the real person would know, or cannot give the family safe phrase.",
+        "The call is from a number you do not recognise, and they do not want you to ring their usual number."
+      ],
+      "if_happening_now": [
+        "Ask for the family safe phrase. If you do not have one, ask something only they would know.",
+        "Hang up and ring the person on the number you already have for them. If they do not answer, ring another relative.",
+        "Do not send money while you are still upset. Paying can always wait ten minutes while you check. If someone may be in danger, ring {emergency_999}."
+      ],
+      "afterwards": [
+        "If you sent money, ring your bank on {bank_159} at once, or the number on your card, and ask whether it can be reimbursed.",
+        "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}.",
+        "Agree a safe phrase with your family. Pick something simple and random, share it face to face, never by text or email, and never tell it to a caller who has not said it first.",
+        "Ask family members to think about how much video of themselves speaking is public."
+      ],
+      "next_time": [
+        "Agree a family safe phrase, face to face. No phrase, no money.",
+        "Ring the person back on the number you already have before you send anything.",
+        "Paying can always wait ten minutes while you check."
+      ],
+      "tricks": [
+        "keep-it-secret",
+        "gift-cards"
+      ],
+      "pc_traces": {
+        "level": "nothing-on-pc",
+        "text": "Nothing. This happens on the phone.",
+        "sections": []
+      },
+      "default_tags": {
+        "channel": [
+          "cold-call",
+          "messaging-app"
+        ],
+        "pretended_to_be": [
+          "family-or-friend"
+        ],
+        "hook": [
+          "family-emergency"
+        ],
+        "asked_for": [
+          "bank-transfer",
+          "gift-cards",
+          "cash-or-valuables"
+        ]
+      },
+      "advice": [
+        "a1",
+        "a2",
+        "a3",
+        "a4",
+        "b1",
+        "e8"
+      ],
+      "synonyms": [
+        "voice clone",
+        "AI voice",
+        "deepfake voice",
+        "grandson",
+        "granddaughter",
+        "grandparent scam",
+        "family emergency",
+        "bail",
+        "accident",
+        "arrested",
+        "hospital",
+        "safe word",
+        "safe phrase",
+        "sounded like"
+      ],
+      "tip": "Agree a family safe phrase. If a relative rings asking for money and cannot say it, hang up and ring them back on their usual number.",
+      "technician_note": "Do not overstate it. Honest wording: 'Copying a voice is now easy and cheap. Confirmed cases are still few, but a safe phrase costs nothing.' A caller may be a real person putting on a voice; the defence is the same.",
+      "sources": [
+        "Stop! Think Fraud (Home Office)",
+        "Starling Bank: Safe Phrases",
+        "Age UK: AI scams"
+      ]
+    },
+    {
+      "id": "tech-support-subscription-trap",
+      "group": "rang-me",
+      "title": "A 'computer protection plan' sold by phone that keeps taking money",
+      "summary": "A company sells a one-off fix or a 'lifetime protection' plan over the phone. It then takes repeat payments, rings each year to renew, or rings later to offer a refund as a way back into the PC.",
+      "customer_story": "A company has been taking money every year for looking after my computer, and I do not remember agreeing to it.",
+      "how_it_works": [
+        "After a first 'fix', you are sold a one-, three- or five-year plan and give your card details.",
+        "The company connects now and then to 'tune up' the PC, which keeps its remote-control program installed.",
+        "Each year, or more often, another payment is taken or a renewal call comes.",
+        "If you try to cancel, there is a 'cancellation fee' or the number no longer works.",
+        "Later a call says the company is closing and a refund is due. This leads into the refund trick."
+      ],
+      "signs": [
+        "Regular payments on your bank statement to a company name you do not recognise.",
+        "A remote-control program on your PC that you did not know was there.",
+        "Paperwork that is vague about what is provided.",
+        "Renewal calls that warn the PC will 'stop being protected' the same day."
+      ],
+      "if_happening_now": [
+        "Do not agree to renew on the phone. Ask for the contract in writing.",
+        "Do not let them connect 'one last time' to process a refund or cancellation."
+      ],
+      "afterwards": [
+        "Ring your bank or card company and ask them to stop any repeating card payment to that company. They must stop it when you ask. Cancel any Direct Debit yourself.",
+        "Ask the card company whether earlier payments can be disputed (a 'chargeback'). For credit-card payments over 100 pounds, also ask about Section 75.",
+        "Have the PC checked and the company's remote-control program removed.",
+        "Tell the Citizens Advice consumer helpline on {citizens_advice_phone}, which passes cases to Trading Standards.",
+        "If you were misled about who they were or what you were paying for, you can also report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}."
+      ],
+      "next_time": [
+        "Ask for any support contract in writing before you pay, and never agree to renew on the phone.",
+        "Check your bank and card statements for payments you do not recognise.",
+        "Nobody should keep a way into your computer unless you chose them. Ask us to check what is installed."
+      ],
+      "tricks": [
+        "price-drop",
+        "refund-too-much",
+        "second-hit"
+      ],
+      "pc_traces": {
+        "level": "remote-tool-likely",
+        "text": "A remote-control program installed long ago and set to start with Windows, so look far enough back or go by its install date. Often 'optimiser' or 'driver' software as well.",
+        "sections": [
+          "RAT",
+          "SW"
+        ]
+      },
+      "default_tags": {
+        "channel": [
+          "cold-call"
+        ],
+        "pretended_to_be": [
+          "security-software"
+        ],
+        "hook": [
+          "renewal-or-charge",
+          "virus-or-fault"
+        ],
+        "asked_for": [
+          "repeat-payment",
+          "remote-access",
+          "card-payment"
+        ]
+      },
+      "advice": [
+        "e11",
+        "d1",
+        "c4",
+        "g2",
+        "j2"
+      ],
+      "synonyms": [
+        "protection plan",
+        "support plan",
+        "maintenance plan",
+        "lifetime support",
+        "subscription",
+        "subscription trap",
+        "repeat billing",
+        "renewal call",
+        "yearly payment",
+        "computer protection",
+        "tune up",
+        "cancellation fee"
+      ],
+      "tip": "Paying a company you do not know to \"look after\" your computer? Bring the paperwork in and we will check what it is.",
+      "technician_note": "This may be a lawful, if poor-value, contract. Say 'a company you have been paying' and state the facts; do not call a named company a fraudster. The customer can still report being misled.",
+      "sources": [
+        "National Trading Standards: call centre trader sentenced for role in computer repair scam (2018)"
+      ],
+      "misled": "maybe"
+    },
+    {
+      "id": "fake-support-number",
+      "group": "on-screen",
+      "title": "A helpline number found by searching that was not the real company",
+      "summary": "You search for help with a printer, email or computer and ring the number at the top of the results. It is an unofficial 'helpline'. They connect to your PC and charge a high price for a small or made-up fix.",
+      "customer_story": "I searched for my printer's helpline, rang the first number, and they wanted a lot of money to fix a 'driver problem'.",
+      "how_it_works": [
+        "You have a real problem, such as a printer that will not print, and search for the maker's helpline. The top results are adverts that look like the maker.",
+        "The person who answers asks to connect to your computer before asking what is wrong.",
+        "They show you normal Windows screens and say they prove a serious fault.",
+        "They quote a high price. If you hesitate, the price suddenly drops.",
+        "You pay by card. Some ring back later to sell a longer 'support plan'."
+      ],
+      "signs": [
+        "The number came from a search result, an advert or an AI answer, not the box, the manual or the maker's own website.",
+        "They want to connect to your PC before they have asked what is wrong.",
+        "The price is high for a small job and falls quickly when you hesitate. A real price list does not halve itself.",
+        "They find 'other problems' you did not ring about.",
+        "The web address is not the maker's own. It may have extra words added to the maker's name."
+      ],
+      "if_happening_now": [
+        "Say you will think about it and put the phone down. You do not owe them anything for the call.",
+        "If they are connected to the PC right now, hold the power button down until the screen goes dark. Then put the phone down.",
+        "Do not read out your card number and do not type it into a page they opened."
+      ],
+      "afterwards": [
+        "If you paid by card, ring your card company today. Say you were misled about who the company was and ask for the payment to be disputed (a 'chargeback'). For a credit-card payment over 100 pounds, also ask about Section 75. Ask them to block any repeat payments.",
+        "From a different device, change the password for your email first, then your bank, then anything else you opened while they were connected.",
+        "Have the PC checked for remote-control programs before you use it for banking again.",
+        "You were misled about who you were dealing with, and you can report that. Ring Report Fraud on {report_fraud_phone} or go to {report_fraud_web}. In Scotland ring Police Scotland on {police_101}. Also tell the Citizens Advice consumer helpline on {citizens_advice_phone}.",
+        "If your banking was open on the screen while they were connected, ring your bank on {bank_159}, or the number on your card."
+      ],
+      "next_time": [
+        "Ring us first on {shop_phone}.",
+        "Never let anyone who is not us connect to your computer, unless you rang them on a number you already trusted.",
+        "Find helpline numbers on the box, the manual or a bill, not in a search result, an advert or an AI answer.",
+        "Not sure? Put the phone down. You do not owe them anything for the call."
+      ],
+      "tricks": [
+        "price-drop"
+      ],
+      "pc_traces": {
+        "level": "remote-tool-likely",
+        "text": "Usually a remote-control program, often left installed. Sometimes a 'cleaner' or 'driver updater' to justify the bill, a payment page in the web history, and now and then a new user account or a changed password.",
+        "sections": [
+          "RAT",
+          "SW",
+          "ACC",
+          "DAT",
+          "BRW"
+        ]
+      },
+      "default_tags": {
+        "channel": [
+          "search-result"
+        ],
+        "pretended_to_be": [
+          "device-maker",
+          "tech-company"
+        ],
+        "hook": [
+          "customer-wanted-help"
+        ],
+        "asked_for": [
+          "remote-access",
+          "card-payment",
+          "repeat-payment"
+        ]
+      },
+      "advice": [
+        "c2",
+        "c3",
+        "c4",
+        "e11",
+        "d3",
+        "h4"
+      ],
+      "synonyms": [
+        "printer",
+        "printer helpline",
+        "HP",
+        "Canon",
+        "Epson",
+        "Brother",
+        "helpline",
+        "support number",
+        "customer service number",
+        "fake helpline",
+        "driver",
+        "driver problem",
+        "searched",
+        "Google",
+        "advert",
+        "sponsored",
+        "price drop",
+        "price dropped",
+        "half price",
+        "email support",
+        "third-party support",
+        "malvertising"
+      ],
+      "tip": "Printer or email trouble? Do not ring a number from a search result. Use the number in the box or manual, or ask us.",
+      "technician_note": "State facts: 'This was not HP (or whoever). The number came from an advert, not from the maker. They connected to your PC on this date.' Never call a named company a fraudster; say 'an unofficial support company'. The customer was misled and can report it.",
+      "sources": [
+        "National Trading Standards: bogus helpline scam warning (2017)",
+        "Malwarebytes: Printer problems? Beware the bogus help (2024)",
+        "UK Finance: Annual Fraud Report 2026"
+      ]
+    },
+    {
+      "id": "scareware-popup",
+      "group": "on-screen",
+      "title": "A warning that fills the screen and gives a phone number",
+      "summary": "A web page takes over the screen with alarms and a message that the PC is locked or infected. It tells you to ring 'Microsoft' or 'Windows Support' on the number shown.",
+      "customer_story": "My screen filled with a red warning and a voice saying do not switch off, ring this number.",
+      "how_it_works": [
+        "The browser goes full screen with a fake scan, a made-up error code and a phone number. The page says do not switch off or you will lose your files.",
+        "You ring the number. The person says they are from Microsoft and asks to connect.",
+        "They show you normal Windows lists (Event Viewer, running services) and call them infections.",
+        "They ask for payment for a 'clean-up' or a multi-year 'protection plan', by card, bank transfer or gift cards.",
+        "Some set a start-up password or hide your files so the PC really is locked until you pay."
+      ],
+      "signs": [
+        "A warning with a phone number. Microsoft says its error and warning messages never include one.",
+        "It tells you not to switch off the computer.",
+        "It is inside the web browser. Closing the browser, or switching the PC off, makes it go away.",
+        "The person you ring wants remote control and payment in the same call."
+      ],
+      "if_happening_now": [
+        "Do not ring the number.",
+        "Close the browser: hold the Alt key and press F4. If that does not work, hold the power button until the PC goes off, then switch it back on.",
+        "If the browser offers to 'restore pages', say no.",
+        "If you already rang and they are connected, hold the power button down until the screen goes dark. Then put the phone down."
+      ],
+      "afterwards": [
+        "If you only saw the page and did not ring or install anything, the page alone is very unlikely to have changed your PC. Closing it is normally enough.",
+        "If they connected, ring your bank on {bank_159}, or the number on the back of your card. Say a scammer may have seen your accounts.",
+        "If you paid by card, ask your card company to dispute the payment (a 'chargeback'). For a credit-card purchase over 100 pounds, also ask about Section 75.",
+        "From a different device, change the password for your email first, then your bank, then anything else you opened while they were connected.",
+        "Have the PC checked for remote-control programs before you use it for banking again.",
+        "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}."
+      ],
+      "next_time": [
+        "A warning that gives a phone number is fake. Never ring it.",
+        "Close the browser, or switch the PC off, and tell us.",
+        "Never let anyone who rang you connect to your computer. The one exception is us, when you asked for help and were expecting the call."
+      ],
+      "tricks": [
+        "price-drop",
+        "gift-cards"
+      ],
+      "pc_traces": {
+        "level": "remote-tool-likely",
+        "text": "No call made: only the page in the web history, and sometimes a website allowed to send notifications, which brings the warnings back. If they connected: a remote-control program, sometimes a start-up password or hidden files.",
+        "sections": [
+          "BRW",
+          "RAT",
+          "LCK",
+          "SW"
+        ]
+      },
+      "default_tags": {
+        "channel": [
+          "popup"
+        ],
+        "pretended_to_be": [
+          "tech-company"
+        ],
+        "hook": [
+          "virus-or-fault"
+        ],
+        "asked_for": [
+          "remote-access",
+          "card-payment"
+        ]
+      },
+      "advice": [
+        "c5",
+        "h5",
+        "h1",
+        "h2",
+        "h3",
+        "d3"
+      ],
+      "synonyms": [
+        "pop-up",
+        "popup",
+        "warning",
+        "red screen",
+        "siren",
+        "alarm",
+        "fake virus warning",
+        "scareware",
+        "browser locker",
+        "Microsoft pop-up",
+        "Windows Defender",
+        "computer is locked",
+        "do not switch off",
+        "full screen"
+      ],
+      "tip": "A warning on screen that gives a phone number is fake. Do not ring it. Close the browser or switch the PC off, then tell us.",
+      "technician_note": "If no call was made, say so plainly and do not charge for a 'virus removal'. The honest line is: 'This was a web page, not a virus.'",
+      "sources": [
+        "Microsoft Support: Protect yourself from tech support scams"
+      ]
+    },
+    {
+      "id": "clickfix-paste-command",
+      "group": "on-screen",
+      "title": "A web page that asks you to press keys and paste something to 'prove you are human'",
+      "summary": "A fake 'I am not a robot' check, or a fake error, tells you to press Windows+R and then Ctrl+V and Enter. Doing so runs a hidden command that can install password-stealing software or a way back into the PC.",
+      "customer_story": "A website asked me to prove I was human by pressing some keys, and a black box flashed up.",
+      "how_it_works": [
+        "The page shows a tick box. When you tick it, it silently copies a command to the clipboard.",
+        "It then shows 'verification steps': press the Windows key and R, press Ctrl and V, press Enter.",
+        "A window flashes and closes. Nothing else seems to happen.",
+        "In the background, software may have been downloaded that copies saved passwords and browser log-ins, or lets someone connect later.",
+        "Days or weeks later, accounts are broken into, or scam messages go out from your email or social media."
+      ],
+      "signs": [
+        "Any website that asks you to press Windows+R, or to open 'Run', 'Terminal' or 'PowerShell'. No real website needs this.",
+        "It asks you to paste something you never copied.",
+        "A black or blue window that flashes and vanishes.",
+        "Newer versions ask you to paste into the address bar of a File Explorer window instead."
+      ],
+      "if_happening_now": [
+        "If you have not pressed Enter yet, close the page. Nothing has run.",
+        "If you did press Enter, disconnect the PC from the internet and stop using it for anything that needs a password."
+      ],
+      "afterwards": [
+        "From a different device, change your passwords, email first. Choose 'sign out of all devices' where the site offers it, and turn on 2-step verification.",
+        "Have the PC checked and scanned before using it again. If password-stealing software ran, the safest fix is a clean reinstall of Windows.",
+        "If you use online banking on that PC, tell your bank on {bank_159}, or the number on your card.",
+        "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}."
+      ],
+      "next_time": [
+        "No real website needs you to press the Windows key and R, or to paste anything. If one asks, close it.",
+        "Never paste something you did not copy yourself.",
+        "Not sure about a page? Close it and ask us."
+      ],
+      "tricks": [],
+      "pc_traces": {
+        "level": "malware-possible",
+        "text": "A recent entry in the Run box history, a PowerShell or mshta command, new start-up items or scheduled tasks, and files in the Temp or AppData folders. Sometimes a remote-control program as well.",
+        "sections": [
+          "SW",
+          "SEC",
+          "BRW",
+          "ACC",
+          "RAT"
+        ]
+      },
+      "default_tags": {
+        "channel": [
+          "search-result",
+          "email"
+        ],
+        "pretended_to_be": [
+          "nobody"
+        ],
+        "hook": [
+          "prove-human-or-fix"
+        ],
+        "asked_for": [
+          "run-something"
+        ]
+      },
+      "advice": [
+        "h6",
+        "f1",
+        "f4",
+        "f2",
+        "h3"
+      ],
+      "synonyms": [
+        "ClickFix",
+        "fake CAPTCHA",
+        "captcha",
+        "prove you are human",
+        "not a robot",
+        "verify you are human",
+        "Windows key and R",
+        "Run box",
+        "paste",
+        "PowerShell",
+        "black box",
+        "FileFix",
+        "Cloudflare"
+      ],
+      "tip": "No real website will ask you to press the Windows key and R, or to paste something. If one does, close it.",
+      "technician_note": "Do not tell the customer their passwords were definitely stolen; say they may have been and should all be changed. A scan alone does not show the PC is clear.",
+      "sources": [
+        "Malwarebytes: Fake CAPTCHA websites hijack your clipboard (2025)",
+        "Krebs on Security: ClickFix, how to infect your PC in three easy steps (2025)"
+      ]
+    },
+    {
+      "id": "copycat-government-site",
+      "group": "on-screen",
+      "title": "A website that charged for a government service you can get for less on the official site",
+      "summary": "You search for a passport, driving licence, health card or travel permit and click a top result. You pay a fee to a company that is not the government, for something that is free or cheaper on the official website. Some results are phone numbers that only connect you, at a high price per minute.",
+      "customer_story": "I renewed my driving licence on a website I found by searching, and paid far more than the official one charges.",
+      "how_it_works": [
+        "You search for an official service, such as renewing a driving licence or a passport.",
+        "The top results are adverts for websites that look official but are not the government's own.",
+        "The site takes your details and a fee to 'check' or 'pass on' an application you could have made yourself for less, or for nothing.",
+        "Some send nothing at all. Others sign you up to a repeat payment.",
+        "Phone versions: a number in the results connects you to the real office at a high price per minute."
+      ],
+      "signs": [
+        "The web address is not the official one. UK government services are on {gov_uk_web}.",
+        "The result is marked 'Sponsored' or 'Ad'.",
+        "A 'service', 'checking' or 'handling' fee for something you expected to be free.",
+        "Small print saying the site is not connected to the government."
+      ],
+      "if_happening_now": [
+        "Stop before you pay. Close the page. Type {gov_uk_web} into the address bar at the very top of the screen, not into a search box, and start from there.",
+        "If you are on a costly phone number, hang up and find the real one on {gov_uk_web} or on a letter you already have."
+      ],
+      "afterwards": [
+        "If you paid by card, ring your card company. Say what happened: what the website told you, what you paid for and what you got. Ask for the payment to be disputed (a 'chargeback'), and for any repeat payment to be stopped.",
+        "Check on {gov_uk_web} whether your application was really made. If it was not, make it there.",
+        "If you gave passport, driving licence or bank details, tell your bank and keep an eye on your statements.",
+        "You can report a misleading website to the Citizens Advice consumer helpline on {citizens_advice_phone}. Being misled about who you were dealing with can also be reported to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}."
+      ],
+      "next_time": [
+        "For anything to do with the government, start from {gov_uk_web}, typed into the address bar at the top, not a search box.",
+        "Skip search results marked 'Sponsored' or 'Ad'.",
+        "Not sure which website is the real one? Ask us."
+      ],
+      "tricks": [],
+      "pc_traces": {
+        "level": "browser-only",
+        "text": "Nothing installed. The website and its payment page may be in the web history.",
+        "sections": [
+          "BRW"
+        ]
+      },
+      "default_tags": {
+        "channel": [
+          "search-result"
+        ],
+        "pretended_to_be": [
+          "government"
+        ],
+        "hook": [
+          "customer-wanted-help"
+        ],
+        "asked_for": [
+          "card-payment",
+          "personal-details",
+          "repeat-payment"
+        ]
+      },
+      "advice": [
+        "b4",
+        "c3",
+        "e11",
+        "h4"
+      ],
+      "synonyms": [
+        "passport",
+        "driving licence",
+        "DVLA",
+        "health card",
+        "GHIC",
+        "EHIC",
+        "ESTA",
+        "visa",
+        "travel permit",
+        "congestion charge",
+        "blue badge",
+        "copycat website",
+        "unofficial website",
+        "government website",
+        "check and send",
+        "premium rate number",
+        "call connection"
+      ],
+      "tip": "Renewing a passport or driving licence? Type the government web address yourself. Sites found by searching can charge for what is free.",
+      "technician_note": "Added December 2026. Many of these sites are lawful businesses that say in small print they are not official. State facts, such as 'this was not the DVLA's own website', and never call a named company a fraudster. The customer can still report being misled.",
+      "sources": [
+        "UK Government: Avoid and report internet scams and phishing (misleading websites)"
+      ],
+      "misled": "maybe"
+    },
+    {
+      "id": "official-body-phishing",
+      "group": "message",
+      "title": "A text or email from 'HMRC', 'DVLA', 'TV Licensing', the 'NHS' or a council, with a link",
+      "summary": "A message that looks official says a tax or council tax refund is waiting, a car tax or TV licence payment failed, or you have a fine. Its link opens a copy of the real website. The copy collects your card and bank details.",
+      "customer_story": "I had a text saying my TV licence payment had failed, so I put my card details in.",
+      "how_it_works": [
+        "The message says a payment failed, a refund is waiting, or a fine must be paid today.",
+        "The link opens a page that looks like the real website of the government or the organisation.",
+        "It asks for name, address, date of birth, card number and sometimes bank log-in or mother's maiden name.",
+        "Nothing seems to happen afterwards. The details are used or sold.",
+        "Days later a 'bank fraud team' rings, already knowing those details. That call is the second half of the same scam."
+      ],
+      "signs": [
+        "A link in a message you did not expect, with a deadline.",
+        "The web address is not the organisation's real one. Check it against a letter or bill you already have.",
+        "A refund or a fine that needs your full card details.",
+        "The sender is a mobile number or an odd email address.",
+        "An email saying your council tax account is in credit, with a link to claim the money."
+      ],
+      "if_happening_now": [
+        "Do not tap the link. If unsure, type the organisation's real address into the address bar at the top yourself, or start from {gov_uk_web}.",
+        "Forward the text to {scam_text_7726} (free), then delete it. Forward the email to {phishing_email}, then delete it."
+      ],
+      "afterwards": [
+        "If you entered card or bank details, ring your bank on {bank_159} and ask for the card to be replaced.",
+        "Expect a follow-up call pretending to be your bank. Hang up on it and ring {bank_159} yourself.",
+        "If you typed a password, change it everywhere you use it.",
+        "Fake HMRC emails can also go to {hmrc_phishing_email}, and fake HMRC texts to {hmrc_scam_text}.",
+        "If money was taken, report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}."
+      ],
+      "next_time": [
+        "Do not follow links in messages you were not expecting. Type the address yourself or use the organisation's own app.",
+        "A refund or fine that needs your full card details by text or email is a warning sign.",
+        "After a fake message, expect a call from a fake 'bank'. Hang up and ring {bank_159}.",
+        "For council tax, check with the council yourself, using the details on your paper bill, not the ones in the message."
+      ],
+      "tricks": [
+        "second-hit"
+      ],
+      "pc_traces": {
+        "level": "browser-only",
+        "text": "Nothing installed. The fake page may be in the web history, and the details may be saved in the browser's autofill.",
+        "sections": [
+          "BRW"
+        ]
+      },
+      "default_tags": {
+        "channel": [
+          "text",
+          "email"
+        ],
+        "pretended_to_be": [
+          "government"
+        ],
+        "hook": [
+          "fine-tax-or-fee",
+          "refund-owed"
+        ],
+        "asked_for": [
+          "card-payment",
+          "personal-details",
+          "password-or-login"
+        ]
+      },
+      "advice": [
+        "b2",
+        "b4",
+        "g4",
+        "e9",
+        "c1",
+        "j2"
+      ],
+      "synonyms": [
+        "phishing",
+        "smishing",
+        "HMRC",
+        "tax refund",
+        "DVLA",
+        "car tax",
+        "TV licence",
+        "TV Licensing",
+        "NHS",
+        "council",
+        "council tax",
+        "council tax refund",
+        "council tax credit",
+        "DWP",
+        "parking fine",
+        "DVSA",
+        "fake fine",
+        "link"
+      ],
+      "tip": "A text or email with a link and a deadline? Do not tap it. Type the real web address yourself, or ask us.",
+      "technician_note": "If only a link was tapped and nothing typed, say so: on an up-to-date phone or PC that alone is very unlikely to cause harm.",
+      "sources": [
+        "National Cyber Security Centre: Report a scam email",
+        "HMRC: scams warning as Self Assessment customers targeted (2025)",
+        "Three Rivers District Council: Council Tax scam warning (2026)"
+      ]
+    },
+    {
+      "id": "parcel-delivery-text",
+      "group": "message",
+      "title": "A text about a parcel that could not be delivered",
+      "summary": "A message says a parcel is waiting and asks for a small redelivery fee. The page takes your card details, and a fake 'bank' call often follows.",
+      "customer_story": "I had a text from the Post Office asking for a small fee to redeliver a parcel.",
+      "how_it_works": [
+        "The message says a delivery was missed or a small fee is due.",
+        "The link opens a copy of the courier's site asking for address, date of birth and card details.",
+        "Some messages ask you to reply 'Y' first so the link will work.",
+        "A few days later someone rings as your bank's fraud team and quotes those details."
+      ],
+      "signs": [
+        "You are not expecting a parcel, or the message does not say who it is from.",
+        "A fee of a pound or two with a link.",
+        "The sender is an ordinary mobile number or an email address, sometimes from abroad.",
+        "The web address is not the courier's own."
+      ],
+      "if_happening_now": [
+        "Do not tap the link. Check any real parcel with the tracking number from the shop.",
+        "Forward the text to {scam_text_7726} (free), then delete it."
+      ],
+      "afterwards": [
+        "If you entered card details, ring your bank on {bank_159} and have the card replaced.",
+        "Be ready for a call from a fake 'bank fraud team'. Hang up and ring {bank_159} yourself.",
+        "If you typed a password, change it everywhere you use it.",
+        "If money was taken, report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}."
+      ],
+      "next_time": [
+        "Track parcels in the shop's or courier's own app, not from a link in a text.",
+        "A small fee and a link is the pattern. Delete it.",
+        "After a fake text, expect a call from a fake 'bank'. Hang up and ring {bank_159}."
+      ],
+      "tricks": [
+        "second-hit"
+      ],
+      "pc_traces": {
+        "level": "browser-only",
+        "text": "Nothing installed. Usually this is on the phone.",
+        "sections": [
+          "BRW"
+        ]
+      },
+      "default_tags": {
+        "channel": [
+          "text"
+        ],
+        "pretended_to_be": [
+          "delivery-company"
+        ],
+        "hook": [
+          "parcel"
+        ],
+        "asked_for": [
+          "card-payment",
+          "personal-details"
+        ]
+      },
+      "advice": [
+        "g4",
+        "b2",
+        "e9",
+        "c1"
+      ],
+      "synonyms": [
+        "parcel",
+        "delivery",
+        "missed delivery",
+        "redelivery fee",
+        "Royal Mail",
+        "Evri",
+        "DPD",
+        "DHL",
+        "UPS",
+        "Post Office",
+        "courier text",
+        "tracking",
+        "smishing"
+      ],
+      "tip": "A parcel text asking for a small fee is almost always fake. Do not tap the link.",
+      "sources": [
+        "Which?: Delivery text scams, how to spot this common scam"
+      ]
+    },
+    {
+      "id": "grant-rebate-message",
+      "group": "message",
+      "title": "A message offering a government payment, energy rebate or grant",
+      "summary": "A text, email or call says you can claim the Winter Fuel Payment, a cost-of-living payment, an energy rebate or a free insulation or boiler grant. It asks you to 'apply' with your bank details.",
+      "customer_story": "I had a text saying I had to apply for my winter fuel payment by the end of the week.",
+      "how_it_works": [
+        "The message says you are eligible and must apply or confirm your details by a deadline.",
+        "The link opens a copy of an official government page that asks for personal and bank details.",
+        "Some versions say you must repay a payment you received and ask for a card payment.",
+        "The details are then used for card fraud or a fake bank call."
+      ],
+      "signs": [
+        "Government payments such as the Winter Fuel Payment are normally paid automatically. You are not asked to apply by text.",
+        "A message from 'Ofgem' offering a rebate. Your bill is handled by your own energy supplier.",
+        "A deadline of a few days.",
+        "The link does not go to {gov_uk_web}."
+      ],
+      "if_happening_now": [
+        "Do not tap the link.",
+        "Forward the text to {scam_text_7726} (free), then delete it. Forward the email to {phishing_email}, then delete it."
+      ],
+      "afterwards": [
+        "If you entered bank or card details, ring your bank on {bank_159}, or the number on your card.",
+        "To check what you are really entitled to, type {gov_uk_web} into the address bar at the top of the screen, not a search box. Or ring the number on a letter you already have.",
+        "Expect a follow-up call pretending to be your bank. Hang up on it and ring {bank_159} yourself.",
+        "If money was taken, report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}."
+      ],
+      "next_time": [
+        "You never need to apply by text for a government payment.",
+        "Check what you are entitled to on {gov_uk_web}, typed into the address bar by you, not through a link.",
+        "Do not follow links in messages you were not expecting."
+      ],
+      "tricks": [
+        "second-hit"
+      ],
+      "pc_traces": {
+        "level": "browser-only",
+        "text": "Nothing installed.",
+        "sections": [
+          "BRW"
+        ]
+      },
+      "default_tags": {
+        "channel": [
+          "text",
+          "email"
+        ],
+        "pretended_to_be": [
+          "government",
+          "energy-or-utility"
+        ],
+        "hook": [
+          "grant-or-payment"
+        ],
+        "asked_for": [
+          "personal-details",
+          "card-payment"
+        ]
+      },
+      "advice": [
+        "b2",
+        "g4",
+        "b4",
+        "e9"
+      ],
+      "synonyms": [
+        "grant",
+        "rebate",
+        "winter fuel payment",
+        "cost of living payment",
+        "energy rebate",
+        "energy support",
+        "Ofgem",
+        "boiler grant",
+        "insulation",
+        "solar panels",
+        "DWP",
+        "government payment"
+      ],
+      "tip": "You never need to apply by text for a government payment. Messages asking you to are fake.",
+      "technician_note": "Some insulation and boiler grant offers are real schemes sold badly. Say 'check on the government website', not 'all grant offers are scams'.",
+      "sources": [
+        "HMRC: pensioners warned as Winter Fuel Payment scams surge (2025)",
+        "Which?: Watch out for fake energy support scams"
+      ]
+    },
+    {
+      "id": "fake-antivirus-renewal-invoice",
+      "group": "message",
+      "title": "An email 'invoice' for antivirus or tech support you never ordered",
+      "summary": "An email says your Norton, McAfee or 'Geek Squad' subscription has renewed for several hundred pounds and gives a phone number to ring to cancel. If you ring it, they ask to connect to your computer and then play the refund trick.",
+      "customer_story": "I had an email saying I had been charged several hundred pounds for Norton, so I rang the number to cancel.",
+      "how_it_works": [
+        "The email says a large payment has been or will be taken today.",
+        "There is no link, only a phone number 'to cancel within 24 hours'.",
+        "The person who answers asks you to install a remote-control program so they can 'remove the product' or fill in a refund form.",
+        "They ask you to log in to your bank to 'receive the refund'.",
+        "Then the over-refund trick: they say they refunded far too much and ask you to send the difference back, by transfer or gift cards."
+      ],
+      "signs": [
+        "An invoice for something you did not buy, with a phone number in large print.",
+        "It is addressed to your email address, not your name. Some come through a real invoicing service, which proves nothing.",
+        "No payment actually shows on your bank or card statement.",
+        "To cancel, they say they must connect to your computer. A real cancellation never needs that.",
+        "Prices in dollars, or far above the product's real price."
+      ],
+      "if_happening_now": [
+        "Do not ring the number. Check your bank statement instead: if no payment is there, there is nothing to cancel.",
+        "If you rang and they are connected, hold the power button down until the screen goes dark. Then put the phone down."
+      ],
+      "afterwards": [
+        "Ring your bank on {bank_159}, or the number on the back of your card. Say a scammer may have seen your accounts.",
+        "If you sent money by bank transfer, ask your bank straight away whether it can be reimbursed. It often can be, but it is not automatic, so ring today.",
+        "From a different device, change the password for your email first, then your bank, then anything else you opened while they were connected.",
+        "Have the PC checked for remote-control programs before you use it for banking again.",
+        "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}.",
+        "Forward the email to {phishing_email}. Keep it until your bank has what it needs, then delete it."
+      ],
+      "next_time": [
+        "An invoice for something you did not buy? Check your bank statement, not the number in the email.",
+        "Cancelling a real subscription never needs anyone to connect to your computer.",
+        "Never let anyone who rang you connect to your computer. The one exception is us, when you asked for help and were expecting the call."
+      ],
+      "tricks": [
+        "refund-too-much",
+        "gift-cards",
+        "blank-screen"
+      ],
+      "pc_traces": {
+        "level": "remote-tool-likely",
+        "text": "If the call was made: a remote-control program, the bank's site opened during the call, and often the genuine antivirus removed. If no call was made: only the email and attachment.",
+        "sections": [
+          "RAT",
+          "SEC",
+          "DAT",
+          "SW"
+        ]
+      },
+      "default_tags": {
+        "channel": [
+          "email"
+        ],
+        "pretended_to_be": [
+          "security-software"
+        ],
+        "hook": [
+          "renewal-or-charge"
+        ],
+        "asked_for": [
+          "remote-access",
+          "password-or-login",
+          "bank-transfer",
+          "gift-cards"
+        ]
+      },
+      "advice": [
+        "c2",
+        "e3",
+        "d1",
+        "d3",
+        "b2",
+        "e2"
+      ],
+      "synonyms": [
+        "Norton",
+        "McAfee",
+        "Geek Squad",
+        "antivirus",
+        "renewal",
+        "invoice",
+        "fake invoice",
+        "PayPal invoice",
+        "subscription renewed",
+        "callback phishing",
+        "cancel",
+        "refund",
+        "Microsoft 365"
+      ],
+      "tip": "An email invoice for antivirus you did not order? Do not ring the number in it. Check your bank statement, or ask us.",
+      "technician_note": "Say 'someone pretending to be Norton'. If the customer's real antivirus was removed during the call, tell them and put protection back.",
+      "sources": [
+        "Which?: Phishing alert, fake McAfee and Norton Antivirus emails",
+        "Malwarebytes: Fake PayPal invoice from Geek Squad is a tech support scam (2025)"
+      ]
+    },
+    {
+      "id": "sextortion-email",
+      "group": "message",
+      "title": "An email that says 'I hacked your computer and recorded you'",
+      "summary": "A threatening email claims the sender has taken over your computer and webcam and will send embarrassing video to your contacts unless you pay in Bitcoin. It often shows one of your old passwords as 'proof'.",
+      "customer_story": "I had an email with my old password in it, saying they had filmed me through my webcam.",
+      "how_it_works": [
+        "The email quotes a real password, phone number or address of yours. These come from old data leaks, not from your PC.",
+        "It claims a virus recorded you through the webcam.",
+        "It demands a few hundred to a few thousand pounds in Bitcoin within 48 hours.",
+        "It says not to tell anyone or reply."
+      ],
+      "signs": [
+        "The same wording is sent to thousands of people. There is no actual video attached.",
+        "The password shown is an old one.",
+        "Payment is in Bitcoin with a countdown.",
+        "It claims to be sent 'from your own account'. Sender addresses are easy to fake."
+      ],
+      "if_happening_now": [
+        "Do not reply and do not pay.",
+        "Forward the email to {phishing_email}. If you have not paid, delete it. If you paid, keep it for your bank and Report Fraud."
+      ],
+      "afterwards": [
+        "If the password shown is one you still use anywhere, change it today, and turn on 2-step verification for your email.",
+        "If you did pay, tell your bank. Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}.",
+        "If someone has real pictures of you and is threatening you, that is a different crime. Ring the police on {police_101}."
+      ],
+      "next_time": [
+        "An email like this is sent to thousands of people. Do not reply and do not pay.",
+        "Use a different password for every account, so an old leaked one opens nothing.",
+        "Turn on 2-step verification for your email."
+      ],
+      "tricks": [],
+      "pc_traces": {
+        "level": "nothing-on-pc",
+        "text": "Nothing. The email is a bluff. A normal scan is reasonable for peace of mind.",
+        "sections": []
+      },
+      "default_tags": {
+        "channel": [
+          "email"
+        ],
+        "pretended_to_be": [
+          "nobody"
+        ],
+        "hook": [
+          "threat"
+        ],
+        "asked_for": [
+          "crypto"
+        ]
+      },
+      "advice": [
+        "f4",
+        "f1",
+        "f2",
+        "g4"
+      ],
+      "synonyms": [
+        "sextortion",
+        "webcam",
+        "blackmail",
+        "recorded you",
+        "filmed me",
+        "hacked your computer",
+        "old password",
+        "Bitcoin",
+        "extortion",
+        "threat email"
+      ],
+      "tip": "An email saying they filmed you through your webcam is a bluff sent to thousands. Do not pay. Change any password it shows.",
+      "technician_note": "Handle gently and without questions. Say: 'This email is sent to thousands of people. They have not been in your computer.' The password shown did leak, in an old data breach, which is why it must be changed.",
+      "sources": [
+        "Bitdefender, quoting UK police and the NCSC: Extortion scam emails surge in the UK (2025)"
+      ]
+    },
+    {
+      "id": "qr-code-scam",
+      "group": "message",
+      "title": "A QR code that leads to a fake payment page",
+      "summary": "A QR code on a parking machine, in an email or on a letter leads to a fake page. The page takes your card details, and sometimes signs you up to a repeat payment.",
+      "customer_story": "I scanned the code on the car park machine to pay, and later found other payments on my card.",
+      "how_it_works": [
+        "You scan the code with your phone.",
+        "A page that looks right asks for your registration number and card details.",
+        "The payment 'fails', or goes through for a small amount.",
+        "Later, larger payments or a subscription appear, or a fake 'bank' rings."
+      ],
+      "signs": [
+        "The code is on a sticker placed over something else.",
+        "The page it opens is not the operator's name shown on the signs.",
+        "It asks for more than a parking payment needs, such as date of birth.",
+        "A QR code inside an email that tells you to scan it with your phone."
+      ],
+      "if_happening_now": [
+        "Close the page. Pay with the operator's official app, by phone, or with coins or card at the machine."
+      ],
+      "afterwards": [
+        "If you entered card details, ring your bank on {bank_159} and have the card replaced.",
+        "Ask your card company to stop any repeat payment you did not agree to, and to dispute payments you did not make.",
+        "Tell the car park operator or council so the sticker is removed.",
+        "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}."
+      ],
+      "next_time": [
+        "Check a QR code is not a sticker placed over another one.",
+        "If in doubt, pay with the operator's own app, by phone, or at the machine.",
+        "Be wary of a QR code inside an email."
+      ],
+      "tricks": [
+        "second-hit"
+      ],
+      "pc_traces": {
+        "level": "nothing-on-pc",
+        "text": "Nothing on the PC. It happens on the phone, and nothing is installed there either.",
+        "sections": []
+      },
+      "default_tags": {
+        "channel": [
+          "qr-code"
+        ],
+        "pretended_to_be": [
+          "other"
+        ],
+        "hook": [
+          "fine-tax-or-fee"
+        ],
+        "asked_for": [
+          "card-payment",
+          "personal-details"
+        ]
+      },
+      "advice": [
+        "e9",
+        "b4",
+        "e11"
+      ],
+      "synonyms": [
+        "QR code",
+        "QR",
+        "quishing",
+        "car park",
+        "parking machine",
+        "parking",
+        "sticker",
+        "charger",
+        "scan"
+      ],
+      "tip": "QR code on a parking machine? Check it is not a sticker. If in doubt, pay another way.",
+      "sources": [
+        "Which?: Quishing scams warning, how to spot and avoid dodgy QR codes"
+      ]
+    },
+    {
+      "id": "data-breach-follow-up",
+      "group": "message",
+      "title": "A call, text or email after a company you use has been hacked",
+      "summary": "Soon after a company you deal with has had its customer records stolen, someone contacts you about it. They already know your name, address, or an order or account number, so they sound genuine. They may say they are that company, your bank or the police.",
+      "customer_story": "The message had my address and the thing I had ordered, so I was sure it was the real company.",
+      "how_it_works": [
+        "A company you use is hacked. Its customer records are copied: names, addresses, emails, phone numbers, and sometimes orders or account details.",
+        "Criminals use those records to ring, text or email the customers. They quote your real details, so the contact seems genuine.",
+        "They say they are the company, its customer services, your bank or the police.",
+        "They ask you to follow a link and log in, to confirm your card or bank details, or to read out a code.",
+        "Some ask to connect to your computer or phone 'to make it secure'."
+      ],
+      "signs": [
+        "It talks about a hack or a 'security incident' at a company you really use.",
+        "It quotes your name, address or an order to show it is genuine. After a hack, criminals have those details too.",
+        "It gives you a link or a phone number to use, and says you must act quickly.",
+        "It asks for your card details, your bank log-in or a payment to put things right.",
+        "The caller asks for a code, a password, or to connect to your computer or phone."
+      ],
+      "if_happening_now": [
+        "Do not use a link or a phone number from the message. If it is a call, say you will ring back, then hang up.",
+        "Contact the company yourself. Use its own app, type its web address yourself, or use the number on a bill or statement from before this happened.",
+        "If they say they are your bank or the police, hang up. Wait five minutes or use another phone, then ring {bank_159} or {police_101}.",
+        "Do not read out a code. Do not let anyone who contacted you connect to your computer or phone. The one exception is us, when you asked for help and were expecting the call."
+      ],
+      "afterwards": [
+        "If you gave card or bank details, or read out a code, ring your bank on {bank_159} or the number on the back of your card. Ask for the card to be replaced and for recent payments to be checked.",
+        "If you sent money by bank transfer, ask your bank at once whether it can be reimbursed. It often can be, but it is not automatic, so ring today.",
+        "Change your password for the company that was hacked. Type its web address yourself to get there. If you used that password anywhere else, change it there too, starting with your email. Turn on 2-step verification for your email and for that account.",
+        "Watch your bank and card statements for the next few months. Check your credit report for loans or accounts you did not open. If your date of birth, passport or driving licence details were taken, think about Cifas Protective Registration at {cifas_web}. There is a fee.",
+        "If anyone connected, have the PC checked for remote-control programs before you use it for banking again.",
+        "Forward a scam text to {scam_text_7726} and a scam email to {phishing_email}.",
+        "If you lost money or gave bank details, report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}."
+      ],
+      "next_time": [
+        "Someone who knows your name, address or order is not proved genuine. After a company is hacked, criminals know those things too.",
+        "Do not use a link or a phone number from a message about a hack. Reach the company through its own app, or a bill or statement from before it happened.",
+        "Your bank and the police will never ask you to move money to a 'safe account'. Hang up and ring back on a number you already trust.",
+        "Use a different password for every account. Then a password stolen from one company will not work on your other accounts."
+      ],
+      "tricks": [],
+      "pc_traces": {
+        "level": "nothing-on-pc",
+        "text": "Usually nothing on the PC. The details most likely came from the company's records, but check before you say so. If a link was followed, look at the browser. If the caller asked to connect, look for a remote-control program.",
+        "sections": [
+          "BRW",
+          "RAT"
+        ]
+      },
+      "default_tags": {
+        "channel": [
+          "cold-call",
+          "text",
+          "email"
+        ],
+        "pretended_to_be": [
+          "retailer",
+          "bank",
+          "police-or-fraud-team",
+          "other"
+        ],
+        "hook": [
+          "fraud-on-account",
+          "other"
+        ],
+        "asked_for": [
+          "personal-details",
+          "password-or-login",
+          "card-payment",
+          "one-time-code"
+        ]
+      },
+      "advice": [
+        "b6",
+        "c3",
+        "c1",
+        "f4",
+        "f1",
+        "f5",
+        "k5"
+      ],
+      "synonyms": [
+        "data breach",
+        "breach",
+        "data leak",
+        "customer records",
+        "hacked company",
+        "cyber attack"
+      ],
+      "tip": "After a company is hacked, a caller or message may know your name and address. That proves nothing. Do not use its link or number. Contact the company yourself.",
+      "technician_note": "The details probably came from the company's records, not the customer's PC. Say so only after the check, or when the customer has the company's own notice of the hack. Do not name a company as hacked unless the customer already has its own letter or email saying so. Ask whether a link was followed, a code read out, or anyone connected. If anyone connected, run the full PC check.",
+      "sources": [
+        "Hertfordshire Constabulary: alert on criminals using data breaches (2026)",
+        "Trading Standards Scotland: Scam Share bulletin, scams after data breaches (2026)"
+      ]
+    },
+    {
+      "id": "hi-mum-hi-dad",
+      "group": "someone-i-know",
+      "title": "'Hi Mum' or 'Hi Dad': a message from a new number saying 'I have lost my phone'",
+      "summary": "A WhatsApp or text message from an unknown number claims to be your son or daughter with a new phone, then asks you to pay an urgent bill for them.",
+      "customer_story": "My daughter messaged from a new number to say she had dropped her phone and needed a bill paid.",
+      "how_it_works": [
+        "A message arrives from a number you do not have: 'Hi Mum, I have broken my phone, this is my new number.'",
+        "A little chat, then a problem: a bill due today and their banking app will not work on the new phone.",
+        "They send bank details in someone else's name ('it is the company I owe').",
+        "If you pay, a second and bigger request follows.",
+        "If you try to ring, they say the microphone is broken."
+      ],
+      "signs": [
+        "A new number, and they cannot take a call.",
+        "They never use your name or theirs unless you supply it.",
+        "The account you are asked to pay is in a stranger's name.",
+        "It is urgent, and it is about money within a few messages."
+      ],
+      "if_happening_now": [
+        "Ring the person on the number you already have. If they answer, you have your answer.",
+        "Do not ask for the safe phrase in a message. Ring them, and ask for it on the call.",
+        "Do not pay until you have spoken to them."
+      ],
+      "afterwards": [
+        "If you paid, ring your bank on {bank_159} at once and ask whether the money can be reimbursed.",
+        "In WhatsApp, open the chat and choose Block and Report. Forward a scam text to {scam_text_7726} (free). If you paid, keep the messages until your bank and Report Fraud have what they need.",
+        "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}.",
+        "Agree a family safe phrase for next time."
+      ],
+      "next_time": [
+        "A 'new number' message? Ring the old number before you do anything.",
+        "Agree a family safe phrase, face to face. No phrase, no money.",
+        "Never pay a bill for someone until you have spoken to them."
+      ],
+      "tricks": [],
+      "pc_traces": {
+        "level": "nothing-on-pc",
+        "text": "Nothing. This happens on the phone.",
+        "sections": []
+      },
+      "default_tags": {
+        "channel": [
+          "messaging-app",
+          "text"
+        ],
+        "pretended_to_be": [
+          "family-or-friend"
+        ],
+        "hook": [
+          "family-emergency"
+        ],
+        "asked_for": [
+          "bank-transfer"
+        ]
+      },
+      "advice": [
+        "a1",
+        "a3",
+        "b3",
+        "e5",
+        "e8",
+        "g4"
+      ],
+      "synonyms": [
+        "Hi Mum",
+        "Hi Dad",
+        "new number",
+        "lost my phone",
+        "broken phone",
+        "WhatsApp",
+        "son",
+        "daughter",
+        "friend in need",
+        "pay a bill"
+      ],
+      "tip": "A message from a new number saying Hi Mum or Hi Dad? Ring your son or daughter on the old number before you send a penny.",
+      "sources": [
+        "Which?: Hi Mum and Dad scam spreads from WhatsApp to text message"
+      ]
+    },
+    {
+      "id": "hacked-account-message",
+      "group": "someone-i-know",
+      "title": "A friend's real account asks for a code, sells tickets or recommends an investment",
+      "summary": "A message arrives from a friend's genuine WhatsApp, Facebook, Instagram or email account, which has been taken over. It asks you to pass on a six-digit code, lend money, or buy something.",
+      "customer_story": "My friend asked me on WhatsApp to send her a code that had come to my phone, and then I was locked out.",
+      "how_it_works": [
+        "The friend's account says 'I sent you a code by mistake, can you send it to me?'",
+        "The code is the one that moves your own WhatsApp to a new phone. Passing it on hands over your account.",
+        "Your account is then used to ask your contacts for money or more codes.",
+        "Other versions: the hacked account sells concert tickets, or raves about an investment."
+      ],
+      "signs": [
+        "Anyone asking for a code that was sent to your phone.",
+        "A friend selling tickets or pushing an investment out of the blue.",
+        "The wording does not sound like them.",
+        "They want payment by bank transfer to an unfamiliar name."
+      ],
+      "if_happening_now": [
+        "Never pass on a code. Ring your friend to tell them their account has been taken over."
+      ],
+      "afterwards": [
+        "If you lost your WhatsApp: reinstall it and sign in with your number to throw the other person out, then turn on 2-step verification in Settings. If they set a PIN you do not know, you may have to wait 7 days.",
+        "For email and social media: change the password, sign out of other devices, turn on 2-step verification, and check that your email is not set to send copies of your mail to someone else.",
+        "Warn your contacts by another route.",
+        "If you sent money, ring your bank on {bank_159} at once.",
+        "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}."
+      ],
+      "next_time": [
+        "Never pass on a code that arrives on your phone, even to a friend.",
+        "A friend suddenly selling tickets or asking for money? Ring them and check.",
+        "Turn on 2-step verification for WhatsApp, email and social media."
+      ],
+      "tricks": [],
+      "pc_traces": {
+        "level": "online-account",
+        "text": "Usually nothing on the PC. For a hacked email account, check the mailbox itself for forwarding rules and unknown devices. If a password was stolen by malware, the PC needs checking.",
+        "sections": [
+          "ACC",
+          "SW"
+        ]
+      },
+      "default_tags": {
+        "channel": [
+          "messaging-app",
+          "social-media"
+        ],
+        "pretended_to_be": [
+          "family-or-friend"
+        ],
+        "hook": [
+          "family-emergency",
+          "bargain-or-investment"
+        ],
+        "asked_for": [
+          "one-time-code",
+          "bank-transfer"
+        ]
+      },
+      "advice": [
+        "f5",
+        "f1",
+        "f3",
+        "f2",
+        "a1"
+      ],
+      "synonyms": [
+        "WhatsApp takeover",
+        "six-digit code",
+        "code",
+        "hacked Facebook",
+        "hacked email",
+        "hacked Instagram",
+        "account takeover",
+        "locked out",
+        "friend asked for a code",
+        "tickets from a friend"
+      ],
+      "tip": "Never pass on a code that arrives on your phone, even if a friend asks. Their account may have been taken over.",
+      "sources": [
+        "Report Fraud figures on account hacking, as reported in the press (2026)"
+      ]
+    },
+    {
+      "id": "romance-scam",
+      "group": "someone-i-know",
+      "title": "Someone met online who, in time, needs money",
+      "summary": "A person met on a dating site, Facebook or a game builds a close relationship over weeks or months. They never manage to meet. Then they need money for an emergency, a flight or an investment.",
+      "customer_story": "I have been talking to someone for months. They are working abroad and need help with a hospital bill.",
+      "how_it_works": [
+        "Friendly contact quickly moves to WhatsApp or another private app.",
+        "Daily messages, affection and plans. Video calls are avoided or very short.",
+        "A crisis: a medical bill, a customs fee, a stolen wallet, a ticket to come and see you.",
+        "Requests grow and keep coming.",
+        "Some introduce a 'safe' investment, or ask you to receive money and pass it on. That is how criminals move stolen money."
+      ],
+      "signs": [
+        "They cannot meet or video call, and there is always a reason.",
+        "They ask you to keep the relationship private.",
+        "Requests for money, gift cards or crypto, however small at first.",
+        "Their photos appear under other names in a reverse image search."
+      ],
+      "if_happening_now": [
+        "Stop sending money. Talk to someone you trust before the next message.",
+        "Do not accept money into your account to pass on."
+      ],
+      "afterwards": [
+        "Ring your bank on {bank_159}, or the number on the back of your card. Tell them about every payment and ask whether any can be reimbursed.",
+        "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}.",
+        "Keep the messages; do not delete the chat.",
+        "Expect a 'recovery' offer later. Nobody genuine charges up front to get your money back."
+      ],
+      "next_time": [
+        "Never send money, gift cards or crypto to someone you have not met in person.",
+        "Talk to someone you trust before you pay anything.",
+        "A person who can never meet or video call is a warning sign, however kind they are."
+      ],
+      "tricks": [
+        "keep-it-secret",
+        "gift-cards",
+        "second-hit"
+      ],
+      "pc_traces": {
+        "level": "nothing-on-pc",
+        "text": "Normally nothing. If they 'helped' set up an investment account, look for a remote-control or screen-sharing app.",
+        "sections": [
+          "RAT"
+        ]
+      },
+      "default_tags": {
+        "channel": [
+          "social-media",
+          "messaging-app"
+        ],
+        "pretended_to_be": [
+          "romantic-partner"
+        ],
+        "hook": [
+          "relationship"
+        ],
+        "asked_for": [
+          "bank-transfer",
+          "gift-cards",
+          "crypto"
+        ]
+      },
+      "advice": [
+        "b1",
+        "e4",
+        "e2",
+        "e8",
+        "k1",
+        "j2"
+      ],
+      "synonyms": [
+        "romance",
+        "dating",
+        "dating site",
+        "catfish",
+        "met online",
+        "boyfriend",
+        "girlfriend",
+        "soldier",
+        "oil rig",
+        "working abroad",
+        "hospital bill",
+        "pig butchering"
+      ],
+      "tip": "Someone you have only met online asking for money is a warning sign, however kind they have been. Talk to someone first.",
+      "technician_note": "The customer may still believe in the person. Do not argue or judge. Give the facts and the phone numbers, and suggest they talk to their bank.",
+      "sources": [
+        "UK Finance: Annual Fraud Report 2026"
+      ]
+    },
+    {
+      "id": "investment-crypto-account-manager",
+      "group": "money",
+      "title": "An investment or crypto 'account manager' who helps you on your own screen",
+      "summary": "An advert, often with a fake video of a famous person, leads to a small first investment and a website showing big profits. An 'account manager' then connects to your PC or phone to move more money.",
+      "customer_story": "I put a few hundred pounds into a trading scheme I saw advertised, and my account manager helps me with my computer.",
+      "how_it_works": [
+        "An advert or video with a famous face promises high returns. You register and pay a small amount, often a few hundred pounds, by card.",
+        "A friendly 'account manager' rings often and shows a dashboard with growing profits.",
+        "They ask you to install a remote-control or screen-sharing program to 'help you set up' a crypto account or to verify your identity.",
+        "With that access they open accounts, apply for loans or move money while 'helping'.",
+        "When you try to withdraw there are 'taxes' and 'release fees'. Then silence."
+      ],
+      "signs": [
+        "Returns that are guaranteed or far above normal.",
+        "Contact out of the blue, and pressure to act quickly.",
+        "Being asked to share your screen or install remote-control software. The FCA says never to do this for an investment firm.",
+        "Being told what to say to your bank.",
+        "The firm is not on the FCA Register, or its details do not match the Register."
+      ],
+      "if_happening_now": [
+        "Stop paying. Do not pay any 'fee' to withdraw.",
+        "If they are connected to the PC right now, hold the power button down until the screen goes dark. Then put the phone down."
+      ],
+      "afterwards": [
+        "Ring your bank on {bank_159}, or the number on the back of your card. Say what was paid and ask whether any of it can be reimbursed.",
+        "Check your credit report for loans or accounts you did not open.",
+        "From a different device, change the password for your email first, then your bank, then anything else you opened while they were connected.",
+        "Have the PC checked for remote-control programs before you use it for banking again.",
+        "Tell the Financial Conduct Authority on {fca_phone}.",
+        "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}.",
+        "Ignore anyone who contacts you offering to get the money back for a fee up front."
+      ],
+      "next_time": [
+        "Check any firm on the FCA Register ({fca_register_web}) before you invest, and use the contact details shown there.",
+        "Never share your screen with, or install anything for, someone selling an investment.",
+        "Treat a famous face recommending an investment online as fake."
+      ],
+      "tricks": [
+        "keep-it-secret",
+        "second-hit"
+      ],
+      "pc_traces": {
+        "level": "remote-tool-likely",
+        "text": "A remote-control or screen-sharing program, crypto exchange and trading sites in the browser, saved photos of passport or driving licence, sometimes a crypto wallet app.",
+        "sections": [
+          "RAT",
+          "DAT",
+          "BRW",
+          "SW"
+        ]
+      },
+      "default_tags": {
+        "channel": [
+          "social-media",
+          "search-result",
+          "cold-call"
+        ],
+        "pretended_to_be": [
+          "investment-firm"
+        ],
+        "hook": [
+          "bargain-or-investment"
+        ],
+        "asked_for": [
+          "bank-transfer",
+          "crypto",
+          "remote-access",
+          "personal-details"
+        ]
+      },
+      "advice": [
+        "b5",
+        "d1",
+        "e4",
+        "e6",
+        "e8",
+        "j2"
+      ],
+      "synonyms": [
+        "investment",
+        "crypto",
+        "Bitcoin",
+        "trading",
+        "account manager",
+        "trading platform",
+        "celebrity advert",
+        "deepfake advert",
+        "screen sharing",
+        "returns",
+        "withdraw",
+        "broker"
+      ],
+      "tip": "An investment \"account manager\" who asks to connect to your computer or see your screen is a warning sign. Stop and ask us first.",
+      "technician_note": "Do not give investment advice. Point to the FCA Register.",
+      "sources": [
+        "Financial Conduct Authority: Screen sharing scams",
+        "UK Finance: Annual Fraud Report 2026"
+      ]
+    },
+    {
+      "id": "marketplace-ticket-purchase",
+      "group": "money",
+      "title": "Paid for something online that never arrived",
+      "summary": "Goods, tickets, a holiday let or a car advertised on a marketplace or social media are paid for by bank transfer and never arrive. Sellers are also tricked by fake 'payment received' messages.",
+      "customer_story": "I paid a deposit by bank transfer for a mobility scooter on Facebook, and the seller has vanished.",
+      "how_it_works": [
+        "The price is good and others are 'interested', so a deposit is needed now.",
+        "The seller will not use the site's own payment system and asks for a bank transfer.",
+        "After payment the seller stops answering or sends a fake tracking number.",
+        "For sellers: the 'buyer' sends a link to 'receive payment' that asks for your card details, or sends a courier before any money has arrived."
+      ],
+      "signs": [
+        "Payment by bank transfer only.",
+        "A price well below the usual.",
+        "A new profile, or one with few friends and no history.",
+        "Pressure: 'someone else is coming at five'."
+      ],
+      "if_happening_now": [
+        "Do not pay a deposit to hold something you have not seen.",
+        "Pay by card or through the site's own payment system, which gives you more protection than a bank transfer."
+      ],
+      "afterwards": [
+        "If you paid by bank transfer, ring your bank on {bank_159} at once and ask whether the money can be reimbursed.",
+        "If you paid by card, ask your card company to dispute the payment (a 'chargeback'). For a credit-card purchase over 100 pounds, also ask about Section 75.",
+        "Report the seller's profile to the website.",
+        "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}."
+      ],
+      "next_time": [
+        "Buying from a stranger? Pay by card or the website's own payment system, never by bank transfer.",
+        "Do not pay a deposit to hold something you have not seen.",
+        "A price well below the usual, with pressure to pay now, is the pattern."
+      ],
+      "tricks": [],
+      "pc_traces": {
+        "level": "nothing-on-pc",
+        "text": "Nothing.",
+        "sections": []
+      },
+      "default_tags": {
+        "channel": [
+          "social-media",
+          "search-result"
+        ],
+        "pretended_to_be": [
+          "seller-or-buyer"
+        ],
+        "hook": [
+          "bargain-or-investment"
+        ],
+        "asked_for": [
+          "bank-transfer",
+          "card-payment"
+        ]
+      },
+      "advice": [
+        "e5",
+        "e11",
+        "e8",
+        "b4"
+      ],
+      "synonyms": [
+        "marketplace",
+        "Facebook Marketplace",
+        "Gumtree",
+        "eBay",
+        "tickets",
+        "ticket",
+        "deposit",
+        "never arrived",
+        "seller vanished",
+        "fake shop",
+        "purchase scam",
+        "holiday let",
+        "car"
+      ],
+      "tip": "Buying from a stranger online? Never pay by bank transfer. Use a card or the payment system of the website itself.",
+      "sources": [
+        "UK Finance: Annual Fraud Report 2026"
+      ],
+      "misled": "maybe"
+    },
+    {
+      "id": "recovery-scam",
+      "group": "money",
+      "title": "An offer to get back the money you lost in an earlier scam",
+      "summary": "After a scam, someone contacts you and says they have traced your money. They may claim to be a lawyer, the police, the bank, the FCA or a 'funds recovery' firm. They ask for a fee, or to connect to your computer, to return it.",
+      "customer_story": "A firm rang to say they had found the money I lost last year and could get it back for a fee.",
+      "how_it_works": [
+        "They already know what you lost and to whom, because they are the same people or bought the list.",
+        "They say the money has been found, frozen or is in a crypto wallet in your name.",
+        "They ask for an upfront fee, 'tax' or 'audit charge', or ask to connect to your PC to 'release' it.",
+        "More fees follow. No money ever comes."
+      ],
+      "signs": [
+        "They contacted you. Real organisations do not cold-call offering to get your money back for a fee.",
+        "A fee is needed before any money is returned. The police and Report Fraud never ask for payment to recover money.",
+        "They ask to connect to your computer, or for your bank log-in, to 'deposit' the money.",
+        "The firm is not on the FCA Register, or has many glowing reviews posted on the same few days."
+      ],
+      "if_happening_now": [
+        "Hang up. Do not pay anything.",
+        "If they are connected to the PC right now, hold the power button down until the screen goes dark. Then put the phone down."
+      ],
+      "afterwards": [
+        "Getting money back goes through your own bank or card company, and that is free. Ring {bank_159}. If the bank says no, the Financial Ombudsman Service is free too.",
+        "Check any firm on the FCA Register ({fca_register_web}) before dealing with it.",
+        "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}.",
+        "If they connected, have the PC checked for remote-control programs before you use it for banking again."
+      ],
+      "next_time": [
+        "Nobody genuine charges up front to get your money back.",
+        "After any scam, expect more calls, emails and letters. Treat every one with extra care.",
+        "Never let anyone who rang you connect to your computer. The one exception is us, when you asked for help and were expecting the call."
+      ],
+      "tricks": [
+        "second-hit"
+      ],
+      "pc_traces": {
+        "level": "remote-tool-likely",
+        "text": "If they connected: a remote-control program, and the bank or crypto sites opened during the call. Otherwise nothing.",
+        "sections": [
+          "RAT",
+          "DAT"
+        ]
+      },
+      "default_tags": {
+        "channel": [
+          "cold-call",
+          "email"
+        ],
+        "pretended_to_be": [
+          "recovery-firm"
+        ],
+        "hook": [
+          "get-money-back"
+        ],
+        "asked_for": [
+          "bank-transfer",
+          "remote-access",
+          "crypto"
+        ]
+      },
+      "advice": [
+        "j1",
+        "j2",
+        "d1",
+        "e8",
+        "c1"
+      ],
+      "synonyms": [
+        "recovery",
+        "recovery firm",
+        "get my money back",
+        "funds recovery",
+        "claims firm",
+        "solicitor",
+        "traced my money",
+        "second hit",
+        "fee to recover",
+        "refund recovery"
+      ],
+      "tip": "Been scammed before? Anyone who rings offering to get your money back for a fee up front is another scammer. Your own bank does it free.",
+      "technician_note": "Never recommend a recovery firm. The recovery-scam warning goes on every scam report by default.",
+      "sources": [
+        "Financial Conduct Authority: recovery room scams",
+        "Which?: How recovery scammers target recent scam victims (2025)",
+        "Age UK: AI scams"
+      ]
+    },
+    {
+      "id": "sim-swap-number-porting",
+      "group": "accounts-business",
+      "title": "Your mobile suddenly has no signal and accounts start changing",
+      "summary": "Someone persuades your mobile network to move your number to their SIM. They then receive your calls and security codes and use them to get into your email and bank.",
+      "customer_story": "My phone lost signal for no reason, then I had emails saying my passwords had been changed.",
+      "how_it_works": [
+        "They collect your details from leaks, fake texts or social media.",
+        "They ask your network for a replacement SIM or to move your number to another network.",
+        "Your phone shows 'No service' or 'SOS only'.",
+        "They reset the passwords on your email and bank using codes sent by text to 'your' number.",
+        "Sometimes they take over your email first and use that to request the number move."
+      ],
+      "signs": [
+        "Sudden loss of signal that a restart does not fix.",
+        "A text or email about a SIM swap or number transfer you did not request.",
+        "Password-reset emails you did not ask for.",
+        "A call from someone claiming to be your network's fraud team asking for a code."
+      ],
+      "if_happening_now": [
+        "Ring your mobile network from another phone, or use its web chat, and say your number has been moved without your permission.",
+        "Ring your bank on {bank_159} and ask for a hold on your accounts."
+      ],
+      "afterwards": [
+        "Change the password on your email and bank. Where you can, switch security codes from text message to an app on your phone.",
+        "Ask your network to add a password or PIN for any SIM or number changes.",
+        "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}."
+      ],
+      "next_time": [
+        "Ask your mobile network to add a password or PIN before anyone can change your SIM or move your number.",
+        "Use an app on your phone for security codes in place of text messages, where you can.",
+        "Sudden 'No service' at home? Ring your network from another phone at once."
+      ],
+      "tricks": [],
+      "pc_traces": {
+        "level": "online-account",
+        "text": "Nothing on the PC unless passwords were first stolen from it. Check the email account for forwarding rules and unknown devices.",
+        "sections": [
+          "ACC"
+        ]
+      },
+      "default_tags": {
+        "channel": [
+          "other"
+        ],
+        "pretended_to_be": [
+          "nobody"
+        ],
+        "hook": [
+          "other"
+        ],
+        "asked_for": [
+          "one-time-code",
+          "personal-details"
+        ]
+      },
+      "advice": [
+        "f6",
+        "f3",
+        "f1",
+        "f2",
+        "k5"
+      ],
+      "synonyms": [
+        "SIM swap",
+        "SIM",
+        "no signal",
+        "no service",
+        "SOS only",
+        "number porting",
+        "PAC code",
+        "eSIM",
+        "passwords changed",
+        "mobile network",
+        "lost signal"
+      ],
+      "tip": "Phone lost all signal for no reason? Ring your mobile network from another phone straight away. Your number may have been moved.",
+      "sources": [
+        "Which?: Mobile networks must step up to prevent Sim-swap fraud (2026)",
+        "Cifas: Fraudscape 2026 six-month update"
+      ]
+    },
+    {
+      "id": "invoice-ceo-fraud",
+      "group": "accounts-business",
+      "title": "A changed bank-details email, or 'the boss' asking for an urgent payment",
+      "summary": "A business, or someone paying a builder or solicitor, receives an email that seems to be from a supplier or the boss with new bank details or an urgent request. The payment goes to a criminal.",
+      "customer_story": "Our supplier emailed to say their bank details had changed. We paid, and they never got it.",
+      "how_it_works": [
+        "A mailbox is broken into, or an address one letter different is used.",
+        "A real invoice is copied and the bank details changed, or a note says 'we have changed bank'.",
+        "For the 'boss' version: an urgent, confidential payment is needed while the director is 'in a meeting'.",
+        "The payment is made. It is noticed only when the real supplier chases."
+      ],
+      "signs": [
+        "Any change of bank details by email.",
+        "Urgent and confidential in the same message.",
+        "The sender's address is slightly different, or replies go to a different address.",
+        "A new payee warning from the bank where the name does not match."
+      ],
+      "if_happening_now": [
+        "Ring the supplier or the boss on a number you already hold, not one in the email, before paying."
+      ],
+      "afterwards": [
+        "Ring your bank at once, on {bank_159} or your business banking number. Ask them to try to stop or recall the payment.",
+        "Have the mailbox checked: change the password, turn on 2-step verification, and look for forwarding and 'move to folder' rules.",
+        "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}.",
+        "Make it a rule that bank-detail changes are always confirmed by phone."
+      ],
+      "next_time": [
+        "Confirm any change of bank details by ringing a number you already held.",
+        "Have a second person check any new payee or large payment.",
+        "Turn on 2-step verification for every business mailbox."
+      ],
+      "tricks": [],
+      "pc_traces": {
+        "level": "online-account",
+        "text": "Usually nothing on the PC. The evidence is in the mailbox: hidden rules, unknown sign-ins, forwarding. If a password was stolen by malware, the PC needs checking as well.",
+        "sections": [
+          "ACC",
+          "SW"
+        ]
+      },
+      "default_tags": {
+        "channel": [
+          "email"
+        ],
+        "pretended_to_be": [
+          "boss-or-supplier"
+        ],
+        "hook": [
+          "payment-details-changed"
+        ],
+        "asked_for": [
+          "bank-transfer"
+        ]
+      },
+      "advice": [
+        "l1",
+        "l2",
+        "l3",
+        "l4",
+        "e5"
+      ],
+      "synonyms": [
+        "invoice",
+        "invoice fraud",
+        "bank details changed",
+        "supplier",
+        "boss",
+        "director",
+        "CEO fraud",
+        "mandate fraud",
+        "payment diversion",
+        "business email compromise",
+        "solicitor",
+        "conveyancing",
+        "builder",
+        "urgent payment"
+      ],
+      "tip": "Email says a supplier has changed bank details? Ring them on a number you already have before you pay.",
+      "technician_note": "For small-business customers this is the one to teach. A mailbox check is a job the shop can do; say plainly what was and was not looked at.",
+      "sources": [
+        "UK Finance: Annual Fraud Report 2026"
+      ]
+    },
+    {
+      "id": "doorstep-caller",
+      "group": "at-the-door",
+      "title": "Someone at the door: urgent repairs, 'the water board', or a cold-call seller",
+      "summary": "An uninvited caller offers urgent roof or drive work, says they are from a utility or the council, or sells something on the doorstep. They overcharge, take a deposit and vanish, or distract you while someone else comes in.",
+      "customer_story": "A man knocked to say my roof tiles were loose and he could fix them today for cash.",
+      "how_it_works": [
+        "They point out a problem you cannot see for yourself.",
+        "A price is agreed, then rises once work has started.",
+        "They want cash and may offer a lift to the bank.",
+        "Or: one keeps you talking at the door while another enters at the back."
+      ],
+      "signs": [
+        "They came to you; you did not ask them to.",
+        "The work must be done today, for cash.",
+        "No written quote, address or landline number.",
+        "ID that you are not given time to check."
+      ],
+      "if_happening_now": [
+        "Say no and close the door. You do not have to be polite.",
+        "If they will not leave or you feel threatened, ring {emergency_999}."
+      ],
+      "afterwards": [
+        "Ring the Citizens Advice consumer helpline on {citizens_advice_phone}, which passes cases to Trading Standards.",
+        "If money or property was taken, ring the police on {police_101}.",
+        "If you paid by card or transfer, ring your bank on {bank_159}, or the number on your card."
+      ],
+      "next_time": [
+        "Do not agree to work or buy anything on the doorstep. A genuine trader will leave a written quote.",
+        "Not sure about someone at the door? Do not let them in. A genuine caller will not mind waiting while you check.",
+        "Never go to the bank with a caller to take out cash."
+      ],
+      "tricks": [],
+      "pc_traces": {
+        "level": "nothing-on-pc",
+        "text": "Nothing. Not a computer matter.",
+        "sections": []
+      },
+      "default_tags": {
+        "channel": [
+          "doorstep"
+        ],
+        "pretended_to_be": [
+          "charity-or-trader"
+        ],
+        "hook": [
+          "other"
+        ],
+        "asked_for": [
+          "cash-or-valuables",
+          "bank-transfer"
+        ]
+      },
+      "advice": [
+        "k4",
+        "k1",
+        "e11"
+      ],
+      "synonyms": [
+        "doorstep",
+        "door",
+        "knocked",
+        "roofer",
+        "roof",
+        "builder",
+        "driveway",
+        "gardener",
+        "water board",
+        "rogue trader",
+        "bogus caller",
+        "distraction burglary",
+        "cold caller",
+        "cash"
+      ],
+      "tip": "Not sure about someone at the door? Do not let them in. A genuine caller will not mind waiting while you check.",
+      "technician_note": "Outside a PC shop's work. Include it only as a pointer to the right phone numbers.",
+      "sources": [
+        "Friends Against Scams (National Trading Standards): doorstep crime leaflet"
+      ],
+      "misled": "maybe"
+    },
+    {
+      "id": "fake-charity-appeal",
+      "group": "at-the-door",
+      "title": "A collection or appeal for a charity that is not what it seems",
+      "summary": "A doorstep or street collector, an email, a social media post or a fundraising page asks for money for a disaster or a sick child. The charity is not registered, or the money never reaches it.",
+      "customer_story": "I gave my card details to a collector at the door for a children's charity I had not heard of.",
+      "how_it_works": [
+        "An appeal follows a news event while feelings are strong.",
+        "The collector pushes for a card payment or a monthly Direct Debit on the spot.",
+        "Online, the link goes to a copy of a real charity's page or to a personal account."
+      ],
+      "signs": [
+        "No registered charity number, or one that does not match the name when you look it up.",
+        "Pressure to give now.",
+        "Payment to a personal bank account.",
+        "A collector with no ID badge or sealed collecting tin."
+      ],
+      "if_happening_now": [
+        "Say you will give directly, and find the charity's own website yourself."
+      ],
+      "afterwards": [
+        "If you gave card or bank details, ring your bank on {bank_159} and cancel any Direct Debit.",
+        "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland ring Police Scotland on {police_101}."
+      ],
+      "next_time": [
+        "Give through the charity's own website, found by you, not through a link or a collector.",
+        "Check the registered charity number before you give.",
+        "Real collectors do not mind you taking time to check."
+      ],
+      "tricks": [],
+      "pc_traces": {
+        "level": "nothing-on-pc",
+        "text": "Nothing.",
+        "sections": []
+      },
+      "default_tags": {
+        "channel": [
+          "doorstep",
+          "social-media",
+          "email"
+        ],
+        "pretended_to_be": [
+          "charity-or-trader"
+        ],
+        "hook": [
+          "other"
+        ],
+        "asked_for": [
+          "card-payment",
+          "cash-or-valuables"
+        ]
+      },
+      "advice": [
+        "b4",
+        "e9",
+        "k1"
+      ],
+      "synonyms": [
+        "charity",
+        "collector",
+        "collection",
+        "appeal",
+        "donation",
+        "disaster appeal",
+        "fundraiser",
+        "fundraising page",
+        "sick child",
+        "collecting tin"
+      ],
+      "tip": "Want to give to charity? Find the charity website yourself. Do not use a link in a message or give to a collector you cannot check.",
+      "technician_note": "Low priority for a PC shop. Kept so the list is complete.",
+      "sources": [
+        "UK Government: give confidently to registered charities (2025)"
+      ],
+      "misled": "maybe"
+    }
+  ]
+}

@@ -31,7 +31,7 @@ const CLOCK_WRONG = 'This PC’s clock looks wrong, so the app cannot tell how o
 const READ_FAIL = 'The data on this stick could not be read. Check the USB stick is still plugged in, then open this page again.';
 
 function dataDir(d) { try { return typeof d.getDataDir === 'function' ? d.getDataDir() : String(d.getDataDir || ''); } catch { return ''; } }
-function hooksOf(d) { return { pcbStore: d.pcbStore, jobsStore: d.jobsStore, checklistSerial: d.checklistSerial, historySerial: d.historySerial }; }
+function hooksOf(d) { return { pcbStore: d.pcbStore, jobsStore: d.jobsStore, checklistSerial: d.checklistSerial, historySerial: d.historySerial, scamStore: d.scamStore }; }
 const iso = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : null);
 const plural = (n, id) => n.toLocaleString('en-GB') + ' ' + stick.storeName(id, n);
 

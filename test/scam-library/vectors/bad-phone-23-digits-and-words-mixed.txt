@@ -1,0 +1,18 @@
+[pack]
+format=tm-backed-scam-pack
+version=1
+made=2026-12
+[alert]
+title=Fake printer helplines
+body=Some people have rung a helpline they found by searching. It was not the maker. If your printer plays up, ring us first on 01923 549008.
+expires=2027-01
+type=fake-support-number
+type_title=A helpline number found by searching that was not the real company
+how1=You search for the maker's helpline. The top results are adverts.
+how2=The person who answers asks to connect to your computer.
+how3=They quote a high price. If you hesitate, the price drops.
+[tips]
+tip1=Unexpected call about your money? Hang up and ring 159.
+tip2=Ring oh 8 hundred then 1 two 3 four.
+[check]
+sha256=8cc4b0f209e030a7e03a2f9d8a213c3784adfcc9a1047a90631a540c6a577a20

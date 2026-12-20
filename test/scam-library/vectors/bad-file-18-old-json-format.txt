@@ -1,0 +1,1 @@
+{"format":"tm-backed-scam-pack","v":1,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","sig":"","payload":"{\"serial\":3,\"tips\":[{\"id\":\"c1\",\"text\":\"Unexpected call about your money? Hang up and ring 159.\"}]}"}

@@ -1,0 +1,116 @@
+{
+  "about": "Our Syncro and its Splashtop Streamer, both installed long before the chosen date. Nothing else.",
+  "synthetic": true,
+  "sinceUtc": "2026-12-10T09:00:00Z",
+  "scanUtc": "2026-12-20T10:30:00Z",
+  "rows": {
+    "remote.files": [
+      {
+        "path": "C:\\Program Files\\RepairTech\\Syncro\\Syncro.Service.exe",
+        "origins": [
+          "service"
+        ],
+        "exists": true,
+        "cloudOnly": false,
+        "sizeBytes": 1048576,
+        "company": "Servably, Inc.",
+        "product": "Syncro",
+        "description": null,
+        "originalFilename": null,
+        "fileVersion": null,
+        "sigStatus": "Valid",
+        "signerName": "Servably, Inc.",
+        "signerSubject": "CN=Servably, Inc., O=Servably, Inc., C=GB",
+        "isOsBinary": false,
+        "zoneText": null,
+        "dates": [
+          {
+            "utc": "2025-03-01T10:00:00Z",
+            "source": "file-created"
+          }
+        ]
+      },
+      {
+        "path": "C:\\Program Files (x86)\\Splashtop\\Splashtop Remote\\Server\\SRService.exe",
+        "origins": [
+          "service"
+        ],
+        "exists": true,
+        "cloudOnly": false,
+        "sizeBytes": 1048576,
+        "company": "Splashtop Inc.",
+        "product": "Splashtop Streamer",
+        "description": null,
+        "originalFilename": null,
+        "fileVersion": null,
+        "sigStatus": "Valid",
+        "signerName": "Splashtop Inc.",
+        "signerSubject": "CN=Splashtop Inc., O=Splashtop Inc., C=GB",
+        "isOsBinary": false,
+        "zoneText": null,
+        "dates": [
+          {
+            "utc": "2025-03-01T10:00:00Z",
+            "source": "file-created"
+          }
+        ]
+      }
+    ],
+    "remote.services": [
+      {
+        "name": "Syncro",
+        "displayName": "Syncro",
+        "state": "running",
+        "startMode": "auto",
+        "account": "LocalSystem",
+        "imagePath": "\"C:\\Program Files\\RepairTech\\Syncro\\Syncro.Service.exe\"",
+        "exePath": "C:\\Program Files\\RepairTech\\Syncro\\Syncro.Service.exe",
+        "exeExists": true,
+        "dates": [
+          {
+            "utc": "2025-03-01T10:00:00Z",
+            "source": "service-7045"
+          }
+        ]
+      },
+      {
+        "name": "SplashtopRemoteService",
+        "displayName": "Splashtop Remote Service",
+        "state": "running",
+        "startMode": "auto",
+        "account": "LocalSystem",
+        "imagePath": "\"C:\\Program Files (x86)\\Splashtop\\Splashtop Remote\\Server\\SRService.exe\"",
+        "exePath": "C:\\Program Files (x86)\\Splashtop\\Splashtop Remote\\Server\\SRService.exe",
+        "exeExists": true,
+        "dates": [
+          {
+            "utc": "2025-03-01T10:00:00Z",
+            "source": "service-7045"
+          }
+        ]
+      }
+    ],
+    "remote.syncro": [
+      {
+        "regView": "HKLM32",
+        "keyPath": "HKLM\\SOFTWARE\\WOW6432Node\\RepairTech\\Syncro",
+        "shopSubdomain": "zz-subdomain-standin-example",
+        "hasUuid": true,
+        "serviceNames": [
+          "Syncro",
+          "SyncroOvermind"
+        ],
+        "serviceRunning": true,
+        "dates": [
+          {
+            "utc": "2025-03-01T10:00:00Z",
+            "source": "folder-created"
+          }
+        ]
+      }
+    ]
+  },
+  "extra": {
+    "syncroMatched": true
+  }
+}

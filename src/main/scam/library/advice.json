@@ -1,0 +1,828 @@
+{
+  "schema": "tm-scam-advice/1",
+  "dated": "2026-12-20",
+  "evidence_levels": {
+    "strong": "Strongly evidenced: backed by measured results, a technical fact, or the law.",
+    "official": "Standard official guidance: UK police, government, regulators, banks or major charities say it, but nobody has measured how well it works.",
+    "plausible": "Plausible: sensible and consistent with how the scams work, but not official UK guidance and not measured. Offer it as a suggestion."
+  },
+  "topics": {
+    "a": "AI voice cloning and the family safe phrase",
+    "b": "Deepfake video and AI-written messages: old advice that no longer works",
+    "c": "The call-back rule, the bank short number, and phone numbers from search results",
+    "d": "Remote access, and how to know it is really the shop",
+    "e": "Payment red flags and the protections you already have",
+    "f": "Protecting your accounts",
+    "g": "Blocking scam calls and texts",
+    "h": "Browser and Windows protections",
+    "i": "The first hour after a scam",
+    "j": "Recovery scams and being targeted again",
+    "k": "Helping a relative who is at risk",
+    "l": "Small-business extras"
+  },
+  "items": [
+    {
+      "id": "a1",
+      "topic": "a",
+      "title": "Agree a family safe phrase",
+      "tip": "Agree a family safe phrase, face to face. If a caller asking for money cannot say it, hang up and ring them back on the number you already have.",
+      "report": "Criminals can copy a voice from a few seconds of video. Agree a safe phrase with close family, in person. If anyone who sounds like family rings asking for money or help, ask them for the phrase. If they cannot say it, hang up. Then ring the person back on the number you already have for them. A real relative will not mind being checked.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "a2",
+      "topic": "a",
+      "title": "Choose a phrase nobody could guess",
+      "tip": "Pick a safe phrase nobody could guess from Facebook: not a pet, a birthday or a street. A few odd words work best. Keep it on paper, never in a text.",
+      "report": "Choose a few random words that mean nothing to anyone else. Do not use pet names, birthdays, football teams, old addresses or anything you have put online. Do not reuse a password. Share it only in person. Never put it in a text, an email, WhatsApp or Facebook. If you must write it down, use paper and keep it at home. Change it if anyone outside the family learns it.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "a3",
+      "topic": "a",
+      "title": "The caller says the phrase, not you. And what to do if they forgot",
+      "tip": "The caller must say the safe phrase, not you. Never give hints. If they have forgotten it, hang up and ring them back on their usual number.",
+      "report": "The person asking for money says the phrase. Do not say it first and do not give clues. If they say they forgot, do not make an exception, however upset they sound. Say you will ring straight back, then ring the number you already have, or ring another relative. If someone may truly be in danger, ring {emergency_999} yourself. Agree a new phrase next time you meet.",
+      "evidence_level": "plausible",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "a4",
+      "topic": "a",
+      "title": "What a safe phrase cannot do",
+      "tip": "A safe phrase only checks family and friends. Never give it to a bank, the police or a company. For those, hang up and ring {bank_159} or the number on your card.",
+      "report": "A safe phrase is one check, not a shield. It only helps if you remember to ask for it. It does not check callers who say they are your bank, the police or a company, and you should never tell them the phrase. It stops working if it has been written in a message. The rule that always works is simpler: never pay during a call you did not make.",
+      "evidence_level": "plausible",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "b1",
+      "topic": "b",
+      "title": "A voice or a face is no longer proof",
+      "tip": "A familiar voice, or a face on a video call, no longer proves who it is. If they ask for money, end the call and ring back on a number you already hold.",
+      "report": "Computers can now copy a voice and put a false face on a live video call. Asking the person to wave or turn their head used to catch fakes. It cannot be relied on any more. So do not depend on spotting the fake. If anyone asks for money or personal details, end the call and contact them yourself on a number you already have.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "b2",
+      "topic": "b",
+      "title": "Good spelling proves nothing now",
+      "tip": "Scam emails and texts are now well written. Good spelling proves nothing. Ask instead: was I expecting this, and is it rushing me or asking for money?",
+      "report": "We used to say: look for spelling mistakes. That no longer works, because criminals use AI to write perfect messages. Look at what the message wants instead. Is it from someone official? Is it rushing you? Does it frighten or excite you? Were you expecting it? If you have any doubt, contact the organisation yourself, using the details on your bill, statement or card.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "b3",
+      "topic": "b",
+      "title": "The number on the screen can be faked",
+      "tip": "The number shown on your phone can be faked, even that of your bank, the police or a relative. Never trust a call because of it. Hang up and ring back yourself.",
+      "report": "Criminals can make any number appear on your phone, including the real number of your bank, the police or a family member. Phone companies now block many faked calls from abroad, but not all. So the number on the screen tells you nothing. If a call is about money, your accounts or your computer, hang up and ring back on a number you find yourself. To check a police caller, wait five minutes or use another phone, then ring {police_101}.",
+      "evidence_level": "strong",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "b4",
+      "topic": "b",
+      "title": "The padlock does not mean a website is genuine",
+      "tip": "The padlock by a web address does not mean a site is genuine. Scam sites have it too. Type the address yourself or use your own saved bookmark.",
+      "report": "The padlock only means the link between you and the website is private. It says nothing about who runs the site. Most scam websites have one too. To reach a company, type its address yourself, use a bookmark you saved, or use its own app. Do not follow links in emails, texts or adverts.",
+      "evidence_level": "strong",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "b5",
+      "topic": "b",
+      "title": "A famous face selling an investment is a fake",
+      "tip": "If a famous face online recommends an investment or giveaway, treat it as fake. Check any firm on the FCA Register before you pay a penny.",
+      "report": "Criminals make false videos of well-known people appearing to recommend investments. If a famous face is selling you an investment online, treat it as fake. Before investing anything, check the firm on the Financial Conduct Authority Register ({fca_register_web}), and use the contact details shown there, not the ones in the advert.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "b6",
+      "topic": "b",
+      "title": "Knowing your name, address or order proves nothing",
+      "tip": "A caller or message that knows your name, address or order is not proved genuine. Stolen customer records give criminals those details. Check another way.",
+      "report": "We used to think: they know my name, my address and what I ordered, so it must be the real company. That no longer works. When a company is hacked, its customer records can reach criminals. They then ring, text or email, quoting those details. So knowing your details proves nothing. Do not use a link or a phone number from the message. Contact the company yourself, through its own app, or an old bill or statement.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "c1",
+      "topic": "c",
+      "title": "Hang up and ring {bank_159}",
+      "tip": "Unexpected call about your money? Hang up and ring {bank_159}. It connects you safely to most UK banks. {bank_159} will never ring you.",
+      "report": "If anyone rings about your bank account, hang up. Wait five minutes, or use a different phone, then ring {bank_159}. It puts you through to the real fraud team at your own bank. It works for most UK banks. If your bank is not on {bank_159}, ring the number on the back of your card. Nobody genuine will mind you doing this.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "c2",
+      "topic": "c",
+      "title": "Never ring a number from a search result, an advert, an AI answer or a pop-up",
+      "tip": "Never ring a support number from a search result, an advert, an AI answer or a pop-up. Use the number on your bill, card or product box, or ring us.",
+      "report": "Some adverts at the top of search results look like the helpline of a printer maker, Microsoft, a broadband company or Amazon, but belong to someone else. The phone number goes to them, not to the maker. AI answers can repeat the same numbers. Do not ring numbers found by searching. Use the number printed on your bill, contract, bank card or the box or manual of the product. If you cannot find one, ring us.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "c3",
+      "topic": "c",
+      "title": "How to find a genuine support number",
+      "tip": "To find a real support number: check your bill, contract, card or the product box, or type the company web address yourself. Skip results marked Sponsored.",
+      "report": "Safe places to find a number: a bill or letter you already have, the back of your bank card, the product box or manual, or the app of the company itself. Online, type the address of the company yourself, and skip any result marked 'Sponsored' or 'Ad'. If the number you rang asks to connect to your computer and for payment, stop and ring us.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "c4",
+      "topic": "c",
+      "title": "Drivers are free. A price that drops when you say no is a warning",
+      "tip": "Printer and PC drivers are free from the maker. If someone on the phone wants a large fee to fix a driver, stop and ring us first.",
+      "report": "A driver is a small free program from the maker of your printer or PC. If someone quotes a large fee to install one, stop. If the price drops sharply when you hesitate, you are being worked on, not helped. Pay nothing until you have rung us.",
+      "evidence_level": "plausible",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "c5",
+      "topic": "c",
+      "title": "A warning with a phone number on it is fake",
+      "tip": "A warning on screen that tells you to ring a number is fake. Microsoft never puts phone numbers in its warnings. Do not ring it. Tell us instead.",
+      "report": "Microsoft says its error and warning messages never include a phone number. If a loud message fills your screen and tells you to ring 'Microsoft' or 'Windows support', it is a web page made by criminals. Do not ring the number. Close the browser, or switch the PC off if you cannot. Then tell us.",
+      "evidence_level": "strong",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "d1",
+      "topic": "d",
+      "title": "Nobody who rings out of the blue gets onto your computer, except us when you asked",
+      "tip": "Never let anyone who rings out of the blue onto your computer or phone. Not a bank, BT, Microsoft or Amazon. The one exception is us, when you asked for help.",
+      "report": "If someone who rang you out of the blue asks you to download a program, read out a code, or let them connect to your computer or phone, treat it as a scam. The police say a bank or service provider will never ring out of the blue asking for this. Once connected, criminals can see your screen and open your banking. Hang up and ring us. The one exception is us, when you asked for help.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "d2",
+      "topic": "d",
+      "title": "Not sure it is us? Ring the shop back",
+      "tip": "Not sure a caller is really from {shop_name}? Hang up and ring us back on {shop_phone}. We will never mind you checking.",
+      "report": "If someone rings and says they are from {shop_name}, you do not have to take their word for it. Hang up and ring us on {shop_phone}. We will never mind you checking. Only let us connect to your computer when you have asked us for help and were expecting the call.",
+      "evidence_level": "plausible",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "d3",
+      "topic": "d",
+      "title": "If you have let someone on, switch off and use another phone",
+      "tip": "Let someone onto your PC and now worried? Turn the PC off at once. Ring your bank on {bank_159} from another phone. Then ring us. Do not log in to banking.",
+      "report": "If you let a caller connect and now have doubts, hold the power button down until the screen goes dark. On a desktop PC you can switch it off at the wall instead. That cuts them off. Do not use that computer for banking or email until it has been checked. Use a different phone to ring your bank on {bank_159}. Then ring us and we will check for anything they left behind.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "e1",
+      "topic": "e",
+      "title": "No such thing as a safe account",
+      "tip": "No bank or police officer will ever ask you to move money to a \"safe account\" or to take out cash for them. Anyone who does is a criminal.",
+      "report": "Your bank will never ask you to move your money to a 'safe' account. The police will never ask you to take out cash, buy gold or hand over your card to 'help an investigation'. Only criminals rush and panic you into moving money. If you hear the words 'safe account', put the phone down and ring {bank_159}.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "e2",
+      "topic": "e",
+      "title": "A bill paid in gift card codes or Bitcoin is a scam",
+      "tip": "Nobody genuine asks you to pay a bill, a fine or a fee with gift card codes or Bitcoin. If someone asks you to buy gift cards and read out the codes, stop.",
+      "report": "Nobody genuine asks you to pay a bill, a fine or a fee with gift card codes. Microsoft says its support staff will never ask for cryptocurrency or gift cards. Criminals like them because the money is very hard to trace or take back. If a caller sends you to a shop to buy cards, or to a 'Bitcoin machine', stop. Tell the shop staff or ring us. You have not done anything wrong.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "e3",
+      "topic": "e",
+      "title": "'We refunded you too much' is a scam",
+      "tip": "\"We refunded you too much, please send it back\" is a scam. Nobody refunds by taking over your screen. Hang up and check with your bank on {bank_159}.",
+      "report": "A caller offers a refund, connects to your computer, then says they paid you too much and begs you to send the difference back, sometimes saying they will lose their job. No extra money was ever sent. What you saw on the screen was arranged by the caller. Hang up, switch the computer off and ring your bank on {bank_159}.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "e4",
+      "topic": "e",
+      "title": "Never lie to your bank for someone else",
+      "tip": "If anyone tells you to lie to your bank about what a payment is for, stop. Only criminals ask that. Your bank asks questions to protect you.",
+      "report": "Criminals often coach people on what to say if the bank asks questions: 'say it is for a family member', 'say it is for building work'. They may claim bank staff are in on a fraud. That is the scam. If your bank asks about a payment, tell the truth. If anyone has told you what to say, tell the bank that too.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "e5",
+      "topic": "e",
+      "title": "Take the name check seriously",
+      "tip": "When you pay someone new, your bank checks the name. If it says the name does not match, stop. Do not let anyone talk you past that warning.",
+      "report": "When you set up a new payee, your bank checks that the name matches the account. This is called Confirmation of Payee. If it says 'no match' or 'close match', stop and check with the person on a number you trust. The bank will still let you carry on, so the decision is yours. A caller who says 'ignore that, it always does that' is a criminal.",
+      "evidence_level": "strong",
+      "audience": [
+        "home",
+        "business"
+      ]
+    },
+    {
+      "id": "e6",
+      "topic": "e",
+      "title": "A held payment is protection, not a fault",
+      "tip": "Your bank can hold a payment for up to 4 working days if it looks like fraud. That is protection, not a fault. Be wary of anyone rushing you past it.",
+      "report": "Since October 2024 banks may hold a payment for up to four working days when they have good reason to suspect fraud. They may ring you, ask questions or ask you to visit a branch. This is the bank protecting you. Anyone who is angry about the delay, or tells you how to get round it, is very likely the criminal.",
+      "evidence_level": "strong",
+      "audience": [
+        "home",
+        "business"
+      ]
+    },
+    {
+      "id": "e7",
+      "topic": "e",
+      "title": "Use your banking app to check a 'bank' caller",
+      "tip": "Caller says they are your bank? Some banking apps can show whether the bank is really ringing you. If unsure, hang up and ring {bank_159}.",
+      "report": "Some banks now let you check a caller inside their own app, for example by showing whether the bank is on a call with you, or by sending a secure message to the app. What each bank offers changes, so ask yours. If your bank does not have this, or you are unsure, hang up and ring {bank_159}.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "e8",
+      "topic": "e",
+      "title": "Money back is possible, but not automatic. Tell your bank the same day",
+      "tip": "Tricked into sending a bank transfer? Your bank can often reimburse it, but not always. Tell the bank the same day.",
+      "report": "If you were tricked into sending a bank transfer, ask your bank whether it can be reimbursed. It often can be, but it is not automatic and there are time limits, so tell the bank the same day. Card payments follow different rules: ask about a chargeback. Cash, gift cards and cryptocurrency are much harder to get back. If the bank says no, you can complain to it, and then to the Financial Ombudsman Service, which is free.",
+      "evidence_level": "official",
+      "audience": [
+        "home",
+        "business"
+      ]
+    },
+    {
+      "id": "e9",
+      "topic": "e",
+      "title": "Know where 'freeze card' is",
+      "tip": "Find \"freeze card\" in your banking app today. If you think a scammer has your card details, freeze it straight away, then ring your bank.",
+      "report": "Most banking apps let you freeze your card in seconds and unfreeze it later. Find the button now, while nothing is wrong. Some apps also let you switch off online or phone purchases. If you have read your card number out to anyone you now doubt, freeze the card first and ring the bank second.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "e10",
+      "topic": "e",
+      "title": "Ask your bank for extra checks on big payments",
+      "tip": "Ask your bank what extra checks it can add before a large payment leaves, and whether you can lower your daily payment limit.",
+      "report": "Some banks let you add a second check before a large payment leaves, such as a delay, or a trusted person who has to look at it first. What is on offer differs from bank to bank and changes often. Ask your bank what it offers, and whether you can lower your daily payment limit to suit how you really spend.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "e11",
+      "topic": "e",
+      "title": "Paid by card? Ask about a chargeback, and Section 75 for a credit card",
+      "tip": "Paid by card and it went wrong? Ask your card company about a chargeback. For credit-card purchases over 100 pounds, ask about Section 75 too.",
+      "report": "If you paid by debit or credit card and did not get what you paid for, or were misled about who you were paying, ask your card company to dispute the payment. This is called a chargeback. It has time limits, so ask promptly. For a credit-card purchase over 100 pounds, also ask about Section 75, which can make the card company responsible too. Your card company must also stop a repeating card payment when you ask.",
+      "evidence_level": "official",
+      "audience": [
+        "home",
+        "business"
+      ]
+    },
+    {
+      "id": "f1",
+      "topic": "f",
+      "title": "Your email is the master key",
+      "tip": "Your email is the key to everything else, because password resets go there. Give it its own strong password and turn on 2-step verification.",
+      "report": "Anyone who gets into your email can reset the passwords for your bank, shopping and everything else. So protect email first. Give it a password you use nowhere else, and turn on 2-step verification, which asks for a second proof that it is you. After any scam, change your email password before any other, from a device the criminal has not touched.",
+      "evidence_level": "official",
+      "audience": [
+        "home",
+        "business"
+      ]
+    },
+    {
+      "id": "f2",
+      "topic": "f",
+      "title": "Use a passkey where one is offered",
+      "tip": "Where a website offers a passkey, use it. You sign in with your fingerprint, face or PIN, and there is no password for a scammer to steal.",
+      "report": "A passkey replaces a password. You sign in with your fingerprint, your face or your device PIN. There is nothing to type into a fake website and nothing to read out to a caller. Many large accounts, such as Google, Microsoft, Apple and Amazon, offer them. The National Cyber Security Centre says passkeys should be your first choice where they are offered. We can set them up with you.",
+      "evidence_level": "strong",
+      "audience": [
+        "home",
+        "business"
+      ]
+    },
+    {
+      "id": "f3",
+      "topic": "f",
+      "title": "Authenticator app, not text-message codes",
+      "tip": "For 2-step codes, an authenticator app is safer than text messages. Texts can be stolen if a criminal takes over your phone number.",
+      "report": "Many accounts send a code by text to prove it is you. A criminal who tricks your mobile company into moving your number to their SIM card then gets those codes. Codes made by an authenticator app stay on your own phone, so they cannot be taken that way. Text codes are still far better than no second check at all.",
+      "evidence_level": "strong",
+      "audience": [
+        "home",
+        "business"
+      ]
+    },
+    {
+      "id": "f4",
+      "topic": "f",
+      "title": "A different password everywhere, kept in a password manager",
+      "tip": "Use a different password for every account. A password manager remembers them for you. Three random words make a good one you can remember.",
+      "report": "If you use one password everywhere, one leak opens every account. A password manager, such as the one built into your browser or phone, makes and remembers a different strong password for each site, and will not fill it in on a fake copy of the site. For the few you must remember, join three random words together.",
+      "evidence_level": "official",
+      "audience": [
+        "home",
+        "business"
+      ]
+    },
+    {
+      "id": "f5",
+      "topic": "f",
+      "title": "Never read out a code",
+      "tip": "A code sent to your phone is for you alone. Nobody genuine will ring and ask you to read it out. If they do, it is a scam. Hang up.",
+      "report": "When a code arrives by text or in an app, it is the last lock on your account. A criminal who already has your password only needs that code. That is why they ring and ask you to 'confirm the code we just sent'. No bank, shop or phone company will ask you to read a code out to them on a call they made.",
+      "evidence_level": "official",
+      "audience": [
+        "home",
+        "business"
+      ]
+    },
+    {
+      "id": "f6",
+      "topic": "f",
+      "title": "Sudden 'No service' at home can be SIM-swap fraud",
+      "tip": "Phone suddenly shows \"No service\" or \"SOS only\" at home? Ring your mobile network from another phone at once. It may be SIM-swap fraud.",
+      "report": "In a SIM swap, a criminal persuades your mobile company to move your number to their SIM. Your phone loses signal and they receive your calls and codes. If your phone shows 'No service' or 'SOS only' where it normally works, or you get a message about a SIM change you did not ask for, ring your network from another phone straight away, then your bank.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "g1",
+      "topic": "g",
+      "title": "The Telephone Preference Service does not stop scammers",
+      "tip": "The Telephone Preference Service only stops honest sales calls. Scammers ignore it. Register anyway, it is free, but do not rely on it.",
+      "report": "The Telephone Preference Service is a free list of people who do not want sales calls. Honest UK firms must obey it. Criminals ignore it. So register, but do not think a caller must be genuine because you are on the list. Anyone who offers to 'renew' your registration for a fee is a scammer: it is free and does not run out.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "g2",
+      "topic": "g",
+      "title": "Switch on the call blocking your phone company offers",
+      "tip": "Ask your phone company what scam-call blocking it offers and how to switch it on. Some of it is free.",
+      "report": "Phone companies can stop many scam calls before your phone rings. Most landline and mobile providers have a call-blocking or call-screening service. Some are free and some carry a monthly charge, and what is on offer changes. Ring your provider on the number on your bill and ask what it has, or ask us and we will help you switch it on.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "g3",
+      "topic": "g",
+      "title": "A call-blocker unit for a landline that gets a lot of scam calls",
+      "tip": "Lots of scam calls on the landline? A call-blocker unit can stop most of them. Some councils supply them free to people at risk.",
+      "report": "A call blocker is a small box that plugs in between the phone and the wall. Calls from people you know come straight through. Everyone else is asked to say who they are, or is blocked. Trading Standards teams have used them to protect people who get a lot of scam calls, and some councils supply them free to people at risk. Ask us.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "g4",
+      "topic": "g",
+      "title": "Forward scam texts to {scam_text_7726}",
+      "tip": "Forward scam texts to {scam_text_7726}. It is free and spells SPAM on the keypad. Your network uses the reports to block the senders.",
+      "report": "If you get a text you think is a scam, do not tap any link. Forward the message to {scam_text_7726}, which is free, then delete it. To report a scam call to your mobile, send the number that rang you in a text to {scam_text_7726}. Forward scam emails to {phishing_email}.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "g5",
+      "topic": "g",
+      "title": "Send unknown callers to voicemail on a mobile",
+      "tip": "On a mobile, you can send unknown callers to voicemail. Real callers leave a message. Switch it off while you wait for a hospital or doctor to ring.",
+      "report": "On a mobile you can send calls from numbers that are not in your contacts to voicemail. On an iPhone, look in Settings under Apps, then Phone, for the unknown callers setting. Android phones differ, so ask us. Add family and your doctor to your contacts first. Hospitals and surgeries often ring from a hidden number, which this setting also silences. If you are waiting for a call like that, switch it off until it has come.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "h1",
+      "topic": "h",
+      "title": "Edge: check the Scareware blocker is on",
+      "tip": "Edge can stop fake \"your PC is infected\" screens. Check it is on: Settings, Privacy search and services, Security, Scareware blocker.",
+      "report": "Microsoft Edge has a Scareware blocker that spots the full-screen fake virus warnings used by phone scammers. It closes the full screen, stops the noise and shows you a plain warning. It is not switched on for every PC. To check: Edge menu, Settings, 'Privacy, search, and services', Security, Scareware blocker.",
+      "evidence_level": "strong",
+      "audience": [
+        "home",
+        "business"
+      ]
+    },
+    {
+      "id": "h2",
+      "topic": "h",
+      "title": "Chrome: turn on Enhanced protection",
+      "tip": "In Chrome, turn on Enhanced protection: Settings, Privacy and security, Security. It checks pages for scams as you browse.",
+      "report": "Google Chrome has two levels of Safe Browsing. 'Enhanced protection' checks pages and downloads as you use them and warns about dangerous ones. To switch it on: Chrome menu (three dots), Settings, Privacy and security, Security, Enhanced protection. It shares more of your browsing with Google, so it is your choice.",
+      "evidence_level": "strong",
+      "audience": [
+        "home",
+        "business"
+      ]
+    },
+    {
+      "id": "h3",
+      "topic": "h",
+      "title": "Windows Security: keep reputation-based protection on",
+      "tip": "In Windows Security, open App and browser control and check Reputation-based protection is switched on. It blocks known scam sites and bad downloads.",
+      "report": "Windows has built-in checks called SmartScreen. They block known scam websites, warn about unknown downloads and stop unwanted programs. Open Windows Security, App and browser control, Reputation-based protection settings, and make sure every switch is on. Scammers sometimes turn these off once they are connected, so they are worth checking after any scam.",
+      "evidence_level": "strong",
+      "audience": [
+        "home",
+        "business"
+      ]
+    },
+    {
+      "id": "h4",
+      "topic": "h",
+      "title": "An ad blocker removes fake adverts from search results",
+      "tip": "An ad blocker hides the adverts at the top of search results, where many fake helplines sit. Ask us about one. Until then, skip anything marked Sponsored.",
+      "report": "Many fake support numbers reach people through paid adverts at the top of a search page. An ad blocker hides those adverts, so you only see ordinary results. Ask us about fitting one to your browser. It is not a complete answer: scam sites also appear in ordinary results, so still type the address yourself for banks and support.",
+      "evidence_level": "plausible",
+      "audience": [
+        "home",
+        "business"
+      ]
+    },
+    {
+      "id": "h5",
+      "topic": "h",
+      "title": "A frozen warning page is only a web page",
+      "tip": "Screen stuck on a loud warning? It is only a web page. Hold Alt and press F4 to close it, or hold the power button until the PC turns off. Then tell us.",
+      "report": "Fake warning pages fill the screen, play alarms and seem to lock the keyboard. They are only web pages, and the page alone is very unlikely to have changed your computer. Hold the Alt key and press F4 to close the browser. If that fails, hold the power button until the PC turns off. Do not ring the number. When the browser asks to restore pages, say no.",
+      "evidence_level": "plausible",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "h6",
+      "topic": "h",
+      "title": "Never press Windows+R or paste a command because a web page says so",
+      "tip": "No real website needs you to press the Windows key and R, or to paste anything. If a page asks you to, close it and tell us.",
+      "report": "Some fake 'prove you are human' checks and fake error pages tell you to press the Windows key and R, then Ctrl and V, then Enter. That runs a hidden command which can install software that steals passwords. No real website needs you to open Run, Terminal or PowerShell, or to paste something you did not copy. Close the page. If you already pressed Enter, disconnect the PC from the internet and ring us.",
+      "evidence_level": "plausible",
+      "audience": [
+        "home",
+        "business"
+      ]
+    },
+    {
+      "id": "i1",
+      "topic": "i",
+      "title": "The first hour: bank first",
+      "tip": "Think you have been scammed? Stop talking to them. Turn the PC off. Ring your bank on {bank_159} from another phone. Then ring us.",
+      "report": "Ring your bank first: it can block further payments, and claims have to be made promptly. Stop all contact. Turn off any computer or phone they connected to. From a different phone, ring your bank on {bank_159}, or your card company on the number on the card, and say 'I think I have been scammed'. Ask them to stop payments and freeze your cards. Then ring us. You have not done anything wrong. It can happen to anyone.",
+      "evidence_level": "official",
+      "audience": [
+        "home",
+        "business"
+      ]
+    },
+    {
+      "id": "i2",
+      "topic": "i",
+      "title": "The first hour: then passwords, notes and a report",
+      "tip": "After a scam: change your email password first, from a safe device. Write down what happened. Report it to Report Fraud on {report_fraud_phone}.",
+      "report": "Once your bank knows: change your email password, then your banking password, using a device the criminal never touched. Write down names, numbers, times, amounts and what was said, while you remember. Keep texts and emails. Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland, ring Police Scotland on {police_101}. Bring the computer to us before you use it again.",
+      "evidence_level": "official",
+      "audience": [
+        "home",
+        "business"
+      ]
+    },
+    {
+      "id": "j1",
+      "topic": "j",
+      "title": "Anyone who contacts you offering to get your money back for a fee up front is a scammer",
+      "tip": "After a scam, expect more calls. Anyone who contacts you offering to get your money back for a fee up front is another scammer. Your bank does it free.",
+      "report": "After a scam, criminals often ring again, pretending to be the police, a solicitor, the bank or a 'recovery agency' that can get your money back for a fee or a 'tax'. Nobody genuine charges up front to get your money back. The police and Report Fraud never ask for payment, and the Financial Ombudsman Service is free. Getting money back goes through your own bank or card company.",
+      "evidence_level": "official",
+      "audience": [
+        "home",
+        "business"
+      ]
+    },
+    {
+      "id": "j2",
+      "topic": "j",
+      "title": "After one scam, expect more contact",
+      "tip": "After one scam, expect more. Criminals pass on the details of people who have paid. Be extra wary of surprise calls, letters and emails, even months later.",
+      "report": "Criminals pass on the details of people who have paid before. So after one scam you may get more calls, texts, emails and letters, sometimes about something quite different. This is not bad luck, and it is not your fault. Treat every surprise contact with extra care. Consider a call blocker and call screening. Tell family, so they can back you up.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "k1",
+      "topic": "k",
+      "title": "Agree a 'ring me first' rule with a relative",
+      "tip": "Worried about a relative? Talk about scams without blame. Agree that they will ring you before paying anyone who contacted them first.",
+      "report": "People who are scammed are often too embarrassed to say so. Talk about scams as something that happens to everyone. Agree one simple rule: before paying or helping anyone who rang, texted or emailed first, they ring you. Set up a family safe phrase at the same time. Check bank statements together now and then, if they are happy for you to.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "k2",
+      "topic": "k",
+      "title": "A third-party mandate lets someone help with the bank",
+      "tip": "A third-party mandate lets someone you trust help with your bank account while you can still decide things yourself. Ask your bank.",
+      "report": "A third-party mandate is a form you sign with your bank that lets a named relative or friend help run your account. You stay in charge and can cancel it. It only works while you can still make your own decisions. Banks differ in how long it lasts and how it can be used, so ask yours. For longer-term help, a lasting power of attorney is the right tool.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "k3",
+      "topic": "k",
+      "title": "Set up a lasting power of attorney while you are well",
+      "tip": "A lasting power of attorney lets someone you choose manage your money if you cannot. Set it up while you are well.",
+      "report": "A lasting power of attorney for property and financial affairs names the people you trust to look after your money if you become unable to. You must make it while you can still decide. There is a fee to register it in England and Wales, less on a low income. You can do it yourself on {gov_uk_web} without a solicitor. Scotland and Northern Ireland have their own versions.",
+      "evidence_level": "strong",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "k4",
+      "topic": "k",
+      "title": "Bank staff asking questions are protecting you",
+      "tip": "If bank staff ask about a large withdrawal or transfer, they are following the Banking Protocol to protect you. Tell them the truth.",
+      "report": "Staff in banks, building societies and Post Offices are trained to notice when a customer may be being scammed, for example taking out a lot of cash with someone waiting outside. Under the Banking Protocol they can ask questions and call the police, who will come to the branch. It is there to protect you. A criminal will tell you to lie to them. Please do not.",
+      "evidence_level": "strong",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "k5",
+      "topic": "k",
+      "title": "If personal details were stolen, consider Cifas Protective Registration",
+      "tip": "Personal details stolen? Cifas Protective Registration makes lenders do extra checks before opening accounts in your name. There is a fee.",
+      "report": "If a criminal has your name, address, date of birth or documents, they may try to borrow money in your name. Cifas Protective Registration puts a flag on your details so that banks and lenders make extra checks. There is a fee, it lasts two years, and you apply online at {cifas_web}. It can slow down your own applications, and it is not insurance.",
+      "evidence_level": "official",
+      "audience": [
+        "home"
+      ]
+    },
+    {
+      "id": "l1",
+      "topic": "l",
+      "title": "Changed bank details? Ring a number you already had",
+      "tip": "Email says a supplier has changed bank details? Ring them on the number you had before the email. Never use a number in the message.",
+      "report": "Invoice fraud works by sending a convincing email, often from the hacked mailbox of a real supplier, saying 'our bank details have changed'. Firms rarely change banks. Before paying to new details, ring the supplier on a number you already held and speak to someone you know. Do not use the number or the reply address in the email.",
+      "evidence_level": "official",
+      "audience": [
+        "business"
+      ]
+    },
+    {
+      "id": "l2",
+      "topic": "l",
+      "title": "Two people for any new payee or large payment",
+      "tip": "For business payments, have a second person check any new payee or large amount before it goes. Never pay a new payee in a hurry.",
+      "report": "Make it a written rule that no payment to a new payee, or over an amount you choose, goes without a second person checking the details against the original order. Criminals rely on one busy person acting alone and in a hurry. A rule on paper also gives staff a polite way to say 'I cannot do that today' to a pushy caller.",
+      "evidence_level": "plausible",
+      "audience": [
+        "business"
+      ]
+    },
+    {
+      "id": "l3",
+      "topic": "l",
+      "title": "An urgent, secret payment for 'the boss' is a classic fraud",
+      "tip": "A message or call from \"the boss\" asking for an urgent, secret payment is a classic fraud. Voices and video can be faked. Check in person.",
+      "report": "Criminals pretend to be the owner or a director and ask a member of staff to make an urgent payment, quietly. They now use copied voices and faked video as well as email. Tell staff they will never be in trouble for stopping to check. Agree how real urgent requests will be confirmed, such as face to face or by a work safe phrase.",
+      "evidence_level": "official",
+      "audience": [
+        "business"
+      ]
+    },
+    {
+      "id": "l4",
+      "topic": "l",
+      "title": "Lock the business mailbox",
+      "tip": "Turn on 2-step verification for business email. Invoice fraud often starts with a criminal reading, or sending from, a real mailbox.",
+      "report": "If a criminal gets into your business email, they can read real invoices and send fake ones that look exactly right, to your customers as well as to you. Turn on 2-step verification for every mailbox. Check for forwarding rules you did not set up. Tell customers in writing that you will never change bank details by email alone.",
+      "evidence_level": "official",
+      "audience": [
+        "business"
+      ]
+    }
+  ],
+  "report_always": [
+    "j1"
+  ],
+  "top_ten": [
+    {
+      "rank": 1,
+      "habit": "Never act on a call, text or email you were not expecting. Hang up, then ring back on a number you already trust. For your bank, ring {bank_159}.",
+      "advice": [
+        "c1",
+        "b3"
+      ]
+    },
+    {
+      "rank": 2,
+      "habit": "Never let anyone who contacted you first onto your computer or phone, unless it is us and you were expecting the call. Never paste anything because a web page says so.",
+      "advice": [
+        "d1",
+        "d2",
+        "h6"
+      ]
+    },
+    {
+      "rank": 3,
+      "habit": "Never move money to keep it safe, buy gift cards, or pay in Bitcoin because someone asked. Never lie to your bank for anyone.",
+      "advice": [
+        "e1",
+        "e2",
+        "e4"
+      ]
+    },
+    {
+      "rank": 4,
+      "habit": "Never ring a phone number from a search result, an advert, an AI answer or a pop-up.",
+      "advice": [
+        "c2",
+        "c5"
+      ]
+    },
+    {
+      "rank": 5,
+      "habit": "Agree a family safe phrase. No phrase, no money.",
+      "advice": [
+        "a1",
+        "a2",
+        "a3"
+      ]
+    },
+    {
+      "rank": 6,
+      "habit": "Protect your email first: its own password, 2-step verification, and a passkey where offered.",
+      "advice": [
+        "f1",
+        "f2"
+      ]
+    },
+    {
+      "rank": 7,
+      "habit": "Never read out a code or a password to anyone who rang you.",
+      "advice": [
+        "f5"
+      ]
+    },
+    {
+      "rank": 8,
+      "habit": "When your bank warns you, asks questions or holds a payment, stop and listen. That is the system working.",
+      "advice": [
+        "e5",
+        "e6",
+        "k4"
+      ]
+    },
+    {
+      "rank": 9,
+      "habit": "Switch on the blockers: call screening on your phone, and the scam protection in your browser and Windows.",
+      "advice": [
+        "g2",
+        "g5",
+        "h1",
+        "h2",
+        "h3"
+      ]
+    },
+    {
+      "rank": 10,
+      "habit": "Talk about it. Tell someone before you pay. If it goes wrong, ring your bank within the hour, then ring us.",
+      "advice": [
+        "k1",
+        "i1",
+        "j1"
+      ]
+    }
+  ],
+  "read_aloud": "Scams today do not look or sound like scams. The caller knows your name, the number on your phone looks right, the email is well written, and a voice can even be copied to sound like someone you love. So please do not try to spot the fake. Use one rule instead: if anyone contacts you first and wants money, your details, a code, or to get onto your computer, stop. Put the phone down and ring back yourself, on a number you already have. For your bank, that is {bank_159}. For your family, ask for your safe phrase. For your computer, ring us. Nobody genuine will ever mind you doing that. And if something does go wrong, ring your bank straight away, then ring us. It can happen to anyone, and the sooner we know, the more we can put right.",
+  "first_hour": [
+    "Stop all contact. Put the phone down. Do not answer when they ring back.",
+    "Turn off any computer, tablet or phone they connected to. Hold the power button down until the screen goes dark. A desktop PC can be switched off at the wall instead.",
+    "From a different phone, ring your bank on {bank_159}, or the number on your card. Say: 'I think I have been scammed.' Ask them to stop any payments, freeze your cards and check for new payees. The bank comes first because it can block further payments.",
+    "Ring us on {shop_phone}. Do not use that computer again until it has been checked.",
+    "From a device the criminal never touched, change your email password first, then banking. Turn on 2-step verification.",
+    "Write down what happened while you remember: names, phone numbers, times, amounts, what they asked you to do. Keep any texts and emails.",
+    "Report it to Report Fraud on {report_fraud_phone} or at {report_fraud_web}. In Scotland, ring Police Scotland on {police_101}.",
+    "Tell a relative or friend. Expect more calls. Nobody genuine charges up front to get your money back."
+  ],
+  "safe_phrase": {
+    "intro": "Criminals can now copy a voice from a few seconds of video. Agree a safe phrase with close family, face to face. If anyone who sounds like family rings asking for money, ask for the phrase. Cut out both cards.",
+    "wallet_card": {
+      "title": "Our family safe phrase",
+      "lines": [
+        "If anyone rings, texts or video-calls saying they are family and asks for money or help:",
+        "On a call, ask: 'What is our safe phrase?'",
+        "If they cannot say it, hang up.",
+        "If it is a text or a message, do not ask for the phrase there. Ring them on the number you already have.",
+        "After a call, ring them back on the number you already have.",
+        "No phrase, no money. A real relative will understand."
+      ],
+      "footer": "Worried about a call? Bank: ring {bank_159}. Computer: ring {shop_name} on {shop_phone}."
+    },
+    "home_card": {
+      "title": "Keeping it safe",
+      "write_in": [
+        "Our phrase is:"
+      ],
+      "lines": [
+        "Never put it in a text, an email, WhatsApp or Facebook.",
+        "Never tell it to a bank, the police or any company. They will never ask for it.",
+        "The person asking for help says the phrase. Do not say it for them and do not give clues.",
+        "If anyone else learns it, pick a new one.",
+        "Keep this card at home. Do not carry it with you."
+      ]
+    },
+    "rules": [
+      "The app never stores, shows or prints a safe phrase. The cards carry the steps and a blank line only.",
+      "Agree the phrase face to face. Never send it by text, email or chat.",
+      "The person asking for money says the phrase. No phrase, no money.",
+      "Print two cards. The wallet card has the steps and no line for the phrase. The home card has the line to write the phrase by hand."
+    ]
+  }
+}

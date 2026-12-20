@@ -1,0 +1,133 @@
+{
+ "about": "Synthetic fixtures for test/scam/identify.test.js. Every name, path and id is made up (Sam Carter, DESKTOP-7Q2K, Northwind Example Ltd). No real customer data.",
+ "cases": [
+  {
+   "text": "supr",
+   "best": "supremo",
+   "how": "prefix"
+  },
+  {
+   "text": "Supremo",
+   "best": "supremo",
+   "how": "exact"
+  },
+  {
+   "text": "SUPREMO ",
+   "best": "supremo",
+   "how": "exact",
+   "keyword": "SUPREMO"
+  },
+  {
+   "text": "suprimo",
+   "best": "supremo",
+   "how": "near"
+  },
+  {
+   "text": "supreemo",
+   "best": "supremo",
+   "how": "near"
+  },
+  {
+   "text": "any desk",
+   "best": "anydesk",
+   "how": "exact"
+  },
+  {
+   "text": "anydsk",
+   "best": "anydesk",
+   "how": "near"
+  },
+  {
+   "text": "Team Viewer",
+   "best": "teamviewer",
+   "how": "exact"
+  },
+  {
+   "text": "team veiwer",
+   "best": "teamviewer",
+   "how": "near"
+  },
+  {
+   "text": "ultra view",
+   "best": "ultraviewer",
+   "how": "prefix"
+  },
+  {
+   "text": "quick assist",
+   "best": "quick-assist",
+   "how": "exact"
+  },
+  {
+   "text": "zoho",
+   "best": "zoho-assist",
+   "how": "prefix"
+  },
+  {
+   "text": "connectwise control",
+   "best": "screenconnect",
+   "how": "exact"
+  },
+  {
+   "text": "conectwise",
+   "best": "screenconnect",
+   "how": "near"
+  },
+  {
+   "text": "log me in",
+   "best": "logmein",
+   "how": "exact"
+  },
+  {
+   "text": "the anydesk thing",
+   "best": "anydesk",
+   "how": "word"
+  },
+  {
+   "text": "rust desk",
+   "best": "rustdesk",
+   "how": "exact"
+  },
+  {
+   "text": "nvda",
+   "best": "nvda",
+   "how": "exact",
+   "remoteControl": false,
+   "accessibility": true
+  },
+  {
+   "text": "zoom",
+   "best": "zoom",
+   "how": "exact",
+   "remoteControl": false
+  },
+  {
+   "text": "kabuto",
+   "best": "syncro",
+   "how": "exact"
+  },
+  {
+   "text": "blue bank helper",
+   "best": null
+  },
+  {
+   "text": "x",
+   "best": null
+  },
+  {
+   "text": "",
+   "best": null,
+   "keyword": ""
+  },
+  {
+   "text": "   ",
+   "best": null,
+   "keyword": ""
+  },
+  {
+   "text": "sup\u0000remo\r\n",
+   "best": "supremo",
+   "how": "exact",
+   "keyword": "sup remo"
+  }
+ ]
+}

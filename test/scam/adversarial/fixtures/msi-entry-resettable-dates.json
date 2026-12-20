@@ -1,0 +1,31 @@
+{
+  "about": "An installed-programs entry with no install folder whose only dates (install date, key last written) both fall after the chosen date.",
+  "synthetic": true,
+  "sinceUtc": "2026-12-10T09:00:00Z",
+  "scanUtc": "2026-12-20T10:30:00Z",
+  "rows": {
+    "newprog.uninstall": [
+      {
+        "hive": "HKLM64",
+        "keyName": "{11111111-2222-3333-4444-555555555555}",
+        "displayName": "Fast Support Helper",
+        "publisher": "Unknown Publisher",
+        "displayVersion": null,
+        "installLocation": null,
+        "uninstallString": null,
+        "systemComponent": false,
+        "dates": [
+          {
+            "utc": "2026-12-12T00:00:00Z",
+            "source": "uninstall-installdate"
+          },
+          {
+            "utc": "2026-12-12T11:00:00Z",
+            "source": "reg-key-lastwrite"
+          }
+        ]
+      }
+    ]
+  },
+  "extra": {}
+}

@@ -1,0 +1,30 @@
+[pack]
+format=tm-backed-scam-pack
+version=1
+made=2026-12
+[alert]
+title=heading heading heading heading heading heading heading head
+body=message message message message message message message message message message message message message message message message message message message message message message message message message message message message message message message message message message message message message mess
+expires=2027-03
+type=a-abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdef
+type_title=title title title title title title title title title title title title title title titlex
+how1=line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line linex
+how2=line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line linex
+how3=line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line linex
+how4=line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line linex
+how5=line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line line linex
+[tips]
+tip1=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip2=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip3=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip4=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip5=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip6=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip7=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip8=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip9=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip10=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip11=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+tip12=tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tip tipx
+[check]
+sha256=f89caf488ab41c0c38955922666cd28c9f017e28feb2956bcdf58da6ad149cb9

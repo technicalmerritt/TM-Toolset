@@ -1,0 +1,54 @@
+{
+  "about": "No remote access at all: the customer gave card details over the phone to a caller who said they were from their broadband provider. Nobody connected. The PC check found nothing. Synthetic.",
+  "judgeFrom": "case-clean-pc.json",
+  "typeId": "broadband-provider-call",
+  "answers": {
+    "pretendedToBe": "broadband-or-phone",
+    "channel": "cold-call",
+    "connected": "no",
+    "paymentMethod": "debit-card",
+    "lossBand": "100-to-500",
+    "seen": [
+      "card-number"
+    ],
+    "phoneInvolved": false,
+    "workUse": false
+  },
+  "job": {
+    "v": 1,
+    "jobId": "scam-20261220T100000Z-5e6f7a8b",
+    "state": "clean",
+    "createdUtc": "2026-12-20T10:00:00Z",
+    "updatedUtc": "2026-12-20T10:45:00Z",
+    "cleanUtc": "2026-12-20T10:44:00Z",
+    "closedUtc": null,
+    "closedAs": null,
+    "pcKey": "cc561e6b1c1253e4",
+    "computerName": "DESKTOP-7Q2K",
+    "profileSid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+    "profileName": "sam",
+    "sinceUtc": "2026-12-10T09:00:00Z",
+    "ticketNumber": 48213,
+    "scans": 1,
+    "journalSeq": 0,
+    "syncro": {
+      "notePostedUtc": null
+    },
+    "purgeAfterUtc": null
+  },
+  "technician": {
+    "name": "Alex Green",
+    "observed": {}
+  },
+  "options": {
+    "reportDateUtc": "2026-12-20T10:45:00Z",
+    "utcOffsetMinutes": 0,
+    "customerName": "Sam Carter",
+    "computer": {
+      "model": "HP Laptop 15",
+      "serial": "5CG1234ABC",
+      "windows": "Windows 11 Home 25H2"
+    }
+  },
+  "journal": []
+}

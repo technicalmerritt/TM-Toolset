@@ -1,0 +1,48 @@
+{
+  "about": "A customer who would rather not say what they lost, and is not sure how it was paid. A pop-up gave a phone number. Synthetic.",
+  "judgeFrom": "case-clean-pc.json",
+  "typeId": "scareware-popup",
+  "answers": {
+    "channel": "popup",
+    "pretendedToBe": "tech-company",
+    "connected": "yes",
+    "paymentMethod": "not-known",
+    "lossBand": "not-said",
+    "seen": [
+      "bank-login"
+    ],
+    "phoneInvolved": true,
+    "workUse": false
+  },
+  "job": {
+    "v": 1,
+    "jobId": "scam-20261220T100000Z-5e6f7a8b",
+    "state": "clean",
+    "createdUtc": "2026-12-20T10:00:00Z",
+    "updatedUtc": "2026-12-20T10:45:00Z",
+    "cleanUtc": "2026-12-20T10:44:00Z",
+    "closedUtc": null,
+    "closedAs": null,
+    "pcKey": "cc561e6b1c1253e4",
+    "computerName": "DESKTOP-7Q2K",
+    "profileSid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+    "profileName": "sam",
+    "sinceUtc": "2026-12-10T09:00:00Z",
+    "ticketNumber": 48213,
+    "scans": 1,
+    "journalSeq": 0,
+    "syncro": {
+      "notePostedUtc": null
+    },
+    "purgeAfterUtc": null
+  },
+  "technician": {
+    "name": "Alex Green",
+    "observed": {}
+  },
+  "options": {
+    "reportDateUtc": "2026-12-20T10:45:00Z",
+    "customerName": "Sam Carter"
+  },
+  "journal": []
+}

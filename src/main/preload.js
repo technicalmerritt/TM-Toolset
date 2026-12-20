@@ -733,3 +733,89 @@ contextBridge.exposeInMainWorld('rescue', {
   diskAction: (number, key, action, confirm) => ipcRenderer.invoke('rescue:diskAction', { number: Number(number), key: rsStr(key, 64), action: rsStr(action, 20), confirm: rsStr(confirm, 40) }),
   power: (action, confirmed) => ipcRenderer.invoke('rescue:power', { action: rsStr(action, 20), confirmed: confirmed === true }),
 });
+
+// Scam recovery (scam:*, scamLib:*, scamCases:*). The page sends only ids, a
+// profile key (a SID), dates, the technician's answers and, for the PDF only, a
+// customer name. Main resolves every target from the stored scan, and no path,
+// subdomain or protect list ever comes back. Fixes are switched off in main in
+// this version (scam/release-flags.js), whatever the page asks for.
+const scS = (v, max) => (typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, max) : '');
+const scArr = (v, max, each) => (Array.isArray(v) ? v.slice(0, max).map((x) => scS(x, each)) : []);
+const scBool = (v) => (typeof v === 'boolean' ? v : undefined);
+const scAnswers = (a) => (a && typeof a === 'object' && !Array.isArray(a) ? {
+  pretendedToBe: scS(a.pretendedToBe, 40), pretendedName: scS(a.pretendedName, 60), channel: scS(a.channel, 40),
+  connected: scS(a.connected, 10), lossBand: scS(a.lossBand, 40),
+  // One payment_method id, or a list with the main one first.
+  paymentMethod: Array.isArray(a.paymentMethod) ? scArr(a.paymentMethod, 8, 40) : scS(a.paymentMethod, 40),
+  amountPaid: typeof a.amountPaid === 'number' && Number.isFinite(a.amountPaid) ? a.amountPaid : null,
+  // Not answered (null) is not the same as "none of them" ([]) or "no" (false).
+  seen: Array.isArray(a.seen) ? scArr(a.seen, 6, 20) : null,
+  phoneInvolved: typeof a.phoneInvolved === 'boolean' ? a.phoneInvolved : null,
+  workUse: typeof a.workUse === 'boolean' ? a.workUse : (a.workUse === 'employer' || a.workUse === 'own-business' ? a.workUse : null),
+} : {});
+const scReport = (o) => ({
+  jobId: scS(o && o.jobId, 64), answers: scAnswers(o && o.answers), typeId: scS(o && o.typeId, 64),
+  afterRestart: !!(o && o.afterRestart === true), largePrint: !!(o && o.largePrint === true),
+  safePhraseCards: !(o && o.safePhraseCards === false), customerName: scS(o && o.customerName, 80),
+});
+// A case record's tags: question id -> one answer id, or a short list of them. Nothing else survives.
+const scTags = (t) => {
+  const out = {};
+  if (!t || typeof t !== 'object' || Array.isArray(t)) return out;
+  for (const k of Object.keys(t).slice(0, 16)) {
+    const v = t[k];
+    if (typeof v === 'string') out[scS(k, 40)] = scS(v, 40);
+    else if (Array.isArray(v)) out[scS(k, 40)] = scArr(v, 12, 40);
+  }
+  return out;
+};
+const scAct = (r) => {
+  const o = { jobId: scS(r && r.jobId, 64), findingId: scS(r && r.findingId, 400), actionId: scS(r && r.actionId, 40) };
+  if (r && r.reason != null) o.reason = scS(r.reason, 300);
+  return o;
+};
+contextBridge.exposeInMainWorld('scam', {
+  status: () => ipcRenderer.invoke('scam:status'),
+  profiles: () => ipcRenderer.invoke('scam:profiles'),
+  toolList: () => ipcRenderer.invoke('scam:toolList'),
+  matchTool: (text) => ipcRenderer.invoke('scam:matchTool', { text: scS(text, 60) }),
+  quickCheck: (o) => ipcRenderer.invoke('scam:quickCheck', { jobId: scS(o && o.jobId, 64), profileKey: scS(o && o.profileKey, 200), toolName: scS(o && o.toolName, 60) }),
+  createJob: (o) => ipcRenderer.invoke('scam:createJob', { profileKey: scS(o && o.profileKey, 200), sinceUtc: scS(o && o.sinceUtc, 40), ticketNumber: scS(o && o.ticketNumber, 10) }),
+  fullScan: (o) => ipcRenderer.invoke('scam:fullScan', { jobId: scS(o && o.jobId, 64), toolName: scS(o && o.toolName, 60), workPc: scBool(o && o.workPc) }),
+  checkAgain: (o) => ipcRenderer.invoke('scam:checkAgain', { jobId: scS(o && o.jobId, 64), toolName: scS(o && o.toolName, 60), workPc: scBool(o && o.workPc) }),
+  results: (jobId) => ipcRenderer.invoke('scam:results', { jobId: scS(jobId, 64) }),
+  saveAnswers: (o) => ipcRenderer.invoke('scam:saveAnswers', { jobId: scS(o && o.jobId, 64), typeId: scS(o && o.typeId, 64), answers: scAnswers(o && o.answers), connectHow: scS(o && o.connectHow, 10) }),
+  listJobs: () => ipcRenderer.invoke('scam:listJobs'),
+  closeJob: (jobId) => ipcRenderer.invoke('scam:closeJob', { jobId: scS(jobId, 64) }),
+  listActions: (jobId, findingId) => ipcRenderer.invoke('scam:listActions', { jobId: scS(jobId, 64), findingId: scS(findingId, 400) }),
+  prepareAction: (r) => ipcRenderer.invoke('scam:prepareAction', scAct(r)),
+  runAction: (r) => ipcRenderer.invoke('scam:runAction', scAct(r)),
+  putBack: (r) => ipcRenderer.invoke('scam:putBack', Object.assign({ jobId: scS(r && r.jobId, 64), entrySeq: Number(r && r.entrySeq) }, r && r.reason != null ? { reason: scS(r.reason, 300) } : {})),
+  markClean: (o) => ipcRenderer.invoke('scam:markClean', { jobId: scS(o && o.jobId, 64), couldNotCheckAccepted: !!(o && o.couldNotCheckAccepted === true), confirmed: !!(o && o.confirmed === true) }),
+  reportData: (o) => ipcRenderer.invoke('scam:reportData', scReport(o)),
+  reportPdf: (o) => ipcRenderer.invoke('scam:reportPdf', scReport(o)),
+  openReport: (jobId) => ipcRenderer.invoke('scam:openReport', { jobId: scS(jobId, 64) }),
+  openJobFolder: (jobId) => ipcRenderer.invoke('scam:openJobFolder', { jobId: scS(jobId, 64) }),
+  notePreview: (jobId) => ipcRenderer.invoke('scam:notePreview', { jobId: scS(jobId, 64) }),
+  sendNote: (jobId) => ipcRenderer.invoke('scam:sendNote', { jobId: scS(jobId, 64) }),
+  onProgress: (cb) => {
+    const handler = (_e, payload) => cb(payload);
+    ipcRenderer.on('scam:progress', handler);
+    return () => ipcRenderer.removeListener('scam:progress', handler);
+  },
+});
+contextBridge.exposeInMainWorld('scamLib', {
+  meta: () => ipcRenderer.invoke('scamLib:meta'),
+  type: (typeId) => ipcRenderer.invoke('scamLib:type', { typeId: scS(typeId, 64) }),
+  advice: (typeId) => ipcRenderer.invoke('scamLib:advice', { typeId: scS(typeId, 64) }),
+  search: (text) => ipcRenderer.invoke('scamLib:search', { text: scS(text, 80) }),
+  caseTags: () => ipcRenderer.invoke('scamLib:caseTags'),
+  safePhrase: () => ipcRenderer.invoke('scamLib:safePhrase'),
+  topTen: () => ipcRenderer.invoke('scamLib:topTen'),
+  contacts: () => ipcRenderer.invoke('scamLib:contacts'),
+  printCards: () => ipcRenderer.invoke('scamLib:printCards'),
+  printTopTen: () => ipcRenderer.invoke('scamLib:printTopTen'),
+  addCase: (o) => ipcRenderer.invoke('scamCases:add', { typeId: scS(o && o.typeId, 64), tags: scTags(o && o.tags), lossBand: scS(o && o.lossBand, 40) }),
+  addSuggestion: (text) => ipcRenderer.invoke('scamCases:addSuggestion', { text: scS(text, 400) }),
+  caseStats: () => ipcRenderer.invoke('scamCases:stats'),
+});

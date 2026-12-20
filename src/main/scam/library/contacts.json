@@ -1,0 +1,142 @@
+{
+  "schema": "tm-scam-contacts/1",
+  "dated": "2026-12-20",
+  "contacts": [
+    {
+      "id": "shop_name",
+      "label": "The shop",
+      "value": "Technical Merritt",
+      "kind": "name",
+      "note": "Used where a card or report has to name the shop.",
+      "checked": "2026-12-20"
+    },
+    {
+      "id": "shop_phone",
+      "label": "The shop phone",
+      "value": "01923 549008",
+      "kind": "phone",
+      "note": "The number customers ring to reach the shop.",
+      "checked": "2026-12-20"
+    },
+    {
+      "id": "bank_159",
+      "label": "Your bank, through the short number for most UK banks",
+      "value": "159",
+      "kind": "shortcode",
+      "note": "Run by Stop Scams UK. It connects to most UK banks and never rings out. If a bank has not joined, use the number on the back of the card.",
+      "checked": "2026-12-20"
+    },
+    {
+      "id": "report_fraud_phone",
+      "label": "Report Fraud by phone (England, Wales and Northern Ireland)",
+      "value": "0300 123 2040",
+      "kind": "phone",
+      "note": "Report Fraud replaced Action Fraud on 4 December 2025.",
+      "checked": "2026-12-20"
+    },
+    {
+      "id": "report_fraud_web",
+      "label": "Report Fraud online",
+      "value": "reportfraud.police.uk",
+      "kind": "web",
+      "note": "Show it as text. Do not make it a link that opens.",
+      "checked": "2026-12-20"
+    },
+    {
+      "id": "police_101",
+      "label": "Police, when it is not an emergency (and to report fraud in Scotland)",
+      "value": "101",
+      "kind": "shortcode",
+      "note": "Scotland does not use Report Fraud: people there ring Police Scotland on this number.",
+      "checked": "2026-12-20"
+    },
+    {
+      "id": "emergency_999",
+      "label": "Emergency services",
+      "value": "999",
+      "kind": "shortcode",
+      "note": "For danger now, or a crime happening now.",
+      "checked": "2026-12-20"
+    },
+    {
+      "id": "scam_text_7726",
+      "label": "Report a scam text, or a scam call to a mobile",
+      "value": "7726",
+      "kind": "shortcode",
+      "note": "Free on UK mobile networks. It spells SPAM on a keypad.",
+      "checked": "2026-12-20"
+    },
+    {
+      "id": "phishing_email",
+      "label": "Report a scam email",
+      "value": "report@phishing.gov.uk",
+      "kind": "email",
+      "note": "Run by the National Cyber Security Centre. It reports the email; it does not report a crime.",
+      "checked": "2026-12-20"
+    },
+    {
+      "id": "hmrc_phishing_email",
+      "label": "Report a fake HMRC email",
+      "value": "phishing@hmrc.gov.uk",
+      "kind": "email",
+      "note": "",
+      "checked": "2026-12-20"
+    },
+    {
+      "id": "hmrc_scam_text",
+      "label": "Report a fake HMRC text",
+      "value": "60599",
+      "kind": "shortcode",
+      "note": "Forward the text to this number.",
+      "checked": "2026-12-20"
+    },
+    {
+      "id": "citizens_advice_phone",
+      "label": "Citizens Advice consumer helpline",
+      "value": "0808 223 1133",
+      "kind": "phone",
+      "note": "Passes cases to Trading Standards. This is the number for England and Wales. Scotland and Northern Ireland have their own consumer advice services.",
+      "checked": "2026-12-20"
+    },
+    {
+      "id": "fca_phone",
+      "label": "Financial Conduct Authority consumer helpline",
+      "value": "0800 111 6768",
+      "kind": "phone",
+      "note": "For investment offers and firms that offer to get lost money back.",
+      "checked": "2026-12-20"
+    },
+    {
+      "id": "fca_register_web",
+      "label": "The Financial Services Register",
+      "value": "register.fca.org.uk",
+      "kind": "web",
+      "note": "Shows whether a firm is authorised, with its real contact details. Show it as text. Do not make it a link that opens.",
+      "checked": "2026-12-20"
+    },
+    {
+      "id": "gov_uk_web",
+      "label": "The government website",
+      "value": "www.gov.uk",
+      "kind": "web",
+      "note": "The one website for government services. Tell people to type it into the address bar at the top of the screen, not into a search box. Show it as text. Do not make it a link that opens.",
+      "checked": "2026-12-20"
+    },
+    {
+      "id": "cifas_web",
+      "label": "Cifas (Protective Registration)",
+      "value": "cifas.org.uk",
+      "kind": "web",
+      "note": "Show it as text. Do not make it a link that opens.",
+      "checked": "2026-12-20"
+    },
+    {
+      "id": "ico_web",
+      "label": "The Information Commissioner's Office",
+      "value": "ico.org.uk",
+      "kind": "web",
+      "note": "Where a business reports a personal data breach. Show it as text. Do not make it a link that opens.",
+      "checked": "2026-12-20"
+    }
+  ]
+}

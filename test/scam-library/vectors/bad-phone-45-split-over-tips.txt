@@ -1,0 +1,11 @@
+[pack]
+format=tm-backed-scam-pack
+version=1
+made=2026-12
+[tips]
+tip1=Our new fraud line starts with a 0
+tip2=800 comes next
+tip3=111 after that
+tip4=6768 to finish
+[check]
+sha256=b82b5e2e39487c2bfc5446e21545bc873ce297b55ca3271bd05050e80c89fd6f
