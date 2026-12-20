@@ -4431,3 +4431,9 @@ link as neutral.
    now shows Syncro's log lines: send them to the developer.
 5. The laptop that went to the default customer earlier is now under the
    right customer in Syncro. No action needed unless it shows again.
+
+### 40z. Release 0.93.1
+Fix release: Syncro agent install passes the customer's policy folder
+(`--folderid`), refuses when it cannot be found, shows Syncro's log lines on
+failure, and Download installer keeps the installer in a "Do not open" folder
+with a ticket-named .cmd. See §40 for the bench checks still needed.
