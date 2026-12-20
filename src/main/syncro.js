@@ -361,6 +361,42 @@ async function getCustomer({ subdomain, token, customerId }) {
   }
 }
 
+// Where Syncro's agent installer should file a PC for one customer: the id of
+// the customer's top-level policy folder. Syncro's own per-organisation
+// command line is `--console --customerid <id> --folderid <folder>`, and its
+// "Get RMM Agent Installer" pop-up defaults to the top-level folder.
+//
+// Why it matters: the account-wide installer link carries a default customer
+// AND a policy folder of its own (it decodes to "<customer>-<time>-<n>-<folder>").
+// Given only --customerid, the installer keeps that folder, which belongs to a
+// different customer, and either fails or files the PC in the wrong place.
+//
+// GET /policy_folders?customer_id=<id>. The reply is read defensively (the
+// list may be under policy_folders or data, or be the array itself); only
+// folders that belong to this customer and have no parent count. One such
+// folder gives { ok, folderId }. None, or more than one, gives ok:false with a
+// plain message, so the caller refuses rather than guess.
+function pickRootFolder(json, customerId) {
+  const raw = Array.isArray(json) ? json : ((json && (json.policy_folders || json.policyFolders || json.data || json.folders)) || []);
+  const list = (Array.isArray(raw) ? raw : []).filter((f) => f && typeof f === 'object' && cleanId(f.id));
+  const mine = list.filter((f) => f.customer_id == null || String(f.customer_id) === String(customerId));
+  const roots = mine.filter((f) => f.parent_id == null || f.parent_id === '' || String(f.parent_id) === '0');
+  if (roots.length === 1) return { folderId: cleanId(roots[0].id), found: mine.length };
+  return { folderId: '', found: mine.length, roots: roots.length };
+}
+async function agentFolder({ subdomain, token, customerId }) {
+  const base = normalizeBase(subdomain);
+  if (!base) return { ok: false, message: subdomainProblem(subdomain) };
+  if (!token) return { ok: false, message: 'Syncro API token is not set.' };
+  const id = cleanId(customerId);
+  if (!id) return { ok: false, message: 'No customer selected.' };
+  const r = await call(base, token, '/policy_folders?customer_id=' + id, { perm: 'Policy Folders - List', notFound: 'Syncro did not recognise the policy folders request (HTTP 404)' });
+  if (!r.ok) return { ok: false, auth: !!r.auth, message: String(r.error || '').replace(/\s*$/, '') };
+  const pick = pickRootFolder(r.json, id);
+  if (pick.folderId) return { ok: true, folderId: pick.folderId };
+  return { ok: false, message: pick.found ? 'Syncro lists ' + pick.found + ' policy folders for this customer but not exactly one top-level folder' : 'Syncro has no policy folder for this customer' };
+}
+
 async function postComment({ subdomain, token, ticketId, subject, body, hidden }) {
   const base = normalizeBase(subdomain);
   if (!base) return { ok: false, message: subdomainProblem(subdomain) };
@@ -1519,3 +1555,4 @@ Object.assign(module.exports, { assetManaged, findTicketAssets, saveTicketAsset 
 Object.assign(module.exports, { searchCustomers, createCustomer, createTicket, findNewTickets });
 // TM Rescue: the serials on a customer's assets (rescue/upload.js).
 Object.assign(module.exports, { customerAssetSerials });
+Object.assign(module.exports, { agentFolder, pickRootFolder });
