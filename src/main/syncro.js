@@ -379,7 +379,10 @@ async function getCustomer({ subdomain, token, customerId }) {
 function pickRootFolder(json, customerId) {
   const raw = Array.isArray(json) ? json : ((json && (json.policy_folders || json.policyFolders || json.data || json.folders)) || []);
   const list = (Array.isArray(raw) ? raw : []).filter((f) => f && typeof f === 'object' && cleanId(f.id));
-  const mine = list.filter((f) => f.customer_id == null || String(f.customer_id) === String(customerId));
+  // A folder for ANY other customer proves Syncro ignored the customer filter:
+  // refuse rather than pick from the whole account.
+  if (list.some((f) => f.customer_id != null && String(f.customer_id) !== String(customerId))) return { folderId: '', found: 0, unfiltered: true };
+  const mine = list;
   const roots = mine.filter((f) => f.parent_id == null || f.parent_id === '' || String(f.parent_id) === '0');
   if (roots.length === 1) return { folderId: cleanId(roots[0].id), found: mine.length };
   return { folderId: '', found: mine.length, roots: roots.length };
@@ -391,10 +394,12 @@ async function agentFolder({ subdomain, token, customerId }) {
   const id = cleanId(customerId);
   if (!id) return { ok: false, message: 'No customer selected.' };
   const r = await call(base, token, '/policy_folders?customer_id=' + id, { perm: 'Policy Folders - List', notFound: 'Syncro did not recognise the policy folders request (HTTP 404)' });
-  if (!r.ok) return { ok: false, auth: !!r.auth, message: String(r.error || '').replace(/\s*$/, '') };
+  // reason: auth | offline | http404 | http | notFound (only notFound is about the customer).
+  if (!r.ok) return { ok: false, auth: !!r.auth, reason: r.auth ? 'auth' : r.offline ? 'offline' : r.status === 404 ? 'http404' : 'http', message: String(r.error || '').replace(/\s*$/, '') };
   const pick = pickRootFolder(r.json, id);
   if (pick.folderId) return { ok: true, folderId: pick.folderId };
-  return { ok: false, message: pick.found ? 'Syncro lists ' + pick.found + ' policy folders for this customer but not exactly one top-level folder' : 'Syncro has no policy folder for this customer' };
+  if (pick.unfiltered) return { ok: false, reason: 'http', message: 'Syncro returned policy folders for other customers too, so the right one could not be picked safely' };
+  return { ok: false, reason: 'notFound', message: pick.found ? 'Syncro lists ' + pick.found + ' policy folders for this customer but not exactly one top-level folder' : 'Syncro has no policy folder for this customer' };
 }
 
 async function postComment({ subdomain, token, ticketId, subject, body, hidden }) {

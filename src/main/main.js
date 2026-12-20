@@ -6209,10 +6209,16 @@ function registerIpc() {
   const agentFolderFor = async ({ subdomain, token, custId, name, nothing }) => {
     const f = await syncro.agentFolder({ subdomain, token, customerId: custId });
     if (f.ok) return f;
-    const why = f.auth
+    const why = f.reason === 'auth'
       ? 'Syncro would not list ' + name + '’s policy folders: the API token needs the policy folders permission. In Syncro go to Admin, then API Tokens, open this token, tick the permission to list policy folders, then try again.'
-      : 'Could not find ' + name + '’s policy folder in Syncro (' + noDot(f.message) + '). Open the customer in Syncro and check they have a policy folder, then try again.';
-    tmLog('syncro-agent', 'policy folder', 'not found for customer #' + custId, f.auth ? 'permission refused' : '');
+      : f.reason === 'offline'
+        ? 'Could not reach Syncro to look up ' + name + '’s policy folder. Check the internet connection, then try again.'
+        : f.reason === 'http404'
+          ? 'Syncro did not recognise TM Toolset’s request for policy folders (HTTP 404). Tell the developer, as this needs a fix in TM Toolset.'
+          : f.reason === 'notFound'
+            ? noDot(f.message) + '. Open ' + name + ' in Syncro and check they have one top-level policy folder, then try again.'
+            : 'Syncro’s reply about ' + name + '’s policy folders could not be used: ' + noDot(f.message).replace(/^Syncro returned /, 'it returned ') + '. Try again in a moment; if it keeps happening, tell the developer.';
+    tmLog('syncro-agent', 'policy folder', 'not found for customer #' + custId, f.reason || '');
     return { ok: false, message: why + ' Syncro’s installer needs it, or it files the PC under the installer link’s default customer. ' + nothing };
   };
   const noDot = (m) => String(m || '').trim().replace(/[.\s]+$/, '');

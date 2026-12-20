@@ -606,7 +606,8 @@ function cleanOutputLine(line) {
     .replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, '')                  // terminal colour codes
     .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, ' ')
     .replace(/\b(?:https?|ftp):\/\/\S+/gi, '[link]')
-    .replace(/\b((?:lookup[ _-]?)?(?:token|key|secret|password|apikey|api[ _-]key))(\s*[:=]\s*)\S+/gi, '$1$2[hidden]')
+    .replace(/\b((?:lookup[ _-]?)?(?:token|key|secret|password|apikey|api[ _-]key))("?\s*[:=]\s*"?)[^"\s,}]+/gi, '$1$2[hidden]')
+    .replace(/\b(authorization|bearer)\b(\s*:?\s*)(?:bearer\s+)?\S+/gi, '$1$2[hidden]')
     .replace(/\s+/g, ' ').trim();
   if (s.length > OUTPUT_LINE_MAX) s = s.slice(0, OUTPUT_LINE_MAX - 1).trimEnd() + '…';
   return s;
@@ -755,19 +756,23 @@ function syncroLogTail({ since, dirs } = {}) {
   for (const d of (dirs || syncroLogDirs())) {
     let names = [];
     try { const st = fs.lstatSync(d); if (!st.isDirectory() || st.isSymbolicLink()) continue; names = fs.readdirSync(d); } catch { continue; }
-    for (const n of names.slice(0, 2000)) {
-      // Syncro's own folders: its install logs. The temp folder is shared with
-      // every other program, so only files named for Syncro count there.
-      if (!/\.(?:log|txt)$/i.test(n) || !(d === os.tmpdir() ? /syncro/i : /syncro|install/i).test(n)) continue;
+    // Syncro's own folders: its install logs. The temp folder is shared with
+    // every other program, so only files named for Syncro count there. Filter
+    // first, then cap (a full temp folder lists Syncro's files near the end).
+    const want = d === os.tmpdir() ? /syncro/i : /syncro|install/i;
+    for (const n of names.filter((x) => /\.(?:log|txt)$/i.test(x) && want.test(x)).slice(0, 200)) {
       const f = path.join(d, n);
       const key = f.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
-      try { const st = fs.lstatSync(f); if (st.isFile() && !st.isSymbolicLink() && st.mtimeMs >= from - 5000) files.push({ f, mtime: st.mtimeMs, size: st.size }); } catch { /* ignore */ }
+      try { const st = fs.lstatSync(f); if (st.isFile() && !st.isSymbolicLink() && st.mtimeMs >= from - 5000) files.push({ f, mtime: st.mtimeMs, size: st.size, installer: /install/i.test(n) }); } catch { /* ignore */ }
     }
   }
+  // Installer logs first: a running agent keeps writing its own service log,
+  // which would otherwise crowd out the installer's error.
+  const pool = files.some((x) => x.installer) ? files.filter((x) => x.installer) : files;
   const lines = [];
-  for (const x of files.sort((a, b) => a.mtime - b.mtime).slice(-3)) {
+  for (const x of pool.sort((a, b) => a.mtime - b.mtime).slice(-3)) {
     let fd = null;
     try {
       const len = Math.min(x.size, LOG_TAIL_BYTES);
@@ -776,7 +781,9 @@ function syncroLogTail({ since, dirs } = {}) {
       fs.readSync(fd, buf, 0, len, Math.max(0, x.size - len));
       let text = buf.toString('utf8');
       if (text.includes('\u0000')) text = buf.toString('utf16le');
-      lines.push(...text.split(/\r\n|\n|\r/).slice(1));
+      const parts = text.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/);
+      // Only a read that started part-way into the file has a cut first line.
+      lines.push(...(x.size > len ? parts.slice(1) : parts));
     } catch { /* ignore */ } finally { if (fd != null) { try { fs.closeSync(fd); } catch { /* ignore */ } } }
   }
   return lines.slice(-OUTPUT_KEEP);
