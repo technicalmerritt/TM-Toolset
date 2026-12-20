@@ -30,7 +30,9 @@ const JOB = 'scam-20261220T101500Z-3fa9c2d1';
 const OLD_JOB = 'scam-20261101T090000Z-0badc0de';
 const NOW = '2026-12-20T10:20:00.000Z';
 const TOOL = PROFILE + '\\Downloads\\Supremo.exe';
-const PROTECT = { appRoots: ['E:\\TM Toolset'], pids: [4321], paths: ['C:\\Program Files\\RepairTech\\Syncro'] };
+// sids: the job's chosen account, which main now always sends (fix-and-join
+// change, review ADV2-05) so act.ps1 refuses to switch it off on its own.
+const PROTECT = { appRoots: ['E:\\TM Toolset'], pids: [4321], paths: ['C:\\Program Files\\RepairTech\\Syncro'], sids: [SID] };
 const GUID = '{0A1B2C3D-1111-4222-8333-444455556666}';
 const SVC_EXE = 'C:\\Program Files (x86)\\Supremo\\SupremoService.exe';
 const LNK = PROFILE + '\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\Helper.lnk';

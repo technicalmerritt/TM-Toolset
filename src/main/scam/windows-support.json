@@ -31,6 +31,11 @@
     { "windows": 10, "version": "1909", "build": 18363, "endOfUpdates": "2021-05-11", "source": "Windows 10 Home and Pro (Microsoft Lifecycle); build from Windows IoT Enterprise release history" },
     { "windows": 10, "version": "1903", "build": 18362, "endOfUpdates": "2020-12-08", "source": "Windows 10 Home and Pro (Microsoft Lifecycle); build from Windows IoT Enterprise release history" },
     { "windows": 10, "version": "1809", "build": 17763, "endOfUpdates": "2020-11-10", "source": "Windows 10 Home and Pro (Microsoft Lifecycle); build from Windows IoT Enterprise release history" },
-    { "windows": 10, "version": "1803", "build": 17134, "endOfUpdates": "2019-11-12", "source": "Windows 10 Home and Pro (Microsoft Lifecycle); build from Windows IoT Enterprise release history" }
+    { "windows": 10, "version": "1803", "build": 17134, "endOfUpdates": "2019-11-12", "source": "Windows 10 Home and Pro (Microsoft Lifecycle); build from Windows IoT Enterprise release history" },
+    { "windows": 10, "version": "1709", "build": 16299, "endOfUpdates": "2019-04-09", "source": "Windows 10 Home and Pro (Microsoft Lifecycle), re-read 2026-12-20 in the fix-and-join step", "buildSure": "OWN: the build number is from memory, not on the page read" },
+    { "windows": 10, "version": "1703", "build": 15063, "endOfUpdates": "2018-10-09", "source": "Windows 10 Home and Pro (Microsoft Lifecycle), re-read 2026-12-20 in the fix-and-join step", "buildSure": "OWN: the build number is from memory, not on the page read" },
+    { "windows": 10, "version": "1607", "build": 14393, "endOfUpdates": "2018-04-10", "source": "Windows 10 Home and Pro (Microsoft Lifecycle), re-read 2026-12-20 in the fix-and-join step", "buildSure": "OWN: the build number is from memory, not on the page read" },
+    { "windows": 10, "version": "1511", "build": 10586, "endOfUpdates": "2017-10-10", "source": "Windows 10 Home and Pro (Microsoft Lifecycle), re-read 2026-12-20 in the fix-and-join step", "buildSure": "OWN: the build number is from memory, not on the page read" },
+    { "windows": 10, "version": "1507", "build": 10240, "endOfUpdates": "2017-05-09", "source": "Windows 10 Home and Pro (Microsoft Lifecycle), re-read 2026-12-20 in the fix-and-join step", "buildSure": "OWN: the build number is from memory, not on the page read" }
   ]
 }

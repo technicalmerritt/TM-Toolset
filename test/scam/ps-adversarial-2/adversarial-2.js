@@ -52,12 +52,12 @@ const UNPACKED = 'abcdefghijklmnopabcdefghijklmnop'; // "QB Help", loaded unpack
 const NIC = 'PCI\\VEN_8086&DEV_15F3&SUBSYS_00008086&REV_03\\3&11583659&0&E8'; // setups/device-removed.ps1
 
 // Defects known and not yet fixed: id -> one line saying what is wrong.
-const OPEN = {
-  'ADV2-01': 'accounts.extensions: an unreadable or over-8-MB Secure Preferences hides unpacked extensions and the check still reads ok, so the judge says browser extensions are unchanged',
-  'ADV2-02': 'settings.services: past 3000 newer 7040 events the start-type change is not read, the check is not marked cut short, and the judge says Windows has no record of when the service was switched off',
-  'ADV2-03': 'settings.devices: only the newest 2000 Kernel-PnP 420 events are read, with no note and no truncated flag, so a removal during the scam is silently dropped',
-  'ADV2-04': 'accounts.extensions: Read-SmallJson reads a cloud placeholder manifest (no Test-CloudOnly), which makes OneDrive download it',
-};
+// All four were fixed in the fix-and-join step (collect-accounts.ps1:
+// Read-SmallJson never opens a cloud file, and an unreadable preference file
+// fails accounts.extensions; collect-settings.ps1: 7040 and Kernel-PnP 420
+// are read oldest first from the chosen date and a cap marks the check cut
+// short). Their cases now run as ordinary tests.
+const OPEN = {};
 const STRICT = process.env.TM_ADV_STRICT === '1';
 
 function findPwsh() {

@@ -154,7 +154,7 @@ function oursPaths(list) {
   return out;
 }
 
-function fullProtect(protect, list) {
+function fullProtect(protect, list, profileSid) {
   const p = isPlainObject(protect) ? protect : {};
   const paths = (Array.isArray(p.paths) ? p.paths.filter((x) => typeof x === 'string') : []).concat(oursPaths(list));
   const out = {
@@ -163,6 +163,10 @@ function fullProtect(protect, list) {
     paths: [...new Set(paths)].slice(0, 200),
   };
   if (typeof p.windowsDir === 'string') out.windowsDir = p.windowsDir;
+  // Review ADV2-05: the job's chosen account travels with every request, so
+  // act.ps1 refuses to switch it off whatever the scan row says.
+  const sids = (Array.isArray(p.sids) ? p.sids : []).concat(S.isSid(profileSid) ? [profileSid] : []).filter((x) => S.isSid(x));
+  if (sids.length) out.sids = [...new Set(sids)].slice(0, 20);
   return out;
 }
 
@@ -187,7 +191,7 @@ function resolveOffer(input, actionId, finding) {
     if (!hit.ok) return { error: hit.error };
     uninstallerFile = hit.row;
   }
-  const protect = fullProtect(input.protect, input.findings.list);
+  const protect = fullProtect(input.protect, input.findings.list, input.job.profileSid);
   const built = A.buildTarget(actionId, rows, {
     profileSid: input.job.profileSid, identity: identityOf(finding), owner: ownerOf(finding), uninstallerFile, protect,
   });
@@ -291,6 +295,8 @@ function touchedSince(entries, fix) {
  * @param {object[]} input.entries  the whole journal, in order
  * @param {{jobId: string, entrySeq: number, reason?: string}} input.request  exactly the renderer's PutBackRequest
  * @param {object} input.protect
+ * @param {{list: object[]}} [input.findings]  the latest judgement: the paths of findings labelled ours are
+ *                                  protected in the put-back request as in a fix (review ADV2-10)
  */
 function planPutBack(input) {
   const o = isPlainObject(input) ? input : {};
@@ -319,7 +325,7 @@ function planPutBack(input) {
     expect: clone(fix.after),
     restore: clone(fix.before),
     reason: typeof req.reason === 'string' && req.reason.trim() ? req.reason : null,
-    protect: clone(fullProtect(o.protect, [])),
+    protect: clone(fullProtect(o.protect, isPlainObject(o.findings) && Array.isArray(o.findings.list) ? o.findings.list : [], o.job.profileSid)),
     label: 'Put back',
     says: def.putBack,
   });
@@ -439,6 +445,7 @@ const UNKNOWN_SAYS = {
  * @param {Function} deps.now      -> ISO UTC
  * @param {Function} [deps.requestId]  -> 16 hex (tests)
  * @param {Function} [deps.keepHostsCopy]  remove-hosts-line: copies the hosts file to the evidence folder; must resolve before the change
+ * @param {Function} [deps.jobState]  async () => the job's state as stored NOW; a fix only runs on an 'open' job (review ADV2-04)
  * @param {string} [deps.scriptDir] [deps.guardMs]
  * @returns {Promise<object>} outcome(): status, error, says, canPutBack, outcomeKnown, journalled, journalComplete, intentSeq, resultSeq, notes
  */
@@ -455,6 +462,13 @@ async function runAction(plan, deps) {
 }
 
 async function runFix(plan, d) {
+  // Review ADV2-04: the plan was made while the job was open; it may have been
+  // marked clean since. Asked again here, and job.js refuses the intent too.
+  if (typeof d.jobState === 'function') {
+    let st = null;
+    try { st = await d.jobState(); } catch (_) { st = null; }
+    if (st !== 'open') return outcome(refusal('job-not-open'));
+  }
   const j = await readJournal(d);
   if (j.error) return outcome(refusal(j.error, j.detail));
   const seq = j.entries.length + 1;
@@ -480,7 +494,7 @@ async function runFix(plan, d) {
 
   // 3. The intent, BEFORE the change. If it cannot be written, nothing is changed.
   const intent = entry(plan, seq, at, 'intent', { before: checked.before });
-  try { await append(d, intent); } catch (_) { return outcome(refusal('journal-not-written')); }
+  try { await append(d, intent); } catch (e) { return outcome(refusal(e && e.code === 'job-not-open' ? 'job-not-open' : 'journal-not-written')); }
 
   // 4. Apply: re-reads, compares with what the re-check found, and only then changes.
   let applyId;

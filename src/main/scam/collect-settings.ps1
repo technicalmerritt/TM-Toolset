@@ -902,7 +902,10 @@ $FailCodes = @($FailCodes) + @('hidden-by-policy')
 # HKEY_LOCAL_MACHINE\SOFTWARE, so the machine settings it reads are not the
 # real ones. The app always starts the 64-bit PowerShell, so this should never
 # happen; if it does, every registry check says so instead of passing.
-$Wow64  = [bool]("$env:PROCESSOR_ARCHITEW6432")
+# PROCESSOR_ARCHITEW6432 alone is not enough: on Windows on ARM an emulated
+# x64 PowerShell may see it set to ARM64 while it is a 64-bit process with the
+# real registry view [VERIFY on an ARM64 PC]. Only an x86 process counts.
+$Wow64  = [bool]("$env:PROCESSOR_ARCHITEW6432") -and ("$env:PROCESSOR_ARCHITECTURE" -ieq 'x86')
 $WowWhy = 'error: PowerShell ran as a 32-bit program on 64-bit Windows, so it was shown the 32-bit copy of the machine settings, which cannot be trusted'
 
 # ---------- Native seams of this collector ----------
@@ -1020,6 +1023,13 @@ function Test-OutOfTime {
 # trouble is thrown to the caller.
 function Get-Events { param([string]$log, [string]$xpath, [int]$max)
   try { return @(Get-WinEvent -LogName $log -FilterXPath $xpath -MaxEvents $max) }
+  catch { if ("$($_.FullyQualifiedErrorId)" -notlike 'NoMatchingEventsFound*') { throw } }
+  return @()
+}
+# The same, oldest first: used where the events nearest the chosen date are
+# the ones that matter, so a cap drops the newest, never those.
+function Get-EventsOldest { param([string]$log, [string]$xpath, [int]$max)
+  try { return @(Get-WinEvent -LogName $log -FilterXPath $xpath -MaxEvents $max -Oldest) }
   catch { if ("$($_.FullyQualifiedErrorId)" -notlike 'NoMatchingEventsFound*') { throw } }
   return @()
 }
@@ -1454,14 +1464,37 @@ Invoke-Check (Find-Def 'settings.services') {
     $wmiOk = $true
   } catch { Set-Fail (Get-FailText $_ 'whether each service is running') }
   $changes = @{}
+  $seenEv = @{}
   try {
-    $script:Coverage = Get-OldestUtc 'System'
-    $evs = @(Get-Events 'System' "*[System[Provider[@Name='Service Control Manager'] and (EventID=7040)]]" ($ServiceEventsMax + 1))
+    $logOldest = Get-OldestUtc 'System'
+    $script:Coverage = $logOldest
+    # Two reads, so a noisy service cannot push the others out:
+    # (1) every change since the chosen date, oldest first (the ones nearest
+    #     the scam are kept if the cap is reached, and the check is then
+    #     marked cut short);
+    # (2) the newest changes in the whole log, to date a change made before
+    #     the chosen date. If (2) is capped, the check only claims to reach
+    #     back to the oldest event (2) read, or the chosen date if that is
+    #     earlier and (1) was complete.
+    $svcXp = "*[System[Provider[@Name='Service Control Manager'] and (EventID=7040)]]"
+    $svcXpSince = "*[System[Provider[@Name='Service Control Manager'] and (EventID=7040) and TimeCreated[@SystemTime>='$SinceXml']]]"
+    $inWin = @(Get-EventsOldest 'System' $svcXpSince ($ServiceEventsMax + 1))
+    $winCut = $false
+    if ($inWin.Count -gt $ServiceEventsMax) {
+      $inWin = @($inWin[0..($ServiceEventsMax - 1)])
+      $winCut = $true
+      $script:Truncated = $true
+      Note 'settings.services' ("Only the first $ServiceEventsMax start-type changes since the chosen date were read, so later changes are not dated.")
+    }
+    $evs = @(Get-Events 'System' $svcXp ($ServiceEventsMax + 1))
     if ($evs.Count -gt $ServiceEventsMax) {
       $evs = @($evs[0..($ServiceEventsMax - 1)])
       Note 'settings.services' ("Only the newest $ServiceEventsMax start-type changes were read, so older changes are not dated.")
+      $oldestRead = Utc $evs[$evs.Count - 1].TimeCreated
+      if (-not $winCut -and $oldestRead -and $oldestRead -gt $SinceXml) { $script:Coverage = $SinceXml }
+      elseif ($oldestRead) { $script:Coverage = $oldestRead }
     }
-    foreach ($e in $evs) {
+    foreach ($e in @($inWin + $evs)) {
       if (Test-OutOfTime) { break }
       $f = Get-EventFields $e
       $svc = $null
@@ -1469,6 +1502,10 @@ Invoke-Check (Find-Def 'settings.services') {
       if (-not $svc) { $svc = Get-EventProp $e 3 }
       if (-not $svc) { continue }
       $k = $svc.ToLowerInvariant()
+      # The two reads overlap: one event is counted once.
+      $evKey = "$($e.RecordId)|$(Utc $e.TimeCreated)|$k"
+      if ($seenEv.ContainsKey($evKey)) { continue }
+      $seenEv[$evKey] = $true
       if (-not $changes.ContainsKey($k)) { $changes[$k] = New-Object System.Collections.ArrayList }
       if ($changes[$k].Count -lt $DatesPerRowMax) { Add-Date $changes[$k] $e.TimeCreated 'event-time' }
     }
@@ -1781,7 +1818,18 @@ Invoke-Check (Find-Def 'settings.devices') {
   try {
     $script:Coverage = Get-OldestUtc $PnpLog
     $byId = [ordered]@{}
-    foreach ($e in @(Get-Events $PnpLog "*[System[(EventID=420) and TimeCreated[@SystemTime>='$SinceXml']]]" $DeviceEventsMax)) {
+    # Oldest first from the chosen date, so the removals nearest the scam are
+    # kept; past the cap the check is marked cut short and says so.
+    $devCut = $false
+    $devEvs = @(Get-EventsOldest $PnpLog "*[System[(EventID=420) and TimeCreated[@SystemTime>='$SinceXml']]]" ($DeviceEventsMax + 1))
+    if ($devEvs.Count -gt $DeviceEventsMax) {
+      $devEvs = @($devEvs[0..($DeviceEventsMax - 1)])
+      # Marked cut short after the rows are added: Test-Stop ends a loop as
+      # soon as the flag is set.
+      $devCut = $true
+      Note 'settings.devices' ("Only the first $DeviceEventsMax device removals since the chosen date were read, so later removals are not listed.")
+    }
+    foreach ($e in $devEvs) {
       if (Test-OutOfTime) { break }
       $f = Get-EventFields $e
       $id = $null
@@ -1796,6 +1844,7 @@ Invoke-Check (Find-Def 'settings.devices') {
       if (Test-Stop) { break }
       Add-Row ([ordered]@{ kind = 'deleted'; instanceId = (Cut $byId[$k].id 32767); name = $null; deviceClass = $null; problemCode = $null; dates = @($byId[$k].dates.ToArray()) })
     }
+    if ($devCut) { $script:Truncated = $true }
   } catch { Set-Fail (Get-LogFailText $_ 'the device log') }
 }
 

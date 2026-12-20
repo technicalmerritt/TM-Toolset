@@ -63,6 +63,25 @@ const asciiJson = (o) => JSON.stringify(o).replace(/[\u007f-\uffff]/g, (c) => '\
 const STORE_VERSION = 1;
 const SEAL_FILE = 'seal.json';
 const SCAN_VERSION = 1;
+// Fix-and-join: a scan file may also carry what the judge needs besides the
+// checks (judgeInput), so a later judgement of the STORED scan says exactly
+// what the first one said. These are the only fields it may hold; each is a
+// fact the scan produced or the technician's own answer, never a secret
+// (syncroMatched is true/false/null per registry view, no account name).
+const JUDGE_INPUT_KEYS = Object.freeze(['scanUtc', 'host', 'syncroMatched', 'typedName', 'expectedChecks', 'workPc', 'jobStartUtc', 'timeZoneId']);
+function judgeInputFault(j) {
+  if (!isPlainObject(j)) return true;
+  if (Object.keys(j).some((k) => !JUDGE_INPUT_KEYS.includes(k))) return true;
+  if (own(j, 'scanUtc') && j.scanUtc !== null && !S.isIsoUtc(j.scanUtc)) return true;
+  if (own(j, 'host') && j.host !== null && !isPlainObject(j.host)) return true;
+  if (own(j, 'syncroMatched') && j.syncroMatched !== null && !(isPlainObject(j.syncroMatched) && Object.values(j.syncroMatched).every((v) => v === null || typeof v === 'boolean'))) return true;
+  if (own(j, 'typedName') && j.typedName !== null && typeof j.typedName !== 'string') return true;
+  if (own(j, 'expectedChecks') && !(Array.isArray(j.expectedChecks) && j.expectedChecks.every((x) => typeof x === 'string' && own(S.CHECKS, x)))) return true;
+  if (own(j, 'workPc') && j.workPc !== null && typeof j.workPc !== 'boolean') return true;
+  if (own(j, 'jobStartUtc') && j.jobStartUtc !== null && !S.isIsoUtc(j.jobStartUtc)) return true;
+  if (own(j, 'timeZoneId') && j.timeZoneId !== null && !(typeof j.timeZoneId === 'string' && j.timeZoneId.length <= 128)) return true;
+  return false;
+}
 const MANIFEST_REL = 'evidence/manifest.json';      // seal key; on disk evidence\manifest.json
 const FILES_DIR_REL = 'evidence/files';
 const COPY_CHUNK = 1024 * 1024;
@@ -170,6 +189,26 @@ function holdsForbidden(text, forbidden) {
   return forbidden.some((s) => low.includes(s) || low.includes(JSON.stringify(s).slice(1, -1)));
 }
 
+// Fix-and-join change (review ADV2-06). Text that came from the customer's PC
+// (a scan, the evidence list) may happen to hold the shop's subdomain: a
+// file name, a hosts line, a folder name. Refusing the whole scan would make
+// that PC impossible to check, so such a value is replaced by this fixed
+// placeholder before anything is written. Only a value made of letters,
+// digits, dot, dash and underscore can be replaced inside JSON text safely;
+// anything else is still refused. Real secrets (the API token: opts.secrets)
+// are always refused, never replaced.
+const REDACTED = '(removed)';
+const REDACTABLE = /^[a-z0-9._-]+$/;
+function redactForbidden(text, forbidden) {
+  let out = String(text);
+  for (const v of forbidden) {
+    if (!REDACTABLE.test(v)) continue;
+    const re = new RegExp(v.replace(/[.\-]/g, (c) => '\\' + c), 'gi');
+    out = out.replace(re, REDACTED);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // The store
 // ---------------------------------------------------------------------------
@@ -180,7 +219,10 @@ function holdsForbidden(text, forbidden) {
  * @param {object} [opts.fs]            require('node:fs') or a stand-in (tests make writes fail)
  * @param {Function} [opts.now]         () => ISO UTC
  * @param {Function} [opts.randomHex]   (bytes) => hex
- * @param {Function} [opts.forbidden]   () => string[]: values that must never be written (main passes the Syncro subdomain and token). Never logged, never returned.
+ * @param {Function} [opts.forbidden]   () => string[]: values that must never be written (main passes the Syncro subdomain). In text from the
+ *                                      PC (scans, the evidence list) a value made of letters, digits, '.', '-' and '_' is replaced by
+ *                                      "(removed)"; anywhere else, or when it cannot be replaced safely, the write is refused. Never logged, never returned.
+ * @param {Function} [opts.secrets]     () => string[]: values that are refused outright wherever they appear (main passes the Syncro API token).
  * @param {Function} [opts.fsPathOf]    Windows path from the PC -> path to open. Identity on Windows; tests map C:\... into a temporary folder.
  */
 function createStore(opts) {
@@ -204,6 +246,15 @@ function createStore(opts) {
     try { list = typeof o.forbidden === 'function' ? o.forbidden() : []; } catch (_) { list = []; }
     return (Array.isArray(list) ? list : []).filter((s) => typeof s === 'string' && s.trim().length >= FORBIDDEN_MIN_CHARS).map((s) => s.trim().toLowerCase());
   };
+  const secretsOnly = () => {
+    let list = [];
+    try { list = typeof o.secrets === 'function' ? o.secrets() : []; } catch (_) { list = []; }
+    return (Array.isArray(list) ? list : []).filter((s) => typeof s === 'string' && s.trim().length >= FORBIDDEN_MIN_CHARS).map((s) => s.trim().toLowerCase());
+  };
+  // Refused wherever it appears: the secrets, and the forbidden values outside PC text.
+  const refused = () => forbidden().concat(secretsOnly());
+  // PC text: forbidden values replaced, then anything still there (a secret, or a value that could not be replaced) refused.
+  const cleanPcText = (text) => redactForbidden(text, forbidden());
   const fsPathOf = typeof o.fsPathOf === 'function' ? o.fsPathOf : (p) => p;
   const jobDir = (jobId) => path.join(scamRoot, jobId);
   const onDisk = (dir, rel) => path.join(dir, ...rel.split('/'));
@@ -444,7 +495,7 @@ function createStore(opts) {
       };
       if (A.validateJob(job).length) return fail('bad-input');
       const text = asciiJson(job);
-      if (holdsForbidden(text, forbidden())) return fail('forbidden-content');
+      if (holdsForbidden(text, refused())) return fail('forbidden-content');
 
       return await withLock('root:' + scamRoot, async () => {
         // One open job per PC: a second one would split the record of what was changed.
@@ -476,7 +527,7 @@ function createStore(opts) {
   async function writeJob(dir, job) {
     if (A.validateJob(job).length) throw new JobError('bad-input');
     const text = asciiJson(job);
-    if (holdsForbidden(text, forbidden())) throw new JobError('forbidden-content');
+    if (holdsForbidden(text, refused())) throw new JobError('forbidden-content');
     await sealedWrite(dir, job.jobId, 'job.json', text);
   }
 
@@ -489,6 +540,7 @@ function createStore(opts) {
    * @param {object[]} checks       the settled checks
    * @param {object} [extra]
    * @param {string} [extra.finishedUtc]  when the scan finished (defaults to now)
+   * @param {object} [extra.judgeInput]   what the judge needs besides the checks (JUDGE_INPUT_KEYS); stored with the scan
    * @returns {Promise<{ok:true,data:{number:number,replacedUnfinished:boolean}}|{ok:false,code:string,error:string}>}
    */
   async function saveScan(jobId, checks, extra) {
@@ -502,11 +554,14 @@ function createStore(opts) {
         const savedUtc = nowUtc();
         const finishedUtc = isPlainObject(extra) && extra.finishedUtc !== undefined ? extra.finishedUtc : savedUtc;
         if (!S.isIsoUtc(finishedUtc)) return fail('bad-input');
+        const judgeInput = isPlainObject(extra) && extra.judgeInput !== undefined ? extra.judgeInput : undefined;
+        if (judgeInput !== undefined && judgeInputFault(judgeInput)) return fail('bad-input');
         const stored = { v: SCAN_VERSION, jobId, number: n, savedUtc, finishedUtc, checks: A.storableScan(checks) };
+        if (judgeInput !== undefined) stored.judgeInput = JSON.parse(JSON.stringify(judgeInput));
         // Belt and braces: storableScan strips every main-only name at any depth; refuse if one is still there.
         if (hasMainOnlyName(stored, 0)) return fail('forbidden-content');
-        const text = asciiJson(stored);
-        if (holdsForbidden(text, forbidden())) return fail('forbidden-content');
+        const text = cleanPcText(asciiJson(stored));
+        if (holdsForbidden(text, refused())) return fail('forbidden-content');
         if (Buffer.byteLength(text) > A.JOB_FOLDER.caps.scanBytes) return fail('scan-too-big');
         const name = A.scanFileName(n);
         const replacedUnfinished = (await readOrNull(path.join(l.dir, name))) !== null;
@@ -520,7 +575,7 @@ function createStore(opts) {
     });
   }
 
-  /** One stored scan: { v, jobId, number, savedUtc, finishedUtc, checks }. */
+  /** One stored scan: { v, jobId, number, savedUtc, finishedUtc, checks, judgeInput? }. */
   async function readScan(jobId, number) {
     try {
       const { dir, seal, job } = await readJobFile(jobId);
@@ -530,7 +585,8 @@ function createStore(opts) {
       if (raw === null || !sealAllows(seal, name, raw)) return fail('scan-damaged');
       let s;
       try { s = JSON.parse(raw.toString('utf8')); } catch (_) { return fail('scan-damaged'); }
-      const sound = isPlainObject(s) && Object.keys(s).sort().join() === 'checks,finishedUtc,jobId,number,savedUtc,v'
+      const keys = isPlainObject(s) ? Object.keys(s).sort().join() : '';
+      const sound = (keys === 'checks,finishedUtc,jobId,number,savedUtc,v' || (keys === 'checks,finishedUtc,jobId,judgeInput,number,savedUtc,v' && !judgeInputFault(s.judgeInput)))
         && s.v === SCAN_VERSION && s.jobId === jobId && s.number === number && S.isIsoUtc(s.savedUtc) && S.isIsoUtc(s.finishedUtc) && Array.isArray(s.checks);
       if (!sound || hasMainOnlyName(s, 0)) return fail('scan-damaged');
       return done(s);
@@ -574,6 +630,12 @@ function createStore(opts) {
         if (entries.length >= A.JOURNAL_MAX_ENTRIES) return fail('journal-full');
         if (entry.jobId !== jobId) return fail('bad-input');
         if (entry.seq !== entries.length + 1) return fail('journal-out-of-step');
+        // Review ADV2-04: a fix may only start on an OPEN job. A job marked
+        // clean has had its final check; a change after that would make the
+        // counts-only Syncro note untrue. A put-back keeps its own path (main
+        // moves the job back to open first: engine.putBack), and a decision
+        // changes nothing on the PC.
+        if (entry.phase === 'intent' && entry.actionId !== A.PUT_BACK_ID && l.job.state !== 'open') return fail('job-not-open');
         // A put-back's target and state follow the action of the fix it reverses.
         let stateAction;
         if (entry.actionId === A.PUT_BACK_ID) {
@@ -584,7 +646,7 @@ function createStore(opts) {
         try { mine = A.journalLine(entry, stateAction); } catch (_) { return fail('bad-input'); }
         if (line !== undefined && line !== mine) return fail('bad-input');
         if (A.validateJournal(entries.concat([JSON.parse(mine)])).length) return fail('bad-input');
-        if (holdsForbidden(mine, forbidden())) return fail('forbidden-content');
+        if (holdsForbidden(mine, refused())) return fail('forbidden-content');
         const next = Buffer.concat([l.journal.raw || Buffer.alloc(0), Buffer.from(mine, 'utf8')]);
         await sealedWrite(l.dir, jobId, 'journal.jsonl', next, 'journal-changed');
         // The journal is what counts. If job.json cannot be updated now it
@@ -789,8 +851,8 @@ function createStore(opts) {
       if (copiedFile) await fsp.unlink(copiedFile).catch(() => {});
       throw new JobError('bad-input');
     }
-    const text = asciiJson(m);
-    if (holdsForbidden(text, forbidden())) {
+    const text = cleanPcText(asciiJson(m));
+    if (holdsForbidden(text, refused())) {
       if (copiedFile) await fsp.unlink(copiedFile).catch(() => {});
       throw new JobError('forbidden-content');
     }
@@ -953,8 +1015,17 @@ function createStore(opts) {
           lastScanUtc = s.data.finishedUtc;
         }
         const sum = summaryOf(l);
+        // Review ADV2-03: a fix whose result was never written (power cut,
+        // stick pulled) is settled by a scan that finished after it: that scan
+        // shows the state the fix left, and its findings are what is judged.
+        // Only an interrupted fix with no later scan still blocks, and it
+        // counts as a change, so "scan again" is what clears it.
+        const open = A.openIntents(l.journal.entries);
+        const unsettled = open.filter((e) => !(lastScanUtc && Date.parse(e.atUtc) < Date.parse(lastScanUtc)));
+        let lastChangeUtc = sum.journal.lastChangeUtc;
+        for (const e of open) if (lastChangeUtc === null || Date.parse(e.atUtc) > Date.parse(lastChangeUtc)) lastChangeUtc = e.atUtc;
         const check = A.mayMarkClean({
-          counts: x.counts, openIntents: sum.journal.openIntents, lastScanUtc, lastChangeUtc: sum.journal.lastChangeUtc,
+          counts: x.counts, openIntents: unsettled.length, lastScanUtc, lastChangeUtc,
           couldNotCheckAccepted: x.couldNotCheckAccepted, confirmed: x.confirmed,
         });
         if (!check.ok) return fail('not-clean-yet', { why: check.why });
@@ -1198,6 +1269,6 @@ function createStore(opts) {
 }
 
 module.exports = {
-  STORE_VERSION, SEAL_FILE, SCAN_VERSION, ERRORS, JobError,
+  STORE_VERSION, SEAL_FILE, SCAN_VERSION, JUDGE_INPUT_KEYS, ERRORS, JobError,
   createStore, codeForFsError,
 };

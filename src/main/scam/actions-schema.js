@@ -283,7 +283,7 @@ const ACTIONS = deepFreeze({
     confirm: 'Switch off the firewall rule for {thing}? The rule is kept, and it can be switched back on from this job.',
     kind: 'put-back', appliesTo: ['newprog.firewall'], rows: 'one', thing: 'appPath',
     target: { ruleId: 'string', appPath: 'string' },
-    recheck: ['firewall-rule-same'],
+    recheck: ['target-not-protected', 'firewall-rule-same'],
     state: ['enabled'],
     does: 'Disables the rule. Never deletes it.',
     putBack: 'Enables the rule again.',
@@ -487,6 +487,8 @@ const SAFETY_RULES = deepFreeze([
  * @property {number[]} pids      this app's own processes
  * @property {string[]} paths     folders and files of findings whose owner label is 'ours'
  * @property {string} [windowsDir] the Windows folder as the scan's PC reports it, when known
+ * @property {string[]} [sids]    accounts never to switch off: the job's chosen account (fix-and-join
+ *                                change, review ADV2-05: the row's isChosen flag alone was the only guard)
  */
 
 const under = (key, root) => !!root && (key === root || key.startsWith(root + '\\'));
@@ -641,9 +643,11 @@ const BUILDERS = {
     need(r.active !== false, 'already-so');
     return { ruleId: r.ruleId, appPath: r.appPath };
   },
-  'disable-account': ([r]) => {
+  'disable-account': ([r], c) => {
     need(r.accountExists === true && typeof r.name === 'string' && r.name, 'action-not-offered');
     need(r.isChosen !== true, 'chosen-account');
+    // Review ADV2-05: never rely on the collector's flag alone.
+    need(!(typeof c.profileSid === 'string' && r.sid === c.profileSid), 'chosen-account');
     need(r.isRunningAs !== true, 'running-account');
     need(r.enabled !== false, 'already-so');
     return { sid: r.sid, name: r.name };
@@ -720,6 +724,8 @@ function expiredQuarantineTarget(records, nowUtc) {
 const PROTECTED_FIELDS = deepFreeze({
   'stop-process': ['path'], 'stop-service': ['exePath'], 'quarantine-file': ['path'], 'remove-startup-shortcut': ['path'],
   'disable-service': ['exePath'], 'remove-program': ['uninstallerPath'],
+  // Review ADV2-09: a firewall rule naming a Windows program or the shop's agent is never switched off.
+  'disable-firewall-rule': ['appPath'],
 });
 
 function fieldFault(spec, v) {
@@ -784,9 +790,16 @@ function validateTarget(actionId, target, protect) {
 
   for (const k of PROTECTED_FIELDS[actionId] || []) {
     if (target[k] === null) continue;
+    // A firewall rule's program is plain text (the collector expands what it can):
+    // only a full local path is judged here; act.ps1 expands and re-checks it on the PC.
+    if (actionId === 'disable-firewall-rule' && !isLocalPath(target[k])) {
+      if (/^%(systemroot|windir)%/i.test(target[k])) problems.push('protected: target.' + k + ' (windows-folder)');
+      continue;
+    }
     const why = protectedReason(target[k], protect);
     if (why) problems.push('protected: target.' + k + ' (' + why + ')');
   }
+  if (actionId === 'disable-account' && isPlainObject(protect) && Array.isArray(protect.sids) && protect.sids.includes(target.sid)) problems.push('protected: target.sid (chosen-account)');
   if (SETTINGS_ACTIONS.includes(actionId)) {
     if (target.values.some((v) => SETTING_FIXES[v.settingId].action !== actionId)) problems.push('target.values: has a setting that belongs to another action');
     if (target.values.some((v) => v.scope === 'profile') !== (target.profileSid !== null)) problems.push('target.profileSid: is needed when, and only when, a setting is the chosen account\'s');
@@ -918,7 +931,7 @@ const ACTION_ENV = 'TM_SCAM_ACTION';
 const ACTION_MODES = deepFreeze(['recheck', 'apply', 'put-back']);
 const REQUEST_ID = /^[0-9a-f]{16}$/;
 const PS_KEYS = deepFreeze(['schema', 'mode', 'requestId', 'jobId', 'seq', 'actionId', 'target', 'expect', 'restore', 'protect']);
-const PROTECT_KEYS = deepFreeze(['appRoots', 'pids', 'paths', 'windowsDir']);
+const PROTECT_KEYS = deepFreeze(['appRoots', 'pids', 'paths', 'windowsDir', 'sids']);
 const STATE_MAX_CHARS = 12000;
 // Windows allows 32,767 characters for one environment variable, name included.
 const ACTION_ENV_MAX_CHARS = 30000;
@@ -945,6 +958,7 @@ function protectFault(p) {
   if (!paths(p.paths)) return 'paths must be a list of local paths';
   if (!(Array.isArray(p.pids) && p.pids.length >= 1 && p.pids.length <= 200 && p.pids.every((n) => isInt(n, 1)))) return 'must name this app\'s own processes';
   if (own(p, 'windowsDir') && !isLocalPath(p.windowsDir)) return 'windowsDir must be a local path';
+  if (own(p, 'sids') && !(Array.isArray(p.sids) && p.sids.length <= 20 && p.sids.every((x) => S.isSid(x)))) return 'sids must be a short list of account SIDs';
   return '';
 }
 
@@ -1543,7 +1557,8 @@ function canMove(from, to) {
  * May this job be marked clean? Every answer must be right; anything missing means no.
  * @param {object} s
  * @param {object} s.counts            findings by status, from the latest judgement (every schema.FINDING_STATUSES key)
- * @param {number} s.openIntents       fixes that were interrupted (openIntents().length)
+ * @param {number} s.openIntents       fixes that were interrupted and not yet followed by a finished scan (fix-and-join change,
+ *                                     review ADV2-03: a later scan settles an interrupted fix, so the refusal below can be cleared)
  * @param {string} s.lastScanUtc       when the latest scan finished
  * @param {string|null} s.lastChangeUtc  when the last fix or put-back result was journalled (null = none)
  * @param {boolean} s.couldNotCheckAccepted  the technician has seen the checks that could not run and accepts them
@@ -1560,7 +1575,7 @@ function mayMarkClean(s) {
     if (n('needs-decision') > 0) why.push('Some findings still need a decision: fix each one, or leave it with a reason.');
     if (n('could-not-check') > 0 && o.couldNotCheckAccepted !== true) why.push('Some checks could not run. Look at them and accept them first.');
   }
-  if (!isInt(o.openIntents) || o.openIntents > 0) why.push('A fix was interrupted. Scan again to see what state it left.');
+  if (!isInt(o.openIntents) || o.openIntents > 0) why.push('A fix was interrupted after the last scan. Scan again to see what state it left.');
   if (!S.isIsoUtc(o.lastScanUtc)) why.push('There is no scan yet.');
   else if (o.lastChangeUtc !== null && !(S.isIsoUtc(o.lastChangeUtc) && Date.parse(o.lastScanUtc) > Date.parse(o.lastChangeUtc))) why.push('Scan again: the last scan is older than the last change.');
   if (o.confirmed !== true) why.push('The technician has not confirmed the PC is clean.');

@@ -770,8 +770,11 @@ test('devices switched off now and deleted since the date (one row per device, e
   assert.deepEqual(r.checks['settings.devices'].rows, [
     { kind: 'disabled', instanceId: 'USB\\VID_0C45&PID_6713\\5&3A1B2C3D&0&7', name: 'Integrated Webcam', deviceClass: 'Camera', problemCode: 22, dates: [] },
     { kind: 'disabled', instanceId: 'PCI\\VEN_10EC&DEV_8168&SUBSYS_00000000&REV_15\\4&1A2B3C4D&0&00E4', name: 'Realtek PCIe GbE Family Controller', deviceClass: 'Net', problemCode: null, dates: [] },
+    // Oldest first since the fix-and-join step (review ADV2-03): the device log is
+    // read from the chosen date forwards, so a cap drops the newest removals,
+    // never the ones nearest the scam. This test used to expect newest first.
     { kind: 'deleted', instanceId: 'HID\\VID_04F3&PID_2A1C\\6&1B2C3D4E&0&0000', name: null, deviceClass: null, problemCode: null,
-      dates: [{ utc: '2026-12-10T14:36:00.000Z', source: 'event-time' }, { utc: '2026-12-10T14:35:00.000Z', source: 'event-time' }] },
+      dates: [{ utc: '2026-12-10T14:35:00.000Z', source: 'event-time' }, { utc: '2026-12-10T14:36:00.000Z', source: 'event-time' }] },
   ]);
 });
 
@@ -816,7 +819,11 @@ test('caps: Defender events past the row cap are truncated; one service keeps on
   assert.equal(c.rows.length, S.CHECKS['settings.defenderevents'].maxRows);
   const wu = svc(r, 'wuauserv');
   assert.equal(wu.dates.length, 50);
-  assert.equal(wu.dates[0].utc, '2026-12-11T00:59:00.000Z');
+  // Since the fix-and-join step (review ADV2-02) the changes since the chosen
+  // date are read oldest first, so the 50 kept are the EARLIEST (nearest the
+  // scam), not the newest. This test used to expect 00:59 first.
+  assert.equal(wu.dates[0].utc, '2026-12-11T00:00:00.000Z');
+  assert.equal(wu.dates[49].utc, '2026-12-11T00:49:00.000Z');
 });
 
 test('the start-type event without named fields: its fourth data field names the service', NEEDS_PWSH, () => {

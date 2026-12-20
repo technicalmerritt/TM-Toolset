@@ -95,7 +95,7 @@ $ActionDefs = @(
   @{ id = 'disable-service'; kind = 'put-back'; putBack = $true; recheck = 'target-not-protected,service-same' }
   @{ id = 'remove-hosts-line'; kind = 'put-back'; putBack = $true; recheck = 'hosts-default-file,hosts-line-same' }
   @{ id = 'remove-port-proxy'; kind = 'put-back'; putBack = $true; recheck = 'port-proxy-same' }
-  @{ id = 'disable-firewall-rule'; kind = 'put-back'; putBack = $true; recheck = 'firewall-rule-same' }
+  @{ id = 'disable-firewall-rule'; kind = 'put-back'; putBack = $true; recheck = 'target-not-protected,firewall-rule-same' }
   @{ id = 'disable-account'; kind = 'put-back'; putBack = $true; recheck = 'account-same,account-not-needed' }
   @{ id = 'delete-expired-quarantine'; kind = 'cannot-undo'; putBack = $false; recheck = 'quarantine-past-date' }
 )
@@ -617,13 +617,17 @@ function Get-RequestFault {
   # protect
   $p = $Req['protect']
   if (-not ($p -is [System.Collections.IDictionary])) { return 'request.protect: must be an object' }
-  foreach ($k in (Get-Keys $p)) { if (@('appRoots', 'pids', 'paths', 'windowsDir') -cnotcontains $k) { return 'request.protect: unexpected field' } }
+  foreach ($k in (Get-Keys $p)) { if (@('appRoots', 'pids', 'paths', 'windowsDir', 'sids') -cnotcontains $k) { return 'request.protect: unexpected field' } }
   foreach ($k in @('appRoots', 'pids', 'paths')) { if (-not $p.Contains($k) -or -not (Test-List $p[$k]) -or $p[$k].Count -gt 200) { return ('request.protect.' + $k + ': must be a list') } }
   if ($p['appRoots'].Count -lt 1) { return 'request.protect.appRoots: must name this app''s folders' }
   foreach ($x in @($p['appRoots']) + @($p['paths'])) { if (-not ((Test-LocalPath $x) -or ($x -is [string] -and $x -cmatch '^[A-Za-z]:\\\z'))) { return 'request.protect: a folder is not a local path' } }
   if ($p['pids'].Count -lt 1) { return 'request.protect.pids: must name this app''s processes' }
   foreach ($x in $p['pids']) { if (-not (Test-Whole $x) -or $x -lt 1) { return 'request.protect.pids: must be process numbers' } }
   if ($p.Contains('windowsDir') -and -not (Test-LocalPath $p['windowsDir'])) { return 'request.protect.windowsDir: must be a local path' }
+  if ($p.Contains('sids')) {
+    if (-not (Test-List $p['sids']) -or $p['sids'].Count -gt 20) { return 'request.protect.sids: must be a short list' }
+    foreach ($x in $p['sids']) { if (-not (Test-Sid $x)) { return 'request.protect.sids: must be account SIDs' } }
+  }
   # target: exactly the fields of the action, each of its type
   $t = $Req['target']
   if (-not ($t -is [System.Collections.IDictionary])) { return 'request.target: must be an object' }
@@ -1015,7 +1019,19 @@ function Read-TmTextFile { param([string]$path) return [IO.File]::ReadAllText($p
 # One file, by its full path. Never a folder.
 function Remove-TmFile { param([string]$path) [IO.File]::Delete($path) }
 function Read-TmFileBytes { param([string]$path) return ,([IO.File]::ReadAllBytes($path)) }
-function Write-TmFileBytes { param([string]$path, [byte[]]$bytes) [IO.File]::WriteAllBytes($path, $bytes) }
+# Fix-and-join (actions ADV2-08): the new bytes go to a file beside the old one
+# and are then swapped in, so a write cut off part way never leaves half a
+# hosts file. File.Replace keeps the old file's permissions and attributes.
+# [VERIFY on the bench: Replace on the hosts file while Defender watches it.]
+function Write-TmFileBytes { param([string]$path, [byte[]]$bytes)
+  $tmp = $path + '.tm-' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.tmp'
+  try {
+    [IO.File]::WriteAllBytes($tmp, $bytes)
+    if ([IO.File]::Exists($path)) { [IO.File]::Replace($tmp, $path, $null) } else { [IO.File]::Move($tmp, $path) }
+  } finally {
+    if ([IO.File]::Exists($tmp)) { try { [IO.File]::Delete($tmp) } catch { } }
+  }
+}
 function Get-TmChildDirs { param([string]$path)
   if (-not [IO.Directory]::Exists($path)) { return @() }
   return @([IO.Directory]::GetDirectories($path) | ForEach-Object { Leaf $_ })
@@ -1331,6 +1347,9 @@ $H['disable-service'] = @{
     elseif ($c.startMode -ne 'disabled' -and $c.startMode -ne $t['startMode']) { Add-Fail 'service-same' 'changed' 'the service starts differently from when the scan looked' }
   }
   Already = { param($t, $r) return ($r.x.cfg.exists -and $r.x.cfg.startMode -eq 'disabled') }
+  # Review ADV2-01: put-back re-runs Facts, so a service re-pointed at another
+  # program since the fix is never switched back on.
+  BackUsesFacts = $true
   Apply = { param($t, $r)
     $code = Invoke-TmSc @('config', $t['name'], 'start=', 'disabled')
     if ($code -eq 5) { throw 'access-denied' }
@@ -1574,7 +1593,10 @@ function Invoke-Quarantine { param($t, $r)
   }
   $notes = @()
   # A moved file keeps its own permissions: lock the file itself as well.
-  try { Set-TmSddl $tmq $LockedFileSddl } catch { $notes = @('The file is in the locked folder, but its own permissions could not be tightened.') }
+  # Fix-and-join (actions ADV2-11): the move has happened, so the result stays 'done'
+  # (the journal must match the PC, and put-back needs it); the note says plainly
+  # what was not done and what to do.
+  try { Set-TmSddl $tmq $LockedFileSddl } catch { $notes = @('The file was moved to the locked folder, but its own permissions could not be tightened, so another account on this PC might still open it there. Scan again; if it still shows, put it back and remove it by hand.') }
   return @{ hint = @{ quarantineId = $qid; quarantinePath = $tmq }; notes = $notes }
 }
 function Add-QuarantineBackFails { param($t, $r, $expect)
@@ -1823,6 +1845,14 @@ $H['disable-scheduled-task'] = @{
     }
     if ($task.exists -and $t['command'] -and @($task.commands) -cnotcontains $t['command']) { Add-Fail 'entry-same' 'changed' 'the task no longer starts the same command' }
   }
+  # Review ADV2-02: put-back re-runs Facts, and the task must start nothing
+  # but the command it started when it was switched off.
+  BackUsesFacts = $true
+  BackFacts = { param($t, $r, $expect, $restore)
+    $task = $r.x.task
+    if (-not $task.exists) { Add-Fail 'entry-same' 'changed' 'the task is no longer there'; return }
+    foreach ($c in @($task.commands)) { if ($c -cne $t['command']) { Add-Fail 'entry-same' 'changed' 'the task now starts another command as well'; return } }
+  }
   Already = { param($t, $r) return (-not $r.x.task.exists -or $r.x.task.enabled -eq $false) }
   Apply = { param($t, $r) Set-TmTaskEnabled $t['taskPath'] $false; return $null }
   Want = { param($t, $before, $out, $after) return [ordered]@{ enabled = $false } }
@@ -2024,8 +2054,13 @@ $H['disable-firewall-rule'] = @{
   Facts = { param($t, $r)
     $f = $r.x.rule
     if (-not $f.exists) { Add-Fail 'firewall-rule-same' 'changed' 'the rule is no longer there'; return }
-    if ((PathKey (Expand-MachineVars $f.program)) -ne (PathKey $t['appPath'])) { Add-Fail 'firewall-rule-same' 'changed' 'the rule now names a different program' }
+    $prog = Expand-MachineVars $f.program
+    # Review ADV2-09: a rule for a Windows program, this app or the shop's agent is never switched off.
+    if (Test-LocalPath $prog) { $why = Get-PathProtection $prog $false; if ($why) { Add-Fail 'target-not-protected' 'protected-target' $why } }
+    if ((PathKey $prog) -ne (PathKey $t['appPath'])) { Add-Fail 'firewall-rule-same' 'changed' 'the rule now names a different program' }
   }
+  # Review ADV2-02: put-back re-runs Facts (same program, not protected).
+  BackUsesFacts = $true
   Already = { param($t, $r) return ($r.x.rule.exists -and $r.x.rule.enabled -eq $false) }
   Apply = { param($t, $r) Set-TmFirewallRuleEnabled $t['ruleId'] $false; return $null }
   Want = { param($t, $before, $out, $after) return [ordered]@{ enabled = $false } }
@@ -2049,6 +2084,8 @@ $H['disable-account'] = @{
     $me = $null
     try { $me = Get-TmCurrentSid } catch { $me = $null }
     if (-not $me -or $me -ceq $t['sid']) { Add-Fail 'account-not-needed' 'running-account' ''; return }
+    # Review ADV2-05: the job's chosen account (main passes it in protect.sids) is never switched off.
+    if ($Protect.Contains('sids') -and @($Protect['sids']) -contains $t['sid']) { Add-Fail 'account-not-needed' 'chosen-account' ''; return }
     $u = $r.x.user
     if (-not $u.exists) { Add-Fail 'account-same' 'changed' 'the account is no longer there'; return }
     if ($u.name -ne $t['name']) { Add-Fail 'account-same' 'changed' 'the account has a different name now' }
@@ -2174,7 +2211,18 @@ if ($Mode -eq 'put-back') {
   if ((Canon $R.state) -ceq (Canon $Restore)) { Write-Result 'nothing-to-do' 'already-so' @() $R.state $null @() }
   if ($Handler.BackAlready -and (& $Handler.BackAlready $T $R $Expect $Restore)) { Write-Result 'nothing-to-do' 'already-so' @() $R.state $null @() }
   Clear-Fails
+  if ($Handler.BackUsesFacts) {
+    # The same identity and protection checks a fix makes. "Changed" here
+    # means changed since the fix, so it is refused as such, never applied.
+    & $Handler.Facts $T $R
+    $chg = @(Get-FailsOf 'changed-since-scan')
+    Out-Fails $R.state
+    if ($chg.Count) { Write-Result 'refused' 'changed-since-fix' (Get-Differs) $R.state $null @() }
+    Clear-Fails
+  }
   if ($Handler.BackFacts) { & $Handler.BackFacts $T $R $Expect $Restore }
+  $chg = @(Get-FailsOf 'changed-since-scan')
+  if ($chg.Count -and $Handler.BackUsesFacts) { Write-Result 'refused' 'changed-since-fix' (Get-Differs) $R.state $null @() }
   Out-Fails $R.state
   Out-OtherFails $R.state
   if (-not $Handler.LooseExpect -and (Canon $R.state) -cne (Canon $Expect)) {

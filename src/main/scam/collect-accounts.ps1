@@ -1705,6 +1705,9 @@ function Read-SmallJson { param([string]$path, [int]$max)
     if (Test-FileUnread) { $script:JsonWhy = 'unread' } else { $script:JsonWhy = 'missing' }
     return $null
   }
+  # An online-only (cloud) file is never opened: reading it would make the
+  # sync client download it, and this script only reads what is on the PC.
+  if (Test-CloudOnly $item) { $script:JsonWhy = 'cloud'; return $null }
   if ([long]$item.Length -gt $max) { $script:JsonWhy = 'big'; return $null }
   $r = Read-TmFileHead $path $max
   $t = ConvertFrom-FileBytes $r.bytes
@@ -1771,7 +1774,7 @@ Invoke-Check $CheckDefs[12] {
     }
   }
   $seenForced = @{}
-  $cnt = @{ badManifests = 0; badPrefs = 0 }
+  $cnt = @{ badManifests = 0; badPrefs = 0; cloudManifests = 0 }
   foreach ($B in $Browsers) {
     if (Test-Stop) { break }
     $ud = JoinP $ProfilePath $B.userData
@@ -1794,7 +1797,17 @@ Invoke-Check $CheckDefs[12] {
         $settings = @{}
         foreach ($pf in @('Secure Preferences', 'Preferences')) {
           $j = Read-SmallJson (JoinP $bpDir $pf) $PrefsMaxBytes
-          if ($null -eq $j) { if ($script:JsonWhy -ne 'missing') { $cnt.badPrefs++ }; continue }
+          if ($null -eq $j) {
+            if ($script:JsonWhy -ne 'missing') {
+              $cnt.badPrefs++
+              # Extensions loaded from a folder outside the browser (unpacked
+              # or from the command line) are listed ONLY in these files, so
+              # without them the check cannot say it looked (CR-01).
+              if ($script:JsonWhy -eq 'unread') { Set-Fail 'access-denied: a browser preference file could not be opened, so extensions loaded from a folder outside the browser could not be looked for' }
+              else { Set-Fail 'error: a browser preference file could not be read (too big, not valid or stored online only), so extensions loaded from a folder outside the browser could not be looked for' }
+            }
+            continue
+          }
           $es = Get-Prop (Get-Prop $j 'extensions') 'settings'
           if ($null -eq $es) { continue }
           foreach ($p in @($es.PSObject.Properties)) {
@@ -1832,7 +1845,7 @@ Invoke-Check $CheckDefs[12] {
           if ($verDir) {
             $mp = JoinP $verDir 'manifest.json'
             $manifest = Read-SmallJson $mp $ManifestMaxBytes
-            if ($null -eq $manifest) { $cnt.badManifests++ }
+            if ($null -eq $manifest) { if ($script:JsonWhy -eq 'cloud') { $cnt.cloudManifests++ } else { $cnt.badManifests++ } }
             else { $mi = Get-FileItem $mp; if ($mi) { Add-Date $dates $mi.LastWriteTimeUtc 'file-modified' } }
           } else { $cnt.badManifests++ }
           $st = $null; if ($settings.ContainsKey($w.id)) { $st = $settings[$w.id] }
@@ -1872,6 +1885,7 @@ Invoke-Check $CheckDefs[12] {
     }
   }
   if ($cnt.badManifests -gt 0) { Note 'accounts.extensions' ("The manifest of $($cnt.badManifests) extensions could not be read (missing, too big or not valid), so their name and permissions are not known.") }
+  if ($cnt.cloudManifests -gt 0) { Note 'accounts.extensions' ("The manifest of $($cnt.cloudManifests) extensions is stored online only, so it was not opened (opening it would download it): their name and permissions are not known.") }
   if ($cnt.badPrefs -gt 0) { Note 'accounts.extensions' ("$($cnt.badPrefs) browser preference files could not be read (too big or not valid), so how some extensions were installed, when, and whether they are switched on is not known.") }
   $pending = 0
   foreach ($k in @($forced.Keys)) { if (-not $seenForced.ContainsKey($k)) { $pending++ } }

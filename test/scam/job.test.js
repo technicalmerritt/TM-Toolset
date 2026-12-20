@@ -112,7 +112,10 @@ function makeStore(roots, extra) {
     dataRoot: roots.stick,
     now: c.now,
     randomHex: (bytes) => (++n).toString(16).padStart(bytes * 2, '0').slice(-bytes * 2),
-    forbidden: () => [CANARY_SUBDOMAIN, CANARY_TOKEN],
+    // Since the fix-and-join step the token goes in `secrets` (always refused)
+    // and the subdomain in `forbidden` (replaced in PC text, refused elsewhere).
+    forbidden: () => [CANARY_SUBDOMAIN],
+    secrets: () => [CANARY_TOKEN],
     fsPathOf: mapper(roots.pc),
   }, extra && extra.opts));
   return { store, clock: c };
@@ -244,14 +247,20 @@ test('saveScan strips the Syncro subdomain, so it can never be written to the st
   assert.equal('shopSubdomain' in back.data.checks[0].rows[0], false);
 });
 
-test('saveScan refuses a scan that holds a forbidden value under another name, and writes nothing', async (t) => {
+test('saveScan replaces the subdomain in PC text, and refuses a scan that holds the token, writing nothing', async (t) => {
   const j = await newJob(t);
+  // Changed in the fix-and-join step (review ADV2-06): refusing the whole scan
+  // because PC text happens to hold the subdomain made that PC impossible to
+  // check. The value is now replaced by "(removed)" and never written; the
+  // token is still refused outright.
   const sneaky = EMPTY_CHECK('quick.processes');
   sneaky.notes = ['agent reports to ' + CANARY_SUBDOMAIN.toUpperCase() + '.syncromsp.example'];
   const r = await j.store.saveScan(j.jobId, [sneaky]);
-  assert.equal(r.code, 'forbidden-content');
-  assert.equal(fs.existsSync(path.join(j.dir, 'scan-001.json')), false);
-  assert.equal((await j.store.openJob(j.jobId)).data.job.scans, 0);
+  assert.equal(r.ok, true, r.error);
+  const written = fs.readFileSync(path.join(j.dir, 'scan-001.json'), 'utf8');
+  assert.ok(!written.toLowerCase().includes(CANARY_SUBDOMAIN.toLowerCase()));
+  assert.ok(written.includes('agent reports to (removed).syncromsp.example'));
+  assert.equal((await j.store.openJob(j.jobId)).data.job.scans, 1);
   const tok = EMPTY_CHECK('quick.services');
   tok.error = 'Bearer ' + CANARY_TOKEN;
   assert.equal((await j.store.saveScan(j.jobId, [tok])).code, 'forbidden-content');
