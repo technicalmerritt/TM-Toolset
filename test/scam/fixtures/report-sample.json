@@ -1,0 +1,1924 @@
+{
+  "about": "The approved sample: the printer-helpline job. Built from the engine's own Supremo case (case-supremo-helpline.json) run through judge.js, with DriverFix Pro, the four second-stage setting findings (local extension) and the sign-in check that could not reach back added in the same shapes. Session times set to the sample's. Synthetic.",
+  "typeId": "fake-support-number",
+  "answers": {
+    "pretendedToBe": "device-maker",
+    "pretendedName": "HP",
+    "channel": "search-result",
+    "connected": "yes",
+    "paymentMethod": "debit-card",
+    "lossBand": "under-100",
+    "seen": [
+      "card-number"
+    ],
+    "phoneInvolved": false,
+    "workUse": false,
+    "amountPaid": 99
+  },
+  "job": {
+    "v": 1,
+    "jobId": "scam-20261216T140000Z-1a2b3c4d",
+    "state": "clean",
+    "createdUtc": "2026-12-16T14:00:00Z",
+    "updatedUtc": "2026-12-16T16:45:00Z",
+    "cleanUtc": "2026-12-16T16:44:00Z",
+    "closedUtc": null,
+    "closedAs": null,
+    "pcKey": "cc561e6b1c1253e4",
+    "computerName": "DESKTOP-7Q2K",
+    "profileSid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+    "profileName": "sam",
+    "sinceUtc": "2026-12-09T14:00:00Z",
+    "ticketNumber": 48213,
+    "scans": 2,
+    "journalSeq": 17,
+    "syncro": {
+      "notePostedUtc": null
+    },
+    "purgeAfterUtc": null
+  },
+  "technician": {
+    "name": "Alex Green",
+    "observed": {
+      "emailWasOpen": true,
+      "savedPasswords": 3,
+      "paymentPageSeen": true,
+      "bankSiteSeen": false
+    }
+  },
+  "options": {
+    "reportDateUtc": "2026-12-16T16:45:00Z",
+    "utcOffsetMinutes": 0,
+    "customerName": "Sam Carter",
+    "computer": {
+      "model": "HP Laptop 15",
+      "serial": "5CG1234ABC",
+      "windows": "Windows 11 Home 25H2"
+    },
+    "recheck": {
+      "atUtc": "2026-12-16T16:40:00Z",
+      "afterRestart": true,
+      "judgement": {
+        "findings": [
+          {
+            "id": "check:remote.toollogs",
+            "kind": "check",
+            "status": "clear"
+          },
+          {
+            "id": "check:accounts.signins",
+            "kind": "check",
+            "status": "could-not-check"
+          }
+        ]
+      }
+    }
+  },
+  "scanResult": {
+    "sinceUtc": "2026-12-09T14:00:00Z",
+    "findings": [
+      {
+        "id": "tool:supremo",
+        "kind": "remote-tool",
+        "title": "Supremo",
+        "tool": "supremo",
+        "tier": 1,
+        "wording": "remote-control",
+        "identity": {
+          "level": "certain",
+          "reasons": [
+            "signer-shared",
+            "product-name",
+            "file-name"
+          ],
+          "disguised": false,
+          "claimsToBe": null
+        },
+        "status": "needs-decision",
+        "severity": "action",
+        "severityFrom": {
+          "timing": "inside",
+          "ranSince": true,
+          "possiblyUsed": false,
+          "persistence": false,
+          "newCopy": false
+        },
+        "why": [
+          "Supremo is on this PC. The file is signed by its maker, so we are sure which program it is.",
+          "It first appeared on 10 Dec 2026 at 14:02, which is on or after the chosen date (file created on this PC).",
+          "2 remote sessions show in its own records since the chosen date, the first on 10 Dec 2026 at 14:08. The times are worked out from its log and are approximate.",
+          "It was downloaded from download.supremo.example.",
+          "It is running now and this PC is online. Disconnect this PC from the internet before doing anything else.",
+          "It is set up as a background service that starts with Windows, so it can be reached with nobody at the PC."
+        ],
+        "owner": {
+          "owner": "not-recognised",
+          "ownerText": "Not recognised",
+          "auto": true,
+          "basis": "default",
+          "suggestion": null,
+          "syncroState": null,
+          "highSeverity": false,
+          "why": [],
+          "caveats": [],
+          "override": null
+        },
+        "firstSeen": {
+          "timing": "inside",
+          "utc": "2026-12-10T14:02:11Z",
+          "source": "file-created",
+          "precision": "instant",
+          "basis": "earliest-date"
+        },
+        "present": true,
+        "runningNow": true,
+        "persistence": [
+          "service",
+          "starts-with-windows",
+          "unattended-access"
+        ],
+        "machineWide": true,
+        "sessions": [
+          "session:supremo:1",
+          "session:supremo:2"
+        ],
+        "offerRemoval": true,
+        "evidence": [
+          {
+            "kind": "process",
+            "what": "Running now: Supremo.exe",
+            "path": "C:\\Users\\Sam Carter\\Downloads\\Supremo.exe",
+            "dates": [
+              {
+                "utc": "2026-12-20T08:02:30Z",
+                "source": "process-start"
+              }
+            ],
+            "checkIds": [
+              "quick.processes"
+            ]
+          },
+          {
+            "kind": "process",
+            "what": "Running now: SupremoService.exe",
+            "path": "C:\\ProgramData\\SupremoRemoteDesktop\\SupremoService.exe",
+            "dates": [
+              {
+                "utc": "2026-12-20T08:00:40Z",
+                "source": "process-start"
+              }
+            ],
+            "checkIds": [
+              "quick.processes"
+            ]
+          },
+          {
+            "kind": "service",
+            "what": "Background service: Supremo Service",
+            "path": "C:\\ProgramData\\SupremoRemoteDesktop\\SupremoService.exe",
+            "dates": [
+              {
+                "utc": "2026-12-10T14:06:10Z",
+                "source": "reg-key-lastwrite"
+              },
+              {
+                "utc": "2026-12-10T14:06:09Z",
+                "source": "service-7045"
+              },
+              {
+                "utc": "2026-12-10T14:06:05Z",
+                "source": "file-created"
+              }
+            ],
+            "checkIds": [
+              "quick.services",
+              "remote.services",
+              "newprog.services"
+            ]
+          },
+          {
+            "kind": "file",
+            "what": "Program file: Supremo.exe",
+            "path": "C:\\Users\\Sam Carter\\Downloads\\Supremo.exe",
+            "dates": [
+              {
+                "utc": "2026-12-10T14:02:11Z",
+                "source": "file-created"
+              },
+              {
+                "utc": "2026-11-18T09:30:00Z",
+                "source": "file-modified"
+              }
+            ],
+            "checkIds": [
+              "remote.files",
+              "newprog.files"
+            ],
+            "downloadedFrom": "download.supremo.example"
+          },
+          {
+            "kind": "file",
+            "what": "Program file: SupremoService.exe",
+            "path": "C:\\ProgramData\\SupremoRemoteDesktop\\SupremoService.exe",
+            "dates": [
+              {
+                "utc": "2026-12-10T14:06:05Z",
+                "source": "file-created"
+              },
+              {
+                "utc": "2026-11-18T09:30:00Z",
+                "source": "file-modified"
+              }
+            ],
+            "checkIds": [
+              "remote.files"
+            ]
+          },
+          {
+            "kind": "prefetch",
+            "what": "Windows' record of it running: SUPREMO.EXE",
+            "path": null,
+            "dates": [
+              {
+                "utc": "2026-12-10T14:02:25Z",
+                "source": "prefetch-created"
+              },
+              {
+                "utc": "2026-12-20T08:02:40Z",
+                "source": "prefetch-modified"
+              }
+            ],
+            "checkIds": [
+              "remote.prefetch",
+              "newprog.prefetch"
+            ]
+          },
+          {
+            "kind": "prefetch",
+            "what": "Windows' record of it running: SUPREMOSERVICE.EXE",
+            "path": null,
+            "dates": [
+              {
+                "utc": "2026-12-10T14:06:20Z",
+                "source": "prefetch-created"
+              },
+              {
+                "utc": "2026-12-20T08:00:50Z",
+                "source": "prefetch-modified"
+              }
+            ],
+            "checkIds": [
+              "remote.prefetch",
+              "newprog.prefetch"
+            ]
+          },
+          {
+            "kind": "pca",
+            "what": "Windows 11's record of it being opened: Supremo.exe",
+            "path": null,
+            "dates": [
+              {
+                "utc": "2026-12-20T08:02:30Z",
+                "source": "pca-last-launch"
+              }
+            ],
+            "checkIds": [
+              "newprog.pca"
+            ]
+          },
+          {
+            "kind": "firewall",
+            "what": "Firewall rule: Supremo Remote Desktop",
+            "path": "C:\\Users\\Sam Carter\\Downloads\\Supremo.exe",
+            "dates": [
+              {
+                "utc": "2026-12-10T14:03:02Z",
+                "source": "event-time"
+              }
+            ],
+            "checkIds": [
+              "newprog.firewall"
+            ]
+          },
+          {
+            "kind": "toollog",
+            "what": "Supremo's own records: a log file",
+            "path": null,
+            "dates": [
+              {
+                "utc": "2026-12-10T14:08:31Z",
+                "source": "file-created"
+              },
+              {
+                "utc": "2026-12-11T02:34:50Z",
+                "source": "file-modified"
+              },
+              {
+                "utc": "2026-12-10T14:08:31.204Z",
+                "source": "tool-log-line"
+              },
+              {
+                "utc": "2026-12-11T02:34:50.012Z",
+                "source": "tool-log-line"
+              }
+            ],
+            "checkIds": [
+              "remote.toollogs"
+            ]
+          },
+          {
+            "kind": "toollog",
+            "what": "Supremo's own records: a log file",
+            "path": null,
+            "dates": [
+              {
+                "utc": "2026-12-10T14:06:09Z",
+                "source": "file-created"
+              },
+              {
+                "utc": "2026-12-20T08:00:41Z",
+                "source": "file-modified"
+              },
+              {
+                "utc": "2026-12-10T14:06:09.000Z",
+                "source": "tool-log-line"
+              }
+            ],
+            "checkIds": [
+              "remote.toollogs"
+            ]
+          },
+          {
+            "kind": "toollog",
+            "what": "Supremo's own records: a setting",
+            "path": null,
+            "dates": [
+              {
+                "utc": "2026-12-20T08:02:31Z",
+                "source": "reg-key-lastwrite"
+              }
+            ],
+            "checkIds": [
+              "remote.toollogs"
+            ]
+          }
+        ],
+        "checkIds": [
+          "quick.processes",
+          "quick.services",
+          "remote.services",
+          "newprog.services",
+          "remote.files",
+          "newprog.files",
+          "remote.prefetch",
+          "newprog.prefetch",
+          "newprog.pca",
+          "newprog.firewall",
+          "remote.toollogs"
+        ]
+      },
+      {
+        "id": "prog:installed:HKLM64|{6f1c2a4e-0b7d-4c3e-9a51-3d2f8e7b1c90}",
+        "kind": "new-program",
+        "title": "DriverFix Pro",
+        "path": "C:\\Program Files\\DriverFix Pro",
+        "group": "new-and-unknown",
+        "status": "needs-decision",
+        "severity": "action",
+        "severityFrom": {
+          "timing": "inside",
+          "persistence": false,
+          "duringSession": true,
+          "typedNameBeforeDate": false,
+          "oldEntryNewFile": false
+        },
+        "why": [
+          "It first appeared on 10 Dec 2026 at 14:21, which is on or after the chosen date (folder created).",
+          "It is not on our list of remote-control programs and we do not know what it is.",
+          "It arrived while a remote session was going on.",
+          "It was downloaded from driverfix-pro.example."
+        ],
+        "reasons": [
+          {
+            "id": "arrived-during-session",
+            "text": "It arrived while a remote session was going on."
+          },
+          {
+            "id": "downloaded",
+            "text": "It was downloaded from driverfix-pro.example."
+          }
+        ],
+        "neverHide": [],
+        "firstSeen": {
+          "timing": "inside",
+          "utc": "2026-12-10T14:21:30Z",
+          "source": "folder-created",
+          "precision": "instant",
+          "basis": "earliest-date"
+        },
+        "signature": {
+          "status": "Valid",
+          "signer": "DriverFix Software Ltd"
+        },
+        "arrival": {
+          "fromInternet": true,
+          "host": "driverfix-pro.example",
+          "referrerHost": "driverfix-pro.example"
+        },
+        "present": true,
+        "runningNow": false,
+        "persistence": [],
+        "machineWide": false,
+        "offerRemoval": false,
+        "collapsed": false,
+        "evidence": [
+          {
+            "kind": "program",
+            "what": "Installed program: DriverFix Pro",
+            "path": "C:\\Program Files\\DriverFix Pro",
+            "dates": [
+              {
+                "utc": "2026-12-10T14:21:30Z",
+                "source": "folder-created"
+              }
+            ],
+            "checkIds": [
+              "newprog.uninstall"
+            ]
+          }
+        ],
+        "checkIds": [
+          "newprog.uninstall"
+        ]
+      },
+      {
+        "id": "prog:c:\\users\\sam carter\\appdata\\roaming\\svc\\svc-helper.exe",
+        "kind": "new-program",
+        "title": "svc-helper.exe",
+        "path": "C:\\Users\\Sam Carter\\AppData\\Roaming\\svc\\svc-helper.exe",
+        "group": "new-and-unknown",
+        "status": "needs-decision",
+        "severity": "action",
+        "severityFrom": {
+          "timing": "inside",
+          "persistence": true,
+          "duringSession": true,
+          "typedNameBeforeDate": false,
+          "oldEntryNewFile": false
+        },
+        "why": [
+          "It first appeared on 10 Dec 2026 at 14:30, which is on or after the chosen date (file created on this PC).",
+          "It is not on our list of remote-control programs and we do not know what it is.",
+          "It starts by itself when Windows starts.",
+          "It arrived while a remote session was going on.",
+          "It was downloaded from svc-files.example.",
+          "It is in a folder that needs no administrator rights to write to.",
+          "It is not signed, so nothing vouches for who made it."
+        ],
+        "reasons": [
+          {
+            "id": "starts-with-windows",
+            "text": "It starts by itself when Windows starts."
+          },
+          {
+            "id": "arrived-during-session",
+            "text": "It arrived while a remote session was going on."
+          },
+          {
+            "id": "downloaded",
+            "text": "It was downloaded from svc-files.example."
+          },
+          {
+            "id": "user-folder",
+            "text": "It is in a folder that needs no administrator rights to write to."
+          },
+          {
+            "id": "not-signed",
+            "text": "It is not signed, so nothing vouches for who made it."
+          }
+        ],
+        "neverHide": [
+          "unsigned-in-user-folder"
+        ],
+        "firstSeen": {
+          "timing": "inside",
+          "utc": "2026-12-10T14:30:05Z",
+          "source": "file-created",
+          "precision": "instant",
+          "basis": "earliest-date"
+        },
+        "signature": {
+          "status": "NotSigned",
+          "signer": null
+        },
+        "arrival": {
+          "fromInternet": true,
+          "host": "svc-files.example",
+          "referrerHost": "svc-files.example"
+        },
+        "present": true,
+        "runningNow": false,
+        "persistence": [
+          "starts-with-windows"
+        ],
+        "machineWide": false,
+        "offerRemoval": false,
+        "collapsed": false,
+        "evidence": [
+          {
+            "kind": "program",
+            "what": "Program file: svc-helper.exe",
+            "path": "C:\\Users\\Sam Carter\\AppData\\Roaming\\svc\\svc-helper.exe",
+            "dates": [
+              {
+                "utc": "2026-12-10T14:31:40Z",
+                "source": "file-created"
+              },
+              {
+                "utc": "2026-12-10T14:31:40Z",
+                "source": "file-modified"
+              }
+            ],
+            "checkIds": [
+              "newprog.files",
+              "remote.files"
+            ]
+          },
+          {
+            "kind": "program",
+            "what": "Starts with Windows: svc-helper (registry Run entry)",
+            "path": "C:\\Users\\Sam Carter\\AppData\\Roaming\\svc\\svc-helper.exe",
+            "dates": [
+              {
+                "utc": "2026-12-10T14:32:02Z",
+                "source": "reg-key-lastwrite"
+              }
+            ],
+            "checkIds": [
+              "remote.autoruns"
+            ]
+          },
+          {
+            "kind": "program",
+            "what": "Windows' record of it running: svc-helper.exe",
+            "path": "C:\\Users\\Sam Carter\\AppData\\Roaming\\svc\\svc-helper.exe",
+            "dates": [
+              {
+                "utc": "2026-12-10T14:31:55Z",
+                "source": "prefetch-created"
+              },
+              {
+                "utc": "2026-12-20T08:02:10Z",
+                "source": "prefetch-modified"
+              }
+            ],
+            "checkIds": [
+              "newprog.prefetch"
+            ]
+          }
+        ],
+        "checkIds": [
+          "newprog.files",
+          "remote.files",
+          "remote.autoruns",
+          "newprog.prefetch"
+        ]
+      },
+      {
+        "id": "setting:exclusion|path|c:\\users\\sam carter\\appdata\\roaming\\svc",
+        "kind": "setting",
+        "checkId": "settings.exclusions",
+        "title": "Defender told to ignore a folder",
+        "status": "needs-decision",
+        "severity": "action",
+        "firstSeen": {
+          "timing": "inside",
+          "utc": "2026-12-10T14:31:10Z",
+          "source": "event-time",
+          "precision": "instant",
+          "basis": "earliest-date"
+        },
+        "why": [
+          "Defender told to ignore a folder."
+        ],
+        "evidence": [],
+        "checkIds": [
+          "settings.exclusions"
+        ],
+        "exclusionKind": "path"
+      },
+      {
+        "id": "setting:update.pause",
+        "kind": "setting",
+        "checkId": "settings.update",
+        "title": "Windows Update was paused",
+        "status": "needs-decision",
+        "severity": "action",
+        "firstSeen": {
+          "timing": "inside",
+          "utc": "2026-12-10T14:33:00Z",
+          "source": "reg-key-lastwrite",
+          "precision": "instant",
+          "basis": "earliest-date"
+        },
+        "why": [
+          "Windows Update was paused."
+        ],
+        "evidence": [],
+        "checkIds": [
+          "settings.update"
+        ],
+        "settingIds": [
+          "update.pause-expiry"
+        ]
+      },
+      {
+        "id": "setting:lockin.task-manager",
+        "kind": "setting",
+        "checkId": "settings.lockin",
+        "title": "Task Manager has been switched off",
+        "status": "needs-decision",
+        "severity": "action",
+        "firstSeen": {
+          "timing": "inside",
+          "utc": "2026-12-10T14:35:00Z",
+          "source": "reg-key-lastwrite",
+          "precision": "instant",
+          "basis": "earliest-date"
+        },
+        "why": [
+          "Task Manager has been switched off."
+        ],
+        "evidence": [],
+        "checkIds": [
+          "settings.lockin"
+        ],
+        "settingIds": [
+          "lockin.task-manager"
+        ]
+      },
+      {
+        "id": "setting:rdp.deny-connections",
+        "kind": "setting",
+        "checkId": "settings.remote",
+        "title": "Remote Desktop is on",
+        "status": "needs-decision",
+        "severity": "ask",
+        "firstSeen": {
+          "timing": "before",
+          "utc": "2025-06-02T10:00:00Z",
+          "source": "reg-key-lastwrite",
+          "precision": "instant",
+          "basis": "earliest-date"
+        },
+        "why": [
+          "Remote Desktop is on."
+        ],
+        "evidence": [],
+        "checkIds": [
+          "settings.remote"
+        ],
+        "settingIds": [
+          "rdp.deny-connections"
+        ]
+      },
+      {
+        "id": "tool:syncro",
+        "kind": "remote-tool",
+        "title": "Syncro",
+        "tool": "syncro",
+        "tier": 3,
+        "wording": "remote-control",
+        "identity": {
+          "level": "certain",
+          "reasons": [
+            "signer-only",
+            "file-name",
+            "folder"
+          ],
+          "disguised": false,
+          "claimsToBe": null
+        },
+        "status": "left",
+        "severity": "info",
+        "severityFrom": {
+          "timing": "before",
+          "ranSince": true,
+          "possiblyUsed": false,
+          "persistence": true,
+          "newCopy": false
+        },
+        "why": [
+          "Syncro is on this PC. The file is signed by its maker, so we are sure which program it is.",
+          "It was on this PC before the chosen date. The earliest sign is 14 Mar 2026 at 10:12 (folder created).",
+          "It is running now.",
+          "It is set up as a background service that starts with Windows, so it can be reached with nobody at the PC.",
+          "This Syncro agent reports to our Syncro account."
+        ],
+        "owner": {
+          "owner": "ours",
+          "ownerText": "Ours",
+          "auto": true,
+          "basis": "syncro-account-matched",
+          "suggestion": null,
+          "syncroState": "ours",
+          "highSeverity": false,
+          "why": [
+            "This Syncro agent reports to our Syncro account."
+          ],
+          "caveats": [],
+          "override": null
+        },
+        "firstSeen": {
+          "timing": "before",
+          "utc": "2026-03-14T10:12:00Z",
+          "source": "folder-created",
+          "precision": "instant",
+          "basis": "earliest-date"
+        },
+        "present": true,
+        "runningNow": true,
+        "persistence": [
+          "service",
+          "starts-with-windows",
+          "unattended-access"
+        ],
+        "machineWide": true,
+        "sessions": [],
+        "offerRemoval": false,
+        "evidence": [
+          {
+            "kind": "process",
+            "what": "Running now: Syncro.Service.exe",
+            "path": "C:\\Program Files\\RepairTech\\Syncro\\Syncro.Service.exe",
+            "dates": [
+              {
+                "utc": "2026-12-20T08:01:10Z",
+                "source": "process-start"
+              }
+            ],
+            "checkIds": [
+              "quick.processes"
+            ]
+          },
+          {
+            "kind": "service",
+            "what": "Background service: Syncro",
+            "path": "C:\\Program Files\\RepairTech\\Syncro\\Syncro.Service.exe",
+            "dates": [
+              {
+                "utc": "2026-12-01T03:10:00Z",
+                "source": "reg-key-lastwrite"
+              },
+              {
+                "utc": "2026-12-01T03:10:00Z",
+                "source": "file-created"
+              }
+            ],
+            "checkIds": [
+              "quick.services",
+              "remote.services"
+            ]
+          },
+          {
+            "kind": "service",
+            "what": "Background service: SyncroOvermind",
+            "path": "C:\\Program Files\\RepairTech\\Syncro\\Syncro.Overmind.Service.exe",
+            "dates": [
+              {
+                "utc": "2026-12-01T03:10:00Z",
+                "source": "reg-key-lastwrite"
+              },
+              {
+                "utc": "2026-12-01T03:10:00Z",
+                "source": "file-created"
+              }
+            ],
+            "checkIds": [
+              "remote.services"
+            ]
+          },
+          {
+            "kind": "uninstall",
+            "what": "Installed program: Syncro",
+            "path": "C:\\Program Files\\RepairTech\\Syncro",
+            "dates": [
+              {
+                "utc": "2026-12-01T00:00:00Z",
+                "source": "uninstall-installdate"
+              },
+              {
+                "utc": "2026-12-01T03:10:00Z",
+                "source": "reg-key-lastwrite"
+              },
+              {
+                "utc": "2026-03-14T10:12:00Z",
+                "source": "folder-created"
+              }
+            ],
+            "checkIds": [
+              "remote.uninstall"
+            ]
+          },
+          {
+            "kind": "file",
+            "what": "Program file: Syncro.Service.exe",
+            "path": "C:\\Program Files\\RepairTech\\Syncro\\Syncro.Service.exe",
+            "dates": [
+              {
+                "utc": "2026-12-01T03:10:00Z",
+                "source": "file-created"
+              },
+              {
+                "utc": "2026-12-01T03:10:00Z",
+                "source": "file-modified"
+              }
+            ],
+            "checkIds": [
+              "remote.files"
+            ]
+          },
+          {
+            "kind": "syncro",
+            "what": "Syncro agent settings in the registry",
+            "path": null,
+            "dates": [
+              {
+                "utc": "2026-12-01T03:10:00Z",
+                "source": "reg-key-lastwrite"
+              },
+              {
+                "utc": "2026-03-14T10:12:00Z",
+                "source": "folder-created"
+              }
+            ],
+            "checkIds": [
+              "remote.syncro"
+            ]
+          }
+        ],
+        "checkIds": [
+          "quick.processes",
+          "quick.services",
+          "remote.services",
+          "remote.uninstall",
+          "remote.files",
+          "remote.syncro"
+        ]
+      },
+      {
+        "id": "tool:splashtop",
+        "kind": "remote-tool",
+        "title": "Splashtop",
+        "tool": "splashtop",
+        "tier": 1,
+        "wording": "remote-control",
+        "identity": {
+          "level": "certain",
+          "reasons": [
+            "signer-shared",
+            "product-name",
+            "file-name",
+            "folder"
+          ],
+          "disguised": false,
+          "claimsToBe": null
+        },
+        "status": "left",
+        "severity": "info",
+        "severityFrom": {
+          "timing": "before",
+          "ranSince": true,
+          "possiblyUsed": false,
+          "persistence": true,
+          "newCopy": false
+        },
+        "why": [
+          "Splashtop is on this PC. The file is signed by its maker, so we are sure which program it is.",
+          "It was on this PC before the chosen date. The earliest sign is 14 Mar 2026 at 10:15 (folder created).",
+          "It is running now.",
+          "It is set up as a background service that starts with Windows, so it can be reached with nobody at the PC.",
+          "Splashtop came with our Syncro agent: it was installed with it, before the chosen date.",
+          "We have not read Splashtop's own log, so we cannot rule out that it was later connected to another account as well."
+        ],
+        "owner": {
+          "owner": "ours",
+          "ownerText": "Ours",
+          "auto": true,
+          "basis": "with-our-syncro",
+          "suggestion": null,
+          "syncroState": null,
+          "highSeverity": false,
+          "why": [
+            "Splashtop came with our Syncro agent: it was installed with it, before the chosen date.",
+            "We have not read Splashtop's own log, so we cannot rule out that it was later connected to another account as well."
+          ],
+          "caveats": [
+            "splashtop-log-not-read"
+          ],
+          "override": null
+        },
+        "firstSeen": {
+          "timing": "before",
+          "utc": "2026-03-14T10:15:30Z",
+          "source": "folder-created",
+          "precision": "instant",
+          "basis": "earliest-date"
+        },
+        "present": true,
+        "runningNow": true,
+        "persistence": [
+          "service",
+          "starts-with-windows",
+          "unattended-access"
+        ],
+        "machineWide": true,
+        "sessions": [],
+        "offerRemoval": false,
+        "evidence": [
+          {
+            "kind": "process",
+            "what": "Running now: SRService.exe",
+            "path": "C:\\Program Files (x86)\\Splashtop\\Splashtop Remote\\Server\\SRService.exe",
+            "dates": [
+              {
+                "utc": "2026-12-20T08:01:10Z",
+                "source": "process-start"
+              }
+            ],
+            "checkIds": [
+              "quick.processes"
+            ]
+          },
+          {
+            "kind": "service",
+            "what": "Background service: Splashtop Remote Service",
+            "path": "C:\\Program Files (x86)\\Splashtop\\Splashtop Remote\\Server\\SRService.exe",
+            "dates": [
+              {
+                "utc": "2026-11-20T02:40:00Z",
+                "source": "reg-key-lastwrite"
+              },
+              {
+                "utc": "2026-11-20T02:40:00Z",
+                "source": "file-created"
+              }
+            ],
+            "checkIds": [
+              "quick.services",
+              "remote.services"
+            ]
+          },
+          {
+            "kind": "uninstall",
+            "what": "Installed program: Splashtop Streamer",
+            "path": "C:\\Program Files (x86)\\Splashtop\\Splashtop Remote\\Server",
+            "dates": [
+              {
+                "utc": "2026-11-20T00:00:00Z",
+                "source": "uninstall-installdate"
+              },
+              {
+                "utc": "2026-11-20T02:40:00Z",
+                "source": "reg-key-lastwrite"
+              },
+              {
+                "utc": "2026-03-14T10:15:30Z",
+                "source": "folder-created"
+              }
+            ],
+            "checkIds": [
+              "remote.uninstall"
+            ]
+          },
+          {
+            "kind": "file",
+            "what": "Program file: SRService.exe",
+            "path": "C:\\Program Files (x86)\\Splashtop\\Splashtop Remote\\Server\\SRService.exe",
+            "dates": [
+              {
+                "utc": "2026-11-20T02:40:00Z",
+                "source": "file-created"
+              },
+              {
+                "utc": "2026-11-20T02:40:00Z",
+                "source": "file-modified"
+              }
+            ],
+            "checkIds": [
+              "remote.files"
+            ]
+          }
+        ],
+        "checkIds": [
+          "quick.processes",
+          "quick.services",
+          "remote.services",
+          "remote.uninstall",
+          "remote.files"
+        ]
+      },
+      {
+        "id": "check:newprog.uninstall",
+        "kind": "check",
+        "title": "Programs installed since the chosen date",
+        "checkId": "newprog.uninstall",
+        "status": "clear",
+        "severity": null,
+        "why": [
+          "No program has been installed since the chosen date."
+        ],
+        "reason": null,
+        "reasons": [],
+        "errorCode": null,
+        "detail": null,
+        "rowsRead": 0,
+        "notApplicable": false,
+        "notes": [],
+        "evidence": [],
+        "checkIds": [
+          "newprog.uninstall"
+        ]
+      },
+      {
+        "id": "check:remote.toollogs",
+        "kind": "check",
+        "title": "Remote-control programs' own logs",
+        "checkId": "remote.toollogs",
+        "status": "clear",
+        "severity": null,
+        "why": [
+          "Nothing among them needs a decision."
+        ],
+        "reason": null,
+        "reasons": [],
+        "errorCode": null,
+        "detail": null,
+        "rowsRead": 3,
+        "notApplicable": false,
+        "notes": [],
+        "evidence": [],
+        "checkIds": [
+          "remote.toollogs"
+        ]
+      },
+      {
+        "id": "check:settings.firewall",
+        "kind": "check",
+        "title": "Windows Firewall",
+        "checkId": "settings.firewall",
+        "status": "clear",
+        "severity": null,
+        "why": [
+          "Nothing among them needs a decision."
+        ],
+        "reason": null,
+        "reasons": [],
+        "errorCode": null,
+        "detail": null,
+        "rowsRead": 3,
+        "notApplicable": false,
+        "notes": [],
+        "evidence": [],
+        "checkIds": [
+          "settings.firewall"
+        ]
+      },
+      {
+        "id": "check:settings.recovery",
+        "kind": "check",
+        "title": "Start-up password, safe mode and System Restore settings",
+        "checkId": "settings.recovery",
+        "status": "clear",
+        "severity": null,
+        "why": [
+          "Nothing among them needs a decision."
+        ],
+        "reason": null,
+        "reasons": [],
+        "errorCode": null,
+        "detail": null,
+        "rowsRead": 3,
+        "notApplicable": false,
+        "notes": [],
+        "evidence": [],
+        "checkIds": [
+          "settings.recovery"
+        ]
+      },
+      {
+        "id": "check:settings.devices",
+        "kind": "check",
+        "title": "Devices switched off or removed",
+        "checkId": "settings.devices",
+        "status": "clear",
+        "severity": null,
+        "why": [
+          "Nothing among them needs a decision."
+        ],
+        "reason": null,
+        "reasons": [],
+        "errorCode": null,
+        "detail": null,
+        "rowsRead": 3,
+        "notApplicable": false,
+        "notes": [],
+        "evidence": [],
+        "checkIds": [
+          "settings.devices"
+        ]
+      },
+      {
+        "id": "check:accounts.local",
+        "kind": "check",
+        "title": "Accounts on this PC",
+        "checkId": "accounts.local",
+        "status": "clear",
+        "severity": null,
+        "why": [
+          "Nothing among them needs a decision."
+        ],
+        "reason": null,
+        "reasons": [],
+        "errorCode": null,
+        "detail": null,
+        "rowsRead": 3,
+        "notApplicable": false,
+        "notes": [],
+        "evidence": [],
+        "checkIds": [
+          "accounts.local"
+        ]
+      },
+      {
+        "id": "check:accounts.proxy",
+        "kind": "check",
+        "title": "Proxy settings",
+        "checkId": "accounts.proxy",
+        "status": "clear",
+        "severity": null,
+        "why": [
+          "Nothing among them needs a decision."
+        ],
+        "reason": null,
+        "reasons": [],
+        "errorCode": null,
+        "detail": null,
+        "rowsRead": 3,
+        "notApplicable": false,
+        "notes": [],
+        "evidence": [],
+        "checkIds": [
+          "accounts.proxy"
+        ]
+      },
+      {
+        "id": "check:accounts.hosts",
+        "kind": "check",
+        "title": "The hosts file",
+        "checkId": "accounts.hosts",
+        "status": "clear",
+        "severity": null,
+        "why": [
+          "Nothing among them needs a decision."
+        ],
+        "reason": null,
+        "reasons": [],
+        "errorCode": null,
+        "detail": null,
+        "rowsRead": 3,
+        "notApplicable": false,
+        "notes": [],
+        "evidence": [],
+        "checkIds": [
+          "accounts.hosts"
+        ]
+      },
+      {
+        "id": "check:accounts.signins",
+        "kind": "check",
+        "title": "Sign-ins to Windows",
+        "checkId": "accounts.signins",
+        "status": "could-not-check",
+        "severity": null,
+        "why": [
+          "Windows' record only goes back to 12 Dec 2026 at 08:00, which is after the chosen date. Anything earlier is not covered."
+        ],
+        "reason": "coverage-short",
+        "reasons": [
+          "coverage-short"
+        ],
+        "errorCode": null,
+        "detail": null,
+        "rowsRead": 40,
+        "notApplicable": false,
+        "notes": [],
+        "evidence": [],
+        "checkIds": [
+          "accounts.signins"
+        ],
+        "coverageFrom": "2026-12-12T08:00:00Z"
+      }
+    ],
+    "counts": {
+      "needs-decision": 7,
+      "fixed": 0,
+      "left": 2,
+      "clear": 8,
+      "could-not-check": 1,
+      "total": 18
+    },
+    "summary": {
+      "headline": "needs-decision",
+      "text": "7 things need a decision. One check could not be completed.",
+      "actionNow": 6,
+      "partial": false
+    },
+    "checks": {
+      "all": 16,
+      "expected": 16,
+      "looked": 16
+    },
+    "checkNotes": [],
+    "context": [],
+    "sessions": [
+      {
+        "id": "session:supremo:1",
+        "tool": "supremo",
+        "startUtc": "2026-12-10T14:05:00.000Z",
+        "endUtc": "2026-12-10T15:40:00.000Z",
+        "basis": "log-lines",
+        "timeBasis": "local-assumed",
+        "approximate": true,
+        "artefacts": [
+          "supremo.log-incoming"
+        ],
+        "lineCount": 4,
+        "findingId": "tool:supremo",
+        "toolName": "Supremo",
+        "inWindow": true
+      },
+      {
+        "id": "session:supremo:2",
+        "tool": "supremo",
+        "startUtc": "2026-12-11T09:12:00.000Z",
+        "endUtc": "2026-12-11T09:18:00.000Z",
+        "basis": "log-lines",
+        "timeBasis": "local-assumed",
+        "approximate": true,
+        "artefacts": [
+          "supremo.log-incoming"
+        ],
+        "lineCount": 2,
+        "findingId": "tool:supremo",
+        "toolName": "Supremo",
+        "inWindow": true
+      }
+    ],
+    "newPrograms": {
+      "listed": 1,
+      "collapsed": 0,
+      "hidden": {
+        "total": 0,
+        "byRule": []
+      },
+      "knownPublisher": {
+        "count": 0,
+        "items": []
+      },
+      "dateUncertain": {
+        "count": 0,
+        "items": []
+      },
+      "ranNotMatched": {
+        "count": 1,
+        "items": [
+          {
+            "name": "NOTEPAD.EXE",
+            "whenUtc": "2026-12-12T19:22:00Z",
+            "checkId": "newprog.prefetch"
+          }
+        ]
+      },
+      "hereBefore": 3
+    },
+    "reinstall": {
+      "level": "recommend",
+      "text": "We recommend reinstalling Windows.",
+      "reasons": [
+        {
+          "id": "unattended-sessions-outside-call",
+          "level": "recommend",
+          "text": "Unattended access existed and was used outside the call.",
+          "details": [
+            "Supremo: one session outside the call."
+          ],
+          "findingIds": [
+            "tool:supremo"
+          ]
+        },
+        {
+          "id": "unidentified-program-persists",
+          "level": "recommend",
+          "text": "A program we cannot identify arrived in the period, behaves like remote control and starts by itself.",
+          "details": [],
+          "findingIds": [
+            "prog:c:\\users\\sam carter\\appdata\\roaming\\svc\\svc-helper.exe"
+          ]
+        },
+        {
+          "id": "admin-level-remote-control",
+          "level": "offer",
+          "text": "The remote tool ran with administrator rights (installed as a service, or an approval was seen).",
+          "details": [
+            "Supremo was installed for the whole PC, which needs administrator rights."
+          ],
+          "findingIds": [
+            "tool:supremo"
+          ]
+        }
+      ],
+      "grounds": [
+        {
+          "id": "standard-user-no-admin-approval",
+          "state": "not-known",
+          "text": "A standard account, and no administrator approval in the period."
+        },
+        {
+          "id": "portable-tool-only",
+          "state": "not-met",
+          "text": "The remote tool was run, not installed."
+        },
+        {
+          "id": "session-during-call-only",
+          "state": "not-met",
+          "text": "Sessions happened only during the call."
+        },
+        {
+          "id": "logs-reach-back",
+          "state": "met",
+          "text": "The records go back past the chosen date."
+        },
+        {
+          "id": "nothing-else-found",
+          "state": "not-known",
+          "text": "Every check ran and nothing else was found."
+        }
+      ],
+      "computedLevel": "recommend",
+      "override": null
+    },
+    "syncro": {
+      "state": "ours",
+      "live": true,
+      "running": true
+    },
+    "online": true,
+    "partOfWindowsUnused": 0,
+    "problems": []
+  },
+  "journal": [
+    {
+      "v": 1,
+      "jobId": "scam-20261216T140000Z-1a2b3c4d",
+      "seq": 1,
+      "atUtc": "2026-12-16T15:01:00Z",
+      "phase": "intent",
+      "intentSeq": null,
+      "actionId": "disconnect-network",
+      "findingId": "check:quick.online",
+      "target": {
+        "interfaceAliases": [
+          "Wi-Fi"
+        ]
+      },
+      "before": {
+        "adapters": [
+          "Wi-Fi"
+        ]
+      },
+      "after": null,
+      "result": null,
+      "reverses": null,
+      "reason": null
+    },
+    {
+      "v": 1,
+      "jobId": "scam-20261216T140000Z-1a2b3c4d",
+      "seq": 2,
+      "atUtc": "2026-12-16T15:02:00Z",
+      "phase": "result",
+      "intentSeq": 1,
+      "actionId": "disconnect-network",
+      "findingId": "check:quick.online",
+      "target": {
+        "interfaceAliases": [
+          "Wi-Fi"
+        ]
+      },
+      "before": {
+        "adapters": [
+          "Wi-Fi"
+        ]
+      },
+      "after": {
+        "adapters": []
+      },
+      "result": {
+        "status": "done",
+        "error": null,
+        "differs": []
+      },
+      "reverses": null,
+      "reason": null
+    },
+    {
+      "v": 1,
+      "jobId": "scam-20261216T140000Z-1a2b3c4d",
+      "seq": 3,
+      "atUtc": "2026-12-16T15:05:00Z",
+      "phase": "intent",
+      "intentSeq": null,
+      "actionId": "remove-program",
+      "findingId": "tool:supremo",
+      "target": {
+        "hive": "HKLM32",
+        "keyName": "{9b2e5c71-4a3d-4f0e-8c62-1d7a9e3b5f40}",
+        "displayName": "Supremo",
+        "method": "msi",
+        "productCode": "{9b2e5c71-4a3d-4f0e-8c62-1d7a9e3b5f40}",
+        "uninstallString": null,
+        "uninstallerPath": null,
+        "signerSubject": null
+      },
+      "before": {
+        "present": true
+      },
+      "after": null,
+      "result": null,
+      "reverses": null,
+      "reason": null
+    },
+    {
+      "v": 1,
+      "jobId": "scam-20261216T140000Z-1a2b3c4d",
+      "seq": 4,
+      "atUtc": "2026-12-16T15:06:00Z",
+      "phase": "result",
+      "intentSeq": 3,
+      "actionId": "remove-program",
+      "findingId": "tool:supremo",
+      "target": {
+        "hive": "HKLM32",
+        "keyName": "{9b2e5c71-4a3d-4f0e-8c62-1d7a9e3b5f40}",
+        "displayName": "Supremo",
+        "method": "msi",
+        "productCode": "{9b2e5c71-4a3d-4f0e-8c62-1d7a9e3b5f40}",
+        "uninstallString": null,
+        "uninstallerPath": null,
+        "signerSubject": null
+      },
+      "before": {
+        "present": true
+      },
+      "after": {
+        "present": false
+      },
+      "result": {
+        "status": "done",
+        "error": null,
+        "differs": []
+      },
+      "reverses": null,
+      "reason": null
+    },
+    {
+      "v": 1,
+      "jobId": "scam-20261216T140000Z-1a2b3c4d",
+      "seq": 5,
+      "atUtc": "2026-12-16T15:10:00Z",
+      "phase": "intent",
+      "intentSeq": null,
+      "actionId": "remove-program",
+      "findingId": "prog:installed:HKLM64|{6f1c2a4e-0b7d-4c3e-9a51-3d2f8e7b1c90}",
+      "target": {
+        "hive": "HKLM64",
+        "keyName": "{6f1c2a4e-0b7d-4c3e-9a51-3d2f8e7b1c90}",
+        "displayName": "DriverFix Pro",
+        "method": "msi",
+        "productCode": "{6f1c2a4e-0b7d-4c3e-9a51-3d2f8e7b1c90}",
+        "uninstallString": null,
+        "uninstallerPath": null,
+        "signerSubject": null
+      },
+      "before": {
+        "present": true
+      },
+      "after": null,
+      "result": null,
+      "reverses": null,
+      "reason": null
+    },
+    {
+      "v": 1,
+      "jobId": "scam-20261216T140000Z-1a2b3c4d",
+      "seq": 6,
+      "atUtc": "2026-12-16T15:11:00Z",
+      "phase": "result",
+      "intentSeq": 5,
+      "actionId": "remove-program",
+      "findingId": "prog:installed:HKLM64|{6f1c2a4e-0b7d-4c3e-9a51-3d2f8e7b1c90}",
+      "target": {
+        "hive": "HKLM64",
+        "keyName": "{6f1c2a4e-0b7d-4c3e-9a51-3d2f8e7b1c90}",
+        "displayName": "DriverFix Pro",
+        "method": "msi",
+        "productCode": "{6f1c2a4e-0b7d-4c3e-9a51-3d2f8e7b1c90}",
+        "uninstallString": null,
+        "uninstallerPath": null,
+        "signerSubject": null
+      },
+      "before": {
+        "present": true
+      },
+      "after": {
+        "present": false
+      },
+      "result": {
+        "status": "done",
+        "error": null,
+        "differs": []
+      },
+      "reverses": null,
+      "reason": null
+    },
+    {
+      "v": 1,
+      "jobId": "scam-20261216T140000Z-1a2b3c4d",
+      "seq": 7,
+      "atUtc": "2026-12-16T15:15:00Z",
+      "phase": "intent",
+      "intentSeq": null,
+      "actionId": "quarantine-file",
+      "findingId": "prog:c:\\users\\sam carter\\appdata\\roaming\\svc\\svc-helper.exe",
+      "target": {
+        "path": "C:\\Users\\Sam Carter\\AppData\\Roaming\\svc\\svc-helper.exe",
+        "sizeBytes": 184320,
+        "createdUtc": "2026-12-10T14:30:05Z",
+        "modifiedUtc": "2026-12-10T14:30:05Z"
+      },
+      "before": {
+        "exists": true,
+        "sizeBytes": 184320,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "quarantineId": null,
+        "quarantinePath": null
+      },
+      "after": null,
+      "result": null,
+      "reverses": null,
+      "reason": null
+    },
+    {
+      "v": 1,
+      "jobId": "scam-20261216T140000Z-1a2b3c4d",
+      "seq": 8,
+      "atUtc": "2026-12-16T15:16:00Z",
+      "phase": "result",
+      "intentSeq": 7,
+      "actionId": "quarantine-file",
+      "findingId": "prog:c:\\users\\sam carter\\appdata\\roaming\\svc\\svc-helper.exe",
+      "target": {
+        "path": "C:\\Users\\Sam Carter\\AppData\\Roaming\\svc\\svc-helper.exe",
+        "sizeBytes": 184320,
+        "createdUtc": "2026-12-10T14:30:05Z",
+        "modifiedUtc": "2026-12-10T14:30:05Z"
+      },
+      "before": {
+        "exists": true,
+        "sizeBytes": 184320,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "quarantineId": null,
+        "quarantinePath": null
+      },
+      "after": {
+        "exists": false,
+        "sizeBytes": 184320,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "quarantineId": "q-0123456789abcdef",
+        "quarantinePath": "C:\\ProgramData\\TM Toolset\\Quarantine\\scam-20261216T140000Z-1a2b3c4d\\q-0123456789abcdef.tmq"
+      },
+      "result": {
+        "status": "done",
+        "error": null,
+        "differs": []
+      },
+      "reverses": null,
+      "reason": null
+    },
+    {
+      "v": 1,
+      "jobId": "scam-20261216T140000Z-1a2b3c4d",
+      "seq": 9,
+      "atUtc": "2026-12-16T15:20:00Z",
+      "phase": "intent",
+      "intentSeq": null,
+      "actionId": "remove-defender-exclusion",
+      "findingId": "setting:exclusion|path|c:\\users\\sam carter\\appdata\\roaming\\svc",
+      "target": {
+        "kind": "path",
+        "source": "preference",
+        "value": "C:\\Users\\Sam Carter\\AppData\\Roaming\\svc"
+      },
+      "before": {
+        "listed": true
+      },
+      "after": null,
+      "result": null,
+      "reverses": null,
+      "reason": null
+    },
+    {
+      "v": 1,
+      "jobId": "scam-20261216T140000Z-1a2b3c4d",
+      "seq": 10,
+      "atUtc": "2026-12-16T15:21:00Z",
+      "phase": "result",
+      "intentSeq": 9,
+      "actionId": "remove-defender-exclusion",
+      "findingId": "setting:exclusion|path|c:\\users\\sam carter\\appdata\\roaming\\svc",
+      "target": {
+        "kind": "path",
+        "source": "preference",
+        "value": "C:\\Users\\Sam Carter\\AppData\\Roaming\\svc"
+      },
+      "before": {
+        "listed": true
+      },
+      "after": {
+        "listed": false
+      },
+      "result": {
+        "status": "done",
+        "error": null,
+        "differs": []
+      },
+      "reverses": null,
+      "reason": null
+    },
+    {
+      "v": 1,
+      "jobId": "scam-20261216T140000Z-1a2b3c4d",
+      "seq": 11,
+      "atUtc": "2026-12-16T15:25:00Z",
+      "phase": "intent",
+      "intentSeq": null,
+      "actionId": "resume-windows-update",
+      "findingId": "setting:update.pause",
+      "target": {
+        "profileSid": null,
+        "values": [
+          {
+            "settingId": "update.pause-expiry",
+            "scope": "machine",
+            "present": true,
+            "valueKind": "string",
+            "number": null,
+            "text": "2027-01-14T14:33:00Z"
+          }
+        ]
+      },
+      "before": {
+        "values": [
+          {
+            "settingId": "update.pause-expiry",
+            "scope": "machine",
+            "present": true,
+            "valueKind": "string",
+            "number": null,
+            "text": "2027-01-14T14:33:00Z"
+          }
+        ]
+      },
+      "after": null,
+      "result": null,
+      "reverses": null,
+      "reason": null
+    },
+    {
+      "v": 1,
+      "jobId": "scam-20261216T140000Z-1a2b3c4d",
+      "seq": 12,
+      "atUtc": "2026-12-16T15:26:00Z",
+      "phase": "result",
+      "intentSeq": 11,
+      "actionId": "resume-windows-update",
+      "findingId": "setting:update.pause",
+      "target": {
+        "profileSid": null,
+        "values": [
+          {
+            "settingId": "update.pause-expiry",
+            "scope": "machine",
+            "present": true,
+            "valueKind": "string",
+            "number": null,
+            "text": "2027-01-14T14:33:00Z"
+          }
+        ]
+      },
+      "before": {
+        "values": [
+          {
+            "settingId": "update.pause-expiry",
+            "scope": "machine",
+            "present": true,
+            "valueKind": "string",
+            "number": null,
+            "text": "2027-01-14T14:33:00Z"
+          }
+        ]
+      },
+      "after": {
+        "values": [
+          {
+            "settingId": "update.pause-expiry",
+            "scope": "machine",
+            "present": false,
+            "valueKind": null,
+            "number": null,
+            "text": null
+          }
+        ]
+      },
+      "result": {
+        "status": "done",
+        "error": null,
+        "differs": []
+      },
+      "reverses": null,
+      "reason": null
+    },
+    {
+      "v": 1,
+      "jobId": "scam-20261216T140000Z-1a2b3c4d",
+      "seq": 13,
+      "atUtc": "2026-12-16T15:30:00Z",
+      "phase": "intent",
+      "intentSeq": null,
+      "actionId": "remove-lockin-policy",
+      "findingId": "setting:lockin.task-manager",
+      "target": {
+        "profileSid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+        "values": [
+          {
+            "settingId": "lockin.task-manager",
+            "scope": "profile",
+            "present": true,
+            "valueKind": "dword",
+            "number": 1,
+            "text": null
+          }
+        ]
+      },
+      "before": {
+        "values": [
+          {
+            "settingId": "lockin.task-manager",
+            "scope": "profile",
+            "present": true,
+            "valueKind": "dword",
+            "number": 1,
+            "text": null
+          }
+        ]
+      },
+      "after": null,
+      "result": null,
+      "reverses": null,
+      "reason": null
+    },
+    {
+      "v": 1,
+      "jobId": "scam-20261216T140000Z-1a2b3c4d",
+      "seq": 14,
+      "atUtc": "2026-12-16T15:31:00Z",
+      "phase": "result",
+      "intentSeq": 13,
+      "actionId": "remove-lockin-policy",
+      "findingId": "setting:lockin.task-manager",
+      "target": {
+        "profileSid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+        "values": [
+          {
+            "settingId": "lockin.task-manager",
+            "scope": "profile",
+            "present": true,
+            "valueKind": "dword",
+            "number": 1,
+            "text": null
+          }
+        ]
+      },
+      "before": {
+        "values": [
+          {
+            "settingId": "lockin.task-manager",
+            "scope": "profile",
+            "present": true,
+            "valueKind": "dword",
+            "number": 1,
+            "text": null
+          }
+        ]
+      },
+      "after": {
+        "values": [
+          {
+            "settingId": "lockin.task-manager",
+            "scope": "profile",
+            "present": false,
+            "valueKind": null,
+            "number": null,
+            "text": null
+          }
+        ]
+      },
+      "result": {
+        "status": "done",
+        "error": null,
+        "differs": []
+      },
+      "reverses": null,
+      "reason": null
+    },
+    {
+      "v": 1,
+      "jobId": "scam-20261216T140000Z-1a2b3c4d",
+      "seq": 15,
+      "atUtc": "2026-12-16T15:35:00Z",
+      "phase": "decision",
+      "intentSeq": null,
+      "actionId": "leave",
+      "findingId": "setting:rdp.deny-connections",
+      "target": null,
+      "before": null,
+      "after": null,
+      "result": null,
+      "reverses": null,
+      "reason": "Customer uses it from their work laptop."
+    },
+    {
+      "v": 1,
+      "jobId": "scam-20261216T140000Z-1a2b3c4d",
+      "seq": 16,
+      "atUtc": "2026-12-16T15:40:00Z",
+      "phase": "intent",
+      "intentSeq": null,
+      "actionId": "put-back",
+      "findingId": "check:quick.online",
+      "target": {
+        "interfaceAliases": [
+          "Wi-Fi"
+        ]
+      },
+      "before": {
+        "adapters": []
+      },
+      "after": null,
+      "result": null,
+      "reverses": 2,
+      "reason": null
+    },
+    {
+      "v": 1,
+      "jobId": "scam-20261216T140000Z-1a2b3c4d",
+      "seq": 17,
+      "atUtc": "2026-12-16T15:41:00Z",
+      "phase": "result",
+      "intentSeq": 16,
+      "actionId": "put-back",
+      "findingId": "check:quick.online",
+      "target": {
+        "interfaceAliases": [
+          "Wi-Fi"
+        ]
+      },
+      "before": {
+        "adapters": []
+      },
+      "after": {
+        "adapters": [
+          "Wi-Fi"
+        ]
+      },
+      "result": {
+        "status": "done",
+        "error": null,
+        "differs": []
+      },
+      "reverses": 2,
+      "reason": null
+    }
+  ]
+}
