@@ -1,0 +1,490 @@
+{
+ "schema": "tm-scam-watch-sources/1",
+ "dated": "2026-12-20",
+ "about": "The only addresses the scheduled scam watch may read. The owner adds or removes a source; the scheduled session never does. Confirmed from one visit on 20 December 2026 through a cloud container whose exit address is not in the UK.",
+ "readers": {
+  "curl": "curl -sS -m 25 -A \"TM-Toolset/1.0\" <url>   (the shop's own honest name; never a browser's)",
+  "webfetch": "The WebFetch tool, as it comes.",
+  "on_refusal": "A 401, 403, 429, a bot check or an error page is a refusal: record it and move on. Do not try the other reader or any other way round. A plain timeout may be tried once more with the same reader.",
+  "same_site_only": "An item listed on a source page may be opened on that same website to read it. No other link is followed.",
+  "repeated_failure": "Report a failed source in every run, with its status. After three failed runs in a row, ask the owner to fix or remove it."
+ },
+ "files": {
+  "sources": "tools/scam-watch/SOURCES.json on main (this file). Not shipped in any release zip.",
+  "owner_notes": "tools/scam-watch/owner-notes.md on main, optional. Dated lines written by the owner.",
+  "state": "tools/scam-watch/state.json on branch claude/scam-watch-log. Written by every run.",
+  "reports": "tools/scam-watch/reports/YYYY-MM-DD.md on branch claude/scam-watch-log. One page a run.",
+  "proposals": "Branch claude/scam-watch-YYYY-MM-DD, cut from main, holding only library changes. At most one a calendar month."
+ },
+ "state_shape": {
+  "schema": "tm-scam-watch-state/1",
+  "last_run": "YYYY-MM-DD",
+  "last_monthly_read": "YYYY-MM",
+  "last_alert_month": "YYYY-MM or null",
+  "last_proposal_month": "YYYY-MM or null",
+  "open_proposals": [
+   "branch names not yet merged"
+  ],
+  "sources": {
+   "<source id>": {
+    "last_ok": "YYYY-MM-DD",
+    "last_status": "what the last read returned",
+    "fails_in_a_row": 0,
+    "seen": [
+     "one key per item: its address, or date plus title"
+    ],
+    "marker": "for pages with no item dates: the \"Last updated\" text and the item headings"
+   }
+  },
+  "police_data": {
+   "YYYY-MM": {
+    "read_on": "YYYY-MM-DD",
+    "national_public_total": 0,
+    "hertfordshire_public_total": 0,
+    "national_by_category": {},
+    "hertfordshire_by_category": {}
+   }
+  },
+  "waiting": [
+   {
+    "what": "one line in our own words",
+    "first_seen": "YYYY-MM-DD",
+    "matches": "a library type id, or \"new\"",
+    "sources": [
+     {
+      "id": "source id",
+      "address": "page read",
+      "dated": "YYYY-MM-DD"
+     }
+    ]
+   }
+  ]
+ },
+ "cadence": {
+  "weekly": "Read on every run.",
+  "monthly": "Read on the first run on or after the 6th of each month (the police table is refreshed about the 3rd)."
+ },
+ "weights": {
+  "full": "A UK public body warning in its own words. Counts towards the two-source rule.",
+  "lead": "Worth noting, never counts towards the two-source rule.",
+  "counts": "Numbers for broad categories. Can support \"more or fewer reports in this family over three months\". Cannot describe a scam.",
+  "change": "A date to watch. It says \"look again\", nothing more."
+ },
+ "two_source_rule": "A new scam type, or a change to advice, needs two \"full\" sources in different groups, neither one repeating the other. A dated note by the owner in tools/scam-watch/owner-notes.md (what one of his own email bulletins said) counts as one \"full\" source in the group of the body he names.",
+ "sources": [
+  {
+   "id": "herts-connected-rickmansworth",
+   "name": "Herts Connected: Rickmansworth Town ward (Hertfordshire Constabulary messages)",
+   "url": "https://www.hertsconnected.co.uk/Content/LocalArea/77685/%28LB4%29%20Rickmansworth%20Town%20Ward",
+   "read": "page",
+   "reader": "webfetch",
+   "cadence": "weekly",
+   "take": "The list of alerts with their dates. Keep only the fraud and scam ones (most are burglary and vehicle notices). Open a fraud alert on the same site to read it. The alert page has no date of its own: take the date from the list.",
+   "expect": "A list of about 8 dated alerts.",
+   "weight": "full",
+   "group": "police-herts",
+   "trust": "High for \"the local force is warning about this\". It is the force's own message, days old. It is a choice of what to warn about, not a count.",
+   "blind_spots": "Only 8 alerts are kept, about two weeks' worth on 20 Dec 2026, so a monthly read would miss some. No figures. A county alert may simply pass on a Report Fraud alert: then the two count as one source. Company names in an alert are not to be passed on.",
+   "terms": "robots.txt: Allow all. No licence stated: learn the fact, write fresh words, name the source.",
+   "sceptic_status": "confirmed (2.16)",
+   "last_confirmed_readable": "2026-12-20",
+   "confirmed": {
+    "curl": "200 text/html 31953 (sceptic and designer, 2026-12-20)",
+    "webfetch": "OK, 8 alerts (sceptic, 2026-12-20; not repeated by the designer)",
+    "newest_item": "18 Dec 2026 (newest fraud alert 17 Dec 2026)"
+   }
+  },
+  {
+   "id": "herts-connected-watford-central",
+   "name": "Herts Connected: Watford Central ward (Hertfordshire Constabulary messages)",
+   "url": "https://www.hertsconnected.co.uk/Content/LocalArea/77691",
+   "read": "page",
+   "reader": "webfetch",
+   "cadence": "weekly",
+   "take": "As for the Rickmansworth page. A second ward is read because each list is short and a busy ward turns over in days. The same alert on both pages is one item.",
+   "expect": "A list of about 8 dated alerts.",
+   "weight": "full",
+   "group": "police-herts",
+   "trust": "As for the Rickmansworth page.",
+   "blind_spots": "As for the Rickmansworth page. The sceptic read the status and size of this page but listed the alerts only for Rickmansworth.",
+   "terms": "As for the Rickmansworth page.",
+   "sceptic_status": "confirmed (2.16)",
+   "last_confirmed_readable": "2026-12-20",
+   "confirmed": {
+    "curl": "200 text/html 34903 (sceptic and designer, 2026-12-20)",
+    "webfetch": "OK (sceptic, 2026-12-20; not repeated by the designer)",
+    "newest_item": "not recorded"
+   }
+  },
+  {
+   "id": "report-fraud-alert",
+   "name": "Report Fraud Alert: Latest Alerts (City of London Police, the national fraud reporting service)",
+   "url": "https://www.reportfraudalert.co.uk/Content/Pages/Latest-Alerts",
+   "read": "page",
+   "reader": "webfetch",
+   "cadence": "weekly",
+   "take": "New alerts for home users, with the list date. Open the alert on the same site for what it counted and over which dates. Ignore every phone number and shortened link in it.",
+   "expect": "A list of about 7 dated alerts.",
+   "weight": "full",
+   "group": "police-national",
+   "trust": "High. Written by the national reporting service from its own reports, and some alerts give a count and a period. Still a choice of what to warn about, not a ranking.",
+   "blind_spots": "Slow: 7 alerts in six months, about 4 for home users; the newest was 27 days old on 20 Dec 2026. An alert is sent about two weeks after the period it counts. No archive: what drops off the list is gone.",
+   "terms": "robots.txt: Allow all. Footer \"(c) 2026 - Report Fraud Alert\", no licence: paraphrase and name the source.",
+   "sceptic_status": "confirmed (2.1)",
+   "last_confirmed_readable": "2026-12-20",
+   "confirmed": {
+    "curl": "200 text/html 14612 (sceptic and designer, 2026-12-20)",
+    "webfetch": "OK, 7 alerts (sceptic, 2026-12-20; not repeated by the designer)",
+    "newest_item": "23 Nov 2026"
+   }
+  },
+  {
+   "id": "govuk-scam-news",
+   "name": "GOV.UK news and communications, keyword \"scam\" (all departments)",
+   "url": "https://www.gov.uk/search/news-and-communications.atom?keywords=scam&order=updated-newest",
+   "read": "feed",
+   "reader": "curl",
+   "cadence": "weekly",
+   "take": "Entries about scams aimed at the UK public. Expect most entries to be noise (about 4 in 20 were relevant on 20 Dec 2026). Title, date and link; open a relevant entry on www.gov.uk to read it.",
+   "expect": "An Atom feed with 20 entries.",
+   "weight": "full",
+   "group": "government",
+   "trust": "High for what a department says. The departments' own press releases.",
+   "blind_spots": "Only scams that pretend to be government, and only when a department chooses to publish: about one useful item every three weeks. Follows press calendars.",
+   "terms": "Open Government Licence (as reported by the researchers). robots.txt disallows only /search/all*.",
+   "sceptic_status": "confirmed (2.4)",
+   "last_confirmed_readable": "2026-12-20",
+   "confirmed": {
+    "curl": "200 application/atom+xml 13197 (sceptic and designer, 2026-12-20)",
+    "webfetch": "OK, 20 entries (sceptic, 2026-12-20; not repeated by the designer)",
+    "newest_item": "7 Dec 2026 (20 entries back to 21 Sep 2026)"
+   }
+  },
+  {
+   "id": "govuk-hmrc-scam-news",
+   "name": "GOV.UK news and communications, keyword \"scam\", HM Revenue and Customs only",
+   "url": "https://www.gov.uk/search/news-and-communications.atom?keywords=scam&order=updated-newest&organisations%5B%5D=hm-revenue-customs",
+   "read": "feed",
+   "reader": "curl",
+   "cadence": "weekly",
+   "take": "HMRC scam warnings (Self Assessment, Winter Fuel Payment and the like), with HMRC's own count of reports and the period it covers.",
+   "expect": "An Atom feed with 20 entries.",
+   "weight": "full",
+   "group": "government",
+   "trust": "High. HMRC quotes its own report counts. It tells you a seasonal scam is back; the figure is usually last season's.",
+   "blind_spots": "HMRC only. Two scam items in 2026 (14 Apr and 17 Nov). Shares a group with the feed above: the two together are one source.",
+   "terms": "As for the feed above.",
+   "sceptic_status": "confirmed (2.4)",
+   "last_confirmed_readable": "2026-12-20",
+   "confirmed": {
+    "curl": "200 application/atom+xml 11268 (sceptic and designer, 2026-12-20)",
+    "webfetch": "OK (sceptic, 2026-12-20; not repeated by the designer)",
+    "newest_item": "24 Nov 2026 (newest scam item 17 Nov 2026)"
+   }
+  },
+  {
+   "id": "three-rivers-news",
+   "name": "Three Rivers District Council news",
+   "url": "https://www.threerivers.gov.uk/news",
+   "read": "page",
+   "reader": "webfetch",
+   "cadence": "weekly",
+   "take": "Any scam warning among the newest news items, with its date. Open it on the same site to read it.",
+   "expect": "A news list of about 12 dated items.",
+   "weight": "full",
+   "group": "council-district",
+   "trust": "High that the council said it; it is the shop's own district. No figures, so it does not show how many people were contacted.",
+   "blind_spots": "Low volume: one scam item in the newest 12 on 20 Dec 2026 (Council Tax scam warning, 3 Dec 2026).",
+   "terms": "robots.txt disallows only /search?. No licence stated: paraphrase and name the source.",
+   "sceptic_status": "confirmed (2.18)",
+   "last_confirmed_readable": "2026-12-20",
+   "confirmed": {
+    "curl": "200 text/html 211267 (sceptic and designer, 2026-12-20)",
+    "webfetch": "OK (sceptic, 2026-12-20; not repeated by the designer)",
+    "newest_item": "scam item 3 Dec 2026"
+   }
+  },
+  {
+   "id": "report-fraud-data",
+   "name": "Report Fraud public data table (NFIB Crime Reports, Public Facing)",
+   "url": "https://services-eu1.arcgis.com/aDKOgRK7FQYNg782/arcgis/rest/services/NFIB_Crime_Reports_(Public_Facing)/FeatureServer/0/query?where=1%3D1&outStatistics=%5B%7B%22statisticType%22%3A%22max%22%2C%22onStatisticField%22%3A%22Fraud_Reported_Date%22%2C%22outStatisticFieldName%22%3A%22newest%22%7D%5D&f=json",
+   "queries": {
+    "newest_month": "The url above. It returns the newest report date in the table. If that month is already in the state file, stop here.",
+    "national_public_by_category": "https://services-eu1.arcgis.com/aDKOgRK7FQYNg782/arcgis/rest/services/NFIB_Crime_Reports_(Public_Facing)/FeatureServer/0/query?where=Fraud_Reported_Date%20%3E%3D%20DATE%20%27{FROM}%27%20AND%20Fraud_Reported_Date%20%3C%3D%20DATE%20%27{TO}%27%20AND%20Reporting_Channel%20IS%20NOT%20NULL&groupByFieldsForStatistics=Fraud_Type__Full_Description___Courier_Frauds_Inc_&outStatistics=%5B%7B%22statisticType%22%3A%22count%22%2C%22onStatisticField%22%3A%22ObjectId%22%2C%22outStatisticFieldName%22%3A%22n%22%7D%5D&orderByFields=n%20DESC&f=json",
+    "hertfordshire_public_by_category": "https://services-eu1.arcgis.com/aDKOgRK7FQYNg782/arcgis/rest/services/NFIB_Crime_Reports_(Public_Facing)/FeatureServer/0/query?where=Fraud_Reported_Date%20%3E%3D%20DATE%20%27{FROM}%27%20AND%20Fraud_Reported_Date%20%3C%3D%20DATE%20%27{TO}%27%20AND%20Reporting_Channel%20IS%20NOT%20NULL%20AND%20ESRI_Police_Force%3D%27Hertfordshire%27&groupByFieldsForStatistics=Fraud_Type__Full_Description___Courier_Frauds_Inc_&outStatistics=%5B%7B%22statisticType%22%3A%22count%22%2C%22onStatisticField%22%3A%22ObjectId%22%2C%22outStatisticFieldName%22%3A%22n%22%7D%5D&orderByFields=n%20DESC&f=json",
+    "how_to_fill": "Replace {FROM} and {TO} with the first and last day of the month, as YYYY-MM-DD. Run both for the new month, and again for the two months before it so that a changed old month shows up."
+   },
+   "read": "json",
+   "reader": "curl",
+   "cadence": "monthly",
+   "take": "Counts of reports made by the public, by Home Office category, for England, Wales and Northern Ireland and for Hertfordshire. Store each month in the state file. Compare three-month totals with the three months before. The filter \"Reporting_Channel IS NOT NULL\" is essential: without it more than half the rows are industry filings.",
+   "expect": "JSON with a \"features\" list. For November 2026: 56 categories totalling 30,945 nationally; 38 categories totalling 564 for Hertfordshire. Newest month no more than two months behind today.",
+   "weight": "counts",
+   "group": "police-data",
+   "trust": "Medium, and only for the size and direction of broad families. Real police-recorded reports, but the victim picks the category, most scams are never reported, and the categories are not the everyday scam names.",
+   "blind_spots": "Refreshed once a month about three days after month end, so 3 days to 5 weeks old. No category for parcel texts, \"Hi Mum\" or HMRC messages. \"None of the above\" is 11% of public reports. Tech-support scams are nearly invisible (288 public reports nationally in November 2026, 8 in Hertfordshire). One month's \"biggest riser\" is noise: three months at least. Hertfordshire category counts are under 100, and 20% of public rows carry no police force, so county figures undercount. The whole table was replaced on 3 Dec 2026: the layout can change without notice.",
+   "terms": "Public item, licence field empty; robots.txt on the data host returns 403 so no crawl rules can be read. Seven light queries a month at most. For the shop's own judgement: do not republish the table.",
+   "sceptic_status": "weaker (2.2): real data, confirmed by the sceptic's own queries, but only with the public-channel filter and three-month comparisons",
+   "last_confirmed_readable": "2026-12-20",
+   "confirmed": {
+    "curl": "200 application/json for the newest-month, national and Hertfordshire queries (sceptic and designer, 2026-12-20)",
+    "webfetch": "OK for the row count (sceptic, 2026-12-20; not repeated by the designer)",
+    "newest_item": "November 2026 (table last edited 3 Dec 2026)"
+   }
+  },
+  {
+   "id": "natwest-latest-scams",
+   "name": "NatWest: Latest scams",
+   "url": "https://www.natwest.com/fraud-and-security/fraud-guide/latest-scams.html",
+   "read": "page",
+   "reader": "webfetch",
+   "cadence": "monthly",
+   "take": "The \"Last updated\" month and the headings under \"What scams are we seeing right now?\". Keep both in the state file; report only what changed since last time.",
+   "expect": "The words \"Last updated\" and a \"What scams are we seeing right now?\" section.",
+   "weight": "lead",
+   "group": "bank",
+   "trust": "Medium. A bank sees its own customers' losses, but this is customer education from one bank, with no figures and no dates on the items.",
+   "blind_spots": "One bank. Items are undated, so \"new\" only means \"new since our last copy\".",
+   "terms": "No licence stated: facts only, fresh words.",
+   "sceptic_status": "confirmed (2.13)",
+   "last_confirmed_readable": "2026-12-20",
+   "confirmed": {
+    "curl": "200 text/html 147456 (sceptic and designer, 2026-12-20)",
+    "webfetch": "OK (sceptic, 2026-12-20; not repeated by the designer)",
+    "newest_item": "Last updated: November 2026"
+   }
+  },
+  {
+   "id": "coop-bank-fraud-threats",
+   "name": "The Co-operative Bank: Common fraud and scams",
+   "url": "https://www.co-operativebank.co.uk/help-and-support/fraud-and-security/common-fraud-threats/",
+   "read": "page",
+   "reader": "webfetch",
+   "cadence": "monthly",
+   "take": "The \"Last updated\" date and the list of item headings. Keep both in the state file; report only what changed since last time.",
+   "expect": "The words \"Last updated\" and about six items.",
+   "weight": "lead",
+   "group": "bank",
+   "trust": "Medium, as for NatWest. A small bank, so a narrow view.",
+   "blind_spots": "One small bank. Shares a group with NatWest.",
+   "terms": "No licence stated: facts only, fresh words.",
+   "sceptic_status": "confirmed (2.14)",
+   "last_confirmed_readable": "2026-12-20",
+   "confirmed": {
+    "curl": "200 text/html 118104 (sceptic and designer, 2026-12-20)",
+    "webfetch": "OK (sceptic, 2026-12-20; not repeated by the designer)",
+    "newest_item": "Last updated: 27 November 2026"
+   }
+  },
+  {
+   "id": "hmrc-scam-examples",
+   "name": "HMRC: examples of phishing emails, suspicious phone calls and texts (GOV.UK Content API)",
+   "url": "https://www.gov.uk/api/content/government/publications/phishing-and-bogus-emails-hm-revenue-and-customs-examples/phishing-emails-and-bogus-contact-hm-revenue-and-customs-examples",
+   "read": "json",
+   "reader": "curl",
+   "cadence": "monthly",
+   "take": "The \"public_updated_at\" date only. If it is newer than the date in the state file, read the page text and note what was added.",
+   "expect": "JSON with a \"public_updated_at\" field.",
+   "weight": "change",
+   "group": "government",
+   "trust": "High for what HMRC shows as examples. It says nothing about what is being reported now.",
+   "blind_spots": "Last changed 15 Dec 2025, a year before this check.",
+   "terms": "Open Government Licence (as reported by the researchers).",
+   "sceptic_status": "confirmed as a change detector only (2.5)",
+   "last_confirmed_readable": "2026-12-20",
+   "confirmed": {
+    "curl": "200 application/json 13415 (sceptic and designer, 2026-12-20)",
+    "webfetch": "OK (sceptic, 2026-12-20; not repeated by the designer)",
+    "newest_item": "public_updated_at 2025-12-15"
+   }
+  },
+  {
+   "id": "hmrc-genuine-contacts",
+   "name": "HMRC: check a list of genuine HMRC contacts (GOV.UK Content API)",
+   "url": "https://www.gov.uk/api/content/government/collections/check-a-list-of-genuine-hmrc-contacts",
+   "read": "json",
+   "reader": "curl",
+   "cadence": "monthly",
+   "take": "The update dates of the pages listed in the collection (letters, emails, texts, QR codes, phone calls). Note which changed since last time. Useful when a member asks \"is this HMRC message real?\".",
+   "expect": "JSON with a list of linked documents, each with its own update date.",
+   "weight": "change",
+   "group": "government",
+   "trust": "High for what HMRC really sends. It is not a scam report.",
+   "blind_spots": "The collection's own date (2021) does not move: read the dates of the linked pages.",
+   "terms": "Open Government Licence (as reported by the researchers).",
+   "sceptic_status": "confirmed as a change detector only (2.5)",
+   "last_confirmed_readable": "2026-12-20",
+   "confirmed": {
+    "curl": "200 application/json 14007 (sceptic and designer, 2026-12-20)",
+    "webfetch": "OK (sceptic, 2026-12-20; not repeated by the designer)",
+    "newest_item": "linked page updated 14 Dec 2026 (letters), per the sceptic"
+   }
+  },
+  {
+   "id": "ncsc-rss",
+   "name": "National Cyber Security Centre: combined RSS feed",
+   "url": "https://www.ncsc.gov.uk/api/1/services/v1/all-rss-feed.xml",
+   "read": "feed",
+   "reader": "curl",
+   "cadence": "monthly",
+   "take": "Titles only at first. Keep the rare item written for home users (for example \"SIM swap fraud\", 8 Dec 2026); the rest is for organisations.",
+   "expect": "An RSS feed with 20 items.",
+   "weight": "full",
+   "group": "ncsc",
+   "trust": "High. The government's technical authority.",
+   "blind_spots": "About one home-user item in 20 (ten weeks). Guidance, not reports.",
+   "terms": "Not checked by the sceptic. Treat as: facts only, fresh words, name the source.",
+   "sceptic_status": "confirmed, low yield (2.7)",
+   "last_confirmed_readable": "2026-12-20",
+   "confirmed": {
+    "curl": "200 application/rss+xml 11517 (sceptic and designer, 2026-12-20)",
+    "webfetch": "OK, 20 items (sceptic, 2026-12-20; not repeated by the designer)",
+    "newest_item": "16 Dec 2026"
+   }
+  },
+  {
+   "id": "ctsi-news",
+   "name": "Chartered Trading Standards Institute: news room",
+   "url": "https://www.tradingstandards.uk/news-policy-campaigns/news-room/",
+   "read": "page",
+   "reader": "webfetch",
+   "cadence": "monthly",
+   "take": "Consumer warnings only (for example rogue traders after storms, 18 Nov 2026). Skip policy and trade news.",
+   "expect": "A news list of about 10 dated items.",
+   "weight": "full",
+   "group": "trading-standards",
+   "trust": "Medium to high. The professional body for trading standards officers, passing on what local services see.",
+   "blind_spots": "One consumer warning in 11 weeks. Mostly doorstep and rogue-trader matters.",
+   "terms": "No licence stated: facts only, fresh words.",
+   "sceptic_status": "confirmed, low yield (2.19)",
+   "last_confirmed_readable": "2026-12-20",
+   "confirmed": {
+    "curl": "200 text/html 35642 (sceptic and designer, 2026-12-20)",
+    "webfetch": "OK, 10 items (sceptic, 2026-12-20; not repeated by the designer)",
+    "newest_item": "consumer warning 18 Nov 2026"
+   }
+  },
+  {
+   "id": "nts-news",
+   "name": "National Trading Standards: news",
+   "url": "https://www.nationaltradingstandards.uk/news/",
+   "read": "page",
+   "reader": "webfetch",
+   "cadence": "monthly",
+   "take": "Consumer warnings only. Court results describe scams from a year or more back: note them as background, never as \"happening now\".",
+   "expect": "A news list of about 15 dated items.",
+   "weight": "lead",
+   "group": "trading-standards",
+   "trust": "High that it happened; low for what is new. 11 of the newest 15 items were prosecutions.",
+   "blind_spots": "Nothing for consumers since 30 Sep 2026. Old cases.",
+   "terms": "No robots.txt (404). No licence stated: facts only, fresh words.",
+   "sceptic_status": "weaker (2.6): readable, but little that is current",
+   "last_confirmed_readable": "2026-12-20",
+   "confirmed": {
+    "curl": "200 text/html 46577 (sceptic and designer, 2026-12-20)",
+    "webfetch": "OK (sceptic, 2026-12-20; not repeated by the designer)",
+    "newest_item": "18 Dec 2026"
+   }
+  },
+  {
+   "id": "herts-county-trading-standards",
+   "name": "Hertfordshire County Council press releases, Trading Standards",
+   "url": "https://www.hertfordshire.gov.uk/about-the-council/news/press-releases.aspx?category=0%2F1%2F577%2F578%2F605",
+   "read": "page",
+   "reader": "webfetch",
+   "cadence": "monthly",
+   "take": "Releases about rogue traders and doorstep callers against householders. Skip vapes, tobacco and food.",
+   "expect": "A list of about 10 dated press releases.",
+   "weight": "lead",
+   "group": "trading-standards",
+   "trust": "High that it happened in the county; these are court outcomes of old cases, so low for what is new.",
+   "blind_spots": "Four of ten releases concerned householders; newest 20 Nov 2026.",
+   "terms": "No licence stated: facts only, fresh words.",
+   "sceptic_status": "weaker (2.17): useful now and then",
+   "last_confirmed_readable": "2026-12-20",
+   "confirmed": {
+    "curl": "200 text/html 164356 (sceptic and designer, 2026-12-20)",
+    "webfetch": "OK, 10 releases (sceptic, 2026-12-20; not repeated by the designer)",
+    "newest_item": "20 Nov 2026"
+   }
+  },
+  {
+   "id": "malwarebytes-blog",
+   "name": "Malwarebytes blog RSS (a security software company)",
+   "url": "https://www.malwarebytes.com/blog/feed/index.xml",
+   "read": "feed",
+   "reader": "curl",
+   "cadence": "monthly",
+   "take": "Titles about scams that arrive through the PC or browser (fake support, pop-ups, paste-a-command pages). An early hint for the shop's own subject. Never evidence that something is common in the UK.",
+   "expect": "An RSS feed with 20 items.",
+   "weight": "lead",
+   "group": "security-company",
+   "trust": "Low to medium. A company that sells security software, writing for a worldwide audience. None of the items seen on 20 Dec 2026 mentioned the UK.",
+   "blind_spots": "Not UK. Commercial. The 20 items cover only about eight days, so a monthly read sees a sample.",
+   "terms": "Not checked by the sceptic. Facts only; never wording.",
+   "sceptic_status": "confirmed as a lead only (2.15)",
+   "last_confirmed_readable": "2026-12-20",
+   "confirmed": {
+    "curl": "200 text/xml 181845, 20 items (sceptic and designer, 2026-12-20)",
+    "webfetch": "OK (sceptic, 2026-12-20; not repeated by the designer)",
+    "newest_item": "18 Dec 2026"
+   }
+  }
+ ],
+ "not_read": [
+  {
+   "name": "Which? scam alerts (rolling page, scams tag, news feed)",
+   "reason": "The best content there is, but the Which? general terms (read 20 Dec 2026) forbid robots and scripts that monitor or collect, forbid AI-made material based on Which? content, and forbid commercial use.",
+   "clean_route": "The owner subscribes to the free Which? Scam Alerts email and reads it himself, or asks Which? for permission.",
+   "sceptic_status": "failed for a scheduled job (2.8)"
+  },
+  {
+   "name": "Trading Standards Scotland \"Scam Share\" weekly bulletin",
+   "reason": "Hosted on Mailchimp, whose robots.txt says Disallow: / for all robots; the bulletin is marked all rights reserved. Scottish reports and Scottish phone numbers.",
+   "clean_route": "The owner subscribes himself, or asks Trading Standards Scotland for a yes.",
+   "sceptic_status": "weaker (2.3)"
+  },
+  {
+   "name": "Take Five to Stop Fraud news",
+   "reason": "Refuses the shop's named reader (403 \"Access Denied\"); robots.txt also 403. Nine items in 14 months.",
+   "clean_route": "The owner looks once a month in his own browser.",
+   "sceptic_status": "weaker (2.9)"
+  },
+  {
+   "name": "UK Finance press releases and fraud reports",
+   "reason": "Refuses the shop's named reader (403). Published twice a year, about five months behind.",
+   "clean_route": "A diary note for June and late November: the owner reads the half-year figures himself.",
+   "sceptic_status": "weaker (2.10)"
+  },
+  {
+   "name": "MoneySavingExpert news feed",
+   "reason": "Site terms say personal and non-commercial use only; none of 20 items on 20 Dec 2026 was about a scam.",
+   "clean_route": "None needed.",
+   "sceptic_status": "weaker (2.11)"
+  },
+  {
+   "name": "Get Safe Online feed",
+   "reason": "Readable, but its robots.txt disallows ClaudeBot, anthropic-ai and Claude-Web by name, and it publishes about one item every two months. Left out by the designer as a matter of caution; the sceptic marked it confirmed (2.12).",
+   "clean_route": "The owner can read it himself; add it here only if he decides the robots rule does not apply to this use.",
+   "sceptic_status": "confirmed, slow (2.12); left out by the designer"
+  },
+  {
+   "name": "FCA warnings feed",
+   "reason": "Readable, but it is a list of fraudsters' firm names and web addresses. It must never go near a customer alert.",
+   "clean_route": "None.",
+   "sceptic_status": "no use on a schedule (2.20)"
+  },
+  {
+   "name": "Stop! Think Fraud campaign site",
+   "reason": "Readable both ways and under the Open Government Licence, but nothing on it is dated, so a run cannot tell what is new.",
+   "clean_route": "Could be added later as a change detector if the owner wants it.",
+   "sceptic_status": "not given a status (2.20)"
+  },
+  {
+   "name": "Sites that refuse outright",
+   "reason": "reportfraud.police.uk, actionfraud.police.uk, force websites including herts.police.uk, police.uk, Ofcom, Friends Against Scams, Royal Mail, Lloyds, TV Licensing, ICO, House of Commons Library, and newspapers whose robots.txt forbids AI agents.",
+   "clean_route": "None. Not to be worked round.",
+   "sceptic_status": "refused (3.3)"
+  }
+ ]
+}
