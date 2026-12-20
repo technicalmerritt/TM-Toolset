@@ -17,6 +17,7 @@ window.addEventListener('DOMContentLoaded', () => {
     startup: document.getElementById('panel-startup'),
     drives: document.getElementById('panel-drives'),
     crash: document.getElementById('panel-crash'),
+    scam: document.getElementById('panel-scam'),
     network: document.getElementById('panel-network'),
     bios: document.getElementById('panel-bios'),
     diagnose: document.getElementById('panel-diagnose'),

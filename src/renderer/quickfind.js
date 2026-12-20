@@ -21,6 +21,7 @@
     ['Battery', 'battery', null, 'battery wear cycles laptop'],
     ['Devices', 'devices', null, 'device manager driver problems'],
     ['Crash Analysis', 'crash', null, 'bsod blue screen dump bugcheck'],
+    ['Scam recovery', 'scam', null, 'scam fraud remote access anydesk teamviewer supremo cold call refund safe phrase'],
     ['Networking', 'network', null, 'network wifi ip dns gateway'],
     ['Information', 'information', null, 'system info inventory specs'],
     ['Startup Items', 'startup', null, 'startup autoruns boot logon'],

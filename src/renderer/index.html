@@ -9,6 +9,7 @@
     <title>TM Toolset</title>
     <link rel="stylesheet" href="poppins.css" />
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="scam-library.css" />
   </head>
   <body>
     <header class="topbar">
@@ -75,6 +76,7 @@
           <button class="tab" data-tab="scanner"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></span>Issue Scanner</button>
           <button class="tab" data-tab="diagnose"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span>Diagnose</button>
           <button class="tab" data-tab="crash"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>Crash Analysis</button>
+          <button class="tab" data-tab="scam"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><line x1="12" y1="8" x2="12" y2="12.5"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></span>Scam recovery<span id="scmNavNew" class="nav-new" aria-hidden="true" hidden>NEW</span></button>
           <div class="nav-label" data-group="hardware">Hardware</div>
           <button class="tab" data-tab="information"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></span>Information</button>
           <button class="tab" data-tab="storage"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/></svg></span>Storage</button>
@@ -853,6 +855,235 @@
       </div>
 
       <div id="crashContent" class="crash-content" hidden></div>
+    </section>
+
+    <!-- ================= SCAM RECOVERY (scam-ui.js; the library view is built by scam-library-ui.js inside #scamLibRoot) ================= -->
+    <section id="panel-scam" class="panel" hidden>
+      <div class="info-top">
+        <div class="info-top__text">
+          <h1 id="scmTitle">Scam recovery</h1>
+          <p class="muted">For a PC a scammer has connected to, or where the customer was talked into paying. Finds remote-control programs, what changed since the scam, and anything left to let them back in. Syncro posting from this app is off while a scam job is open.</p>
+        </div>
+        <div class="info-top__actions">
+          <button id="scmLibBtn" class="btn" type="button" hidden>Library</button>
+        </div>
+      </div>
+
+      <div class="scm-wrap">
+        <ol id="scmSteps" class="scm-steps" aria-label="Steps of a scam job">
+          <li data-n="1">1 Make safe</li>
+          <li data-n="2">2 Set up</li>
+          <li data-n="3">3 Check</li>
+          <li data-n="4">4 Decide and fix</li>
+          <li data-n="5">5 Check again</li>
+          <li data-n="6">6 Report</li>
+        </ol>
+
+        <p id="scmWinpe" class="scm-banner" role="status" hidden>Scam recovery runs on the customer's Windows, not inside TM Rescue.</p>
+        <div id="scmTopErr" class="scm-err" role="alert" hidden></div>
+        <p id="scmFixesOff" class="scm-banner scm-banner--info" hidden></p>
+
+        <!-- An open job on this stick -->
+        <div id="scmResume" class="scm-card scm-card--info" hidden>
+          <h2 class="scm-h">A scam job is already open</h2>
+          <p id="scmResumeText" class="scm-hint"></p>
+          <div class="scm-row">
+            <button id="scmResumeGo" class="btn btn--primary" type="button">Carry on with the open job</button>
+            <button id="scmResumeNew" class="btn btn--ghost" type="button">Close it and start a new job</button>
+          </div>
+          <div id="scmResumeErr" class="scm-err" role="alert" hidden></div>
+        </div>
+
+        <!-- Step 1: Make safe -->
+        <div id="scmSafe" class="scm-step">
+          <div class="scm-grid2">
+            <div id="scmLiveCard" class="scm-card">
+              <h2 class="scm-h">Is anyone connected right now?</h2>
+              <p id="scmQuickWho" class="scm-hint" aria-live="polite">This checks only what is running now, which takes a few seconds. Nothing is changed.</p>
+              <div id="scmQuickStatus" class="scm-busy" hidden><span class="spinner" aria-hidden="true"></span><span id="scmQuickStatusText" role="status" aria-live="polite">Checking what is running now…</span></div>
+              <div id="scmQuickList" class="scm-lines"></div>
+              <div id="scmQuickErr" class="scm-err" role="alert" hidden></div>
+              <div class="scm-row"><button id="scmQuickGo" class="btn" type="button">Check now</button><span id="scmQuickNote" class="scm-hint"></span></div>
+            </div>
+            <div class="scm-card">
+              <h2 class="scm-h">Money first</h2>
+              <p class="scm-hint">If money, card details or bank log-ins may be involved, the customer should ring their bank before we do anything else. From a phone, not this PC.</p>
+              <div class="scm-row"><span class="scm-big159">159</span><span class="scm-hint">Connects safely to most UK banks.</span></div>
+              <fieldset class="scm-ticks">
+                <legend class="scm-sr">Money and the bank</legend>
+                <label class="scm-tick"><input type="radio" name="scmMoney" value="bank-rung" /><span>The bank has been rung</span></label>
+                <label class="scm-tick"><input type="radio" name="scmMoney" value="card-only" /><span>Paid by card only. Customer will ring the card company today</span></label>
+                <label class="scm-tick"><input type="radio" name="scmMoney" value="no-money" /><span>No money or bank details were involved</span></label>
+              </fieldset>
+            </div>
+          </div>
+          <div class="scm-foot"><p>Nothing has been removed or changed.</p><button id="scmToSetup" class="btn btn--primary" type="button">Next: set up the check</button></div>
+        </div>
+
+        <!-- Step 2: Set up -->
+        <div id="scmSetup" class="scm-step" hidden>
+          <p id="scmSetupJob" class="scm-banner scm-banner--info" hidden></p>
+          <div class="scm-grid2">
+            <div class="scm-card">
+              <h2 class="scm-h" id="scmTypeHead">What kind of scam was it?</h2>
+              <p id="scmTypeHint" class="scm-hint">Start with how it began, or search.</p>
+              <label class="scm-field">Search<input id="scmTypeSearch" class="scm-input" type="search" maxlength="80" autocomplete="off" placeholder="For example: printer, Amazon, broadband, refund" /></label>
+              <div id="scmTypeGroups" class="scm-row" role="group" aria-label="How it began"></div>
+              <div id="scmTypeList" class="scm-opts" role="radiogroup" aria-labelledby="scmTypeHead"></div>
+              <label id="scmOtherWrap" class="scm-field" hidden>Describe it in a line. It is saved as a suggestion for the library, with no name.<input id="scmOtherText" class="scm-input" type="text" maxlength="400" autocomplete="off" /></label>
+              <div id="scmTypeHow" class="scm-how" hidden></div>
+              <div id="scmTypeErr" class="scm-err" role="alert" hidden></div>
+            </div>
+            <div class="scm-card">
+              <h2 class="scm-h">A few questions</h2>
+              <div id="scmQs" class="scm-qs"></div>
+              <label id="scmOtherNameWrap" class="scm-field" hidden>Who they said they were<input id="scmOtherName" class="scm-input" type="text" maxlength="60" autocomplete="off" /></label>
+              <label class="scm-tick"><input id="scmPhone" type="checkbox" /><span>A phone or tablet was involved too (adds phone advice to the report)</span></label>
+              <label class="scm-tick"><input id="scmWork" type="checkbox" /><span>This computer is used for work or a business (adds advice, and may mean stopping to ask their IT first)</span></label>
+              <div id="scmQsErr" class="scm-err" role="alert" hidden></div>
+            </div>
+          </div>
+          <div class="scm-grid2">
+            <div class="scm-card">
+              <h2 class="scm-h">When did it happen?</h2>
+              <p class="scm-hint">Checks go back to a day before this time, in case the customer is not sure.</p>
+              <label class="scm-field">Date and time<input id="scmWhen" class="scm-input" type="datetime-local" /></label>
+              <div id="scmWhenPills" class="scm-row" role="group" aria-label="Quick dates">
+                <button class="scm-pill" type="button" data-when="today" aria-pressed="false">Today</button>
+                <button class="scm-pill" type="button" data-when="2w" aria-pressed="false">In the last 2 weeks</button>
+                <button class="scm-pill" type="button" data-when="month" aria-pressed="false">Last month</button>
+                <button class="scm-pill" type="button" data-when="unsure" aria-pressed="false">Not sure (check 30 days)</button>
+              </div>
+              <h2 class="scm-h" id="scmProfHead">Whose Windows account?</h2>
+              <div id="scmProfStatus" class="scm-busy" hidden><span class="spinner" aria-hidden="true"></span><span role="status" aria-live="polite">Reading the Windows accounts…</span></div>
+              <div id="scmProfiles" class="scm-ticks" role="radiogroup" aria-labelledby="scmProfHead"></div>
+              <div id="scmProfErr" class="scm-err" role="alert" hidden></div>
+            </div>
+            <div class="scm-card">
+              <h2 class="scm-h">How did they connect?</h2>
+              <p class="scm-hint">Optional. Type whatever the customer remembers. Every program on the list is checked anyway.</p>
+              <label class="scm-field">Program name<input id="scmToolText" class="scm-input" type="text" maxlength="60" autocomplete="off" aria-describedby="scmToolChosen" /></label>
+              <div id="scmToolSuggest" class="scm-suggest" role="group" aria-label="Matching programs" hidden></div>
+              <p id="scmToolChosen" class="scm-hint" aria-live="polite"></p>
+              <div id="scmHowPills" class="scm-row" role="group" aria-label="Other ways they connected">
+                <button class="scm-pill" type="button" data-how="video" aria-pressed="false">A video call (Zoom, Teams, WhatsApp)</button>
+                <button class="scm-pill" type="button" data-how="phone" aria-pressed="false">On a phone or tablet</button>
+                <button class="scm-pill" type="button" data-how="unknown" aria-pressed="false">Don't know</button>
+              </div>
+              <p id="scmToolLine" class="scm-hint"></p>
+              <div id="scmToolChips" class="scm-chips"></div>
+              <div id="scmToolAll" class="scm-chips scm-chips--all" tabindex="0" role="region" aria-label="Every remote-control program on the list" hidden></div>
+              <div id="scmToolErr" class="scm-err" role="alert" hidden></div>
+            </div>
+          </div>
+          <div class="scm-foot">
+            <p>About 2 minutes. Read-only: nothing is removed until you choose, row by row.<span id="scmStartWhy" class="scm-why-off"></span></p>
+            <div class="scm-row"><button id="scmBackSafe" class="btn btn--ghost" type="button">Back</button><button id="scmStart" class="btn btn--primary" type="button" aria-describedby="scmStartWhy">Start checks</button></div>
+          </div>
+          <div id="scmStartErr" class="scm-err" role="alert" hidden></div>
+        </div>
+
+        <!-- Step 3 / 5: checking -->
+        <div id="scmCheck" class="scm-step" hidden>
+          <div class="scm-card scm-card--narrow">
+            <h2 id="scmCheckHead" class="scm-h" tabindex="-1">Checking this PC</h2>
+            <p class="scm-hint">Read-only: nothing on this PC is changed. Most PCs take a few minutes; a slow PC can take up to 15.</p>
+            <p id="scmCheckText" role="status" aria-live="polite">Starting the checks…</p>
+            <progress id="scmProg" class="scm-prog" max="5" value="0" aria-labelledby="scmCheckText"></progress>
+            <ol id="scmCheckList" class="scm-checklist" aria-label="The checks, in order"></ol>
+            <div id="scmCheckErr" class="scm-err" role="alert" hidden></div>
+          </div>
+        </div>
+
+        <!-- Steps 4 and 5: results -->
+        <div id="scmResults" class="scm-step" hidden>
+          <p id="scmResInfo" class="scm-hint"></p>
+          <p id="scmResHeadline" class="scm-headline"></p>
+          <div id="scmSum" class="scm-sumbar"></div>
+          <div id="scmResErr" class="scm-err" role="alert" hidden></div>
+          <div class="scm-two">
+            <div id="scmGroups" class="scm-col"></div>
+            <div class="scm-col">
+              <div id="scmReinstall" class="scm-card">
+                <div class="scm-row"><h2 class="scm-h">Should Windows be reinstalled?</h2><span id="scmReinstallTag" class="scm-tag"></span></div>
+                <p id="scmReinstallText" class="scm-hint"></p>
+                <ul id="scmReinstallList" class="scm-plain"></ul>
+                <p class="scm-hint">Worked out from the findings, with the reasons printed in the report.</p>
+              </div>
+              <div class="scm-card">
+                <h2 class="scm-h">For the customer to check</h2>
+                <p id="scmCustIntro" class="scm-hint">Nothing here can be fixed from this PC. Each line becomes a "What to do now" step in the report.</p>
+                <ul id="scmCustList" class="scm-plain"></ul>
+              </div>
+              <div class="scm-card">
+                <h2 class="scm-h">Evidence and putting things back</h2>
+                <ul id="scmEvList" class="scm-plain"></ul>
+                <div class="scm-row"><button id="scmOpenFolder" class="btn btn--sm" type="button">Open the job folder</button></div>
+                <div id="scmFolderErr" class="scm-err" role="alert" hidden></div>
+              </div>
+              <div class="scm-card">
+                <h2 class="scm-h">After the fixes</h2>
+                <ul id="scmAfterList" class="scm-plain"></ul>
+              </div>
+              <div id="scmPanelsErr" class="scm-err" role="alert" hidden></div>
+            </div>
+          </div>
+          <div class="scm-foot">
+            <p id="scmResFoot"></p>
+            <div class="scm-row">
+              <button id="scmReview" class="btn btn--primary" type="button" hidden>Review and fix</button>
+              <button id="scmAgain" class="btn" type="button">Check again</button>
+              <button id="scmClean" class="btn" type="button" hidden>Mark clean…</button>
+              <button id="scmToReport" class="btn" type="button">Next: report</button>
+            </div>
+          </div>
+          <div id="scmFootErr" class="scm-err" role="alert" hidden></div>
+        </div>
+
+        <!-- Step 6: report -->
+        <div id="scmReport" class="scm-step" hidden>
+          <div class="scm-grid2">
+            <div class="scm-card">
+              <h2 class="scm-h" id="scmRepHead" tabindex="-1">Scam check report</h2>
+              <p class="scm-hint">Three pages: what to do now, what we found, and how this scam works. Saved in this job's folder on the USB stick.</p>
+              <p id="scmRepDraft" class="scm-banner scm-banner--warn" hidden></p>
+              <label class="scm-field">Customer's name for the report (optional; printed on the report only, never saved anywhere else)<input id="scmCustName" class="scm-input" type="text" maxlength="80" autocomplete="off" /></label>
+              <label class="scm-tick"><input id="scmAfterRestart" type="checkbox" /><span>Check again was run after a restart</span></label>
+              <label class="scm-tick"><input id="scmLarge" type="checkbox" /><span>Large print</span></label>
+              <label class="scm-tick"><input id="scmCards" type="checkbox" checked /><span>Include the safe phrase cards</span></label>
+              <div class="scm-row">
+                <button id="scmMakePdf" class="btn btn--primary" type="button">Make the report (PDF)</button>
+                <button id="scmOpenPdf" class="btn" type="button" hidden>Open the report</button>
+                <button id="scmRepFolder" class="btn btn--ghost" type="button" hidden>Open the job folder</button>
+              </div>
+              <p id="scmPdfNote" class="scm-hint" role="status" aria-live="polite"></p>
+              <div id="scmPdfErr" class="scm-err" role="alert" hidden></div>
+            </div>
+            <div class="scm-card">
+              <h2 class="scm-h">Syncro note</h2>
+              <p class="scm-hint">A private note with counts only: no names, no programs, no paths.</p>
+              <p id="scmNoteSubject" class="scm-note-subj"></p>
+              <pre id="scmNoteText" class="scm-pre" tabindex="0" aria-label="The note as it would be sent" hidden></pre>
+              <p id="scmNoteWhy" class="scm-hint"></p>
+              <div class="scm-row"><button id="scmSendNote" class="btn" type="button" hidden>Add this note to the ticket</button></div>
+              <p id="scmNoteDone" class="scm-hint" role="status" aria-live="polite"></p>
+              <div id="scmNoteErr" class="scm-err" role="alert" hidden></div>
+            </div>
+          </div>
+          <div class="scm-foot">
+            <p>Finishing closes the job. Closed jobs are deleted from the stick 90 days later.</p>
+            <div class="scm-row"><button id="scmBackResults" class="btn btn--ghost" type="button">Back to the results</button><button id="scmFinish" class="btn btn--primary" type="button">Finish the job</button></div>
+          </div>
+          <div id="scmFinishErr" class="scm-err" role="alert" hidden></div>
+        </div>
+
+        <!-- Library (another builder fills #scamLibRoot from scam-library-ui.js) -->
+        <div id="scmLibView" class="scm-step" hidden>
+          <div class="scm-row"><button id="scmLibBack" class="btn btn--ghost" type="button">Back to the job</button></div>
+          <!-- Scam library and safe phrase cards: rendered by scam-library-ui.js. Leave empty here. -->
+          <div id="scamLibRoot" hidden></div>
+        </div>
+      </div>
     </section>
 
     <!-- ================= BATTERY ================= -->
@@ -3238,6 +3469,8 @@
   <script defer src="bootdrive-rescue-ui.js"></script>
   <script defer src="menustick-ui.js"></script>
     <script defer src="bootrepair-ui.js"></script>
+    <script defer src="scam-ui.js"></script>
+    <script defer src="scam-library-ui.js"></script>
     <script defer src="rescue-suggest.js"></script>
     <script defer src="rescue-ui.js"></script>
     <script defer src="app.js"></script>
