@@ -10,7 +10,7 @@
 #   rescue - the customer's PC is started from a WinPE stick (Medicat "Mini
 #            Windows 10" and the like; SystemDrive X:, MiniNT key present).
 #
-# Modes: scan | run | format | cleanup | console | check | checktidy
+# Modes: scan | run | format | cleanup | console | check | checktidy | repairfiles
 #   scan     reads only. JSON on stdout. Lists Windows installs and their boot
 #            partition, with an identity record main keeps to itself.
 #   run      re-checks everything against the identity main passes back, then
@@ -27,11 +27,17 @@
 #            the customer's disk; the only native tools are reg.exe and
 #            bcdedit.exe, on those copies.
 #   checktidy unloads the check's two fixed hive mounts and removes leftover
-#            check workspaces (after a killed or abandoned check). Counts only.
+#            check workspaces and file-repair scratch folders (after a killed or
+#            abandoned check or file repair). Counts only.
+#   repairfiles bench only, CHANGES THE CUSTOMER'S DISK: "Repair Windows files".
+#            Re-checks the identity and every gate itself, mounts a Windows ISO
+#            read-only, runs DISM /RestoreHealth offline against the disk with
+#            that ISO as the only source, then SFC offline; dismounts and tidies.
 #
 # Output conventions (ps-runner): one JSON object on stdout; progress on stderr
 # as "@@STEP@@<step>: <plain words>" and markers "@@STEP@@#letter L {guid}",
-# "@@STEP@@#letter-removed", "@@STEP@@#writing".
+# "@@STEP@@#letter-removed", "@@STEP@@#writing", "@@STEP@@#iso-mounted",
+# "@@STEP@@#iso-released".
 #
 # Safety: every side effect goes through a small wrapper (Invoke-Native,
 # Add-TempLetter, Remove-TempLetter, Copy-EspBackup, Format-EspVolume,
@@ -60,7 +66,8 @@ param(
   [string]$Bench = '1',
   [string]$SameAsWin = '0',
   [string]$Letter = '',
-  [string]$VolumeGuid = ''
+  [string]$VolumeGuid = '',
+  [string]$IsoPath = ''
 )
 
 $script:EspType = '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
@@ -1532,7 +1539,7 @@ function Get-EnvInfo {
   if (('' + $BackupRoot) -match '^([A-Za-z]):\\') { $bl = $Matches[1].ToUpper() }
   $caps = @{ supportsBootex = $false; supportsOffline = $false }
   $ver = ''
-  if ((Test-ToolPresent 'bcdboot.exe') -and @('check', 'checktidy') -notcontains $Mode) {
+  if ((Test-ToolPresent 'bcdboot.exe') -and @('check', 'checktidy', 'repairfiles') -notcontains $Mode) {
     $h = Invoke-Native 'bcdboot.exe' @('/?')
     $caps = Get-BcdbootCaps ($h.out -join "`n")
     try { $ver = Get-CleanText (Get-Item -LiteralPath ([IO.Path]::Combine($script:Sys32, 'bcdboot.exe'))).VersionInfo.FileVersion } catch { }
@@ -2133,9 +2140,11 @@ function Get-CheckDirOwner {
 # the folder is protected, so a folder with anything in it once protected is
 # not used.
 function New-CheckWorkspace {
+  param([string]$Prefix = 'tm-wincheck-')
+  if (@('tm-wincheck-', 'tm-winfiles-') -cnotcontains $Prefix) { return '' }
   $root = Get-CheckTempRoot
   if (-not $root) { return '' }
-  $dir = [IO.Path]::Combine($root, 'tm-wincheck-' + [guid]::NewGuid().ToString('N'))
+  $dir = [IO.Path]::Combine($root, $Prefix + [guid]::NewGuid().ToString('N'))
   try {
     [void][IO.Directory]::CreateDirectory($dir)
     if (-not (Protect-CheckDir $dir)) { throw 'not protected' }
@@ -2191,7 +2200,11 @@ function Invoke-CheckTidy {
     if (Dismount-CheckHive $h) { $r.hives++ } else { $r.left++ }
   }
   foreach ($f in @(Get-CheckFolders)) {
-    if (Remove-CheckWorkspace $f) { $r.folders++ } else { $r.left++ }
+    # A file repair's scratch folder has DISM's own sub-folders in it: the
+    # bounded deep remover. A check's workspace never has any.
+    $gone = $false
+    if ((($f -split '\\')[-1]) -match $script:FilesPattern) { $gone = Remove-FilesScratch $f } else { $gone = Remove-CheckWorkspace $f }
+    if ($gone) { $r.folders++ } else { $r.left++ }
   }
   if ($r.left -gt 0) { $r.ok = $false }
   return $r
@@ -3481,6 +3494,9 @@ function Invoke-Check {
           }
         }
       } catch { Set-RowUnread $row 'io' }
+      # Facts for "Repair Windows files" (Stage 3): main decides from these
+      # whether to offer it. They never make the check fail.
+      try { $res.facts = Get-CheckFacts $L $m $res.pendingXml } catch { $res.facts = New-CheckFacts }
       $row = $rows['restore']
       try {
         $sc2 = Get-ShadowCopyInfo ('' + $m.win.volPath) 15000
@@ -3502,6 +3518,955 @@ function Invoke-Check {
   $res.rows = @($script:CheckRowIds | ForEach-Object { $rows[$_] })
   $res.limited = @($limited | Select-Object -Unique)
   $res.ms = [int][math]::Round(([DateTime]::UtcNow - $t0).TotalMilliseconds)
+  return $res
+}
+
+# ---------------------------------------------------------------------------
+# Repair Windows files (Stage 3 of Check this Windows; bench only)
+# ---------------------------------------------------------------------------
+# The one part of Check this Windows that CHANGES THE CUSTOMER'S DISK. Windows'
+# own file repair is run offline against the disk in the caddy: DISM
+# /Cleanup-Image /RestoreHealth with a Windows ISO from the installer library
+# as its only source (/LimitAccess), then SFC /offbootdir /offwindir. Every
+# gate the check used is tested again here, from the disk itself: nothing main
+# or the page decided is trusted. The ISO is mounted read-only and dismounted
+# in finally; DISM's scratch folder lives on the bench PC and is removed in
+# finally. DISM is never stopped part-way (after a cancel "the image state is
+# unknown"); the only kill is the 3-hour limit per tool. The tools' own output
+# goes back to main in the JSON (tail) only: never on stderr, never in a log.
+# Each wrapper is at column 0 so the tests can replace it with a stub.
+
+$script:FilesPattern = '^tm-winfiles-[0-9a-f]{32}\z'
+$script:FilesMinFree = [int64]4294967296
+$script:FilesLimitSec = 10800
+$script:FilesPollMs = 2000
+$script:FilesTickSec = 30
+$script:FilesMaxDepth = 8
+$script:FilesMaxEntries = 20000
+$script:LongProc = $null
+$script:LongUntil = [DateTime]::MaxValue
+$script:LongTool = ''
+
+# -IsoPath: a drive path to a .iso file, no quotes or wildcards, no . or .. parts.
+function Test-IsoPathArg {
+  param([string]$Path)
+  $s = '' + $Path
+  if ($s -cnotmatch '^[A-Za-z]:\\[^"*?<>|]*\.[Ii][Ss][Oo]\z') { return $false }
+  if ($s -match '\\\.{1,2}(\\|$)') { return $false }
+  if ($s.Length -gt 400) { return $false }
+  return $true
+}
+
+# Like Test-CancelRequested, but also once the disk is being changed: DISM is
+# never stopped, so a Stop pressed during DISM is honoured after it, by not
+# starting SFC.
+function Test-StopRequested {
+  if (-not $CancelFile) { return $false }
+  try { return [IO.File]::Exists($CancelFile) } catch { return $false }
+}
+
+# The default facts: everything unknown (and so refused where that matters).
+function New-CheckFacts {
+  return [ordered]@{ hibernated = 'unknown'; dirty = 'unknown'; freeGB = -1; benchFreeGB = -1; pendingXml = $false; conversion = 'unknown'; dism = $false; sfc = $false; budget = 'ok' }
+}
+
+# The facts main needs after a check to say whether "Repair Windows files" can
+# be offered (design 4.3). Each read uses what is left of the check's own time;
+# with under 2 seconds left the disk reads are skipped and budget is 'out'.
+function Get-CheckFacts {
+  param([string]$L, $M, $PendingXml)
+  $f = New-CheckFacts
+  try { $f.pendingXml = [bool]$PendingXml } catch { }
+  try { $f.dism = [bool](Test-ToolPresent 'dism.exe') } catch { }
+  try { $f.sfc = [bool](Test-ToolPresent 'sfc.exe') } catch { }
+  try { if ($M -and $M.win -and $null -ne $M.win.free -and [int64]$M.win.free -ge 0) { $f.freeGB = [int64][math]::Floor([int64]$M.win.free / 1GB) } } catch { }
+  try { $bf = [int64](Get-WorkspaceFree (Get-CheckTempRoot)); if ($bf -ge 0) { $f.benchFreeGB = [int64][math]::Floor($bf / 1GB) } } catch { }
+  if ((Get-CheckBudget $script:CheckDeadline 0) -lt 2000) { $f.budget = 'out'; return $f }
+  try { $f.hibernated = Get-HibernateState $L } catch { }
+  try { $f.dirty = Get-DirtyState $L (Get-CheckBudget $script:CheckDeadline 15000) } catch { }
+  try { $f.conversion = Get-ConversionState $L (Get-CheckBudget $script:CheckDeadline 15000) } catch { }
+  foreach ($k in @('hibernated', 'dirty')) { if (@('yes', 'no', 'unknown') -notcontains $f[$k]) { $f[$k] = 'unknown' } }
+  if (@('none', 'off', 'busy', 'unknown') -notcontains $f.conversion) { $f.conversion = 'unknown' }
+  return $f
+}
+
+# Is a hibernation or Fast Start-up image still live on this Windows? From the
+# first four bytes of hiberfil.sys (design 4.3; the values are from memory and
+# bench step 52 must confirm them). Fails closed: anything not recognised as
+# used up or absent is 'unknown', which refuses. yes | no | unknown
+function Get-HibernateState {
+  param([string]$L)
+  if ($L -cnotmatch '^[C-WYZ]\z') { return 'unknown' }
+  $h = Read-FileHead ($L + ':\hiberfil.sys') 4 5000
+  if ($h.state -eq 'missing') { return 'no' }
+  if ($h.state -ne 'ok') { return 'unknown' }
+  if ([int64]$h.length -eq 0) { return 'no' }
+  $b = [byte[]]@($h.bytes)
+  if ($b.Length -lt 4) { return 'unknown' }
+  $b = $b[0..3]
+  $is = { param([int[]]$x) for ($i = 0; $i -lt 4; $i++) { if ([int]$b[$i] -ne $x[$i]) { return $false } }; return $true }
+  if (& $is @(0, 0, 0, 0)) { return 'no' }
+  if ((& $is @(0x57, 0x41, 0x4B, 0x45)) -or (& $is @(0x77, 0x61, 0x6B, 0x65))) { return 'no' }
+  foreach ($x in @(@(0x48, 0x49, 0x42, 0x52), @(0x68, 0x69, 0x62, 0x72), @(0x52, 0x53, 0x54, 0x52), @(0x72, 0x73, 0x74, 0x72))) { if (& $is $x) { return 'yes' } }
+  return 'unknown'
+}
+
+# The volume's dirty flag (chkdsk wanted), time-limited. yes | no | unknown.
+function Get-DirtyState {
+  param([string]$L, [int]$TimeoutMs = 15000)
+  if ($L -cnotmatch '^[C-WYZ]\z') { return 'unknown' }
+  $o = [hashtable]::Synchronized(@{ state = ''; done = $false })
+  $sc = @'
+  param($L, $Out)
+  try {
+    $v = @(Get-CimInstance -ClassName Win32_Volume -Filter ("DriveLetter='" + $L + ":'") -ErrorAction Stop)
+    if ($v.Count -ne 1 -or $null -eq $v[0].DirtyBitSet) { return }
+    if ([bool]$v[0].DirtyBitSet) { $Out.state = 'yes' } else { $Out.state = 'no' }
+    $Out.done = $true
+  } catch { }
+'@
+  $done = Invoke-TimeLimited $sc @($L, $o) $TimeoutMs
+  if (-not $done) { $script:CheckThreadLeft = $true; return 'unknown' }
+  if (-not $o.done) { return 'unknown' }
+  if (@('yes', 'no') -notcontains ('' + $o.state)) { return 'unknown' }
+  return ('' + $o.state)
+}
+
+# BitLocker conversion (encrypting, decrypting, or paused part-way), time-limited.
+# none (no BitLocker on this PC or volume) | off (fully on or fully off) | busy | unknown.
+# A missing class or namespace is 'none' (Home editions have no BitLocker WMI);
+# a timeout or any other failure is 'unknown', which refuses (bitlocker-busy).
+function Get-ConversionState {
+  param([string]$L, [int]$TimeoutMs = 15000)
+  if ($L -cnotmatch '^[C-WYZ]\z') { return 'unknown' }
+  $o = [hashtable]::Synchronized(@{ state = ''; code = -1; done = $false })
+  $sc = @'
+  param($L, $Out)
+  try {
+    $v = @(Get-CimInstance -Namespace 'root/cimv2/Security/MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -Filter ("DriveLetter='" + $L + ":'") -ErrorAction Stop)
+    if ($v.Count -eq 0) { $Out.state = 'none'; $Out.done = $true; return }
+    if ($v.Count -ne 1) { return }
+    $cs = $null
+    try { $x = Invoke-CimMethod -InputObject $v[0] -MethodName GetConversionStatus -ErrorAction Stop; if ($null -ne $x -and [int]$x.ReturnValue -eq 0) { $cs = $x.ConversionStatus } } catch { }
+    if ($null -eq $cs) { $cs = $v[0].ConversionStatus }
+    if ($null -eq $cs) { return }
+    $Out.code = [int]$cs; $Out.state = 'read'; $Out.done = $true
+  } catch {
+    $e = $_.Exception
+    while ($e.InnerException) { $e = $e.InnerException }
+    $n = ''
+    try { $n = '' + $e.NativeErrorCode } catch { }
+    if (-not $n) { try { $n = '' + $e.ErrorCode } catch { } }
+    if (@('InvalidNamespace', 'InvalidClass', 'NotFound') -contains $n) { $Out.state = 'none'; $Out.done = $true }
+  }
+'@
+  $done = Invoke-TimeLimited $sc @($L, $o) $TimeoutMs
+  if (-not $done) { $script:CheckThreadLeft = $true; return 'unknown' }
+  if (-not $o.done) { return 'unknown' }
+  if (('' + $o.state) -eq 'none') { return 'none' }
+  if (('' + $o.state) -ne 'read') { return 'unknown' }
+  $c = [int]$o.code
+  if ($c -eq 0 -or $c -eq 1) { return 'off' }
+  if ($c -ge 2 -and $c -le 5) { return 'busy' }
+  return 'unknown'
+}
+
+# DISM's scratch folder: %SystemRoot%\Temp\tm-winfiles-<32 hex>, protected like
+# a check workspace. '' when it cannot be made that way.
+function New-FilesScratch {
+  return (New-CheckWorkspace 'tm-winfiles-')
+}
+
+# Deletes a file repair's scratch folder with everything in it (DISM makes
+# sub-folders there). Only a folder directly in %SystemRoot%\Temp whose name
+# matches tm-winfiles-<32 hex>, owned by Administrators or SYSTEM, and not a
+# link. At most 8 levels and 20,000 entries. A link inside is never entered,
+# followed or removed: it is left, and the answer is false (checktidy tries
+# again later). True when the folder is gone.
+function Remove-FilesScratch {
+  param([string]$Dir)
+  try {
+    $d = ('' + $Dir).TrimEnd('\', '/')
+    if (-not $d) { return $false }
+    $name = ($d -split '[\\/]')[-1]
+    if ($name -cnotmatch $script:FilesPattern) { return $false }
+    $root = Get-CheckTempRoot
+    if (-not $root -or $d.Substring(0, $d.Length - $name.Length).TrimEnd('\', '/') -ne $root.TrimEnd('\', '/')) { return $false }
+    if (-not [IO.Directory]::Exists($d)) { return $true }
+    $di = New-Object IO.DirectoryInfo($d)
+    if (($di.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
+    if (@('S-1-5-32-544', 'S-1-5-18') -notcontains (Get-CheckDirOwner $d)) { return $false }
+    $budget = @{ n = 0 }
+    $all = Remove-FilesTree $di 1 $budget
+    if (-not $all) { return $false }
+    [IO.Directory]::Delete($d, $false)
+    return (-not [IO.Directory]::Exists($d))
+  } catch { return $false }
+}
+
+# The inside of Remove-FilesScratch: files, then sub-folders depth-first.
+function Remove-FilesTree {
+  param($Di, [int]$Depth, $Budget)
+  if ($Depth -gt $script:FilesMaxDepth) { return $false }
+  $items = @()
+  try { $items = @($Di.GetFileSystemInfos()) } catch { return $false }
+  foreach ($f in $items) {
+    $Budget.n++
+    if ($Budget.n -gt $script:FilesMaxEntries) { return $false }
+    $at = $f.Attributes
+    $isDir = (($at -band [IO.FileAttributes]::Directory) -ne 0)
+    # A link is never entered, followed or removed: it is left, and so is the folder.
+    if (($at -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
+    if ($isDir) {
+      if (-not (Remove-FilesTree $f ($Depth + 1) $Budget)) { return $false }
+      try { [IO.Directory]::Delete($f.FullName, $false) } catch { return $false }
+    } else {
+      try { $f.Attributes = [IO.FileAttributes]::Normal; $f.Delete() } catch { return $false }
+    }
+  }
+  return $true
+}
+
+# The family a build belongs to for choosing a source (design 4.4; the table is
+# a guess until bench step 16): builds that take the same updates.
+function Get-BuildFamily {
+  param([int]$Build)
+  if ($Build -ge 19041 -and $Build -le 19045) { return 19041 }
+  if ($Build -eq 22621 -or $Build -eq 22631) { return 22621 }
+  if ($Build -eq 26100 -or $Build -eq 26200 -or $Build -eq 26300) { return 26100 }
+  return $Build
+}
+
+# The image list of a WIM or ESD file, from its XML block (a copy of inspect.ps1's
+# Read-WimXml; nothing is decompressed and DISM is not used). Read with DTDs
+# refused; an edition name that is not plain letters and digits is dropped.
+# @(@{ index; edition; arch; build; ubr; lang }), empty when it cannot be read.
+function Read-WimXmlForRepair {
+  param([string]$File)
+  $o = [hashtable]::Synchronized(@{ text = ''; done = $false })
+  $sc = @'
+  param($File, $Out)
+  $fs = $null
+  try {
+    $fs = [IO.File]::Open($File, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+    $hdr = New-Object byte[] 208
+    if ($fs.Read($hdr, 0, 208) -ne 208) { return }
+    if ([Text.Encoding]::ASCII.GetString($hdr, 0, 5) -ne 'MSWIM') { return }
+    $sizeBytes = New-Object byte[] 8
+    [Array]::Copy($hdr, 72, $sizeBytes, 0, 7)
+    $size = [BitConverter]::ToInt64($sizeBytes, 0)
+    $offset = [BitConverter]::ToInt64($hdr, 80)
+    if ($size -le 0 -or $size -gt 64MB -or $offset -le 0 -or ($offset + $size) -gt $fs.Length) { return }
+    $buf = New-Object byte[] $size
+    [void]$fs.Seek($offset, [IO.SeekOrigin]::Begin)
+    $read = 0
+    while ($read -lt $size) { $n = $fs.Read($buf, $read, [int]($size - $read)); if ($n -le 0) { break }; $read += $n }
+    $Out.text = ([Text.Encoding]::Unicode.GetString($buf, 0, $read)).TrimStart([char]0xFEFF)
+    $Out.done = $true
+  } catch { } finally { if ($fs) { $fs.Dispose() } }
+'@
+  $done = Invoke-TimeLimited $sc @($File, $o) 30000
+  if (-not $done) { $script:CheckThreadLeft = $true; return @() }
+  if (-not $o.done) { return @() }
+  return @(ConvertFrom-WimXmlForRepair ('' + $o.text))
+}
+
+# The XML text of a WIM image list to image records (pure; the tests feed it).
+function ConvertFrom-WimXmlForRepair {
+  param([string]$Text)
+  $images = @()
+  if (-not $Text) { return @() }
+  $xml = $null
+  try {
+    $st = New-Object System.Xml.XmlReaderSettings
+    $st.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
+    $st.XmlResolver = $null
+    $rd = [System.Xml.XmlReader]::Create((New-Object IO.StringReader($Text)), $st)
+    $xml = New-Object System.Xml.XmlDocument
+    $xml.XmlResolver = $null
+    $xml.Load($rd)
+    $rd.Close()
+  } catch { return @() }
+  $archNames = @{ '0' = 'x86'; '9' = 'x64'; '12' = 'arm64' }
+  foreach ($im in @($xml.SelectNodes('/WIM/IMAGE'))) {
+    try {
+      $w = $im.SelectSingleNode('WINDOWS')
+      if (-not $w) { continue }
+      $idx = '' + $im.GetAttribute('INDEX')
+      if ($idx -cnotmatch '^[1-9][0-9]{0,2}\z') { continue }
+      $ed = '' + $w.SelectSingleNode('EDITIONID').InnerText
+      if ($ed -cnotmatch '^[A-Za-z0-9]{1,40}\z') { $ed = '' }
+      $ar = '' + $w.SelectSingleNode('ARCH').InnerText
+      if ($archNames.ContainsKey($ar)) { $ar = $archNames[$ar] } else { $ar = 'unknown' }
+      $b = '' + $w.SelectSingleNode('VERSION/BUILD').InnerText
+      $u = '' + $w.SelectSingleNode('VERSION/SPBUILD').InnerText
+      $lg = ''
+      $dn = $w.SelectSingleNode('LANGUAGES/DEFAULT')
+      if ($dn) { $lg = '' + $dn.InnerText }
+      if (-not $lg) { $ln = $w.SelectSingleNode('LANGUAGES/LANGUAGE'); if ($ln) { $lg = '' + $ln.InnerText } }
+      if ($lg -cnotmatch '^[a-z]{2}-[A-Z]{2}\z') { $lg = '' }
+      $images += @{ index = [int]$idx; edition = $ed; arch = $ar; build = $(if ($b -cmatch '^\d{1,6}\z') { [int]$b } else { 0 }); ubr = $(if ($u -cmatch '^\d{1,6}\z') { [int]$u } else { -1 }); lang = $lg }
+    } catch { continue }
+  }
+  return @($images)
+}
+
+# The image to repair from (design 4.4; pure): same edition, processor type and
+# family; then the same build, the nearest update level, the higher one, the
+# lowest index. $null when none qualifies.
+function Select-RepairIndex {
+  param($Images, $Cust)
+  if (-not $Cust) { return $null }
+  $ce = '' + $Cust.edition; $ca = '' + $Cust.arch; $cb = [int]$Cust.build; $cu = [int]$Cust.ubr
+  if (-not $ce -or $cb -le 0 -or @('x64', 'arm64', 'x86') -notcontains $ca) { return $null }
+  $fam = Get-BuildFamily $cb
+  $ok = @(@($Images) | Where-Object { $_ -and $_.edition -and [string]::Equals(('' + $_.edition), $ce, [StringComparison]::OrdinalIgnoreCase) -and ('' + $_.arch) -eq $ca -and [int]$_.build -gt 0 -and (Get-BuildFamily ([int]$_.build)) -eq $fam })
+  if ($ok.Count -eq 0) { return $null }
+  $best = $null; $bk = $null
+  foreach ($x in $ok) {
+    $k = @($(if ([int]$x.build -eq $cb) { 0 } else { 1 }), [math]::Abs([int]$x.ubr - $cu), (-1 * [int]$x.ubr), [int]$x.index)
+    if ($null -eq $best) { $best = $x; $bk = $k; continue }
+    for ($i = 0; $i -lt 4; $i++) { if ($k[$i] -lt $bk[$i]) { $best = $x; $bk = $k; break }; if ($k[$i] -gt $bk[$i]) { break } }
+  }
+  return $best
+}
+
+# The DISM and SFC command lines, element by element (design 4.5). Every part is
+# checked: no spaces, quotes or other characters a command line could misread.
+# @() when anything does not fit.
+function Get-DismArgs {
+  param([string]$L, [string]$M, [string]$Kind, $Index, [string]$Scratch)
+  if ($L -cnotmatch '^[C-WYZ]\z' -or $M -cnotmatch '^[C-WYZ]\z' -or $L -eq $M) { return @() }
+  if (@('wim', 'esd') -cnotcontains $Kind) { return @() }
+  if (('' + $Index) -cnotmatch '^[1-9][0-9]{0,2}\z') { return @() }
+  if (('' + $Scratch) -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9\\._-]+\\tm-winfiles-[0-9a-f]{32}\z') { return @() }
+  $a = @('/English', ('/Image:' + $L + ':\'), '/Cleanup-Image', '/RestoreHealth', ('/Source:' + $Kind + ':' + $M + ':\sources\install.' + $Kind + ':' + $Index), '/LimitAccess', ('/ScratchDir:' + $Scratch), ('/LogPath:' + $Scratch + '\dism.log'), '/NoRestart')
+  foreach ($x in $a) { if ($x -cnotmatch '^[A-Za-z0-9:\\._/-]+\z') { return @() } }
+  return $a
+}
+
+function Get-SfcArgs {
+  param([string]$L, [string]$Scratch)
+  if ($L -cnotmatch '^[C-WYZ]\z') { return @() }
+  if (('' + $Scratch) -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9\\._-]+\\tm-winfiles-[0-9a-f]{32}\z') { return @() }
+  $a = @('/scannow', ('/offbootdir=' + $L + ':\'), ('/offwindir=' + $L + ':\Windows'), ('/offlogfile=' + $Scratch + '\sfc.log'))
+  foreach ($x in $a) { if ($x -cnotmatch '^[A-Za-z0-9:\\._/=-]+\z') { return @() } }
+  return $a
+}
+
+# The ISO wrappers. Each cmdlet runs in its own time-limited runspace.
+# Get-IsoImage: attached | detached | unknown
+function Get-IsoImage {
+  param([string]$Path)
+  $o = [hashtable]::Synchronized(@{ state = ''; done = $false })
+  $sc = @'
+  param($Path, $Out)
+  try { $i = Get-DiskImage -ImagePath $Path -ErrorAction Stop; if ($i.Attached) { $Out.state = 'attached' } else { $Out.state = 'detached' }; $Out.done = $true } catch { }
+'@
+  $done = Invoke-TimeLimited $sc @($Path, $o) 15000
+  if (-not $done) { $script:CheckThreadLeft = $true; return 'unknown' }
+  if (-not $o.done -or @('attached', 'detached') -notcontains ('' + $o.state)) { return 'unknown' }
+  return ('' + $o.state)
+}
+
+# Mounts the ISO read-only. True when Windows said it did.
+function Mount-IsoReadOnly {
+  param([string]$Path)
+  $o = [hashtable]::Synchronized(@{ done = $false })
+  $sc = @'
+  param($Path, $Out)
+  try { $null = Mount-DiskImage -ImagePath $Path -Access ReadOnly -PassThru -ErrorAction Stop; $Out.done = $true } catch { }
+'@
+  $done = Invoke-TimeLimited $sc @($Path, $o) 60000
+  if (-not $done) { $script:CheckThreadLeft = $true; return $false }
+  return [bool]$o.done
+}
+
+# The drive letter Windows gave the mounted ISO, or ''.
+function Get-IsoLetter {
+  param([string]$Path)
+  $o = [hashtable]::Synchronized(@{ letter = '' })
+  $sc = @'
+  param($Path, $Out)
+  try { $v = Get-DiskImage -ImagePath $Path -ErrorAction Stop | Get-Volume -ErrorAction Stop; if ($v -and $v.DriveLetter) { $Out.letter = ('' + $v.DriveLetter).ToUpper() } } catch { }
+'@
+  $done = Invoke-TimeLimited $sc @($Path, $o) 15000
+  if (-not $done) { $script:CheckThreadLeft = $true; return '' }
+  $l = '' + $o.letter
+  if ($l -cnotmatch '^[A-Z]\z') { return '' }
+  return $l
+}
+
+function Dismount-IsoImage {
+  param([string]$Path)
+  $o = [hashtable]::Synchronized(@{ done = $false })
+  $sc = @'
+  param($Path, $Out)
+  try { $null = Dismount-DiskImage -ImagePath $Path -ErrorAction Stop; $Out.done = $true } catch { }
+'@
+  $done = Invoke-TimeLimited $sc @($Path, $o) 60000
+  if (-not $done) { $script:CheckThreadLeft = $true; return $false }
+  return [bool]$o.done
+}
+
+# The disk number that holds a drive letter, or -1 (no partition: a mounted ISO
+# is a virtual CD drive; or it cannot be read).
+function Get-IsoDiskNumber {
+  param([string]$Letter)
+  if ($Letter -cnotmatch '^[A-Za-z]\z') { return -1 }
+  $o = [hashtable]::Synchronized(@{ n = -1 })
+  $sc = @'
+  param($Letter, $Out)
+  try { $p = @(Get-Partition -DriveLetter $Letter -ErrorAction Stop); if ($p.Count -eq 1) { $Out.n = [int]$p[0].DiskNumber } } catch { }
+'@
+  $done = Invoke-TimeLimited $sc @($Letter, $o) 15000
+  if (-not $done) { $script:CheckThreadLeft = $true; return -1 }
+  return [int]$o.n
+}
+
+function Test-IsoFile {
+  param([string]$Path)
+  try { return [IO.File]::Exists($Path) } catch { return $false }
+}
+
+# sources\install.wim, else install.esd, on the mounted ISO. @{ kind = wim | esd | swm | ''; path }
+function Get-IsoImageFile {
+  param([string]$M)
+  if ($M -cnotmatch '^[A-Z]\z') { return @{ kind = ''; path = '' } }
+  foreach ($k in @('wim', 'esd', 'swm')) {
+    $p = $M + ':\sources\install.' + $k
+    try { if ([IO.File]::Exists($p)) { return @{ kind = $k; path = $p } } } catch { }
+  }
+  return @{ kind = ''; path = '' }
+}
+
+# Starts a tool with its output redirected to files (the pattern inspect.ps1
+# uses). The process object, or $null.
+function Start-ToolProcess {
+  param([string]$Full, [string[]]$ArgList, [string]$Out, [string]$Err)
+  return (Start-Process -FilePath $Full -ArgumentList $ArgList -RedirectStandardOutput $Out -RedirectStandardError $Err -WindowStyle Hidden -PassThru -ErrorAction Stop)
+}
+
+# Ends a tool's whole process tree (the 3-hour limit only).
+function Stop-ToolTree {
+  param($Proc)
+  $id = -1
+  try { $id = [int]$Proc.Id } catch { }
+  if ($id -gt 0) { [void](Invoke-Native 'taskkill.exe' @('/PID', ('' + $id), '/T', '/F')) }
+  try { [void]$Proc.WaitForExit(60000) } catch { }
+}
+
+# The last percentage in a tool's output file so far (shared read), or -1.
+function Get-ToolPercent {
+  param([string]$File)
+  $t = Read-ToolText $File 8192
+  if (-not $t) { return -1 }
+  $ms = [regex]::Matches($t, '(\d{1,3})(\.\d)?\s*%')
+  if ($ms.Count -eq 0) { return -1 }
+  $v = [int]$ms[$ms.Count - 1].Groups[1].Value
+  if ($v -gt 100) { return -1 }
+  return $v
+}
+
+# A tool's output file as text (the last MaxBytes of it), read with full sharing:
+# UTF-16 when it has NUL bytes, otherwise the OEM code page. '' when unreadable.
+function Read-ToolText {
+  param([string]$File, [int]$MaxBytes = 262144)
+  $fs = $null
+  try {
+    if (-not $File) { return '' }
+    $fs = New-Object IO.FileStream($File, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    $len = [int64]$fs.Length
+    $start = [int64]0
+    if ($len -gt [int64]$MaxBytes) { $start = $len - [int64]$MaxBytes }
+    if ($start % 2 -ne 0) { $start++ }
+    [void]$fs.Seek($start, [IO.SeekOrigin]::Begin)
+    $want = [int]($len - $start)
+    $buf = New-Object byte[] $want
+    $got = 0
+    while ($got -lt $want) { $n = $fs.Read($buf, $got, $want - $got); if ($n -le 0) { break }; $got += $n }
+    $nul = $false
+    for ($i = 0; $i -lt $got; $i++) { if ($buf[$i] -eq 0) { $nul = $true; break } }
+    if ($nul) { return [Text.Encoding]::Unicode.GetString($buf, 0, $got).TrimStart([char]0xFEFF) }
+    $enc = $null
+    try { $enc = [Text.Encoding]::GetEncoding([Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage) } catch { $enc = [Text.Encoding]::ASCII }
+    return $enc.GetString($buf, 0, $got)
+  } catch { return '' } finally { if ($fs) { $fs.Dispose() } }
+}
+
+# What the page may show behind "Show what Windows said": the last 20 lines,
+# at most 2000 characters, printable ASCII only. Never logged.
+function Read-ToolTail {
+  param([string]$File)
+  $t = Read-ToolText $File 65536
+  if (-not $t) { return '' }
+  $s = Limit-Output @($t -split '[\r\n]+')
+  $s = $s -replace '[^\x0A\x20-\x7E]', ' '
+  if ($s.Length -gt 2000) { $s = $s.Substring($s.Length - 2000) }
+  return $s
+}
+
+# Runs one tool for up to LimitSec (design 4.5). Nothing but the tool ending or
+# the limit leaves the wait: the progress line and the output read are each in
+# try/catch, so a closed pipe (the app was closed) never jumps out while DISM
+# or SFC is still writing. @{ exit; outFile; timedOut; minutes; started }
+function Invoke-NativeLong {
+  param([string]$Exe, [string[]]$ArgList, [string]$Scratch, [string]$Tool, [int]$LimitSec)
+  $r = @{ exit = -1; outFile = ''; timedOut = $false; minutes = 0; started = $false }
+  if ($Exe -cnotmatch '^[A-Za-z0-9_-]+\.exe\z' -or $Tool -cnotmatch '^[a-z]{1,8}\z') { return $r }
+  if (-not (Test-ToolPresent $Exe)) { return $r }
+  $full = [IO.Path]::Combine($script:Sys32, $Exe)
+  $out = [IO.Path]::Combine($Scratch, $Tool + '.out')
+  $err = [IO.Path]::Combine($Scratch, $Tool + '.err')
+  $r.outFile = $out
+  $t0 = [DateTime]::UtcNow
+  $p = $null
+  try { $p = Start-ToolProcess $full $ArgList $out $err } catch { $p = $null }
+  if (-not $p) { return $r }
+  $r.started = $true
+  # Reading the handle once now keeps the exit code readable later.
+  try { $null = $p.Handle } catch { }
+  $script:LongProc = $p
+  $script:LongTool = $Tool
+  $script:LongUntil = $t0.AddSeconds([math]::Max(1, $LimitSec))
+  $tick = $t0
+  while ($true) {
+    $ended = $false
+    try { $ended = [bool]$p.WaitForExit($script:FilesPollMs) } catch { try { Start-Sleep -Milliseconds $script:FilesPollMs } catch { }; try { $ended = [bool]$p.HasExited } catch { $ended = $false } }
+    if ($ended) { break }
+    $now = [DateTime]::UtcNow
+    if ($now -ge $script:LongUntil) {
+      try { Stop-ToolTree $p } catch { }
+      $r.timedOut = $true
+      break
+    }
+    if (($now - $tick).TotalSeconds -ge $script:FilesTickSec) {
+      $tick = $now
+      try {
+        $mins = [int][math]::Min(999, [math]::Floor(($now - $t0).TotalMinutes))
+        $txt = 'Still working: ' + $mins + ' min'
+        $pc = Get-ToolPercent $out
+        if ($pc -ge 0) { $txt += ', ' + $pc + '%' }
+        Write-Step $Tool $txt
+      } catch { }
+    }
+  }
+  if (-not $r.timedOut) {
+    try { $p.WaitForExit() } catch { }
+    $ec = $null
+    try { $ec = $p.ExitCode } catch { $ec = $null }
+    if ($null -ne $ec) { try { $r.exit = [int]$ec } catch { $r.exit = -1 } }
+  }
+  $r.minutes = [int][math]::Max(0, [math]::Min(999, [math]::Floor(([DateTime]::UtcNow - $t0).TotalMinutes)))
+  $gone = $false
+  try { $gone = [bool]$p.HasExited } catch { $gone = $false }
+  if ($gone) { $script:LongProc = $null }
+  return $r
+}
+
+# In finally: never dismount or delete anything while a tool may still be
+# writing to the customer's disk from them. Waits for it; the only kill is the
+# same 3-hour limit the tool started with.
+function Wait-LongProc {
+  $p = $script:LongProc
+  if ($null -eq $p) { return }
+  while ($true) {
+    $gone = $false
+    try { $gone = [bool]$p.HasExited } catch { $gone = $false }
+    if ($gone) { break }
+    try { if ([bool]$p.WaitForExit($script:FilesPollMs)) { break } } catch { try { Start-Sleep -Milliseconds $script:FilesPollMs } catch { } }
+    if ([DateTime]::UtcNow -ge $script:LongUntil) { try { Stop-ToolTree $p } catch { }; break }
+  }
+  $script:LongProc = $null
+}
+
+# DISM's answer as an outcome code, from its exit code (design 4.6); the counts
+# only refine a clean exit. @{ exit = 8 hex digits or ''; outcome }
+function Get-DismOutcome {
+  param([int]$Exit, [bool]$TimedOut, [bool]$Started, [int]$Found, [int]$Fixed)
+  if (-not $Started) { return @{ exit = ''; outcome = 'failed' } }
+  if ($TimedOut) { return @{ exit = ''; outcome = 'timeout' } }
+  $hex = '{0:X8}' -f [int]$Exit
+  $o = 'failed'
+  switch ($hex) {
+    '00000000' {
+      if ($Found -lt 0 -or $Fixed -lt 0) { $o = 'finished' }
+      elseif ($Found -eq 0) { $o = 'clean' }
+      elseif ($Fixed -ge $Found) { $o = 'repaired' }
+      else { $o = 'partly' }
+    }
+    { @('800F081F', '800F0906', '800F0907') -contains $_ } { $o = 'no-source' }
+    { @('800F0831', '80073712') -contains $_ } { $o = 'unfixed' }
+    '800F0830' { $o = 'unserviceable' }
+    { @('800F0823', '00000032') -contains $_ } { $o = 'version' }
+    { @('80070570', '0000045D', '8007045D', '00000015') -contains $_ } { $o = 'io-error' }
+    { @('00000070', '80070070') -contains $_ } { $o = 'disk-full' }
+  }
+  return @{ exit = $hex; outcome = $o }
+}
+
+# The last corruption summary written since DISM started (design 4.6): the
+# customer's CBS.log first, then DISM's own log in the scratch folder (bench
+# step 40 says which an offline run writes). Line times are the bench PC's
+# local time; 60 seconds of slack. @{ found; fixed }, -1 each when not read.
+function Read-CbsCounts {
+  param([string]$L, [datetime]$StartUtc, [string]$Scratch)
+  $since = $StartUtc.ToLocalTime().AddSeconds(-60)
+  $files = @()
+  if ($L -cmatch '^[C-WYZ]\z') { $files += ($L + ':\Windows\Logs\CBS\CBS.log') }
+  if ($Scratch) { $files += [IO.Path]::Combine($Scratch, 'dism.log') }
+  foreach ($f in $files) {
+    $t = $null
+    try { $t = Read-LogTail $f ([int64]4194304) 'cbs' 15000 } catch { $t = $null }
+    if (-not $t -or $t.state -ne 'ok') { continue }
+    $c = ConvertFrom-CbsCountLines @($t.lines) $since
+    if ($c.found -ge 0 -and $c.fixed -ge 0) { return $c }
+  }
+  return @{ found = -1; fixed = -1 }
+}
+
+# Pure: the last Detected / Repaired totals at or after Since. -1 each when
+# either is missing.
+function ConvertFrom-CbsCountLines {
+  param($Lines, [datetime]$Since)
+  $found = -1; $fixed = -1
+  foreach ($x in @($Lines)) {
+    if (-not $x) { continue }
+    $ln = '' + $x.t
+    $m = [regex]::Match($ln, '^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),')
+    if (-not $m.Success) { continue }
+    $at = [datetime]::MinValue
+    if (-not [datetime]::TryParseExact($m.Groups[1].Value, 'yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$at)) { continue }
+    if ($at -lt $Since) { continue }
+    $d = [regex]::Match($ln, 'Total Detected Corruption:\s*(\d{1,9})')
+    if ($d.Success) { $found = [int][math]::Min(99999, [int64]$d.Groups[1].Value) }
+    $p = [regex]::Match($ln, 'Total Repaired Corruption:\s*(\d{1,9})')
+    if ($p.Success) { $fixed = [int][math]::Min(99999, [int64]$p.Groups[1].Value) }
+  }
+  if ($found -lt 0 -or $fixed -lt 0) { return @{ found = -1; fixed = -1 } }
+  return @{ found = $found; fixed = $fixed }
+}
+
+# SFC's own log: distinct [SR] lines that could not be repaired, and that were.
+# @{ cannot; repaired }, -1 each when the log cannot be read.
+function Read-SfcCounts {
+  param([string]$LogFile)
+  $t = Read-ToolText $LogFile 4194304
+  if (-not $t) { return @{ cannot = -1; repaired = -1 } }
+  return (ConvertFrom-SfcLog $t)
+}
+
+function ConvertFrom-SfcLog {
+  param([string]$Text)
+  $cant = New-Object 'System.Collections.Generic.HashSet[string]'
+  $rep = New-Object 'System.Collections.Generic.HashSet[string]'
+  foreach ($ln in @(('' + $Text) -split '[\r\n]+')) {
+    $i = $ln.IndexOf('[SR]')
+    if ($i -lt 0) { continue }
+    $k = $ln.Substring($i).Trim()
+    if ($k.IndexOf('Cannot repair member file', [StringComparison]::OrdinalIgnoreCase) -ge 0) { [void]$cant.Add($k) }
+    elseif ($k.IndexOf('Repairing', [StringComparison]::OrdinalIgnoreCase) -ge 0) { [void]$rep.Add($k) }
+  }
+  return @{ cannot = [int][math]::Min(99999, $cant.Count); repaired = [int][math]::Min(99999, $rep.Count) }
+}
+
+# SFC's answer as an outcome code (design 4.6): its words reduced to letters,
+# checked against the counts from its log; with no words it recognises (a
+# bench PC in another language) the counts alone; disagreement is 'unknown'.
+function Get-SfcOutcome {
+  param([string]$Text, [int]$Cannot, [int]$Repaired, [bool]$TimedOut, [bool]$Started)
+  if (-not $Started) { return 'failed' }
+  if ($TimedOut) { return 'timeout' }
+  $s = (('' + $Text).ToLowerInvariant()) -replace '[^a-z]', ''
+  $w = ''
+  if ($s.Contains('systemrepairpending')) { $w = 'pending' }
+  elseif ($s.Contains('foundcorruptfilesbutwasunabletofix')) { $w = 'unfixed' }
+  elseif ($s.Contains('foundcorruptfilesandsuccessfullyrepaired')) { $w = 'fixed' }
+  elseif ($s.Contains('didnotfindanyintegrityviolations')) { $w = 'clean' }
+  elseif ($s.Contains('couldnotperformtherequestedoperation')) { $w = 'failed' }
+  if (-not $w) {
+    if ($Cannot -gt 0) { return 'unfixed' }
+    if ($Repaired -gt 0) { return 'fixed' }
+    return 'unknown'
+  }
+  if ($w -eq 'clean' -and ($Cannot -gt 0 -or $Repaired -gt 0)) { return 'unknown' }
+  if ($w -eq 'fixed' -and $Cannot -gt 0) { return 'unknown' }
+  if ($w -eq 'unfixed' -and $Cannot -eq 0) { return 'unknown' }
+  return $w
+}
+
+# Identity, the bench PC's own disk, and BitLocker, from a fresh inventory.
+# Used before the ISO, before DISM and again before SFC. @{ code; m; inv }
+function Test-FilesTarget {
+  param($P, $Ctx)
+  $no = { param($c) return @{ code = $c; m = $null; inv = $null } }
+  $inv = Get-Inventory
+  if (-not $inv) { return (& $no 'changed') }
+  if ($inv.code) { return (& $no ('' + $inv.code)) }
+  $m = Test-TargetMatch $P $inv $Ctx
+  if (-not $m.ok) { return (& $no ('' + $m.code)) }
+  # Never the bench PC's own Windows disk (Test-TargetMatch refuses it too).
+  if ($m.disk.isSystem -or $m.disk.isBoot) { return (& $no 'protected-disk') }
+  $sd = ('' + $Ctx.systemDrive).ToUpper()
+  foreach ($d in @($inv.disks)) {
+    foreach ($pt in @($d.parts)) {
+      if ($sd -and ('' + $pt.letter).ToUpper() -eq $sd -and [int]$d.number -eq [int]$m.disk.number) { return (& $no 'protected-disk') }
+    }
+  }
+  $bl = Get-BitLockerStates
+  if ($bl -and $bl.ContainsKey($P.WinLetter) -and $bl[$P.WinLetter] -eq 'locked') { return (& $no 'bitlocker-locked') }
+  $cv = Get-ConversionState $P.WinLetter 15000
+  if ($cv -ne 'none' -and $cv -ne 'off') { return (& $no 'bitlocker-busy') }
+  return @{ code = ''; m = $m; inv = $inv }
+}
+
+# Is this drive letter on that disk, by the inventory?
+function Test-LetterOnDisk {
+  param($Disk, [string]$Letter)
+  if (-not $Disk -or -not $Letter) { return $false }
+  foreach ($pt in @($Disk.parts)) { if (('' + $pt.letter).ToUpper() -eq $Letter.ToUpper()) { return $true } }
+  return $false
+}
+
+# The customer's version facts, read again by the engine itself: a copy of the
+# SOFTWARE hive in a workspace on the bench PC, loaded, read, unloaded, deleted.
+# Then the processor types and the version gate. @{ code; cust; bench; left }
+function Read-FilesVersions {
+  param([string]$L)
+  $r = @{ code = ''; cust = $null; bench = $null; left = $false }
+  $ws = ''; $mounted = $false
+  try {
+    $arch = 'unknown'
+    $kh = Read-FileHead ($L + ':\Windows\System32\ntoskrnl.exe') 4096 5000
+    if ($kh.state -eq 'ok') { $arch = Get-PeMachineFromBytes $kh.bytes }
+    [void](Invoke-CheckTidy)
+    if ((Read-RegLines 'HKLM\TMWC_SW' @()).exit -eq 0) { $r.code = 'version-unknown' }
+    else {
+      $ws = New-CheckWorkspace
+      if (-not $ws) { $r.code = 'check-no-temp' }
+      else {
+        $cfg = $L + ':\Windows\System32\config\'
+        $dst = [IO.Path]::Combine($ws, 'SOFTWARE')
+        $until = [DateTime]::UtcNow.AddSeconds(60)
+        $c = Copy-ForCheck ($cfg + 'SOFTWARE') $dst (Get-CheckBudget $until 0)
+        if ($c -ne 'ok') { $r.code = 'version-unknown' }
+        else {
+          foreach ($lg in @('.LOG1', '.LOG2')) { if (-not $script:CheckGivenUp) { [void](Copy-ForCheck ($cfg + 'SOFTWARE' + $lg) ($dst + $lg) (Get-CheckBudget $until 0)) } }
+          if ($script:CheckGivenUp -or (Get-CopyLength $dst) -le 0) { $r.code = 'version-unknown' }
+          elseif (-not (Mount-CheckHive 'TMWC_SW' $dst)) { $r.code = 'version-unknown' }
+          else {
+            $mounted = $true
+            $r.cust = Get-OfflineVersion 'TMWC_SW' $L '' $arch 5000
+          }
+        }
+      }
+    }
+  } catch { $r.code = 'version-unknown' }
+  finally {
+    if ($mounted) { if (-not (Dismount-CheckHive 'TMWC_SW')) { $r.left = $true } }
+    if ($ws) { if (-not (Remove-CheckWorkspace $ws)) { $r.left = $true } }
+  }
+  if ($r.code) { return $r }
+  try { $r.bench = Get-BenchVersion } catch { $r.bench = $null }
+  if (-not $r.cust -or -not $r.bench) { $r.code = 'version-unknown'; return $r }
+  $ca = '' + $r.cust.arch; $ba = '' + $r.bench.arch
+  if (@('x64', 'arm64', 'x86') -notcontains $ca -or @('x64', 'arm64', 'x86') -notcontains $ba) { $r.code = 'version-unknown'; return $r }
+  if ($ca -ne $ba) { $r.code = 'arch-unsupported'; return $r }
+  if (-not ('' + $r.cust.edition)) { $r.code = 'version-unknown'; return $r }
+  switch (Test-VersionGate $r.bench $r.cust) {
+    'ok' { }
+    'older' { $r.code = 'older-windows' }
+    'behind' { $r.code = 'behind-updates' }
+    'too-old' { $r.code = 'win-too-old' }
+    default { $r.code = 'version-unknown' }
+  }
+  return $r
+}
+
+function New-FilesResult {
+  return [ordered]@{ ok = $false; code = ''; stage = 'preflight'
+    dism = [ordered]@{ ran = $false; exit = ''; outcome = 'not-run'; found = -1; fixed = -1; mins = 0 }
+    sfc = [ordered]@{ ran = $false; exit = ''; outcome = 'not-run'; cannot = -1; repaired = -1; mins = 0 }
+    iso = [ordered]@{ build = 0; ubr = 0; lang = ''; sameLevel = $false }
+    stopped = $false; wrote = $false; left = $false; tail = [ordered]@{ dism = ''; sfc = '' }; ms = 0 }
+}
+
+# Repair Windows files (design 4.5). A refusal sets code and returns; nothing
+# leaves past finally, which waits for a running tool, dismounts the ISO if
+# this run mounted it, and removes the scratch folder.
+function Invoke-RepairFiles {
+  param($P, [string]$IsoPath)
+  $ctx = $script:Ctx
+  $t0 = [DateTime]::UtcNow
+  $res = New-FilesResult
+  $weMounted = $false; $scratch = ''
+  $script:LongProc = $null
+  # Once the disk is being changed nothing about telling main may stop the run.
+  $say = { param($i, $t) try { Write-Step $i $t } catch { } }
+  $mark = { param($t) try { Write-Marker $t } catch { } }
+  try {
+    # ---- step 1: every gate again, from the disk itself (design 4.3) ----
+    & $say 'recheck' 'Checking the drive is still the same one'
+    if (-not $ctx.admin) { $res.code = 'not-admin'; return $res }
+    if ($ctx.mode -ne 'bench') { $res.code = 'files-bench-only'; return $res }
+    if ($P.WinLetter -cnotmatch '^[C-WYZ]\z' -or -not (Test-IsoPathArg $IsoPath)) { $res.code = 'bad-args'; return $res }
+    $L = $P.WinLetter
+    # Cheap and harmless, so read first; reported in the design's order (after 2-9).
+    $hasDism = [bool](Test-ToolPresent 'dism.exe'); $hasSfc = [bool](Test-ToolPresent 'sfc.exe')
+    $g = Test-FilesTarget $P $ctx
+    if ($g.code) { $res.code = $g.code; return $res }
+    $m = $g.m; $disk = [int]$m.disk.number
+    $hv = @{ state = 'unknown'; pct = -1 }
+    try { $hr = Read-DiskHealth ([int[]]@($disk)); if ($hr -and $hr.ContainsKey('' + $disk)) { $hv = Get-HealthVerdict $hr['' + $disk] } } catch { }
+    if ($hv.state -eq 'failing') { $res.code = 'drive-failing'; return $res }
+    $wf = Get-WinFiles $L
+    if (-not $wf -or -not $wf.system) { $res.code = 'source-missing'; return $res }
+    $ver = Read-FilesVersions $L
+    if ($ver.left) { $res.left = $true }
+    if ($ver.code) { $res.code = $ver.code; return $res }
+    $cust = $ver.cust
+    $hs = Get-HibernateState $L
+    if ($hs -eq 'yes') { $res.code = 'hibernated'; return $res }
+    if ($hs -ne 'no') { $res.code = 'hibernate-unsure'; return $res }
+    # The dirty flag refuses only when it is known to be set (design 4.3).
+    if ((Get-DirtyState $L 15000) -eq 'yes') { $res.code = 'dirty-volume'; return $res }
+    $wfree = [int64]-1
+    try { if ($null -ne $m.win.free) { $wfree = [int64]$m.win.free } } catch { }
+    if ($wfree -lt $script:FilesMinFree) { $res.code = 'low-space-disk'; return $res }
+    $bfree = [int64](Get-WorkspaceFree (Get-CheckTempRoot))
+    if ($bfree -lt $script:FilesMinFree) { $res.code = 'low-space-bench'; return $res }
+    if (-not $hasDism) { $res.code = 'no-dism'; return $res }
+    if (-not $hasSfc) { $res.code = 'no-sfc'; return $res }
+    if (Test-CancelRequested) { $res.code = 'cancelled'; $res.stopped = $true; return $res }
+
+    # ---- step 2: the ISO, mounted read-only ----
+    $res.stage = 'iso'
+    & $say 'iso' 'Opening the Windows ISO'
+    if (-not (Test-IsoFile $IsoPath)) { $res.code = 'iso-missing'; return $res }
+    $il = $IsoPath.Substring(0, 1).ToUpper()
+    if ($il -eq $L -or (Test-LetterOnDisk $m.disk $il)) { $res.code = 'iso-on-target'; return $res }
+    $idn = Get-IsoDiskNumber $il
+    if ($idn -eq $disk) { $res.code = 'iso-on-target'; return $res }
+    if ($idn -lt 0) { $res.code = 'iso-missing'; return $res }
+    if (Test-CancelRequested) { $res.code = 'cancelled'; $res.stopped = $true; return $res }
+    $ist = Get-IsoImage $IsoPath
+    if ($ist -eq 'unknown') { $res.code = 'iso-missing'; return $res }
+    if ($ist -eq 'detached') {
+      # Told to main first, so a killed run still has its ISO dismounted.
+      & $mark 'iso-mounted'
+      $weMounted = $true
+      [void](Mount-IsoReadOnly $IsoPath)
+    }
+    $M = ''
+    $until = [DateTime]::UtcNow.AddSeconds(30)
+    for ($i = 0; $i -lt 20 -and -not $M; $i++) {
+      $M = Get-IsoLetter $IsoPath
+      if ($M -or [DateTime]::UtcNow -ge $until) { break }
+      Wait-Ms 300
+    }
+    if (-not $M) { $res.code = 'iso-missing'; return $res }
+    if ($M -eq $L -or (Test-LetterOnDisk $m.disk $M)) { $res.code = 'iso-on-target'; return $res }
+    if ($M -cnotmatch '^[C-WYZ]\z') { $res.code = 'iso-missing'; return $res }
+    $mdn = Get-IsoDiskNumber $M
+    if ($mdn -ge 0 -and $mdn -eq $disk) { $res.code = 'iso-on-target'; return $res }
+    $imf = Get-IsoImageFile $M
+    if ($imf.kind -eq 'swm') { $res.code = 'split-image'; return $res }
+    if (@('wim', 'esd') -notcontains $imf.kind) { $res.code = 'no-image-file'; return $res }
+    $pick = Select-RepairIndex @(Read-WimXmlForRepair $imf.path) $cust
+    if (-not $pick) { $res.code = 'no-source-edition'; return $res }
+    $res.iso.build = [int]$pick.build
+    $res.iso.ubr = [int][math]::Max(0, [int]$pick.ubr)
+    $res.iso.lang = $(if (('' + $pick.lang) -cmatch '^[a-z]{2}-[A-Z]{2}\z') { '' + $pick.lang } else { '' })
+    $res.iso.sameLevel = ([int]$pick.build -eq [int]$cust.build -and [int]$pick.ubr -eq [int]$cust.ubr)
+
+    # ---- step 3: last checks before anything is written ----
+    if (Test-CancelRequested) { $res.code = 'cancelled'; $res.stopped = $true; return $res }
+    $g2 = Test-FilesTarget $P $ctx
+    if ($g2.code) { $res.code = $g2.code; return $res }
+    if ([int]$g2.m.disk.number -ne $disk) { $res.code = 'changed'; return $res }
+    $scratch = New-FilesScratch
+    if (-not $scratch) { $res.code = 'check-no-temp'; return $res }
+    $sl = ''
+    if ($scratch -cmatch '^([A-Za-z]):\\') { $sl = $Matches[1].ToUpper() }
+    if (-not $sl -or $sl -eq $L -or $sl -eq $M -or (Test-LetterOnDisk $g2.m.disk $sl)) { $res.code = 'check-no-temp'; return $res }
+    $dargs = @(Get-DismArgs $L $M $imf.kind $pick.index $scratch)
+    $sargs = @(Get-SfcArgs $L $scratch)
+    if ($dargs.Count -eq 0 -or $sargs.Count -eq 0) { $res.code = 'bad-args'; return $res }
+    if (Test-CancelRequested) { $res.code = 'cancelled'; $res.stopped = $true; return $res }
+
+    # ---- step 4: DISM (from here on the customer's disk is being changed) ----
+    $res.stage = 'dism'
+    & $mark 'writing'
+    $script:Writing = $true
+    $res.wrote = $true
+    & $say 'dism' 'Mending the store of Windows parts'
+    $dStart = [DateTime]::UtcNow
+    $t = Invoke-NativeLong 'dism.exe' $dargs $scratch 'dism' $script:FilesLimitSec
+    $res.dism.ran = [bool]$t.started
+    $res.dism.mins = [int][math]::Max(0, [math]::Min(999, [int]$t.minutes))
+    $cn = @{ found = -1; fixed = -1 }
+    if ($t.started -and -not $t.timedOut -and [int]$t.exit -eq 0) { try { $cn = Read-CbsCounts $L $dStart $scratch } catch { } }
+    $o = Get-DismOutcome ([int]$t.exit) ([bool]$t.timedOut) ([bool]$t.started) ([int]$cn.found) ([int]$cn.fixed)
+    $res.dism.exit = $o.exit; $res.dism.outcome = $o.outcome
+    $res.dism.found = [int]$cn.found; $res.dism.fixed = [int]$cn.fixed
+    try { $res.tail.dism = Read-ToolTail $t.outFile } catch { }
+
+    # ---- step 5: between the tools ----
+    $sfcOk = @('clean', 'repaired', 'partly', 'finished', 'no-source') -contains $res.dism.outcome
+    if (Test-StopRequested) { $res.stopped = $true; $res.sfc.outcome = 'stopped' }
+    elseif ($sfcOk) {
+      $g3 = Test-FilesTarget $P $ctx
+      if ($g3.code) { $res.code = $g3.code }
+      elseif ([int]$g3.m.disk.number -ne $disk) { $res.code = 'changed' }
+      else {
+        & $say 'sfc' 'Putting back damaged system files'
+        if (Test-StopRequested) { $res.stopped = $true; $res.sfc.outcome = 'stopped' }
+        else {
+          # ---- step 6: SFC ----
+          $res.stage = 'sfc'
+          $t2 = Invoke-NativeLong 'sfc.exe' $sargs $scratch 'sfc' $script:FilesLimitSec
+          $res.sfc.ran = [bool]$t2.started
+          $res.sfc.mins = [int][math]::Max(0, [math]::Min(999, [int]$t2.minutes))
+          if ($t2.started -and -not $t2.timedOut) { $res.sfc.exit = '{0:X8}' -f [int]$t2.exit }
+          $sc = @{ cannot = -1; repaired = -1 }
+          $text = ''
+          if ($t2.started) {
+            try { $sc = Read-SfcCounts ([IO.Path]::Combine($scratch, 'sfc.log')) } catch { }
+            try { $text = Read-ToolText $t2.outFile } catch { }
+          }
+          $res.sfc.cannot = [int]$sc.cannot; $res.sfc.repaired = [int]$sc.repaired
+          $res.sfc.outcome = Get-SfcOutcome $text ([int]$sc.cannot) ([int]$sc.repaired) ([bool]$t2.timedOut) ([bool]$t2.started)
+          try { $res.tail.sfc = Read-ToolTail $t2.outFile } catch { }
+          $res.stage = 'done'
+        }
+      }
+    }
+    if ($res.stopped -and -not $res.code) { $res.stage = 'done' }
+  } catch {
+    if (-not $res.code) { $res.code = 'engine-error' }
+  } finally {
+    # A tool still running (an exception above) is waited for before anything it
+    # reads from is taken away.
+    Wait-LongProc
+    if ($res.stage -ne 'preflight' -or $weMounted -or $scratch) { & $say 'tidy' 'Closing the ISO and tidying up' }
+    if ($weMounted) {
+      $rel = $false
+      for ($k = 0; $k -lt 2 -and -not $rel; $k++) {
+        try { $rel = [bool](Dismount-IsoImage $IsoPath) } catch { $rel = $false }
+        if (-not $rel -and $k -eq 0) { Wait-Ms 2000 }
+      }
+      # A mount that never happened, or one already let go, needs nothing.
+      if (-not $rel) { try { $rel = ((Get-IsoImage $IsoPath) -eq 'detached') } catch { $rel = $false } }
+      if ($rel) { & $mark 'iso-released' } else { $res.left = $true }
+    }
+    if ($scratch) {
+      $gone = $false
+      try { $gone = [bool](Remove-FilesScratch $scratch) } catch { $gone = $false }
+      if (-not $gone) { $res.left = $true }
+    }
+    $res.ok = ($res.code -eq '')
+    $res.ms = [int][math]::Round(([DateTime]::UtcNow - $t0).TotalMilliseconds)
+  }
   return $res
 }
 
@@ -3539,6 +4504,7 @@ function Invoke-Main {
   $script:Sys32 = [IO.Path]::Combine($root, 'System32')
   if ($BackupRoot -and $BackupRoot -notmatch '^[A-Za-z]:\\[^"*?<>|]*$') { Write-JsonOut ([ordered]@{ ok = $false; code = 'bad-args' }); return }
   if ($CancelFile -and $CancelFile -notmatch '^[A-Za-z]:\\[^"*?<>|]*$') { Write-JsonOut ([ordered]@{ ok = $false; code = 'bad-args' }); return }
+  if ($Mode -eq 'repairfiles' -and -not (Test-IsoPathArg $IsoPath)) { Write-JsonOut ([ordered]@{ ok = $false; code = 'bad-args' }); return }
   $r = $null; $consoleDone = $false
   try {
     $script:Ctx = Get-EnvInfo
@@ -3564,6 +4530,25 @@ function Invoke-Main {
             if ($mx -eq 'busy') { $r = [ordered]@{ ok = $false; code = 'busy' } }
             elseif ($mx -ne 'ok') { $r = [ordered]@{ ok = $false; code = 'no-lock' } }
             else { $r = Invoke-Check $p }
+          }
+        }
+      }
+      # Repair Windows files: the same arguments as run plus -IsoPath; bench
+      # only; the stick's engine lock (none refuses too: the lock is held for
+      # the whole run) and the bench-wide mutex, both released below.
+      'repairfiles' {
+        $p = Get-RunParams
+        if (-not (Test-RunParams $p) -or -not $BackupRoot -or -not $CancelFile) { $r = [ordered]@{ ok = $false; code = 'bad-args' } }
+        elseif ($script:Ctx.mode -ne 'bench') { $r = [ordered]@{ ok = $false; code = 'files-bench-only' } }
+        else {
+          $lk = Enter-EngineLock 0
+          if ($lk -eq 'busy') { $r = [ordered]@{ ok = $false; code = 'busy' } }
+          elseif ($lk -ne 'ok') { $r = [ordered]@{ ok = $false; code = 'no-lock' } }
+          else {
+            $mx = Enter-CheckMutex
+            if ($mx -eq 'busy') { $r = [ordered]@{ ok = $false; code = 'busy' } }
+            elseif ($mx -ne 'ok') { $r = [ordered]@{ ok = $false; code = 'no-lock' } }
+            else { $r = Invoke-RepairFiles $p $IsoPath }
           }
         }
       }
