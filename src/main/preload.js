@@ -691,6 +691,9 @@ contextBridge.exposeInMainWorld('bootRepair', {
   formatEsp: (planId, confirm, opts) => ipcRenderer.invoke('bootRepair:formatEsp', { planId: String(planId || ''), confirm: String(confirm || ''), health: brHealth(opts) }),
   // Check this Windows (bench only; reads only). Answers with a fresh plan id.
   check: (planId, opts) => ipcRenderer.invoke('bootRepair:check', { planId: String(planId || ''), health: brHealth(opts) }),
+  // Repair Windows files (bench only; changes the customer's disk). Sends the check id only:
+  // main picks the disk and the ISO, and asks in its own dialog before anything runs.
+  repairFiles: (checkId) => ipcRenderer.invoke('bootRepair:repairFiles', { checkId: String(checkId || '') }),
   cancel: () => ipcRenderer.invoke('bootRepair:cancel'),
   openBackup: () => ipcRenderer.invoke('bootRepair:openBackup'),
   placeConsole: () => ipcRenderer.invoke('bootRepair:placeConsole'),

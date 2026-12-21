@@ -6,14 +6,21 @@
 //   bootRepair:run           { planId, fresh, health } -> asks in main's own dialog, then repairs
 //   bootRepair:formatEsp     { planId, confirm, health } -> typed "FORMAT <disk>" + ticked box in main's dialog
 //   bootRepair:check         { planId, health }     -> Check this Windows (bench, reads only): verdict,
-//                                                     nine findings, "Try next"; a fresh plan id
-//   bootRepair:cancel        (none)                 -> { cancelled } or { tooLate } (or { idle })
+//                                                     nine findings, "Try next"; a fresh plan id; a
+//                                                     check id (10 minutes, single use) for Stage 3
+//   bootRepair:repairFiles   { checkId }            -> Repair Windows files (bench; CHANGES the customer's
+//                                                     disk): asks in main's own dialog with its own tick,
+//                                                     then DISM /RestoreHealth and SFC offline from a
+//                                                     matching ISO main picks from the installer library
+//   bootRepair:cancel        (none)                 -> { cancelled } or { tooLate } (or { idle }); for a
+//                                                     file repair also { afterStep } during DISM
 //   bootRepair:openBackup    (none)                 -> shows the last backup folder main recorded
 //   bootRepair:placeConsole  (none)                 -> puts TM-BootFix.cmd next to TM Toolset.exe
 //   bootRepair:loadDrivers   (none)                 -> rescue system only: asks in main's dialog, then
 //                                                     loads the storage driver that matches this PC
 //                                                     (drvload.ps1); the page then looks again
-//   event bootRepair:progress { step, msg, canCancel }
+//   event bootRepair:progress { step, msg, canCancel }; a file repair adds { stop, mins, pct }
+//                             and goes only to the page that asked for it
 //
 // Every handler returns { ok: true, data } or { ok: false, error[, code, cancelled] }.
 //
@@ -54,6 +61,11 @@ const IDENTITY_CODES = ['changed', 'ambiguous-disk', 'protected-disk', 'esp-type
 const FOLDER = /^\d{4}-\d\d-\d\d_\d{6}$/;
 const DRVLOAD = path.join(__dirname, '..', 'bootdrive', 'drvload.ps1');
 const DRVLOAD_LIMIT_MS = 2 * 60 * 1000;
+// Repair Windows files: main's backstop. The engine stops each tool itself after
+// 3 hours (the "Timed out" card); RUN_LIMIT_MS is never used for it.
+const FILES_LIMIT_MS = 6.5 * 60 * 60 * 1000;
+const FILES_STEPS = ['recheck', 'iso', 'dism', 'sfc', 'tidy'];
+const ISO_PATH = /^[A-Za-z]:\\[^"*?<>|]*\.[Ii][Ss][Oo]$/;
 
 // ---- Storage drivers on the stick (plan 5) ----
 // Only <app drive>:\TM-Tools\Drivers\Storage, then X:\TM-Tools\Drivers\Storage. Other letters are
@@ -135,8 +147,13 @@ function register(ipcMain, deps) {
   const now = typeof d.now === 'function' ? d.now : Date.now;
   const keys = rules.makeStore(rules.TTL_MS, now);
   const plans = rules.makeStore(rules.TTL_MS, now);
+  // Check records for Repair Windows files: what main learned from a finished check
+  // (identity, versions, facts, health, the ISO it chose). 10 minutes, single use.
+  const checks = rules.makeStore(rules.TTL_MS, now);
+  // identKeys of disks a file repair may have changed this session (the check note's last line).
+  const filesRun = new Set();
   const lastOutcome = new Map();   // identKey -> { next }
-  // kind: '' | 'repair' | 'check' | 'drivers' (what busy means, for other screens' refusals)
+  // kind: '' | 'repair' | 'check' | 'drivers' | 'files' (what busy means, for other screens' refusals)
   const state = { busy: false, kind: '', job: null, lastBackup: '', scanMode: '', tidied: false };
   const killTree = typeof d.killTree === 'function' ? d.killTree : null;
   const graceMs = Number.isFinite(d.stopGraceMs) ? d.stopGraceMs : STOP_GRACE_MS;
@@ -186,8 +203,13 @@ function register(ipcMain, deps) {
     return driverRoots(m ? m[1] : '');
   }
 
-  function send(payload) {
-    try { const w = typeof d.getWindow === 'function' ? d.getWindow() : null; if (w && !w.isDestroyed()) w.webContents.send('bootRepair:progress', payload); } catch { /* window gone */ }
+  function send(payload, job) {
+    try {
+      // A file repair's progress goes only to the page that asked for it.
+      const to = job && job.sender;
+      if (to) { if (typeof to.isDestroyed !== 'function' || !to.isDestroyed()) to.send('bootRepair:progress', payload); return; }
+      const w = typeof d.getWindow === 'function' ? d.getWindow() : null; if (w && !w.isDestroyed()) w.webContents.send('bootRepair:progress', payload);
+    } catch { /* window gone */ }
   }
 
   function onLine(job, line) {
@@ -196,9 +218,22 @@ function register(ipcMain, deps) {
       if (p.marker === 'letter') { job.letter = p.letter; if (p.vol) job.vol = p.vol; job.removed = false; }
       else if (p.marker === 'letter-removed') job.removed = true;
       else if (p.marker === 'writing') job.writing = true;
+      else if (p.marker === 'iso-mounted') job.isoMounted = true;
+      else if (p.marker === 'iso-released') job.isoMounted = false;
       return;   // markers are for main only
     }
     if (job.quiet) return;
+    if (job.kind === 'files') {
+      // Fixed step ids only; the page draws its own words. Never the tools' text.
+      if (!FILES_STEPS.includes(p.step)) return;
+      if (p.step !== job.stage) { job.stage = p.step; job.at[p.step] = now(); }
+      const stop = !job.writing ? 'now' : (job.stage === 'dism' ? 'after-step' : 'none');
+      const still = typeof rules.parseStill === 'function' ? rules.parseStill(p.msg) : null;
+      const mins = still && Number.isInteger(still.mins) && still.mins >= 0 ? still.mins : -1;
+      const pct = still && Number.isInteger(still.pct) && still.pct >= 0 && still.pct <= 100 ? still.pct : -1;
+      send({ step: p.step, msg: '', canCancel: stop === 'now', stop, mins, pct }, job);
+      return;
+    }
     send({ step: p.step, msg: p.msg, canCancel: !job.writing });
   }
 
@@ -427,6 +462,54 @@ function register(ipcMain, deps) {
     } catch { log('check tidy', 'failed', ''); return false; }
   }
 
+  // ---- Repair Windows files (Stage 3) ----
+  // The installer library, as main's own lookup sees it (main.js: bootContext +
+  // bootdrive.listEntries). Never throws; { ok: false } on any failure. Only plain
+  // values are kept, and a record whose path is not an .iso file of that name on a
+  // drive letter is left out: it could not be used anyway.
+  async function libraryList() {
+    if (typeof d.libraryEntries !== 'function') return { ok: false };
+    try {
+      const r = await d.libraryEntries();
+      if (!r || r.ok !== true || !Array.isArray(r.list)) return { ok: false };
+      const list = [];
+      for (const x of r.list.slice(0, 500)) {
+        if (!x || typeof x !== 'object') continue;
+        const file = typeof x.file === 'string' ? x.file : '';
+        const p = typeof x.path === 'string' ? x.path : '';
+        if (!/\.iso$/i.test(file) || !ISO_PATH.test(p) || win32.basename(p) !== file || !Number.isSafeInteger(x.size) || x.size <= 0) continue;
+        list.push({ file, size: x.size, info: x.info && typeof x.info === 'object' ? x.info : null, verified: x.verified === true, path: p });
+      }
+      return { ok: true, list };
+    } catch { return { ok: false }; }
+  }
+
+  // Main's check record: everything Stage 3 needs, from main's plan and the engine's
+  // check. health: the worse of the engine's and Drive Health's readings.
+  function filesRecord(plan, data, health) {
+    const v = data && data.versions && typeof data.versions === 'object' ? data.versions : {};
+    const pubWarn = plan.public && Array.isArray(plan.public.warnings) ? plan.public.warnings : [];
+    return {
+      identKey: plan.engine.identKey, engine: plan.engine, mode: plan.mode, facts: plan.facts,
+      bitlocker: pubWarn.some((w) => w && w.id === 'bitlocker-recovery'),
+      health: rules.cleanHealth(health).state,
+      versions: { bench: rules.cleanVersion(v.bench), customer: rules.cleanVersion(v.customer) },
+      gate: ['ok', 'older', 'behind', 'too-old', 'unknown'].includes(String(data && data.gate)) ? String(data.gate) : 'unknown',
+      sys: data && data.facts && typeof data.facts === 'object' && typeof rules.cleanFacts === 'function' ? rules.cleanFacts(data.facts) : null,
+      stopped: !!(data && data.stopped === true),
+      iso: null,
+    };
+  }
+
+  const keepAwake = () => {
+    try { const r = typeof d.keepAwake === 'function' ? d.keepAwake() : null; return typeof r === 'function' ? r : () => {}; } catch { return () => {}; }
+  };
+  const filesFail = (code, extra) => {
+    const x = extra || {};
+    return { ok: false, code, error: rules.filesMessage(code, x.rec), checkUsed: !!x.checkUsed, cancelled: !!x.cancelled };
+  };
+  const minsSince = (t, end) => (Number.isFinite(t) && t > 0 ? Math.max(0, Math.floor(((Number.isFinite(end) ? end : now()) - t) / 60000)) : -1);
+
   // Check this Windows. Bench only; reads only. The page sends the plan id it
   // has; the plan is peeked, not taken, and only renewed by a check that proved
   // the disk is still the same one (plan 2.10).
@@ -480,14 +563,27 @@ function register(ipcMain, deps) {
       // A read was abandoned and the workspace could not be removed: tidy now
       // that the engine has gone, before answering.
       if (data.left === true) await checkTidy();
-      const pub = rules.publicCheck(data, plan, { now: now() });
+      // Repair Windows files: keep what this check learned, in main only, and work
+      // out whether the button is offered (design 4.3, 4.4). The page gets a check
+      // id and fixed sentences; never the ISO, a path or the facts themselves.
+      let checkId = '';
+      let av;
+      if (rules.HAS_FILE_REPAIR) {
+        const rec = filesRecord(plan, data, health);
+        av = rules.filesAvailability(rec, await libraryList());
+        rec.iso = av.iso ? { file: av.iso.file, size: av.iso.size } : null;
+        if (!rec.stopped) checkId = checks.put(rec);
+      }
+      const pub = rules.publicCheck(data, plan, { now: now(), files: av, repaired: filesRun.has(e.identKey) });
       const lg = rules.checkLog(pub);
       delete pub._log;
       plans.take(planId);
       const fresh = plans.put(plan);
       if (pub.stopped) log('check', 'cancelled', rules.logDetail({ disk: e.diskNumber, ms: now() - t0 }));
       else log('check', 'ok', rules.logDetail(Object.assign({ mode: plan.mode, disk: e.diskNumber, build: (data.versions && data.versions.customer && Number.isInteger(data.versions.customer.build)) ? data.versions.customer.build : e.build }, lg, { ms: now() - t0 })));
-      return { ok: true, data: Object.assign({ planId: fresh, expiresAt: new Date(plans.expiresAt(fresh)).toISOString() }, pub) };
+      const ids = { planId: fresh, expiresAt: new Date(plans.expiresAt(fresh)).toISOString() };
+      if (checkId) ids.checkId = checkId;
+      return { ok: true, data: Object.assign(ids, pub) };
     } catch {
       return checkFail('check-failed');
     } finally {
@@ -500,10 +596,147 @@ function register(ipcMain, deps) {
     }
   });
 
+  // Repair Windows files (bench; CHANGES the customer's disk). The page sends its
+  // check id and nothing else. Main works everything out again from its own check
+  // record and a fresh library lookup, asks in its own dialog (its tick is the one
+  // that counts, design decision 9), then runs the engine, which checks it all again
+  // from the disk itself before it writes. Logs: codes, counts and minutes only.
+  ipcMain.handle('bootRepair:repairFiles', async (evt, a) => {
+    let mine = false; let taken = false; let rec = null; let job = null; let release = null;
+    let disk = -1; let t0 = 0;
+    try {
+      const checkId = String((a && a.checkId) || '');
+      if (!rules.HAS_FILE_REPAIR) return filesFail('no-check');
+      if (state.busy || state.job) return filesFail('busy');
+      if (otherJob()) return filesFail('other-job');
+      if (!psCheck()) return filesFail('no-powershell');
+      if (!/^[0-9a-f]{32}$/.test(checkId)) return filesFail('no-check');
+      rec = checks.peek(checkId);
+      if (!rec) return filesFail('no-check');
+      disk = rec.engine.diskNumber;
+      const root = backupRoot();
+      if (!backupRootOk(root, rec.mode)) return filesFail('backup-on-ram');
+      // Busy from here, before the first wait, so a second press is refused.
+      state.busy = true; state.kind = 'files'; mine = true;
+      // Availability again (the page's own state is never trusted), and the ISO:
+      // the one the check named, still there, the same size, still the best match,
+      // and not on the customer's Windows drive.
+      const recheck = async () => {
+        const av = rules.filesAvailability(rec, await libraryList());
+        if (av.code) return { code: av.code };
+        if (!rec.iso || !av.iso || av.iso.file !== rec.iso.file || av.iso.size !== rec.iso.size || !ISO_PATH.test(String(av.iso.path || ''))) return { code: 'iso-missing' };
+        if (av.iso.path[0].toUpperCase() === String(rec.engine.winLetter || '').toUpperCase()) return { code: 'iso-on-target' };
+        return { code: '', av };
+      };
+      let chk = await recheck();
+      if (chk.code) { log('files', 'failed', rules.logDetail({ code: chk.code, disk })); return filesFail(chk.code, { rec }); }
+      const c = rules.filesConfirm(rec);
+      let yes = null;
+      try { yes = await askChecked(c.message, c.detail, c.ok, c.tick); } catch { yes = null; }
+      if (yes === null) { log('files', 'failed', rules.logDetail({ code: 'no-dialog', disk })); return filesFail('no-dialog'); }
+      if (!yes) { log('files', 'cancelled', rules.logDetail({ disk })); return { ok: false, cancelled: true, code: 'cancelled', error: rules.messageFor('cancelled'), checkUsed: false }; }
+      // Asked again: the check may have run out, another job may have started, or the
+      // library may have changed while the question was on screen.
+      if (!checks.peek(checkId)) return filesFail('no-check');
+      if (otherJob()) return filesFail('other-job');
+      chk = await recheck();
+      if (chk.code) { log('files', 'failed', rules.logDetail({ code: chk.code, disk })); return filesFail(chk.code, { rec }); }
+      checks.take(checkId); taken = true;   // single use from here on
+      const av = chk.av;
+      const tmp = d.tmpDir || os.tmpdir();
+      job = {
+        kind: 'files', sender: evt && evt.sender && typeof evt.sender.send === 'function' ? evt.sender : null,
+        cancelFile: path.join(tmp, 'tm-winfiles-' + crypto.randomBytes(8).toString('hex') + '.cancel'),
+        writing: false, stage: '', stopAsked: false, at: {}, iso: av.iso.path, isoMounted: false, tidy: false,
+        child: null, quiet: false, done: false, letter: '', vol: '', removed: true,
+      };
+      state.job = job;
+      let args;
+      try { args = rules.engineArgs(rec.engine, { mode: 'repairfiles', isoPath: av.iso.path, backupRoot: root, cancelFile: job.cancelFile, appLetters: appLetters() }); }
+      catch { log('files', 'failed', rules.logDetail({ code: 'bad-args', disk })); return filesFail('bad-args', { checkUsed: true }); }
+      const cust = rec.versions.customer || {};
+      release = keepAwake();
+      t0 = now();
+      log('files start', '', rules.logDetail({ mode: rec.mode, disk, build: cust.build, iso: av.iso.info.build, level: av.sameLevel === true }));
+      let data = null; let err = null;
+      job.tidy = true;   // until the engine answers with nothing left behind
+      try { data = await runScript(args, FILES_LIMIT_MS, job); } catch (x) { err = x; }
+      job.done = true;
+      const ms = now() - t0;
+      // Never err.message: ps-runner quotes the engine's output in it. Only this test reads it.
+      if (err || !data || typeof data !== 'object') {
+        const timedOut = !!err && /Timed out/i.test(String(err && err.message));
+        if (job.writing) {
+          // Killed, timed out or lost after the disk was being changed: a card that
+          // says the state is not known, never a refusal that says nothing changed.
+          filesRun.add(rec.identKey);
+          const ended = job.stage === 'sfc' || job.stage === 'tidy' ? 'sfc' : 'dism';
+          const dismMins = job.at.dism ? minsSince(job.at.dism, ended === 'sfc' ? job.at.sfc : now()) : -1;
+          const sfcMins = ended === 'sfc' && job.at.sfc ? minsSince(job.at.sfc, job.at.tidy || now()) : -1;
+          log('files', 'failed', rules.logDetail({ code: timedOut ? 'timeout' : 'ended', disk, stage: ended, ms }));
+          return { ok: true, data: rules.publicFiles(null, rec, av, { ended, dismMins, sfcMins }) };
+        }
+        const code = timedOut ? 'timeout' : 'files-failed';
+        log('files', 'failed', rules.logDetail({ code, disk, ms }));
+        return filesFail(code, { checkUsed: true, rec });
+      }
+      const clean = rules.cleanFilesResult(data);
+      if (data.left !== true) job.tidy = false;
+      if (!clean.wrote && !job.writing) {
+        if (clean.code === 'cancelled') { log('files', 'cancelled', rules.logDetail({ disk, ms })); return filesFail('cancelled', { checkUsed: true, cancelled: true }); }
+        const code = clean.code && rules.MESSAGES[clean.code] ? clean.code : 'files-failed';
+        log('files', 'failed', rules.logDetail({ code, disk, stage: clean.stage, ms }));
+        return filesFail(code, { checkUsed: true, rec });
+      }
+      filesRun.add(rec.identKey);
+      const pub = rules.publicFiles(clean, rec, av);
+      const n = (v) => (Number.isInteger(v) && v >= 0 ? v : undefined);
+      log('files', clean.ok ? 'ok' : 'failed', rules.logDetail({
+        code: clean.code || undefined, disk, stage: clean.stage, dism: clean.dism.outcome, sfc: clean.sfc.outcome,
+        found: n(clean.dism.found), fixed: n(clean.dism.fixed), cannot: n(clean.sfc.cannot), repaired: n(clean.sfc.repaired),
+        stopped: clean.stopped, mins: (n(clean.dism.mins) || 0) + (n(clean.sfc.mins) || 0), ms,
+      }));
+      return { ok: true, data: pub };
+    } catch {
+      // Something in main went wrong. If the disk was being changed, say so.
+      if (job && job.writing) { if (rec) filesRun.add(rec.identKey); log('files', 'failed', rules.logDetail({ code: 'files-lost', disk })); return filesFail('files-lost', { checkUsed: true }); }
+      log('files', 'failed', rules.logDetail({ code: 'files-failed', disk }));
+      return filesFail('files-failed', { checkUsed: taken });
+    } finally {
+      if (release) { try { release(); } catch { /* already released */ } release = null; }
+      if (job) {
+        // The engine was killed, or could not let go of the ISO: release it here, but
+        // only an ISO the engine said it mounted (one that was already open is left).
+        if (job.isoMounted && typeof d.dismountIso === 'function') { try { await d.dismountIso(job.iso); job.isoMounted = false; } catch { /* the next scan's tidy and a restart clear it */ } }
+        // Its scratch folder (and any hive mount) on this PC: the engine's own tidy.
+        if (job.tidy) await checkTidy();
+        try { await fsp.unlink(job.cancelFile); } catch { /* never written */ }
+      }
+      if (mine) { state.busy = false; state.kind = ''; state.job = null; }
+    }
+  });
+
   ipcMain.handle('bootRepair:cancel', async () => {
     try {
       const job = state.job;
       if (!job) return { ok: true, data: { idle: true } };
+      if (job.kind === 'files') {
+        // Before the disk is changed, Stop stops. During DISM it waits for DISM to end
+        // and skips SFC: DISM is never killed part-way. During SFC and the tidy-up it
+        // is too late (the page draws its own words for each).
+        if (!job.writing) {
+          await fsp.writeFile(job.cancelFile, 'x');
+          log('files stop', 'requested', rules.logDetail({ stage: job.stage || 'start' }));
+          return { ok: true, data: { cancelled: true } };
+        }
+        if (job.stage === 'dism') {
+          await fsp.writeFile(job.cancelFile, 'x');
+          job.stopAsked = true;
+          log('files stop', 'requested', rules.logDetail({ stage: 'dism' }));
+          return { ok: true, data: { afterStep: true } };
+        }
+        return { ok: true, data: { tooLate: true } };
+      }
       if (job.kind === 'check') {
         // A check only reads: Stop always works. The engine stops at its next step;
         // if it has not ended STOP_GRACE_MS later, main ends it (the tidy follows).
