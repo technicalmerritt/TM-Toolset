@@ -4316,6 +4316,38 @@ body.nav-rail .nav-new { display: none; }
   .br-cand__pills { grid-column: 2; align-items: flex-start; flex-direction: row; flex-wrap: wrap; }
 }
 /* ================= end of Boot repair ================= */
+/* ===== Repair Windows files ===== */
+/* Stage 3 of Check this Windows (approved sample, FOLLOWUPS section 42): the
+   button under the check's result (greyed with its reason when it can't run),
+   the question with its tick, the progress card with its Stop row, the result
+   card, "Show what Windows said" and the refusal in the message line. Reuses
+   the Boot repair pieces above; colours come from the same tokens. */
+.br-under { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; min-width: 0; flex: 0 1 300px; }
+.br-under[hidden] { display: none; }
+.modal__panel.br-wf-ask { max-width: 480px; display: flex; flex-direction: column; gap: 12px; padding: 22px; }
+.modal__panel.br-wf-ask h2 { margin: 0; font-size: 20px; line-height: 1.3; font-weight: 600; }
+.br-wf-ask .muted { margin: 0; font-size: 14px; line-height: 1.5; }
+.br-wf-ask .modal__actions { margin-top: 0; flex-wrap: wrap; }
+.br-wf-tick { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; cursor: pointer; }
+.br-wf-tick input { accent-color: var(--accent); width: 16px; height: 16px; margin: 3px 0 0; flex: 0 0 auto; cursor: pointer; }
+.br-wf-tick input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.br-wf-tick small { display: block; font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+.br-prog li small.br-wf-still[hidden] { display: none; }
+.br-prog li small.br-wf-still { white-space: nowrap; }
+.br-wf-next { margin: 0; font-size: 14px; }
+.br-wf-said { margin: 0; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; background: color-mix(in srgb, var(--bg) 62%, #000); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; color: var(--text); }
+.br-wf-said[hidden] { display: none; }
+.br-wf-said:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:root[data-tone="light"] .br-wf-said { background: color-mix(in srgb, var(--text) 5%, var(--bg)); }
+/* The light themes' dim text is 3.5:1 on the cards: darken it here (as #panel-battery does) for 4.5:1. */
+:root[data-tone="light"] #brWcFilesWrap, :root[data-tone="light"] #brWfProgCard, :root[data-tone="light"] #brWfResult, :root[data-tone="light"] #brWfAsk { --text-dim: color-mix(in srgb, var(--text) 74%, var(--bg)); }
+.br-state.br-wf-refused { max-width: 640px; }
+.br-state.br-wf-refused:focus { outline: none; }
+.br-state.br-wf-refused[hidden] { display: none; }
+@media (max-width: 600px) {
+  .br-under { flex-basis: 100%; }
+}
+/* ===== end of Repair Windows files ===== */
 
 
 /* Microsoft 365 (report PDFs): a tick box that is not available yet, with the
