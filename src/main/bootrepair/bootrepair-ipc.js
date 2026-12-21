@@ -65,6 +65,13 @@ const DRVLOAD_LIMIT_MS = 2 * 60 * 1000;
 // 3 hours (the "Timed out" card); RUN_LIMIT_MS is never used for it.
 const FILES_LIMIT_MS = 6.5 * 60 * 60 * 1000;
 const FILES_STEPS = ['recheck', 'iso', 'dism', 'sfc', 'tidy'];
+// The engine was lost while DISM or SFC may still be running (review A2): how long
+// main waits for the tool to end before it frees Boot repair (each tool's own
+// limit is 3 hours), how often it looks, and how long it waits after its own time
+// limit for the process tree it ended to be gone.
+const FILES_LINGER_MS = 4 * 60 * 60 * 1000;
+const FILES_LINGER_POLL_MS = 10 * 1000;
+const FILES_KILL_WAIT_MS = 60 * 1000;
 const ISO_PATH = /^[A-Za-z]:\\[^"*?<>|]*\.[Ii][Ss][Oo]$/;
 
 // ---- Storage drivers on the stick (plan 5) ----
@@ -217,9 +224,16 @@ function register(ipcMain, deps) {
     if (p.marker) {
       if (p.marker === 'letter') { job.letter = p.letter; if (p.vol) job.vol = p.vol; job.removed = false; }
       else if (p.marker === 'letter-removed') job.removed = true;
-      else if (p.marker === 'writing') job.writing = true;
+      else if (p.marker === 'writing') {
+        job.writing = true; job.tool = 'maybe';
+        // A Stop that reached the engine just too late to stop it before DISM: the
+        // engine still sees it after DISM and skips SFC (review N2).
+        if (job.cancelSent) job.stopAsked = true;
+      }
       else if (p.marker === 'iso-mounted') job.isoMounted = true;
       else if (p.marker === 'iso-released') job.isoMounted = false;
+      else if (p.marker === 'tool') { job.toolPid = p.pid; job.tool = 'running'; }
+      else if (p.marker === 'tool-done') { job.toolPid = 0; job.tool = 'none'; }
       return;   // markers are for main only
     }
     if (job.quiet) return;
@@ -227,7 +241,9 @@ function register(ipcMain, deps) {
       // Fixed step ids only; the page draws its own words. Never the tools' text.
       if (!FILES_STEPS.includes(p.step)) return;
       if (p.step !== job.stage) { job.stage = p.step; job.at[p.step] = now(); }
-      const stop = !job.writing ? 'now' : (job.stage === 'dism' ? 'after-step' : 'none');
+      // A tool is about to start: until its process id comes, it may be running.
+      if (job.writing && (p.step === 'dism' || p.step === 'sfc') && job.tool !== 'running') job.tool = 'maybe';
+      const stop = filesStop(job);
       const still = typeof rules.parseStill === 'function' ? rules.parseStill(p.msg) : null;
       const mins = still && Number.isInteger(still.mins) && still.mins >= 0 ? still.mins : -1;
       const pct = still && Number.isInteger(still.pct) && still.pct >= 0 && still.pct <= 100 ? still.pct : -1;
@@ -235,6 +251,14 @@ function register(ipcMain, deps) {
       return;
     }
     send({ step: p.step, msg: p.msg, canCancel: !job.writing });
+  }
+
+  // What Stop does now for a file repair: 'now' before the disk is changed; 'after-
+  // step' once it is being changed, until SFC starts (between #writing and the dism
+  // step line the stage is still 'iso': review N2); 'none' during SFC and the tidy-up.
+  function filesStop(job) {
+    if (!job.writing) return 'now';
+    return job.stage === 'dism' || job.stage === 'iso' ? 'after-step' : 'none';
   }
 
   async function runScript(args, timeoutMs, job) {
@@ -596,14 +620,75 @@ function register(ipcMain, deps) {
     }
   });
 
+  // The engine has gone while DISM or SFC may still be running (review A2).
+  // Is that tool still there? By its process id when the engine told main; by
+  // name (d.toolsRunning) when it may have started but main never heard its id;
+  // otherwise it is taken as still running. Never throws.
+  const sleepMs = (ms) => new Promise((r) => { const t = setTimeout(r, ms); if (t && typeof t.unref === 'function') t.unref(); });
+  function pidAlive(pid) {
+    if (typeof d.processAlive === 'function') { try { return d.processAlive(pid) !== false; } catch { return true; } }
+    try { process.kill(pid, 0); return true; } catch (e) { return !(e && e.code === 'ESRCH'); }
+  }
+  async function toolAlive(job) {
+    if (job.tool === 'running' && Number.isInteger(job.toolPid) && job.toolPid > 0) return pidAlive(job.toolPid);
+    if (job.tool !== 'maybe') return false;
+    if (typeof d.toolsRunning === 'function') { try { return (await d.toolsRunning()) !== false; } catch { return true; } }
+    return true;
+  }
+  // After main's own time limit: the engine's process tree was ended with taskkill,
+  // which ps-runner does not wait for. Wait for it here (bounded) before anything
+  // the tools used is taken away.
+  async function waitEnded(job) {
+    const until = now() + (Number.isFinite(d.killWaitMs) ? d.killWaitMs : FILES_KILL_WAIT_MS);
+    const c = job.child;
+    if (c && c.exitCode === null && c.signalCode == null && typeof c.once === 'function') {
+      await Promise.race([new Promise((r) => c.once('exit', r)), sleepMs(Math.max(0, until - now()))]);
+    }
+    while (job.tool === 'running' && (await toolAlive(job)) && now() < until) await sleepMs(1000);
+  }
+  // The engine was lost (main did not end it) while a tool may still be writing
+  // to the customer's disk: the ISO stays mounted, the working files stay, and
+  // Boot repair stays busy until the tool has gone (or FILES_LINGER_MS). Only then
+  // are they released. The run's answer has already gone back to the page.
+  function lingerAfterLost(job, release) {
+    job.lingering = true;
+    const poll = Number.isFinite(d.lingerPollMs) ? d.lingerPollMs : FILES_LINGER_POLL_MS;
+    const until = now() + (Number.isFinite(d.lingerMs) ? d.lingerMs : FILES_LINGER_MS);
+    log('files', 'waiting', rules.logDetail({ code: 'tool-may-run', stage: job.stage || 'start' }));
+    (async () => {
+      let gone = false;
+      try {
+        while (now() < until) {
+          if (!(await toolAlive(job))) { gone = true; break; }
+          await sleepMs(poll);
+        }
+        if (gone) {
+          if (job.isoMounted && typeof d.dismountIso === 'function') { try { await d.dismountIso(job.iso); job.isoMounted = false; } catch { /* the next scan's tidy and a restart clear it */ } }
+          await checkTidy();
+        }
+      } catch { /* freed below */ }
+      finally {
+        log('files', gone ? 'tool ended' : 'gave up waiting', '');
+        if (release) { try { release(); } catch { /* already released */ } }
+        try { await fsp.unlink(job.cancelFile); } catch { /* never written */ }
+        if (state.job === job) { state.busy = false; state.kind = ''; state.job = null; }
+      }
+    })();
+  }
+
   // Repair Windows files (bench; CHANGES the customer's disk). The page sends its
   // check id and nothing else. Main works everything out again from its own check
   // record and a fresh library lookup, asks in its own dialog (its tick is the one
   // that counts, design decision 9), then runs the engine, which checks it all again
   // from the disk itself before it writes. Logs: codes, counts and minutes only.
   ipcMain.handle('bootRepair:repairFiles', async (evt, a) => {
-    let mine = false; let taken = false; let rec = null; let job = null; let release = null;
+    let mine = false; let taken = false; let rec = null; let job = null; let release = null; let av = null;
     let disk = -1; let t0 = 0;
+    // Stop pressed before the engine started (review A1): nothing ran, the check stays usable.
+    const stoppedFirst = () => {
+      log('files', 'cancelled', rules.logDetail({ disk, stage: 'start' }));
+      return { ok: false, cancelled: true, stopped: true, code: 'cancelled', error: rules.messageFor('cancelled'), checkUsed: false };
+    };
     try {
       const checkId = String((a && a.checkId) || '');
       if (!rules.HAS_FILE_REPAIR) return filesFail('no-check');
@@ -616,41 +701,49 @@ function register(ipcMain, deps) {
       disk = rec.engine.diskNumber;
       const root = backupRoot();
       if (!backupRootOk(root, rec.mode)) return filesFail('backup-on-ram');
-      // Busy from here, before the first wait, so a second press is refused.
+      // Busy from here, before the first wait, so a second press is refused. The job
+      // exists from here too, so a Stop pressed while main is still looking (before
+      // its dialog, or just after it) is kept, not lost (review A1).
       state.busy = true; state.kind = 'files'; mine = true;
+      const tmp = d.tmpDir || os.tmpdir();
+      job = {
+        kind: 'files', sender: evt && evt.sender && typeof evt.sender.send === 'function' ? evt.sender : null,
+        cancelFile: path.join(tmp, 'tm-winfiles-' + crypto.randomBytes(8).toString('hex') + '.cancel'),
+        pre: true, stopPre: false, cancelSent: false,
+        writing: false, stage: '', stopAsked: false, at: {}, iso: '', isoMounted: false, tidy: false,
+        tool: 'none', toolPid: 0, lingering: false,
+        child: null, quiet: false, done: false, letter: '', vol: '', removed: true,
+      };
+      state.job = job;
       // Availability again (the page's own state is never trusted), and the ISO:
       // the one the check named, still there, the same size, still the best match,
       // and not on the customer's Windows drive.
       const recheck = async () => {
-        const av = rules.filesAvailability(rec, await libraryList());
-        if (av.code) return { code: av.code };
-        if (!rec.iso || !av.iso || av.iso.file !== rec.iso.file || av.iso.size !== rec.iso.size || !ISO_PATH.test(String(av.iso.path || ''))) return { code: 'iso-missing' };
-        if (av.iso.path[0].toUpperCase() === String(rec.engine.winLetter || '').toUpperCase()) return { code: 'iso-on-target' };
-        return { code: '', av };
+        const x = rules.filesAvailability(rec, await libraryList());
+        if (x.code) return { code: x.code };
+        if (!rec.iso || !x.iso || x.iso.file !== rec.iso.file || x.iso.size !== rec.iso.size || !ISO_PATH.test(String(x.iso.path || ''))) return { code: 'iso-missing' };
+        if (x.iso.path[0].toUpperCase() === String(rec.engine.winLetter || '').toUpperCase()) return { code: 'iso-on-target' };
+        return { code: '', av: x };
       };
       let chk = await recheck();
+      if (job.stopPre) return stoppedFirst();
       if (chk.code) { log('files', 'failed', rules.logDetail({ code: chk.code, disk })); return filesFail(chk.code, { rec }); }
       const c = rules.filesConfirm(rec);
       let yes = null;
       try { yes = await askChecked(c.message, c.detail, c.ok, c.tick); } catch { yes = null; }
       if (yes === null) { log('files', 'failed', rules.logDetail({ code: 'no-dialog', disk })); return filesFail('no-dialog'); }
       if (!yes) { log('files', 'cancelled', rules.logDetail({ disk })); return { ok: false, cancelled: true, code: 'cancelled', error: rules.messageFor('cancelled'), checkUsed: false }; }
+      if (job.stopPre) return stoppedFirst();
       // Asked again: the check may have run out, another job may have started, or the
       // library may have changed while the question was on screen.
       if (!checks.peek(checkId)) return filesFail('no-check');
       if (otherJob()) return filesFail('other-job');
       chk = await recheck();
+      if (job.stopPre) return stoppedFirst();
       if (chk.code) { log('files', 'failed', rules.logDetail({ code: chk.code, disk })); return filesFail(chk.code, { rec }); }
       checks.take(checkId); taken = true;   // single use from here on
-      const av = chk.av;
-      const tmp = d.tmpDir || os.tmpdir();
-      job = {
-        kind: 'files', sender: evt && evt.sender && typeof evt.sender.send === 'function' ? evt.sender : null,
-        cancelFile: path.join(tmp, 'tm-winfiles-' + crypto.randomBytes(8).toString('hex') + '.cancel'),
-        writing: false, stage: '', stopAsked: false, at: {}, iso: av.iso.path, isoMounted: false, tidy: false,
-        child: null, quiet: false, done: false, letter: '', vol: '', removed: true,
-      };
-      state.job = job;
+      av = chk.av;
+      job.pre = false; job.iso = av.iso.path;
       let args;
       try { args = rules.engineArgs(rec.engine, { mode: 'repairfiles', isoPath: av.iso.path, backupRoot: root, cancelFile: job.cancelFile, appLetters: appLetters() }); }
       catch { log('files', 'failed', rules.logDetail({ code: 'bad-args', disk })); return filesFail('bad-args', { checkUsed: true }); }
@@ -673,6 +766,17 @@ function register(ipcMain, deps) {
           const ended = job.stage === 'sfc' || job.stage === 'tidy' ? 'sfc' : 'dism';
           const dismMins = job.at.dism ? minsSince(job.at.dism, ended === 'sfc' ? job.at.sfc : now()) : -1;
           const sfcMins = ended === 'sfc' && job.at.sfc ? minsSince(job.at.sfc, job.at.tidy || now()) : -1;
+          if (timedOut) {
+            // Main's own limit ended the whole tree: wait for that before releasing.
+            await waitEnded(job);
+          } else if (await toolAlive(job)) {
+            // Nobody ended DISM or SFC: it may still be writing to the disk from the
+            // ISO and its working files, so neither is touched until it has gone.
+            log('files', 'failed', rules.logDetail({ code: 'ended', disk, stage: ended, ms }));
+            const keep = release; release = null;
+            lingerAfterLost(job, keep);
+            return { ok: true, data: rules.publicFiles(null, rec, av, { ended, dismMins, sfcMins, lingering: true }) };
+          }
           log('files', 'failed', rules.logDetail({ code: timedOut ? 'timeout' : 'ended', disk, stage: ended, ms }));
           return { ok: true, data: rules.publicFiles(null, rec, av, { ended, dismMins, sfcMins }) };
         }
@@ -698,13 +802,19 @@ function register(ipcMain, deps) {
       }));
       return { ok: true, data: pub };
     } catch {
-      // Something in main went wrong. If the disk was being changed, say so.
-      if (job && job.writing) { if (rec) filesRun.add(rec.identKey); log('files', 'failed', rules.logDetail({ code: 'files-lost', disk })); return filesFail('files-lost', { checkUsed: true }); }
+      // Something in main went wrong after the engine had answered. If the disk was
+      // being changed, it still gets a card it can be recorded from (review E2E-8).
+      if (job && job.writing) {
+        if (rec) filesRun.add(rec.identKey);
+        log('files', 'failed', rules.logDetail({ code: 'files-lost', disk }));
+        try { return { ok: true, data: rules.publicFiles(null, rec, av, { ended: job.stage === 'sfc' || job.stage === 'tidy' ? 'sfc' : 'dism' }) }; }
+        catch { return filesFail('files-lost', { checkUsed: true }); }
+      }
       log('files', 'failed', rules.logDetail({ code: 'files-failed', disk }));
       return filesFail('files-failed', { checkUsed: taken });
     } finally {
       if (release) { try { release(); } catch { /* already released */ } release = null; }
-      if (job) {
+      if (job && !job.lingering) {
         // The engine was killed, or could not let go of the ISO: release it here, but
         // only an ISO the engine said it mounted (one that was already open is left).
         if (job.isoMounted && typeof d.dismountIso === 'function') { try { await d.dismountIso(job.iso); job.isoMounted = false; } catch { /* the next scan's tidy and a restart clear it */ } }
@@ -712,7 +822,8 @@ function register(ipcMain, deps) {
         if (job.tidy) await checkTidy();
         try { await fsp.unlink(job.cancelFile); } catch { /* never written */ }
       }
-      if (mine) { state.busy = false; state.kind = ''; state.job = null; }
+      // While a lost engine's tool may still run, Boot repair stays busy (lingerAfterLost frees it).
+      if (mine && !(job && job.lingering)) { state.busy = false; state.kind = ''; state.job = null; }
     }
   });
 
@@ -724,12 +835,16 @@ function register(ipcMain, deps) {
         // Before the disk is changed, Stop stops. During DISM it waits for DISM to end
         // and skips SFC: DISM is never killed part-way. During SFC and the tidy-up it
         // is too late (the page draws its own words for each).
+        if (job.lingering) return { ok: true, data: { tooLate: true } };
         if (!job.writing) {
           await fsp.writeFile(job.cancelFile, 'x');
+          job.cancelSent = true;
+          // Before the engine has started (main is still looking, review A1), main itself stops.
+          if (job.pre) job.stopPre = true;
           log('files stop', 'requested', rules.logDetail({ stage: job.stage || 'start' }));
           return { ok: true, data: { cancelled: true } };
         }
-        if (job.stage === 'dism') {
+        if (filesStop(job) === 'after-step') {
           await fsp.writeFile(job.cancelFile, 'x');
           job.stopAsked = true;
           log('files stop', 'requested', rules.logDetail({ stage: 'dism' }));

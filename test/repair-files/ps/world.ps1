@@ -21,7 +21,7 @@ $IsoPath = ''
 $script:Log = New-Object System.Collections.ArrayList
 
 # The real functions the stubs below replace, kept for the cases that test them.
-foreach ($n in @('Invoke-CheckTidy', 'Remove-FilesScratch', 'Invoke-NativeLong', 'Get-HibernateState', 'Get-ConversionState', 'Get-DirtyState', 'Read-CbsCounts', 'Read-WimXmlForRepair', 'Get-CheckFacts', 'Read-FilesVersions', 'Test-FilesTarget', 'Invoke-RepairFiles', 'Get-CheckTempRoot', 'Get-CheckDirOwner', 'Invoke-TimeLimited', 'Wait-LongProc', 'Read-SfcCounts', 'New-CheckWorkspace', 'Get-IsoImageFile')) {
+foreach ($n in @('Invoke-CheckTidy', 'Remove-FilesScratch', 'Invoke-NativeLong', 'Get-HibernateState', 'Get-ConversionState', 'Get-DirtyState', 'Read-CbsCounts', 'Read-WimXmlForRepair', 'Get-CheckFacts', 'Read-FilesVersions', 'Test-FilesTarget', 'Invoke-RepairFiles', 'Get-CheckTempRoot', 'Get-CheckDirOwner', 'Invoke-TimeLimited', 'Wait-LongProc', 'Read-SfcCounts', 'New-CheckWorkspace', 'Get-IsoImageFile', 'Test-IsoLinked')) {
   Set-Item -Path ('function:Real-' + $n) -Value (Get-Item -Path ('function:' + $n)).ScriptBlock
 }
 
@@ -113,6 +113,7 @@ function Get-BenchVersion { [void]$script:Log.Add('benchver'); return $script:Be
 function Get-DirtyState { param([string]$L, [int]$TimeoutMs) [void]$script:Log.Add('dirty:' + $L); return $script:Dirty }
 function Get-WorkspaceFree { param([string]$Path) return $script:BenchFree }
 function Test-ToolPresent { param([string]$Exe) return ($script:Tools -contains $Exe) }
+function Test-IsoLinked { param([string]$Path) [void]$script:Log.Add('iso-linked:' + $Path); return $script:IsoLinked }
 function Test-IsoFile { param([string]$Path)
   [void]$script:Log.Add('iso-exists:' + $Path)
   if ($script:CancelAt -eq 'iso-file') { [IO.File]::WriteAllText($CancelFile, 'x') }
@@ -121,6 +122,7 @@ function Get-IsoDiskNumber { param([string]$Letter) [void]$script:Log.Add('isodi
 function Get-IsoImage { param([string]$Path) [void]$script:Log.Add('iso-state'); return $script:IsoState }
 function Mount-IsoReadOnly { param([string]$Path)
   [void]$script:Log.Add('mount:' + $Path)
+  if ($script:OnMount) { & $script:OnMount }
   if ($script:MountWorks) { $script:IsoState = 'attached' }
   return $script:MountWorks }
 function Get-IsoLetter { param([string]$Path)
@@ -171,7 +173,7 @@ function Reset-Files {
   $script:Dirty = 'no'
   $script:BenchFree = [int64]212GB
   $script:Tools = @('dism.exe', 'sfc.exe', 'taskkill.exe')
-  $script:IsoExists = $true
+  $script:IsoExists = $true; $script:IsoLinked = 'no'; $script:IsoMountTimedOut = $false; $script:OnMount = $null
   $script:IsoDisk = @{ E = 1 }
   $script:IsoState = 'detached'; $script:MountWorks = $true; $script:IsoLetter = 'G'; $script:DismountOk = $true
   $script:ImgFile = @{ kind = 'wim'; path = 'G:\sources\install.wim' }

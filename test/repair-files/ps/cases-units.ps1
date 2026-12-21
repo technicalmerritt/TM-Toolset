@@ -59,14 +59,34 @@ T 'CBS: huge counts are capped at 99999' ($c.found -eq 99999 -and $c.fixed -eq 2
 $c = ConvertFrom-CbsCountLines @((CL $since.AddSeconds(-1) 'Total Detected Corruption:	1'), (CL $since 'Total Repaired Corruption:	1')) $since
 T 'CBS: a line one second before the start window is ignored' ($c.found -eq -1) ''
 
-# Read-CbsCounts: the customer's CBS.log first, then DISM's own log.
+# Read-CbsCounts (review A4): DISM's own log in the scratch folder first, then the
+# customer's CBS.log; both are read, and two summaries that disagree give -1/-1.
 $start = [DateTime]::UtcNow
 $script:LogTails = @{ 'F:\Windows\Logs\CBS\CBS.log' = @((CL $now 'Total Detected Corruption:	2'), (CL $now 'Total Repaired Corruption:	2')); ($SCRATCH + '\dism.log') = @((CL $now 'Total Detected Corruption:	7'), (CL $now 'Total Repaired Corruption:	1')) }
 $script:Log.Clear(); $c = Real-Read-CbsCounts 'F' $start $SCRATCH
-T 'Read-CbsCounts: the customer CBS.log wins when it has a fresh summary' ($c.found -eq 2 -and $c.fixed -eq 2 -and -not (Has 'logtail:cbs:*dism.log')) (Dump $c)
+T 'Read-CbsCounts: two summaries that disagree are not believed' ($c.found -eq -1 -and $c.fixed -eq -1 -and (Idx 'logtail:cbs:*dism.log') -lt (Idx 'logtail:cbs:F:*')) (Dump $c)
+$script:LogTails['F:\Windows\Logs\CBS\CBS.log'] = @((CL $now 'Total Detected Corruption:	7'), (CL $now 'Total Repaired Corruption:	1'))
+$c = Real-Read-CbsCounts 'F' $start $SCRATCH
+T 'Read-CbsCounts: two summaries that agree are used' ($c.found -eq 7 -and $c.fixed -eq 1) (Dump $c)
 $script:LogTails.Remove('F:\Windows\Logs\CBS\CBS.log')
 $script:Log.Clear(); $c = Real-Read-CbsCounts 'F' $start $SCRATCH
-T 'Read-CbsCounts: falls back to dism.log in the scratch folder' ($c.found -eq 7 -and $c.fixed -eq 1 -and (Has 'logtail:cbs:*dism.log')) (Dump $c)
+T 'Read-CbsCounts: dism.log in the scratch folder alone is used' ($c.found -eq 7 -and $c.fixed -eq 1 -and (Has 'logtail:cbs:*dism.log')) (Dump $c)
+$script:LogTails = @{ 'F:\Windows\Logs\CBS\CBS.log' = @((CL $now 'Total Detected Corruption:	3'), (CL $now 'Total Repaired Corruption:	3')) }
+$c = Real-Read-CbsCounts 'F' $start $SCRATCH
+T 'Read-CbsCounts: the customer CBS.log alone is used' ($c.found -eq 3 -and $c.fixed -eq 3) (Dump $c)
+$script:LogTails = @{ 'F:\Windows\Logs\CBS\CBS.log' = @((CL $now.AddMinutes(10) 'Total Detected Corruption:	3'), (CL $now.AddMinutes(10) 'Total Repaired Corruption:	0')) }
+$c = Real-Read-CbsCounts 'F' $start $SCRATCH
+T 'Read-CbsCounts: a block dated after DISM ended (another clock) is not used' ($c.found -eq -1 -and $c.fixed -eq -1) (Dump $c)
+# Review RWF-WIN-2: a summary line with no time of its own is dated by the last
+# timed line before it (s, from the log scanner).
+$c = ConvertFrom-CbsCountLines @(@{ n = 9; t = 'Total Detected Corruption:	2'; s = (Stamp $now) }, @{ n = 15; t = 'Total Repaired Corruption:	1'; s = (Stamp $now) }) $since
+T 'CBS: untimed summary lines are dated by the last timed line before them' ($c.found -eq 2 -and $c.fixed -eq 1) (Dump $c)
+$c = ConvertFrom-CbsCountLines @(@{ n = 9; t = 'Total Detected Corruption:	2'; s = (Stamp $now.AddDays(-3)) }, @{ n = 15; t = 'Total Repaired Corruption:	1'; s = (Stamp $now.AddDays(-3)) }) $since
+T 'CBS: an untimed block after an old timed line is old' ($c.found -eq -1) (Dump $c)
+$c = ConvertFrom-CbsCountLines @(@{ n = 9; t = 'Total Detected Corruption:	2'; s = 'not a time' }, @{ n = 15; t = 'Total Repaired Corruption:	1'; s = '' }) $since
+T 'CBS: an untimed block with no usable time before it is ignored' ($c.found -eq -1) (Dump $c)
+$c = ConvertFrom-CbsCountLines @((CL $now 'Total Repaired Corruption:	4'), (CL $now 'Total Detected Corruption:	4')) $since
+T 'CBS: a Repaired total before its Detected total is not paired with it' ($c.found -eq -1) (Dump $c)
 $script:LogTails = @{}
 $c = Real-Read-CbsCounts 'F' $start $SCRATCH
 T 'Read-CbsCounts: nothing readable gives -1/-1' ($c.found -eq -1 -and $c.fixed -eq -1) ''
@@ -102,7 +122,10 @@ $st = @(
   @('WINDOWS RESOURCE PROTECTION DID-NOT FIND ANY INTEGRITY VIOLATIONS', 0, 0, 'clean'),
   @('Der Windows-Ressourcenschutz hat keine Integritaetsverletzungen gefunden.', 0, 0, 'unknown'),
   @('Der Windows-Ressourcenschutz hat beschaedigte Dateien gefunden.', 3, 0, 'unfixed'),
-  @('Der Windows-Ressourcenschutz hat beschaedigte Dateien repariert.', 0, 4, 'fixed'),
+  # Review RWF-WIN-1: no recognised sentence and only "Repairing" lines is not a repair.
+  @('Der Windows-Ressourcenschutz hat beschaedigte Dateien repariert.', 0, 4, 'unknown'),
+  # Review RWF-WIN-3: Windows 11 24H2/25H2 wording.
+  @('Verification completed 100%. Windows Resource Protection found no integrity violations.', 0, 0, 'clean'),
   @('Windows Resource Protection did not find any integrity violations.', 1, 0, 'unknown'),
   @('Windows Resource Protection found corrupt files and successfully repaired them.', 2, 3, 'unknown'),
   @('Windows Resource Protection found corrupt files but was unable to fix some of them.', 0, 3, 'unknown'),
@@ -327,8 +350,9 @@ foreach ($c in $fam) { T ('family: ' + $c[0] + ' -> ' + $c[1]) ((Get-BuildFamily
 
 # ---- the command lines ----
 $a = Get-DismArgs 'F' 'G' 'wim' 6 $SCRATCH
-T 'DISM args: the nine parts in order' (($a -join ' ') -eq ('/English /Image:F:\ /Cleanup-Image /RestoreHealth /Source:wim:G:\sources\install.wim:6 /LimitAccess /ScratchDir:' + $SCRATCH + ' /LogPath:' + $SCRATCH + '\dism.log /NoRestart')) ($a -join ' ')
-T 'DISM args: esd' ((Get-DismArgs 'F' 'G' 'esd' 1 $SCRATCH)[4] -eq '/Source:esd:G:\sources\install.esd:1') ''
+# Review RWF-WIN-6: DISM's documented order (image, global options, servicing option).
+T 'DISM args: the nine parts in order' (($a -join ' ') -eq ('/Image:F:\ /English /LogPath:' + $SCRATCH + '\dism.log /ScratchDir:' + $SCRATCH + ' /NoRestart /Cleanup-Image /RestoreHealth /Source:wim:G:\sources\install.wim:6 /LimitAccess')) ($a -join ' ')
+T 'DISM args: esd' ((Get-DismArgs 'F' 'G' 'esd' 1 $SCRATCH)[7] -eq '/Source:esd:G:\sources\install.esd:1') ''
 $bad = @(
   @('F', 'F', 'wim', 6, $SCRATCH), @('A', 'G', 'wim', 6, $SCRATCH), @('F', 'X', 'wim', 6, $SCRATCH), @('F', 'G', 'swm', 6, $SCRATCH), @('F', 'G', 'WIM', 6, $SCRATCH),
   @('F', 'G', 'wim', 0, $SCRATCH), @('F', 'G', 'wim', 1000, $SCRATCH), @('F', 'G', 'wim', '6 /Online', $SCRATCH),
@@ -458,6 +482,8 @@ $r = Real-Invoke-NativeLong 'dism.exe' @('/English', '/Image:F:\') $sc 'dism' 60
 T 'long: the exit code is read when the tool ends' ($r.started -and -not $r.timedOut -and $r.exit -eq -2146498529 -and $null -eq $script:LongProc) ($r | ConvertTo-Json -Compress)
 T 'long: started from System32 with the given arguments' (Has ('start:' + [IO.Path]::Combine($script:Sys32, 'dism.exe') + ' /English /Image:F:\')) (Dump '')
 T 'long: output goes to the scratch folder' ($r.outFile -eq [IO.Path]::Combine($sc, 'dism.out')) $r.outFile
+# Review A2: main is told the tool's process id when it starts, and when it has ended.
+T 'long: the tool''s process id is told to main, then that it ended' ((Idx 'marker:tool 4242') -ge 0 -and (Idx 'marker:tool 4242') -lt (Idx 'marker:tool-done') -and (Idx 'proc-ended') -lt (Idx 'marker:tool-done')) (Dump '')
 $script:Log.Clear(); $script:StartAns = New-FakeProc 0 0
 [IO.File]::WriteAllBytes([IO.Path]::Combine($sc, 'sfc.out'), [Text.Encoding]::Unicode.GetBytes('Verification 45% complete.'))
 $script:FilesTickSec = 0
@@ -617,3 +643,13 @@ foreach ($tf in @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1')) {
 $sec = [regex]::Match($script:EngineSrc, '(?ms)^function Invoke-RepairFiles \{.*?^\}').Value
 T 'source: Invoke-RepairFiles never logs the tool output (no Write-Log of tail or out text)' ($sec -notmatch 'Write-Log[^\r\n]*(tail|outFile|Read-ToolText)') ''
 T 'source: no "fixed" in any step text' (@([regex]::Matches($sec, "(?i)(Write-Step|& \`$say)[^\r\n]*'[^'\r\n]*\bfixed\b")).Count -eq 0) ''
+
+# ---- review N3: the ISO reached through a link (real, on this test PC's files) ----
+$lkDir = Join-Path $Work 'lk-real'; [void](New-Item -ItemType Directory -Path $lkDir -Force)
+$lkIso = Join-Path $lkDir 'a.iso'; [IO.File]::WriteAllText($lkIso, 'x')
+T 'linked ISO: a plain folder is not linked' ((Real-Test-IsoLinked $lkIso) -eq 'no') (Real-Test-IsoLinked $lkIso)
+$lkLink = Join-Path $Work 'lk-link'
+$made = $false
+try { [void](New-Item -ItemType SymbolicLink -Path $lkLink -Target $lkDir -ErrorAction Stop); $made = $true } catch { }
+if ($made) { T 'linked ISO: a folder link on the way is found' ((Real-Test-IsoLinked (Join-Path $lkLink 'a.iso')) -eq 'yes') (Real-Test-IsoLinked (Join-Path $lkLink 'a.iso')) }
+T 'linked ISO: a path that cannot be read is unknown (refused)' ((Real-Test-IsoLinked (Join-Path $Work 'no-such\a.iso')) -ne 'no') ''

@@ -139,6 +139,8 @@ const MESSAGES = {
   'no-iso': 'There is no matching Windows ISO in the installer library. It needs {need}, {arch}. Add one on the Boot drive tab, then check again.',
   'iso-missing': 'The Windows ISO is no longer in the installer library. Nothing was changed. Check again.',
   'iso-on-target': 'The Windows ISO is on the customer\'s own disk, so it was not used. Nothing was changed.',
+  'iso-no-mount': 'Windows could not open that ISO. It may be damaged: download it again on the Boot drive tab, then check again. Nothing was changed.',
+  'iso-linked': 'The installer library reaches that ISO through a linked folder, so TM Toolset can\'t be sure it isn\'t on the customer\'s own disk. Nothing was changed. Keep the ISO in the installer library itself, then check again.',
   'no-image-file': 'That ISO has no Windows image in it, so it can\'t be used. Nothing was changed.',
   'split-image': 'That ISO holds a split Windows image, which can\'t be used for repairs. Nothing was changed. Add a standard Microsoft ISO.',
   'no-source-edition': 'That ISO does not hold the customer\'s edition of Windows ({edition}). Nothing was changed. Add an ISO that does.',
@@ -304,6 +306,10 @@ function parseProgress(line) {
     if (s === '#writing') return { marker: 'writing' };
     if (s === '#iso-mounted') return { marker: 'iso-mounted' };
     if (s === '#iso-released') return { marker: 'iso-released' };
+    // Repair Windows files: the process id of DISM or SFC once started, and that it ended.
+    m = /^#tool ([1-9]\d{0,9})$/.exec(s);
+    if (m && Number(m[1]) <= 4294967295) return { marker: 'tool', pid: Number(m[1]) };
+    if (s === '#tool-done') return { marker: 'tool-done' };
     return { marker: 'unknown' };
   }
   const m = /^([a-z-]{1,20}): (.{1,200})$/.exec(s);
@@ -1149,10 +1155,15 @@ function filesConfirm(rec) {
   };
 }
 
+// Every drive path (C:\...) and network path (\\...) is replaced, from where it
+// starts to the end of its line: a folder name can hold spaces (a user's own
+// name), so there is no safe place to end it sooner.
+function scrubPaths(s) {
+  return String(s).replace(/[A-Za-z]:\\[^\n]*/g, '[path]').replace(/\\\\[^\n]*/g, '[path]');
+}
 // The tools' last lines for "Show what Windows said": printable ASCII, no paths.
 function filesTail(s) {
-  return String(s == null ? '' : s).replace(/[^\x09\x0A\x20-\x7E]/g, ' ')
-    .replace(/[A-Za-z]:\\\S*/g, '[path]').replace(/\\\\\S+/g, '[path]').slice(0, 2000);
+  return scrubPaths(String(s == null ? '' : s).replace(/[^\x09\x0A\x20-\x7E]/g, ' ')).slice(0, 2000);
 }
 
 const NOT_KNOWN = 'The state of Windows on the disk is not known.';
@@ -1185,6 +1196,15 @@ const SFC_ROWS = {
   ended: [LOST, 'Not known', 'bad'],
 };
 const count0 = (v) => clampInt(v, -1, 99999, -1);
+// DISM outcomes after which SFC runs (the engine's rule, step 5).
+const SFC_AFTER = ['clean', 'repaired', 'partly', 'finished', 'no-source'];
+// SFC was skipped because the engine's drive check between the two tools failed
+// (review A3): DISM ended normally, so the reason is the drive, not DISM.
+function sfcSkipped(code) {
+  if (code === 'bitlocker-locked' || code === 'bitlocker-busy') return 'Not run, because the drive\'s BitLocker state couldn\'t be confirmed as safe after the first step.';
+  if (code === 'engine-error') return 'Not run, because TM Toolset hit a problem after the first step.';
+  return 'Not run, because the drive couldn\'t be confirmed as the same one after the first step.';
+}
 
 function dismRow(d) {
   const outcome = Object.prototype.hasOwnProperty.call(DISM_ROWS, String(d.outcome)) || d.outcome === 'repaired' || d.outcome === 'partly' ? String(d.outcome) : 'failed';
@@ -1217,8 +1237,9 @@ function sfcRow(s) {
 // cleanFilesResult; null only with opts.ended ('dism' or 'sfc': the engine was
 // killed or answered nothing while that tool was running; main knows nothing
 // else). opts.dismMins / opts.sfcMins: main's own minutes for an ended run (-1:
-// not known). Returns { card, tail, noteLines, wrote, stopped }; no paths, no
-// file names, no raw codes.
+// not known). opts.lingering: the engine was lost (not ended by main) while a
+// tool may still be running. Returns { card, tail, noteLines, wrote, stopped };
+// no paths, no file names, no raw codes.
 function publicFiles(clean, rec, av, opts) {
   const o = opts || {}; const a = av || {};
   const w = filesWords(rec);
@@ -1242,16 +1263,23 @@ function publicFiles(clean, rec, av, opts) {
   const iso = x.iso && typeof x.iso === 'object' ? x.iso : {};
   const stopped = x.stopped === true;
   const code = /^[a-z-]{1,30}$/.test(String(x.code || '')) ? String(x.code) : '';
-  const dr = dismRow(d); const sr = sfcRow(s);
   const dO = String(d.outcome || ''); const sO = String(s.outcome || '');
+  const dr = dismRow(d);
+  const sr = sO === 'not-run' && !stopped && code && SFC_AFTER.includes(dO)
+    ? { text: sfcSkipped(code), small: '', pill: ['Not run', 'flat'] } : sfcRow(s);
   const name = (tool, t) => {
     const mins = clampInt(t.mins, -1, 999, -1);
     return t.ran === true && mins >= 0 ? tool + ', ' + Math.max(1, mins) + ' min' : tool;
   };
   // Headline and tone (never red; green only for a run that went all the way and
-  // where both tools reported nothing left to repair).
-  const toEnd = !stopped && x.ok === true && code === '' && s.ran === true && sO !== 'timeout' && sO !== 'ended';
-  const headline = stopped ? 'Windows file repair was stopped after the first step'
+  // where both tools reported nothing left to repair). Stopped is the headline
+  // only when DISM itself ended normally: a DISM that timed out or was lost
+  // "did not finish", whatever Stop asked for (review E2E-1).
+  const dismBad = dO === 'timeout' || dO === 'ended';
+  const sfcBad = sO === 'timeout' || sO === 'ended';
+  const stoppedShown = stopped && !dismBad;
+  const toEnd = !stopped && x.ok === true && code === '' && s.ran === true && !sfcBad;
+  const headline = stoppedShown ? 'Windows file repair was stopped after the first step'
     : (toEnd ? 'Windows file repair ran to the end' : 'Windows file repair did not finish');
   const tone = toEnd && (dO === 'clean' || dO === 'repaired') && (sO === 'clean' || sO === 'fixed') ? 'ok' : 'warn';
   // The ISO line, when the engine got as far as opening it.
@@ -1261,12 +1289,23 @@ function publicFiles(clean, rec, av, opts) {
   const sameLang = cl && il ? cl === il : null;
   const isoSentence = ib > 0 ? 'Repair files came from a ' + isoWords({ build: ib }) + ' ISO' + (iso.sameLevel === true ? '' : ', at a different update level from the customer\'s Windows') + (sameLang === false ? ', in a different language' : '') + '.' : '';
   // Next, first match (design 5.4; the text follows "Next:", so it starts in lower case).
+  // What DISM or SFC said comes before Stop (review E2E-1), and a stopped card has
+  // no "run it again" line, as the sample draws it (review E2E-4).
   const LOOK = 'press Look again, then Check this Windows, before trying anything else on this disk.';
   let next = ''; let again = true;
-  if (stopped) next = '';
-  else if (['timeout', 'ended'].includes(dO) || ['timeout', 'ended'].includes(sO) || code !== '') { next = LOOK; again = false; }
-  else if (dO === 'io-error') next = 'check the drive\'s health on the Drives tab before anything else on this disk.';
+  if (o.lingering === true) {
+    // The engine was lost while DISM or SFC ran, and the tool may still be running:
+    // main keeps the ISO and the working files, and Boot repair busy, until it ends.
+    next = 'leave this PC on and the drive connected: Windows\' repair may still be running. Boot repair stays busy until it has ended. Then press Look again and check this Windows before trying anything else on this disk.';
+    again = false;
+  } else if (dismBad || sfcBad || code !== '') { next = LOOK; again = false; }
+  else if (dO === 'io-error') { next = 'check the drive\'s health on the Drives tab before anything else on this disk.'; again = !stopped; }
+  else if (stopped) { next = ''; again = false; }
   else if (dO === 'no-source') { next = 'for a better match, add an ISO made for the same Windows update level, then check and repair again.'; again = false; }
+  // This PC's DISM is too old for the customer's Windows (review E2E-2).
+  else if (dO === 'version') { next = 'update this PC\'s Windows, then check and repair again.'; again = false; }
+  // DISM failed in a way that skips SFC: nothing says the disk is better (review E2E-2).
+  else if (['unfixed', 'unserviceable', 'failed', 'disk-full'].includes(dO)) { next = LOOK; again = false; }
   else if (sO === 'pending') next = 'if an update was part-way through, Windows can be told to undo it. Only for a Windows that will not start, and only after an image. At the recovery screen\'s Command Prompt: DISM /Image:C:\\ /Cleanup-Image /RevertPendingActions. Check which letter Windows has there first.';
   else next = 'put the drive back in the PC and start it.';
   const card = {
@@ -1282,7 +1321,7 @@ function publicFiles(clean, rec, av, opts) {
   };
   const noteLines = {
     opening: 'Ran Windows\' own file repair against ' + w.winWords + ' on a ' + w.drive + ', on the bench with the drive connected to a bench PC.'
-      + (stopped ? ' It was stopped after the first step.' : (toEnd ? '' : ' It did not finish.')),
+      + (stoppedShown ? ' It was stopped after the first step.' : (toEnd ? '' : ' It did not finish.')),
     rows: [{ label: 'DISM', text: dr.text }, { label: 'SFC', text: sr.text }],
     closing: (isoSentence ? isoSentence + ' ' : '') + 'Files on the disk may have been changed. The PC has not been started yet, so this doesn\'t show it will start.',
   };
@@ -1303,7 +1342,7 @@ const FILES_REFUSALS = [
   'bitlocker-locked', 'bitlocker-busy', 'drive-failing', 'source-missing', 'arch-unsupported',
   'older-windows', 'behind-updates', 'win-too-old', 'version-unknown', 'hibernated', 'hibernate-unsure',
   'dirty-volume', 'low-space-disk', 'low-space-bench', 'no-dism', 'no-sfc', 'iso-missing', 'iso-on-target',
-  'no-image-file', 'split-image', 'no-source-edition', 'check-no-temp', 'cancelled', 'busy', 'no-lock',
+  'iso-no-mount', 'iso-linked', 'no-image-file', 'split-image', 'no-source-edition', 'check-no-temp', 'cancelled', 'busy', 'no-lock',
   'bad-args', 'engine-error', 'not-admin',
 ];
 const DISM_OUTCOMES = ['clean', 'repaired', 'partly', 'finished', 'no-source', 'unfixed', 'unserviceable', 'version', 'io-error', 'disk-full', 'failed', 'timeout', 'not-run'];
@@ -1332,9 +1371,7 @@ function parseStill(msg) {
 // every drive path and network path replaced, at most 2000 characters.
 function cleanFilesTail(t) {
   let s = typeof t === 'string' ? t : '';
-  s = s.replace(/[^\x09\x0A\x20-\x7E]/g, ' ');
-  s = s.replace(/[A-Za-z]:\\\S*/g, '[path]');
-  s = s.replace(/\\\\\S+/g, '[path]');
+  s = scrubPaths(s.replace(/[^\x09\x0A\x20-\x7E]/g, ' '));
   if (s.length > 2000) s = s.slice(s.length - 2000);
   return s;
 }

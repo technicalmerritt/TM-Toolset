@@ -4206,6 +4206,10 @@ body[data-present="customer"] .jobbar__quote { display: none !important; }
 .br-pill--warn { background: color-mix(in srgb, #f3b23c 18%, var(--bg-elev)); color: var(--br-warn); }
 .br-pill--bad { background: color-mix(in srgb, #ff5c6c 20%, var(--bg-elev)); color: var(--br-bad); }
 .br-pill--flat { background: color-mix(in srgb, var(--text) 12%, var(--bg-elev)); color: var(--text-dim); }
+/* Light themes: the 11px bold pill text a little darker, for 4.5:1 on its tint. */
+:root[data-tone="light"] #panel-bootrepair .br-pill--ok { color: color-mix(in srgb, var(--br-ok) 82%, #000); }
+:root[data-tone="light"] #panel-bootrepair .br-pill--warn { color: color-mix(in srgb, var(--br-warn) 82%, #000); }
+:root[data-tone="light"] #panel-bootrepair .br-pill--bad { color: color-mix(in srgb, var(--br-bad) 82%, #000); }
 /* Protected drives */
 .br-prot { display: grid; gap: 6px; }
 .br-prot > div { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 8px; border: 1px dashed var(--border); font-size: 13px; color: var(--text-dim); flex-wrap: wrap; }
@@ -4342,6 +4346,8 @@ body.nav-rail .nav-new { display: none; }
 /* The light themes' dim text is 3.5:1 on the cards: darken it here (as #panel-battery does) for 4.5:1. */
 :root[data-tone="light"] #brWcFilesWrap, :root[data-tone="light"] #brWfProgCard, :root[data-tone="light"] #brWfResult, :root[data-tone="light"] #brWfAsk { --text-dim: color-mix(in srgb, var(--text) 74%, var(--bg)); }
 .br-state.br-wf-refused { max-width: 640px; }
+/* Takes the focus from Stop when Stop is disabled (it is read out as well). */
+#brWfStopNote:focus { outline: none; }
 .br-state.br-wf-refused:focus { outline: none; }
 .br-state.br-wf-refused[hidden] { display: none; }
 @media (max-width: 600px) {

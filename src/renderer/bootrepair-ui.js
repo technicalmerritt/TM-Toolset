@@ -1252,6 +1252,7 @@
   const WF_STOP_ASKED = 'It will stop when this step finishes.';
   const WF_USED = 'Not available. Press Look again, then check this Windows, before trying again.';
   const WF_NOT_STARTED = 'Windows file repair was not started';
+  const WF_STOPPED = 'Windows file repair was stopped';
   const WF_LOST_TITLE = 'Windows file repair stopped unexpectedly';
   const WF_LOST = 'The repair stopped unexpectedly. Press Look again, then check this Windows before trying anything else on this disk.';
   const NOT_IN_CUSTOMER_VIEW_FILES = 'A customer view is on screen, so Windows file repair was not started. Nothing was changed. Close the customer view, then try again.';
@@ -1347,9 +1348,19 @@
     if (state === 'done') { s.settled = true; wfSmall(s, s.t0 ? wfTime(s) : ''); }
     if (state === 'wait') wfSmall(s, '');
   }
+  // Stop is about to be disabled: if it has the keyboard focus, the focus moves to
+  // the line beside it (and that line is read out), so a keyboard or screen-reader
+  // user is not dropped to the top of the page (review E2E-3).
+  function wfFocusOffStop(note) {
+    if (document.activeElement !== els.wfStop) return;
+    els.wfStopNote.setAttribute('tabindex', '-1');
+    try { els.wfStopNote.focus(); } catch { /* ignore */ }
+    if (note) els.wfLive.textContent = note;
+  }
   function setStop(mode) {
     const m = WF_STOP[mode];
     if (!m) return;
+    if (m.off) wfFocusOffStop(m.note);
     st.wfStopMode = mode;
     els.wfStop.textContent = m.label;
     els.wfStop.disabled = m.off;
@@ -1359,6 +1370,7 @@
     els.wfStopNote.className = 'br-note' + (long ? ' br-grow' : '');
   }
   function wfStopAskedView() {
+    wfFocusOffStop(WF_STOP_ASKED);
     els.wfStop.textContent = WF_STOP['after-step'].label;
     els.wfStop.disabled = true;
     els.wfStopNote.textContent = WF_STOP_ASKED;
@@ -1376,6 +1388,9 @@
       s.started = true; s.t0 = Date.now();
       wfMark(i, 'now');
       els.wfLive.textContent = s.now;
+      // The tidy-up came after DISM without SFC starting: SFC was skipped.
+      const sfc = st.wfSteps.find((x) => x.id === 'sfc'); const dism = st.wfSteps.find((x) => x.id === 'dism');
+      if (s.id === 'tidy' && sfc && !sfc.started && dism && dism.started) wfSmall(sfc, 'Skipped');
       if (window.TMActivity) window.TMActivity.update('bootrepair:files', s.now);
     }
     // "Still working: 23 min, 41%" under the step that is running (every 30 seconds).
@@ -1383,7 +1398,12 @@
     if (Number.isInteger(mins) && mins >= 0 && mins <= 999) {
       wfSmall(st.wfSteps[i], 'Still working: ' + mins + ' min' + (Number.isInteger(pct) && pct >= 0 && pct <= 100 ? ', ' + pct + '%' : ''));
     }
-    if (st.wfStopAsked) wfStopAskedView();
+    // During SFC and the tidy-up it is too late, whatever was asked before (review E2E-5).
+    if (p.stop === 'none') { st.wfStopping = false; setStop('none'); }
+    else if (st.wfStopAsked) wfStopAskedView();
+    // Stop reached main just before the disk started to change: the engine still
+    // finishes DISM and skips SFC, so this is the stop-after-this-step state (review N2).
+    else if (st.wfStopping && p.stop === 'after-step') { st.wfStopAsked = true; wfStopAskedView(); }
     else if (!st.wfStopping) setStop(p.stop);
   }
 
@@ -1422,19 +1442,21 @@
     // A used or out-of-date check id can't be used again: Look again first.
     if (r.checkUsed || r.code === 'no-check' || (r.ok && !(r.data && r.data.card))) wc.checkId = '';
     renderCheck(wc);
-    if (r.cancelled && !r.checkUsed) {
+    if (r.cancelled && !r.checkUsed && !r.stopped) {
       // Cancelled in main's own dialog: nothing was started.
       toast('Nothing was changed.');
       focusEl(els.wcFiles.disabled ? els.wcNote : els.wcFiles);
       return;
     }
     const lost = r.code === 'files-lost' || !r.error;
-    showWarn(lost ? WF_LOST_TITLE : WF_NOT_STARTED, str(r.error) || WF_LOST);
+    // Stop pressed before anything was changed (review E2E-6): it was stopped, not refused.
+    showWarn(lost ? WF_LOST_TITLE : (r.code === 'cancelled' ? WF_STOPPED : WF_NOT_STARTED), str(r.error) || WF_LOST);
     focusEl(els.error);
   }
 
   async function stopFiles() {
     const b = api(); if (!b || !st.filing || els.wfStop.disabled) return;
+    wfFocusOffStop('');
     els.wfStop.disabled = true;
     st.wfStopping = true;
     let r; try { r = await b.cancel(); } catch { r = { ok: false, error: 'The stop request could not be passed on. Wait for the repair to finish.' }; }
@@ -1447,9 +1469,9 @@
     }
     const d = r.data || {};
     // The final result always comes from the repair itself, never from this reply.
-    if (d.afterStep) { st.wfStopAsked = true; wfStopAskedView(); }
-    else if (d.tooLate) { st.wfStopping = false; setStop('none'); }
-    else if (d.cancelled) { els.wfStop.disabled = true; els.wfStopNote.textContent = 'Stopping…'; }
+    if (d.afterStep) { st.wfStopAsked = true; wfStopAskedView(); els.wfLive.textContent = WF_STOP_ASKED; }
+    else if (d.tooLate) { st.wfStopping = false; setStop('none'); els.wfLive.textContent = WF_STOP.none.note; }
+    else if (d.cancelled) { els.wfStop.disabled = true; els.wfStopNote.textContent = 'Stopping…'; els.wfLive.textContent = 'Stopping…'; }
     else { st.wfStopping = false; setStop(st.wfStopMode); }
   }
 

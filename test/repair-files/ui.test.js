@@ -72,6 +72,8 @@ const CARDS = {
   stopped: card({ ok: true, stopped: true, dism: { ran: true, exit: '00000000', outcome: 'clean', found: 0, fixed: 0, mins: 26 }, sfc: { ran: false, exit: '', outcome: 'stopped', cannot: -1, repaired: -1, mins: -1 }, tail: { dism: 'The restore operation completed successfully.', sfc: '' } }),
   timeout: card({ ok: false, code: '', dism: { ran: true, exit: '', outcome: 'timeout', found: -1, fixed: -1, mins: 180 }, sfc: { ran: false, exit: '', outcome: 'not-run', cannot: -1, repaired: -1, mins: -1 }, tail: { dism: '', sfc: '' } }),
   ended: card(null, { ended: 'dism', dismMins: 40, sfcMins: -1 }),
+  // Review A2: the engine was lost while DISM may still be running.
+  lingering: card(null, { ended: 'dism', dismMins: 40, sfcMins: -1, lingering: true }),
 };
 const REFUSED = { ok: false, code: 'hibernated', error: rules.filesMessage('hibernated'), checkUsed: true, cancelled: false };
 
@@ -362,7 +364,8 @@ test('progress: steps tick, Still working small, the three Stop states and after
   // Too late (main's answer) during SFC.
   await page.evaluate(() => { window.__cancel = { ok: false, error: 'The stop request could not be passed on.' }; });
   await finish(page, { ok: false, code: 'cancelled', cancelled: true, checkUsed: true, error: 'Stopped. Nothing was changed.' });
-  assert.equal(await text(page, '#brError b'), S.refused);
+  // Review E2E-6: Stop pressed before anything changed reads "was stopped", not "was not started".
+  assert.equal(await text(page, '#brError b'), 'Windows file repair was stopped');
   assert.equal(await text(page, '#brError span'), 'Stopped. Nothing was changed.');
   assert.equal(await page.isDisabled('#brWcFiles'), true, 'a used check id: Look again first');
   assert.equal(await text(page, '#brWcFilesNote'), 'Not available. Press Look again, then check this Windows, before trying again.');
@@ -383,7 +386,8 @@ test('results: each card as drawn, Show what Windows said, ticket note', { skip:
     stopped: { tone: 'warn', head: 'Windows file repair was stopped after the first step', rows: [
       { name: 'DISM, 26 min', text: 'Windows found no damage in its store of parts.', small: '', pill: 'No damage', tone: 'ok' },
       { name: 'SFC', text: 'Not run, because you stopped it after DISM.', small: '', pill: 'Not run', tone: 'flat' }],
-    iso: 'Repair files came from a Windows 11 26H2 ISO.', next: null, again: true, said: true },
+    // Review E2E-4: the sample's stopped card has no "To run it again" line.
+    iso: 'Repair files came from a Windows 11 26H2 ISO.', next: null, again: false, said: true },
     timeout: { tone: 'warn', head: 'Windows file repair did not finish', rows: [
       { name: 'DISM, 180 min', text: 'It was still running after 3 hours and was stopped. The state of Windows on the disk is not known.', small: '', pill: 'Timed out', tone: 'bad' },
       { name: 'SFC', text: 'Not run, because of how the first step ended.', small: '', pill: 'Not run', tone: 'flat' }],
@@ -392,6 +396,11 @@ test('results: each card as drawn, Show what Windows said, ticket note', { skip:
       { name: 'DISM, 40 min', text: 'TM Toolset lost track of it before it finished. The state of Windows on the disk is not known.', small: '', pill: 'Not known', tone: 'bad' },
       { name: 'SFC', text: 'Not run, because of how the first step ended.', small: '', pill: 'Not run', tone: 'flat' }],
     iso: 'Repair files came from a Windows 11 26H2 ISO.', next: 'Next: press Look again, then Check this Windows, before trying anything else on this disk.', again: false, said: false },
+    // Review A2 (new wording, not in the sample): main keeps Boot repair busy until DISM has gone.
+    lingering: { tone: 'warn', head: 'Windows file repair did not finish', rows: [
+      { name: 'DISM, 40 min', text: 'TM Toolset lost track of it before it finished. The state of Windows on the disk is not known.', small: '', pill: 'Not known', tone: 'bad' },
+      { name: 'SFC', text: 'Not run, because of how the first step ended.', small: '', pill: 'Not run', tone: 'flat' }],
+    iso: 'Repair files came from a Windows 11 26H2 ISO.', next: 'Next: leave this PC on and the drive connected: Windows\' repair may still be running. Boot repair stays busy until it has ended. Then press Look again and check this Windows before trying anything else on this disk.', again: false, said: false },
   };
   for (const k of Object.keys(expect)) {
     for (const tone of ['dark', 'light']) {

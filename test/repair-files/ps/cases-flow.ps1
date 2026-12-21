@@ -9,8 +9,9 @@ Reset-Files
 $r = RF
 TT 'full run: ok, done, wrote, DISM clean and SFC clean' { $r.ok -and $r.code -eq '' -and $r.stage -eq 'done' -and $r.wrote -and $r.dism.ran -and $r.dism.outcome -eq 'clean' -and $r.dism.found -eq 0 -and $r.dism.fixed -eq 0 -and $r.dism.exit -eq '00000000' -and $r.sfc.ran -and $r.sfc.outcome -eq 'clean' -and $r.sfc.exit -eq '00000000' -and $r.dism.mins -eq 18 -and $r.sfc.mins -eq 11 -and -not $r.stopped -and -not $r.left } { Dump $r }
 TT 'full run: ISO facts (same family, different build: not the same level; language)' { $r.iso.build -eq 26100 -and $r.iso.ubr -eq 6584 -and $r.iso.lang -eq 'en-GB' -and -not $r.iso.sameLevel } { Dump $r }
-TT 'full run: the Professional image (index 6) is the source' { ($script:ToolArgs['dism'] -join ' ') -eq ('/English /Image:F:\ /Cleanup-Image /RestoreHealth /Source:wim:G:\sources\install.wim:6 /LimitAccess /ScratchDir:' + $SCRATCH + ' /LogPath:' + $SCRATCH + '\dism.log /NoRestart') } { $script:ToolArgs['dism'] -join ' ' }
-TT 'full run: DISM arguments are separate elements, in order' { $a = $script:ToolArgs['dism']; $a.Count -eq 9 -and $a[0] -eq '/English' -and $a[1] -eq '/Image:F:\' -and $a[5] -eq '/LimitAccess' -and $a[8] -eq '/NoRestart' } { $script:ToolArgs['dism'] -join '|' }
+# Review RWF-WIN-6: DISM's documented order (image, global options, servicing option).
+TT 'full run: the Professional image (index 6) is the source' { ($script:ToolArgs['dism'] -join ' ') -eq ('/Image:F:\ /English /LogPath:' + $SCRATCH + '\dism.log /ScratchDir:' + $SCRATCH + ' /NoRestart /Cleanup-Image /RestoreHealth /Source:wim:G:\sources\install.wim:6 /LimitAccess') } { $script:ToolArgs['dism'] -join ' ' }
+TT 'full run: DISM arguments are separate elements, in order' { $a = $script:ToolArgs['dism']; $a.Count -eq 9 -and $a[0] -eq '/Image:F:\' -and $a[1] -eq '/English' -and $a[4] -eq '/NoRestart' -and $a[8] -eq '/LimitAccess' } { $script:ToolArgs['dism'] -join '|' }
 TT 'full run: exact SFC arguments' { ($script:ToolArgs['sfc'] -join '|') -eq ('/scannow|/offbootdir=F:\|/offwindir=F:\Windows|/offlogfile=' + $SCRATCH + '\sfc.log') } { $script:ToolArgs['sfc'] -join '|' }
 TT 'full run: each tool is limited to 3 hours' { (Has 'long:dism:dism.exe:10800') -and (Has 'long:sfc:sfc.exe:10800') } { $script:Log -join ' | ' }
 TT 'full run: steps in order recheck, iso, dism, sfc, tidy' { $a = Idx 'step:recheck:*'; $b = Idx 'step:iso:*'; $c = Idx 'step:dism:*'; $d = Idx 'step:sfc:*'; $e = Idx 'step:tidy:*'; $a -ge 0 -and $a -lt $b -and $b -lt $c -and $c -lt $d -and $d -lt $e } { $script:Log -join ' | ' }
@@ -99,7 +100,7 @@ $script:BenchV = [ordered]@{ family = 11; name = '21H2'; build = 22000; ubr = 30
 $script:CustV = [ordered]@{ family = 10; name = '22H2'; build = 19045; ubr = 5000; kbuild = 19041; krev = 5000; edition = 'Core'; lang = '' }
 $script:Images = @((Img 1 'Core' 19045 3803), (Img 2 'Professional' 19045 3803))
 $r = RF
-TT 'Windows 11 21H2 bench repairs a Windows 10 22H2 disk (names not compared across families)' { $r.ok -and ($script:ToolArgs['dism'][4]) -eq '/Source:wim:G:\sources\install.wim:1' } { Dump $r }
+TT 'Windows 11 21H2 bench repairs a Windows 10 22H2 disk (names not compared across families)' { $r.ok -and ($script:ToolArgs['dism'][7]) -eq '/Source:wim:G:\sources\install.wim:1' } { Dump $r }
 Reset-Files; $script:Heads['F:\Windows\System32\ntoskrnl.exe'] = PeHead 0xAA64; $r = RF
 TT 'an Arm disk on an x64 bench is refused by the engine itself' { $r.code -eq 'arch-unsupported' -and (Untouched $r) } { Dump $r }
 Reset-Files; $script:SwStale = $false; $script:HiveUnloadOk = $false; $r = RF
@@ -114,7 +115,9 @@ $isoCases = [ordered]@{
   'ISO drive unreadable' = @({ $script:IsoDisk.Remove('E') }, 'iso-missing', $false)
   'ISO state unreadable' = @({ $script:IsoState = 'unknown' }, 'iso-missing', $false)
   'mounted but no letter' = @({ $script:IsoLetter = '' }, 'iso-missing', $true)
-  'mount failed' = @({ $script:MountWorks = $false }, 'iso-missing', $true)
+  'mount failed (Windows would not open the ISO: review RWF-WIN-4)' = @({ $script:MountWorks = $false }, 'iso-no-mount', $true)
+  'the ISO is reached through a linked folder (review N3)' = @({ $script:IsoLinked = 'yes' }, 'iso-linked', $false)
+  'the ISO path cannot be checked for links (review N3)' = @({ $script:IsoLinked = 'unknown' }, 'iso-linked', $false)
   'mount letter is the Windows letter' = @({ $script:IsoLetter = 'F' }, 'iso-on-target', $true)
   'mount letter on the target disk' = @({ $script:IsoDisk['G'] = 2 }, 'iso-on-target', $true)
   'mount letter X' = @({ $script:IsoLetter = 'X' }, 'iso-missing', $true)
@@ -139,15 +142,23 @@ TT 'an ISO already open is used but never mounted or dismounted by the engine' {
 Reset-Files; $script:IsoState = 'attached'; $script:ImgFile = @{ kind = 'swm'; path = 'G:\sources\install.swm' }; $r = RF
 TT 'an ISO already open is not dismounted after a refusal either' { $r.code -eq 'split-image' -and -not (Has 'dismount:*') } { Dump $r }
 Reset-Files; $script:Images = @((Img 3 'Professional' 26100 7000), (Img 6 'professional' 26300 1)); $r = RF
-TT 'the same build wins over a nearer update level of the same family (edition compared without case)' { $script:ToolArgs['dism'][4] -eq '/Source:wim:G:\sources\install.wim:6' -and $r.iso.build -eq 26300 -and -not $r.iso.sameLevel } { Dump $r }
+TT 'the same build wins over a nearer update level of the same family (edition compared without case)' { $script:ToolArgs['dism'][7] -eq '/Source:wim:G:\sources\install.wim:6' -and $r.iso.build -eq 26300 -and -not $r.iso.sameLevel } { Dump $r }
 Reset-Files; $script:Images = @((Img 3 'Professional' 26300 7000 'x64' 'en-US')); $r = RF
 TT 'the same build and update level: sameLevel, and the ISO''s language reported' { $r.iso.sameLevel -and $r.iso.lang -eq 'en-US' } { Dump $r }
 Reset-Files; $script:ImgFile = @{ kind = 'esd'; path = 'G:\sources\install.esd' }; $r = RF
-TT 'an ESD image is used with the esd: source' { $r.ok -and $script:ToolArgs['dism'][4] -eq '/Source:esd:G:\sources\install.esd:6' } { $script:ToolArgs['dism'] -join ' ' }
+TT 'an ESD image is used with the esd: source' { $r.ok -and $script:ToolArgs['dism'][7] -eq '/Source:esd:G:\sources\install.esd:6' } { $script:ToolArgs['dism'] -join ' ' }
 Reset-Files; $script:DismountOk = $false; $r = RF
 TT 'an ISO that will not dismount is tried twice, 2 s apart, and reported as left' { $r.left -and (Cnt 'dismount:*') -eq 2 -and (Has 'wait:2000') -and -not (Has 'marker:iso-released') -and $r.ok } { Dump $r }
 Reset-Files; $script:DismountOk = $false; $script:MountWorks = $false; $r = RF
-TT 'a mount that never happened is not reported as left' { $r.code -eq 'iso-missing' -and -not $r.left -and (Has 'marker:iso-released') } { Dump $r }
+TT 'a mount that never happened is not reported as left' { $r.code -eq 'iso-no-mount' -and -not $r.left -and (Has 'marker:iso-released') } { Dump $r }
+# Review N4: a mount that gave up waiting may still finish later, so it is never
+# called released: left is set and main dismounts it again after the engine ends.
+Reset-Files; $script:MountWorks = $false; $script:OnMount = { $script:IsoMountTimedOut = $true }; $r = RF
+TT 'a mount that timed out: iso-no-mount, never called released, left for main' { $r.code -eq 'iso-no-mount' -and $r.left -and -not (Has 'marker:iso-released') -and (Has 'marker:iso-mounted') } { Dump $r }
+$script:OnMount = $null
+# Review RWF-WIN-5: DISM exit 3010 (worked, a restart would finish it) is read like 0.
+Reset-Files; $script:LongRes.dism = @{ exit = 3010; timedOut = $false; minutes = 20; started = $true }; $r = RF
+TT 'DISM exit 3010: the counts are read (clean) and SFC follows' { $r.dism.outcome -eq 'clean' -and $r.dism.exit -eq '00000BC2' -and (Has 'long:sfc:*') } { Dump $r }
 
 # ---- last checks before writing ----
 Reset-Files; $script:InvHook = { param($n) if ($n -eq 2) { $script:Inv.disks[2].size = [int64]501GB } }; $r = RF
@@ -194,7 +205,9 @@ TT 'no summary in the disk''s CBS.log: DISM''s own log is read instead' { $r.dis
 Reset-Files; $script:LongOut.sfc = [Text.Encoding]::Unicode.GetBytes("Windows Resource Protection found corrupt files but was unable to fix some of them.`r`n"); $script:SfcCounts = @{ cannot = 3; repaired = 0 }; $r = RF
 TT 'SFC unable to fix (UTF-16 output) with 3 [SR] cannot-repair lines -> unfixed, counts kept' { $r.sfc.outcome -eq 'unfixed' -and $r.sfc.cannot -eq 3 -and $r.sfc.repaired -eq 0 } { Dump $r }
 Reset-Files; $script:LongOut.sfc = [Text.Encoding]::Unicode.GetBytes("Windows-Ressourcenschutz hat besch$([char]0xE4)digte Dateien gefunden.`r`n"); $script:SfcCounts = @{ cannot = 0; repaired = 2 }; $r = RF
-TT 'SFC in another language: the counts decide (repaired)' { $r.sfc.outcome -eq 'fixed' } { Dump $r }
+# Review RWF-WIN-1: "[SR] Repairing" lines are written while SFC verifies, so with no
+# sentence it recognises a repair is never reported from the log alone.
+TT 'SFC in another language with only "Repairing" lines in its log: unknown, never repaired' { $r.sfc.outcome -eq 'unknown' } { Dump $r }
 Reset-Files; $script:LongOut.sfc = [Text.Encoding]::Unicode.GetBytes("Windows-Ressourcenschutz.`r`n"); $script:SfcCounts = @{ cannot = -1; repaired = -1 }; $r = RF
 TT 'SFC with no words recognised and no log: unknown, never clean' { $r.sfc.outcome -eq 'unknown' } { Dump $r }
 Reset-Files; $script:SfcCounts = @{ cannot = 2; repaired = 0 }; $r = RF

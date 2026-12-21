@@ -6140,6 +6140,18 @@ function registerIpc() {
         return { ok: true, list: list.map((r) => ({ file: r.file, size: r.size, info: r.info || null, verified: r.verified === true, path: path.join(bootdrive.isoDir(ctx.dir), r.file) })) };
       },
       dismountIso: (p) => bootDismount(p),
+      // Is DISM or SFC still running on this PC? Only asked when a file repair's
+      // engine was lost before it said which process it started. true / false,
+      // or null when tasklist could not be read (then main keeps waiting).
+      toolsRunning: () => new Promise((resolve) => {
+        try {
+          require('node:child_process').execFile(sys32('tasklist.exe'), ['/FO', 'CSV', '/NH'], { windowsHide: true, timeout: 15000, maxBuffer: 4 * 1024 * 1024 }, (err, out) => {
+            if (err) { resolve(null); return; }
+            const names = String(out || '').split(/\r?\n/).map((l) => (/^"([^"]+)"/.exec(l) || [])[1]).filter(Boolean).map((n) => n.toLowerCase());
+            resolve(names.some((n) => n === 'dism.exe' || n === 'dismhost.exe' || n === 'sfc.exe'));
+          });
+        } catch { resolve(null); }
+      }),
       keepAwake: () => {
         let id = -1;
         try { id = powerSaveBlocker.start('prevent-app-suspension'); } catch { return () => {}; }

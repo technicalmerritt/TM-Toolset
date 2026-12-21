@@ -37,7 +37,7 @@
 # Output conventions (ps-runner): one JSON object on stdout; progress on stderr
 # as "@@STEP@@<step>: <plain words>" and markers "@@STEP@@#letter L {guid}",
 # "@@STEP@@#letter-removed", "@@STEP@@#writing", "@@STEP@@#iso-mounted",
-# "@@STEP@@#iso-released".
+# "@@STEP@@#iso-released", "@@STEP@@#tool <process id>", "@@STEP@@#tool-done".
 #
 # Safety: every side effect goes through a small wrapper (Invoke-Native,
 # Add-TempLetter, Remove-TempLetter, Copy-EspBackup, Format-EspVolume,
@@ -2473,12 +2473,18 @@ function Get-LogScanScript {
     if ($Kind -eq 'cbs') { $marks = @('Total Detected Corruption', 'Total Repaired Corruption', 'STATUS_SXS_COMPONENT_STORE_CORRUPT', '0x80073712', '0x800f0831', '0x800f0830', 'Attempting to mark store corrupt', '[SR]') }
     else { $marks = @('>>>', '<<<', 'cmd:', 'oem') }
     $keep = New-Object System.Collections.ArrayList
+    # s: the time of the last line before this one that starts with a time. A CBS
+    # summary block ("Total Detected Corruption: N") is written with no time on
+    # its own lines, so this is the only way to date it.
+    $stamp = ''
+    $isCbs = ($Kind -eq 'cbs')
     for ($i = $first; $i -lt $lines.Count; $i++) {
       $ln = $lines[$i]
+      if ($isCbs -and $ln.Length -ge 20 -and $ln[4] -eq '-' -and $ln[10] -eq ' ' -and $ln[19] -eq ',') { $stamp = $ln.Substring(0, 19) }
       foreach ($mk in $marks) {
         if ($ln.IndexOf($mk, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
           if ($ln.Length -gt 400) { $ln = $ln.Substring(0, 400) }
-          [void]$keep.Add(@{ n = $i; t = $ln })
+          [void]$keep.Add(@{ n = $i; t = $ln; s = $stamp })
           break
         }
       }
@@ -3544,6 +3550,7 @@ $script:FilesTickSec = 30
 $script:FilesMaxDepth = 8
 $script:FilesMaxEntries = 20000
 $script:LongProc = $null
+$script:IsoMountTimedOut = $false   # the last Mount-IsoReadOnly gave up waiting (the mount may still finish)
 $script:LongUntil = [DateTime]::MaxValue
 $script:LongTool = ''
 
@@ -3840,7 +3847,9 @@ function Get-DismArgs {
   if (@('wim', 'esd') -cnotcontains $Kind) { return @() }
   if (('' + $Index) -cnotmatch '^[1-9][0-9]{0,2}\z') { return @() }
   if (('' + $Scratch) -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9\\._-]+\\tm-winfiles-[0-9a-f]{32}\z') { return @() }
-  $a = @('/English', ('/Image:' + $L + ':\'), '/Cleanup-Image', '/RestoreHealth', ('/Source:' + $Kind + ':' + $M + ':\sources\install.' + $Kind + ':' + $Index), '/LimitAccess', ('/ScratchDir:' + $Scratch), ('/LogPath:' + $Scratch + '\dism.log'), '/NoRestart')
+  # DISM's documented order: the image, then the global options, then the
+  # servicing option and its arguments.
+  $a = @(('/Image:' + $L + ':\'), '/English', ('/LogPath:' + $Scratch + '\dism.log'), ('/ScratchDir:' + $Scratch), '/NoRestart', '/Cleanup-Image', '/RestoreHealth', ('/Source:' + $Kind + ':' + $M + ':\sources\install.' + $Kind + ':' + $Index), '/LimitAccess')
   foreach ($x in $a) { if ($x -cnotmatch '^[A-Za-z0-9:\\._/-]+\z') { return @() } }
   return $a
 }
@@ -3878,8 +3887,29 @@ function Mount-IsoReadOnly {
   try { $null = Mount-DiskImage -ImagePath $Path -Access ReadOnly -PassThru -ErrorAction Stop; $Out.done = $true } catch { }
 '@
   $done = Invoke-TimeLimited $sc @($Path, $o) 60000
-  if (-not $done) { $script:CheckThreadLeft = $true; return $false }
+  if (-not $done) { $script:CheckThreadLeft = $true; $script:IsoMountTimedOut = $true; return $false }
   return [bool]$o.done
+}
+
+# Is the ISO reached through a link? 'no' | 'yes' | 'unknown'. A folder on the
+# way to it (or the file itself) that is a junction, a symbolic link or a volume
+# mount point could lead to the customer's own disk, which the drive-letter
+# checks cannot see (design 4.3: the source never on the disk being changed).
+function Test-IsoLinked {
+  param([string]$Path)
+  try {
+    $full = [IO.Path]::GetFullPath($Path)
+    $root = [IO.Path]::GetPathRoot($full)
+    if (-not $root -or $full.Length -le $root.Length) { return 'unknown' }
+    $cur = $full
+    for ($i = 0; $i -lt 64 -and $cur -and $cur.Length -gt $root.Length; $i++) {
+      $a = [IO.File]::GetAttributes($cur)
+      if (($a -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return 'yes' }
+      $cur = [IO.Path]::GetDirectoryName($cur)
+    }
+    if ($cur -and $cur.Length -gt $root.Length) { return 'unknown' }
+    return 'no'
+  } catch { return 'unknown' }
 }
 
 # The drive letter Windows gave the mounted ISO, or ''.
@@ -4026,6 +4056,11 @@ function Invoke-NativeLong {
   $r.started = $true
   # Reading the handle once now keeps the exit code readable later.
   try { $null = $p.Handle } catch { }
+  # Main is told the tool's process id: if this engine is lost while the tool
+  # runs, main waits for the tool to end before it releases anything it uses.
+  $pidNo = 0
+  try { $pidNo = [int]$p.Id } catch { $pidNo = 0 }
+  if ($pidNo -gt 0) { try { Write-Marker ('tool ' + $pidNo) } catch { } }
   $script:LongProc = $p
   $script:LongTool = $Tool
   $script:LongUntil = $t0.AddSeconds([math]::Max(1, $LimitSec))
@@ -4060,7 +4095,7 @@ function Invoke-NativeLong {
   $r.minutes = [int][math]::Max(0, [math]::Min(999, [math]::Floor(([DateTime]::UtcNow - $t0).TotalMinutes)))
   $gone = $false
   try { $gone = [bool]$p.HasExited } catch { $gone = $false }
-  if ($gone) { $script:LongProc = $null }
+  if ($gone) { $script:LongProc = $null; try { Write-Marker 'tool-done' } catch { } }
   return $r
 }
 
@@ -4078,6 +4113,7 @@ function Wait-LongProc {
     if ([DateTime]::UtcNow -ge $script:LongUntil) { try { Stop-ToolTree $p } catch { }; break }
   }
   $script:LongProc = $null
+  try { Write-Marker 'tool-done' } catch { }
 }
 
 # DISM's answer as an outcome code, from its exit code (design 4.6); the counts
@@ -4089,7 +4125,9 @@ function Get-DismOutcome {
   $hex = '{0:X8}' -f [int]$Exit
   $o = 'failed'
   switch ($hex) {
-    '00000000' {
+    # 3010 (0BC2): it worked, and a restart would finish it (/NoRestart). Offline
+    # there is nothing to restart, so it is read like 0 (bench step 31 confirms).
+    { @('00000000', '00000BC2') -contains $_ } {
       if ($Found -lt 0 -or $Fixed -lt 0) { $o = 'finished' }
       elseif ($Found -eq 0) { $o = 'clean' }
       elseif ($Fixed -ge $Found) { $o = 'repaired' }
@@ -4105,43 +4143,56 @@ function Get-DismOutcome {
   return @{ exit = $hex; outcome = $o }
 }
 
-# The last corruption summary written since DISM started (design 4.6): the
-# customer's CBS.log first, then DISM's own log in the scratch folder (bench
-# step 40 says which an offline run writes). Line times are the bench PC's
-# local time; 60 seconds of slack. @{ found; fixed }, -1 each when not read.
+# The last corruption summary written by this run of DISM (design 4.6). DISM's
+# own log is read first: it is in this run's new scratch folder, so everything
+# in it is from this run. Then the customer's CBS.log (bench step 40 says which
+# an offline run writes to), where a block counts only when it is dated from 60
+# seconds before DISM started to 2 minutes after it ended (this PC's clock): an
+# old block written by a customer PC whose clock was ahead is never taken as
+# this run's. When both logs have a block and they disagree, neither is
+# believed. @{ found; fixed }, -1 each when not read.
 function Read-CbsCounts {
   param([string]$L, [datetime]$StartUtc, [string]$Scratch)
   $since = $StartUtc.ToLocalTime().AddSeconds(-60)
+  $until = [DateTime]::UtcNow.ToLocalTime().AddSeconds(120)
   $files = @()
-  if ($L -cmatch '^[C-WYZ]\z') { $files += ($L + ':\Windows\Logs\CBS\CBS.log') }
-  if ($Scratch) { $files += [IO.Path]::Combine($Scratch, 'dism.log') }
+  if ($Scratch) { $files += ,@([IO.Path]::Combine($Scratch, 'dism.log'), [datetime]::MinValue, [datetime]::MaxValue) }
+  if ($L -cmatch '^[C-WYZ]\z') { $files += ,@(($L + ':\Windows\Logs\CBS\CBS.log'), $since, $until) }
+  $got = New-Object System.Collections.ArrayList
   foreach ($f in $files) {
     $t = $null
-    try { $t = Read-LogTail $f ([int64]4194304) 'cbs' 15000 } catch { $t = $null }
+    try { $t = Read-LogTail $f[0] ([int64]4194304) 'cbs' 15000 } catch { $t = $null }
     if (-not $t -or $t.state -ne 'ok') { continue }
-    $c = ConvertFrom-CbsCountLines @($t.lines) $since
-    if ($c.found -ge 0 -and $c.fixed -ge 0) { return $c }
+    $c = ConvertFrom-CbsCountLines @($t.lines) $f[1] $f[2]
+    if ($c.found -ge 0 -and $c.fixed -ge 0) { [void]$got.Add($c) }
   }
-  return @{ found = -1; fixed = -1 }
+  if ($got.Count -eq 0) { return @{ found = -1; fixed = -1 } }
+  if ($got.Count -gt 1 -and ($got[0].found -ne $got[1].found -or $got[0].fixed -ne $got[1].fixed)) { return @{ found = -1; fixed = -1 } }
+  return $got[0]
 }
 
-# Pure: the last Detected / Repaired totals at or after Since. -1 each when
-# either is missing.
+# Pure: the last Detected / Repaired pair dated from Since to Until. A line is
+# dated by its own time, or (a summary line, which has none) by s: the time of
+# the last line before it that had one. A Repaired total counts only after a
+# Detected total of the same block. -1 each when the pair is not complete.
 function ConvertFrom-CbsCountLines {
-  param($Lines, [datetime]$Since)
+  param($Lines, [datetime]$Since, [datetime]$Until = [datetime]::MaxValue)
   $found = -1; $fixed = -1
   foreach ($x in @($Lines)) {
     if (-not $x) { continue }
     $ln = '' + $x.t
+    $st = ''
     $m = [regex]::Match($ln, '^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),')
-    if (-not $m.Success) { continue }
+    if ($m.Success) { $st = $m.Groups[1].Value }
+    elseif (('' + $x.s) -cmatch '^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\z') { $st = '' + $x.s }
+    if (-not $st) { continue }
     $at = [datetime]::MinValue
-    if (-not [datetime]::TryParseExact($m.Groups[1].Value, 'yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$at)) { continue }
-    if ($at -lt $Since) { continue }
+    if (-not [datetime]::TryParseExact($st, 'yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$at)) { continue }
+    if ($at -lt $Since -or $at -gt $Until) { continue }
     $d = [regex]::Match($ln, 'Total Detected Corruption:\s*(\d{1,9})')
-    if ($d.Success) { $found = [int][math]::Min(99999, [int64]$d.Groups[1].Value) }
+    if ($d.Success) { $found = [int][math]::Min(99999, [int64]$d.Groups[1].Value); $fixed = -1; continue }
     $p = [regex]::Match($ln, 'Total Repaired Corruption:\s*(\d{1,9})')
-    if ($p.Success) { $fixed = [int][math]::Min(99999, [int64]$p.Groups[1].Value) }
+    if ($p.Success -and $found -ge 0) { $fixed = [int][math]::Min(99999, [int64]$p.Groups[1].Value) }
   }
   if ($found -lt 0 -or $fixed -lt 0) { return @{ found = -1; fixed = -1 } }
   return @{ found = $found; fixed = $fixed }
@@ -4171,8 +4222,11 @@ function ConvertFrom-SfcLog {
 }
 
 # SFC's answer as an outcome code (design 4.6): its words reduced to letters,
-# checked against the counts from its log; with no words it recognises (a
-# bench PC in another language) the counts alone; disagreement is 'unknown'.
+# checked against the counts from its log; disagreement is 'unknown'. With no
+# words it recognises (a bench PC in another language, new wording) only a
+# "Cannot repair member file" line counts: Windows writes "[SR] Repairing ..."
+# while it verifies, before any repair (Microsoft KB 928228), so a repair is
+# reported only when SFC's own sentence says so.
 function Get-SfcOutcome {
   param([string]$Text, [int]$Cannot, [int]$Repaired, [bool]$TimedOut, [bool]$Started)
   if (-not $Started) { return 'failed' }
@@ -4182,11 +4236,10 @@ function Get-SfcOutcome {
   if ($s.Contains('systemrepairpending')) { $w = 'pending' }
   elseif ($s.Contains('foundcorruptfilesbutwasunabletofix')) { $w = 'unfixed' }
   elseif ($s.Contains('foundcorruptfilesandsuccessfullyrepaired')) { $w = 'fixed' }
-  elseif ($s.Contains('didnotfindanyintegrityviolations')) { $w = 'clean' }
+  elseif ($s.Contains('didnotfindanyintegrityviolations') -or $s.Contains('foundnointegrityviolations')) { $w = 'clean' }
   elseif ($s.Contains('couldnotperformtherequestedoperation')) { $w = 'failed' }
   if (-not $w) {
     if ($Cannot -gt 0) { return 'unfixed' }
-    if ($Repaired -gt 0) { return 'fixed' }
     return 'unknown'
   }
   if ($w -eq 'clean' -and ($Cannot -gt 0 -or $Repaired -gt 0)) { return 'unknown' }
@@ -4343,6 +4396,7 @@ function Invoke-RepairFiles {
     $res.stage = 'iso'
     & $say 'iso' 'Opening the Windows ISO'
     if (-not (Test-IsoFile $IsoPath)) { $res.code = 'iso-missing'; return $res }
+    if ((Test-IsoLinked $IsoPath) -ne 'no') { $res.code = 'iso-linked'; return $res }
     $il = $IsoPath.Substring(0, 1).ToUpper()
     if ($il -eq $L -or (Test-LetterOnDisk $m.disk $il)) { $res.code = 'iso-on-target'; return $res }
     $idn = Get-IsoDiskNumber $il
@@ -4355,7 +4409,10 @@ function Invoke-RepairFiles {
       # Told to main first, so a killed run still has its ISO dismounted.
       & $mark 'iso-mounted'
       $weMounted = $true
-      [void](Mount-IsoReadOnly $IsoPath)
+      $script:IsoMountTimedOut = $false
+      # Windows refuses to open some ISO files (damaged, or a download it will
+      # not mount): that is not the same as the file being gone.
+      if (-not (Mount-IsoReadOnly $IsoPath)) { $res.code = 'iso-no-mount'; return $res }
     }
     $M = ''
     $until = [DateTime]::UtcNow.AddSeconds(30)
@@ -4405,7 +4462,7 @@ function Invoke-RepairFiles {
     $res.dism.ran = [bool]$t.started
     $res.dism.mins = [int][math]::Max(0, [math]::Min(999, [int]$t.minutes))
     $cn = @{ found = -1; fixed = -1 }
-    if ($t.started -and -not $t.timedOut -and [int]$t.exit -eq 0) { try { $cn = Read-CbsCounts $L $dStart $scratch } catch { } }
+    if ($t.started -and -not $t.timedOut -and @(0, 3010) -contains [int]$t.exit) { try { $cn = Read-CbsCounts $L $dStart $scratch } catch { } }
     $o = Get-DismOutcome ([int]$t.exit) ([bool]$t.timedOut) ([bool]$t.started) ([int]$cn.found) ([int]$cn.fixed)
     $res.dism.exit = $o.exit; $res.dism.outcome = $o.outcome
     $res.dism.found = [int]$cn.found; $res.dism.fixed = [int]$cn.fixed
@@ -4457,6 +4514,9 @@ function Invoke-RepairFiles {
       }
       # A mount that never happened, or one already let go, needs nothing.
       if (-not $rel) { try { $rel = ((Get-IsoImage $IsoPath) -eq 'detached') } catch { $rel = $false } }
+      # A mount that gave up waiting may still finish after this: never call that
+      # one released. Main dismounts it again once this engine has ended.
+      if ($script:IsoMountTimedOut) { $rel = $false }
       if ($rel) { & $mark 'iso-released' } else { $res.left = $true }
     }
     if ($scratch) {
