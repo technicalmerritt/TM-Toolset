@@ -1,6 +1,6 @@
 {
-  "version": "0.94.0",
-  "notes": "New: Scam recovery tab (under Diagnose) for a PC a scammer has connected to. Read-only checks find remote-control programs, what changed since the scam and anything left to let them back in, then a three-page Scam check report. Includes the scam library and safe phrase cards. Syncro posting is off while a scam job is open on that PC. Fixes are switched off in this version: each one shows the steps to do it by hand.",
-  "zip": "tmtoolset-app-0.94.0.zip",
-  "sha256": "a0da418e2b069c74a3257b2b8c047b900ee433263696881e3b7dfa3d506ffa2d"
+  "version": "0.94.1",
+  "notes": "Fixes the Windows support dates in the Issue Scanner and customer report: Windows 11 26H2 and 26H1 are now recognised, and Windows 10 no longer says home users can't get Extended Security Updates (Microsoft runs them until 12 October 2027 for enrolled PCs). The Issue Scanner now refuses to run inside TM Rescue, where it would have checked the rescue system instead of the customer's Windows.",
+  "zip": "tmtoolset-app-0.94.1.zip",
+  "sha256": "482b780045bfba832f4f1361729e490f5b4a41a891439f0e5b572d04605ce51f"
 }
