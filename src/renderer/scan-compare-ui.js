@@ -70,10 +70,22 @@
     b.appendChild(table);
 
     const before = sum(first.cats), left = sum(now.cats);
-    const verdict = el('div', 'bios-verdict ' + (left ? 'bios-verdict--warn' : 'bios-verdict--good') + ' scmp__verdict');
+    // A second scan that could not run some of its main checks found nothing
+    // in them because it did not look, so it is never shown as an all-clear.
+    // Only a yes or no is read from the scan page; no finding crosses.
+    let partial = false;
+    try { partial = !!(window.tmScanSigns && window.tmScanSigns.incomplete && window.tmScanSigns.incomplete()); } catch { partial = false; }
+    const good = !left && !partial;
+    const verdict = el('div', 'bios-verdict ' + (good ? 'bios-verdict--good' : 'bios-verdict--warn') + ' scmp__verdict');
     verdict.setAttribute('role', 'status');
-    verdict.appendChild(el('div', 'bios-verdict__txt', left ? plural(left, 'problem') + (left === 1 ? ' is' : ' are') + ' still there' : 'Nothing is left from the first scan'));
-    verdict.appendChild(el('p', null, left ? (left === 1 ? 'It is listed below. The steps under Protect it, such as Windows updates, usually deal with it.' : 'They are listed below. The steps under Protect it, such as Windows updates, deal with most of them.') : 'The second scan found no security, stability, storage or maintenance problems.'));
+    const head = left ? plural(left, 'problem') + (left === 1 ? ' is' : ' are') + ' still there'
+      : partial ? 'No problems found, but this scan is incomplete' : 'Nothing is left from the first scan';
+    let body = left ? (left === 1 ? 'It is listed below. The steps under Protect it, such as Windows updates, usually deal with it.' : 'They are listed below. The steps under Protect it, such as Windows updates, deal with most of them.')
+      : 'The second scan found no security, stability, storage or maintenance problems.';
+    if (partial) body = left ? body + ' Some checks could not be run this time; they are listed below too.'
+      : 'Some checks could not be run this time, so this is not an all-clear. They are listed below. Run the scan again.';
+    verdict.appendChild(el('div', 'bios-verdict__txt', head));
+    verdict.appendChild(el('p', null, body));
     b.appendChild(verdict);
     b.appendChild(el('p', 'muted scmp__note', 'The step shows “' + plural(before, 'problem') + ' before, ' + left + ' now”.'));
     b.hidden = false;

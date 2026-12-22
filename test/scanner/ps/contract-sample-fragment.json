@@ -1,0 +1,63 @@
+{
+  "collectorVersion": "2.0.0",
+  "notRead": { "smart": "no-answer", "imageHealth": "timeout" },
+  "tasksTruncated": false,
+  "system": { "editionId": "Core", "ubr": 4529 },
+  "volumes": [
+    { "drive": "C:", "label": "Windows", "sizeGB": 475.2, "freeGB": 201.4, "freePct": 42.4, "isSystem": true, "diskNumber": 0, "busType": "NVMe", "external": false },
+    { "drive": "E:", "label": "Backup", "sizeGB": 931.5, "freeGB": 402.1, "freePct": 43.2, "isSystem": false, "diskNumber": 2, "busType": "USB", "external": true }
+  ],
+  "physicalDisks": [
+    { "friendlyName": "Example NVMe 512GB", "mediaType": "SSD", "busType": "NVMe", "sizeGB": 477, "healthStatus": "Healthy", "operational": "OK", "wearPct": 3, "temperatureC": 38, "powerOnHours": 4120, "isSystem": true, "number": 0, "external": false, "reliabilityRead": true },
+    { "friendlyName": "Example Portable 1TB", "mediaType": "HDD", "busType": "USB", "sizeGB": 932, "healthStatus": "Healthy", "operational": "OK", "wearPct": null, "temperatureC": null, "powerOnHours": null, "isSystem": false, "number": 2, "external": true, "reliabilityRead": false }
+  ],
+  "smart": null,
+  "failurePredict": [
+    { "instance": "SCSI\\Disk&Ven_Example&Prod_Portable\\000000_0", "reason": 0, "diskNumber": 2, "external": true }
+  ],
+  "dirtyVolumes": ["E:"],
+  "security": {
+    "uac": 1,
+    "uacDetail": { "enableLua": 1, "consentAdmin": 0, "consentUser": 3, "promptOnSecureDesktop": 0 },
+    "firewallDisabled": [],
+    "firewallProfiles": [
+      { "profile": "domain", "enabled": true, "inbound": "block", "source": "cmdlet" },
+      { "profile": "private", "enabled": true, "inbound": "allow", "source": "cmdlet" },
+      { "profile": "public", "enabled": true, "inbound": "block", "source": "cmdlet" }
+    ]
+  },
+  "bitlocker": { "protection": "Off", "status": "FullyEncrypted", "pct": 100, "locked": false },
+  "network": {
+    "proxyServer": "198.51.100.7:8080",
+    "autoConfig": null,
+    "proxy": {
+      "machine": { "perUser": null, "enabled": null, "server": null, "autoConfig": null },
+      "accounts": [
+        { "account": 0, "enabled": 0, "server": "198.51.100.7:8080", "autoConfig": null }
+      ],
+      "policy": [
+        { "browser": "chrome", "scope": "machine", "account": null, "mode": "fixed_servers", "server": "198.51.100.9:3128", "pacUrl": null }
+      ]
+    }
+  },
+  "policyHijacks": ["Task Manager disabled", "Registry editor disabled"],
+  "policies": [
+    { "id": "DisableTaskMgr", "scope": "machine", "account": null, "value": 1 },
+    { "id": "DisableRegistryTools", "scope": "user", "account": 0, "value": 2 },
+    { "id": "NoRun", "scope": "user", "account": 0, "value": 0 }
+  ],
+  "startup": [
+    { "name": "Helper", "command": "\"C:\\Users\\Alex\\Downloads\\helper.exe\" /start", "source": "Registry", "account": 0, "exe": "C:\\Users\\Alex\\Downloads\\helper.exe" },
+    { "name": "Support", "command": "C:\\support.exe", "source": "Registry", "exe": "C:\\support.exe" }
+  ],
+  "suspiciousTasks": [],
+  "tasks": [
+    { "name": "Updater", "path": "\\", "run": "C:\\Users\\Alex\\Desktop\\update.exe /silent", "exe": "C:\\Users\\Alex\\Desktop\\update.exe" }
+  ],
+  "defenderExclusions": {
+    "paths": ["C:\\Users\\Alex\\Desktop"], "processes": [], "extensions": ["exe"], "ipAddresses": [],
+    "tamperOff": false, "hidden": false, "hidePolicy": false, "source": "cmdlet"
+  },
+  "imageHealth": null,
+  "timeSync": { "service": "Stopped", "type": "NoSync", "source": null }
+}

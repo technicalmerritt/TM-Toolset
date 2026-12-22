@@ -111,6 +111,11 @@
       render(lastResult);
       const jc = (lastResult && lastResult.counts) || {}, jn = (Number(jc.critical) || 0) + (Number(jc.warning) || 0);
       const job = { text: jn ? jn + ' problem' + (jn === 1 ? '' : 's') + ' found' : 'No major problems', kind: Number(jc.critical) > 0 ? 'bad' : jn ? 'warn' : 'ok' };
+      // A scan that could not run some of its main checks is never ticked as
+      // clear: the step says how many checks could not run. (The words are
+      // ones the job note rule in jobs-data.js lets through.)
+      const gaps = notRunCount(lastResult);
+      if (!jn && gaps) { job.text = gaps + (gaps === 1 ? ' check' : ' checks') + ' could not run'; job.kind = 'warn'; }
       // fresh: this scan's own result (the cards add to its note afterwards).
       if (window.TMJobs) window.TMJobs.signal('scan', Object.assign({ fresh: true }, job));
       // The antivirus reading ticks the protection step for every customer, and
@@ -154,6 +159,15 @@
     els.error.hidden = false;
   }
 
+  // How many checks an incomplete scan could not run (0 for a complete scan).
+  // rules.js sets incomplete when a main check was not read, and lists every
+  // check that was not read in notChecked.
+  function notRunCount(result) {
+    if (!result || result.incomplete !== true) return 0;
+    const n = Array.isArray(result.notChecked) ? result.notChecked.length : 0;
+    return n > 0 ? n : 1;
+  }
+
   function scoreClass(s) {
     return s >= 80 ? 'score--good' : s >= 50 ? 'score--warn' : 'score--bad';
   }
@@ -184,7 +198,10 @@
       empty.className = 'fgroup fgroup--empty';
       const p = document.createElement('p');
       p.className = 'muted';
-      p.textContent = 'No issues found in the checks that ran — this PC looks healthy.';
+      // Never "this PC is healthy": the scan can only speak for what it read.
+      p.textContent = notRunCount(result)
+        ? 'This scan is incomplete: some checks could not be run, so nothing can be said about them. Run the scan again.'
+        : 'No issues were found by the checks in this scan.';
       empty.appendChild(p);
       els.findings.appendChild(empty);
       return;
@@ -435,12 +452,21 @@
     }
     let vols = (data && data.volumes) || [];
     if (!Array.isArray(vols)) vols = vols ? [vols] : [];
+    // Volumes on external drives (a customer's drive in a USB caddy, say) are
+    // left out by the check, so they are never shown as part of this PC.
+    let skipped = (data && data.skippedExternal) || [];
+    if (!Array.isArray(skipped)) skipped = skipped ? [skipped] : [];
+    skipped = skipped.map(String).filter((d) => /^[A-Za-z]:$/.test(d));
     if (!vols.length) {
-      surfaceError('No fixed volumes were found to check.');
+      surfaceError(skipped.length
+        ? 'No fixed volumes on this PC\'s own drives were found to check. External drives are not checked here (' + skipped.join(', ') + '). To check one, run chkdsk ' + skipped[0] + ' /scan from an administrator Command Prompt.'
+        : 'No fixed volumes were found to check.');
       return;
     }
     for (const v of vols) {
       const ok = /no.*error|healthy|notneeded|not needed/i.test(v.result || '');
+      // The check gives "Unknown" when Windows did not answer for a volume.
+      if (!v.result || /^unknown$/i.test(String(v.result))) v.result = 'could not be checked. Try again; if it fails again, run chkdsk /scan from an administrator Command Prompt';
       const row = document.createElement('div');
       row.className = 'surface-row';
       const dot = document.createElement('span');
@@ -506,7 +532,9 @@
     if (sec.defenderRTP === false) return { product: '', ok: false, text: 'No antivirus active', kind: 'bad' };
     return { product: '', ok: false, text: 'Antivirus not readable', kind: 'warn' };
   }
-  window.tmScanSigns = { malware: malwareSigns, protection: () => protection(lastResult) };
+  // incomplete: true when the last scan could not run some of its main checks
+  // (the "compared with the first scan" panel must not call that an all-clear).
+  window.tmScanSigns = { malware: malwareSigns, protection: () => protection(lastResult), incomplete: () => notRunCount(lastResult) > 0 };
 
   window.addEventListener('DOMContentLoaded', () => {
     els.runBtn = $('#scanRun');

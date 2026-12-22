@@ -1740,9 +1740,12 @@ function registerIpc() {
       const result = await scanner.runScan(onProgress);
       return { ok: true, result };
     } catch (err) {
+      // code says why in a word ('winpe' when the scan was refused in TM
+      // Rescue); the page shows error and detail.
       return {
         ok: false,
         cancelled: !!(err && err.cancelled),
+        code: (err && err.code) || '',
         error: (err && err.message) || String(err),
         detail: (err && err.detail) || '',
       };
@@ -5194,6 +5197,10 @@ function registerIpc() {
 
   // ---- Surface / file-system scan (online, needs admin) ----
   ipcMain.handle('scan:surface', async () => {
+    const refused = scanner.winpeRefusal();
+    // In TM Rescue the fixed volumes are the rescue system's view, so this is
+    // refused too. This screen shows one line, so the two texts are joined.
+    if (refused) return { ok: false, code: refused.code, error: refused.error + ' ' + refused.detail };
     const onProgress = (msg) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('scan:surface-progress', msg);
     };
