@@ -207,7 +207,7 @@
     if (wear || /ssd/i.test(dr.mediaType || '')) {
       const used = wear ? wear.used : null;
       if (used == null) return { text: 'Not known', note: 'this drive does not report how worn it is in a way the app can read' };
-      if (!wear.sure) return { text: 'Not known', note: 'Windows shows 0% wear, but many SATA SSDs show that when they don’t report it. Check with the drive maker’s own tool' };
+      if (!wear.sure) return { text: 'Not known', note: 'Windows shows 0% wear, but on this kind of SSD that can mean the drive isn’t reporting it. Check with the drive maker’s own tool' };
       if (used >= 100) return { text: 'Rated life used', note: 'the drive has used all of its rated life. It may keep working, but plan to replace it' };
       if (used > 0 && poh > 0) {
         const remH = poh * (100 - used) / used;

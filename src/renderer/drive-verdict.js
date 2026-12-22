@@ -72,8 +72,8 @@
   ];
   // { used, from } : used is 0 to 100+ (% of rated life), from is 'drive' or
   // 'windows'. null when it is a hard disk or nothing reports wear.
-  // sure is false for a bare 0 from Windows on a SATA or USB SSD: many report 0
-  // when they give Windows no figure at all, so it is not proof of a fresh drive.
+  // sure is false for a bare 0 from Windows on a SATA or USB SSD: it can
+  // mean the drive gives Windows no figure, so it is not proof of a fresh drive.
   function ssdWear(dr) {
     const d = dr || {};
     if (d.nvme) return { used: Math.max(0, num(d.nvme.percentageUsed)), from: 'drive', sure: true };
