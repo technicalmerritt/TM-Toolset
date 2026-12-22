@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, shell, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, nativeImage, powerSaveBlocker } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const fs = require('node:fs');
@@ -81,7 +81,7 @@ function isElevated() {
 // short? A PowerShell script, a driverpack download, or a boot-stick job.
 let isBootBusy = () => false;   // set once the boot drive handlers are registered
 let isBootRepairBusy = () => false;   // set once the boot repair handlers are registered
-let bootRepairBusyKind = () => '';     // 'repair', 'check' (Check this Windows) or 'drivers' (loading storage drivers) while busy
+let bootRepairBusyKind = () => '';     // 'repair', 'check' (Check this Windows), 'files' (Repair Windows files) or 'drivers' (loading storage drivers) while busy
 let isRestoreBusy = () => false;      // set once Restore files is registered (true from its first check, before PowerShell starts)
 // Scam recovery: while a scam job is open on this PC, every Syncro write is refused (scam-ipc.js gateForPc).
 // null means go ahead; otherwise the refusal to return as it is. Set once the scam handlers are registered.
@@ -96,12 +96,15 @@ let placeBootFixLauncher = async () => ({ ok: false });   // set with them: TM-B
 const BOOT_REPAIR_RUNNING_MSG = 'A boot repair is running. Wait for it to finish, then try again.';
 const WIN_CHECK_RUNNING_MSG = 'A Windows check is running on the Boot repair screen. Wait for it to finish, or stop it there, then try again.';
 const DRIVERS_LOADING_MSG = 'Boot repair is loading storage drivers. Wait for it to finish, then try again.';
+// Repair Windows files writes to the customer's disk for up to an hour or more, from an
+// ISO in the installer library (so that library is held still too).
+const FILE_REPAIR_RUNNING_MSG = 'A Windows file repair is running on the Boot repair screen. It can take an hour. Wait for it to finish, then try again.';
 const bootRepairRefusal = () => {
   try {
     if (!isBootRepairBusy()) return null;
     let kind = '';
     try { kind = bootRepairBusyKind(); } catch { kind = ''; }
-    return { ok: false, refused: true, error: kind === 'check' ? WIN_CHECK_RUNNING_MSG : kind === 'drivers' ? DRIVERS_LOADING_MSG : BOOT_REPAIR_RUNNING_MSG };
+    return { ok: false, refused: true, error: kind === 'check' ? WIN_CHECK_RUNNING_MSG : kind === 'files' ? FILE_REPAIR_RUNNING_MSG : kind === 'drivers' ? DRIVERS_LOADING_MSG : BOOT_REPAIR_RUNNING_MSG };
   } catch { return null; }
 };
 let _updateBusy = false;        // an update is being downloaded or copied over the app
@@ -1293,11 +1296,18 @@ function createWindow() {
   mainWindow.on('close', (e) => {
     if (!jobsRunning()) return;
     let choice = 0;
+    // A Windows file repair carries on changing the customer's disk after the app
+    // closes (DISM is never stopped part-way), so it gets its own words.
+    let filesRunning = false;
+    try { filesRunning = !!isBootRepairBusy() && bootRepairBusyKind() === 'files'; } catch { filesRunning = false; }
     try {
       choice = dialog.showMessageBoxSync(mainWindow, {
         type: 'warning', buttons: ['Keep TM Toolset open', 'Close anyway'], defaultId: 0, cancelId: 0, noLink: true,
-        title: 'TM Toolset', message: 'A job is still running. Close anyway?',
-        detail: 'If you close now the job may be left half done, or carry on in the background with nothing to show its progress or result. It is safer to wait for it to finish.',
+        title: 'TM Toolset',
+        message: filesRunning ? 'A Windows file repair is still running. Close anyway?' : 'A job is still running. Close anyway?',
+        detail: filesRunning
+          ? 'Closing TM Toolset does not stop it. Windows\' repair tool will carry on changing the customer\'s disk with nothing to show its progress or its result, and this PC may go to sleep part-way through. Keep TM Toolset open until it finishes.'
+          : 'If you close now the job may be left half done, or carry on in the background with nothing to show its progress or result. It is safer to wait for it to finish.',
       });
     } catch { choice = 1; }   // the question could not be shown: never trap the window open
     if (choice !== 1) e.preventDefault();
@@ -2110,6 +2120,8 @@ function registerIpc() {
   }
 
   ipcMain.handle('bootdrive:add', async (_evt, args) => {
+    // Not while Boot repair runs: a Windows file repair may be using an ISO in this library.
+    { const brBusy = bootRepairRefusal(); if (brBusy) return brBusy; }
     if (bootJob) return { ok: false, error: 'Another installer is still being checked. Wait for it to finish.' };
     const job = bootNewJob();
     bootJob = job;
@@ -2233,6 +2245,8 @@ function registerIpc() {
 
   ipcMain.handle('bootdrive:remove', async (_evt, args) => {
     try {
+      // Not while Boot repair runs: a Windows file repair may be using this ISO.
+      { const brBusy = bootRepairRefusal(); if (brBusy) return brBusy; }
       if (bootJob) throw new Error('Wait for the current check to finish first.');
       const ctx = await bootContext(false);
       const file = await bootFile(ctx, args && args.file);
@@ -6123,6 +6137,33 @@ function registerIpc() {
       // Load storage drivers: refused while a Boot drive job runs; its list goes in a locked temp folder.
       isBootBusy: () => isBootBusy(),
       lockedDir: () => bootLockedDir('tm-drv-'),
+      // Repair Windows files: the installer library as main's own lookup sees it (the
+      // page never names an ISO), main's ISO release for a killed run, and no sleep
+      // while it runs.
+      libraryEntries: async () => {
+        const ctx = await bootContext(false);
+        if (ctx.dirError) return { ok: false };
+        const list = await bootdrive.listEntries(ctx.dir);
+        return { ok: true, list: list.map((r) => ({ file: r.file, size: r.size, info: r.info || null, verified: r.verified === true, path: path.join(bootdrive.isoDir(ctx.dir), r.file) })) };
+      },
+      dismountIso: (p) => bootDismount(p),
+      // Is DISM or SFC still running on this PC? Only asked when a file repair's
+      // engine was lost before it said which process it started. true / false,
+      // or null when tasklist could not be read (then main keeps waiting).
+      toolsRunning: () => new Promise((resolve) => {
+        try {
+          require('node:child_process').execFile(sys32('tasklist.exe'), ['/FO', 'CSV', '/NH'], { windowsHide: true, timeout: 15000, maxBuffer: 4 * 1024 * 1024 }, (err, out) => {
+            if (err) { resolve(null); return; }
+            const names = String(out || '').split(/\r?\n/).map((l) => (/^"([^"]+)"/.exec(l) || [])[1]).filter(Boolean).map((n) => n.toLowerCase());
+            resolve(names.some((n) => n === 'dism.exe' || n === 'dismhost.exe' || n === 'sfc.exe'));
+          });
+        } catch { resolve(null); }
+      }),
+      keepAwake: () => {
+        let id = -1;
+        try { id = powerSaveBlocker.start('prevent-app-suspension'); } catch { return () => {}; }
+        return () => { try { if (powerSaveBlocker.isStarted(id)) powerSaveBlocker.stop(id); } catch { /* gone */ } };
+      },
     });
     isBootRepairBusy = br.isBusy;
     bootRepairBusyKind = br.busyKind;
@@ -6626,6 +6667,9 @@ function registerIpc() {
 
   // ---- Repairs (DISM/SFC/chkdsk/WU/network/DNS/temp) with live output ----
   ipcMain.handle('repairs:run', async (_evt, args) => {
+    // Not while Boot repair runs: two repairs through the same Windows servicing
+    // tools at once, one of them against a customer's disk, is not safe.
+    { const brBusy = bootRepairRefusal(); if (brBusy) return brBusy; }
     const action = String((args && args.action) || '');
     if (!REPAIR_ACTIONS.includes(action)) return { ok: false, error: 'That repair is not recognised, so nothing was run.' };
     const onProgress = (msg) => {

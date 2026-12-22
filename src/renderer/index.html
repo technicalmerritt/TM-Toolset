@@ -1866,7 +1866,34 @@
             <div class="br-card__head"><div><h3 id="brWcNextTitle">Try next, in this order</h3></div></div>
             <ol id="brWcSteps" class="br-steps" aria-labelledby="brWcNextTitle"></ol>
           </div>
-          <div id="brWcActions" class="br-row" hidden><button id="brWcNote" class="btn" type="button">Add to ticket note</button><button id="brWcRepair" class="btn btn--primary" type="button" hidden>Repair boot files</button><button id="brWcAnyway" class="btn btn--ghost" type="button" hidden>Start boot repair anyway</button></div>
+          <div id="brWcActions" class="br-row" hidden><button id="brWcNote" class="btn" type="button">Add to ticket note</button><button id="brWcRepair" class="btn btn--primary" type="button" hidden>Repair boot files</button><div id="brWcFilesWrap" class="br-under" hidden><button id="brWcFiles" class="btn" type="button" aria-describedby="brWcFilesNote">Repair Windows files</button><span id="brWcFilesNote" class="br-note" hidden></span></div><button id="brWcAnyway" class="btn btn--ghost" type="button" hidden>Start boot repair anyway</button></div>
+          <!-- Repair Windows files (bench only; CHANGES the customer's disk). Main asks again in its own dialog. -->
+          <div id="brWfProgCard" class="br-card br-card--narrow" hidden>
+            <div class="br-card__head"><div><h2 id="brWfTitle" tabindex="-1">Repairing Windows files</h2><p class="br-note">This changes the customer's disk. Leave the drive connected and this PC awake.</p></div></div>
+            <ul id="brWfProg" class="br-prog" aria-label="Repair progress" tabindex="-1"></ul>
+            <p id="brWfLive" class="br-sr" role="status" aria-live="polite"></p>
+            <div id="brWfStopRow" class="br-row"><button id="brWfStop" class="btn" type="button">Stop</button><span id="brWfStopNote" class="br-note">You can still stop. Nothing has been changed yet.</span></div>
+          </div>
+          <div id="brWfResult" class="br-card br-card--narrow" role="region" aria-labelledby="brWfHead" hidden>
+            <div id="brWfVerdict" class="br-result" tabindex="-1"><h3 id="brWfHead">Windows file repair</h3><p id="brWfSub"></p></div>
+            <div id="brWfList" class="br-finds" role="list" aria-label="What Windows reported"></div>
+            <p id="brWfIso" class="br-note" hidden></p>
+            <p id="brWfNext" class="br-wf-next" hidden><b>Next:</b> <span id="brWfNextText"></span></p>
+            <div class="br-row"><button id="brWfNote" class="btn btn--primary" type="button">Add to ticket note</button><button id="brWfSaid" class="btn btn--ghost" type="button" aria-expanded="false" aria-controls="brWfSaidBox" hidden>Show what Windows said</button></div>
+            <pre id="brWfSaidBox" class="br-wf-said" tabindex="0" aria-label="What Windows said" hidden></pre>
+            <p id="brWfAgain" class="br-note" hidden>To run it again, press Look again and check this Windows first.</p>
+          </div>
+        </div>
+      </div>
+      <div id="brWfAsk" class="modal" hidden>
+        <div class="modal__panel br-wf-ask" role="dialog" aria-modal="true" aria-labelledby="brWfAskTitle" aria-describedby="brWfAskMsg">
+          <h2 id="brWfAskTitle">Repair Windows files?</h2>
+          <p id="brWfAskMsg" class="muted"></p>
+          <label class="br-wf-tick" for="brWfAskTick"><input type="checkbox" id="brWfAskTick"><span><span id="brWfAskTickText">I have an image or a copy of the customer's data.</span><small id="brWfAskTickSmall">That is the only undo.</small></span></label>
+          <p id="brWfAskIso" class="br-note" hidden></p>
+          <div id="brWfAskWarn" class="br-state br-state--warn" hidden><span id="brWfAskWarnText"></span></div>
+          <div id="brWfAskBl" class="br-state br-state--warn" hidden><span id="brWfAskBlText"></span></div>
+          <div class="modal__actions"><button id="brWfAskCancel" class="btn btn--ghost" type="button">Cancel</button><button id="brWfAskGo" class="btn btn--primary" type="button" disabled>Repair Windows files</button></div>
         </div>
       </div>
     </section>

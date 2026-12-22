@@ -2962,6 +2962,11 @@ Windows**: every Windows assumption is a step in 33c.
 
 Stage 2 (the Start-up drivers card on the Drivers tab) is in 33e to 33h.
 
+**Stage 3 (Repair Windows files) is now built on branch `feat/repair-files`,
+not released and not in a zip.** Its sample was approved on 21 Dec. Its notes
+and its bench run are in section 42. Where 33 below says Stage 3 is not built
+(no `repairfiles` mode, no button), that is still true of 0.90.0 to 0.94.0.
+
 Owner's decisions applied: Stage 1 only (no "Repair Windows files": no
 `repairfiles` mode, channel, button or dialog; file repair stays a "Try next"
 line); the check runs only when its button is pressed; "Start boot repair
@@ -4916,6 +4921,297 @@ Then once more on a non-English Windows (the locked folder is set by SID),
 and once with the stick pulled out half way through a fix: the job must say
 the fix was interrupted, and Check again must show the true state.
 
+## 42. Repair Windows files (Stage 3 of Check this Windows): bench run before release
+
+Built from the approved sample (`repair-files-sample.html`, 21 Dec) and the
+design (`wincheck-design.md`, sections 4, 5 and 8), on branch
+`feat/repair-files` from 0.94.0, then reviewed three times (safety, real
+Windows formats, end to end) and fixed. **Not released and not in a zip; the
+version is still 0.94.0.** Built and tested in a Linux container only
+(PowerShell 7 against stubs, Node with a fake `ipcMain`, Chromium for the
+page, Electron under xvfb for the real app). **Nothing here has run on
+Windows. No DISM, SFC, ISO mount, BitLocker or hibernation read has ever run
+for real.**
+
+It changes the customer's disk: offline `DISM /Image:<L>:\ /English
+/LogPath:<scratch>\dism.log /ScratchDir:<scratch> /NoRestart /Cleanup-Image
+/RestoreHealth /Source:<wim|esd>:<M>:\sources\install.<wim|esd>:<index>
+/LimitAccess`, with a matching ISO from the installer library mounted
+read-only as the source, then `sfc /scannow /offbootdir=<L>:\
+/offwindir=<L>:\Windows /offlogfile=<scratch>\sfc.log`. Bench only, after a
+fresh Check this Windows, from main's own dialog with its own tick.
+
+The owner approved the sample and agreed to do one scrap-disk run himself
+before release (21 Dec, "Yes to both"). See 42e.
+
+### 42a. What was built
+
+**Engine** (`bootrepair.ps1 -Mode repairfiles -IsoPath ...`):
+
+- Checks everything again from the disk itself before it writes: the same
+  disk and volume, BitLocker (unlocked and not converting), not hibernated
+  (the `hiberfil.sys` header), not dirty, the version gate, free space on
+  both disks, DISM and SFC present, and
+  the ISO (a `.iso` in the installer library, not on the customer's Windows
+  drive, and not reached through a linked folder: `iso-linked`).
+- Mounts the ISO read-only (60 s limit; `iso-no-mount` when Windows can't
+  open it), picks the image index, runs DISM, checks the drive again, runs
+  SFC, then dismounts the ISO and removes its scratch folder in `finally`.
+  Each tool is time-limited to 3 hours ("Timed out" card).
+- Emits `#writing` before DISM, `#tool <pid>` when each tool starts and
+  `#tool-done` when it ends, `#iso-mounted` / `#iso-released`, so main knows
+  what may still be running if the engine is lost.
+- Reads the counts from the run's own `dism.log` first (fresh folder, so no
+  time window), then the customer's `CBS.log` inside a window of the run
+  (start - 60 s to now + 2 min, local time). Untimed summary lines take the
+  time of the last stamped line before them. If the two logs disagree, the
+  counts are "not known".
+- Outcomes are only ever read from DISM/SFC exit codes and English
+  sentences (`/English`). SFC counts alone never make "repaired"; a
+  sentence it does not recognise gives "couldn't read what it found".
+  DISM exit 3010 (restart needed) is treated like 0.
+- Stop: before writing, the cancel file stops it. During DISM it is "Stop
+  after this step": DISM finishes and SFC is skipped. During SFC and the
+  tidy-up Stop is unavailable.
+
+**Main** (`bootrepair-ipc.js`, `rules.js`, `main.js`, `preload.js`):
+
+- `bootRepair:check` keeps a check record in main (10 minutes, single use) and
+  answers with a `checkId` and `fileRepair { shown, available, why, reason,
+  source, note, ask }`. The page never sees the ISO's name or path.
+- `bootRepair:repairFiles { checkId }`: refuses when busy, another disk job
+  runs, the check id is unknown or out of date, or availability (design 4.3)
+  fails on main's own fresh look at the library. It then asks in main's own
+  dialog (Cancel is the default; the button counts only with the tick), asks
+  everything again, takes the check, keeps the PC awake
+  (`powerSaveBlocker`), and runs the engine with a 6.5-hour backstop.
+- A Stop pressed while main is still looking (before or during its dialog)
+  stops it there: nothing runs and the check id stays usable.
+- Progress goes only to the page that asked: step ids, `stop` (`now`,
+  `after-step`, `none`), minutes and percent. Never the tools' words.
+- If the engine is lost after it started writing:
+  - main ended it (its own 6.5-hour limit): main waits (up to 60 s) for the
+    killed tree to exit, then dismounts the ISO the engine mounted and runs
+    the engine's tidy;
+  - it died by itself while DISM or SFC may still be running: main keeps the
+    ISO mounted, keeps the scratch folder, keeps the PC awake and keeps Boot
+    repair busy until that tool has gone (by its process id, or by name with
+    `tasklist` when no id came; up to 4 hours), then releases everything.
+    The card says so ("leave this PC on and the drive connected").
+  Either way the card says "did not finish ... not known", never a refusal
+  that says nothing changed.
+- Other screens refuse while it runs: adding or removing an installer on the
+  Boot drive tab, and Repairs (SFC/DISM). Closing the app asks in its own
+  words (closing does not stop DISM).
+- Logs: codes, counts, minutes and the disk number only. DISM/SFC output is
+  shown only under "Show what Windows said" (every drive or network path cut
+  to the end of its line), never logged, never in the ticket note, never
+  synced.
+- `HAS_FILE_REPAIR` in `rules.js` switches the whole feature off. **It is
+  `true` on the branch. It must be `false` in any build that goes to the
+  fleet until the bench steps in 42e and 42f pass.**
+
+**Screen** (`bootrepair-ui.js`, `index.html`, `styles.css`): the button on
+the check card, the question, the progress card with the three Stop states,
+the result cards, "Show what Windows said" and the ticket note, as drawn in
+the sample.
+
+### 42b. Differences from the sample and the design
+
+- **Lower result cards keep their buttons and the ISO line** (sample S9, plan
+  P7): the sample draws the stopped and timed-out cards without them, but a
+  changed disk must always be recordable. Next follows the sample.
+- **No NEW badge** on the warning line (sample S11): it was the sample's way
+  of marking an addition for the owner.
+- **The stopped card has no "To run it again" line** (review E2E-4), as the
+  sample draws it.
+- **Main's dialog leaves out the worn-drive line**: a failing drive is
+  refused before the dialog, and a worn one is not refused by the design.
+- **The check id is taken after main's dialog says yes** (design said
+  before), so Cancel leaves it usable.
+- **DISM argument order** (review RWF-WIN-6): the image and the options
+  (`/Image /English /LogPath /ScratchDir /NoRestart`) come before
+  `/Cleanup-Image /RestoreHealth /Source /LimitAccess`, as Microsoft
+  documents it.
+- **Light-theme pill text is darker** (review E2E-7): Boot repair's green,
+  amber and red pills measured 4.2-4.4:1; now 5.6-5.8:1 (the grey pill in
+  the card 4.6:1). This also changes the Check this Windows card's pills in
+  the light theme. Accessibility fix, so no sample.
+- **New sentences not in the sample** (the owner may want to see these):
+  - the language warning in the question;
+  - the "lost track" rows when the engine ends unexpectedly;
+  - the drive-errors Next line;
+  - "It was stopped after the first step." and "It did not finish." in the
+    note;
+  - Next for a DISM too old for the customer's Windows: "update this PC's
+    Windows, then check and repair again.";
+  - Next "press Look again, then Check this Windows, before trying anything
+    else on this disk." also after DISM unfixed / unserviceable / failed /
+    out of space (it used to say "put the drive back");
+  - Next when a lost engine's tool may still be running: "leave this PC on
+    and the drive connected: Windows' repair may still be running. Boot
+    repair stays busy until it has ended. Then press Look again and check
+    this Windows before trying anything else on this disk.";
+  - the SFC row when the drive check between DISM and SFC failed: "Not run,
+    because the drive couldn't be confirmed as the same one after the first
+    step." (and BitLocker and engine-error versions);
+  - the title "Windows file repair was stopped" for a Stop before anything
+    changed;
+  - the refusals `check-incomplete`, `files-failed`, `files-lost`,
+    `iso-on-target`, `iso-no-mount`, `iso-linked`, and file-repair wording for
+    `timeout`, `check-no-temp` and `source-missing`.
+- The ISO choice: same processor and build family, an edition the image holds
+  (when the library recorded editions), a `.wim` or `.esd`; then the exact
+  build, the nearest update level, the higher level on a tie, verified first.
+
+### 42c. What was tested, and how (Linux container only)
+
+- Engine, PowerShell 7 with stubs for every Windows call
+  (`test/repair-files/ps/`): `engine.test.js` 443/443,
+  `review-windows.test.js` 9/9 (real Windows output formats, typed in from
+  Microsoft's documentation, not captured from a PC), `adv-safety-review`
+  5/5. `Test-IsoLinked` is the only new helper also run for real (on Linux
+  folders and a symlink).
+- Main with a fake `ipcMain`, runner, dialog, library and clock:
+  `ipc.test.js` 19/19, `main-guards` 8/8, `rules-main` 17/17,
+  `rules-engine` 17/17, `end-to-end` 10/10, `review-fixes.test.js` 12/12
+  (the engine lost with DISM still running, by pid and by name; main's own
+  time limit; Stop before and during main's dialog; Stop around `#writing`;
+  main failing after the engine answered; the new Next lines; the path cut).
+- The page in Chromium with a stubbed `window.bootRepair`: `ui.test.js` 7/7,
+  dark and light, plus 420 px.
+- Real app (Electron 33 under xvfb): starts with 0 renderer errors, 391 IPC
+  handlers; the scratch UI audit passes 14/14. Every preload channel has
+  exactly one `ipcMain.handle`.
+- The Stage 1 scratch suites give the same results before and after the
+  review fixes. Their remaining failures are Stage 1 expectations that Stage 3
+  changes on purpose (a tenth bootRepair channel, `checkId` and
+  `fileRepair` on the check, `facts` in the engine JSON, the Repair Windows
+  files button) and a Stage 1 stub world without `Remove-FilesScratch`.
+- `node --check` on every changed JS file; every changed `.ps1` parses and is
+  ASCII only.
+
+### 42d. Known gaps
+
+- An ISO that was already attached before the run (left by an earlier run
+  that was killed) is used but not dismounted afterwards: the engine only
+  dismounts what it mounted. A restart clears it.
+- If the 60-second mount times out, the engine does not claim the ISO was
+  released, so main dismounts it afterwards; whether Windows lets go of a
+  half-finished mount is unproven.
+- The `tasklist` fallback recognises `dism.exe`, `dismhost.exe` and `sfc.exe`
+  by name, so the bench PC's own DISM or SFC run (Repairs tab, or by hand)
+  would keep Boot repair waiting until it ends (up to 4 hours).
+
+### 42e. The owner's scrap-disk run (before release; take an image first)
+
+One run on a scrap disk in a USB caddy, on a Windows 11 bench PC, with a
+full image of the scrap disk taken first. Write down each answer.
+
+1. Damage the scrap disk: delete or corrupt one system file in
+   `Windows\System32` and, if possible, one component in `Windows\WinSxS`.
+2. Check this Windows, then Repair Windows files with a matching ISO.
+3. During DISM: does "Still working" appear every 30 seconds, with DISM's
+   percentage? Watch Task Manager: `dism.exe`/`dismhost.exe` run, then
+   `sfc.exe`.
+4. Read the card and "Show what Windows said". Note DISM's and SFC's exit
+   codes and last lines (any path is shown as `[path]`).
+5. Look on the bench PC: is the ISO dismounted (no extra drive letter)? Is
+   `C:\Windows\Temp\tm-winfiles-*` gone? Is the TM Toolset log free of paths,
+   names and tool output?
+6. On the scrap disk: where did the CBS.log summary ("Total Detected
+   Corruption") go, `Windows\Logs\CBS\CBS.log` on the scrap disk or the
+   scratch `dism.log`? What do its time stamps look like?
+7. Put the disk in a test PC and start it.
+8. Restore the image, then repeat 2-3 and press "Stop after this step"
+   during DISM: SFC must not start; the card says it was stopped.
+
+### 42f. Full bench list (design part C, adapted to what was built)
+
+Scrap disk only, image taken first. Numbers are the design's:
+
+- **31** An older bench against a newer image, and the same build with a
+  lower update level: DISM's exit code and text. Confirm the exit codes the
+  engine maps: 0 and 3010 (`00000BC2`) read the counts; `800F081F`,
+  `800F0906`, `800F0907` no source; `800F0831`, `80073712` not repaired;
+  `800F0830` can't be repaired; `800F0823`, 50 tools too old; `80070570`,
+  1117, `8007045D`, 21 drive errors; 112, `80070070` out of space. Anything
+  else is "failed".
+- **32** `/Source:esd:...:<n>` with a Media Creation Tool ISO.
+- **33** A deliberately mismatched ISO (edition, language, update level):
+  does it end in "source files not found", and are any wrong files written?
+- **34** Hash the offline hives before and after a DISM query: does it write
+  to them?
+- **35** `sfc /scannow /offbootdir=<L>:\ /offwindir=<L>:\Windows
+  /offlogfile=...` from full Windows against a caddy disk whose EFI partition
+  has no letter, and against a different Windows version. Does SFC accept
+  `/offlogfile`?
+- **36** Progress through a redirected file; a usable `ExitCode` after
+  `Handle` is read; SFC's UTF-16 output. Do the `#tool <pid>` ids match Task
+  Manager?
+- **37** BitLocker `ConversionStatus` values; does the PC ask for the recovery
+  key after an offline repair of an unlocked BitLocker disk? A Home-edition
+  bench (no `Win32_EncryptableVolume`) and a Pro bench with an unlocked
+  BitLocker caddy disk.
+- **38** and **52** (**blocks release**): the first bytes of `hiberfil.sys`
+  after full shutdown, Fast Start-up shutdown, hibernate, a resume then full
+  shutdown, a failed start after Fast Start-up, and with hibernation off.
+  Compare with design 4.3.
+- **39** `DirtyBitSet` on a volume set dirty with `fsutil dirty set`, and on a
+  clean caddy disk (false refusals?).
+- **40** After an offline `/RestoreHealth`: where the CBS summary block is
+  written (scratch `dism.log` or the disk's `CBS.log`), its format, whether
+  the "Total ..." lines carry a time stamp, and which servicing stack
+  `dism.log` says it loaded. Decides whether the counts are read.
+- **41** SFC's exit codes for clean, fixed and unfixed runs; the exact
+  sentences on Windows 11 24H2, 25H2 and 26H2 ("did not find any integrity
+  violations" or "found no integrity violations"); the `[SR]` lines in the
+  `/offlogfile`. SFC on a non-English bench PC (the engine says "couldn't
+  read what it found" for any sentence it does not know).
+- **42** Stop after this step; "Close anyway" during DISM; the bench PC told
+  to sleep; the caddy knocked out. What is left on the disk, is the ISO
+  dismounted, is Boot repair free again? An ISO held on the stick stays
+  mounted for the run.
+- **42-lost** Kill the engine's `powershell.exe` in Task Manager during DISM
+  (not DISM itself): the card says to leave the PC on; Boot repair stays busy;
+  when DISM ends the ISO is dismounted and the scratch folder removed. Repeat
+  with the engine killed just before DISM starts (no `#tool` id yet: the
+  `tasklist` fallback).
+- **43** A disk with `pending.xml`: does `/RestoreHealth` run, with what code;
+  does SFC say "repair pending"?
+- **44** Run times and the 4 GB thresholds; does the bench PC's antivirus get
+  in the way during DISM?
+- **45** End to end (as 42e).
+- **46** If one is to hand: a 26H1 bench PC against a 24H2 / 25H2 / 26H2 disk.
+- **53** "Close anyway" with Task Manager watching: DISM carries on, SFC
+  follows, the ISO is dismounted and the scratch folder removed at the end.
+  Repeat with the bench set to sleep after a few minutes: it stays awake for
+  the whole run and sleeps again afterwards.
+- **54** A second copy of TM Toolset refuses with "already running"; its Look
+  for Windows does not disturb the run.
+- **55** `sfc` with `/offbootdir` set to the Windows drive against a UEFI disk
+  whose EFI partition has no letter: does it run, and report the same as with
+  the EFI partition lettered by hand? (Decides design 4.5 step 6.)
+- **56** Repairs > SFC / DISM refused with the file-repair sentence while a
+  file repair runs.
+
+Specific to this build:
+
+- DISM's `/ScratchDir` sub-folders and ACLs: does `Remove-FilesScratch`
+  remove them all? If not, does the next scan's checktidy?
+- An ISO that will not mount (a truncated download): the refusal says so
+  (`iso-no-mount`) and nothing changed.
+- An installer library reached through a junction or symlink: refused with
+  `iso-linked`.
+- The `BUILD_NAME`/family guesses: is a 24H2 (26100) ISO accepted for a
+  25H2/26H2 disk, and does DISM accept it as a source? Is 26300 really 26H2?
+- Stop pressed in the second before DISM starts: the card says it was
+  stopped after the first step and SFC does not run.
+
+Release waits for the owner's run in 42e and bench steps 31, 33, 35, 37, 39,
+40, 41, 42, 42-lost, 52, 53 and 55 at least. Until then keep
+`HAS_FILE_REPAIR = false` in any zip.
+
 ## 43. Issue Scanner update after Boot repair, TM Rescue and Scam recovery
 
 Branch `feat/scanner-update`, cut from main at 0.94.0. Not released and no
@@ -5123,3 +5419,10 @@ largely rewritten. Section 42 is on `claude/repair-files`.
 - When merging section 43: take that branch's versions of `rules.js`,
   `win11.js`, `scan.js`, `scanner.js` and `report-build.js`, and check
   `test/scanner/dates-0941.test.js` against its wording.
+
+## 45. Bench test copy 0.94.99 (not a release)
+
+Branch `claude/bench-test-0950`: sections 42, 43 and 44 together, on 0.94.1. The
+version is 0.94.99 so the updater leaves it alone until 0.95.0. **Never merge it
+to main as it is:** set the version first, and `HAS_FILE_REPAIR` is on. The zip
+goes to the owner by hand and is not in `update/`. Scam recovery's fixes stay off.

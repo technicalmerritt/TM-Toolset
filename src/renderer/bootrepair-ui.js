@@ -39,6 +39,13 @@
     drvLoading: false, // Load storage drivers is running (rescue system only)
     drvPending: null,  // its answer, shown after the scan that follows it
     drvBefore: null,   // { count, disks } of the scan before the load
+    filing: false,     // Repair Windows files: from the question's OK until main answers
+    wf: null,          // its last answer from main (the result card's data)
+    wfSteps: [],       // its progress list
+    wfCurrent: -1,
+    wfStopAsked: false, // Stop was pressed during DISM: it finishes DISM, then skips SFC
+    wfStopMode: 'now', // 'now' | 'after-step' | 'none' (sample frame 2)
+    wfStopping: false, // a Stop request is being passed on, or was accepted before writing
   };
 
   // ---------- small helpers ----------
@@ -111,15 +118,16 @@
     setHidden(els.wcView, view !== 'wc');
   }
   function busyButtons() {
-    const b = st.running || st.waiting || st.checking;
+    const b = st.running || st.waiting || st.checking || st.filing;
     els.scan.disabled = b;
     if (els.drvGo) els.drvGo.disabled = b;
     if (els.drvLink) els.drvLink.disabled = b;
     if (els.next) els.next.disabled = b || !st.key || (st.scan && st.scan.backupOk === false);
   }
-  function hideError() { setHidden(els.error, true); clear(els.error); }
+  function hideError() { setHidden(els.error, true); clear(els.error); els.error.className = 'scan-error'; }
   function showError(title, msg, extra) {
     clear(els.error);
+    els.error.className = 'scan-error';
     els.error.appendChild(el('h3', null, title));
     els.error.appendChild(el('p', null, msg));
     if (extra) els.error.appendChild(el('p', 'muted', extra));
@@ -142,10 +150,11 @@
   // ---------- scan ----------
   async function doScan() {
     const b = api();
-    if (!b || st.running || st.waiting || st.checking) return;
+    if (!b || st.running || st.waiting || st.checking || st.filing) return;
     hideError();
     show('none');
-    st.key = ''; st.pick = null; st.plan = null; st.cert = 'auto'; st.last = null; st.wc = null;
+    st.key = ''; st.pick = null; st.plan = null; st.cert = 'auto'; st.last = null; st.wc = null; st.wf = null;
+    wfHideCards();
     const drv = st.drvPending; const before = st.drvBefore;
     st.drvPending = null; st.drvBefore = null;
     st.scanSeq++; st.smart = null; st.planHk = ''; st.runHint = null; st.cards = [];
@@ -236,7 +245,7 @@
   }
   async function loadDrivers() {
     const b = api();
-    if (!b || typeof b.loadDrivers !== 'function' || st.running || st.waiting || st.checking) return;
+    if (!b || typeof b.loadDrivers !== 'function' || st.running || st.waiting || st.checking || st.filing) return;
     const fromLink = !els.drvMore.hidden;
     hideError();
     setHidden(els.drvResult, true);
@@ -573,7 +582,7 @@
   }
 
   async function doPlan() {
-    if (!st.key || st.running || st.waiting || st.checking) return;
+    if (!st.key || st.running || st.waiting || st.checking || st.filing) return;
     hideError();
     st.waiting = true; busyButtons();
     // Drive Health's reading of the drives, once per scan; the plan does not wait for it.
@@ -657,7 +666,7 @@
   }
 
   async function changeCert() {
-    if (st.running || st.waiting || st.checking) return;
+    if (st.running || st.waiting || st.checking || st.filing) return;
     st.cert = els.cert.value;
     st.waiting = true; busyButtons(); els.go.disabled = true;
     const r = await getPlan(st.cert);
@@ -704,6 +713,7 @@
   }
   function onProgress(p) {
     if (!p) return;
+    if (st.filing) { wfProgress(p); return; }
     if (st.checking) { wcProgress(p); return; }
     if (!st.running) {
       // The scan reports what it is doing too.
@@ -753,7 +763,7 @@
   async function startRun(kind) {
     // kind: 'repair' | 'fresh' | 'format'
     const b = api(); const p = kind === 'format' ? st.escalate : st.plan;
-    if (!b || !p || st.running || st.waiting || st.checking) return;
+    if (!b || !p || st.running || st.waiting || st.checking || st.filing) return;
     let typed = '';
     if (kind === 'format') {
       typed = els.fmtInput.value;
@@ -990,7 +1000,7 @@
     els.fmtGo.disabled = !phraseOk(els.fmtInput.value, phrase);
   }
   async function openFormat() {
-    if (st.running || st.waiting || st.checking) return;
+    if (st.running || st.waiting || st.checking || st.filing) return;
     hideError();
     const r = await getPlan(st.cert);
     if (!r.ok) { showError('Formatting can\'t start', r.error || 'Press Look again.'); return; }
@@ -1079,7 +1089,7 @@
 
   async function startCheck() {
     const b = api(); const p = st.plan;
-    if (!b || typeof b.check !== 'function' || !p || st.running || st.waiting || st.checking) return;
+    if (!b || typeof b.check !== 'function' || !p || st.running || st.waiting || st.checking || st.filing) return;
     if (!(st.scan && st.scan.mode === 'bench')) return;
     wcSeen();
     hideError();
@@ -1095,6 +1105,7 @@
     els.wcView.classList.remove('br-wc--narrow');
     setHidden(els.wcProgCard, false);
     setHidden(els.wcVerdict, true); setHidden(els.wcFinds, true); setHidden(els.wcNext, true); setHidden(els.wcActions, true);
+    wfHideCards();
     show('wc');
     focusEl(els.wcTitle);
     if (window.TMActivity) window.TMActivity.start('bootrepair:check', 'Boot repair: checking Windows', 'bootrepair');
@@ -1174,6 +1185,7 @@
     else if (likely && o.canFormat) { els.wcRepair.textContent = 'Format the EFI partition and rebuild…'; els.wcRepair.className = 'btn br-btn--danger'; setHidden(els.wcRepair, false); }
     else setHidden(els.wcRepair, true);
     setHidden(els.wcAnyway, likely || !(o.canRepair || o.canFormat));
+    wfButton(d);
     const frame4 = next.length === 0;
     setHidden(els.wcFindsHead, frame4);
     setHidden(els.wcLegend, frame4);
@@ -1190,7 +1202,7 @@
 
   // Repair from the check's result: the plan's own button, so main asks in its own dialog as usual.
   function repairFromCheck() {
-    if (st.running || st.waiting || st.checking) return;
+    if (st.running || st.waiting || st.checking || st.filing) return;
     hideError();
     show('plan');
     const o = (st.plan && st.plan.options) || {};
@@ -1217,6 +1229,328 @@
     const html = wcNoteHtml();
     if (!html) return;
     window.tmSyncroPost(btn, 'TM Toolset — Check this Windows', html);
+  }
+
+  // ---------- Repair Windows files (bench; CHANGES the customer's disk) ----------
+  // Approved sample (scratchpad rwfsample) and FOLLOWUPS section 42. The page sends
+  // only the check id; main works out the disk, the ISO and every path itself, asks
+  // in its own dialog with its own tick (that is the one that counts), and sends
+  // step ids and a stop state while it runs. Everything from main is shown with
+  // textContent. The tools' own words appear only under "Show what Windows said".
+  const WF_STEPS = [
+    { id: 'recheck', wait: 'Check the drive is still the same one', now: 'Checking the drive is still the same one', done: 'Checking the drive is still the same one' },
+    { id: 'iso', wait: 'Open the Windows ISO', now: 'Opening the Windows ISO', done: 'Opening the Windows ISO' },
+    { id: 'dism', wait: 'Mend the store of Windows parts (DISM)', now: 'Mending the store of Windows parts', done: 'Mending the store of Windows parts' },
+    { id: 'sfc', wait: 'Put back damaged system files (SFC)', now: 'Putting back damaged system files', done: 'Putting back damaged system files' },
+    { id: 'tidy', wait: 'Close the ISO and tidy up', now: 'Closing the ISO and tidying up', done: 'Closing the ISO and tidying up' },
+  ];
+  const WF_STOP = {
+    now: { label: 'Stop', off: false, note: 'You can still stop. Nothing has been changed yet.' },
+    'after-step': { label: 'Stop after this step', off: false, note: 'Stopping DISM part-way could leave Windows worse off, so it finishes this step first and then skips the next one.' },
+    none: { label: 'Stop', off: true, note: 'It\'s too late to stop safely. Leave it to finish.' },
+  };
+  const WF_STOP_ASKED = 'It will stop when this step finishes.';
+  const WF_USED = 'Not available. Press Look again, then check this Windows, before trying again.';
+  const WF_NOT_STARTED = 'Windows file repair was not started';
+  const WF_STOPPED = 'Windows file repair was stopped';
+  const WF_LOST_TITLE = 'Windows file repair stopped unexpectedly';
+  const WF_LOST = 'The repair stopped unexpectedly. Press Look again, then check this Windows before trying anything else on this disk.';
+  const NOT_IN_CUSTOMER_VIEW_FILES = 'A customer view is on screen, so Windows file repair was not started. Nothing was changed. Close the customer view, then try again.';
+  const WF_TONES = ['ok', 'warn', 'bad', 'flat'];
+  const str = (v) => (typeof v === 'string' ? v : '');
+
+  function wfHideCards() {
+    setHidden(els.wfProgCard, true);
+    setHidden(els.wfResult, true);
+  }
+
+  // The button under the check's result: hidden when "Try next" has no file-repair
+  // line, greyed with main's reason when it can't run, or ready. A check id is
+  // single use: once used (or refused after it was used), Look again first.
+  function wfButton(d) {
+    if (!els.wcFilesWrap) return;
+    const fr = (d && d.fileRepair) || {};
+    setHidden(els.wcFilesWrap, fr.shown !== true);
+    const ready = fr.available === true && !!(d && d.checkId) && !!fr.ask;
+    els.wcFiles.disabled = !ready;
+    const note = ready ? '' : (fr.available === true ? WF_USED : str(fr.note));
+    els.wcFilesNote.textContent = note;
+    setHidden(els.wcFilesNote, !note);
+  }
+
+  // ----- the question (sample frame 1) -----
+  function openFilesAsk() {
+    if (st.running || st.waiting || st.checking || st.filing || !st.wc) return;
+    const fr = st.wc.fileRepair || {};
+    if (fr.available !== true || !fr.ask || !st.wc.checkId || els.wcFiles.disabled) return;
+    if (customerView()) { toast(NOT_IN_CUSTOMER_VIEW_FILES, true); return; }
+    const a = fr.ask;
+    if (str(a.title)) els.wfAskTitle.textContent = a.title;
+    els.wfAskMsg.textContent = str(a.message);
+    if (str(a.tick)) els.wfAskTickText.textContent = a.tick;
+    if (str(a.tickSmall)) els.wfAskTickSmall.textContent = a.tickSmall;
+    els.wfAskIso.textContent = str(a.isoLine);
+    setHidden(els.wfAskIso, !str(a.isoLine));
+    els.wfAskWarnText.textContent = str(a.warn);
+    setHidden(els.wfAskWarn, !str(a.warn));
+    els.wfAskBlText.textContent = str(a.bitlocker);
+    setHidden(els.wfAskBl, !str(a.bitlocker));
+    if (str(a.cancel)) els.wfAskCancel.textContent = a.cancel;
+    if (str(a.ok)) els.wfAskGo.textContent = a.ok;
+    els.wfAskTick.checked = false;
+    els.wfAskGo.disabled = true;
+    setHidden(els.wfAsk, false);
+    // Cancel has the focus (the box must be ticked on purpose).
+    focusEl(els.wfAskCancel);
+  }
+  function closeFilesAsk() {
+    if (els.wfAsk.hidden) return;
+    setHidden(els.wfAsk, true);
+    focusEl(els.wcFiles);
+  }
+  function filesAskGo() {
+    if (els.wfAsk.hidden || !els.wfAskTick.checked || els.wfAskGo.disabled) return;
+    setHidden(els.wfAsk, true);
+    if (customerView()) { toast(NOT_IN_CUSTOMER_VIEW_FILES, true); focusEl(els.wcFiles); return; }
+    startFiles();
+  }
+
+  // ----- progress (sample frame 2) -----
+  function wfBuild() {
+    clear(els.wfProg);
+    st.wfSteps = WF_STEPS.map((w) => {
+      const li = el('li', 'br-wait');
+      const dot = el('span', 'br-st br-st--wait'); dot.setAttribute('aria-hidden', 'true');
+      const txt = el('span', null, w.wait);
+      const small = el('small', 'br-wf-still');
+      small.hidden = true;
+      li.append(dot, txt, small);
+      els.wfProg.appendChild(li);
+      return { id: w.id, wait: w.wait, now: w.now, done: w.done, li, dot, txt, small, t0: 0, started: false, settled: false };
+    });
+    st.wfCurrent = -1;
+  }
+  function wfSmall(s, text) {
+    s.small.textContent = text || '';
+    s.small.hidden = !text;
+  }
+  function wfTime(s) {
+    const secs = Math.max(1, Math.round((Date.now() - s.t0) / 1000));
+    return secs < 120 ? secs + ' s' : Math.round(secs / 60) + ' min';
+  }
+  // state: 'now' | 'done' | 'wait'
+  function wfMark(i, state) {
+    const s = st.wfSteps[i]; if (!s) return;
+    s.li.className = state === 'wait' ? 'br-wait' : '';
+    s.dot.className = 'br-st br-st--' + state;
+    s.dot.textContent = state === 'done' ? '✓' : '';
+    s.txt.textContent = state === 'now' ? s.now + '…' : (state === 'done' ? s.done : s.wait);
+    if (state === 'done') { s.settled = true; wfSmall(s, s.t0 ? wfTime(s) : ''); }
+    if (state === 'wait') wfSmall(s, '');
+  }
+  // Stop is about to be disabled: if it has the keyboard focus, the focus moves to
+  // the line beside it (and that line is read out), so a keyboard or screen-reader
+  // user is not dropped to the top of the page (review E2E-3).
+  function wfFocusOffStop(note) {
+    if (document.activeElement !== els.wfStop) return;
+    els.wfStopNote.setAttribute('tabindex', '-1');
+    try { els.wfStopNote.focus(); } catch { /* ignore */ }
+    if (note) els.wfLive.textContent = note;
+  }
+  function setStop(mode) {
+    const m = WF_STOP[mode];
+    if (!m) return;
+    if (m.off) wfFocusOffStop(m.note);
+    st.wfStopMode = mode;
+    els.wfStop.textContent = m.label;
+    els.wfStop.disabled = m.off;
+    els.wfStopNote.textContent = m.note;
+    const long = mode === 'after-step';
+    els.wfStopRow.className = 'br-row' + (long ? ' br-row--top' : '');
+    els.wfStopNote.className = 'br-note' + (long ? ' br-grow' : '');
+  }
+  function wfStopAskedView() {
+    wfFocusOffStop(WF_STOP_ASKED);
+    els.wfStop.textContent = WF_STOP['after-step'].label;
+    els.wfStop.disabled = true;
+    els.wfStopNote.textContent = WF_STOP_ASKED;
+    els.wfStopRow.className = 'br-row';
+    els.wfStopNote.className = 'br-note';
+  }
+  function wfProgress(p) {
+    const i = st.wfSteps.findIndex((s) => s.id === p.step);
+    if (i < 0) return;
+    if (i !== st.wfCurrent) {
+      // A step is ticked, with its time, when the next one starts.
+      for (let k = 0; k < i; k++) { const s = st.wfSteps[k]; if (s.started && !s.settled) wfMark(k, 'done'); }
+      st.wfCurrent = i;
+      const s = st.wfSteps[i];
+      s.started = true; s.t0 = Date.now();
+      wfMark(i, 'now');
+      els.wfLive.textContent = s.now;
+      // The tidy-up came after DISM without SFC starting: SFC was skipped.
+      const sfc = st.wfSteps.find((x) => x.id === 'sfc'); const dism = st.wfSteps.find((x) => x.id === 'dism');
+      if (s.id === 'tidy' && sfc && !sfc.started && dism && dism.started) wfSmall(sfc, 'Skipped');
+      if (window.TMActivity) window.TMActivity.update('bootrepair:files', s.now);
+    }
+    // "Still working: 23 min, 41%" under the step that is running (every 30 seconds).
+    const mins = Number(p.mins); const pct = Number(p.pct);
+    if (Number.isInteger(mins) && mins >= 0 && mins <= 999) {
+      wfSmall(st.wfSteps[i], 'Still working: ' + mins + ' min' + (Number.isInteger(pct) && pct >= 0 && pct <= 100 ? ', ' + pct + '%' : ''));
+    }
+    // During SFC and the tidy-up it is too late, whatever was asked before (review E2E-5).
+    if (p.stop === 'none') { st.wfStopping = false; setStop('none'); }
+    else if (st.wfStopAsked) wfStopAskedView();
+    // Stop reached main just before the disk started to change: the engine still
+    // finishes DISM and skips SFC, so this is the stop-after-this-step state (review N2).
+    else if (st.wfStopping && p.stop === 'after-step') { st.wfStopAsked = true; wfStopAskedView(); }
+    else if (!st.wfStopping) setStop(p.stop);
+  }
+
+  async function startFiles() {
+    const b = api(); const wc = st.wc;
+    if (!b || typeof b.repairFiles !== 'function' || !wc || !wc.checkId) return;
+    if (st.running || st.waiting || st.checking || st.filing) return;
+    st.filing = true; st.wfStopAsked = false; st.wfStopping = false; st.wf = null;
+    busyButtons();
+    hideError();
+    const L = letterOf(st.pick);
+    els.wfTitle.textContent = 'Repairing Windows files for ' + (str(wc.versions && wc.versions.customer) || winShort(st.pick)) + (L ? ' on ' + L + ':' : '');
+    wfBuild();
+    setStop('now');
+    els.wfLive.textContent = '';
+    setHidden(els.wcProgCard, true); setHidden(els.wcVerdict, true); setHidden(els.wcFinds, true);
+    setHidden(els.wcNext, true); setHidden(els.wcActions, true); setHidden(els.wfResult, true);
+    setHidden(els.wfProgCard, false);
+    show('wc');
+    focusEl(els.wfTitle);
+    if (window.TMActivity) window.TMActivity.start('bootrepair:files', 'Boot repair: repairing Windows files', 'bootrepair');
+    let r;
+    try { r = await b.repairFiles(wc.checkId); } catch { r = null; }
+    if (!r || typeof r !== 'object') r = { ok: false, code: 'files-lost', error: WF_LOST, checkUsed: true };
+    if (window.TMActivity) window.TMActivity.end('bootrepair:files');
+    st.filing = false; st.wfStopping = false;
+    busyButtons();
+    if (r.ok && r.data && r.data.card) {
+      wc.checkId = '';
+      st.wf = r.data;
+      renderFiles(r.data);
+      return;
+    }
+    // Refused, cancelled, or nothing came back: the check's result again.
+    setHidden(els.wfProgCard, true);
+    // A used or out-of-date check id can't be used again: Look again first.
+    if (r.checkUsed || r.code === 'no-check' || (r.ok && !(r.data && r.data.card))) wc.checkId = '';
+    renderCheck(wc);
+    if (r.cancelled && !r.checkUsed && !r.stopped) {
+      // Cancelled in main's own dialog: nothing was started.
+      toast('Nothing was changed.');
+      focusEl(els.wcFiles.disabled ? els.wcNote : els.wcFiles);
+      return;
+    }
+    const lost = r.code === 'files-lost' || !r.error;
+    // Stop pressed before anything was changed (review E2E-6): it was stopped, not refused.
+    showWarn(lost ? WF_LOST_TITLE : (r.code === 'cancelled' ? WF_STOPPED : WF_NOT_STARTED), str(r.error) || WF_LOST);
+    focusEl(els.error);
+  }
+
+  async function stopFiles() {
+    const b = api(); if (!b || !st.filing || els.wfStop.disabled) return;
+    wfFocusOffStop('');
+    els.wfStop.disabled = true;
+    st.wfStopping = true;
+    let r; try { r = await b.cancel(); } catch { r = { ok: false, error: 'The stop request could not be passed on. Wait for the repair to finish.' }; }
+    if (!st.filing) return;
+    if (!r || !r.ok) {
+      st.wfStopping = false;
+      toast(str(r && r.error) || 'The stop request could not be passed on.', true);
+      setStop(st.wfStopMode);
+      return;
+    }
+    const d = r.data || {};
+    // The final result always comes from the repair itself, never from this reply.
+    if (d.afterStep) { st.wfStopAsked = true; wfStopAskedView(); els.wfLive.textContent = WF_STOP_ASKED; }
+    else if (d.tooLate) { st.wfStopping = false; setStop('none'); els.wfLive.textContent = WF_STOP.none.note; }
+    else if (d.cancelled) { els.wfStop.disabled = true; els.wfStopNote.textContent = 'Stopping…'; els.wfLive.textContent = 'Stopping…'; }
+    else { st.wfStopping = false; setStop(st.wfStopMode); }
+  }
+
+  // The refusal in the screen's message line (sample frame 3, last box).
+  function showWarn(title, msg) {
+    clear(els.error);
+    els.error.className = 'br-state br-state--warn br-wf-refused';
+    els.error.appendChild(el('b', null, title));
+    els.error.appendChild(el('span', null, msg));
+    setHidden(els.error, false);
+  }
+
+  // ----- the result card (sample frames 3 and 4) -----
+  function wfRow(row) {
+    const r = row && typeof row === 'object' ? row : {};
+    const item = el('div', 'br-find'); item.setAttribute('role', 'listitem');
+    item.appendChild(el('span', 'br-find__name', str(r.name)));
+    const txt = el('span', 'br-find__text', str(r.text));
+    if (str(r.small)) txt.appendChild(el('small', null, r.small));
+    item.appendChild(txt);
+    const pl = Array.isArray(r.pill) ? r.pill : [];
+    if (str(pl[0])) {
+      const cell = el('span', 'br-find__pill');
+      cell.appendChild(pill([pl[0], WF_TONES.includes(pl[1]) ? pl[1] : 'flat']));
+      item.appendChild(cell);
+    }
+    return item;
+  }
+  function renderFiles(d) {
+    const c = d.card || {};
+    setHidden(els.wfProgCard, true);
+    els.wfVerdict.className = 'br-result br-result--' + (c.tone === 'ok' ? 'ok' : 'warn');
+    els.wfHead.textContent = str(c.headline) || 'Windows file repair did not finish';
+    els.wfSub.textContent = str(c.sub);
+    setHidden(els.wfSub, !str(c.sub));
+    clear(els.wfList);
+    (Array.isArray(c.rows) ? c.rows : []).forEach((row) => els.wfList.appendChild(wfRow(row)));
+    els.wfIso.textContent = str(c.isoLine);
+    setHidden(els.wfIso, !str(c.isoLine));
+    els.wfNextText.textContent = str(c.next);
+    setHidden(els.wfNext, !str(c.next));
+    setHidden(els.wfAgain, c.again !== true);
+    const t = d.tail || {};
+    const said = [str(t.dism), str(t.sfc)].filter(Boolean).join('\n\n');
+    els.wfSaidBox.textContent = said;
+    setHidden(els.wfSaidBox, true);
+    els.wfSaid.setAttribute('aria-expanded', 'false');
+    setHidden(els.wfSaid, !said);
+    els.wfNote.disabled = !d.noteLines;
+    setHidden(els.wfResult, false);
+    show('wc');
+    try { els.wfVerdict.focus(); } catch { /* ignore */ }
+  }
+  function toggleSaid() {
+    const open = els.wfSaidBox.hidden;
+    setHidden(els.wfSaidBox, !open);
+    els.wfSaid.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  // The ticket note (sample frame 5): main's sentences, every value escaped, sent
+  // only on the button. The tools' own words are never part of it.
+  function wfNoteHtml() {
+    const d = st.wf;
+    if (!d || !d.noteLines) return '';
+    const esc = window.tmEsc || ((s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
+    const n = d.noteLines;
+    const when = new Date().toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+    const out = ['<p><strong>TM Toolset — Windows file repair</strong><br>' + esc(when) + '</p>'];
+    out.push('<p>' + esc(str(n.opening)) + '</p>');
+    const rows = (Array.isArray(n.rows) ? n.rows : []).filter((r) => r && str(r.label) && str(r.text));
+    if (rows.length) out.push('<ul>' + rows.map((r) => '<li>' + esc(r.label) + ': ' + esc(r.text) + '</li>').join('') + '</ul>');
+    out.push('<p>' + esc(str(n.closing)) + '</p>');
+    return out.join('');
+  }
+  function wfPostNote(btn) {
+    if (!window.tmSyncroPost) { toast('Syncro notes are not available in this copy of TM Toolset.', true); return; }
+    const html = wfNoteHtml();
+    if (!html) return;
+    window.tmSyncroPost(btn, 'TM Toolset — Windows file repair', html);
   }
 
   // ---------- Syncro note (only when the technician presses the button) ----------
@@ -1260,6 +1594,12 @@
       wcOffer: 'brWcOffer', wcNew: 'brWcNew', wcGo: 'brWcGo', wcView: 'brWc', wcProgCard: 'brWcProgCard', wcTitle: 'brWcTitle', wcProg: 'brWcProg', wcLive: 'brWcLive',
       wcStopNote: 'brWcStopNote', wcStop: 'brWcStop', wcVerdict: 'brWcVerdict', wcHead: 'brWcHead', wcHeadSub: 'brWcHeadSub', wcFinds: 'brWcFinds', wcFindsHead: 'brWcFindsHead',
       wcSub: 'brWcSub', wcLegend: 'brWcLegend', wcStopped: 'brWcStopped', wcList: 'brWcList', wcNext: 'brWcNext', wcSteps: 'brWcSteps', wcActions: 'brWcActions', wcNote: 'brWcNote', wcRepair: 'brWcRepair', wcAnyway: 'brWcAnyway',
+      wcFilesWrap: 'brWcFilesWrap', wcFiles: 'brWcFiles', wcFilesNote: 'brWcFilesNote',
+      wfProgCard: 'brWfProgCard', wfTitle: 'brWfTitle', wfProg: 'brWfProg', wfLive: 'brWfLive', wfStopRow: 'brWfStopRow', wfStop: 'brWfStop', wfStopNote: 'brWfStopNote',
+      wfResult: 'brWfResult', wfVerdict: 'brWfVerdict', wfHead: 'brWfHead', wfSub: 'brWfSub', wfList: 'brWfList', wfIso: 'brWfIso', wfNext: 'brWfNext', wfNextText: 'brWfNextText',
+      wfNote: 'brWfNote', wfSaid: 'brWfSaid', wfSaidBox: 'brWfSaidBox', wfAgain: 'brWfAgain',
+      wfAsk: 'brWfAsk', wfAskTitle: 'brWfAskTitle', wfAskMsg: 'brWfAskMsg', wfAskTick: 'brWfAskTick', wfAskTickText: 'brWfAskTickText', wfAskTickSmall: 'brWfAskTickSmall', wfAskIso: 'brWfAskIso',
+      wfAskWarn: 'brWfAskWarn', wfAskWarnText: 'brWfAskWarnText', wfAskBl: 'brWfAskBl', wfAskBlText: 'brWfAskBlText', wfAskCancel: 'brWfAskCancel', wfAskGo: 'brWfAskGo',
     };
     for (const k of Object.keys(ids)) els[k] = $(ids[k]);
     if (!els.scan || !els.cands) return;
@@ -1308,6 +1648,20 @@
       // NEW beside the offer until the check has been run once.
       let wcSeenOnce = false; try { wcSeenOnce = localStorage.getItem(WC_SEEN) === '1'; } catch { /* ignore */ }
       setHidden(els.wcNew, wcSeenOnce);
+    }
+    if (els.wcFiles && els.wfAsk) {
+      // Repair Windows files: the button under the check, the question, Stop and the result card.
+      els.error.tabIndex = -1;   // focus goes to a refusal in the message line
+      els.wcFiles.addEventListener('click', openFilesAsk);
+      els.wfAskTick.addEventListener('change', () => { els.wfAskGo.disabled = !els.wfAskTick.checked; });
+      els.wfAskGo.addEventListener('click', filesAskGo);
+      els.wfAskCancel.addEventListener('click', closeFilesAsk);
+      // A held Enter (from the button that opened the question) never answers it.
+      els.wfAsk.addEventListener('keydown', (ev) => { if (ev.repeat && (ev.key === 'Enter' || ev.key === ' ')) ev.preventDefault(); }, true);
+      if (window.tmModal) window.tmModal.attach(els.wfAsk, closeFilesAsk);
+      els.wfStop.addEventListener('click', stopFiles);
+      els.wfNote.addEventListener('click', () => wfPostNote(els.wfNote));
+      els.wfSaid.addEventListener('click', toggleSaid);
     }
     if (window.bootRepair && typeof window.bootRepair.onProgress === 'function') window.bootRepair.onProgress(onProgress);
 

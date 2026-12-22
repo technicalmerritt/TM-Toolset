@@ -120,6 +120,32 @@ const MESSAGES = {
   'check-no-space': 'This PC\'s own drive has less than 1 GB free, so the check was not started. Free some space on this PC and try again.',
   'check-left-over': 'Part of an earlier check is still loaded on this PC and could not be cleared, so the check was not started. Nothing was changed. Restart this PC, then try again.',
   'no-lock': 'TM Toolset\'s data folder could not be written to, so nothing was started. Check the stick is not write-protected.',
+  // Repair Windows files (bench; changes the customer's disk). Design 5.1, word for word.
+  'no-check': 'That check is out of date. Press Check this Windows again, then choose Repair Windows files.',
+  'files-bench-only': 'Windows file repair only works on a bench PC. It can\'t run from the rescue stick.',
+  'older-windows': 'This PC\'s Windows is older than the customer\'s. Update this PC first.',
+  'behind-updates': 'This PC is behind the customer\'s Windows on updates. Update this PC first.',
+  'win-too-old': 'Windows file repair only works for Windows 10 and Windows 11.',
+  'version-unknown': 'The customer\'s Windows version could not be read, so Windows file repair is not offered.',
+  'drive-failing': 'This drive is failing, and an hour of repairs could finish it off. Copy the customer\'s data off it instead.',
+  'bitlocker-busy': 'BitLocker is still encrypting or decrypting this drive. Windows file repair can\'t run until that has finished.',
+  'hibernated': 'Windows on this disk was left hibernated, or shut down with Fast Start-up. Changing its files now could damage it when it wakes, so Windows file repair is not offered.',
+  'hibernate-unsure': 'TM Toolset could not tell whether Windows on this disk was left hibernated. Changing its files while it is could damage it, so Windows file repair is not offered.',
+  'dirty-volume': 'Windows has marked this disk as needing a disk check (chkdsk) first. Windows file repair is not offered until that is done.',
+  'low-space-disk': 'The customer\'s Windows partition has less than 4 GB free, which is too little for a file repair.',
+  'low-space-bench': 'This PC\'s own drive has less than 4 GB free, which is too little for a file repair. Free some space on this PC.',
+  'no-dism': 'A Windows tool this needs (DISM or SFC) is missing from this PC.',
+  'no-sfc': 'A Windows tool this needs (DISM or SFC) is missing from this PC.',
+  'no-iso': 'There is no matching Windows ISO in the installer library. It needs {need}, {arch}. Add one on the Boot drive tab, then check again.',
+  'iso-missing': 'The Windows ISO is no longer in the installer library. Nothing was changed. Check again.',
+  'iso-on-target': 'The Windows ISO is on the customer\'s own disk, so it was not used. Nothing was changed.',
+  'iso-no-mount': 'Windows could not open that ISO. It may be damaged: download it again on the Boot drive tab, then check again. Nothing was changed.',
+  'iso-linked': 'The installer library reaches that ISO through a linked folder, so TM Toolset can\'t be sure it isn\'t on the customer\'s own disk. Nothing was changed. Keep the ISO in the installer library itself, then check again.',
+  'no-image-file': 'That ISO has no Windows image in it, so it can\'t be used. Nothing was changed.',
+  'split-image': 'That ISO holds a split Windows image, which can\'t be used for repairs. Nothing was changed. Add a standard Microsoft ISO.',
+  'no-source-edition': 'That ISO does not hold the customer\'s edition of Windows ({edition}). Nothing was changed. Add an ISO that does.',
+  'check-incomplete': 'The check was stopped before it finished, so Windows file repair is not offered. Press Look again, then check this Windows again.',
+  'files-failed': 'Windows file repair could not start. Nothing on the customer\'s disk was changed. Press Look again, then check this Windows again.',
   // Load storage drivers (rescue system only)
   'drivers-rescue-only': 'Storage drivers can only be loaded when Boot repair runs in a rescue system (Medicat or Hiren\'s BootCD PE). On the bench the customer\'s drive is in a caddy or dock and needs no storage driver.',
   'drivers-none': 'No storage drivers were found on the stick. Put them on with Boot drive, Storage drivers, on a PC with internet.',
@@ -259,9 +285,13 @@ function phraseMatches(typed, phrase) {
 
 // What a log line may say: short codes, counts, sizes, build numbers, mode and the
 // disk NUMBER. Anything else (labels, models, serials, paths, keys) is dropped.
-const LOG_KEYS = ['mode', 'code', 'detail', 'how', 'recovery', 'health', 'smart', 'failing', 'disk', 'build', 'kind', 'firmware', 'cert', 'installs', 'offered', 'skipped', 'protected', 'files', 'bytes', 'exit', 'verified', 'fresh', 'api',
+// Repair Windows files adds stage..lang (after build) and mins (before ms): outcome
+// codes, counts and minutes only, never a path, an ISO name or the tools' own words.
+const LOG_KEYS = ['mode', 'code', 'detail', 'how', 'recovery', 'health', 'smart', 'failing', 'disk', 'build',
+  'stage', 'dism', 'sfc', 'found', 'fixed', 'cannot', 'repaired', 'iso', 'level', 'lang',
+  'kind', 'firmware', 'cert', 'installs', 'offered', 'skipped', 'protected', 'files', 'bytes', 'exit', 'verified', 'fresh', 'api',
   'verdict', 'why', 'states', 'oks', 'leads', 'problems', 'unread', 'limited', 'gate', 'stopped', 'hives', 'folders', 'left',
-  'probe', 'matched', 'loaded', 'companions', 'failed', 'families', 'ms'];
+  'probe', 'matched', 'loaded', 'companions', 'failed', 'families', 'mins', 'ms'];
 function logDetail(fields) {
   const out = [];
   for (const k of LOG_KEYS) {
@@ -281,6 +311,12 @@ function parseProgress(line) {
     if (m) return { marker: 'letter', letter: m[1], vol: VOLPATH.test(m[2]) ? m[2] : '' };
     if (s === '#letter-removed') return { marker: 'letter-removed' };
     if (s === '#writing') return { marker: 'writing' };
+    if (s === '#iso-mounted') return { marker: 'iso-mounted' };
+    if (s === '#iso-released') return { marker: 'iso-released' };
+    // Repair Windows files: the process id of DISM or SFC once started, and that it ended.
+    m = /^#tool ([1-9]\d{0,9})$/.exec(s);
+    if (m && Number(m[1]) <= 4294967295) return { marker: 'tool', pid: Number(m[1]) };
+    if (s === '#tool-done') return { marker: 'tool-done' };
     return { marker: 'unknown' };
   }
   const m = /^([a-z-]{1,20}): (.{1,200})$/.exec(s);
@@ -470,7 +506,7 @@ function engineArgs(engine, extra) {
   const e = engine || {}; const x = extra || {};
   // No mode means a repair (as before); any mode not listed here is refused.
   const mode = x.mode == null || x.mode === '' ? 'run' : String(x.mode);
-  if (!['run', 'format', 'check'].includes(mode)) throw new Error('bad mode');
+  if (!['run', 'format', 'check', 'repairfiles'].includes(mode)) throw new Error('bad mode');
   const a = ['-Mode', mode];
   if (e.style === 'GPT' && GUID.test(e.diskGuid)) a.push('-DiskGuid', e.diskGuid);
   else if (e.style === 'MBR' && SIG.test(e.diskSig)) a.push('-DiskSig', e.diskSig);
@@ -486,7 +522,7 @@ function engineArgs(engine, extra) {
   if (!['UEFI', 'BIOS'].includes(e.firmware) || !['2011', '2023'].includes(e.cert)) throw new Error('bad plan');
   a.push('-Firmware', e.firmware, '-Cert', e.cert);
   if (e.locale === 'en-GB') a.push('-Locale', 'en-GB');
-  a.push('-Fresh', x.fresh && mode !== 'check' ? '1' : '0', '-Bench', e.bench === '0' ? '0' : '1', '-SameAsWin', e.sameAsWin === '1' ? '1' : '0');
+  a.push('-Fresh', x.fresh && mode !== 'check' && mode !== 'repairfiles' ? '1' : '0', '-Bench', e.bench === '0' ? '0' : '1', '-SameAsWin', e.sameAsWin === '1' ? '1' : '0');
   const letters = String(x.appLetters || '');
   if (letters && !/^[A-Z](,[A-Z])*$/.test(letters)) throw new Error('bad letters');
   if (letters) a.push('-AppLetter', letters);
@@ -494,6 +530,13 @@ function engineArgs(engine, extra) {
   a.push('-BackupRoot', x.backupRoot);
   // The engine accepts only a drive path here; an absolute POSIX path is let through so the tests can run off Windows.
   if (x.cancelFile) { if (!/^(?:[A-Za-z]:\\|\/)[^"*?<>|]*$/.test(String(x.cancelFile))) throw new Error('bad cancel file'); a.push('-CancelFile', x.cancelFile); }
+  // Repair Windows files: Stop needs the cancel file, and the ISO main chose from
+  // its own library lookup (never from the page). The engine checks both again.
+  if (mode === 'repairfiles') {
+    if (!x.cancelFile) throw new Error('bad cancel file');
+    if (!isoPathOk(x.isoPath)) throw new Error('bad iso');
+    a.push('-IsoPath', String(x.isoPath));
+  }
   return a;
 }
 
@@ -716,8 +759,20 @@ function checkVerdict(verdict, also) {
   return { kind: 'unclear', tone: 'plain', headline: 'Could not tell if a boot repair will help', sub: 'The boot files could not be read. You can still run the boot repair.' };
 }
 
+// Whether "Try next" has a Repair Windows files line (and so whether the button is
+// drawn): the card is shown and the verdict is not likely, or the files row found
+// something.
+function filesStepWanted(verdict, rows) {
+  const r = rows || {};
+  if (verdict === 'likely' && !(r.files && r.files.state === 'problem') && !(r.drivers && r.drivers.state === 'problem')) return false;
+  const fs = r.files || {};
+  return verdict === 'unlikely' || verdict === 'unclear' || fs.state === 'check' || fs.state === 'problem';
+}
+
 // "Try next, in this order" (plan 5.2). Empty when the card is hidden.
-// x: { verdict, also, rows (by id), gate, pendingXml, b, c, now }
+// x: { verdict, also, rows (by id), gate, pendingXml, b, c, now, files, need }
+// files: main's availability for Repair Windows files (filesAvailability), when it
+// worked one out; need: the customer's version in words, for the no-ISO line.
 function checkNext(x) {
   const o = x || {}; const rows = o.rows || {};
   if (o.verdict === 'likely' && !o.also) return [];
@@ -736,10 +791,25 @@ function checkNext(x) {
   }
   if (o.pendingXml === true) steps.push({ text: 'If an update was part-way through, Windows can be told to undo it', small: 'Only for a Windows that will not start, and only after an image. At the recovery screen\'s Command Prompt: DISM /Image:C:\\ /Cleanup-Image /RevertPendingActions. Check which letter Windows has there first.' });
   const fs = rows.files || {};
-  if (notLikely || fs.state === 'check' || fs.state === 'problem') {
-    if (o.gate === 'older') steps.push({ text: 'Repair Windows files from a PC with the same or newer Windows', small: 'This PC is on ' + o.b + ', so it can\'t repair a ' + o.c + ' install.' });
-    else if (o.gate === 'behind') steps.push({ text: 'Repair Windows files from a PC with the same or newer Windows', small: 'This PC is behind on updates, so it can\'t repair this install.' });
-    else steps.push({ text: 'Repair Windows files with DISM and SFC from a PC with the same or newer Windows', small: '' });
+  if (filesStepWanted(o.verdict, rows)) {
+    const older = { text: 'Repair Windows files from a PC with the same or newer Windows', small: 'This PC is on ' + o.b + ', so it can\'t repair a ' + o.c + ' install.' };
+    const behind = { text: 'Repair Windows files from a PC with the same or newer Windows', small: 'This PC is behind on updates, so it can\'t repair this install.' };
+    const generic = { text: 'Repair Windows files with DISM and SFC from a PC with the same or newer Windows', small: '' };
+    const fr = HAS_FILE_REPAIR && o.files && typeof o.files === 'object' ? o.files : null;
+    if (!fr) {
+      // Stage 1 only (or the feature switched off): today's three lines.
+      if (o.gate === 'older') steps.push(older);
+      else if (o.gate === 'behind') steps.push(behind);
+      else steps.push(generic);
+    } else {
+      const code = String(fr.code || '');
+      if (code === '') steps.push({ text: 'Repair Windows files', small: 'Use the button below. It changes the customer\'s disk, so take the image first.' });
+      else if (code === 'older-windows') steps.push(older);
+      else if (code === 'behind-updates') steps.push(behind);
+      else if (code === 'no-iso') steps.push({ text: 'Add a matching Windows ISO to the installer library, then repair Windows files', small: 'It needs ' + (o.need || 'the same Windows version as the customer\'s') + '. Add it on the Boot drive tab, then check again.' });
+      else if (['win-too-old', 'version-unknown', 'arch-unsupported', 'check-incomplete'].includes(code)) steps.push(generic);
+      else steps.push({ text: 'Repair Windows files', small: 'It isn\'t available for this disk at the moment. The reason is under the button below.' });
+    }
   }
   if (fs.code === 'files-hive') steps.push({ text: 'Windows\' settings store is damaged: plan for a reinstall, or a restore from an image', small: 'A boot repair or a file repair will not mend it.' });
   if (o.verdict === 'unlikely') steps.push({ text: 'At the laptop, check the firmware (BIOS) settings', small: 'The boot order, and that Secure Boot and UEFI mode have not been changed. The check can\'t see these from the bench.' });
@@ -791,14 +861,25 @@ function publicCheck(r, plan, extras) {
   const sub = [winWords + (L ? ' on ' + L + ':' : ''), drive, bus].filter(Boolean).join(' · ');
   const opening = 'Checked ' + winWords + ' on a ' + drive + ', on the bench with the drive connected to a bench PC. The disk was only read.' + (stopped ? ' The check was stopped before it finished.' : '');
   const limited = Array.isArray(x.limited) ? [...new Set(x.limited.map(String).filter((id) => CHECK_CODES[id]))].length : 0;
+  // Repair Windows files: main's availability (filesAvailability), when it worked one out.
+  const av = HAS_FILE_REPAIR && extras && extras.files && typeof extras.files === 'object' ? extras.files : null;
+  const cust = cleanVersion(vc);
+  const next = checkNext({ verdict: kind, also, rows, gate, pendingXml: x.pendingXml === true, b, c, now, files: av, need: versionFull(cust) });
+  const shown = !!av && filesStepWanted(kind, rows) && next.length > 0;
+  const fileRepair = av
+    ? filesPublic(av, { shown, rec: { facts: f, engine: e, versions: { customer: cust }, bitlocker: !!(p.public && Array.isArray(p.public.warnings) && p.public.warnings.some((w) => w && w.id === 'bitlocker-recovery')) } })
+    : { shown: false };
+  const closing = extras && extras.repaired === true
+    ? 'The check itself changed nothing. A Windows file repair was run on this disk earlier: see its own note.'
+    : 'Nothing was changed on the disk.';
   return {
     verdict,
     sub,
     rows: outRows,
-    next: checkNext({ verdict: kind, also, rows, gate, pendingXml: x.pendingXml === true, b, c, now }),
+    next,
     versions: { bench: versionFull(vb), customer: versionFull(vc) },
-    fileRepair: { shown: false },
-    noteLines: { opening, verdict: verdict.headline + '.', verdictSub: verdict.sub, closing: 'Nothing was changed on the disk.' },
+    fileRepair,
+    noteLines: { opening, verdict: verdict.headline + '.', verdictSub: verdict.sub, closing },
     stopped,
     stoppedText: stopped ? 'Stopped. This is what was read before the stop.' : '',
     limited,
@@ -867,6 +948,502 @@ function cleanDrvload(r) {
   };
 }
 
+// ===== Repair Windows files: sentences and notes (MAIN) =====
+// Stage 3 of Check this Windows (bench only; it changes the customer's disk).
+// Main decides whether the button is offered (filesAvailability), picks the ISO
+// from the installer library (matchIso) and builds every sentence the page and
+// the ticket note show from the engine's fixed codes (publicFiles). Nothing the
+// tools printed reaches a sentence: their last lines go only to "Show what
+// Windows said", cleaned of paths, and never to a log or a note.
+// HAS_FILE_REPAIR switches the whole feature off in one place (design D2: it
+// must be false in any build that goes to the fleet before bench part C passes).
+const HAS_FILE_REPAIR = true;
+const EDITION_NAME = { Core: 'Home', CoreSingleLanguage: 'Home', Professional: 'Pro', Education: 'Education', Enterprise: 'Enterprise', ProfessionalWorkstation: 'Pro' };
+// 26300 -> 26H2 follows the sample; it is a guess until the bench (42d).
+const BUILD_NAME = { 19044: '21H2', 19045: '22H2', 22621: '22H2', 22631: '23H2', 26100: '24H2', 26200: '25H2', 26300: '26H2' };
+const ARCH_WORDS = { x64: '64-bit', arm64: 'Arm', x86: '32-bit' };
+const ARCHES = ['x64', 'arm64', 'x86'];
+const FILES_MIN_GB = 4;
+const ISO_LANG = /^[a-z]{2}-[A-Z]{2}$/;
+
+// The engine's version facts, rebuilt from whitelists (null when there are none).
+function cleanVersion(v) {
+  if (!v || typeof v !== 'object') return null;
+  const s = (x, re) => (re.test(String(x == null ? '' : x)) ? String(x) : '');
+  return {
+    family: [10, 11].includes(Number(v.family)) ? Number(v.family) : 0,
+    name: s(v.name, VERSION_NAME),
+    build: clampInt(v.build, 0, 999999, 0),
+    ubr: clampInt(v.ubr, -1, 999999, -1),
+    arch: ARCHES.includes(String(v.arch)) ? String(v.arch) : '',
+    edition: s(v.edition, /^[A-Za-z0-9]{1,40}$/),
+    lang: s(v.lang, /^[0-9A-Fa-f]{4}$/).toUpperCase(),
+  };
+}
+
+// Builds that take the same repair files (a guess until bench 16 / 42d).
+function isoFamily(build) {
+  const b = clampInt(build, 0, 999999, 0);
+  if (b >= 19041 && b <= 19045) return 19041;
+  if (b === 22621 || b === 22631) return 22621;
+  if (b === 26100 || b === 26200 || b === 26300) return 26100;
+  return b;
+}
+function isoWords(info) {
+  const b = clampInt(info && info.build, 0, 999999, 0);
+  return 'Windows ' + (b >= 22000 ? 11 : 10) + ' ' + (BUILD_NAME[b] || 'build ' + b);
+}
+// The customer's InstallLanguage (hex LCID) as the library's language tag.
+function langOf(code) {
+  const c = String(code == null ? '' : code).toUpperCase();
+  return c === '0809' ? 'en-GB' : (c === '0409' ? 'en-US' : '');
+}
+
+// The best ISO in the installer library for the customer's Windows, or null.
+// lib: { ok, list: [{ file, size, info, verified, path }] } (main's own lookup;
+// listEntries leaves info out when a file's size has changed since it was checked).
+// The engine chooses the image index inside it after mounting.
+function matchIso(lib, cust) {
+  const c = cleanVersion(cust);
+  if (!lib || lib.ok !== true || !Array.isArray(lib.list) || !c || !c.build || !c.arch) return null;
+  const want = EDITION_NAME[c.edition] || c.edition;
+  const cu = c.ubr >= 0 ? c.ubr : 0;
+  const cands = [];
+  for (const r of lib.list.slice(0, 500)) {
+    if (!r || typeof r !== 'object' || !r.info || typeof r.info !== 'object') continue;
+    const i = r.info;
+    const ib = clampInt(i.build, 0, 999999, 0);
+    if (!ib || String(i.arch) !== c.arch || isoFamily(ib) !== isoFamily(c.build)) continue;
+    if (!/\.(wim|esd)$/i.test(String(i.imageFile || ''))) continue;
+    const eds = Array.isArray(i.editions) ? i.editions.map(String) : [];
+    if (eds.length && !eds.includes(want)) continue;
+    if (typeof r.file !== 'string' || !r.file || !Number.isSafeInteger(r.size) || r.size <= 0) continue;
+    cands.push({ r, ib, iu: clampInt(i.ubr, 0, 999999, 0), lang: ISO_LANG.test(String(i.lang || '')) ? String(i.lang) : '' });
+  }
+  if (!cands.length) return null;
+  cands.sort((x, y) => {
+    const ex = x.ib === c.build ? 0 : 1; const ey = y.ib === c.build ? 0 : 1;
+    if (ex !== ey) return ex - ey;
+    const dx = Math.abs(x.iu - cu); const dy = Math.abs(y.iu - cu);
+    if (dx !== dy) return dx - dy;
+    if (x.iu !== y.iu) return y.iu - x.iu;
+    const vx = x.r.verified === true ? 0 : 1; const vy = y.r.verified === true ? 0 : 1;
+    if (vx !== vy) return vx - vy;
+    return x.r.file < y.r.file ? -1 : (x.r.file > y.r.file ? 1 : 0);
+  });
+  const b = cands[0];
+  const cl = langOf(c.lang);
+  return {
+    file: b.r.file, size: b.r.size, verified: b.r.verified === true,
+    // Main only: never sent to the page.
+    path: typeof b.r.path === 'string' ? b.r.path : '',
+    info: { build: b.ib, ubr: b.iu, lang: b.lang, arch: c.arch, imageFile: String(b.r.info.imageFile) },
+    sameLevel: b.ib === c.build && b.iu === c.ubr,
+    sameLang: cl && b.lang ? cl === b.lang : null,
+  };
+}
+
+// Is Repair Windows files available for this check record? The first refusal, in
+// the design's order (4.3; rows 2, 5 and 12 are the engine's own). rec: main's check
+// record ({ mode, health, gate, versions: { bench, customer }, sys (cleanFacts),
+// stopped }). lib: main's library lookup. Returns { code, iso, sameLevel, sameLang }
+// where code '' means available.
+function filesAvailability(rec, lib) {
+  const r = rec && typeof rec === 'object' ? rec : {};
+  const sys = r.sys && typeof r.sys === 'object' ? r.sys : null;
+  const vers = r.versions && typeof r.versions === 'object' ? r.versions : {};
+  const cust = cleanVersion(vers.customer); const bench = cleanVersion(vers.bench);
+  const out = (code, iso) => ({ code, iso: iso || null, sameLevel: iso ? iso.sameLevel : false, sameLang: iso ? iso.sameLang : null });
+  const low = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < FILES_MIN_GB;
+  if (r.stopped === true || !sys || sys.budget === 'out' || !cust) return out('check-incomplete');
+  if (r.mode !== 'bench') return out('files-bench-only');
+  if (sys.conversion !== 'none' && sys.conversion !== 'off') return out('bitlocker-busy');
+  if (r.health === 'failing') return out('drive-failing');
+  if (bench && bench.arch && cust.arch && bench.arch !== cust.arch) return out('arch-unsupported');
+  const gate = String(r.gate || '');
+  if (gate !== 'ok') return out({ older: 'older-windows', behind: 'behind-updates', 'too-old': 'win-too-old' }[gate] || 'version-unknown');
+  if (sys.hibernated === 'yes') return out('hibernated');
+  if (sys.hibernated !== 'no') return out('hibernate-unsure');
+  if (sys.dirty === 'yes') return out('dirty-volume');
+  if (low(sys.freeGB)) return out('low-space-disk');
+  if (low(sys.benchFreeGB)) return out('low-space-bench');
+  if (sys.dism === false) return out('no-dism');
+  if (sys.sfc === false) return out('no-sfc');
+  const iso = matchIso(lib, vers.customer);
+  if (!iso) return out('no-iso');
+  // The library on the customer's own Windows drive (design 4.3: fail closed).
+  const wl = String((r.engine && r.engine.winLetter) || '').toUpperCase();
+  if (wl && String(iso.path || '').slice(0, 1).toUpperCase() === wl) return out('iso-on-target');
+  return out('', iso);
+}
+
+// Where a Repair Windows files refusal needs words of its own (the shared
+// MESSAGES sentence is about boot files or the check).
+const FILES_MESSAGES = {
+  busy: CHECK_MESSAGES.busy,
+  timeout: 'Windows file repair took too long to start and was stopped before it changed anything. Nothing on the customer\'s disk was changed. Press Look again, then check this Windows again.',
+  'check-no-temp': 'This PC has nowhere safe to keep the repair\'s working files, so Windows file repair was not started. Nothing was changed.',
+  'source-missing': 'The Windows folder on that drive is incomplete, so Windows file repair can\'t run on it. Nothing was changed.',
+  'engine-error': MESSAGES['files-failed'],
+  // Main itself failed after the disk was being changed (no card could be built).
+  'files-lost': 'Windows file repair stopped unexpectedly, and files on the customer\'s disk may have been changed. Press Look again, then check this Windows before trying anything else on this disk.',
+};
+// The sentence for a Repair Windows files refusal, with the no-ISO and edition
+// fill-ins from the check record. A code with no sentence gets files-failed.
+function filesMessage(code, rec) {
+  const c = String(code || '');
+  let m = FILES_MESSAGES[c] || MESSAGES[c] || MESSAGES['files-failed'];
+  const cust = cleanVersion(rec && rec.versions && rec.versions.customer);
+  if (c === 'no-iso') m = m.replace('{need}', versionFull(cust) || 'the same Windows version as the customer\'s').replace('{arch}', ARCH_WORDS[cust && cust.arch] || 'the same processor type');
+  if (c === 'no-source-edition') m = m.replace('{edition}', (cust && EDITION_NAME[cust.edition]) || 'this edition');
+  return m;
+}
+
+// The words about the disk that the question, main's dialog and the note share.
+function filesWords(rec) {
+  const r = rec && typeof rec === 'object' ? rec : {};
+  const f = r.facts || {}; const e = r.engine || {};
+  const cust = cleanVersion(r.versions && r.versions.customer);
+  const lt = String(f.letter || e.winLetter || '');
+  const model = cleanShown(f.model);
+  return {
+    winWords: versionFull(cust) || cleanShown(f.winName) || 'Windows',
+    L: WIN_LETTER.test(lt) ? lt : '',
+    model,
+    drive: [model || 'Unnamed drive', sizeWords(f.sizeGB)].filter(Boolean).join(' '),
+    sizeGB: f.sizeGB,
+    bus: cleanShown(f.bus),
+    disk: Number.isInteger(e.diskNumber) ? e.diskNumber : -1,
+  };
+}
+
+const LEVEL_WARN = 'This ISO isn\'t at the same update level as the customer\'s Windows, so Windows may say it couldn\'t find the repair files.';
+const LANG_WARN = 'This ISO isn\'t in the same language as the customer\'s Windows, so Windows may say it couldn\'t find the repair files.';
+// The in-page question (sample frame 1). Every string is shown with textContent.
+function filesAsk(rec, av) {
+  const w = filesWords(rec); const a = av || {};
+  return {
+    title: 'Repair Windows files?',
+    message: 'This runs Windows\' own file repair against ' + w.winWords + (w.L ? ' on ' + w.L + ':' : '') + ' (' + w.drive + (w.bus === 'USB' ? ', in the USB caddy' : '') + '). First DISM mends the store of Windows parts, then SFC puts back damaged system files. It changes the customer\'s disk and can take an hour.',
+    tick: 'I have an image or a copy of the customer\'s data.',
+    tickSmall: 'That is the only undo.',
+    isoLine: a.iso && a.iso.info ? 'Repair files come from a matching Windows ISO in the installer library. Found: ' + isoWords(a.iso.info) + '.' : '',
+    warn: !a.sameLevel ? LEVEL_WARN : (a.sameLang === false ? LANG_WARN : ''),
+    bitlocker: rec && rec.bitlocker === true ? WARNINGS['bitlocker-recovery'] : '',
+    cancel: 'Cancel',
+    ok: 'Repair Windows files',
+  };
+}
+
+// fileRepair in the check result: whether the button is drawn, and if so whether
+// it works or why not. ctx: { shown, rec }.
+function filesPublic(av, ctx) {
+  const a = av || {}; const x = ctx || {};
+  const code = String(a.code || '');
+  const shown = HAS_FILE_REPAIR && x.shown === true;
+  const available = shown && code === '';
+  const reason = code ? filesMessage(code, x.rec) : '';
+  return {
+    shown, available, why: code, reason,
+    source: available && a.iso && a.iso.info ? isoWords(a.iso.info) : '',
+    note: available || !code ? '' : 'Not available. ' + reason,
+    ask: available ? filesAsk(x.rec, a) : null,
+  };
+}
+
+// Main's own dialog, the one that counts (design 5.4).
+function filesConfirm(rec) {
+  const w = filesWords(rec);
+  return {
+    message: 'Repair Windows files on disk ' + w.disk + '?',
+    detail: (w.model || 'Unnamed drive') + ', ' + gbText(w.sizeGB) + '\n' + w.winWords + (w.L ? ' on ' + w.L + ':' : '') + '\n\nDISM and then SFC will change files on this disk. It can take an hour and should not be interrupted: keep this PC on mains power and leave the drive connected. The only undo is an image or a copy of the customer\'s data.',
+    ok: 'Repair Windows files',
+    tick: 'I have an image or a copy of the customer\'s data',
+  };
+}
+
+// Every drive path (C:\...) and network path (\\...) is replaced, from where it
+// starts to the end of its line: a folder name can hold spaces (a user's own
+// name), so there is no safe place to end it sooner.
+function scrubPaths(s) {
+  return String(s).replace(/[A-Za-z]:\\[^\n]*/g, '[path]').replace(/\\\\[^\n]*/g, '[path]');
+}
+// The tools' last lines for "Show what Windows said": printable ASCII, no paths.
+function filesTail(s) {
+  return scrubPaths(String(s == null ? '' : s).replace(/[^\x09\x0A\x20-\x7E]/g, ' ')).slice(0, 2000);
+}
+
+const NOT_KNOWN = 'The state of Windows on the disk is not known.';
+const TIMED_OUT = 'It was still running after 3 hours and was stopped. ' + NOT_KNOWN;
+const LOST = 'TM Toolset lost track of it before it finished. ' + NOT_KNOWN;
+// outcome -> [text, small, pill label, pill tone]
+const DISM_ROWS = {
+  clean: ['Windows found no damage in its store of parts.', '', 'No damage', 'ok'],
+  finished: ['Windows finished, but TM Toolset couldn\'t read how much it found or repaired.', '', 'Finished', 'flat'],
+  'no-source': ['Windows couldn\'t find the repair files it needed in the ISO.', 'This is common when the ISO isn\'t at the same update level or language as the customer\'s Windows.', 'No repair files', 'warn'],
+  unfixed: ['Windows says its store of parts is damaged and couldn\'t mend it.', '', 'Not repaired', 'bad'],
+  unserviceable: ['Windows says this install can\'t be repaired this way.', '', 'Can\'t be repaired', 'bad'],
+  version: ['This PC\'s repair tools are too old for the customer\'s Windows. Update this PC, then try again.', '', 'Tools too old', 'bad'],
+  'io-error': ['The drive gave read or write errors. Stop, and check the drive\'s health before anything else.', '', 'Drive errors', 'bad'],
+  'disk-full': ['A disk ran out of space.', '', 'Out of space', 'bad'],
+  failed: ['Windows\' repair stopped with an error.', '', 'Failed', 'bad'],
+  timeout: [TIMED_OUT, '', 'Timed out', 'bad'],
+  ended: [LOST, '', 'Not known', 'bad'],
+  'not-run': ['Not run.', '', 'Not run', 'flat'],
+};
+const SFC_ROWS = {
+  clean: ['Windows found no damaged system files.', 'No damage', 'ok'],
+  fixed: ['Windows found damaged system files and repaired them.', 'Repaired', 'ok'],
+  pending: ['Windows wouldn\'t check system files because an update is part-way through on this disk.', 'Update pending', 'warn'],
+  failed: ['Windows couldn\'t run the check.', 'Failed', 'bad'],
+  unknown: ['It ran, but TM Toolset couldn\'t read what it found.', 'Not read', 'flat'],
+  timeout: [TIMED_OUT, 'Timed out', 'bad'],
+  'not-run': ['Not run, because of how the first step ended.', 'Not run', 'flat'],
+  stopped: ['Not run, because you stopped it after DISM.', 'Not run', 'flat'],
+  ended: [LOST, 'Not known', 'bad'],
+};
+const count0 = (v) => clampInt(v, -1, 99999, -1);
+// DISM outcomes after which SFC runs (the engine's rule, step 5).
+const SFC_AFTER = ['clean', 'repaired', 'partly', 'finished', 'no-source'];
+// SFC was skipped because the engine's drive check between the two tools failed
+// (review A3): DISM ended normally, so the reason is the drive, not DISM.
+function sfcSkipped(code) {
+  if (code === 'bitlocker-locked' || code === 'bitlocker-busy') return 'Not run, because the drive\'s BitLocker state couldn\'t be confirmed as safe after the first step.';
+  if (code === 'engine-error') return 'Not run, because TM Toolset hit a problem after the first step.';
+  return 'Not run, because the drive couldn\'t be confirmed as the same one after the first step.';
+}
+
+function dismRow(d) {
+  const outcome = Object.prototype.hasOwnProperty.call(DISM_ROWS, String(d.outcome)) || d.outcome === 'repaired' || d.outcome === 'partly' ? String(d.outcome) : 'failed';
+  const n = count0(d.found); const m = count0(d.fixed);
+  const pl = (k) => (k === 1 ? '1 damaged part' : k + ' damaged parts');
+  if (outcome === 'repaired') {
+    const text = n === 1 ? 'Windows found 1 damaged part and repaired it.' : (n > 1 ? 'Windows found ' + n + ' damaged parts and repaired all of them.' : 'Windows found damaged parts and repaired all of them.');
+    return { text, small: '', pill: ['Repaired', 'ok'] };
+  }
+  if (outcome === 'partly') {
+    if (n > 0 && m > 0) return { text: 'Windows found ' + pl(n) + ' and repaired ' + m + '.', small: '', pill: ['Partly repaired', 'warn'] };
+    if (n > 0 && m === 0) return { text: 'Windows found ' + pl(n) + ' and couldn\'t repair ' + (n === 1 ? 'it' : 'any of them') + '.', small: '', pill: ['Not repaired', 'bad'] };
+    return { text: 'Windows found damaged parts and repaired some of them.', small: '', pill: ['Partly repaired', 'warn'] };
+  }
+  const r = DISM_ROWS[outcome];
+  return { text: r[0], small: r[1], pill: [r[2], r[3]] };
+}
+function sfcRow(s) {
+  const outcome = Object.prototype.hasOwnProperty.call(SFC_ROWS, String(s.outcome)) || s.outcome === 'unfixed' ? String(s.outcome) : 'unknown';
+  if (outcome === 'unfixed') {
+    const n = count0(s.cannot);
+    return { text: 'Windows found damaged system files and couldn\'t repair ' + (n > 0 ? n : 'some') + ' of them.', small: '', pill: ['Not repaired', 'bad'] };
+  }
+  const r = SFC_ROWS[outcome];
+  return { text: r[0], small: '', pill: [r[1], r[2]] };
+}
+
+// The result card, its "Show what Windows said" text and its ticket note, for a
+// run that may have changed the disk (wrote). clean: the engine's answer through
+// cleanFilesResult; null only with opts.ended ('dism' or 'sfc': the engine was
+// killed or answered nothing while that tool was running; main knows nothing
+// else). opts.dismMins / opts.sfcMins: main's own minutes for an ended run (-1:
+// not known). opts.lingering: the engine was lost (not ended by main) while a
+// tool may still be running. Returns { card, tail, noteLines, wrote, stopped };
+// no paths, no file names, no raw codes.
+function publicFiles(clean, rec, av, opts) {
+  const o = opts || {}; const a = av || {};
+  const w = filesWords(rec);
+  const cust = cleanVersion(rec && rec.versions && rec.versions.customer);
+  let x;
+  if (o.ended === 'dism' || o.ended === 'sfc') {
+    const atSfc = o.ended === 'sfc';
+    const info = a.iso && a.iso.info ? a.iso.info : null;
+    x = {
+      ok: false, code: 'ended',
+      dism: { ran: true, outcome: atSfc ? 'finished' : 'ended', found: -1, fixed: -1, mins: clampInt(o.dismMins, -1, 999, -1) },
+      sfc: { ran: atSfc, outcome: atSfc ? 'ended' : 'not-run', cannot: -1, repaired: -1, mins: clampInt(o.sfcMins, -1, 999, -1) },
+      iso: info ? { build: info.build, ubr: info.ubr, lang: info.lang, sameLevel: a.sameLevel === true } : { build: 0, ubr: 0, lang: '', sameLevel: false },
+      stopped: false, tail: { dism: '', sfc: '' },
+    };
+  } else {
+    x = clean && typeof clean === 'object' ? clean : {};
+  }
+  const d = x.dism && typeof x.dism === 'object' ? x.dism : {};
+  const s = x.sfc && typeof x.sfc === 'object' ? x.sfc : {};
+  const iso = x.iso && typeof x.iso === 'object' ? x.iso : {};
+  const stopped = x.stopped === true;
+  const code = /^[a-z-]{1,30}$/.test(String(x.code || '')) ? String(x.code) : '';
+  const dO = String(d.outcome || ''); const sO = String(s.outcome || '');
+  const dr = dismRow(d);
+  const sr = sO === 'not-run' && !stopped && code && SFC_AFTER.includes(dO)
+    ? { text: sfcSkipped(code), small: '', pill: ['Not run', 'flat'] } : sfcRow(s);
+  const name = (tool, t) => {
+    const mins = clampInt(t.mins, -1, 999, -1);
+    return t.ran === true && mins >= 0 ? tool + ', ' + Math.max(1, mins) + ' min' : tool;
+  };
+  // Headline and tone (never red; green only for a run that went all the way and
+  // where both tools reported nothing left to repair). Stopped is the headline
+  // only when DISM itself ended normally: a DISM that timed out or was lost
+  // "did not finish", whatever Stop asked for (review E2E-1).
+  const dismBad = dO === 'timeout' || dO === 'ended';
+  const sfcBad = sO === 'timeout' || sO === 'ended';
+  const stoppedShown = stopped && !dismBad;
+  const toEnd = !stopped && x.ok === true && code === '' && s.ran === true && !sfcBad;
+  const headline = stoppedShown ? 'Windows file repair was stopped after the first step'
+    : (toEnd ? 'Windows file repair ran to the end' : 'Windows file repair did not finish');
+  const tone = toEnd && (dO === 'clean' || dO === 'repaired') && (sO === 'clean' || sO === 'fixed') ? 'ok' : 'warn';
+  // The ISO line, when the engine got as far as opening it.
+  const ib = clampInt(iso.build, 0, 999999, 0);
+  const cl = langOf(cust && cust.lang);
+  const il = ISO_LANG.test(String(iso.lang || '')) ? String(iso.lang) : '';
+  const sameLang = cl && il ? cl === il : null;
+  const isoSentence = ib > 0 ? 'Repair files came from a ' + isoWords({ build: ib }) + ' ISO' + (iso.sameLevel === true ? '' : ', at a different update level from the customer\'s Windows') + (sameLang === false ? ', in a different language' : '') + '.' : '';
+  // Next, first match (design 5.4; the text follows "Next:", so it starts in lower case).
+  // What DISM or SFC said comes before Stop (review E2E-1), and a stopped card has
+  // no "run it again" line, as the sample draws it (review E2E-4).
+  const LOOK = 'press Look again, then Check this Windows, before trying anything else on this disk.';
+  let next = ''; let again = true;
+  if (o.lingering === true) {
+    // The engine was lost while DISM or SFC ran, and the tool may still be running:
+    // main keeps the ISO and the working files, and Boot repair busy, until it ends.
+    next = 'leave this PC on and the drive connected: Windows\' repair may still be running. Boot repair stays busy until it has ended. Then press Look again and check this Windows before trying anything else on this disk.';
+    again = false;
+  } else if (dismBad || sfcBad || code !== '') { next = LOOK; again = false; }
+  else if (dO === 'io-error') { next = 'check the drive\'s health on the Drives tab before anything else on this disk.'; again = !stopped; }
+  else if (stopped) { next = ''; again = false; }
+  else if (dO === 'no-source') { next = 'for a better match, add an ISO made for the same Windows update level, then check and repair again.'; again = false; }
+  // This PC's DISM is too old for the customer's Windows (review E2E-2).
+  else if (dO === 'version') { next = 'update this PC\'s Windows, then check and repair again.'; again = false; }
+  // DISM failed in a way that skips SFC: nothing says the disk is better (review E2E-2).
+  else if (['unfixed', 'unserviceable', 'failed', 'disk-full'].includes(dO)) { next = LOOK; again = false; }
+  else if (sO === 'pending') next = 'if an update was part-way through, Windows can be told to undo it. Only for a Windows that will not start, and only after an image. At the recovery screen\'s Command Prompt: DISM /Image:C:\\ /Cleanup-Image /RevertPendingActions. Check which letter Windows has there first.';
+  else next = 'put the drive back in the PC and start it.';
+  const card = {
+    tone, headline,
+    sub: 'Files on the customer\'s disk may have been changed. This doesn\'t show that the PC will start: put the drive back and start it to find out.',
+    rows: [
+      { id: 'dism', name: name('DISM', d), text: dr.text, small: dr.small, pill: dr.pill },
+      { id: 'sfc', name: name('SFC', s), text: sr.text, small: sr.small, pill: sr.pill },
+    ],
+    isoLine: isoSentence,
+    next,
+    again,
+  };
+  const noteLines = {
+    opening: 'Ran Windows\' own file repair against ' + w.winWords + ' on a ' + w.drive + ', on the bench with the drive connected to a bench PC.'
+      + (stoppedShown ? ' It was stopped after the first step.' : (toEnd ? '' : ' It did not finish.')),
+    rows: [{ label: 'DISM', text: dr.text }, { label: 'SFC', text: sr.text }],
+    closing: (isoSentence ? isoSentence + ' ' : '') + 'Files on the disk may have been changed. The PC has not been started yet, so this doesn\'t show it will start.',
+  };
+  const t = x.tail && typeof x.tail === 'object' ? x.tail : {};
+  return { card, tail: { dism: filesTail(t.dism), sfc: filesTail(t.sfc) }, noteLines, wrote: true, stopped };
+}
+// ===== end of Repair Windows files: sentences and notes (MAIN) =====
+
+// ===== Repair Windows files: engine-facing (ENGINE) =====
+// What the engine's -Mode repairfiles may answer, and the only reader of that
+// answer in main (cleanFilesResult). Anything not on these lists is dropped or
+// replaced with a safe default; the tools' own words (tail) are kept for the
+// screen only, as printable ASCII with every path taken out.
+
+// Every refusal code the engine can give for a file repair (design 4.3, plan 1.8).
+const FILES_REFUSALS = [
+  'files-bench-only', 'changed', 'ambiguous-disk', 'protected-disk', 'esp-type', 'esp-multiple', 'esp-too-big',
+  'bitlocker-locked', 'bitlocker-busy', 'drive-failing', 'source-missing', 'arch-unsupported',
+  'older-windows', 'behind-updates', 'win-too-old', 'version-unknown', 'hibernated', 'hibernate-unsure',
+  'dirty-volume', 'low-space-disk', 'low-space-bench', 'no-dism', 'no-sfc', 'iso-missing', 'iso-on-target',
+  'iso-no-mount', 'iso-linked', 'no-image-file', 'split-image', 'no-source-edition', 'check-no-temp', 'cancelled', 'busy', 'no-lock',
+  'bad-args', 'engine-error', 'not-admin',
+];
+const DISM_OUTCOMES = ['clean', 'repaired', 'partly', 'finished', 'no-source', 'unfixed', 'unserviceable', 'version', 'io-error', 'disk-full', 'failed', 'timeout', 'not-run'];
+const SFC_OUTCOMES = ['clean', 'fixed', 'unfixed', 'pending', 'failed', 'unknown', 'timeout', 'not-run', 'stopped'];
+const FILES_STAGES = ['preflight', 'iso', 'dism', 'sfc', 'done'];
+
+// -IsoPath: a drive path to a .iso file, no quotes or wildcards, no . or .. parts
+// (the engine's Test-IsoPathArg says the same).
+function isoPathOk(p) {
+  if (typeof p !== 'string' || p.length > 400) return false;
+  if (!/^[A-Za-z]:\\[^"*?<>|]*\.iso$/i.test(p)) return false;
+  return !/\\\.{1,2}(\\|$)/.test(p);
+}
+
+// "Still working: 23 min, 41%" (the engine's 30-second line) -> { mins, pct }.
+// pct is -1 when absent or over 100. null when the text is anything else.
+function parseStill(msg) {
+  const m = /^Still working: (\d{1,3}) min(?:, (\d{1,3})%)?$/.exec(String(msg == null ? '' : msg));
+  if (!m) return null;
+  let pct = m[2] == null ? -1 : Number(m[2]);
+  if (pct > 100) pct = -1;
+  return { mins: Number(m[1]), pct };
+}
+
+// The tools' own words, for "Show what Windows said" only: printable ASCII,
+// every drive path and network path replaced, at most 2000 characters.
+function cleanFilesTail(t) {
+  let s = typeof t === 'string' ? t : '';
+  s = scrubPaths(s.replace(/[^\x09\x0A\x20-\x7E]/g, ' '));
+  if (s.length > 2000) s = s.slice(s.length - 2000);
+  return s;
+}
+
+// The engine's JSON for a file repair (plan 1.9), every field checked.
+function cleanFilesResult(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const obj = (v) => (v && typeof v === 'object' ? v : {});
+  const int = (v, lo, hi, dflt) => (Number.isInteger(v) && v >= lo && v <= hi ? v : dflt);
+  const hex = (v) => (typeof v === 'string' && /^[0-9A-F]{8}$/.test(v) ? v : '');
+  const d = obj(r.dism); const s = obj(r.sfc); const iso = obj(r.iso); const tail = obj(r.tail);
+  return {
+    ok: r.ok === true,
+    code: typeof r.code === 'string' && /^[a-z-]{1,30}$/.test(r.code) ? r.code : '',
+    stage: FILES_STAGES.includes(r.stage) ? r.stage : 'preflight',
+    dism: {
+      ran: d.ran === true,
+      exit: hex(d.exit),
+      outcome: DISM_OUTCOMES.includes(d.outcome) ? d.outcome : 'failed',
+      found: int(d.found, -1, 99999, -1),
+      fixed: int(d.fixed, -1, 99999, -1),
+      mins: int(d.mins, 0, 999, 0),
+    },
+    sfc: {
+      ran: s.ran === true,
+      exit: hex(s.exit),
+      outcome: SFC_OUTCOMES.includes(s.outcome) ? s.outcome : 'unknown',
+      cannot: int(s.cannot, -1, 99999, -1),
+      repaired: int(s.repaired, -1, 99999, -1),
+      mins: int(s.mins, 0, 999, 0),
+    },
+    iso: {
+      build: int(iso.build, 0, 999999, 0),
+      ubr: int(iso.ubr, 0, 999999, 0),
+      lang: typeof iso.lang === 'string' && /^[a-z]{2}-[A-Z]{2}$/.test(iso.lang) ? iso.lang : '',
+      sameLevel: iso.sameLevel === true,
+    },
+    stopped: r.stopped === true,
+    wrote: r.wrote === true,
+    left: r.left === true,
+    tail: { dism: cleanFilesTail(tail.dism), sfc: cleanFilesTail(tail.sfc) },
+    ms: int(r.ms, 0, 86400000, 0),
+  };
+}
+
+// The check's facts for Repair Windows files (plan 2.1). null when the check
+// gave none (it stopped before the version step): main then says check-incomplete.
+function cleanFacts(f) {
+  if (!f || typeof f !== 'object' || Array.isArray(f)) return null;
+  const tri = (v) => (['yes', 'no', 'unknown'].includes(v) ? v : 'unknown');
+  const gb = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1e6 ? Math.floor(v) : -1);
+  return {
+    hibernated: tri(f.hibernated),
+    dirty: tri(f.dirty),
+    conversion: ['none', 'off', 'busy', 'unknown'].includes(f.conversion) ? f.conversion : 'unknown',
+    freeGB: gb(f.freeGB),
+    benchFreeGB: gb(f.benchFreeGB),
+    pendingXml: f.pendingXml === true,
+    dism: f.dism === true,
+    sfc: f.sfc === true,
+    budget: f.budget === 'out' ? 'out' : 'ok',
+  };
+}
+// ===== end of Repair Windows files: engine-facing (ENGINE) =====
+
 module.exports = {
   TTL_MS, MESSAGES, WARNINGS, SKIPPED, PROTECTED, LAUNCHER_TAG, LETTER_DETAIL, HEALTH_STATES, RECOVERY, RECOVERY_NEXT,
   validIdent, identKey, makeStore, messageFor, letterDetail, letterHow, warningText, formatPhrase, phraseMatches,
@@ -876,4 +1453,8 @@ module.exports = {
   DRIVERS_PROBE_NONE, DRIVERS_BOOT_BUSY, DRIVERS_CONFIRM, DRIVER_FAMILY_NAMES, cleanDrvload,
   CHECK_ROWS, CHECK_CODES, CHECK_REASONS, CHECK_MESSAGES, HAS_STARTUP_CHECK,
   checkMessage, cleanCheckRow, checkText, checkVerdict, checkNext, publicCheck, checkLog, checkDay, checkWhen, checkSpan, versionWords,
+  // Repair Windows files (Stage 3)
+  HAS_FILE_REPAIR, EDITION_NAME, BUILD_NAME, cleanVersion, isoFamily, isoWords, langOf, matchIso,
+  filesAvailability, filesPublic, filesAsk, filesConfirm, filesMessage, publicFiles, filesStepWanted,
+  FILES_REFUSALS, DISM_OUTCOMES, SFC_OUTCOMES, FILES_STAGES, cleanFilesResult, cleanFacts, parseStill, isoPathOk,
 };
