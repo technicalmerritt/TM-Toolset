@@ -1,6 +1,6 @@
 {
-  "version": "0.94.1",
-  "notes": "Fixes the Windows support dates in the Issue Scanner and customer report: Windows 11 26H2 and 26H1 are now recognised, and Windows 10 no longer says home users can't get Extended Security Updates (Microsoft runs them until 12 October 2027 for enrolled PCs). The Issue Scanner now refuses to run inside TM Rescue, where it would have checked the rescue system instead of the customer's Windows.",
-  "zip": "tmtoolset-app-0.94.1.zip",
-  "sha256": "482b780045bfba832f4f1361729e490f5b4a41a891439f0e5b572d04605ce51f"
+  "version": "0.94.2",
+  "notes": "Drive Health now says why a drive's health is low, on the card and in the Syncro note. A drive that reports a fault no longer shows years of life left, low spare space on an NVMe drive now counts as Caution, and a temperature warning on its own is Caution instead of Failing. The buttons on each drive are now orange so they are easier to see.",
+  "zip": "tmtoolset-app-0.94.2.zip",
+  "sha256": "1aca99094bfb4b1e323c5bb83132f61936366de688cd7e071ad0c91d8947621c"
 }
