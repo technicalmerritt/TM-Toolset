@@ -103,7 +103,7 @@
           toast('Scan stopped.');
           return;
         }
-        showError(res ? res.error : 'Unknown error', res ? res.detail : '');
+        showError(res ? res.error : 'Unknown error', res ? res.detail : '', !!res && res.code === 'winpe');
         return;
       }
       window.TMEta && window.TMEta.end('scan'); // learn this machine's step times
@@ -151,10 +151,18 @@
     }
   }
 
-  function showError(message, detail) {
+  // refused: the scan was turned down on purpose (TM Rescue), so the line that
+  // asks for the details to be sent in for a fault is not shown.
+  let errorLead = null;
+  function showError(message, detail, refused) {
     els.status.hidden = true;
     els.results.hidden = true;
     els.errorMsg.textContent = message || 'The scan hit a problem';
+    const lead = els.error.querySelector('p');
+    if (lead) {
+      if (errorLead === null) errorLead = lead.textContent;
+      lead.textContent = refused ? 'This is not a fault. The reason, and what to do instead, is below.' : errorLead;
+    }
     els.errorDetail.textContent = detail && detail.trim() ? detail.trim() : '(no additional detail was returned)';
     els.error.hidden = false;
   }
@@ -179,7 +187,7 @@
 
     els.score.textContent = result.score;
     els.scoreRing.className = 'score-ring ' + scoreClass(result.score);
-    els.summary.textContent = (result.summary || '') + accountsLine(result);
+    els.summary.textContent = withAccounts(result);
 
     els.counts.innerHTML = '';
     for (const sev of ['critical', 'warning', 'info', 'ok']) {
@@ -498,6 +506,11 @@
   // extensions) read every Windows account, not just the admin running the app.
   // Names are shown on screen only; the ticket note and saved report do not
   // carry this line.
+  function withAccounts(result) {
+    const s = String(result.summary || '');
+    const who = accountsLine(result);
+    return who && s && !/[.!?]\s*$/.test(s) ? s + '.' + who : s + who;
+  }
   function accountsLine(result) {
     const a = result && result.data && result.data.accountsChecked;
     const names = a && Array.isArray(a.names) ? a.names.map(String).filter(Boolean) : [];

@@ -62,6 +62,18 @@ test('gateForPc: allowed is null; anything else is the one refusal', async () =>
   }
 });
 
+test('gateForPc({ quiet: true }): the same answer, with no "refused" line in the log', async () => {
+  const eng = H.stubEngine({ syncroGateForPc: () => ({ ok: true, data: { allowed: false, why: 'scam-open' } }) });
+  const t = H.setup({ engine: eng });
+  try {
+    const refused = () => t.logs.filter((l) => JSON.stringify(l).includes('syncro gate')).length;
+    assert.equal((await t.w.gateForPc({ quiet: true })).message, MSG);
+    assert.equal(refused(), 0);
+    assert.equal((await t.w.gateForPc()).message, MSG);
+    assert.equal(refused(), 1);
+  } finally { t.cleanup(); }
+});
+
 test('gateForPc with the real store: no job allows; an open job on this PC refuses; a job on another PC does not', async (t0) => {
   let host = H.PC;
   const t = H.setup({ hostname: () => host });

@@ -193,3 +193,27 @@ test('asking the scam gate quietly leaves no "refused" line in the log; a real r
   assert.deepEqual(seen, [{ quiet: true }]);
   assert.match(read('src/main/main.js'), /const scamGateDep = \(o\) => scamGate\(o\);/, 'main passes the option on');
 });
+
+test('the scan page: the accounts line follows a full stop, and a refusal is not called a fault', () => {
+  const src = read('src/renderer/scanner.js');
+  const from = src.indexOf('  function withAccounts(');
+  const to = src.indexOf('  // Is this PC protected?', from);
+  assert.ok(from > 0 && to > from);
+  const withAccounts = new Function(src.slice(from, to) + '\nreturn withAccounts;')();
+  const data = { accountsChecked: { names: ['Alex Rowan'], notLoaded: [] } };
+  assert.equal(withAccounts({ summary: 'PC - 1 thing to look at', data }), 'PC - 1 thing to look at. Per-user checks covered 1 Windows account: Alex Rowan.');
+  assert.equal(withAccounts({ summary: 'Done.', data }), 'Done. Per-user checks covered 1 Windows account: Alex Rowan.');
+  assert.equal(withAccounts({ summary: 'PC - no accounts', data: {} }), 'PC - no accounts');
+
+  const a = src.indexOf('  let errorLead = null;');
+  const b = src.indexOf('  // How many checks an incomplete scan could not run', a);
+  assert.ok(a > 0 && b > a);
+  const lead = { textContent: 'Please copy the details below.' };
+  const els = { status: {}, results: {}, errorMsg: {}, errorDetail: {}, error: { querySelector: () => lead } };
+  const showError = new Function('els', src.slice(a, b) + '\nreturn showError;')(els);
+  showError('Refused', 'why', true);
+  assert.match(lead.textContent, /^This is not a fault\./);
+  assert.equal(els.errorDetail.textContent, 'why');
+  showError('Broken', 'x', false);
+  assert.equal(lead.textContent, 'Please copy the details below.');
+});

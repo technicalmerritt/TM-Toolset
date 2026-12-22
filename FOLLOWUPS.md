@@ -4915,3 +4915,189 @@ The condition and the Windows screen for each fix:
 Then once more on a non-English Windows (the locked folder is set by SID),
 and once with the stick pulled out half way through a fix: the job must say
 the fix was interrupted, and Check again must show the true state.
+
+## 43. Issue Scanner update after Boot repair, TM Rescue and Scam recovery
+
+Branch `feat/scanner-update`, cut from main at 0.94.0. Not released and no
+version bump. (Section 42, Repair Windows files, lives on another branch.)
+
+**Nothing here has run on Windows.** All of it was run on Linux: the JavaScript
+under Node, the PowerShell under PowerShell 7 against a made-up Windows
+(`test/scanner/ps`). That proves the parsing, the JSON shape and the logic. It
+does not prove how Windows PowerShell 5.1 or a real PC behaves.
+
+### 43a. What was wrong, and what changed
+
+- **It could be run from TM Rescue** and would have reported the rescue system
+  as the customer's PC. Main now refuses a scan and the File-system check there,
+  before any PowerShell starts, and says what to do instead.
+- **"Could not read" looked like "fine".** The collector (now 2.0.0) names every
+  check it could not make in `notRead`, with a reason. The findings list, the
+  Security check card, the Windows 11 card, the job steps, the compare panel and
+  the customer report all treat a missing answer as missing. A scan that misses a
+  main check says "Scan incomplete" and loses 5 points for each one.
+- **One stuck read could hang the whole scan.** Every read has a time limit. The
+  script stops starting new reads after 150 seconds; the app waits 210.
+- **It read English words.** The Windows image check, the "dirty" flag and the
+  clock check now read values, not sentences.
+- **A customer's drive in a caddy was judged as part of the PC.** Volumes and
+  disks on USB, SD, MMC or 1394 are marked external: named, never scored, never
+  in the Syncro note. The File-system check leaves them out and says so.
+
+### 43b. Where two tabs disagreed, and which one was wrong
+
+| Fact | Wrong side | Now |
+|---|---|---|
+| Windows 10 Extended Security Updates for home users | Scanner (said they ended on 13 October 2026) | Until 12 October 2027, only if enrolled |
+| Windows 10 22H2 Enterprise and Education | Scanner (used the home date) | An organisation may have bought updates, to 10 October 2028 |
+| Older Windows 10 versions | Security check card (gave them all 14 October 2025) | Scam recovery's own date for that version |
+| Windows 11 26H1 and 26H2 | Scanner (did not know them and borrowed 25H2's dates) | Exact match, or "dates not known" |
+| UAC set never to ask; firewall on but letting everything in | Scanner (passed both) | Warned about, as in Scam recovery |
+| Defender exclusions, startup places, lock-out policies, proxy | Scanner (looked in fewer places; a saved proxy counted as in use) | Same places as Scam recovery |
+| A pending or uncorrectable sector | Drive Health and Boot repair (one still scored Healthy) | Never better than Caution, and Boot repair says copy the data off first |
+| Windows' own "Warning" health, reallocated sectors, wear | Scanner (its own words, sometimes two grades for one drive) | One grade per drive, and it is Drive Health's |
+| Last update 41 to 59 days ago | Scanner findings list (said nothing; the card failed it) | A note from 41 days, a warning from 60 |
+| Definitions exactly 7 days old | Scanner (Scam recovery starts above 7) | Out of date from more than 7 days |
+| Tamper Protection with another antivirus in charge | Scanner (warned) | Only judged when Defender is in charge |
+| Defender off and the antivirus list not read | Scanner, card and customer report (said no antivirus) | "Could not be checked" |
+
+Nothing under `src/main/scam/` was changed.
+
+### 43c. Fixed after the review
+
+- Windows' own commands are functions inside a module and do not see the
+  script's "stop on error" setting, so a failure came back as "none". Each is now
+  told to stop by itself. A list with one damaged entry keeps the rest and is
+  still named as not fully read.
+- An event whose message cannot be built no longer throws the crash history away.
+- A second volume on the USB disk Windows runs from is not external.
+- A program stopped at its limit takes its helper with it (`Dism.exe` starts
+  `DismHost.exe`).
+- A Run entry called "Keys" no longer hides the others.
+- A data volume with no disk behind it (a storage space) is not a failed check.
+- The clock check reads the policy value before the service's own.
+- The lock-out policy finding counts as a sign of malware again, so Backup asks.
+- Windows account names stay out of the saved HTML report.
+- An incomplete second scan is not ticked on the job step, and Finish waits as
+  long as a scan may take.
+- The report says "checked it is clear" only when it knows no scam job is open.
+- Reading the report's branding no longer logs a Syncro refusal.
+
+### 43d. What was tested
+
+- `node --test test/scanner/`: 216 pass, 0 fail, 0 skipped.
+- `node --test test/scam/`: 1077 pass, 0 fail. `test/scam-wire/`: 105 pass, 0 fail (104
+  before, one new). `test/scam-library/`: 313 pass, 0 fail.
+- The older report suites kept outside this repository: 411 and 118 pass, no
+  change. The real app was started under a virtual display (14 checks pass) and
+  made-up scans were shown on the scan page: complete, part-read and refused.
+- The older scanner suite, also outside the repository: 132 pass, 15 fail (146
+  and 1 before). One failed before; two assert the old wrong dates; twelve feed
+  an almost empty scan and expect a perfect score, which is now "incomplete".
+  Each of those facts is tested again on a complete scan in `test/scanner/`.
+- Every changed JS file passes `node --check`; every changed `.ps1` parses and is
+  ASCII; all 390 preload channels have exactly one handler. `index.html` and
+  `styles.css` are unchanged.
+- Run the PowerShell tests with `TM_TEST_PWSH` set to a PowerShell 7 program;
+  without it they are skipped.
+
+### 43e. Bench checks still owed
+
+On a TM Rescue stick:
+
+1. Run scan, quick find, the File-system check and a guided job's Finish step are
+   each refused, and the first three show the reason.
+
+On a real Windows PC (Windows PowerShell 5.1, as administrator):
+
+2. A normal scan finishes well inside 150 seconds, also on a slow PC with a hard
+   disk, and nothing is listed as "could not be run".
+3. The second runspace loads the Storage, Defender, BitLocker, NetSecurity,
+   NetTCPIP, ScheduledTasks and Dism modules by itself.
+4. Windows image: `Repair-WindowsImage` gives `ImageHealthState`; if that is not
+   its name, the `Dism.exe /English` route answers instead.
+5. "Dirty" flag: `Win32_Volume.DirtyBitSet` is true for a flagged scrap drive,
+   false for a clean one, and empty rather than false when Windows cannot tell.
+6. Events: an empty log gives the error id `NoMatchingEventsFound`. A PC with
+   crashes shows them, including events whose message cannot be built.
+7. Secure Boot on a BIOS PC, SMART on an NVMe-only PC and the battery on a desktop
+   each count as "none", not "could not be run".
+8. Exclusions: the text Windows shows in place of a hidden list (any value that
+   starts "N/A" is accepted), and the registry route when Defender does not answer.
+9. Clock: `Type` from the service, and from the policy key on a managed PC.
+10. TRIM: the setting name in the `fsutil` answer is the same in every language.
+11. Another antivirus in charge: Defender off is not called "no antivirus".
+12. Time limits: with a failing disk attached, the scan still ends and the stuck
+    check is named. After an image check that runs over, no `DismHost.exe` is left.
+13. A caddy disk attached during a scan: its findings say "External drive", the
+    score does not move, the Syncro note leaves it out and the File-system check
+    names it as not checked. Also through a USB bridge that hides SMART.
+14. A Windows that starts from a USB disk: its other volumes are not external.
+15. A storage space or cloud drive letter: no "could not be run" note.
+16. A non-English Windows, if one is to hand: items 4, 5, 6, 8 and 10 again.
+
+### 43f. Not done, and why
+
+- **Owner's decision:** no pointer to Scam recovery and no looking for
+  remote-control programs in the scanner.
+- **Needs a visual sample first:** buttons on findings that open a TM Toolset tab
+  (F5), a Boot repair step in the "Won't start" guided job (F7), naming the tab
+  first in the repair advice (BR-6).
+- **Waits for 0.95.0:** sending "not repairable" to Repair Windows files (BR-7) and
+  the two things with that name (F6).
+- **Needs the owner's answer:** a mounted disk image (VHD) counts as part of the
+  PC in the scanner, the File-system check and the Drives tab. If it should not,
+  change all three together ("File Backed Virtual" is the bus name).
+- **Boot repair's "copy the data off first"** now shows for every Caution drive,
+  heavy wear included. A bad-sectors-only warning needs a change in
+  `bootrepair-ui.js`.
+- **A guided job's Finish step in TM Rescue** shows the refused scan as failed,
+  with no reason.
+- **A clock that is set to sync but cannot reach its server** is no longer seen;
+  only "never sync" is. The old way read English words from `w32tm`.
+- **Stuck print jobs** are still told by status words, which Windows translates.
+- **If the disk list cannot be read**, a USB drive's SMART warning is shown as this
+  PC's. The cautious side was kept.
+- **Not collected:** the WinHTTP proxy and whether a PC is enrolled in Extended
+  Security Updates.
+- **Left stricter or looser than Scam recovery on purpose:** Tamper Protection off
+  is a warning here and a question there; the scanner warns only about risky
+  exclusions while Scam recovery raises every one; Scam recovery still reads
+  "Defender off" as no other antivirus when its product list is unread (worth
+  fixing there next time that tab is worked on).
+
+### 43g. New wording for the owner to see
+
+Customers may read the first four.
+
+1. Report, Windows 10: "It only gets security updates until 12 October 2027, and
+   only if it is enrolled in Microsoft's Extended Security Updates."
+2. Report, Windows 10 with no date to give: "It no longer gets free security
+   updates."
+3. Report, **a new line** for an old Windows 11: "This version of Windows 11 is out
+   of date. It no longer gets security updates. Updating to the newest version of
+   Windows 11 is free and puts that right. Ask us to do it for you."
+4. Security check hand-out, Windows 10: "Free security updates ended on 14 October
+   2025. It still gets them until 12 October 2027 only if it is enrolled in
+   Extended Security Updates, which this check cannot see".
+5. Boot repair, Caution drives: "Copy the customer's data off first: a boot repair
+   writes to the drive, and a drive with bad sectors or heavy wear can fail
+   partway."
+6. TM Rescue: "The Issue Scanner cannot run from TM Rescue."
+7. Scan page: "Scan incomplete: 3 checks could not be run", and "No issues were
+   found by the checks in this scan." in place of "this PC looks healthy".
+
+### 43h. Merging
+
+Another branch changes Boot repair heavily. The two functions changed here in
+`src/main/bootrepair/rules.js` (`healthWarning`, `healthConfirm`) may need a hand
+merge.
+
+### 43i. Where the dates come from
+
+Microsoft's own pages, read 21 and 22 December 2026: "Windows 11 release
+information", "Windows 10 Extended Security Updates", "Lifecycle FAQ - Extended
+Security Updates", "User Account Control settings and configuration", "Windows
+Time service tools and settings", "fsutil dirty", "Win32_Volume" and
+about_Scopes. `test/scanner/facts-windows-support.test.js` fails if the scanner,
+Scam recovery and Boot drive tables stop agreeing.

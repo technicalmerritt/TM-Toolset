@@ -251,7 +251,7 @@ test('scan:surface on a bench PC: runs surface.ps1 as before', async () => {
 // The scan page (text only: no new elements)
 // ---------------------------------------------------------------------------
 test('scan page: the refusal reaches the screen through the existing error path, as text', () => {
-  assert.match(SCANNER_UI, /showError\(res \? res\.error : 'Unknown error', res \? res\.detail : ''\)/);
+  assert.match(SCANNER_UI, /showError\(res \? res\.error : 'Unknown error', res \? res\.detail : '', !!res && res\.code === 'winpe'\)/);
   assert.match(SCANNER_UI, /els\.errorMsg\.textContent = message/);
   assert.match(SCANNER_UI, /els\.errorDetail\.textContent = /);
   assert.match(SCANNER_UI, /surfaceError\(res \? res\.error : /);
