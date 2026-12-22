@@ -4939,6 +4939,10 @@ largely rewritten. Section 42 is on `claude/repair-files`.
 An NVMe drive read 25% here and 35% in Hard Disk Sentinel. Both were reacting to
 the drive's own critical warning 0x04 ("reliability has been degraded"). Each app
 gives that warning a fixed figure, so neither percentage is a measurement.
+From 0.94.3 warning 0x04 uses 35% here too, at the owner's request. Hard Disk
+Sentinel's own website shows 35% beside the same warning; it does not publish its
+sums, so this rests on that example and the owner's drive. Still Failing. The spare,
+read-only and backup-power warnings stay at 25% or less.
 
 - The card showed 25% with only "the surface read test found no read errors"
   under it, and "~5.6 yr left". Every sum that takes points off now has a line

@@ -163,9 +163,12 @@
       else if (num(nv.availableSpare) < 85) h = Math.min(h, Math.max(55, num(nv.availableSpare)));
       if (num(nv.mediaErrors) > 0) h -= Math.min(45, 10 + num(nv.mediaErrors));
       // The drive's own critical warning. Too hot or too cold (0x02) is not a worn-out
-      // drive, so on its own it is Caution; every other warning is Failing.
+      // drive, so on its own it is Caution; every other warning is Failing. The figures
+      // are set, not measured. 0x04 (reliability degraded) uses 35, the figure Hard Disk
+      // Sentinel shows for it, so the two tools agree; the rest are worse still.
       const cw = num(nv.criticalWarning);
-      if ((cw & ~CW_TEMP) !== 0) h = Math.min(h, 25);
+      if ((cw & ~(CW_TEMP | 0x04)) !== 0) h = Math.min(h, 25);
+      else if ((cw & 0x04) !== 0) h = Math.min(h, 35);
       else if (cw !== 0) h = Math.min(h, 84);
       const hs = (dr.health || '').toLowerCase();
       if (hs && hs !== 'healthy') h = Math.min(h, 40);
