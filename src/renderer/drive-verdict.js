@@ -53,6 +53,9 @@
     return false;
   }
 
+  // NVMe "critical warning" flags, set by the drive itself (health log, byte 0).
+  const CW_SPARE = 0x01, CW_TEMP = 0x02, CW_RELIABILITY = 0x04, CW_READONLY = 0x08, CW_BACKUP = 0x10, CW_PMR = 0x20;
+
   // ---- Health %: data-integrity focused ----
   function healthPct(dr, m) {
     const nv = dr.nvme;
@@ -65,8 +68,16 @@
       // below the drive's own threshold, AND treat 0% spare as effectively dead.
       if (num(nv.spareThreshold) > 0 && num(nv.availableSpare) <= num(nv.spareThreshold)) h = Math.min(h, 20);
       if (num(nv.availableSpare) <= 0) h = Math.min(h, 10);
+      // Spare that is well down but still above the drive's own limit: blocks have
+      // worn out and been replaced, so never Healthy. Not Failing on this alone: the
+      // drive judges spare against its limit, and has not raised its warning.
+      else if (num(nv.availableSpare) < 85) h = Math.min(h, Math.max(55, num(nv.availableSpare)));
       if (num(nv.mediaErrors) > 0) h -= Math.min(45, 10 + num(nv.mediaErrors));
-      if (num(nv.criticalWarning) !== 0) h = Math.min(h, 25);
+      // The drive's own critical warning. Too hot or too cold (0x02) is not a worn-out
+      // drive, so on its own it is Caution; every other warning is Failing.
+      const cw = num(nv.criticalWarning);
+      if ((cw & ~CW_TEMP) !== 0) h = Math.min(h, 25);
+      else if (cw !== 0) h = Math.min(h, 84);
       const hs = (dr.health || '').toLowerCase();
       if (hs && hs !== 'healthy') h = Math.min(h, 40);
       return Math.max(1, Math.min(100, Math.round(h)));
@@ -95,6 +106,51 @@
     h -= num(dr.wearPct);
     if (hs && hs !== 'healthy') h = Math.min(h, 40);
     return Math.max(1, Math.min(100, Math.round(h)));
+  }
+
+  // Why the SMART figure is what it is, in plain words, worst first. Every sum in
+  // healthPct that takes points off has a line here, so a low figure is never shown
+  // without its reason. fault is true when the drive reports a fault, not just wear:
+  // how long it will last cannot then be worked out from wear.
+  function smartReasons(dr) {
+    const d = dr || {};
+    const out = [];
+    let fault = false;
+    const bad = (t) => { fault = true; out.push(t); };
+    const many = (n, one, more) => n.toLocaleString('en-GB') + ' ' + (n === 1 ? one : more);
+    const nv = d.nvme;
+    if (nv) {
+      const cw = num(nv.criticalWarning), spare = num(nv.availableSpare), thr = num(nv.spareThreshold), used = num(nv.percentageUsed), errs = num(nv.mediaErrors);
+      if (cw & CW_RELIABILITY) bad('The drive’s own warning: it is no longer reliable, because of serious media errors or an internal fault. Copy the data off and replace the drive.');
+      if (cw & CW_READONLY) bad('The drive’s own warning: it has locked itself to read-only. Copy the data off and replace the drive.');
+      if ((cw & CW_SPARE) || spare <= 0 || (thr > 0 && spare <= thr)) bad('Spare space for replacing worn-out blocks is down to ' + spare + '%' + (thr > 0 ? ' (the drive’s own limit is ' + thr + '%)' : '') + '. Copy the data off and replace the drive.');
+      else if (spare < 85) bad('Spare space for replacing worn-out blocks is down to ' + spare + '%' + (thr > 0 ? ' (the drive’s own limit is ' + thr + '%)' : '') + '. Keep a backup and check the drive again soon.');
+      if (cw & CW_BACKUP) bad('The drive’s own warning: its power-loss protection has failed, so a power cut could lose data.');
+      if (cw & ~(CW_SPARE | CW_TEMP | CW_RELIABILITY | CW_READONLY | CW_BACKUP)) bad('The drive has raised a critical warning (0x' + cw.toString(16) + ').');
+      if (errs > 0) bad('The drive has recorded ' + many(errs, 'media error', 'media errors') + ': data it could not read back correctly.');
+      if (cw & CW_TEMP) out.push('The drive’s own warning: its temperature is outside its safe range. Check the cooling, then read it again.');
+      if (used > 0 && 100 - used < 85) out.push(used + '% of the drive’s rated life is used.');
+    } else {
+      const m = attrMap(d);
+      const re = rawOf(m, 5), pend = rawOf(m, 197), unc = rawOf(m, 198) + rawOf(m, 187), crc = rawOf(m, 199);
+      if (pend > 0) bad(many(pend, 'sector is', 'sectors are') + ' waiting to be replaced because the drive could not read ' + (pend === 1 ? 'it' : 'them') + '. Copy the data off.');
+      if (unc > 0) bad('The drive has recorded ' + many(unc, 'error', 'errors') + ' it could not correct.');
+      if (re > 0) bad('The drive has replaced ' + many(re, 'bad sector', 'bad sectors') + ' with spare ones.');
+      let past = 0, near = 0;
+      for (const a of arr(d.smartAttributes)) {
+        if (!a || a.threshold == null || a.value == null || !(a.threshold > 0 && a.threshold < 254)) continue;
+        if (a.value <= a.threshold && a.worst != null && a.worst <= a.threshold) past++;
+        else if (a.value - a.threshold <= 12) near++;
+      }
+      if (past) bad(many(past, 'SMART reading has', 'SMART readings have') + ' reached the drive maker’s failure limit (marked FAIL in the table).');
+      if (near) out.push(many(near, 'SMART reading is', 'SMART readings are') + ' close to the drive maker’s failure limit.');
+      if (crc > 0) out.push(many(crc, 'data cable error', 'data cable errors') + ' recorded. This is usually the cable or the socket, not the drive.');
+      const wear = num(d.wearPct);
+      if (wear > 0 && 100 - wear < 85) out.push(wear + '% of the drive’s rated life is used.');
+    }
+    const hs = String(d.health || '').trim();
+    if (hs && hs.toLowerCase() !== 'healthy') out.push('Windows reports this drive’s status as “' + hs.slice(0, 40) + '”.');
+    return { reasons: out, fault };
   }
 
   // Does this drive actually report SMART we can trust? USB enclosures usually
@@ -160,7 +216,7 @@
 
   const api = Object.freeze({
     arr, num, attrMap, rawOf, looksBridged, serialIsPlaceholder, smartIsPlaceholder, smartIsKnown,
-    healthPct, healthClass, bandLabel, stateOf, smart, cleanState, worse,
+    healthPct, smartReasons, healthClass, bandLabel, stateOf, smart, cleanState, worse,
   });
   if (typeof module === 'object' && module && module.exports) module.exports = api;
   if (root) root.TMDriveVerdict = api;

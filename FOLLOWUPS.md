@@ -4933,3 +4933,22 @@ largely rewritten. Section 42 is on `claude/repair-files`.
 - When merging section 43: take that branch's versions of `rules.js`,
   `win11.js`, `scan.js`, `scanner.js` and `report-build.js`, and check
   `test/scanner/dates-0941.test.js` against its wording.
+
+## 46. Drive Health: say why a figure is low (branch `fix/drive-health-reasons`)
+
+An NVMe drive read 25% here and 35% in Hard Disk Sentinel. Both were reacting to
+the drive's own critical warning 0x04 ("reliability has been degraded"). Each app
+gives that warning a fixed figure, so neither percentage is a measurement.
+
+- The card showed 25% with only "the surface read test found no read errors"
+  under it, and "~5.6 yr left". Every sum that takes points off now has a line
+  (`smartReasons` in `drive-verdict.js`), and a faulty drive has no life estimate.
+  The Syncro note gets the same lines.
+- A temperature warning on its own is Caution, not Failing.
+- Spare space under 85% but above the drive's limit is Caution (was ignored).
+- "Reported status" is now "Status in Windows".
+- **Still to do:** SATA SSD wear comes only from Windows' counter. The drive's own
+  life-left attributes (231, 233, 202, 177, 173, 169) are listed but not used, and
+  they mean different things by maker. Needs a table by maker, from smartmontools.
+- Not tested on a real drive. Bench: re-read the drive this came from.
+- Merging: `claude/scanner-update` also changes `healthPct`; keep both.
