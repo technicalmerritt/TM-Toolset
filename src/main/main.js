@@ -1743,6 +1743,7 @@ function registerIpc() {
       return {
         ok: false,
         cancelled: !!(err && err.cancelled),
+        code: (err && err.code) || '', // 'winpe' when refused in TM Rescue
         error: (err && err.message) || String(err),
         detail: (err && err.detail) || '',
       };
@@ -5194,6 +5195,8 @@ function registerIpc() {
 
   // ---- Surface / file-system scan (online, needs admin) ----
   ipcMain.handle('scan:surface', async () => {
+    const refused = scanner.winpeRefusal(); // TM Rescue: this would check the rescue system's drives
+    if (refused) return { ok: false, code: refused.code, error: refused.error + ' ' + refused.detail };
     const onProgress = (msg) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('scan:surface-progress', msg);
     };

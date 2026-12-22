@@ -62,7 +62,7 @@ function supportFor(sys) {
   return { end: (long ? rel.endLong : rel.end) + 'T23:59:59Z', newer: false };
 }
 
-const UNKNOWN_FIX = 'This Windows release is newer than this version of TM Toolset knows. Check its support dates on Microsoft\'s website.';
+const UNKNOWN_FIX = 'This Windows release may be newer than this version of TM Toolset knows. Check its support dates on Microsoft\'s website.';
 
 // When the scan ran (collect.ps1's generatedAt), so the date on the note and the
 // handout, and the "days ago" ages, are those of the scan and not of the moment

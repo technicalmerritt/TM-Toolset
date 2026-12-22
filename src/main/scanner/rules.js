@@ -74,15 +74,25 @@ function evaluate(d, now) {
   } else if (build < 22000) {
     const ready = win11Readiness(d);
     outOfSupport = true;
+    // Extended Security Updates only cover 22H2 (build 19045). The home programme ends
+    // on 12 October 2027; organisations can buy cover until 10 October 2028 (Microsoft's
+    // pages, read December 2026). The scan cannot see whether this PC is enrolled.
+    const is22H2 = build === 19045;
+    const org = /enterprise|education/i.test(caption) && !/pro\s+education/i.test(caption);
+    const esu = !is22H2
+      ? 'This version of Windows 10 is too old for Extended Security Updates, so it gets no security updates.'
+      : org
+        ? 'It still gets security updates only if an organisation has bought Extended Security Updates for it (until 10 October 2028 at the latest), and this scan cannot tell whether it has.'
+        : 'It still gets security updates until 12 October 2027 only if it is enrolled in Extended Security Updates, and this scan cannot tell whether it is. Settings, Update & Security, Windows Update shows it.';
     lifecycleFinding = add(
       'warning',
       'System',
       'Windows 10 — past end of support',
-      `${caption} (build ${build}). Microsoft ended support for Windows 10 on 14 October 2025, and the extra year of Extended Security Updates for home users ended on 13 October 2026. This PC no longer receives security patches, unless a business has paid for Extended Security Updates through volume licensing.`,
+      `${caption} (build ${build}). Microsoft ended free support for Windows 10 on 14 October 2025. ${esu}`,
       {
         recommendation: ready.advice,
         explain:
-          'Without security updates, newly discovered vulnerabilities on this PC stay unpatched. The choices are to upgrade to Windows 11 if the hardware qualifies (free), or to replace the PC. Businesses can still buy Extended Security Updates through volume licensing until October 2028; home users no longer can. Tell the customer, so that it is their informed decision.',
+          'Without security updates, newly discovered vulnerabilities on this PC stay unpatched. The lasting choices are to upgrade to Windows 11 if the hardware qualifies (free), or to replace the PC. Extended Security Updates only buy time, and only on Windows 10 version 22H2. Tell the customer, so that it is their informed decision.',
         detail: ready.detail,
         actions: [{ label: 'Check for updates', token: 'windows-update' }],
         links: [WIN11_LINK],
@@ -91,7 +101,7 @@ function evaluate(d, now) {
   } else {
     const rel = win11Release(build);
     if (!rel) {
-      // Newer than the releases this version of the app knows about.
+      // Not a release this version of the app knows about (usually a newer one).
       add('ok', 'System', 'Windows 11', `${osLine}.`);
     } else {
       // Enterprise and Education editions are patched for a year longer than Home and Pro
@@ -857,14 +867,14 @@ const WIN11_RELEASES = [
   { build: 22631, name: '23H2', end: '2025-11-11', endLong: '2026-11-10' },
   { build: 26100, name: '24H2', end: '2026-10-13', endLong: '2027-10-12' },
   { build: 26200, name: '25H2', end: '2027-10-12', endLong: '2028-10-10' },
+  { build: 26300, name: '26H2', end: '2028-10-10', endLong: '2029-10-09' },
+  { build: 28000, name: '26H1', end: '2028-03-14', endLong: '2029-03-13' }, // new devices only
 ];
 
-// The release a build number belongs to, or null for one newer than the table.
+// The release a build number belongs to, or null for one not in the table. Only an exact
+// match counts: a build the app does not know must never be given an older release's dates.
 function win11Release(build) {
-  if (build >= 27000) return null;
-  let hit = null;
-  for (const r of WIN11_RELEASES) if (build >= r.build) hit = r;
-  return hit;
+  return WIN11_RELEASES.find((r) => r.build === build) || null;
 }
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

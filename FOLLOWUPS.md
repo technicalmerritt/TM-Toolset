@@ -4915,3 +4915,21 @@ The condition and the Windows screen for each fix:
 Then once more on a non-English Windows (the locked folder is set by SID),
 and once with the stick pulled out half way through a fix: the job must say
 the fix was interrupted, and Check again must show the true state.
+
+## 44. Issue Scanner dates and the TM Rescue refusal (0.94.1)
+
+A small fix cut from main. The full Issue Scanner update (section 43, branch
+`claude/scanner-update`) waits for a real Windows PC, because its collector is
+largely rewritten. Section 42 is on `claude/repair-files`.
+
+- Windows 11 26H2 and 26H1 added; a build not in the table gets no date.
+- Windows 10: home Extended Security Updates run to 12 October 2027 (22H2 only,
+  enrolled PCs only). The scanner and the customer report said they had ended.
+- A scan or File-system check started inside TM Rescue is refused, with the
+  reason. The collector itself is unchanged.
+- Dates read on Microsoft's pages, 22 December 2026. Tested on Linux only.
+- Bench: start TM Rescue, find the Issue Scanner with quick find, press Run
+  scan: it must refuse. On an ordinary Windows PC the scan must still run.
+- When merging section 43: take that branch's versions of `rules.js`,
+  `win11.js`, `scan.js`, `scanner.js` and `report-build.js`, and check
+  `test/scanner/dates-0941.test.js` against its wording.

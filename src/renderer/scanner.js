@@ -103,7 +103,7 @@
           toast('Scan stopped.');
           return;
         }
-        showError(res ? res.error : 'Unknown error', res ? res.detail : '');
+        showError(res ? res.error : 'Unknown error', res ? res.detail : '', !!res && res.code === 'winpe');
         return;
       }
       window.TMEta && window.TMEta.end('scan'); // learn this machine's step times
@@ -146,10 +146,18 @@
     }
   }
 
-  function showError(message, detail) {
+  // refused: turned down on purpose (TM Rescue), so the line asking for the details to be
+  // sent in for a fault is not shown.
+  let errorLead = null;
+  function showError(message, detail, refused) {
     els.status.hidden = true;
     els.results.hidden = true;
     els.errorMsg.textContent = message || 'The scan hit a problem';
+    const lead = els.error.querySelector('p');
+    if (lead) {
+      if (errorLead === null) errorLead = lead.textContent;
+      lead.textContent = refused ? 'This is not a fault. The reason, and what to do instead, is below.' : errorLead;
+    }
     els.errorDetail.textContent = detail && detail.trim() ? detail.trim() : '(no additional detail was returned)';
     els.error.hidden = false;
   }

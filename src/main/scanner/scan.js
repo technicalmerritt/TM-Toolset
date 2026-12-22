@@ -1,7 +1,9 @@
 'use strict';
 
+const fs = require('node:fs');
 const path = require('node:path');
 const rules = require('./rules');
+const bootRules = require('../bootrepair/rules');
 const { runPowerShellScript, killTree } = require('../ps-runner');
 
 let active = null; // current child process
@@ -17,7 +19,31 @@ class ScanError extends Error {
   }
 }
 
+// TM Rescue is Windows PE started from the USB stick. A scan there would read the rescue
+// system and report it as the customer's PC, so it is refused here, before any PowerShell
+// starts. Every route to a scan comes through runScan, so one check covers them all.
+const WINPE_ERROR = 'The Issue Scanner cannot run from TM Rescue.';
+const WINPE_DETAIL = 'It checks the Windows that TM Toolset is running in, and here that is the rescue system, '
+  + 'not the customer\'s Windows. Nothing was scanned. Start this PC in its own Windows and run the scan there. '
+  + 'If it will not start, fit its drive to a bench PC and use Boot repair, Check this Windows.';
+
+// null when a scan may run; the refusal to hand back when this is TM Rescue.
+// deps ({ platform, env, exists }) is for tests; the defaults are this process.
+function winpeRefusal(deps) {
+  const d = deps || {};
+  let inRescue = false;
+  try { inRescue = !!bootRules.isWinPE(d.platform || process.platform, d.env || process.env, d.exists || fs.existsSync); } catch { inRescue = false; }
+  return inRescue ? { ok: false, cancelled: false, code: 'winpe', error: WINPE_ERROR, detail: WINPE_DETAIL } : null;
+}
+
 async function runScan(onProgress) {
+  // Refused before anything else: the last result is left exactly as it was.
+  const refused = winpeRefusal();
+  if (refused) {
+    const e = new ScanError(refused.error, refused.detail);
+    e.code = refused.code;
+    throw e;
+  }
   cancelledFlag = false;
   lastResult = null;
   let data;
@@ -150,4 +176,4 @@ function buildHtmlReport(result, brand) {
 </div></body></html>`;
 }
 
-module.exports = { runScan, cancel, buildHtmlReport, getLastResult };
+module.exports = { runScan, cancel, buildHtmlReport, getLastResult, winpeRefusal, WINPE_ERROR, WINPE_DETAIL };

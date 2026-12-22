@@ -206,7 +206,7 @@ function assess(data) {
   if (hard.length) {
     verdict = 'no';
     title = already ? 'On Windows 11, but below the requirements' : 'Not eligible for Windows 11';
-    summary = `Does not meet: ${names(hard)}.` + (already ? ' Windows 11 is installed anyway, so it may stop receiving updates.' : ' Options: replace the PC, or keep Windows 10 with Extended Security Updates.');
+    summary = `Does not meet: ${names(hard)}.` + (already ? ' Windows 11 is installed anyway, so it may stop receiving updates.' : ' The lasting option is to replace the PC.' + (build === 19045 ? ' Until then, Extended Security Updates keep Windows 10 patched if the PC is enrolled.' : ''));
   } else if (unsure.length) {
     verdict = 'unsure';
     title = 'Could not tell yet';

@@ -196,8 +196,8 @@
         : f.win11 === 'firmware'
           ? 'This PC can run Windows 11 after a settings change. We can do that and upgrade it for you so it keeps getting security updates.'
           : f.win11 === 'no'
-            ? 'This PC can’t run Windows 11, so it no longer gets security updates. Ask us about the options.'
-            : 'It no longer gets security updates. Ask us whether this PC can move to Windows 11.'),
+            ? 'This PC can’t run Windows 11, so it no longer gets free security updates. Ask us about the options.'
+            : 'It no longer gets free security updates. Ask us whether this PC can move to Windows 11.'),
       tech: (f) => 'Windows 10' + (f.build ? ' (build ' + f.build + ')' : '') + ' is past end of support. Windows 11 check: ' + ({ ready: 'ready', firmware: 'ready after a firmware setting (TPM or Secure Boot)', no: 'not supported', unsure: 'not sure' }[f.win11] || 'not run (no Issue Scan)') + '.',
     },
     'av-off': {
