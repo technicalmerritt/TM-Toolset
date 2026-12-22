@@ -127,7 +127,7 @@ test('the scanner scripts are read-only: no command that changes the PC', () => 
   // Verbs that change something. Local helper functions of the collector that
   // only fill its own tables are named here and nowhere else.
   const own = new Set(['Set-NotRead', 'Set-Failed', 'New-Object', 'New-TmRunspace', 'Stop-Now', 'Start-Sleep', 'Invoke-Limited', 'Invoke-Native',
-    'Repair-WindowsImage', 'Repair-Volume', 'Expand-For', 'Join-Dir', 'Open-RegKey', 'Close-RegKey']);
+    'Stop-Tree', 'Repair-WindowsImage', 'Repair-Volume', 'Expand-For', 'Join-Dir', 'Open-RegKey', 'Close-RegKey']);
   const changing = /^(Set|New|Remove|Clear|Add|Stop|Start|Restart|Enable|Disable|Invoke|Repair|Rename|Move|Copy|Out|Export|Register|Unregister|Install|Uninstall|Update|Reset|Write|Mount|Dismount|Format|Initialize|Optimize|Suspend|Resume|Unblock|Import|Save|Push|Send|Publish|Expand|Join|Open|Close|Lock|Unlock|Grant|Revoke|Protect|Unprotect|Backup|Restore|Checkpoint|Compress|Edit|Limit|Merge|Split|Sync|Use|Wait|Debug|Trace|Deny|Submit|Approve|Complete|Confirm|Connect|Disconnect|Enter|Exit|Hide|Show|Pop|Redo|Undo|Request|Resize|Step|Switch)-[A-Za-z]+$/;
   const allowed = new Set([...own, 'Confirm-SecureBootUEFI', 'Write-Output']);
   for (const [name, src] of [['collect.ps1', collectSrc], ['surface.ps1', surfaceSrc]]) {
@@ -140,6 +140,10 @@ test('the scanner scripts are read-only: no command that changes the PC', () => 
     assert.doesNotMatch(code, /WriteAllText|WriteAllBytes|WriteAllLines|AppendAllText|\.Delete\(|\[IO\.File\]::(Move|Copy|Create)/i);
     assert.doesNotMatch(code, /OpenSubKey\([^)]*,\s*\$true\)/, 'registry keys are opened read-only');
   }
+  // Stop-Tree only ever ends a program this script started itself, at its limit.
+  assert.equal((codeLines(collectSrc).join('\n').match(/Stop-Tree /g) || []).length, 2, 'its definition and its one use');
+  assert.match(collectSrc, /if \(-not \$p\.WaitForExit\(\(Get-Limit \$TimeoutMs\)\)\) \{\s+Stop-Tree \$p\n/);
+  assert.match(collectSrc, /\$psi\.Arguments = "\/PID \$\(\$Process\.Id\) \/T \/F"/);
   // The two Repair- commands are the read-only forms.
   assert.equal((collectSrc.match(/Repair-WindowsImage/g) || []).length, (collectSrc.match(/Repair-WindowsImage -Online -CheckHealth/g) || []).length + codeCommentCount(collectSrc, 'Repair-WindowsImage'));
   assert.doesNotMatch(collectSrc, /Repair-Volume/);
@@ -525,7 +529,10 @@ describe('collect.ps1 against the fake Windows (PowerShell 7, not Windows)', { s
     }],
     ['one disk\'s counters fail: that disk only', 'usb-disk-fails', (d) => { assert.deepEqual(d.physicalDisks.map((p) => p.reliabilityRead), [true, false]); }],
     ['a volume with no disk behind it: its disk facts are null', 'storage-space', (d) => {
-      assert.deepEqual(d.notRead, { volumeDisks: 'no-answer' });
+      // This used to expect volumeDisks "not read". A data volume on a storage
+      // space never has a disk behind it, so such a PC would be told about a failed
+      // check on every scan; only the Windows drive having no disk counts as one.
+      assert.deepEqual(d.notRead, {});
       assert.deepEqual(d.volumes.map((v) => [v.drive, v.diskNumber, v.busType, v.external]), [['C:', 0, 'NVMe', false], ['E:', null, null, null]]);
     }],
     ['partition map fails: external unknown, the system volume still not external', 'Get-Partition=fail', (d) => {

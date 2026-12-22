@@ -156,7 +156,59 @@ test('a program that is stopped at its time limit takes its helper program with 
     const pid = Number(fs.readFileSync(pidFile, 'utf8'));
     let alive = true;
     try { process.kill(pid, 0); } catch { alive = false; }
+    // Ended but not yet cleared away by the system's first process ("Z"): that
+    // program is not running. (In a container it can stay listed like that.)
+    try { if (/^\d+ \(.*\) Z /.test(fs.readFileSync(`/proc/${pid}/stat`, 'utf8'))) alive = false; } catch { /* no /proc */ }
     if (alive) { try { process.kill(pid); } catch { /* gone */ } }
     assert.equal(alive, false, 'the helper program was still running after the read was given up on');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---------- The other side of the same fixes ----------
+
+const VOL_F = "$global:TmFake.Cim['root\\cimv2|win32_logicaldisk'] += @{ DeviceID = 'F:'; DriveType = 3; VolumeName = 'Data'; Size = 100000000000; FreeSpace = 50000000000 }";
+
+test('one damaged task or disk: the rest are still used, and the check is still named', { skip }, () => {
+  const bad = (n) => `Rename-Item function:${n} Get-Real${n.slice(4)}\nfunction global:${n} { [CmdletBinding()] param() Get-Real${n.slice(4)}; Write-Error -Message 'The system cannot find the file specified (fake).' -ErrorId 'HRESULT 0x80070002' }`;
+  const d = run({ second: bad('Get-ScheduledTask') + '\n' + bad('Get-PhysicalDisk') });
+  assert.ok(Array.isArray(d.tasks) && d.tasks.length > 0, JSON.stringify(d.tasks));
+  assert.equal(d.notRead.tasks, 'failed');
+  assert.ok(d.physicalDisks.length > 0);
+  assert.equal(d.notRead.physicalDisks, 'failed');
+  assert.equal(d.optimise.taskFound, true);
+  const r = rules.evaluate(d);
+  assert.equal(r.incomplete, true);
+  assert.deepEqual(r.notChecked.map((x) => x.check).sort(), ['physicalDisks', 'tasks']);
+});
+
+test('no disk, no volume or no task at all is no answer: a running Windows always has them', { skip }, () => {
+  const d = run({ before: "$global:TmFake.Disks = @(); $global:TmFake.Tasks = @(); $global:TmFake.Cim['root\\cimv2|win32_logicaldisk'] = @()" });
+  assert.equal(d.notRead.physicalDisks, 'no-answer'); assert.equal(d.physicalDisks, null);
+  assert.equal(d.notRead.tasks, 'no-answer'); assert.equal(d.tasks, null);
+  assert.equal(d.notRead.volumes, 'no-answer'); assert.equal(d.volumes, null);
+});
+
+test('the Windows drive with no disk found is named; a data volume with none is not', { skip }, () => {
+  const none = (l) => `$global:TmFake.Partitions = @($global:TmFake.Partitions | Where-Object { $_.DriveLetter -ne '${l}' })`;
+  assert.equal(run({ before: none('C') }).notRead.volumeDisks, 'no-answer');
+  const d = run({ before: VOL_F });
+  assert.equal(d.notRead.volumeDisks, undefined);
+  assert.equal(d.volumes.find((x) => x.drive === 'F:').external, null);
+});
+
+test('one network connection that fails does not turn the others into "no connection"', { skip }, () => {
+  const d = run({ second: "Rename-Item function:Get-NetIPConfiguration Get-RealIPConfiguration\nfunction global:Get-NetIPConfiguration { [CmdletBinding()] param() Get-RealIPConfiguration; Write-Error -Message 'No MSFT_NetConnectionProfile objects found (fake).' -ErrorId 'CmdletizationQuery_NotFound' -Category ObjectNotFound }" });
+  assert.ok(d.net.ipv4, JSON.stringify(d.net));
+  assert.equal(d.notRead.net, undefined);
+});
+
+test('clock: a policy that switches syncing off wins over the service setting', { skip }, () => {
+  const d = run({ before: "Add-FakeKey 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\W32Time\\Parameters' @{ Type = 'NoSync' }" });
+  assert.equal(d.timeSync.type, 'NoSync');
+  assert.ok(rules.evaluate(d).findings.some((f) => f.title === 'Clock not syncing to the internet'));
+});
+
+test('Defender gives no settings object: the exclusions are not taken as read', { skip }, () => {
+  const d = run({ before: '$global:TmFake.MpPref = $null' });
+  assert.equal(d.defenderExclusions.source, 'registry');
 });

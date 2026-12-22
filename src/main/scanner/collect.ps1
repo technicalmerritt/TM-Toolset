@@ -112,8 +112,27 @@ function Read-Cim { param([string]$Class, [string]$Namespace = 'root\cimv2', [st
 # ends with the process); the next read gets a new one.
 # [bench-owed: module auto-loading in the second runspace for the Storage,
 # Defender, BitLocker, NetSecurity, ScheduledTasks and Dism cmdlets.]
+#
+# Most of these commands are functions inside a Windows module, and a module's
+# function does not see the "Stop" set below (Microsoft's about_Scopes, read 22
+# December 2026: "Functions from a module don't run in a child scope of the
+# calling scope"). An ordinary error would then come back as "no rows". So every
+# such command is given -ErrorAction Stop itself, or is run through Read-Rows.
 $script:WorkRs = $null
 $script:LeftBehind = 0
+# For the reads that list many things (disks, tasks, connections): one item that
+# fails must not lose the rest. Gives @{ rows; err }: the rows that came back and
+# the first error. No rows and an error is a failure.
+$RowsHead = @'
+function Read-Rows { param([string]$Name, [hashtable]$With = @{})
+  $e = $null
+  $rows = @(& $Name @With -ErrorAction SilentlyContinue -ErrorVariable e)
+  $first = $null
+  foreach ($x in @($e)) { if ($null -ne $x) { $first = $x; break } }
+  if ($rows.Count -eq 0 -and $null -ne $first) { throw $first }
+  return @{ rows = $rows; err = $first }
+}
+'@
 # Ends this process at once, after the answer is written (see the last lines).
 function Stop-Now {
   try { [Console]::Out.Flush(); [Console]::Error.Flush() } catch { }
@@ -163,8 +182,31 @@ function Get-PartWhy { param($Res, [string]$ErrKey)
   return $Res.state
 }
 
-# A Windows program, started as a process and given TimeoutMs; it is killed if
-# it runs over. Returns @{ state; code; text }: state is ok (it ended; code is
+# Ends a program and everything it started (Dism.exe starts DismHost.exe).
+# taskkill /T follows the tree, so it runs while the parent is still alive, as in
+# ps-runner.js. Its own output is kept away from stdout, which carries the JSON.
+# Kill($true) does the same where .NET has it; Windows PowerShell has only Kill().
+function Stop-Tree { param($Process)
+  $tk = $null
+  try {
+    $exe = "$env:SystemRoot".TrimEnd('\') + '\System32\taskkill.exe'
+    if ([IO.File]::Exists($exe)) {
+      $psi = New-Object Diagnostics.ProcessStartInfo
+      $psi.FileName = $exe
+      $psi.Arguments = "/PID $($Process.Id) /T /F"
+      $psi.UseShellExecute = $false
+      $psi.RedirectStandardOutput = $true
+      $psi.RedirectStandardError = $true
+      $psi.CreateNoWindow = $true
+      $tk = [Diagnostics.Process]::Start($psi)
+      [void]$tk.WaitForExit(5000)
+    }
+  } catch { }
+  try { if ($tk) { $tk.Dispose() } } catch { }
+  try { $Process.Kill($true) } catch { try { $Process.Kill() } catch { } }
+}
+# A Windows program, started as a process and given TimeoutMs; it is ended, with
+# anything it started, if it runs over. Returns @{ state; code; text }: state is ok (it ended; code is
 # its exit code), timeout, skipped or a failure reason.
 function Invoke-Native { param([string]$Exe, [string]$Arguments, [int]$TimeoutMs)
   $r = @{ state = 'failed'; code = $null; text = '' }
@@ -182,7 +224,7 @@ function Invoke-Native { param([string]$Exe, [string]$Arguments, [int]$TimeoutMs
     $outTask = $p.StandardOutput.ReadToEndAsync()
     $errTask = $p.StandardError.ReadToEndAsync()
     if (-not $p.WaitForExit((Get-Limit $TimeoutMs))) {
-      try { $p.Kill() } catch { }
+      Stop-Tree $p
       $r.state = 'timeout'
       return $r
     }
@@ -501,7 +543,7 @@ $sys.isAdmin        = $isAdmin
 # [bench-owed: the error type on a BIOS PC is from memory, not from a run.]
 $sys.secureBoot = $null
 if (Test-Go 'secureBoot') {
-  $res = Invoke-Limited '$Out[''v''] = [bool](Confirm-SecureBootUEFI)' $null $LimitMs
+  $res = Invoke-Limited '$Out[''v''] = [bool](Confirm-SecureBootUEFI -ErrorAction Stop)' $null $LimitMs
   if ($res.state -eq 'ok' -and $res.out.ContainsKey('v')) { $sys.secureBoot = [bool]$res.out['v'] }
   elseif ($res.out.ContainsKey('__err') -and (Test-ErrType $res.out['__err'] ([PlatformNotSupportedException]))) { $sys.secureBoot = $null }
   else { Set-NotRead 'secureBoot' $res.state }
@@ -512,7 +554,7 @@ if (Test-Go 'secureBoot') {
 $sys.tpmPresent = $null
 $sys.tpmVersion = $null
 if (Test-Go 'tpm') {
-  $res = Invoke-Limited '$t = Get-Tpm; $Out[''present''] = $t.TpmPresent' $null $LimitMs
+  $res = Invoke-Limited '$t = Get-Tpm -ErrorAction Stop; $Out[''present''] = $t.TpmPresent' $null $LimitMs
   if ($res.state -eq 'ok' -and $null -ne $res.out['present']) { $sys.tpmPresent = [bool]$res.out['present'] }
   else { $why = $res.state; if ($why -eq 'ok') { $why = 'no-answer' }; Set-NotRead 'tpm' $why }
   if ($sys.tpmPresent -eq $true) {
@@ -539,18 +581,20 @@ if ($os) {
 # One read, in the second runspace, used by the volume, disk and optimise
 # checks below. Each of its three parts is stored as soon as it has been read,
 # so a part that hangs does not lose the parts before it.
-$StorageBody = @'
+$StorageBody = $RowsHead + "`n" + @'
 try {
-  $disks = @(Get-PhysicalDisk)
+  $got = Read-Rows 'Get-PhysicalDisk'
+  $disks = @($got.rows)
   $list = New-Object System.Collections.ArrayList
   foreach ($d in $disks) {
     [void]$list.Add(@{ raw = $d; id = "$($d.DeviceId)"; friendlyName = $d.FriendlyName; mediaType = "$($d.MediaType)"; busType = "$($d.BusType)"; size = $d.Size; health = "$($d.HealthStatus)"; operational = "$($d.OperationalStatus)" })
   }
   $Out['disks'] = $list
+  if ($got.err) { $Out['disksErr'] = $got.err }
 } catch { $Out['disksErr'] = $_ }
 try {
   $list = New-Object System.Collections.ArrayList
-  foreach ($p in @(Get-Partition)) {
+  foreach ($p in @(Get-Partition -ErrorAction Stop)) {
     $l = "$($p.DriveLetter)"
     if ($l -match '^[A-Za-z]$') { [void]$list.Add(@{ letter = $l.ToUpperInvariant(); disk = "$($p.DiskNumber)" }) }
   }
@@ -558,7 +602,7 @@ try {
 } catch { $Out['partsErr'] = $_ }
 try {
   $list = New-Object System.Collections.ArrayList
-  foreach ($v in @(Get-Volume)) {
+  foreach ($v in @(Get-Volume -ErrorAction Stop)) {
     $l = "$($v.DriveLetter)"
     if ($l -match '^[A-Za-z]$') { [void]$list.Add(@{ letter = $l.ToUpperInvariant(); driveType = "$($v.DriveType)"; path = "$($v.Path)" }) }
   }
@@ -569,7 +613,13 @@ $stDisks = $null; $stParts = $null; $stVols = $null
 $stDisksWhy = 'skipped'; $stPartsWhy = 'skipped'; $stVolsWhy = 'skipped'
 if (Test-Budget) {
   $st = Invoke-Limited $StorageBody $null $LimitMs
-  if ($st.out.ContainsKey('disks')) { $stDisks = @($st.out['disks'].ToArray()) } else { $stDisksWhy = Get-PartWhy $st 'disksErr' }
+  # Every PC that is running has a disk, so an empty list is no answer. Disks that
+  # came back with an error beside them are used, and the check is still named.
+  if ($st.out.ContainsKey('disks')) {
+    $stDisks = @($st.out['disks'].ToArray())
+    if ($stDisks.Count -eq 0) { $stDisks = $null; $stDisksWhy = 'no-answer' }
+    elseif ($st.out.ContainsKey('disksErr')) { Set-NotRead 'physicalDisks' (Get-PartWhy $st 'disksErr') }
+  } else { $stDisksWhy = Get-PartWhy $st 'disksErr' }
   if ($st.out.ContainsKey('parts')) { $stParts = @($st.out['parts'].ToArray()) } else { $stPartsWhy = Get-PartWhy $st 'partsErr' }
   if ($st.out.ContainsKey('vols'))  { $stVols  = @($st.out['vols'].ToArray()) }  else { $stVolsWhy  = Get-PartWhy $st 'volsErr' }
 }
@@ -606,6 +656,7 @@ $volLetters = $null
 if (Test-Go 'volumes', 'volumeDisks') {
   $r = Read-Cim 'Win32_LogicalDisk' 'root\cimv2' 'DriveType=3'
   if (-not $r.ok) { Set-NotRead 'volumes' $r.why }
+  elseif (-not $r.rows.Count) { Set-NotRead 'volumes' 'no-answer' }
   else {
     try {
       $list = @()
@@ -622,14 +673,17 @@ if (Test-Go 'volumes', 'volumeDisks') {
         if ($null -ne $num -and $diskByNumber.ContainsKey($num)) {
           $bus = "$($diskByNumber[$num].busType)"
           if (-not $bus) { $bus = $null }
-          $ext = Get-External $isSys $bus
-        } else {
-          # The disk was not found (a storage space, a dynamic disk, or the map
-          # was not read): all three are unknown. The volume Windows runs from
-          # is still never external.
-          $num = $null
-          $missing = $true
+          # The disk's own answer, so a disk and the volumes on it always agree (a
+          # second volume on the USB disk Windows runs from is not external).
+          $ext = $diskByNumber[$num].external
           if ($isSys) { $ext = $false }
+        } else {
+          # The disk was not found (a storage space or a dynamic disk, or the map
+          # was not read): all three are unknown. For a data volume that is how
+          # such a PC always answers, so it is not a failed check; for the volume
+          # Windows runs from it is one. That volume is still never external.
+          $num = $null
+          if ($isSys) { $ext = $false; $missing = $true }
         }
         $list += [ordered]@{
           drive      = $v.DeviceID
@@ -654,20 +708,28 @@ if (Test-Go 'volumes', 'volumeDisks') {
 # ---------- Scheduled tasks (one read, used twice) ----------
 # The whole task list is read once, here, in the second runspace. The optimise
 # check below needs one task from it; the persistence checks later use the rest.
-$TaskBody = @'
+$TaskBody = $RowsHead + "`n" + @'
 $list = New-Object System.Collections.ArrayList
-foreach ($t in @(Get-ScheduledTask)) {
+$got = Read-Rows 'Get-ScheduledTask'
+foreach ($t in @($got.rows)) {
   $acts = New-Object System.Collections.ArrayList
   foreach ($act in @($t.Actions)) { if ($null -ne $act) { [void]$acts.Add(@{ execute = "$($act.Execute)"; arguments = "$($act.Arguments)" }) } }
   [void]$list.Add(@{ name = "$($t.TaskName)"; path = "$($t.TaskPath)"; state = "$($t.State)"; actions = $acts })
 }
 $Out['tasks'] = $list
+if ($got.err) { $Out['tasksErr'] = $got.err }
 '@
 $allTasks = $null
 $tasksWhy = 'skipped'
 if (Test-Budget) {
   $res = Invoke-Limited $TaskBody $null $TaskLimitMs
-  if ($res.state -eq 'ok' -and $res.out.ContainsKey('tasks')) { $allTasks = @($res.out['tasks'].ToArray()) }
+  # Windows always has scheduled tasks of its own: an empty list is no answer. A
+  # list that came with an error (one damaged task, say) is used, and the check is
+  # still named.
+  if ($res.state -eq 'ok' -and $res.out.ContainsKey('tasks') -and $res.out['tasks'].Count) {
+    $allTasks = @($res.out['tasks'].ToArray())
+    if ($res.out.ContainsKey('tasksErr')) { Set-NotRead 'tasks' (Get-PartWhy $res 'tasksErr') }
+  }
   else { $tasksWhy = $res.state; if ($tasksWhy -eq 'ok') { $tasksWhy = 'no-answer' } }
 }
 
@@ -749,7 +811,7 @@ if (Test-Go 'physicalDisks') {
       foreach ($d in $stDisks) {
         $wear = $null; $temp = $null; $hours = $null; $got = $false
         if ($overruns -lt 2 -and (Test-Budget)) {
-          $res = Invoke-Limited '$rc = $A.disk | Get-StorageReliabilityCounter; if ($null -ne $rc) { $Out[''wear''] = $rc.Wear; $Out[''temp''] = $rc.Temperature; $Out[''hours''] = $rc.PowerOnHours }' @{ disk = $d.raw } $DiskLimitMs
+          $res = Invoke-Limited '$rc = $A.disk | Get-StorageReliabilityCounter -ErrorAction Stop; if ($null -ne $rc) { $Out[''wear''] = $rc.Wear; $Out[''temp''] = $rc.Temperature; $Out[''hours''] = $rc.PowerOnHours }' @{ disk = $d.raw } $DiskLimitMs
           if ($res.state -eq 'timeout') { $overruns++ }
           if ($res.state -eq 'ok') {
             $wear = $res.out['wear']; $temp = $res.out['temp']; $hours = $res.out['hours']
@@ -869,7 +931,7 @@ $sec.defenderAV         = $null
 $sec.defenderSigAgeDays = $null
 $tamper = $null
 if (Test-Go 'defender') {
-  $res = Invoke-Limited '$s = Get-MpComputerStatus; $Out[''rtp''] = $s.RealTimeProtectionEnabled; $Out[''av''] = $s.AntivirusEnabled; $Out[''age''] = $s.AntivirusSignatureAge; $Out[''tamper''] = $s.IsTamperProtected; $Out[''read''] = $true' $null $LimitMs
+  $res = Invoke-Limited '$s = Get-MpComputerStatus -ErrorAction Stop; $Out[''rtp''] = $s.RealTimeProtectionEnabled; $Out[''av''] = $s.AntivirusEnabled; $Out[''age''] = $s.AntivirusSignatureAge; $Out[''tamper''] = $s.IsTamperProtected; $Out[''read''] = $true' $null $LimitMs
   if ($res.state -eq 'ok' -and $res.out['read']) {
     $sec.defenderRTP        = ConvertTo-Flag $res.out['rtp']
     $sec.defenderAV         = ConvertTo-Flag $res.out['av']
@@ -897,7 +959,7 @@ $sec.firewallDisabled = $null
 $sec.firewallProfiles = $null
 if (Test-Go 'firewall') {
   $fw = $null
-  $res = Invoke-Limited '$list = New-Object System.Collections.ArrayList; foreach ($p in @(Get-NetFirewallProfile -PolicyStore ActiveStore)) { [void]$list.Add(@{ name = "$($p.Name)"; enabled = "$($p.Enabled)"; inbound = "$($p.DefaultInboundAction)" }) }; $Out[''profiles''] = $list' $null $LimitMs
+  $res = Invoke-Limited '$list = New-Object System.Collections.ArrayList; foreach ($p in @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop)) { [void]$list.Add(@{ name = "$($p.Name)"; enabled = "$($p.Enabled)"; inbound = "$($p.DefaultInboundAction)" }) }; $Out[''profiles''] = $list' $null $LimitMs
   if ($res.state -eq 'ok' -and $res.out.ContainsKey('profiles')) {
     $byName = @{}
     foreach ($p in @($res.out['profiles'].ToArray())) { $byName[("$($p.name)").ToLowerInvariant()] = $p }
@@ -986,7 +1048,7 @@ $out.security = $sec
 # "bitlocker" is in notRead: the word "Unknown" is never passed on as a state.
 $out.bitlocker = $null
 if (Test-Go 'bitlocker') {
-  $res = Invoke-Limited '$v = Get-BitLockerVolume -MountPoint $A.drive; $Out[''protection''] = "$($v.ProtectionStatus)"; $Out[''status''] = "$($v.VolumeStatus)"; $Out[''pct''] = $v.EncryptionPercentage; $Out[''lock''] = "$($v.LockStatus)"; $Out[''read''] = $true' @{ drive = "$env:SystemDrive" } $LimitMs
+  $res = Invoke-Limited '$v = Get-BitLockerVolume -MountPoint $A.drive -ErrorAction Stop; $Out[''protection''] = "$($v.ProtectionStatus)"; $Out[''status''] = "$($v.VolumeStatus)"; $Out[''pct''] = $v.EncryptionPercentage; $Out[''lock''] = "$($v.LockStatus)"; $Out[''read''] = $true' @{ drive = "$env:SystemDrive" } $LimitMs
   if ($res.state -eq 'ok' -and $res.out['read']) {
     $prot = $null
     if ($res.out['protection'] -eq 'On') { $prot = 'On' } elseif ($res.out['protection'] -eq 'Off') { $prot = 'Off' }
@@ -1036,7 +1098,8 @@ if (Test-Go 'startup') {
       $acct = $k.account
       $who = $null
       if ($null -ne $acct) { $who = $accounts[$acct] }
-      foreach ($n in @($vals.Keys | Sort-Object)) {
+      # get_Keys(): ".Keys" would give the value of a Run entry called "Keys".
+      foreach ($n in @($vals.get_Keys() | Sort-Object)) {
         $cmd = "$($vals[$n])"
         $name = "$n"
         # The key's unnamed value, shown the way Windows shows it.
@@ -1089,11 +1152,13 @@ Step 'Reading event logs and crash history'
 # ---------- Event log signals (last 14 days) ----------
 # Each query runs in the second runspace with its own limit and fetches at
 # most MaxEvents events. "No events match" is an answer (0); it is told from a
-# failed query by the error's id, not by its wording.
+# failed query by the error's id, not by its wording. An event whose message
+# cannot be built also gives an error, but the event itself still comes back: an
+# error only counts when nothing came back at all.
 $EventHead = @'
 $e = $null
 $rows = @(Get-WinEvent -FilterHashtable $A.filter -MaxEvents $A.max -ErrorAction SilentlyContinue -ErrorVariable e)
-foreach ($x in @($e)) { if ($null -ne $x -and "$($x.FullyQualifiedErrorId)" -notlike 'NoMatchingEventsFound*') { throw $x } }
+if ($rows.Count -eq 0) { foreach ($x in @($e)) { if ($null -ne $x -and "$($x.FullyQualifiedErrorId)" -notlike 'NoMatchingEventsFound*') { throw $x } } }
 '@
 $EventCount = $EventHead + "`n" + '$Out[''count''] = $rows.Count'
 $EventDisk = $EventHead + "`n" + @'
@@ -1152,7 +1217,7 @@ if ($q.ok) {
   try {
     $groups = $q.out['groups']
     $byDisk = @()
-    foreach ($k in @($groups.Keys | Sort-Object)) {
+    foreach ($k in @($groups.get_Keys() | Sort-Object)) {
       $drv = $driveByIndex["$k"]
       $model = 'Unidentified disk'; $serial = $null
       if ($drv) { $model = "$($drv.Model)".Trim(); $serial = "$($drv.SerialNumber)".Trim() }
@@ -1171,7 +1236,7 @@ $q = Read-Events 'appEvents' $EventApp @{ LogName = 'Application'; Id = 1000; St
 if ($q.ok) {
   $counts = $q.out['counts']
   $list = @()
-  foreach ($k in @($counts.Keys | Sort-Object -Property @{ Expression = { $counts[$_] }; Descending = $true }, @{ Expression = { "$_" } } | Select-Object -First 8)) {
+  foreach ($k in @($counts.get_Keys() | Sort-Object -Property @{ Expression = { $counts[$_] }; Descending = $true }, @{ Expression = { "$_" } } | Select-Object -First 8)) {
     $list += [ordered]@{ app = "$k"; count = $counts[$k] }
   }
   $ev.appErrors = @($list)
@@ -1188,7 +1253,7 @@ if (Test-Go 'minidumps') {
 # null with no notRead entry means Windows lists no dated update at all.
 $out.lastHotfix = $null
 if (Test-Go 'lastHotfix') {
-  $res = Invoke-Limited '$h = @(Get-HotFix | Where-Object { $_.InstalledOn } | Sort-Object InstalledOn -Descending | Select-Object -First 1); if ($h.Count) { $Out[''on''] = $h[0].InstalledOn.ToString(''o'') }; $Out[''read''] = $true' $null $LimitMs
+  $res = Invoke-Limited '$h = @(Get-HotFix -ErrorAction Stop | Where-Object { $_.InstalledOn } | Sort-Object InstalledOn -Descending | Select-Object -First 1); if ($h.Count) { $Out[''on''] = $h[0].InstalledOn.ToString(''o'') }; $Out[''read''] = $true' $null $LimitMs
   if ($res.state -eq 'ok' -and $res.out['read']) { $out.lastHotfix = $res.out['on'] }
   else { $why = $res.state; if ($why -eq 'ok') { $why = 'no-answer' }; Set-NotRead 'lastHotfix' $why }
 }
@@ -1500,9 +1565,9 @@ Step 'Checking network health'
 # Two reads in the second runspace: the settings, then the two live tests.
 # Each value is stored as soon as it is known. "Windows has none of these" (no
 # connection, no such address) is an answer; any other error is a failed read.
-$NetHead = @'
-function Get-OrNone { param([scriptblock]$Read)
-  try { & $Read }
+$NetHead = $RowsHead + "`n" + @'
+function Get-OrNone { param([string]$Name, [hashtable]$With = @{})
+  try { foreach ($row in @((Read-Rows $Name $With).rows)) { $row } }
   catch {
     if ($_.Exception -is [Management.Automation.CommandNotFoundException]) { throw }
     if ("$($_.CategoryInfo.Category)" -ne 'ObjectNotFound') { throw }
@@ -1511,7 +1576,7 @@ function Get-OrNone { param([scriptblock]$Read)
 '@
 $NetConfigBody = $NetHead + "`n" + @'
 try {
-  $cfg = @(Get-OrNone { Get-NetIPConfiguration } | Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq 'Up' } | Select-Object -First 1)
+  $cfg = @(Get-OrNone 'Get-NetIPConfiguration' | Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq 'Up' } | Select-Object -First 1)
   $ip = $null; $gw = $null
   $dns = New-Object System.Collections.ArrayList
   if ($cfg.Count) {
@@ -1523,16 +1588,17 @@ try {
 } catch { $Out['cfgErr'] = $_ }
 try {
   $list = New-Object System.Collections.ArrayList
-  foreach ($addr in @(Get-OrNone { Get-NetIPAddress -AddressFamily IPv4 })) { if ("$($addr.IPAddress)" -like '169.254.*') { [void]$list.Add("$($addr.IPAddress)") } }
+  foreach ($addr in @(Get-OrNone 'Get-NetIPAddress' @{ AddressFamily = 'IPv4' })) { if ("$($addr.IPAddress)" -like '169.254.*') { [void]$list.Add("$($addr.IPAddress)") } }
   $Out['apipa'] = $list
 } catch { $Out['apipaErr'] = $_ }
 try {
-  $p = @(Get-OrNone { Get-NetConnectionProfile } | Select-Object -First 1)
+  $p = @(Get-OrNone 'Get-NetConnectionProfile' | Select-Object -First 1)
   $v = ''
   if ($p.Count) { $v = "$($p[0].IPv4Connectivity)" }
   $Out['internet'] = $v
 } catch { $Out['internetErr'] = $_ }
-try { $Out['smb1'] = [bool]((Get-SmbServerConfiguration).EnableSMB1Protocol) } catch { $Out['smb1Err'] = $_ }
+# Only a value Windows gave: nothing at all is never "off".
+try { $v = (Get-SmbServerConfiguration -ErrorAction Stop).EnableSMB1Protocol; if ($null -ne $v) { $Out['smb1'] = [bool]$v } } catch { $Out['smb1Err'] = $_ }
 '@
 $NetLiveBody = @'
 try { $Out['dnsResolves'] = [bool](Resolve-DnsName -Name 'www.microsoft.com' -Type A -QuickTimeout -ErrorAction SilentlyContinue) } catch { $Out['dnsErr'] = $_ }
@@ -1595,7 +1661,8 @@ $ExclusionKinds = @(
   @{ field = 'ipAddresses'; pref = 'ExclusionIpAddress'; reg = 'IpAddresses'; policy = $false }
 )
 $PrefBody = @'
-$p = Get-MpPreference
+$p = Get-MpPreference -ErrorAction Stop
+if ($null -eq $p) { return }
 foreach ($n in @($A.names)) {
   $list = New-Object System.Collections.ArrayList
   foreach ($v in @($p.$n)) { if ($null -ne $v -and "$v") { [void]$list.Add("$v") } }
@@ -1632,7 +1699,7 @@ if (Test-Go 'defenderExclusions') {
       foreach ($ek in $ExclusionKinds) {
         $k = Get-RegValues ($defKey + '\' + $ek.reg)
         if ($null -eq $k) { $regLists = $null; break }
-        $regLists[$ek.field] = @($k.Keys | ForEach-Object { "$_" } | Where-Object { $_ } | Sort-Object)
+        $regLists[$ek.field] = @($k.get_Keys() | ForEach-Object { "$_" } | Where-Object { $_ } | Sort-Object)
       }
       if ($null -ne $regLists) { $lists = $regLists; $fromReg = $true }
     } catch { $fromReg = $false }
@@ -1644,7 +1711,7 @@ if (Test-Go 'defenderExclusions') {
         if (-not $ek.policy) { continue }
         $k = Get-RegValues ($polKey + '\' + $ek.reg)
         if ($null -eq $k) { continue }
-        foreach ($n in @($k.Keys | Sort-Object)) {
+        foreach ($n in @($k.get_Keys() | Sort-Object)) {
           if (-not "$n") { continue }
           if (@($lists[$ek.field]) -notcontains "$n") { $lists[$ek.field] = @($lists[$ek.field]) + "$n"; if ($fromCmd) { $fromReg = $true } }
         }
@@ -1737,7 +1804,7 @@ if (Test-Go 'imageHealth') {
   $imgSw = [Diagnostics.Stopwatch]::StartNew()
   $state = $null
   $why = 'no-answer'
-  $res = Invoke-Limited '$r = Repair-WindowsImage -Online -CheckHealth; $Out[''state''] = "$($r.ImageHealthState)"' $null $ImageLimitMs
+  $res = Invoke-Limited '$r = Repair-WindowsImage -Online -CheckHealth -ErrorAction Stop; $Out[''state''] = "$($r.ImageHealthState)"' $null $ImageLimitMs
   if ($res.state -eq 'ok') {
     switch ("$($res.out['state'])") { 'Healthy' { $state = 'Healthy' } 'Repairable' { $state = 'Repairable' } 'NonRepairable' { $state = 'NotRepairable' } }
   } else { $why = $res.state }
@@ -1758,6 +1825,8 @@ if (Test-Go 'imageHealth') {
 # Whether the clock is set to sync at all: the Type value of the Windows Time
 # service's Parameters key (NoSync, NTP, NT5DS or AllSync - Microsoft's
 # "Windows Time service tools and settings" page, read 21 December 2026).
+# A value set by policy wins over the service's own ("the values defined by Group
+# Policy overwrite any preexisting values", same page, read 22 December 2026).
 # w32tm is no longer run, so nothing rests on its words; source stays in the
 # answer, always null, for the readers that expect the field.
 $out.timeSync = $null
@@ -1769,7 +1838,8 @@ if (Test-Go 'timeSync') {
       $r = Read-Cim 'Win32_Service' 'root\cimv2' "Name='W32Time'" @('Name', 'State')
       if ($r.ok) { if ($r.rows.Count) { $ts.service = "$($r.rows[0].State)" } } else { Set-NotRead 'timeSync' $r.why }
     }
-    $ts.type = Get-Text (Get-Val (Get-RegValues 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters') 'Type')
+    $ts.type = Get-Text (Get-Val (Get-RegValues 'HKLM:\SOFTWARE\Policies\Microsoft\W32Time\Parameters') 'Type')
+    if ($null -eq $ts.type) { $ts.type = Get-Text (Get-Val (Get-RegValues 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters') 'Type') }
     if ($null -eq $ts.type) { Set-NotRead 'timeSync' 'no-answer' }
     $out.timeSync = $ts
   } catch { $out.timeSync = $null; Set-Failed 'timeSync' $_ }
