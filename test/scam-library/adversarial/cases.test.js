@@ -28,7 +28,9 @@ const GOOD = { month: '2026-12', typeId: TYPE, lossBand: 'none' };
 const MARK = 'Mrs Example';
 
 function makeStore(t, opts) {
-  const dir = tempDir(t);
+  // One folder down, so "nothing was written beside it" never counts another test's temp folder.
+  const dir = path.join(tempDir(t), 'data');
+  fs.mkdirSync(dir);
   const clock = { now: NOW };
   const events = [];
   const store = C.createStore(Object.assign({ fs, dir, now: () => clock.now, onEvent: (name, counts) => events.push([name, counts]) }, opts || {}));

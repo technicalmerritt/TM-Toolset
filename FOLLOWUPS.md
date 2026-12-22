@@ -5077,6 +5077,7 @@ Customers may read the first four.
 3. Report, **a new line** for an old Windows 11: "This version of Windows 11 is out
    of date. It no longer gets security updates. Updating to the newest version of
    Windows 11 is free and puts that right. Ask us to do it for you."
+   **Approved by the owner, 22 December 2026.**
 4. Security check hand-out, Windows 10: "Free security updates ended on 14 October
    2025. It still gets them until 12 October 2027 only if it is enrolled in
    Extended Security Updates, which this check cannot see".
@@ -5092,6 +5093,9 @@ Customers may read the first four.
 Another branch changes Boot repair heavily. The two functions changed here in
 `src/main/bootrepair/rules.js` (`healthWarning`, `healthConfirm`) may need a hand
 merge.
+
+Tried on 22 December 2026 with `claude/repair-files` (d46fb5c): only this file
+conflicts; the code merges by itself.
 
 ### 43i. Where the dates come from
 
