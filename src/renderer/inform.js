@@ -211,7 +211,8 @@
     }
     // The same bands as Drive Health: health is 100 minus wear, below 85% is
     // Caution and below 55% is Failing (drive-verdict.js; rules.js uses them too).
-    if (x.wearPct != null && Number.isFinite(Number(x.wearPct))) {
+    // A hard disk has no wear, whatever the counter says.
+    if (x.wearPct != null && Number.isFinite(Number(x.wearPct)) && !/hdd/i.test(x.media || '')) {
       const w = Number(x.wearPct);
       if (w >= 46) return { level: 'crit', why: 'wear ' + w + '% by Windows’ counter' };
       if (w >= 16) return { level: 'warn', why: 'wear ' + w + '% by Windows’ counter' };
@@ -526,7 +527,7 @@
       if (disks.length) {
         dkCard.appendChild(
           table(
-            ['Drive', 'Type', 'Bus', 'Size', 'Health', 'Wear'],
+            ['Drive', 'Type', 'Bus', 'Size', 'Health', 'Wear (Windows)'],
             disks.map((x) => [x.model, x.media, x.bus, x.sizeGB ? x.sizeGB + ' GB' : '', x.health, windowsWear(x)])
           )
         );

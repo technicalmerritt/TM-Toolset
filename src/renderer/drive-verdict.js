@@ -63,13 +63,16 @@
   // published smartctl readings from drives that also report their own endurance
   // figure (FOLLOWUPS 47): do not add a row without the same check.
   // left(value, raw) gives the % of rated life left, or null when it makes no sense.
-  // A plain 0 can be a worn-out drive or a drive storing 0 for "not filled in" (some
-  // Kingston A400s do when nearly new), so it is reported as unclear, never as Healthy.
+  // A plain 0 is probably a worn-out drive, so it is never Healthy. The exception is the
+  // drives read by byRaw: they store 0 for "not filled in" (every one that also reports
+  // its own endurance figure was nearly new), so there it says nothing.
   // atLeast: on this model the figure is right or too hopeful, never too harsh, so it
   // is a minimum.
   const pc = (n) => (Number.isInteger(n) && n >= 0 && n <= 100 ? n : null);
   const byValue = (v) => pc(v);
-  const byRaw = (v, raw) => pc(raw);
+  const byRaw = (v, raw) => pc(raw) || null;
+  // Only when both numbers agree: on some firmware one of them is the life USED.
+  const byAgreed = (v, raw) => (v === raw ? pc(v) : null);
   // raw is the % used and value is what is left; value wraps round once past 100% used.
   const byBoth = (v, raw) => (raw >= 100 && raw <= 1000 ? 0 : v === 100 - raw ? pc(v) : null);
   // 230 is three 16-bit words; the high byte of the middle one is the % used.
@@ -86,9 +89,11 @@
     { id: 173, model: /^(samsung )?mz[7n](ln|ty|lh)/i, left: byValue },
     // Kingston
     { id: 231, model: /^kingston\s+sa400/i, firmware: /^SBF/, left: byRaw },
-    { id: 231, model: /^kingston\s+sa400/i, left: byRaw, atLeast: true },
+    { id: 231, model: /^kingston\s+sa400/i, firmware: /^03070009/, left: byBoth },
+    { id: 231, model: /^kingston\s+sa400/i, left: byAgreed, atLeast: true },
+    { id: 231, model: /^kingston\s+(shss37|skc400)/i, left: byRaw },
     { id: 231, model: /^kingston\s+suv[45]00/i, left: byBoth },
-    { id: 231, model: /^kingston\s+(skc[46]00|skc300|sv300|sh[fs]s37|sh103|sms200)/i, left: byValue },
+    { id: 231, model: /^kingston\s+(skc600|skc300|sv300|shfs37|sh103|sms200)/i, left: byValue },
     // Phison drives
     { id: 231, model: /^pny cs900/i, firmware: /^CS900/, left: byRaw },
     { id: 231, model: /^patriot burst/i, firmware: /^SBFM/, left: byRaw },
@@ -104,19 +109,24 @@
     const model = String(d.model || '').trim(), firmware = String(d.firmware || '').trim();
     return LIFE_LEFT.filter((r) => r.model.test(model) && (!r.firmware || r.firmware.test(firmware)));
   };
+  // The life-left attribute of a listed model, read or not. It is never judged against
+  // its threshold as well: on some of these its value is not the life left.
+  const lifeAttr = (d, m) => { const r = lifeRules(d).find((x) => m[x.id]); return r ? r.id : null; };
   // true: an SSD. false: a hard disk. null: nothing says which. The model comes before
   // Windows' media type, which is often wrong or "Unspecified" behind an adapter.
   function isSsd(dr) {
     const d = dr || {}, m = attrMap(d);
-    if (d.nvme || /nvme/i.test(d.busType || '') || lifeRules(d).length || /\bssd\b/i.test(d.model || '') || /ssd/i.test(d.mediaType || '')) return true;
-    if (/hdd/i.test(d.mediaType || '') || (num(d.spindleSpeed) > 1 && num(d.spindleSpeed) < 100000)) return false;
+    if (d.nvme || /nvme/i.test(d.busType || '') || lifeRules(d).length || /\bssd|ssd\d*\b/i.test(d.model || '') || /ssd/i.test(d.mediaType || '')) return true;
+    if (num(d.spindleSpeed) > 1 && num(d.spindleSpeed) < 100000) return false;
     if (rawOf(m, 3) > 0) return false; // spin-up time: only a hard disk has one
+    if (num(d.wearPct) > 0) return true; // nothing says it spins, and it has wear
+    if (/hdd/i.test(d.mediaType || '')) return false;
     if (m[177] || m[233]) return true;
     return null;
   }
   // { used, from, sure } : used is 0 to 100+ (% of rated life), from is 'drive' or
   // 'windows'. null when it is a hard disk or nothing reports wear.
-  // attr is the SMART attribute it came from. atLeast: the real wear may be higher.
+  // atLeast: the real wear may be higher.
   // sure is false for a bare 0 from Windows on a SATA or USB SSD: it can mean the
   // drive gives Windows no figure, so it is not proof of a fresh drive.
   // zero is true when the drive's own life-left reading is a plain 0 (see above).
@@ -130,15 +140,16 @@
     const r = lifeRules(d).find((x) => m[x.id]);
     const a = r && m[r.id];
     const left = a && Number.isInteger(a.value) ? r.left(a.value, num(a.raw, -1)) : null;
-    if (left === 0 && r.left !== byBoth && !(r.id === 202 && num(a.raw) >= 100)) return { used: num(win), from: 'windows', sure: false, zero: true, attr: r.id };
+    // These say 100% used in so many words; any other 0 is only probably that.
+    const usedUp = r && (r.left === byBoth || r.left === byWord || (r.id === 202 && num(a.raw) >= 100));
+    if (left === 0 && !usedUp && num(win) < 100) return { used: num(win), from: 'windows', sure: num(win) > 0, zero: true };
     if (left != null && 100 - left >= num(win)) {
-      const w = { used: 100 - left, from: 'drive', sure: true, attr: r.id };
+      const w = { used: 100 - left, from: 'drive', sure: true };
       if (r.atLeast) { w.atLeast = true; w.sure = w.used > 0; }
       return w;
     }
     if (win == null || (kind === null && win === 0)) return null;
     const out = { used: win, from: 'windows', sure: win > 0 || left != null || /nvme/i.test(d.busType || '') };
-    if (left != null) out.attr = r.id;
     return out;
   }
 
@@ -191,11 +202,11 @@
     // Wear comes off first, so a little of it can't push a drive capped at Caution
     // below into Failing. The attribute it was read from is not counted again as a
     // failed reading: worn out is not the same as faulty.
-    const wear = ssdWear(dr);
+    const wear = ssdWear(dr), lifeId = lifeAttr(dr, m);
     if (wear) h -= wear.used;
     if (wear && wear.zero) h = Math.min(h, 84);
     for (const a of arr(dr.smartAttributes)) {
-      if (!a || (wear && a.id === wear.attr)) continue;
+      if (!a || a.id === lifeId) continue;
       if (a.threshold != null && a.value != null && a.threshold > 0 && a.threshold < 254) {
         if (a.value <= a.threshold && a.worst != null && a.worst <= a.threshold) {
           h = Math.min(h, winHealthy ? 56 : 10); // Caution, not Failing, when Windows says Healthy
@@ -235,19 +246,19 @@
       if (pend > 0) bad(many(pend, 'sector is', 'sectors are') + ' waiting to be replaced because the drive could not read ' + (pend === 1 ? 'it' : 'them') + '. Copy the data off.');
       if (unc > 0) bad('The drive has recorded ' + many(unc, 'error', 'errors') + ' it could not correct.');
       if (re > 0) bad('The drive has replaced ' + many(re, 'bad sector', 'bad sectors') + ' with spare ones.');
-      const w = ssdWear(d), used = w ? w.used : 0;
+      const w = ssdWear(d), used = w ? w.used : 0, lifeId = lifeAttr(d, m);
       let past = 0, near = 0;
       for (const a of arr(d.smartAttributes)) {
-        if (!a || (w && a.id === w.attr) || a.threshold == null || a.value == null || !(a.threshold > 0 && a.threshold < 254)) continue;
+        if (!a || a.id === lifeId || a.threshold == null || a.value == null || !(a.threshold > 0 && a.threshold < 254)) continue;
         if (a.value <= a.threshold && a.worst != null && a.worst <= a.threshold) past++;
         else if (a.value - a.threshold <= 12) near++;
       }
       if (past) bad(many(past, 'SMART reading has', 'SMART readings have') + ' reached the drive maker’s failure limit (marked FAIL in the table).');
       if (near) out.push(many(near, 'SMART reading is', 'SMART readings are') + ' close to the drive maker’s failure limit.');
       if (crc > 0) out.push(many(crc, 'data cable error', 'data cable errors') + ' recorded. This is usually the cable or the socket, not the drive.');
-      if (w && w.zero) out.push('The drive’s own “life left” reading is 0. Either it is worn out or it does not fill that reading in. Keep a backup, and check it with the drive maker’s own tool.');
+      if (w && w.zero) out.push('The drive’s own “life left” reading is 0, so it is probably worn out. Keep a backup, and check it with the drive maker’s own tool.');
       if (used >= 100) out.push('The drive has used all of its rated life. It may keep working, but plan to replace it and keep a backup.');
-      else if (used > 15 || (used >= 5 && !fault && healthPct(d, m) < 85)) out.push((w.atLeast ? 'At least ' : '') + used + '% of the drive’s rated life is used.');
+      else if (used > 15 || (used >= 5 && healthPct(d, m) < 85)) out.push((w.atLeast ? 'At least ' : '') + used + '% of the drive’s rated life is used.');
     }
     const hs = String(d.health || '').trim();
     if (hs && hs.toLowerCase() !== 'healthy') out.push('Windows reports this drive’s status as “' + hs.slice(0, 40) + '”.');
@@ -271,6 +282,8 @@
       if (dr.temperatureC != null || num(dr.powerOnHours) > 0) return true;
       const w = ssdWear(dr);
       if (w && w.sure && !serialIsPlaceholder(dr.serial)) return true;
+      // Windows' own warning about a drive is never dropped for want of other readings.
+      if (/^(warning|unhealthy)$/i.test(dr.health || '') && !serialIsPlaceholder(dr.serial)) return true;
     }
     return false;
   }

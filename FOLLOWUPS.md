@@ -4964,17 +4964,21 @@ life-left attribute, by model and firmware (`LIFE_LEFT`), and takes the worse.
 
 - **How the list was checked:** the app's own `ssdWear` was run over the public
   linuxhw/SMART readings (68,290 SSDs) and compared with "Percentage Used Endurance
-  Indicator", which the same drives report separately. Of 12,247 worn drives on
-  models read exactly, 12,187 were within 5 points. Do not add a row without this.
+  Indicator", which the same drives report separately. Of 12,245 drives that
+  could be compared, on models read exactly, 12,182 were within 5 points. Do not add a row without this.
   Samsung 750, 830 and 840 report no such figure; their value falls in a straight
   line with erase count, like the ones that could be compared.
-- **Marked "at least"** (right or too hopeful, never too harsh): Crucial BX500 except
+- **The comparison misses firmware that reports no such figure** (about 10,000 of the
+  43,000 drives read). A Kingston A400 firmware was read backwards that way until review
+  caught it. Every such group was then checked for a pile-up of worn drives; do that too.
+- **Marked "at least"** (right or too hopeful, hardly ever too harsh): Crucial BX500 except
   firmware M6CR02, and Kingston A400 except firmware SBF.
 - **Not read, shown as "Not known":** ADATA SU6xx/SU8xx, SPCC, unbranded, Intel 535,
   540s and 545s, WD SA510, most SanDisk SSD Plus, older Crucial (MX100, MX200, M5xx).
-- **Traps:** on a Kingston A400 only the RAW number is life left (the value can be
-  life used). WD and SanDisk 230 is packed: % used is `(raw >> 24) & 0xFF`.
-- A plain 0 is "worn out or not filled in": Caution, never Healthy.
+- **Traps:** on a Kingston A400 with SBF firmware only the RAW number is life left (the
+  value can be life used), and a raw 0 means "not filled in" (19 of 19 were nearly new).
+  On firmware 03070009 it is the other way round. Kingston Savage and KC400: raw only. WD and SanDisk 230 is packed: % used is `(raw >> 24) & 0xFF`.
+- Any other plain 0 is probably a worn-out drive: Caution, never Healthy.
 - A bare 0% from Windows is no longer shown as a fact in Drive Health, Information or
   the Issue Scanner's detail.
 - **Better still, needs a real PC:** read the drive's own endurance figure (ATA Device

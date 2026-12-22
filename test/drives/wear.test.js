@@ -96,7 +96,7 @@ const at = (id, value, raw, threshold, worst = value) => ({ id, value, raw, thre
 const withAttrs = (model, list, extra) => Object.assign(drive(model, {}, extra), { smartAttributes: list });
 
 test('a life-left reading of plain 0 is never Healthy, and says why', () => {
-  for (const [model, id, extra] of [['Samsung SSD 860 EVO 500GB', 177], ['INTEL SSDSC2BW240A4', 233], ['KINGSTON SA400S37240G', 231, { firmware: 'SBFK62C3' }]]) {
+  for (const [model, id, extra] of [['Samsung SSD 860 EVO 500GB', 177], ['INTEL SSDSC2BW240A4', 233], ['KINGSTON SA400S37240G', 231, { firmware: 'S3E00100' }]]) {
     for (const wearPct of [0, null]) {
       const d = drive(model, { [id]: [0, 0] }, Object.assign({ wearPct }, extra));
       assert.equal(V.smart(d).label, 'Caution', model);
@@ -147,4 +147,65 @@ test('a bare 0% from Windows and nothing else is Unknown, not 100%', () => {
   const d = drive('ACME SSD 240GB', {}, { smartSource: 'reliability-counter', temperatureC: null, powerOnHours: null, smartAttributes: [] });
   assert.equal(V.smart(d).pct, null);
   assert.equal(V.smart(Object.assign({}, d, { wearPct: 20 })).pct, 80);
+});
+
+test('a Kingston A400 that has not filled its reading in is not marked down', () => {
+  for (const value of [0, 100]) {
+    const d = withAttrs('KINGSTON SA400S37240G', [at(231, value, 0, 10)], { firmware: 'SBFK62C3' });
+    assert.equal(V.smart(d).label, 'Healthy', String(value));
+    assert.equal(V.smartReasons(d).fault, false);
+    assert.equal(V.ssdWear(d).sure, false, 'and its life left is not known');
+  }
+});
+
+test('a Kingston A400 on the reversed firmware reads the right way round', () => {
+  // 68 published drives on 03070009: value is life left, raw is life used.
+  for (const [value, raw, used] of [[99, 1, 1], [100, 0, 0], [81, 19, 19]]) {
+    assert.equal(V.ssdWear(drive('KINGSTON SA400S37240G', { 231: [value, raw] }, { firmware: '03070009' })).used, used);
+    // Firmware not known: the two numbers disagree, so it is not read at all.
+    assert.equal(V.ssdWear(drive('KINGSTON SA400S37240G', { 231: [value, raw] }, { firmware: '' })).sure, false);
+  }
+});
+
+test('Kingston Savage and KC400 keep their life left in the raw number', () => {
+  assert.equal(V.ssdWear(drive('KINGSTON SHSS37A120G', { 231: [100, 78] }, { firmware: 'SAFM02.H' })).used, 22);
+  assert.equal(V.ssdWear(drive('KINGSTON SKC400S37256G', { 231: [100, 90] }, { firmware: 'SAFM001B' })).used, 10);
+  assert.equal(V.ssdWear(drive('KINGSTON SHSS37A120G', { 231: [100, 172] }, { firmware: 'SAFM00.r' })).sure, false);
+});
+
+test('a WD past its rated life is used up, not unclear', () => {
+  const d = drive('WDC WDS240G2G0A-00JH30', { 230: [100, 134232307431957] }, { firmware: 'UF400400' });
+  assert.deepEqual([V.ssdWear(d).used, V.ssdWear(d).zero], [100, undefined]);
+  assert.equal(V.smart(d).label, 'Failing');
+});
+
+test('a drive Windows warns about is never Unknown', () => {
+  for (const health of ['Warning', 'Unhealthy']) for (const mediaType of ['SSD', 'HDD']) {
+    const d = drive('ACME 480GB', {}, { health, mediaType, smartSource: 'reliability-counter', temperatureC: null, powerOnHours: null, smartAttributes: [] });
+    assert.equal(V.smart(d).pct, 40);
+    assert.match(V.smartReasons(d).reasons.join(' '), new RegExp(health));
+  }
+});
+
+test('a 0 from the drive never hides what Windows says', () => {
+  const at100 = drive('Samsung SSD 860 EVO 500GB', { 177: [0, 2000] }, { wearPct: 100 });
+  assert.deepEqual([V.ssdWear(at100).used, V.ssdWear(at100).zero, V.ssdWear(at100).sure], [100, undefined, true]);
+  const at60 = V.ssdWear(drive('Samsung SSD 860 EVO 500GB', { 177: [0, 2000] }, { wearPct: 60 }));
+  assert.deepEqual([at60.used, at60.zero, at60.sure], [60, true, true]);
+});
+
+test('wear is named beside a small fault when both count', () => {
+  const d = withAttrs('CT500MX500SSD1', [at(202, 86, 14, 1), at(5, 100, 1, null)]);
+  const r = V.smartReasons(d).reasons;
+  assert.match(r[0], /bad sector/);
+  assert.match(r.join(' '), /14% of the drive’s rated life/);
+});
+
+test('SSDs are known by name even when Windows has them wrong', () => {
+  for (const m of ['CT256MX100SSD1', 'INTEL SSDSC2KW240H6']) {
+    assert.equal(V.isSsd({ model: m, mediaType: 'Unspecified' }), true, m);
+    assert.equal(V.smart(drive(m, { 9: [90, 20000] }, { mediaType: 'HDD', wearPct: 60 })).pct, 40, m);
+  }
+  assert.equal(V.smart(drive('ADATA SU650', { 9: [90, 20000] }, { mediaType: 'HDD', wearPct: 60 })).pct, 40);
+  assert.equal(V.ssdWear(drive('ST1000DM010-2EP102', {}, { mediaType: 'HDD', spindleSpeed: 7200, wearPct: 50 })), null);
 });

@@ -165,7 +165,7 @@
       if (placeholder) {
         return {
           pct: null, cls: 'warn', label: 'Can’t read', basis,
-          reasons: ['This drive is connected through a USB enclosure/adapter that isn’t passing its real SMART data — the serial (all zeros), firmware and 0% wear shown here are placeholders from the bridge, not the drive’s true condition, so a heavily-worn drive can still look perfect. Connect it directly to a SATA/NVMe port for an accurate reading.'].concat(reasons),
+          reasons: ['This drive is connected through a USB enclosure/adapter that isn’t passing its real SMART data — the serial (all zeros) and firmware shown here are placeholders from the bridge and its wear can’t be read, so a heavily worn drive could still look perfect. Connect it directly to a SATA/NVMe port for an accurate reading.'].concat(reasons),
         };
       }
       return {
@@ -207,10 +207,10 @@
     if (wear || isSsd(dr)) {
       const used = wear ? wear.used : null;
       if (used == null) return { text: 'Not known', note: 'this drive does not report how worn it is in a way the app can read' };
-      if (wear.zero) return { text: 'Not known', note: 'the drive’s own “life left” reading is 0, which can mean it is worn out or that it isn’t filled in' };
+      if (wear.zero) return { text: 'Not known', note: 'the drive’s own “life left” reading is 0, so it is probably worn out' };
+      if (used >= 100) return { text: 'Rated life used', note: 'the drive has used all of its rated life. It may keep working, but plan to replace it' };
       if (wear.atLeast) return { text: 'Not known', note: 'this model’s own wear figure can read lower than the real wear, so the time left can’t be worked out from it' };
       if (!wear.sure) return { text: 'Not known', note: 'Windows shows 0% wear, but on a SATA or USB SSD that can mean the drive isn’t reporting it. Check with the drive maker’s own tool' };
-      if (used >= 100) return { text: 'Rated life used', note: 'the drive has used all of its rated life. It may keep working, but plan to replace it' };
       if (used > 0 && poh > 0) {
         const remH = poh * (100 - used) / used;
         const yrs = remH / 8760;

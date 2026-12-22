@@ -97,7 +97,7 @@ function buildTextReport(d, opts) {
     kv('  Size', dk.sizeGB ? dk.sizeGB + ' GB' : null);
     kv('  Health', dk.health);
     // Windows' counter: a bare 0 on a SATA or USB drive can mean "not reported".
-    kv('  Wear', dk.wearPct != null && !/hdd/i.test(dk.media || '') && (dk.wearPct > 0 || /nvme/i.test(dk.bus || '')) ? dk.wearPct + '%' : null);
+    kv('  Wear', dk.wearPct != null && !/hdd/i.test(dk.media || '') && (dk.wearPct > 0 || /nvme/i.test(dk.bus || '')) ? dk.wearPct + "% (Windows' counter)" : null);
   }
   for (const v of arr(d.volumes)) {
     kv('Volume', `${v.drive} ${v.label || ''}`.trim());

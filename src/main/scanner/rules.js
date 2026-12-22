@@ -250,7 +250,7 @@ function evaluate(d, now) {
           detail: diskDetail(p),
         });
       }
-      const wear = num(p.wearPct, -1);
+      const wear = isHdd(p) ? -1 : num(p.wearPct, -1); // a hard disk has no wear
       if (wear >= WEAR_FAILING) {
         add('warning', 'Storage', `SSD heavily worn: ${p.friendlyName}`, `Windows' own counter says ${wear}% of its rated life is used. Drive Health reads the drive itself, so check it there too.`, {
           recommendation: 'Plan a replacement; back up important data.',
@@ -940,12 +940,13 @@ function bootExecuteLines(value) {
     .filter(Boolean);
 }
 
+const isHdd = (p) => /hdd/i.test(p.mediaType || '');
 function diskDetail(p) {
   const bits = [];
   if (p.mediaType) bits.push(`Type: ${p.mediaType}`);
   if (p.busType) bits.push(`Bus: ${p.busType}`);
   if (p.sizeGB) bits.push(`Size: ${p.sizeGB} GB`);
-  if (p.wearPct > 0 || (p.wearPct === 0 && /nvme/i.test(p.busType || ''))) bits.push(`Wear: ${p.wearPct}%`);
+  if (!isHdd(p) && (p.wearPct > 0 || (p.wearPct === 0 && /nvme/i.test(p.busType || '')))) bits.push(`Wear (Windows' counter): ${p.wearPct}%`);
   if (p.temperatureC != null) bits.push(`Temp: ${p.temperatureC} °C`);
   if (p.powerOnHours != null) bits.push(`Power-on hours: ${p.powerOnHours}`);
   return bits.join('\n');
