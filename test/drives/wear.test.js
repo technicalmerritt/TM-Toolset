@@ -110,6 +110,8 @@ test('a Crucial at 0 with 100 used beside it is used up, not unclear', () => {
   const w = V.ssdWear(drive('CT1000BX500SSD1', { 202: [0, 100] }, { firmware: 'M6CR030' }));
   assert.equal(w.used, 100);
   assert.equal(w.zero, undefined);
+  const k = V.ssdWear(drive('KINGSTON SUV400S37120G', { 231: [0, 104] }));
+  assert.deepEqual([k.used, k.zero], [100, undefined], 'and a Kingston UV400');
 });
 
 test('light wear does not push a drive capped at Caution into Failing', () => {

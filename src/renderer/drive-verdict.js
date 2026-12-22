@@ -130,7 +130,7 @@
     const r = lifeRules(d).find((x) => m[x.id]);
     const a = r && m[r.id];
     const left = a && Number.isInteger(a.value) ? r.left(a.value, num(a.raw, -1)) : null;
-    if (left === 0 && !(num(a.raw) >= 100 && r.id === 202)) return { used: num(win), from: 'windows', sure: false, zero: true, attr: r.id };
+    if (left === 0 && r.left !== byBoth && !(r.id === 202 && num(a.raw) >= 100)) return { used: num(win), from: 'windows', sure: false, zero: true, attr: r.id };
     if (left != null && 100 - left >= num(win)) {
       const w = { used: 100 - left, from: 'drive', sure: true, attr: r.id };
       if (r.atLeast) { w.atLeast = true; w.sure = w.used > 0; }
