@@ -1,6 +1,6 @@
 {
-  "version": "0.94.2",
-  "notes": "Drive Health now says why a drive's health is low, on the card and in the Syncro note. A drive that reports a fault no longer shows years of life left, low spare space on an NVMe drive now counts as Caution, and a temperature warning on its own is Caution instead of Failing. The buttons on each drive are now orange so they are easier to see.",
-  "zip": "tmtoolset-app-0.94.2.zip",
-  "sha256": "1aca99094bfb4b1e323c5bb83132f61936366de688cd7e071ad0c91d8947621c"
+  "version": "0.94.3",
+  "notes": "Drive Health: an SSD that reports it is no longer reliable now shows 35%, the same as HD Sentinel (still Failing). SATA SSDs: wear is now read from the drive itself on models the app knows, so a worn one no longer shows 100% because Windows reports 0%. Where wear can't be read, it says Not known. Information and the Issue Scanner now say when a wear figure is Windows' own.",
+  "zip": "tmtoolset-app-0.94.3.zip",
+  "sha256": "b9da6d438a9eaf2033d97bf9062820b61f0d86aefdcd8bfff8a1a66144fea1f3"
 }

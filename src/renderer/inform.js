@@ -211,12 +211,21 @@
     }
     // The same bands as Drive Health: health is 100 minus wear, below 85% is
     // Caution and below 55% is Failing (drive-verdict.js; rules.js uses them too).
-    if (x.wearPct != null && Number.isFinite(Number(x.wearPct))) {
+    // A hard disk has no wear, whatever the counter says.
+    if (x.wearPct != null && Number.isFinite(Number(x.wearPct)) && !/hdd/i.test(x.media || '')) {
       const w = Number(x.wearPct);
-      if (w >= 46) return { level: 'crit', why: 'wear ' + w + '% (Drive Health: Failing)' };
-      if (w >= 16) return { level: 'warn', why: 'wear ' + w + '% (Drive Health: Caution)' };
+      if (w >= 46) return { level: 'crit', why: 'wear ' + w + '% by Windows’ counter' };
+      if (w >= 16) return { level: 'warn', why: 'wear ' + w + '% by Windows’ counter' };
     }
     return { level: null };
+  }
+  // This tab only has Windows' own wear counter. A bare 0 on a SATA or USB drive can
+  // mean "not reported", and a hard disk has no wear, so neither is shown as a fact.
+  // Drive Health reads the drive itself.
+  function windowsWear(x) {
+    const w = x.wearPct == null ? NaN : Number(x.wearPct);
+    if (!Number.isFinite(w) || /hdd/i.test(x.media || '') || (w === 0 && !/nvme/i.test(x.bus || ''))) return '';
+    return w + '%';
   }
   function computeInsights(d) {
     const out = [];
@@ -518,8 +527,8 @@
       if (disks.length) {
         dkCard.appendChild(
           table(
-            ['Drive', 'Type', 'Bus', 'Size', 'Health', 'Wear'],
-            disks.map((x) => [x.model, x.media, x.bus, x.sizeGB ? x.sizeGB + ' GB' : '', x.health, x.wearPct != null ? x.wearPct + '%' : ''])
+            ['Drive', 'Type', 'Bus', 'Size', 'Health', 'Wear (Windows)'],
+            disks.map((x) => [x.model, x.media, x.bus, x.sizeGB ? x.sizeGB + ' GB' : '', x.health, windowsWear(x)])
           )
         );
       }
@@ -680,7 +689,7 @@
     li('Memory', mem.totalGB != null ? memorySummary(mem, arr(mem.modules)) : null);
     li('Graphics', arr(d.graphics).map((g) => g && g.name).filter(Boolean).join('; '));
     for (const x of arr(d.disks)) {
-      li('Drive', [x.model, x.sizeGB ? x.sizeGB + ' GB' : '', x.media, x.health ? 'health: ' + x.health : '', x.wearPct != null ? 'wear ' + x.wearPct + '%' : ''].filter(Boolean).join(' · '));
+      li('Drive', [x.model, x.sizeGB ? x.sizeGB + ' GB' : '', x.media, x.health ? 'health: ' + x.health : '', windowsWear(x) ? 'wear ' + windowsWear(x) + ' (Windows’ counter)' : ''].filter(Boolean).join(' · '));
     }
     for (const v of arr(d.volumes)) {
       if (v && v.drive && v.freeGB != null && v.sizeGB != null) li('Volume ' + v.drive, v.freeGB + ' GB free of ' + v.sizeGB + ' GB');

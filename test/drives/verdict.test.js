@@ -13,7 +13,7 @@ const why = (d) => V.smartReasons(d);
 
 test('the drive\'s own reliability warning is Failing, a fault, and explained first', () => {
   const d = nvme({ criticalWarning: 4, mediaErrors: 3 });
-  assert.equal(V.smart(d).pct, 25);
+  assert.equal(V.smart(d).pct, 35);
   const r = why(d);
   assert.equal(r.fault, true);
   assert.match(r.reasons[0], /no longer reliable/);
@@ -34,7 +34,7 @@ test('too hot is Caution, not a failing drive', () => {
   assert.equal(V.smart(d).label, 'Caution');
   assert.equal(why(d).fault, false);
   assert.match(why(d).reasons[0], /temperature/);
-  assert.equal(V.smart(nvme({ criticalWarning: 6 })).pct, 25, 'with another warning it is still Failing');
+  assert.equal(V.smart(nvme({ criticalWarning: 6 })).pct, 35, 'with another warning it is still Failing');
 });
 
 test('SATA: each kind of error is explained and counted', () => {
@@ -81,4 +81,17 @@ test('no drive below Healthy is ever left without a reason', () => {
     assert.ok(why(d).reasons.length, 'no reason for ' + s.pct + '%: ' + JSON.stringify(d.nvme || d.smartAttributes) + ' wear ' + d.wearPct);
   }
   assert.ok(low > 500);
+});
+
+test('reliability degraded matches Hard Disk Sentinel at 35%, whatever the media error count', () => {
+  for (const mediaErrors of [0, 1, 3, 35, 100000]) {
+    const d = nvme({ criticalWarning: 4, percentageUsed: 9, mediaErrors });
+    assert.equal(V.smart(d).pct, 35, String(mediaErrors));
+    assert.equal(V.smart(d).label, 'Failing');
+    assert.equal(V.smartReasons(d).fault, true);
+  }
+  // A worse reading still wins, and the more serious warnings stay lower.
+  assert.equal(V.smart(nvme({ criticalWarning: 4, percentageUsed: 80 })).pct, 20);
+  assert.equal(V.smart(nvme({ criticalWarning: 5, availableSpare: 5 })).pct, 20);
+  for (const cw of [1, 8, 12, 16]) assert.equal(V.smart(nvme({ criticalWarning: cw })).pct, 25, String(cw));
 });

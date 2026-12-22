@@ -5129,6 +5129,10 @@ largely rewritten. Section 42 is on `claude/repair-files`.
 An NVMe drive read 25% here and 35% in Hard Disk Sentinel. Both were reacting to
 the drive's own critical warning 0x04 ("reliability has been degraded"). Each app
 gives that warning a fixed figure, so neither percentage is a measurement.
+From 0.94.3 warning 0x04 uses 35% here too, at the owner's request. Hard Disk
+Sentinel's own website shows 35% beside the same warning; it does not publish its
+sums, so this rests on that example and the owner's drive. Still Failing. The spare,
+read-only and backup-power warnings stay at 25% or less.
 
 - The card showed 25% with only "the surface read test found no read errors"
   under it, and "~5.6 yr left". Every sum that takes points off now has a line
@@ -5139,8 +5143,37 @@ gives that warning a fixed figure, so neither percentage is a measurement.
 - "Reported status" is now "Status in Windows".
 - The three buttons on each drive card are solid orange (owner approved the
   sample, 22 December 2026).
-- **Still to do:** SATA SSD wear comes only from Windows' counter. The drive's own
-  life-left attributes (231, 233, 202, 177, 173, 169) are listed but not used, and
-  they mean different things by maker. Needs a table by maker, from smartmontools.
 - Not tested on a real drive. Bench: re-read the drive this came from.
 - Merging: `claude/scanner-update` also changes `healthPct`; keep both.
+
+## 47. Drive Health: SATA SSD wear from the drive itself (0.94.3)
+
+Windows' wear counter is often missing or a plain 0 on a SATA SSD, so a worn one
+could score 100%. `ssdWear` in `drive-verdict.js` now also reads the drive's own
+life-left attribute, by model and firmware (`LIFE_LEFT`), and takes the worse.
+
+- **How the list was checked:** the app's own `ssdWear` was run over the public
+  linuxhw/SMART readings (68,290 SSDs) and compared with "Percentage Used Endurance
+  Indicator", which the same drives report separately. Of 12,245 drives that
+  could be compared, on models read exactly, 12,182 were within 5 points. Do not add a row without this.
+  Samsung 750, 830 and 840 report no such figure; their value falls in a straight
+  line with erase count, like the ones that could be compared.
+- **The comparison misses firmware that reports no such figure** (about 10,000 of the
+  43,000 drives read). A Kingston A400 firmware was read backwards that way until review
+  caught it. Every such group was then checked for a pile-up of worn drives; do that too.
+- **Marked "at least"** (right or too hopeful, hardly ever too harsh): Crucial BX500 except
+  firmware M6CR02, and Kingston A400 except firmware SBF.
+- **Not read, shown as "Not known":** ADATA SU6xx/SU8xx, SPCC, unbranded, Intel 535,
+  540s and 545s, WD SA510, most SanDisk SSD Plus, older Crucial (MX100, MX200, M5xx).
+- **Traps:** on a Kingston A400 with SBF firmware only the RAW number is life left (the
+  value can be life used), and a raw 0 means "not filled in" (19 of 19 were nearly new).
+  On firmware 03070009 it is the other way round. Kingston Savage and KC400: raw only. WD and SanDisk 230 is packed: % used is `(raw >> 24) & 0xFF`.
+- Any other plain 0 is probably a worn-out drive: Caution, never Healthy.
+- A bare 0% from Windows is no longer shown as a fact in Drive Health, Information or
+  the Issue Scanner's detail.
+- **Better still, needs a real PC:** read the drive's own endurance figure (ATA Device
+  Statistics log 04h, page 07h, offset 08h). It is a new read command in `drives.ps1`,
+  so it must be tried on real drives first. Ignore 255.
+- Not tested on a real drive. Bench: compare a worn Samsung, Crucial, Kingston A400
+  and WD with HD Sentinel.
+- The Issue Scanner update has this merged: its wear finding no longer names a grade.

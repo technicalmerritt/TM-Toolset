@@ -426,6 +426,7 @@ function driveCase(c) {
   const d = pc();
   d.physicalDisks = [{ number: 0, friendlyName: 'Example HDD 1TB', mediaType: 'HDD', healthStatus: c.health || 'Healthy', operational: 'OK', sizeGB: 931, isSystem: false, external: false, reliabilityRead: true, wearPct: c.wear || 0, temperatureC: 30 }];
   d.smart = [{ instance: 'IDE\\DiskExample_HDD_1TB\\5&1', diskNumber: 0, external: false, reallocatedSectors: c.realloc || 0, pendingSectors: c.pending || 0, offlineUncorrectable: c.offUnc || 0, reportedUncorrectable: c.repUnc || 0, powerOnHours: 1000 }];
+  if (c.wear) d.physicalDisks[0].mediaType = 'SSD'; // only an SSD has wear
   return { dr, d };
 }
 

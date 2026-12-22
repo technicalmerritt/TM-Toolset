@@ -12,7 +12,8 @@ const driveVerdict = require('../../renderer/drive-verdict.js');
 const SUPPORT_TABLE = require('../scam/windows-support.json');
 
 const SEVERITY_WEIGHT = { critical: 22, warning: 9, info: 0, ok: 0 };
-// SSD wear, in the same bands as Drive Health (renderer/drive-verdict.js): health is
+// SSD wear by Windows' own counter, in Drive Health's bands (renderer/drive-verdict.js,
+// which also reads the drive itself and so can show more wear): health is
 // 100 minus wear, below 85% is "Caution" and below 55% is "Failing". So more
 // than 15% worn is Caution and more than 45% worn is Failing.
 const WEAR_CAUTION = 16;
@@ -857,7 +858,7 @@ function evaluate(d, now) {
   const smartRows = arr(d.smart).filter(isObj);
   const gradeOf = (p, s) => driveVerdict.gradeFacts({
     health: p && /^(healthy|warning|unhealthy)$/i.test(String(p.healthStatus || '')) ? String(p.healthStatus) : '',
-    wearPct: p ? num(p.wearPct, 0) : 0,
+    wearPct: p && !isHdd(p) ? num(p.wearPct, 0) : 0,
     reallocated: s ? num(s.reallocatedSectors, 0) : 0,
     pending: s ? num(s.pendingSectors, 0) : 0,
     offlineUncorrectable: s ? num(s.offlineUncorrectable, 0) : 0,
@@ -893,11 +894,10 @@ function evaluate(d, now) {
       }
     }
     if (health !== 'unhealthy') {
-      const wear = num(p.wearPct, -1);
-      // Another finding already gives this drive's grade when Windows warns about
-      // it or it has bad sectors; the wear finding then states the wear only.
-      const rated = health === 'warning' || (smartOfDisk && badSectors(smartOfDisk)) ? '' : ` Drive Health rates this drive as ${gradeOf(p, smartOfDisk).label}`;
-      const wearText = (tail) => `Estimated wear is ${wear}% of rated endurance.${rated ? rated + (tail || '') + '.' : ''}`;
+      const wear = isHdd(p) ? -1 : num(p.wearPct, -1); // a hard disk has no wear
+      // No grade here: this scan has only Windows' counter, and Drive Health also reads
+      // the drive itself, so its grade can be worse than this figure alone.
+      const wearText = (tail) => `Windows' own counter says ${wear}% of its rated life is used.${tail || ''} Drive Health reads the drive itself, so check it there too.`;
       if (wear >= WEAR_FAILING) {
         if (ext) {
           addExternal('Storage', `${name}: SSD heavily worn`, wearText(), { detail: diskDetail(p) });
@@ -910,7 +910,7 @@ function evaluate(d, now) {
         }
       } else if (wear >= WEAR_CAUTION) {
         if (ext) addExternal('Storage', `${name}: SSD wear`, wearText(), { detail: diskDetail(p) });
-        else add('info', 'Storage', `SSD wear: ${name}`, wearText(' — monitor over time'), { detail: diskDetail(p) });
+        else add('info', 'Storage', `SSD wear: ${name}`, wearText(' Keep an eye on it.'), { detail: diskDetail(p) });
       }
       const temp = num(p.temperatureC, 0);
       if (temp >= 70) {
@@ -986,7 +986,7 @@ function evaluate(d, now) {
       const own = driveVerdict.gradeFacts({ reallocated: realloc });
       const few = g.label !== 'Failing' && own.label === 'Healthy';
       const many = `${realloc} sector${realloc === 1 ? '' : 's'}`;
-      const said = `Drive Health grades this drive’s readings as ${g.label} (${g.pct}% health).`;
+      const said = `Drive Health grades these readings as ${g.label} (${g.pct}% health).`;
       const been = `${realloc === 1 ? 'has' : 'have'} been remapped after read/write errors`;
       if (ext) {
         addExternal('Storage', `${name}: ${few ? 'a few ' : ''}reallocated sectors (SMART)`, `${many} ${been}. ${said}`, {
@@ -1841,12 +1841,13 @@ function bootExecuteLines(value) {
     .filter(Boolean);
 }
 
+const isHdd = (p) => /hdd/i.test(p.mediaType || '');
 function diskDetail(p) {
   const bits = [];
   if (p.mediaType) bits.push(`Type: ${p.mediaType}`);
   if (p.busType) bits.push(`Bus: ${p.busType}`);
   if (p.sizeGB) bits.push(`Size: ${p.sizeGB} GB`);
-  if (p.wearPct != null) bits.push(`Wear: ${p.wearPct}%`);
+  if (!isHdd(p) && (p.wearPct > 0 || (p.wearPct === 0 && /nvme/i.test(p.busType || '')))) bits.push(`Wear (Windows' counter): ${p.wearPct}%`);
   if (p.temperatureC != null) bits.push(`Temp: ${p.temperatureC} °C`);
   if (p.powerOnHours != null) bits.push(`Power-on hours: ${p.powerOnHours}`);
   return bits.join('\n');

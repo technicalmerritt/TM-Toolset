@@ -78,12 +78,15 @@ test('reallocated sectors follow Drive Health at each step, on this PC and on an
   for (const n of [1, 40]) { const f = at(n, 0, true); assert.equal(f.severity, 'info'); assert.equal(f.external, true); }
 });
 
-test('wear: names the grade when no other finding does, and only the wear when one does', () => {
+test('wear: gives Windows\' figure and never a grade, and a hard disk has none', () => {
   const d = pc();
-  d.physicalDisks[0].wearPct = 20;
-  assert.match(find(d, /^SSD wear/).summary, /Drive Health rates this drive as Caution/);
+  Object.assign(d.physicalDisks[0], { wearPct: 20, mediaType: 'SSD' });
+  const said = 'Windows\' own counter says 20% of its rated life is used. Keep an eye on it. Drive Health reads the drive itself, so check it there too.';
+  assert.equal(find(d, /^SSD wear/).summary, said);
   d.physicalDisks[0].healthStatus = 'Warning';
-  assert.equal(find(d, /^SSD wear/).summary, 'Estimated wear is 20% of rated endurance.');
+  assert.equal(find(d, /^SSD wear/).summary, said);
+  Object.assign(d.physicalDisks[0], { healthStatus: 'Healthy', wearPct: 60, mediaType: 'HDD' });
+  assert.equal(find(d, /worn|wear/i), undefined);
 });
 
 test('Defender off with the list of products not read: warned about, never "none" and never fine, in every place', () => {
