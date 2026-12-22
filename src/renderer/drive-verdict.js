@@ -53,6 +53,47 @@
     return false;
   }
 
+  // ---- SSD wear: how much of the rated life is used ----
+  // Windows' own wear counter is often missing or a plain 0 for a SATA SSD, so the
+  // drive's own "life left" reading is used too. The same attribute number means
+  // different things on different makes (231 is life left on a Kingston and a
+  // temperature on others), so ONLY the models listed here are read. The list
+  // follows smartmontools' drive database (drivedb.h) and published readings.
+  // The normalised value (100 when new) is the life left; the raw number is not.
+  // check(value, raw) returns false when a drive's own two figures disagree.
+  const LIFE_LEFT = [
+    { id: 202, model: /^(crucial[_ ]?)?ct\d+(mx[1-5]00|m5[05]0|bx[35]00)ssd/i, check: (v, raw) => v === Math.max(0, 100 - raw) },
+    { id: 202, model: /^(micron[_ ])?(m5[05]0|m510|m600|1100|1300)[_ -](mtfd|eefd|sata)/i, check: (v, raw) => v === Math.max(0, 100 - raw) },
+    { id: 177, model: /^samsung ssd (750|8[3-7]0)\b/i },
+    { id: 177, model: /^(samsung )?mz[7nmy][a-z0-9]{2}\d{3}/i },
+    { id: 231, model: /^kingston\s+(suv[45]00|sa400|skc[46]00|skc310|shss3)/i },
+    { id: 231, model: /^(sk ?hynix (sc[34]\d\d|sh920)|hfs\d{3}g3|shgs31-)/i },
+    { id: 233, model: /^intel ssd(sc2[bck]|mcea|sckj|sc2b|sckk)[wf]/i },
+  ];
+  // { used, from } : used is 0 to 100+ (% of rated life), from is 'drive' or
+  // 'windows'. null when it is a hard disk or nothing reports wear.
+  // sure is false for a bare 0 from Windows on a SATA or USB SSD: many report 0
+  // when they give Windows no figure at all, so it is not proof of a fresh drive.
+  function ssdWear(dr) {
+    const d = dr || {};
+    if (d.nvme) return { used: Math.max(0, num(d.nvme.percentageUsed)), from: 'drive', sure: true };
+    if (/hdd/i.test(d.mediaType || '') || num(d.spindleSpeed) > 1 && num(d.spindleSpeed) < 100000) return null;
+    const win = typeof d.wearPct === 'number' && d.wearPct >= 0 && d.wearPct <= 255 ? d.wearPct : null;
+    let own = null;
+    const model = String(d.model || '').trim(), m = attrMap(d);
+    for (const r of LIFE_LEFT) {
+      if (!r.model.test(model)) continue;
+      const a = m[r.id];
+      if (!a || !Number.isInteger(a.value) || a.value < 0 || a.value > 100) break;
+      if (r.check ? !r.check(a.value, num(a.raw, -1)) : a.value < 1) break;
+      own = 100 - a.value;
+      break;
+    }
+    if (own != null) return { used: Math.max(own, num(win)), from: own >= num(win) ? 'drive' : 'windows', sure: true };
+    if (win == null) return null;
+    return { used: win, from: 'windows', sure: win > 0 || /nvme/i.test(d.busType || '') };
+  }
+
   // NVMe "critical warning" flags, set by the drive itself (health log, byte 0).
   const CW_SPARE = 0x01, CW_TEMP = 0x02, CW_RELIABILITY = 0x04, CW_READONLY = 0x08, CW_BACKUP = 0x10, CW_PMR = 0x20;
 
@@ -103,7 +144,8 @@
         } else if (a.value - a.threshold <= 12) h -= 12;
       }
     }
-    h -= num(dr.wearPct);
+    const wear = ssdWear(dr);
+    if (wear) h -= wear.used;
     if (hs && hs !== 'healthy') h = Math.min(h, 40);
     return Math.max(1, Math.min(100, Math.round(h)));
   }
@@ -129,7 +171,8 @@
       if (cw & ~(CW_SPARE | CW_TEMP | CW_RELIABILITY | CW_READONLY | CW_BACKUP)) bad('The drive has raised a critical warning (0x' + cw.toString(16) + ').');
       if (errs > 0) bad('The drive has recorded ' + many(errs, 'media error', 'media errors') + ': data it could not read back correctly.');
       if (cw & CW_TEMP) out.push('The drive’s own warning: its temperature is outside its safe range. Check the cooling, then read it again.');
-      if (used > 0 && 100 - used < 85) out.push(used + '% of the drive’s rated life is used.');
+      if (used >= 100) out.push('The drive has used all of its rated life. It may keep working, but plan to replace it and keep a backup.');
+      else if (used > 15) out.push(used + '% of the drive’s rated life is used.');
     } else {
       const m = attrMap(d);
       const re = rawOf(m, 5), pend = rawOf(m, 197), unc = rawOf(m, 198) + rawOf(m, 187), crc = rawOf(m, 199);
@@ -145,8 +188,9 @@
       if (past) bad(many(past, 'SMART reading has', 'SMART readings have') + ' reached the drive maker’s failure limit (marked FAIL in the table).');
       if (near) out.push(many(near, 'SMART reading is', 'SMART readings are') + ' close to the drive maker’s failure limit.');
       if (crc > 0) out.push(many(crc, 'data cable error', 'data cable errors') + ' recorded. This is usually the cable or the socket, not the drive.');
-      const wear = num(d.wearPct);
-      if (wear > 0 && 100 - wear < 85) out.push(wear + '% of the drive’s rated life is used.');
+      const w = ssdWear(d), used = w ? w.used : 0;
+      if (used >= 100) out.push('The drive has used all of its rated life. It may keep working, but plan to replace it and keep a backup.');
+      else if (used > 15) out.push(used + '% of the drive’s rated life is used.');
     }
     const hs = String(d.health || '').trim();
     if (hs && hs.toLowerCase() !== 'healthy') out.push('Windows reports this drive’s status as “' + hs.slice(0, 40) + '”.');
@@ -216,7 +260,7 @@
 
   const api = Object.freeze({
     arr, num, attrMap, rawOf, looksBridged, serialIsPlaceholder, smartIsPlaceholder, smartIsKnown,
-    healthPct, smartReasons, healthClass, bandLabel, stateOf, smart, cleanState, worse,
+    healthPct, ssdWear, smartReasons, healthClass, bandLabel, stateOf, smart, cleanState, worse,
   });
   if (typeof module === 'object' && module && module.exports) module.exports = api;
   if (root) root.TMDriveVerdict = api;
