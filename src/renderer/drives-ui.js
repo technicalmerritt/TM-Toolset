@@ -11,7 +11,7 @@
 
   // The health sums and bands live in drive-verdict.js (window.TMDriveVerdict),
   // shared with Boot repair so the two screens can never disagree about a drive.
-  const { arr, num, attrMap, rawOf, looksBridged, serialIsPlaceholder, smartIsPlaceholder, smartIsKnown, healthPct, healthClass, bandLabel } = window.TMDriveVerdict;
+  const { arr, num, attrMap, rawOf, looksBridged, serialIsPlaceholder, smartIsPlaceholder, smartIsKnown, healthPct, smartReasons, healthClass, bandLabel } = window.TMDriveVerdict;
 
   function $(s) { return document.querySelector(s); }
   function el(tag, cls, text) {
@@ -131,7 +131,11 @@
     const known = !placeholder && smartIsKnown(dr);
     let pct = known ? healthPct(dr, m) : null;
     let basis = known ? 'SMART' : (placeholder ? 'SMART not readable (USB bridge)' : 'no SMART data');
-    const reasons = [];
+    // What the drive itself reports comes first: a clean surface read test must never
+    // be the only line under a low figure.
+    const smart = known ? smartReasons(dr) : { reasons: [], fault: false };
+    const reasons = smart.reasons.slice();
+    const fault = smart.fault || !!(surf && (surf.readErrors > 0 || surf.maxMs >= 1200 || surf.slow >= 10));
 
     if (surf) {
       const base = known ? pct : 100;
@@ -154,7 +158,7 @@
         // readable — not how worn the SSD is — so health must stay Unknown.
         if (known) basis = 'SMART + surface read test';
         else if (!placeholder) { pct = 90; basis = 'surface read test'; }
-        reasons.push('The surface read test found no read errors or slow regions.' + (placeholder ? ' (This only confirms the media reads — it can’t reveal the drive’s true wear through the enclosure.)' : ''));
+        reasons.push('The surface read test found no read errors or slow regions.' + (smart.fault ? ' It only samples the drive, so it does not cancel out the warning above.' : '') + (placeholder ? ' (This only confirms the media reads — it can’t reveal the drive’s true wear through the enclosure.)' : ''));
       }
     }
 
@@ -172,8 +176,8 @@
     }
     pct = Math.max(1, Math.min(100, Math.round(pct)));
     const label = bandLabel(pct);
-    if (known && !surf) reasons.push('Based on SMART only. Run a Surface read test to confirm the physical media is actually reading well.');
-    return { pct, cls: healthClass(pct), label, basis, reasons };
+    if (known && !surf && !smart.fault) reasons.push('Based on SMART only. Run a Surface read test to confirm the physical media is actually reading well.');
+    return { pct, cls: healthClass(pct), label, basis, reasons, fault };
   }
 
   function fmtHours(h) {
@@ -614,7 +618,10 @@
     const poh = fmtHours(dr.powerOnHours);
     if (poh) strip.appendChild(metric('Power-on time', poh));
     const rem = remainingLife(dr, m);
-    if (rem) strip.appendChild(metric('Est. remaining life', rem.text));
+    const remMetric = rem ? metric('Est. remaining life', rem.text) : null;
+    const remMetricVal = remMetric && remMetric.querySelector('.metric__val');
+    if (remMetric) strip.appendChild(remMetric);
+    const remNote = rem && rem.note ? el('p', 'muted drive-estnote', '') : null;
     const tbw = lifetimeWrites(dr, m);
     if (tbw) strip.appendChild(metric('Lifetime writes', tbw));
     if (dr.powerCycles != null) strip.appendChild(metric('Power cycles', String(num(dr.powerCycles))));
@@ -649,6 +656,14 @@
         perfMetric.className = 'metric metric--' + healthClass(pf);
         perfMetricVal.textContent = pf + '%';
       }
+      // Years left worked out from wear mean nothing once the drive reports a fault.
+      if (rem) {
+        remMetric.className = 'metric' + (a.fault ? ' metric--' + a.cls : '');
+        remMetricVal.textContent = a.fault ? 'Unknown' : rem.text;
+        if (remNote) remNote.textContent = a.fault
+          ? 'Remaining life can’t be estimated: a drive with a fault can fail at any time, however little it is worn.'
+          : 'Est. remaining life: ' + rem.note + '.';
+      }
       verdict.className = 'drive-verdict drive-verdict--' + a.cls;
       verdict.innerHTML = '';
       const line = el('div', 'drive-verdict__line');
@@ -659,10 +674,7 @@
     cardRefreshers[dr.number] = applyAssess;
     applyAssess();
 
-    if (rem && rem.note) {
-      const n = el('p', 'muted drive-estnote', '“Est. remaining life” is an ' + rem.note + '.');
-      card.appendChild(n);
-    }
+    if (remNote) card.appendChild(remNote);
 
     // Gauges
     const gauges = el('div', 'drive-gauges');
@@ -681,7 +693,7 @@
     add('Media', dr.mediaType);
     if (num(dr.spindleSpeed) > 0) add('Spindle', dr.spindleSpeed + ' RPM');
     add('Health read from', dr.nvme ? 'NVMe health log' : (arr(dr.smartAttributes).length ? 'SMART attributes (ATA)' : 'Windows reliability counters'));
-    add('Reported status', dr.health);
+    add('Status in Windows', dr.health);
     card.appendChild(specs);
 
     // Tests (surface + capacity). The read/write SPEED test now lives once, in
@@ -690,8 +702,8 @@
     const btnRow = el('div', 'drive-tests__btns');
     const resBox = el('div', 'drive-tests__box');
     resBox.hidden = true;
-    const bSurface = el('button', 'btn btn--ghost btn--sm', 'Surface read test');
-    const bCap = el('button', 'btn btn--ghost btn--sm', 'Capacity test');
+    const bSurface = el('button', 'btn btn--primary btn--sm', 'Surface read test');
+    const bCap = el('button', 'btn btn--primary btn--sm', 'Capacity test');
     bSurface.type = 'button'; bCap.type = 'button';
     bSurface.addEventListener('click', () => runTest(dr, 'surface', bSurface, resBox));
     bCap.addEventListener('click', () => startCapacityUI(dr, bCap, resBox));
@@ -699,7 +711,7 @@
     // Send just THIS drive to a Syncro ticket — so a tech can send a customer's
     // drive without also sending the drives in their own machine.
     if (window.tmSyncroPost) {
-      const bSyncro = el('button', 'btn btn--ghost btn--sm', 'Send to Syncro');
+      const bSyncro = el('button', 'btn btn--primary btn--sm', 'Send to Syncro');
       bSyncro.type = 'button';
       bSyncro.addEventListener('click', () => postWhenReady(bSyncro, 'TM Toolset — Drive Health: ' + (dr.model || ('Disk ' + dr.number)), () => buildOneDriveSyncroHtml(dr)));
       btnRow.append(bSyncro);
