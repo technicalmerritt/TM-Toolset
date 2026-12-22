@@ -625,7 +625,12 @@ function buildFindingsComment(result, brand) {
   const r = result || {};
   const shop = String(brand || '').trim().slice(0, 80) || 'Technical Merritt Computer Services';
   const sys = (r.data && r.data.system) || {};
-  const counts = r.counts || {};
+  // Notes about an external or USB drive are not about this PC: they are left
+  // out of the ticket note, and out of its "info" count.
+  const all = (Array.isArray(r.findings) ? r.findings : []).filter((f) => f && f.external !== true);
+  const hidden = (Array.isArray(r.findings) ? r.findings : []).filter((f) => f && f.external === true && f.severity === 'info').length;
+  const counts = Object.assign({}, r.counts || {});
+  if (hidden && typeof counts.info === 'number') counts.info = Math.max(0, counts.info - hidden);
   const when = new Date(r.generatedAt || Date.now()).toLocaleString('en-GB');
   const out = [];
   out.push(`<p><strong>TM Toolset &mdash; Issue Scan</strong><br>${esc(when)}</p>`);
@@ -633,7 +638,7 @@ function buildFindingsComment(result, brand) {
   out.push(`<p>${esc(sys.manufacturer || '')} ${esc(sys.model || '')} &middot; ${esc(sys.caption || '')} ${esc(sys.displayVersion || '')} &middot; ${esc(sys.cpu || '')} &middot; ${esc(sys.ramGB || '?')} GB RAM</p>`);
 
   const bySev = {};
-  for (const f of Array.isArray(r.findings) ? r.findings : []) if (f) (bySev[f.severity] = bySev[f.severity] || []).push(f);
+  for (const f of all) (bySev[f.severity] = bySev[f.severity] || []).push(f);
   for (const sev of ['critical', 'warning', 'info']) {
     const list = bySev[sev] || [];
     if (!list.length) continue;

@@ -99,6 +99,12 @@
   }
   function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
   const pad = (n) => String(n).padStart(2, '0');
+  // '2027-10-12' -> '12 October 2027'; '' for anything that is not a date.
+  const MONTH_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function fullDay(ymd) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof ymd === 'string' ? ymd : '');
+    return m && MONTH_FULL[Number(m[2]) - 1] ? Number(m[3]) + ' ' + MONTH_FULL[Number(m[2]) - 1] + ' ' + m[1] : '';
+  }
   function dayStr(ms) { const d = new Date(ms); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); }
   function whenStr(ms) { const d = new Date(ms); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
   function hm(ms) { const d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
@@ -191,14 +197,28 @@
     win10: {
       tag: 'Keep an eye', cls: 'warn', sev: 2,
       title: () => 'Windows 10 support has ended',
-      body: (f) => (f.win11 === 'ready'
-        ? 'This PC can run Windows 11. We can upgrade it for you so it keeps getting security updates.'
-        : f.win11 === 'firmware'
-          ? 'This PC can run Windows 11 after a settings change. We can do that and upgrade it for you so it keeps getting security updates.'
-          : f.win11 === 'no'
-            ? 'This PC can’t run Windows 11, so it no longer gets security updates. Ask us about the options.'
-            : 'It no longer gets security updates. Ask us whether this PC can move to Windows 11.'),
-      tech: (f) => 'Windows 10' + (f.build ? ' (build ' + f.build + ')' : '') + ' is past end of support. Windows 11 check: ' + ({ ready: 'ready', firmware: 'ready after a firmware setting (TPM or Secure Boot)', no: 'not supported', unsure: 'not sure' }[f.win11] || 'not run (no Issue Scan)') + '.',
+      // Windows 10 version 22H2 still gets security updates when it is enrolled
+      // in Microsoft's Extended Security Updates, and a scan cannot tell whether
+      // a PC is enrolled. So the report never says flatly that the PC gets none:
+      // with the end date from the scan (f.esuUntil) it gives the date and the
+      // condition; without it (no scan, or an older saved one) it says only that
+      // the free updates have stopped, which is true either way.
+      body: (f) => {
+        const esu = fullDay(f.esuUntil);
+        const updates = esu
+          ? 'It only gets security updates until ' + esu + ', and only if it is enrolled in Microsoft’s Extended Security Updates.'
+          : '';
+        return f.win11 === 'ready'
+          ? 'This PC can run Windows 11. We can upgrade it for you so it keeps getting security updates.'
+          : f.win11 === 'firmware'
+            ? 'This PC can run Windows 11 after a settings change. We can do that and upgrade it for you so it keeps getting security updates.'
+            : f.win11 === 'no'
+              ? (esu ? 'This PC can’t run Windows 11. ' + updates + ' Ask us about the options.' : 'This PC can’t run Windows 11, so it no longer gets free security updates. Ask us about the options.')
+              : (esu ? updates : 'It no longer gets free security updates.') + ' Ask us whether this PC can move to Windows 11.';
+      },
+      tech: (f) => 'Windows 10' + (f.build ? ' (build ' + f.build + ')' : '') + ' is past end of support.'
+        + (fullDay(f.esuUntil) ? ' Extended Security Updates run until ' + fullDay(f.esuUntil) + ' for a PC that is enrolled; the scan cannot tell whether this one is (Settings, Update & Security, Windows Update shows it).' : '')
+        + ' Windows 11 check: ' + ({ ready: 'ready', firmware: 'ready after a firmware setting (TPM or Secure Boot)', no: 'not supported', unsure: 'not sure' }[f.win11] || 'not run (no Issue Scan)') + '.',
     },
     'av-off': {
       tag: 'Needs attention', cls: 'bad', sev: 3,
@@ -418,6 +438,8 @@
       batHealth: bat && isNum(bat.health) ? bat.health : null, batCycles: bat && isNum(bat.cycles) ? bat.cycles : null,
       win11: scanNow && scanNow.win11 ? scanNow.win11 : '', build, freeGB: freeC ? freeC.gb : null, freePct: freeC ? freeC.pct : null,
       critical: scanNow ? scanNow.critical || 0 : 0, scanFinal: !!scanAfter,
+      // Windows 10 22H2 only: the last day of Extended Security Updates, from the scan ('' when not known).
+      esuUntil: scanNow && typeof scanNow.esuUntil === 'string' ? scanNow.esuUntil : '',
     };
 
     // ---- advisories ----
@@ -631,8 +653,12 @@
       base = 'Your computer has been ' + listJoin(parts) + '.';
     } else if (jid === 'data') base = flags.backup || held ? 'We have backed up your files.' : 'We have checked your computer.';
     else if (jid === 'virus') {
-      // "Checked it is clear" only when the second scan ran and found no problems.
-      const clear = done('rescan') && scanAfter && (scanAfter.critical || 0) + (scanAfter.warning || 0) === 0;
+      // "Checked it is clear" only when the second scan ran, made all of its
+      // checks and found no problems, and never while Scam recovery still has a
+      // job open on this PC (branding.holdClear, a yes/no from main): the Issue
+      // Scan does not look for what a scammer leaves behind.
+      const clear = done('rescan') && scanAfter && (scanAfter.critical || 0) + (scanAfter.warning || 0) === 0
+        && scanAfter.incomplete !== true && !(isObj(d.branding) && d.branding.holdClear === true);
       base = 'We have cleaned up your computer and ' + (clear ? 'checked it is clear.' : done('rescan') ? 'checked it again.' : 'checked it.');
     } else if (jid === 'reinstall') base = done('install') ? 'We have reinstalled Windows' + (done('restore') ? ', put your files back' : '') + ' and checked your computer.' : 'We have checked your computer.';
     else base = 'We have checked your computer.';
@@ -823,11 +849,13 @@
       const s = before.src === 'launch' ? 'taken at app launch' : before.src === 'start' ? 'taken at job start' : 'taken';
       extra.push({ k: 'Before readings', v: s + (before.at ? ' ' + whenStr(before.at) : '') });
     } else if (rec) extra.push({ k: 'Before readings', v: 'not taken' });
+    // A scan that could not make all of its checks says so beside its score.
+    const gap = (x) => (x && x.incomplete === true ? ', scan incomplete' + (x.notChecked > 0 ? ' (' + plural(x.notChecked, 'check') + ' could not be run)' : '') : '');
     if (scanBefore || scanAfter) {
-      const sf = (x) => x.score + '/100, ' + plural(x.critical || 0, 'critical') + ', ' + plural(x.warning || 0, 'warning');
+      const sf = (x) => x.score + '/100, ' + plural(x.critical || 0, 'critical') + ', ' + plural(x.warning || 0, 'warning') + gap(x);
       const cats = scanNow && isObj(scanNow.cats) ? Object.keys(scanNow.cats).map((k) => k + ' ' + scanNow.cats[k]).join(', ') : '';
       extra.push({ k: 'Issue Scan', v: (scanBefore ? sf(scanBefore) + (scanBefore.late ? ' (run after work had started)' : '') : 'not run at the start') + (scanAfter ? ' → ' + sf(scanAfter) : '') + (cats ? ' · ' + cats : '') });
-    } else if (isObj(live.scan)) extra.push({ k: 'Issue Scan', v: live.scan.score + '/100, ' + plural(live.scan.critical || 0, 'critical') + ', ' + plural(live.scan.warning || 0, 'warning') + ' (last scan, not part of a job)' });
+    } else if (isObj(live.scan)) extra.push({ k: 'Issue Scan', v: live.scan.score + '/100, ' + plural(live.scan.critical || 0, 'critical') + ', ' + plural(live.scan.warning || 0, 'warning') + gap(live.scan) + ' (last scan, not part of a job)' });
     if (rec) extra.push({ k: 'Restore point', v: priv.restorePoint || repairs.some((r) => r.a === 'restorepoint' && r.ok) ? 'made' : 'not made by the app' });
     {
       let v;

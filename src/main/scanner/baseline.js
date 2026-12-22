@@ -16,10 +16,13 @@ const GROUPS = [
   { id: 'extra', title: 'Also worth having' },
 ];
 
+// The judgements are the Issue Scanner's own (rules.js), so this card, the
+// findings list and the customer report cannot disagree about the same facts.
+const rules = require('./rules');
+
 const DISCLAIMER = 'This is a check of the settings on this one PC. It is not a Cyber Essentials certificate.';
 const UPDATE_MAX_DAYS = 40; // one monthly release plus the 14 days Cyber Essentials allows
 const SIG_MAX_DAYS = 7;
-const WIN10_END = Date.UTC(2025, 9, 14);
 const DAY = 86400000;
 
 const num = (v) => { const n = Number(v); return v === null || v === undefined || v === '' || !Number.isFinite(n) ? null : n; };
@@ -36,7 +39,7 @@ const daysWord = (n) => (n === 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days 
 function evaluate(data, opts) {
   const d = obj(data);
   const o = obj(opts);
-  const now = Number.isFinite(Number(o.now)) ? Number(o.now) : Date.now();
+  const now = o.now != null && Number.isFinite(Number(o.now)) ? Number(o.now) : Date.now();
   const sys = obj(d.system);
   const sec = obj(d.security);
   const net = obj(d.net);
@@ -44,18 +47,28 @@ function evaluate(data, opts) {
   const add = (group, key, label, state, found, fix) => rows.push({ group, key, label, state, found: found || '', fix: state === 'pass' ? '' : (fix || '') });
 
   // ---- Firewall ----
-  // PowerShell sends a one-item list as a bare string.
-  const fwOff = typeof sec.firewallDisabled === 'string' && sec.firewallDisabled.trim() ? [sec.firewallDisabled] : sec.firewallDisabled;
-  if (Array.isArray(fwOff)) {
-    const off = fwOff.map((x) => clean(x, 12)).filter((x) => /^(Domain|Private|Public)$/i.test(x));
-    if (!fwOff.length) add('firewall', 'firewall', 'Windows Firewall', 'pass', 'On for every network type');
-    else add('firewall', 'firewall', 'Windows Firewall', 'fail', `Off for: ${off.length ? off.join(', ') : 'at least one network type'}`, 'Switch it back on in Windows Security, unless another firewall product has taken over.');
-  } else add('firewall', 'firewall', 'Windows Firewall', 'unchecked', 'Could not be read', 'Check Windows Security, Firewall and network protection.');
+  // Off for a network type fails. On, but letting every incoming connection in,
+  // fails too (it blocks nothing), unless another security product is running.
+  // A scan that did not read the incoming rule cannot pass the row.
+  const fw = rules.firewallState(d);
+  const fwNames = (list) => list.map((x) => clean(x, 12)).filter((x) => /^(Domain|Private|Public)$/i.test(x));
+  if (!fw.read) add('firewall', 'firewall', 'Windows Firewall', 'unchecked', 'Could not be read', 'Check Windows Security, Firewall and network protection.');
+  else if (fw.off.length) add('firewall', 'firewall', 'Windows Firewall', 'fail', `Off for: ${fwNames(fw.off).length ? fwNames(fw.off).join(', ') : 'at least one network type'}`, 'Switch it back on in Windows Security, unless another firewall product has taken over.');
+  else if (fw.open.length && !fw.otherAv) add('firewall', 'firewall', 'Windows Firewall', 'fail', `On, but it lets every incoming connection in for: ${fwNames(fw.open).join(', ') || 'at least one network type'}`, 'Set Windows Firewall back to blocking incoming connections that no rule allows (its default).');
+  else if (fw.open.length) add('firewall', 'firewall', 'Windows Firewall', 'pass', `On. It lets every incoming connection in for: ${fwNames(fw.open).join(', ') || 'at least one network type'}. Another security product is running and may have its own firewall`);
+  else if (!fw.detail) add('firewall', 'firewall', 'Windows Firewall', 'unchecked', 'On; whether incoming connections are blocked could not be read', 'Scan again with this version of TM Toolset, or check Windows Security, Firewall and network protection.');
+  else if (fw.unsure) add('firewall', 'firewall', 'Windows Firewall', 'unchecked', 'Could not be read for every network type', 'Check Windows Security, Firewall and network protection.');
+  else add('firewall', 'firewall', 'Windows Firewall', 'pass', 'On for every network type');
 
   // ---- Secure settings ----
-  const uac = num(sec.uac);
-  if (uac === 1) add('config', 'uac', 'User Account Control', 'pass', 'On');
-  else if (uac === 0) add('config', 'uac', 'User Account Control', 'fail', 'Switched off', 'Switch User Account Control back on (search for "UAC" in the Start menu).');
+  // "On" is not enough: set to never ask an administrator, it stops nothing.
+  const uac = rules.uacState(d).state;
+  const UAC_FIX = 'Put User Account Control back to its default level (search for "UAC" in the Start menu).';
+  if (uac === 'on') add('config', 'uac', 'User Account Control', 'pass', 'On');
+  else if (uac === 'no-dim') add('config', 'uac', 'User Account Control', 'pass', 'On. It asks without dimming the screen');
+  else if (uac === 'off') add('config', 'uac', 'User Account Control', 'fail', 'Switched off', 'Switch User Account Control back on (search for "UAC" in the Start menu).');
+  else if (uac === 'never-asks') add('config', 'uac', 'User Account Control', 'fail', 'On, but administrators are never asked before changes are made', UAC_FIX);
+  else if (uac === 'on-unknown') add('config', 'uac', 'User Account Control', 'unchecked', 'On; how often it asks could not be read', 'Scan again with this version of TM Toolset, or check the slider (search for "UAC" in the Start menu).');
   else add('config', 'uac', 'User Account Control', 'unchecked', 'Could not be read');
 
   if (net.smb1 === false) add('config', 'smb1', 'Old file sharing (SMB 1)', 'pass', 'Off');
@@ -63,20 +76,42 @@ function evaluate(data, opts) {
   else add('config', 'smb1', 'Old file sharing (SMB 1)', 'unchecked', 'Could not be read');
 
   // ---- Security updates ----
-  const build = num(sys.buildNumber);
-  const supportEnd = o.supportEnd ? Date.parse(o.supportEnd) : NaN;
+  // rules.windowsSupport holds the dates. A build or an edition it does not know
+  // is "not checked", never the dates of the nearest release. Windows 10 22H2
+  // only gets updates when it is enrolled in Extended Security Updates, which a
+  // scan cannot see, so that row cannot pass or fail.
+  const sup = rules.windowsSupport(sys, now);
+  const day = (ymd) => ukDate(Date.parse(ymd + 'T00:00:00Z'));
   const osName = clean(sys.caption, 40).replace(/^Microsoft\s+/i, '') || 'Windows';
+  // An explicit date from the caller still wins (older callers passed one).
+  const supportEnd = o.supportEnd ? Date.parse(o.supportEnd) : NaN;
   if (Number.isFinite(supportEnd)) {
     if (supportEnd > now) add('updates', 'supported', 'Windows still supported', 'pass', `${osName}${sys.displayVersion ? ' ' + clean(sys.displayVersion, 8) : ''}, supported until ${ukDate(supportEnd)}`);
     else add('updates', 'supported', 'Windows still supported', 'fail', `Support for this version ended on ${ukDate(supportEnd)}`, 'Install the latest Windows feature update, or upgrade or replace the PC.');
-  } else if (/server|LTS[CB]/i.test(str(sys.caption))) {
+  } else if (sup.kind === 'server' || sup.kind === 'ltsc') {
     // Server and long-term servicing editions keep their own, longer dates.
     add('updates', 'supported', 'Windows still supported', 'unchecked', `${osName}. This edition has its own support dates`, 'Check Microsoft\'s support dates for this exact edition.');
-  } else if (build !== null && build > 0 && build < 10240) {
+  } else if (sup.kind === 'old') {
     add('updates', 'supported', 'Windows still supported', 'fail', `${osName}. Support ended years ago`, 'Replace the PC, or do a clean install of a supported Windows if the hardware is good enough.');
-  } else if (build !== null && build > 0 && build < 22000) {
-    add('updates', 'supported', 'Windows still supported', 'fail', `${osName}. Support ended on ${ukDate(WIN10_END)}`, 'Upgrade to Windows 11 if the PC is eligible, replace it, or confirm it is enrolled in Extended Security Updates.');
-  } else add('updates', 'supported', 'Windows still supported', 'unchecked', 'Support dates not known yet', clean(o.unknownFix, 200) || 'Open the Boot drive tab once while online, then scan again.');
+  } else if (sup.kind === 'win10' && sup.status === 'esu-only') {
+    add('updates', 'supported', 'Windows still supported', 'unchecked',
+      `${osName}. Free security updates ended on ${day(sup.end)}. It still gets them until ${day(sup.esuUntil)} only if it is enrolled in Extended Security Updates, which this check cannot see`,
+      'Look in Settings, Update & Security, Windows Update to see whether this PC is enrolled. Upgrade to Windows 11 if the PC is eligible, or plan a replacement.');
+  } else if (sup.kind === 'win10') {
+    add('updates', 'supported', 'Windows still supported', 'fail',
+      sup.build === rules.WIN10_ESU_BUILD
+        ? `${osName}. Support ended on ${day(sup.end)}, and Extended Security Updates for home users ended on ${day(rules.WIN10_ESU_END)}`
+        : `${osName}. Support ended on ${day(sup.end)}`,
+      'Upgrade to Windows 11 if the PC is eligible, or replace it.');
+  } else if ((sup.kind === 'win11' || sup.kind === 'win10') && sup.status === 'supported') {
+    add('updates', 'supported', 'Windows still supported', 'pass', `${osName}${sys.displayVersion ? ' ' + clean(sys.displayVersion, 8) : ''}, supported until ${day(sup.end)}`);
+  } else if (sup.kind === 'win11' && sup.status === 'ended') {
+    add('updates', 'supported', 'Windows still supported', 'fail', `Support for this version ended on ${day(sup.end)}`, 'Install the latest Windows feature update, or upgrade or replace the PC.');
+  } else if (sup.kind === 'win11' && sup.why === 'edition') {
+    add('updates', 'supported', 'Windows still supported', 'unchecked', 'Support dates not known for this edition of Windows 11', 'Check Microsoft\'s support dates for this exact edition.');
+  } else if (sup.kind === 'win11') {
+    add('updates', 'supported', 'Windows still supported', 'unchecked', 'Support dates not known for this build of Windows 11', clean(o.unknownFix, 200) || 'This Windows release may be newer than this version of TM Toolset knows. Check its support dates on Microsoft\'s website.');
+  } else add('updates', 'supported', 'Windows still supported', 'unchecked', 'The Windows version could not be read', 'Check Settings, System, About, then Microsoft\'s support dates.');
 
   const hot = d.lastHotfix ? Date.parse(d.lastHotfix) : NaN;
   if (Number.isFinite(hot) && hot <= now + DAY) {
@@ -90,26 +125,19 @@ function evaluate(data, opts) {
   else add('updates', 'reboot', 'No restart waiting', 'unchecked', 'Could not be read');
 
   // ---- Malware protection ----
-  // SecurityCenter2 productState: 0x1000 = real-time protection on, 0x10 = definitions out of date.
-  const avs = (Array.isArray(sec.avProducts) ? sec.avProducts : (sec.avProducts ? [sec.avProducts] : []))
-    .filter((a) => a && typeof a === 'object' && str(a.name));
-  const active = avs.filter((a) => ((num(a.state) || 0) & 0x1000) !== 0);
-  const isDefender = (a) => /defender/i.test(str(a.name));
-  const third = active.filter((a) => !isDefender(a));
-  const defenderOn = sec.defenderRTP === true || active.some(isDefender);
-  let avName = '';
-  if (third.length) avName = clean(third[0].name, 40);
-  else if (defenderOn) avName = 'Microsoft Defender';
-
-  if (avName) add('malware', 'antivirus', 'Antivirus running', 'pass', `${avName}, real-time protection on`);
-  else if (sec.defenderRTP === false || (avs.length && !active.length)) add('malware', 'antivirus', 'Antivirus running', 'fail', 'No antivirus is protecting this PC in real time', 'Switch Microsoft Defender back on, or install and activate the antivirus the client pays for.');
+  // rules.antivirusState: a Defender that did not answer is never read as "on".
+  // With the list of products read and none running it is a fail; with nothing
+  // read at all it is "not checked".
+  const av = rules.antivirusState(d);
+  const avName = clean(av.name, 40);
+  if (av.state === 'on') add('malware', 'antivirus', 'Antivirus running', 'pass', `${avName || 'Antivirus'}, real-time protection on`);
+  else if (av.state === 'off') add('malware', 'antivirus', 'Antivirus running', 'fail', av.why === 'no-answer' ? 'Microsoft Defender did not answer and no other antivirus is running' : 'No antivirus is protecting this PC in real time', 'Switch Microsoft Defender back on, or install and activate the antivirus the client pays for.');
   else add('malware', 'antivirus', 'Antivirus running', 'unchecked', 'Could not be read', 'Check Windows Security, Virus and threat protection.');
 
-  if (third.length) {
-    const stale = ((num(third[0].state) || 0) & 0x10) !== 0;
-    if (stale) add('malware', 'definitions', 'Antivirus up to date', 'fail', `${avName} reports it is out of date`, 'Open the antivirus and update it.');
+  if (av.others.length) {
+    if (av.othersStale) add('malware', 'definitions', 'Antivirus up to date', 'fail', `${avName} reports it is out of date`, 'Open the antivirus and update it.');
     else add('malware', 'definitions', 'Antivirus up to date', 'pass', `${avName} reports it is up to date`);
-  } else if (defenderOn) {
+  } else if (av.defenderOn) {
     const age = num(sec.defenderSigAgeDays);
     if (age === null || age < 0 || age > 3650) add('malware', 'definitions', 'Antivirus up to date', 'unchecked', 'Could not be read');
     else if (age < SIG_MAX_DAYS) add('malware', 'definitions', 'Antivirus up to date', 'pass', `Updated ${daysWord(Math.floor(age))}`);
@@ -125,10 +153,14 @@ function evaluate(data, opts) {
     'Check by hand: everyday accounts are not administrators, old accounts are removed, email and cloud sign-ins use a second step, and the router has its own password.');
 
   // ---- Extra ----
-  const bl = obj(d.bitlocker);
-  const prot = str(bl.protection);
-  if (/^(on|1)$/i.test(prot)) add('extra', 'encryption', 'Drive encryption', 'pass', 'BitLocker is on for the Windows drive');
-  else if (/^(off|0)$/i.test(prot)) add('extra', 'encryption', 'Drive encryption', 'fail', 'The Windows drive is not encrypted', 'Switch on BitLocker or Device encryption, and keep the recovery key somewhere safe first. Most important on laptops.');
+  // "Could not be read" is never "not encrypted" (rules.bitlockerState).
+  const bl = rules.bitlockerState(d).state;
+  const BL_FIX = 'Switch on BitLocker or Device encryption, and keep the recovery key somewhere safe first. Most important on laptops.';
+  if (bl === 'on') add('extra', 'encryption', 'Drive encryption', 'pass', 'BitLocker is on for the Windows drive');
+  else if (bl === 'suspended') add('extra', 'encryption', 'Drive encryption', 'fail', 'The Windows drive is encrypted, but protection is switched off', 'Switch BitLocker protection back on (resume it), and keep the recovery key somewhere safe.');
+  else if (bl === 'none') add('extra', 'encryption', 'Drive encryption', 'fail', 'The Windows drive is not encrypted', BL_FIX);
+  else if (bl === 'off') add('extra', 'encryption', 'Drive encryption', 'fail', 'BitLocker protection is off for the Windows drive', BL_FIX);
+  else if (bl === 'changing') add('extra', 'encryption', 'Drive encryption', 'unchecked', 'BitLocker is still encrypting or decrypting the drive', 'Let it finish, then scan again.');
   else add('extra', 'encryption', 'Drive encryption', 'unchecked', 'Could not be read');
 
   const core = rows.filter((r) => r.group !== 'extra' && r.group !== 'access');

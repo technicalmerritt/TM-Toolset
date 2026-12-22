@@ -53,6 +53,10 @@
     return false;
   }
 
+  // The most a drive with a pending or uncorrectable sector (or an NVMe media
+  // error) can score: the top of the Caution band, so it is never "Healthy".
+  const BAD_SECTOR_CAP = 84;
+
   // ---- Health %: data-integrity focused ----
   function healthPct(dr, m) {
     const nv = dr.nvme;
@@ -66,6 +70,8 @@
       if (num(nv.spareThreshold) > 0 && num(nv.availableSpare) <= num(nv.spareThreshold)) h = Math.min(h, 20);
       if (num(nv.availableSpare) <= 0) h = Math.min(h, 10);
       if (num(nv.mediaErrors) > 0) h -= Math.min(45, 10 + num(nv.mediaErrors));
+      // Any media error is lost or unreadable data: never Healthy (84 is the top of Caution).
+      if (num(nv.mediaErrors) > 0) h = Math.min(h, BAD_SECTOR_CAP);
       if (num(nv.criticalWarning) !== 0) h = Math.min(h, 25);
       const hs = (dr.health || '').toLowerCase();
       if (hs && hs !== 'healthy') h = Math.min(h, 40);
@@ -93,6 +99,10 @@
       }
     }
     h -= num(dr.wearPct);
+    // Any pending (197) or uncorrectable (198, 187) sector is a sector the drive
+    // could not read: never Healthy, however few there are. The sums above still
+    // lower the figure further as the count grows.
+    if (pend > 0 || unc > 0) h = Math.min(h, BAD_SECTOR_CAP);
     if (hs && hs !== 'healthy') h = Math.min(h, 40);
     return Math.max(1, Math.min(100, Math.round(h)));
   }
@@ -139,6 +149,24 @@
     return { pct, label: pct == null ? (placeholder ? 'Can’t read' : 'Unknown') : bandLabel(pct), known, placeholder };
   }
 
+  // The grade for the few drive facts another tab holds (the Issue Scanner):
+  // Windows' own health word, estimated wear, and the SMART sector counts. It
+  // runs the same sums as healthPct, so the scanner names the grade Drive Health
+  // would give the same facts and never keeps a copy of the sums.
+  // facts: { health, wearPct, reallocated, pending, offlineUncorrectable, reportedUncorrectable }
+  function gradeFacts(facts) {
+    const f = facts && typeof facts === 'object' ? facts : {};
+    const attrs = [];
+    const put = (id, v) => { if (num(v) > 0) attrs.push({ id, raw: num(v) }); };
+    put(5, f.reallocated);
+    put(197, f.pending);
+    put(198, f.offlineUncorrectable);
+    put(187, f.reportedUncorrectable);
+    const dr = { health: typeof f.health === 'string' ? f.health : '', wearPct: Math.max(0, num(f.wearPct)), smartAttributes: attrs };
+    const pct = healthPct(dr, attrMap(dr));
+    return { pct, label: bandLabel(pct), state: stateOf(pct).state };
+  }
+
   // Two readings of the same drive, as { state, pct }: the worse one wins.
   // Unknown never hides a known reading; for the same state, the lower known
   // percentage is kept. Always returns a fresh, cleaned object.
@@ -160,7 +188,7 @@
 
   const api = Object.freeze({
     arr, num, attrMap, rawOf, looksBridged, serialIsPlaceholder, smartIsPlaceholder, smartIsKnown,
-    healthPct, healthClass, bandLabel, stateOf, smart, cleanState, worse,
+    healthPct, healthClass, bandLabel, stateOf, smart, gradeFacts, cleanState, worse, BAD_SECTOR_CAP,
   });
   if (typeof module === 'object' && module && module.exports) module.exports = api;
   if (root) root.TMDriveVerdict = api;

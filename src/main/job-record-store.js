@@ -303,6 +303,14 @@ function cleanScan(raw, limit) {
   // The job's first scan was run after work had started (job-record.js), so
   // the report never shows it as how the PC came in.
   if (own(raw, 'late') === true) out.late = true;
+  // The scan could not make all of its checks (incomplete), how many it could
+  // not make (notChecked), and for Windows 10 22H2 the last day of Extended
+  // Security Updates (esuUntil, a date or ''). A record saved before these
+  // existed reads false, 0 and ''.
+  out.incomplete = own(raw, 'incomplete') === true;
+  out.notChecked = int(own(raw, 'notChecked'), 0, 100) || 0;
+  const esu = own(raw, 'esuUntil');
+  out.esuUntil = typeof esu === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(esu) && Number.isFinite(Date.parse(esu + 'T00:00:00Z')) ? esu : '';
   return out;
 }
 

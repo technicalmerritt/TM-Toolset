@@ -748,8 +748,16 @@ function register(ipcMain, deps) {
     if (computerFacts && (computerFacts.model || computerFacts.serial || computerFacts.windows)) return Object.assign({}, computerFacts);
     try {
       const last = d.scanner && typeof d.scanner.getLastResult === 'function' ? d.scanner.getLastResult() : null;
-      const sys = isObj(last) && isObj(last.sys) ? last.sys : {};
-      return { model: cleanLine([sys.manufacturer, sys.model].filter(isStr).join(' '), 80), serial: cleanLine(sys.serial, 40), windows: cleanLine(sys.os || sys.windows, 80) };
+      // The Issue Scanner keeps what it read under data.system (collect.ps1):
+      // manufacturer, model, serial, caption ("Microsoft Windows 11 Home") and
+      // displayVersion ("24H2").
+      const data = isObj(last) && isObj(last.data) ? last.data : {};
+      const sys = isObj(data.system) ? data.system : {};
+      return {
+        model: cleanLine([sys.manufacturer, sys.model].filter(isStr).join(' '), 80),
+        serial: cleanLine(sys.serial, 40),
+        windows: cleanLine([sys.caption, sys.displayVersion].filter(isStr).join(' '), 80),
+      };
     } catch { return { model: '', serial: '', windows: '' }; }
   }
   // The report's PC facts: those saved with the job when it was started on

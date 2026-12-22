@@ -61,19 +61,48 @@ function scanFacts(result, rules) {
   if (build >= 10240 && build < 22000 && !/server|LTS[CB]/i.test(caption) && rules && typeof rules.win11Readiness === 'function') {
     try { const v = rules.win11Readiness(data).verdict; if (['ready', 'firmware', 'unsure', 'no'].includes(v)) win11 = v; } catch { win11 = ''; }
   }
-  const avs = (Array.isArray(sec.avProducts) ? sec.avProducts : sec.avProducts ? [sec.avProducts] : []).filter((a) => a && a.name);
-  const activeAv = avs.some((a) => (Number(a.state) & 0x1000) !== 0);
-  const avOff = sec.defenderRTP === false && !activeAv ? true : (sec.defenderRTP === true || activeAv ? false : null);
+  // Antivirus: the Issue Scanner's own answer (rules.antivirusState), so the
+  // report, the findings list and the Security check cannot disagree. null when
+  // it could not be checked: the report then says nothing about it.
+  let avOff = null;
+  if (rules && typeof rules.antivirusState === 'function') {
+    try { avOff = rules.antivirusState(data).avOff; } catch { avOff = null; }
+  } else {
+    const avs = (Array.isArray(sec.avProducts) ? sec.avProducts : sec.avProducts ? [sec.avProducts] : []).filter((a) => a && a.name);
+    const activeAv = avs.some((a) => (Number(a.state) & 0x1000) !== 0);
+    avOff = sec.defenderRTP === false && !activeAv ? true : (sec.defenderRTP === true || activeAv ? false : null);
+  }
+  // A scan that could not make all its checks is marked, with how many, so the
+  // report never calls it a clean bill of health. Worked out again here from the
+  // scan's data, so it does not depend on how the result was stored.
+  let incomplete = result.incomplete === true;
+  let notChecked = Array.isArray(result.notChecked) ? result.notChecked.length : 0;
+  if (rules && typeof rules.notCheckedOf === 'function') {
+    try {
+      const list = rules.notCheckedOf(data);
+      incomplete = list.some((x) => x && x.core === true);
+      notChecked = list.length;
+    } catch { /* keep what the scan itself said */ }
+  }
+  // Windows 10 22H2: the last day of Extended Security Updates while that day is
+  // still ahead, else ''. Never whether this PC is enrolled (a scan cannot tell).
+  let esuUntil = '';
+  if (rules && typeof rules.windowsSupport === 'function') {
+    try { esuUntil = rules.windowsSupport(sys, Date.now()).esuUntil || ''; } catch { esuUntil = ''; }
+  }
+  // Notes about an external or USB drive are not about this PC: not counted.
+  const external = findings.filter((f) => f && f.external === true && f.severity === 'info').length;
   const at = Date.parse(result.generatedAt || '');
   return store.cleanScan({
     at: Number.isFinite(at) ? at : Date.now(),
-    score: result.score, critical: counts.critical || 0, warning: counts.warning || 0, info: counts.info || 0,
+    score: result.score, critical: counts.critical || 0, warning: counts.warning || 0, info: Math.max(0, (counts.info || 0) - external),
     cats,
     eos: findings.some((f) => f && f.category === 'System' && /past end of support/i.test(String(f.title || ''))),
     win11,
     reboot: data.pendingReboot === true ? true : data.pendingReboot === false ? false : null,
     activated: sec.activation == null ? null : Number(sec.activation) === 1,
     avOff,
+    incomplete, notChecked, esuUntil,
   }, Date.now());
 }
 
@@ -256,6 +285,10 @@ function register(ipcMain, deps) {
   }
   const capText = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
+  async function holdClear() {
+    try { return !!(await scamGate()); } catch { return true; }
+  }
+
   ipcMain.handle('report:branding', async () => {
     try {
       const cfg = await readCfg();
@@ -272,6 +305,10 @@ function register(ipcMain, deps) {
           logo: await logoData(cfg, name),
           contact: { phone: capText(h.phone, 40), email: capText(h.email, 80), address: capText(h.address, 160), website: capText(h.website, 80) },
           technician: store.cleanTech(rep.technician),
+          // True while Scam recovery has a job open on this PC (or that could not
+          // be read): the report then never says the PC was "checked it is clear".
+          // One yes/no only: nothing about the job itself leaves Scam recovery.
+          holdClear: await holdClear(),
         },
       };
     } catch {

@@ -126,10 +126,24 @@ function classifyCpu(name) {
   return UNSURE('This processor was not recognised. Check Microsoft\'s lists', REQS_URL);
 }
 
+// PowerShell sends a list of one as a bare object, so a single volume or disk
+// must still be read as a list.
+const listOf = (v) => (Array.isArray(v) ? v : v && typeof v === 'object' ? [v] : []);
+
+// The Windows volume: the one the collector marked (isSystem) when it marks any,
+// else the system drive letter, else C:. Never "the first one in the list".
 function systemVolume(volumes, systemDrive) {
-  const list = Array.isArray(volumes) ? volumes : [];
+  const list = listOf(volumes).filter((v) => v && typeof v === 'object');
+  if (list.some((v) => typeof v.isSystem === 'boolean')) return list.find((v) => v.isSystem === true) || null;
   const want = (str(systemDrive) || 'C:').slice(0, 2).toUpperCase();
-  return list.find((v) => v && str(v.drive).toUpperCase() === want) || null;
+  return list.find((v) => str(v.drive).toUpperCase() === want) || null;
+}
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+// '2027-10-12' -> '12 October 2027' ('' when it is not a date).
+function longDate(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str(ymd));
+  return m && MONTH_NAMES[Number(m[2]) - 1] ? `${Number(m[3])} ${MONTH_NAMES[Number(m[2]) - 1]} ${m[1]}` : '';
 }
 
 function row(key, label, state, found, fix, extra) {
@@ -137,7 +151,11 @@ function row(key, label, state, found, fix, extra) {
 }
 
 // data = the scanner's collected object ({ system, volumes, physicalDisks }).
-function assess(data) {
+// opts.esuUntil: the last day of Windows 10 Extended Security Updates
+// ('YYYY-MM-DD') when this PC's Windows can still be enrolled in them, else
+// nothing. The date is held in rules.js; it is only worded here.
+function assess(data, opts) {
+  const esuUntil = longDate(opts && opts.esuUntil);
   const d = data && typeof data === 'object' ? data : {};
   const sys = d.system && typeof d.system === 'object' ? d.system : {};
   const rows = [];
@@ -166,10 +184,15 @@ function assess(data) {
   else rows.push(row('ram', 'Memory', 'fail', `${Math.round(ram * 10) / 10} GB`, 'Windows 11 needs 4 GB. Add memory if this model allows it.', { hard: true }));
 
   // Storage: the physical system disk if known, else the system volume.
-  const disks = Array.isArray(d.physicalDisks) ? d.physicalDisks : [];
-  const sysDisk = disks.find((x) => x && x.isSystem === true);
-  const diskGB = sysDisk ? num(sysDisk.sizeGB) : null;
+  // The disk the Windows volume is on when the collector says which, else the
+  // disk it marked as the system disk. An external disk is never picked just
+  // because it is first in the list.
+  const disks = listOf(d.physicalDisks).filter((x) => x && typeof x === 'object');
   const vol = systemVolume(d.volumes, sys.systemDrive);
+  const diskNo = (v) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null);
+  const volDisk = vol ? diskNo(vol.diskNumber) : null;
+  const sysDisk = (volDisk !== null && disks.find((x) => diskNo(x.number) === volDisk)) || disks.find((x) => x.isSystem === true);
+  const diskGB = sysDisk ? num(sysDisk.sizeGB) : null;
   const volGB = vol ? num(vol.sizeGB) : null;
   if (diskGB !== null && diskGB > 0) {
     if (diskGB >= 56) rows.push(row('disk', 'System drive', 'pass', `${Math.round(diskGB)} GB (needs 64 GB)`));
@@ -206,7 +229,13 @@ function assess(data) {
   if (hard.length) {
     verdict = 'no';
     title = already ? 'On Windows 11, but below the requirements' : 'Not eligible for Windows 11';
-    summary = `Does not meet: ${names(hard)}.` + (already ? ' Windows 11 is installed anyway, so it may stop receiving updates.' : ' Options: replace the PC, or keep Windows 10 with Extended Security Updates.');
+    summary = `Does not meet: ${names(hard)}.` + (already
+      ? ' Windows 11 is installed anyway, so it may stop receiving updates.'
+      // Extended Security Updates: Windows 10 22H2 only, only for a PC that is
+      // enrolled, and only until the date rules.js holds.
+      : esuUntil
+        ? ` Options: replace the PC, or keep Windows 10 on Extended Security Updates, which only cover a PC that is enrolled and end on ${esuUntil}.`
+        : ' The lasting option is to replace the PC.');
   } else if (unsure.length) {
     verdict = 'unsure';
     title = 'Could not tell yet';

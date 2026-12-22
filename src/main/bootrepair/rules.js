@@ -205,16 +205,23 @@ function cleanHealth(h) {
 // ever make the verdict worse: worseHealth keeps the worse of the two.
 function cleanHint(h) { return h && typeof h === 'object' ? cleanHealth(h) : null; }
 function worseHealth(a, b) { return cleanHealth(driveVerdict.worse(cleanHealth(a), b ? cleanHealth(b) : null)); }
-// The plan's warning (and the start confirmation's line) for a failing drive. A
-// repair is not blocked: the technician decides.
+// The plan's warning (and the start confirmation's line) for a failing drive,
+// and for one graded Caution ("worn"): a drive with a pending or uncorrectable
+// sector is never Healthy (drive-verdict.js), so it arrives here as worn at
+// best. A repair is not blocked: the technician decides.
 function healthWarning(h) {
   const c = cleanHealth(h);
+  if (c.state === 'worn') {
+    return 'This drive is graded Caution' + (c.pct >= 0 ? ' (' + c.pct + '% health left)' : '')
+      + '. Copy the customer\'s data off first: a boot repair writes to the drive, and a drive with bad sectors or heavy wear can fail partway.';
+  }
   if (c.state !== 'failing') return '';
   return (c.pct >= 0 ? 'This drive is failing (' + c.pct + '% health left).' : 'Windows reports this drive as failing.')
     + ' Copy the customer\'s data off first: a boot repair writes to the drive and could fail partway on a failing drive.';
 }
 function healthConfirm(h) {
   const c = cleanHealth(h);
+  if (c.state === 'worn') return 'Warning: this drive is graded Caution' + (c.pct >= 0 ? ' (' + c.pct + '% health left)' : '') + '. Copy the customer\'s data off first.';
   if (c.state !== 'failing') return '';
   return 'Warning: ' + (c.pct >= 0 ? 'this drive is failing (' + c.pct + '% health left).' : 'Windows reports this drive as failing.') + ' Copy the customer\'s data off first.';
 }

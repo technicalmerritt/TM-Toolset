@@ -49,20 +49,16 @@ function ukDay(ms) {
 }
 
 // The last day of security updates for this PC's Windows 11 release, from the
-// table rules.js already keeps (win11Release). Server, LTSC/LTSB and Windows 10
-// get none here: baseline.js words those itself.
-function supportFor(sys) {
-  const s = obj(sys);
-  const build = Number(s.buildNumber);
-  const caption = str(s.caption);
-  if (!Number.isFinite(build) || build < 22000 || /server|LTS[CB]/i.test(caption)) return { end: '', newer: false };
-  const rel = rules.win11Release(build);
-  if (!rel) return { end: '', newer: true };
-  const long = /enterprise|education/i.test(caption) && !/pro\s+education/i.test(caption);
-  return { end: (long ? rel.endLong : rel.end) + 'T23:59:59Z', newer: false };
+// one place that holds the dates (rules.windowsSupport). Server, LTSC/LTSB and
+// Windows 10 get no date here: baseline.js words those itself. `newer` is true
+// for a Windows 11 build the table does not list: no date is claimed for it.
+function supportFor(sys, now) {
+  const sup = rules.windowsSupport(obj(sys), now);
+  if (sup.kind !== 'win11') return { end: '', newer: false, status: sup.status, kind: sup.kind };
+  return { end: sup.end ? sup.end + 'T23:59:59Z' : '', newer: sup.status === 'unknown' && sup.why === 'build', status: sup.status, kind: sup.kind };
 }
 
-const UNKNOWN_FIX = 'This Windows release is newer than this version of TM Toolset knows. Check its support dates on Microsoft\'s website.';
+const UNKNOWN_FIX = 'This Windows release may be newer than this version of TM Toolset knows. Check its support dates on Microsoft\'s website.';
 
 // When the scan ran (collect.ps1's generatedAt), so the date on the note and the
 // handout, and the "days ago" ages, are those of the scan and not of the moment
@@ -78,16 +74,19 @@ function buildCards(result, now) {
   const data = obj(obj(result).data);
   const sys = obj(data.system);
   const at = Number.isFinite(Number(now)) ? Number(now) : scanTime(result);
-  const sup = supportFor(sys);
-  const w = win11.assess(data);
-  const b = baseline.evaluate(data, { now: at, supportEnd: sup.end || undefined, unknownFix: sup.newer ? UNKNOWN_FIX : undefined });
+  const sup = supportFor(sys, at);
+  const w = win11.assess(data, { esuUntil: rules.windowsSupport(sys, at).esuUntil });
+  // baseline.js reads the support dates from rules.js itself, as the findings do.
+  const b = baseline.evaluate(data, { now: at, unknownFix: sup.newer ? UNKNOWN_FIX : undefined });
 
   // The line under the card title: "Windows 10 Home 22H2 · support has ended".
   const osName = line(sys.caption, 60).replace(/^Microsoft\s+/i, '');
   const ver = line(sys.displayVersion, 8);
   const supRow = b.rows.find((r) => r.key === 'supported');
   let support = '';
-  if (sup.end) support = Date.parse(sup.end) > at ? 'supported until ' + ukDay(Date.parse(sup.end)) : 'support has ended';
+  if (sup.end) support = sup.status === 'supported' ? 'supported until ' + ukDay(Date.parse(sup.end)) : 'support has ended';
+  // Windows 10 22H2: true whether or not the PC is enrolled in Extended Security Updates.
+  else if (sup.status === 'esu-only') support = 'free security updates have ended';
   else if (supRow && supRow.state === 'fail') support = 'support has ended';
   const osLine = [osName ? osName + (ver ? ' ' + ver : '') : '', support].filter(Boolean).join(' · ');
 
