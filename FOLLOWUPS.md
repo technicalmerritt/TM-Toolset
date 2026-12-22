@@ -4934,7 +4934,7 @@ largely rewritten. Section 42 is on `claude/repair-files`.
   `win11.js`, `scan.js`, `scanner.js` and `report-build.js`, and check
   `test/scanner/dates-0941.test.js` against its wording.
 
-## 46. Drive Health: say why a figure is low (branch `fix/drive-health-reasons`)
+## 46. Drive Health: say why a figure is low (0.94.2)
 
 An NVMe drive read 25% here and 35% in Hard Disk Sentinel. Both were reacting to
 the drive's own critical warning 0x04 ("reliability has been degraded"). Each app
@@ -4947,6 +4947,8 @@ gives that warning a fixed figure, so neither percentage is a measurement.
 - A temperature warning on its own is Caution, not Failing.
 - Spare space under 85% but above the drive's limit is Caution (was ignored).
 - "Reported status" is now "Status in Windows".
+- The three buttons on each drive card are solid orange (owner approved the
+  sample, 22 December 2026).
 - **Still to do:** SATA SSD wear comes only from Windows' counter. The drive's own
   life-left attributes (231, 233, 202, 177, 173, 169) are listed but not used, and
   they mean different things by maker. Needs a table by maker, from smartmontools.

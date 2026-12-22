@@ -702,8 +702,8 @@
     const btnRow = el('div', 'drive-tests__btns');
     const resBox = el('div', 'drive-tests__box');
     resBox.hidden = true;
-    const bSurface = el('button', 'btn btn--ghost btn--sm', 'Surface read test');
-    const bCap = el('button', 'btn btn--ghost btn--sm', 'Capacity test');
+    const bSurface = el('button', 'btn btn--primary btn--sm', 'Surface read test');
+    const bCap = el('button', 'btn btn--primary btn--sm', 'Capacity test');
     bSurface.type = 'button'; bCap.type = 'button';
     bSurface.addEventListener('click', () => runTest(dr, 'surface', bSurface, resBox));
     bCap.addEventListener('click', () => startCapacityUI(dr, bCap, resBox));
@@ -711,7 +711,7 @@
     // Send just THIS drive to a Syncro ticket — so a tech can send a customer's
     // drive without also sending the drives in their own machine.
     if (window.tmSyncroPost) {
-      const bSyncro = el('button', 'btn btn--ghost btn--sm', 'Send to Syncro');
+      const bSyncro = el('button', 'btn btn--primary btn--sm', 'Send to Syncro');
       bSyncro.type = 'button';
       bSyncro.addEventListener('click', () => postWhenReady(bSyncro, 'TM Toolset — Drive Health: ' + (dr.model || ('Disk ' + dr.number)), () => buildOneDriveSyncroHtml(dr)));
       btnRow.append(bSyncro);
