@@ -6099,7 +6099,7 @@ function registerIpc() {
     // Old closed jobs, old case records and any left-over PDF pages: tidied a little after start-up (counts only in the log).
     setTimeout(() => { sc.pruneOnStart().catch(() => {}); }, 8000).unref();
   }
-  const scamGateDep = () => scamGate();
+  const scamGateDep = (o) => scamGate(o);
 
   // ---- Is this PC already in Syncro, and which open ticket is it here for? (no arguments) ----
   require('./syncro-thispc-ipc').register(ipcMain, { syncro, syncroAgent, settings, tmLog });

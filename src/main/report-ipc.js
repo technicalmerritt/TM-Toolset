@@ -285,8 +285,10 @@ function register(ipcMain, deps) {
   }
   const capText = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
+  // quiet: this is only a question, so the log does not say that a Syncro post
+  // was refused when nobody tried to post.
   async function holdClear() {
-    try { return !!(await scamGate()); } catch { return true; }
+    try { return !!(await scamGate({ quiet: true })); } catch { return true; }
   }
 
   ipcMain.handle('report:branding', async () => {

@@ -482,7 +482,8 @@
   // something has tampered with Windows the way malware does. The backup asks
   // about these before it copies browser profiles and Downloads.
   const MALWARE_SIGNS = [
-    'Restrictive policies set on this account',
+    'Restrictive policies set on this PC',
+    'Restrictive policies set on this account', // an older scan, opened again
     'Core Windows startup values have been altered',
     'Executable file association hijacked',
     'Antivirus exclusions in suspicious locations',
@@ -527,8 +528,16 @@
     const age = typeof sec.defenderSigAgeDays === 'number' && Number.isFinite(sec.defenderSigAgeDays) ? sec.defenderSigAgeDays : -1;
     if (sec.defenderRTP === true && sec.defenderAV !== false) {
       if (age < 0) return { product: 'Defender', ok: false, text: 'Check antivirus', kind: 'warn' };
-      return age < 7 ? { product: 'Defender', ok: true, text: 'Defender active, up to date', kind: 'ok' } : { product: 'Defender', ok: false, text: 'Antivirus out of date', kind: 'warn' };
+      // Out of date from more than 7 days, as in the findings list and on the card.
+      return age <= 7 ? { product: 'Defender', ok: true, text: 'Defender active, up to date', kind: 'ok' } : { product: 'Defender', ok: false, text: 'Antivirus out of date', kind: 'warn' };
     }
+    // Defender did not answer but Windows says it is running: on, age not known.
+    if (sec.defenderRTP !== false && avs.some((a) => isDef(a) && on(a))) return { product: 'Defender', ok: false, text: 'Check antivirus', kind: 'warn' };
+    // Defender is off whenever another antivirus is in charge, so "off" with the
+    // list of products not read (collector 2.0 says so) is not "none".
+    const nr = result.data.notRead;
+    const listUnread = !!nr && typeof nr === 'object' && (sec.avProducts == null || !!nr.avProducts);
+    if (sec.defenderRTP === false && listUnread) return { product: '', ok: false, text: 'Antivirus not readable', kind: 'warn' };
     if (sec.defenderRTP === false) return { product: '', ok: false, text: 'No antivirus active', kind: 'bad' };
     return { product: '', ok: false, text: 'Antivirus not readable', kind: 'warn' };
   }

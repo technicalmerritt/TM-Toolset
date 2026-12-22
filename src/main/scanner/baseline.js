@@ -21,8 +21,8 @@ const GROUPS = [
 const rules = require('./rules');
 
 const DISCLAIMER = 'This is a check of the settings on this one PC. It is not a Cyber Essentials certificate.';
-const UPDATE_MAX_DAYS = 40; // one monthly release plus the 14 days Cyber Essentials allows
-const SIG_MAX_DAYS = 7;
+// The limits are the findings list's own (rules.js), so the two cannot differ.
+const { UPDATE_MAX_DAYS, SIG_MAX_DAYS } = rules;
 const DAY = 86400000;
 
 const num = (v) => { const n = Number(v); return v === null || v === undefined || v === '' || !Number.isFinite(n) ? null : n; };
@@ -93,6 +93,11 @@ function evaluate(data, opts) {
     add('updates', 'supported', 'Windows still supported', 'unchecked', `${osName}. This edition has its own support dates`, 'Check Microsoft\'s support dates for this exact edition.');
   } else if (sup.kind === 'old') {
     add('updates', 'supported', 'Windows still supported', 'fail', `${osName}. Support ended years ago`, 'Replace the PC, or do a clean install of a supported Windows if the hardware is good enough.');
+  } else if (sup.kind === 'win10' && sup.status === 'esu-only' && sup.esu === 'org') {
+    // Enterprise and Education: only an organisation can buy the updates.
+    add('updates', 'supported', 'Windows still supported', 'unchecked',
+      `${osName}. Free security updates ended on ${day(sup.end)}. This edition only still gets them if an organisation has bought Extended Security Updates for it (until ${day(rules.WIN10_ESU_ORG_END)} at the latest), which this check cannot see`,
+      'Ask whoever manages this PC whether Extended Security Updates have been bought for it. Upgrade to Windows 11 if the PC is eligible, or plan a replacement.');
   } else if (sup.kind === 'win10' && sup.status === 'esu-only') {
     add('updates', 'supported', 'Windows still supported', 'unchecked',
       `${osName}. Free security updates ended on ${day(sup.end)}. It still gets them until ${day(sup.esuUntil)} only if it is enrolled in Extended Security Updates, which this check cannot see`,
@@ -100,8 +105,10 @@ function evaluate(data, opts) {
   } else if (sup.kind === 'win10') {
     add('updates', 'supported', 'Windows still supported', 'fail',
       sup.build === rules.WIN10_ESU_BUILD
-        ? `${osName}. Support ended on ${day(sup.end)}, and Extended Security Updates for home users ended on ${day(rules.WIN10_ESU_END)}`
-        : `${osName}. Support ended on ${day(sup.end)}`,
+        ? `${osName}. Support ended on ${day(sup.end)}, and Extended Security Updates ${sup.edition === 'long' ? 'for organisations' : 'for home users'} ended on ${day(sup.edition === 'long' ? rules.WIN10_ESU_ORG_END : rules.WIN10_ESU_END)}`
+        : sup.end
+          ? `${osName}. This version stopped getting security updates on ${day(sup.end)}`
+          : `${osName}. This version stopped getting security updates before ${day(rules.WIN10_END)}`,
       'Upgrade to Windows 11 if the PC is eligible, or replace it.');
   } else if ((sup.kind === 'win11' || sup.kind === 'win10') && sup.status === 'supported') {
     add('updates', 'supported', 'Windows still supported', 'pass', `${osName}${sys.displayVersion ? ' ' + clean(sys.displayVersion, 8) : ''}, supported until ${day(sup.end)}`);
@@ -132,6 +139,7 @@ function evaluate(data, opts) {
   const avName = clean(av.name, 40);
   if (av.state === 'on') add('malware', 'antivirus', 'Antivirus running', 'pass', `${avName || 'Antivirus'}, real-time protection on`);
   else if (av.state === 'off') add('malware', 'antivirus', 'Antivirus running', 'fail', av.why === 'no-answer' ? 'Microsoft Defender did not answer and no other antivirus is running' : 'No antivirus is protecting this PC in real time', 'Switch Microsoft Defender back on, or install and activate the antivirus the client pays for.');
+  else if (av.why === 'off-unread') add('malware', 'antivirus', 'Antivirus running', 'unchecked', 'Microsoft Defender is off, and whether another antivirus is running could not be read', 'Check Windows Security, Virus and threat protection.');
   else add('malware', 'antivirus', 'Antivirus running', 'unchecked', 'Could not be read', 'Check Windows Security, Virus and threat protection.');
 
   if (av.others.length) {
@@ -140,7 +148,7 @@ function evaluate(data, opts) {
   } else if (av.defenderOn) {
     const age = num(sec.defenderSigAgeDays);
     if (age === null || age < 0 || age > 3650) add('malware', 'definitions', 'Antivirus up to date', 'unchecked', 'Could not be read');
-    else if (age < SIG_MAX_DAYS) add('malware', 'definitions', 'Antivirus up to date', 'pass', `Updated ${daysWord(Math.floor(age))}`);
+    else if (age <= SIG_MAX_DAYS) add('malware', 'definitions', 'Antivirus up to date', 'pass', `Updated ${daysWord(Math.floor(age))}`);
     else add('malware', 'definitions', 'Antivirus up to date', 'fail', `Last updated ${Math.floor(age)} days ago`, 'Open Windows Security and check for protection updates.');
     const dex = obj(d.defenderExclusions);
     if (dex.tamperOff === false) add('malware', 'tamper', 'Tamper Protection', 'pass', 'On');

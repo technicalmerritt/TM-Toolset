@@ -220,6 +220,7 @@ function assess(data, opts) {
 
   const build = num(sys.buildNumber);
   const already = build !== null && build >= 22000;
+  const noVersion = !(build > 0); // not read: the PC may already be on Windows 11
   const hard = rows.filter((r) => r.state === 'fail' && r.hard);
   const firmware = rows.filter((r) => r.state === 'fail' && r.firmware);
   const unsure = rows.filter((r) => r.state === 'unsure');
@@ -239,15 +240,19 @@ function assess(data, opts) {
   } else if (unsure.length) {
     verdict = 'unsure';
     title = 'Could not tell yet';
-    summary = `Check: ${names(unsure)}. Everything else ${firmware.length ? 'passes except ' + names(firmware) + ', which is a BIOS setting' : 'passes'}.`;
+    // "Everything else passes" only when something was read and passed.
+    const passed = rows.some((r) => r.state === 'pass');
+    summary = `Check: ${names(unsure)}.` + (firmware.length
+      ? (passed ? ` Everything else passes except ${names(firmware)}, which is a BIOS setting.` : ` ${names(firmware)} is a BIOS setting to switch on.`)
+      : passed ? ' Everything else passes.' : ' Nothing could be read, so scan again.');
   } else if (firmware.length) {
     verdict = 'firmware';
     title = already ? 'On Windows 11, with one BIOS setting to fix' : 'Ready after one BIOS setting';
     summary = `Switch on ${names(firmware)} in the BIOS, then this PC meets every requirement.`;
   } else {
     verdict = 'ready';
-    title = already ? 'On Windows 11 and meets every requirement' : 'Ready for Windows 11';
-    summary = already ? 'Nothing to do.' : 'This PC meets every requirement. Back up first, then upgrade through Windows Update or the Installation Assistant.';
+    title = already ? 'On Windows 11 and meets every requirement' : noVersion ? 'Meets every Windows 11 requirement' : 'Ready for Windows 11';
+    summary = already ? 'Nothing to do.' : noVersion ? 'This PC meets every requirement. The Windows version could not be read, so check whether it is already on Windows 11.' : 'This PC meets every requirement. Back up first, then upgrade through Windows Update or the Installation Assistant.';
   }
   return { verdict, title, summary, already, rows, listUrl: REQS_URL };
 }

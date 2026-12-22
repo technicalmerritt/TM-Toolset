@@ -220,6 +220,14 @@
         + (fullDay(f.esuUntil) ? ' Extended Security Updates run until ' + fullDay(f.esuUntil) + ' for a PC that is enrolled; the scan cannot tell whether this one is (Settings, Update & Security, Windows Update shows it).' : '')
         + ' Windows 11 check: ' + ({ ready: 'ready', firmware: 'ready after a firmware setting (TPM or Secure Boot)', no: 'not supported', unsure: 'not sure' }[f.win11] || 'not run (no Issue Scan)') + '.',
     },
+    // A Windows 11 release past its own end date (the Issue Scan's "past end of
+    // support"). Unlike Windows 10 the cure is a free update.
+    'win11-old': {
+      tag: 'Keep an eye', cls: 'warn', sev: 2,
+      title: () => 'This version of Windows 11 is out of date',
+      body: () => 'It no longer gets security updates. Updating to the newest version of Windows 11 is free and puts that right. Ask us to do it for you.',
+      tech: (f) => 'Windows 11' + (f.build ? ' (build ' + f.build + ')' : '') + ' is past end of support. Install the latest feature update (Settings, Windows Update).',
+    },
     'av-off': {
       tag: 'Needs attention', cls: 'bad', sev: 3,
       title: () => 'No antivirus is running',
@@ -476,6 +484,8 @@
     }
     if (bat && bat.band === 'replace' && !batReplaced) addAdvice('battery-worn');
     if (isWin10) addAdvice('win10');
+    // Not from the job's first scan alone: the update may have gone on since.
+    else if (build >= 22000 && scanNow && scanNow !== scanBefore && scanNow.eos === true) addAdvice('win11-old');
     if (avNow && avNow.state === 'off') addAdvice('av-off');
     if (activatedNow === false) addAdvice('not-activated');
     if (freeC && ((isNum(freeC.pct) && freeC.pct < 10) || (isNum(freeC.gb) && freeC.gb < 20))) addAdvice('storage-full');
@@ -656,9 +666,10 @@
       // "Checked it is clear" only when the second scan ran, made all of its
       // checks and found no problems, and never while Scam recovery still has a
       // job open on this PC (branding.holdClear, a yes/no from main): the Issue
-      // Scan does not look for what a scammer leaves behind.
+      // Scan does not look for what a scammer leaves behind. It needs a clear
+      // "no" from main: when that could not be read, nothing is claimed.
       const clear = done('rescan') && scanAfter && (scanAfter.critical || 0) + (scanAfter.warning || 0) === 0
-        && scanAfter.incomplete !== true && !(isObj(d.branding) && d.branding.holdClear === true);
+        && scanAfter.incomplete !== true && isObj(d.branding) && d.branding.holdClear === false;
       base = 'We have cleaned up your computer and ' + (clear ? 'checked it is clear.' : done('rescan') ? 'checked it again.' : 'checked it.');
     } else if (jid === 'reinstall') base = done('install') ? 'We have reinstalled Windows' + (done('restore') ? ', put your files back' : '') + ' and checked your computer.' : 'We have checked your computer.';
     else base = 'We have checked your computer.';

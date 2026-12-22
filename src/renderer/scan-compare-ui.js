@@ -38,7 +38,8 @@
 
   function clear() { const b = ensureBox(); if (b) { b.replaceChildren(); b.hidden = true; } }
 
-  // detail: { first: { cats, at }, now: { cats, at } }
+  // detail: { first: { cats, at }, now: { cats, at }, note } (note: the words the
+  // job step shows, numbers and known words only)
   function show(detail) {
     const d = detail || {};
     const first = d.first || {}, now = d.now || {};
@@ -87,7 +88,7 @@
     verdict.appendChild(el('div', 'bios-verdict__txt', head));
     verdict.appendChild(el('p', null, body));
     b.appendChild(verdict);
-    b.appendChild(el('p', 'muted scmp__note', 'The step shows “' + plural(before, 'problem') + ' before, ' + left + ' now”.'));
+    b.appendChild(el('p', 'muted scmp__note', 'The step shows “' + (typeof d.note === 'string' && d.note ? d.note : plural(before, 'problem') + ' before, ' + left + ' now') + '”.'));
     b.hidden = false;
   }
 

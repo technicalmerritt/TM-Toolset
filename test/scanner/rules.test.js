@@ -556,26 +556,29 @@ test('BitLocker: on says save the key now; off is only "not encrypted" when that
   assert.match(f.summary, /Whether the drive itself is encrypted could not be read/);
 });
 
-test('a dirty volume: back up first, the right tool for the Windows drive, and no "next restart" for a data drive', () => {
+test('a dirty volume: back up first, the right tool for the Windows drive, and Windows may check it by itself at the next restart', () => {
   const d = newPc({ dirtyVolumes: ['C:'] });
   let f = find(ev(d), /^Volume marked "dirty": C:$/);
   assert.equal(f.severity, 'warning');
   assert.match(f.recommendation, /^Back up the files on it first\./);
   assert.match(f.recommendation, /TM Toolset → Repairs → Check Disk \(scan\), or the File-system check on this tab/);
   assert.match(f.recommendation, /runs at the next restart/);
-  assert.ok(!/copy the data off before any chkdsk/.test(f.recommendation), 'no drive fault in this scan');
+  assert.ok(!/copy the data off before/.test(f.recommendation), 'no drive fault in this scan');
   assert.ok(!/hibernat/i.test(f.summary + f.recommendation));
-  // A data drive: no restart is needed for it, so none is promised.
+  // A data drive. This test used to say "no next restart" for one. That was
+  // wrong: Windows checks any drive marked this way when the PC next restarts
+  // (Microsoft, "fsutil dirty", read 22 December 2026). chkdsk /f still needs none.
   d.volumes.push({ drive: 'D:', label: 'Data', sizeGB: 931, freeGB: 500, freePct: 54, isSystem: false, diskNumber: 1, external: false });
   d.dirtyVolumes = ['D:'];
   f = find(ev(d), /^Volume marked "dirty": D:$/);
-  assert.ok(!/next restart/.test(f.recommendation), f.recommendation);
+  assert.match(f.recommendation, /Windows may run the check by itself at the next restart\./);
+  assert.ok(!/A repair of that drive/.test(f.recommendation), f.recommendation);
   assert.match(f.recommendation, /For D:, run chkdsk \/f once the data is safe\./);
   // The scan also shows a drive fault: the data comes off before any chkdsk.
   d.dirtyVolumes = ['C:', 'D:'];
   d.failurePredict = [{ instance: 'IDE\\DiskExample\\1', diskNumber: 0, external: false }];
   f = find(ev(d), /^Volume marked "dirty": C:, D:$/);
-  assert.match(f.recommendation, /^Back up the files on them first\. This scan also shows drive faults, so copy the data off before any chkdsk: a repair writes to the drive\./);
+  assert.match(f.recommendation, /^Back up the files on them first\. This scan also shows drive faults, so copy the data off before you restart the PC or run any chkdsk: Windows may run the check by itself at the next restart, and a repair writes to the drive\./);
   // An old scan (no marks): C: is the Windows drive.
   f = find(ev(oldPc({ dirtyVolumes: 'C:' })), /^Volume marked "dirty": C:$/);
   assert.match(f.recommendation, /Check Disk \(scan\)/);
@@ -597,7 +600,7 @@ test('proxy: only a proxy that is switched on is reported; a saved address on an
     [{ machine: off, accounts: [{ account: 0, enabled: 1, server: '198.51.100.7:8080', autoConfig: null }], policy: [] }, /a manual proxy for one user account/],
     [{ machine: { perUser: 0, enabled: 1, server: '198.51.100.9:3128', autoConfig: null }, accounts: [], policy: [] }, /a manual proxy for the whole PC/],
     [{ machine: off, accounts: [{ account: 0, enabled: 0, server: null, autoConfig: 'http://wpad.example/proxy.pac' }], policy: [] }, /a set-up script for one user account/],
-    [{ machine: off, accounts: [], policy: [{ browser: 'edge', scope: 'user', account: 0, mode: 'pac_script', server: null, pacUrl: 'http://wpad.example/proxy.pac' }] }, /a Edge policy for one user account/],
+    [{ machine: off, accounts: [], policy: [{ browser: 'edge', scope: 'user', account: 0, mode: 'pac_script', server: null, pacUrl: 'http://wpad.example/proxy.pac' }] }, /an Edge policy for one user account/],
   ];
   for (const [proxy, words] of on) {
     const f = find(px(proxy), /^A proxy is switched on$/);
@@ -607,7 +610,11 @@ test('proxy: only a proxy that is switched on is reported; a saved address on an
     assert.ok(!/198\.51\.100|wpad/.test(f.title + f.summary + f.recommendation), 'the address stays in the detail (the Syncro note sends the summary)');
     assert.match(f.detail, /198\.51\.100|wpad/);
   }
-  assert.match(find(px(on[0][0]), /A proxy is switched on/).detail, /Alex Rowan/);
+  // The account is numbered, not named: the detail goes into the saved report.
+  // (This test used to ask for the name there.)
+  const whose = find(px(on[0][0]), /A proxy is switched on/).detail;
+  assert.match(whose, /\(user account 1\)/);
+  assert.ok(!/Alex Rowan/.test(whose));
   // Old scan: text only.
   const old = ev(oldPc({ network: { proxyServer: '198.51.100.7:8080', autoConfig: null } }));
   const f = find(old, /^A proxy address is saved$/);
@@ -628,8 +635,10 @@ test('lock-out policies: any value but 0 is set, and the finding says whose it i
   for (const words of ['Task Manager disabled (whole PC)', 'Registry editor disabled (one user account)', 'Command Prompt disabled (one user account)', 'Desktop hidden (one user account)',
     'Run menu removed (whole PC)', 'Control Panel blocked (whole PC)', 'Folder Options removed (one user account)']) assert.ok(f.summary.includes(words), words);
   assert.ok(!/SomethingElse/.test(JSON.stringify(f)));
-  assert.match(f.detail, /Registry editor disabled: Alex Rowan/, 'the account name stays in the detail');
-  assert.ok(!/Alex Rowan/.test(f.title + f.summary + f.recommendation));
+  // Numbered, never named: the detail goes into the saved report. (This test used
+  // to ask for the name there.)
+  assert.match(f.detail, /Registry editor disabled: user account 1/);
+  assert.ok(!/Alex Rowan/.test(JSON.stringify(f)));
   // The detailed list wins over the old labels; the old labels are used only on an old scan.
   assert.ok(!has(pol([], { policyHijacks: ['Task Manager disabled'] }), /Restrictive policies/));
   const old = find(ev(oldPc({ policyHijacks: ['Task Manager disabled', 'Registry editor disabled'] })), /^Restrictive policies set on this account$/);
@@ -639,7 +648,7 @@ test('lock-out policies: any value but 0 is set, and the finding says whose it i
 test('Defender exclusions: the risky ones warn, a hidden list is said, placeholders are never counted', () => {
   const ex = (o, extra) => ev(newPc(Object.assign({ defenderExclusions: Object.assign({ paths: [], processes: [], extensions: [], ipAddresses: [], tamperOff: false, hidden: false }, o) }, extra || {})));
   const risky = [
-    ['paths', 'C:\\'], ['paths', 'D:'], ['paths', 'C:\\Tools'], ['paths', 'C:\\Users\\Alex\\Desktop'], ['paths', 'C:\\Users\\Alex\\AppData\\Local\\App'], ['paths', 'C:\\ProgramData\\svc'],
+    ['paths', 'C:\\'], ['paths', 'D:'], ['paths', 'C:\\*'], ['paths', 'C:\\setup.exe'], ['paths', 'C:\\Windows'], ['paths', 'C:\\Windows\\System32\\'], ['paths', 'C:\\Program Files (x86)'], ['paths', '%SystemRoot%'], ['paths', 'C:\\Users'], ['paths', 'C:\\Users\\Alex\\Desktop'], ['paths', 'C:\\Users\\Alex\\AppData\\Local\\App'], ['paths', 'C:\\ProgramData\\svc'],
     ['paths', 'C:\\Windows\\Temp\\x'], ['paths', 'D:\\Work\\Temp\\build'], ['paths', 'C:\\$Recycle.Bin\\S-1-5-21'], ['paths', '%TEMP%\\x'], ['processes', 'C:\\Users\\Public\\run.exe'],
     ['extensions', 'exe'], ['extensions', '.ps1'], ['extensions', '*.dll'], ['extensions', 'VBS'], ['extensions', 'msi'], ['extensions', 'com'], ['extensions', 'js'], ['extensions', 'scr'], ['extensions', 'bat'], ['extensions', 'cmd'],
     ['ipAddresses', '198.51.100.20'],
@@ -649,7 +658,8 @@ test('Defender exclusions: the risky ones warn, a hidden list is said, placehold
     assert.equal((find(r, /^Antivirus exclusions in suspicious locations$/) || {}).severity, 'warning', list + ' ' + value);
     assert.ok(!r.findings.some((f) => /exclusion\(s\) configured/.test(f.title)), value);
   }
-  const calm = [['paths', 'C:\\Program Files\\Example Accounts\\data'], ['paths', 'D:\\VMs\\disk1'], ['processes', 'C:\\Program Files\\Example\\sync.exe'], ['processes', 'sqlservr.exe'], ['extensions', 'log'], ['extensions', '.vhdx']];
+  // An ordinary folder at the top of a drive is a common choice, not a sign of malware.
+  const calm = [['paths', 'C:\\Tools'], ['paths', 'D:\\Games\\'], ['paths', 'C:\\Program Files\\Example Accounts\\data'], ['paths', 'D:\\VMs\\disk1'], ['processes', 'C:\\Program Files\\Example\\sync.exe'], ['processes', 'sqlservr.exe'], ['extensions', 'log'], ['extensions', '.vhdx']];
   for (const [list, value] of calm) {
     const r = ex({ [list]: [value] });
     assert.ok(!has(r, /suspicious locations/), value);
@@ -811,7 +821,7 @@ test('the Syncro note leaves out external-drive notes and keeps everything else 
 function reportInput(scanAfter, branding) {
   const t = NOW;
   return {
-    now: t, branding: branding || { name: 'Example Shop' },
+    now: t, branding: branding || { name: 'Example Shop', holdClear: false },
     job: { id: 'virus', name: 'Virus removal' },
     live: { os: { name: 'Windows 11 Home', build: '26200' } },
     record: {
@@ -834,8 +844,13 @@ test('the customer report: "checked it is clear" needs a complete, clean second 
   const held = verdict(reportInput(clean, { name: 'Example Shop', holdClear: true }));
   assert.match(held, /^We have cleaned up your computer and checked it again\./);
   assert.ok(!/clear/.test(held));
-  // Only the value true holds it.
-  assert.match(verdict(reportInput(clean, { name: 'Example Shop', holdClear: 'no' })), /checked it is clear\./);
+  // Only a clear "no" from main lets the report say it. (This test used to accept
+  // anything but true, so a report whose shop details could not be read claimed
+  // "clear" without knowing about an open scam job.)
+  for (const b of [{ name: 'Example Shop' }, {}, null, { name: 'Example Shop', holdClear: 'no' }, { name: 'Example Shop', holdClear: null }]) {
+    const input = reportInput(clean); input.branding = b;
+    assert.match(verdict(input), /checked it again\./, JSON.stringify(b));
+  }
   // An incomplete second scan is not a clean bill of health, and the technician page says so.
   const partial = Object.assign({}, clean, { incomplete: true, notChecked: 4, score: 80 });
   assert.match(verdict(reportInput(partial)), /checked it again\./);

@@ -971,11 +971,15 @@
     const r = rescanStep();
     const st = entry.steps && entry.steps[r.id];
     if (st) {
-      st.note = cleanNote(plural(before, 'problem') + ' before, ' + now + ' now') || st.note;
-      st.kind = now ? 'warn' : 'ok';
+      const count = plural(before, 'problem') + ' before, ' + now + ' now';
+      // A second scan that could not make all its main checks is never a tick:
+      // the note keeps how many were not run.
+      const gaps = f.incomplete === true ? Math.max(1, Math.round(Number(f.notChecked) || 0)) : 0;
+      st.note = (gaps ? cleanNote(count + ', ' + plural(gaps, 'check') + ' not run') : '') || cleanNote(count) || st.note;
+      st.kind = now || gaps ? 'warn' : 'ok';
       scheduleSave(); render();
     }
-    try { window.dispatchEvent(new CustomEvent('tm-scan-compare', { detail: { first: { cats: Object.assign({}, entry.scan1.cats), at: entry.scan1.at }, now: { cats, at } } })); } catch { /* ignore */ }
+    try { window.dispatchEvent(new CustomEvent('tm-scan-compare', { detail: { first: { cats: Object.assign({}, entry.scan1.cats), at: entry.scan1.at }, now: { cats, at }, note: st ? st.note : '' } })); } catch { /* ignore */ }
   }
   // The same rule the stick uses (known words and small numbers only), so what
   // is shown, saved and posted to the ticket is always the same text.

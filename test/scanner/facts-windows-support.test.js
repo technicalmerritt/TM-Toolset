@@ -155,6 +155,13 @@ test('every Windows 11 release: supported on Microsoft\'s last day and out of su
   ];
   for (const build of Object.keys(MICROSOFT).map(Number)) {
     for (const [ed, col] of editions) {
+      // "IoT Enterprise edition is not supported on Windows 11, version 26H1"
+      // (Microsoft's release information page, read 22 December 2026): no date.
+      if (build === 28000 && ed.editionId === 'IoTEnterprise') {
+        const s = rules.windowsSupport(scan(w11(build, ed)).system, NOW);
+        assert.deepEqual([s.status, s.why, s.end], ['unknown', 'edition', '']);
+        continue;
+      }
       const end = MICROSOFT[build][col];
       const label = `Windows 11 ${MICROSOFT[build][0]} ${ed.editionId}`;
       const d = scan(w11(build, ed));
@@ -166,7 +173,7 @@ test('every Windows 11 release: supported on Microsoft\'s last day and out of su
       assert.ok(f.summary.includes('security updates until ' + uk(end)), label + ': ' + f.summary);
       assert.equal(supported(d, now).state, 'pass', label);
       assert.ok(supported(d, now).found.includes('supported until ' + uk(end)), label + ': ' + supported(d, now).found);
-      assert.deepEqual(Object.assign({}, rules.windowsSupport(d.system, now), { build: undefined }), Object.assign({ kind: 'win11', status: 'supported', version: MICROSOFT[build][0], end, esuUntil: '', edition: col === 1 ? 'homepro' : 'long', why: '' }, { build: undefined }));
+      assert.deepEqual(Object.assign({}, rules.windowsSupport(d.system, now), { build: undefined }), Object.assign({ kind: 'win11', status: 'supported', version: MICROSOFT[build][0], end, esuUntil: '', esu: '', edition: col === 1 ? 'homepro' : 'long', why: '' }, { build: undefined }));
       // The next day.
       now = at(nextDay(end), '00:00:01');
       f = lifecycle(rules.evaluate(d, now));

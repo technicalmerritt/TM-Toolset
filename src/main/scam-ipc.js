@@ -1087,16 +1087,19 @@ function register(ipcMain, deps) {
     }
     return null;
   }
-  async function gateForPc() {
+  // { quiet: true }: the same answer without the "refused" line in the log, for a
+  // caller that only asks (the customer report) and is not about to post.
+  async function gateForPc(o) {
+    const note = (why) => { if (!(isObj(o) && o.quiet === true)) log('scam', 'syncro gate', 'refused', why); };
     try {
       await refreshSecrets();
       if (d.isWinPE === true) {
         const g = await winpeGate();
-        if (g) { log('scam', 'syncro gate', 'refused', 'winpe'); return g; }
+        if (g) { note('winpe'); return g; }
       }
       const r = await getEngine().syncroGateForPc({ computerName: hostname() });
       if (r && r.ok === true && isObj(r.data) && r.data.allowed === true) return null;
-      log('scam', 'syncro gate', 'refused', '');
+      note('');
       return refusal(r && r.ok && isObj(r.data) ? r.data.why : null);
     } catch {
       return refusal(null);

@@ -26,6 +26,9 @@
 (function () {
   const H12 = 12 * 3600 * 1000;
   const WAIT_MS = 150000;
+  // How long Finish waits for a scan already running in the Issue Scan tab: a
+  // little longer than a scan may take (SCAN_TIMEOUT_MS in main/scanner/scan.js).
+  const SCAN_WAIT_MS = 220000;
   // The kinds of change, and the readings each one affects.
   const AFFECTS = { debloat: ['bloat'], privacy: ['privacy'], startup: ['startup'], drivers: ['devices'], cleanup: ['freeC'], repairs: [], flags: [], thermal: [] };
   const METRICS = ['privacy', 'bloat', 'startup', 'devices', 'crash', 'drives', 'freeC', 'battery', 'updates', 'av', 'activated', 'ram', 'insights'];
@@ -697,7 +700,7 @@
         // time, so wait for that one and use its result instead.
         const busy = () => { try { return !!(window.TMActivity && window.TMActivity.has && window.TMActivity.has('scan')); } catch { return false; } };
         if (busy()) {
-          const until = Date.now() + WAIT_MS;
+          const until = Date.now() + SCAN_WAIT_MS;
           while (busy() && !skipScanFlag && Date.now() < until) await new Promise((res) => setTimeout(res, 500));
           if (!busy() && !skipScanFlag) r = { ok: true, waited: true };
         }

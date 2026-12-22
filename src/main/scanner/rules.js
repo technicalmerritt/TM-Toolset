@@ -17,6 +17,13 @@ const SEVERITY_WEIGHT = { critical: 22, warning: 9, info: 0, ok: 0 };
 // than 15% worn is Caution and more than 45% worn is Failing.
 const WEAR_CAUTION = 16;
 const WEAR_FAILING = 46;
+// The limits the findings list, the Security check card and the scan summary
+// share. Updates: one monthly release plus the 14 days Cyber Essentials allows;
+// 60 days or more reads as "stalled". Virus definitions: more than 7 days old,
+// the limit Scam recovery uses (signatureAgeDaysAsk in judge-settings.js).
+const UPDATE_MAX_DAYS = 40;
+const UPDATE_STALLED_DAYS = 60;
+const SIG_MAX_DAYS = 7;
 
 function num(v, fallback = 0) {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
@@ -160,11 +167,17 @@ function notCheckedOf(data) {
     miss('defenderExclusions', !dex);
   }
   // With another antivirus in charge Defender stands down and may not answer:
-  // that is not a missing check.
-  if (found.has('defender') && antivirusState(d).others.length) found.delete('defender');
+  // that is not a missing check. When Defender did not answer but Windows says
+  // it is running, the antivirus status is known (the card passes it), and only
+  // how old its definitions are is missing.
+  const av = antivirusState(d);
+  if (found.has('defender') && av.others.length) found.delete('defender');
+  const onlyAge = found.has('defender') && av.state === 'on';
   return Object.keys(CHECK_LABELS)
     .filter((check) => found.has(check))
-    .map((check) => ({ check, label: CHECK_LABELS[check], reason: found.get(check), core: CORE_CHECKS.includes(check) }));
+    .map((check) => (check === 'defender' && onlyAge
+      ? { check, label: 'Age of the antivirus definitions', reason: found.get(check), core: false }
+      : { check, label: CHECK_LABELS[check], reason: found.get(check), core: CORE_CHECKS.includes(check) }));
 }
 
 // ---------------------------------------------------------------------------
@@ -180,6 +193,9 @@ function notCheckedOf(data) {
 //            Defender did not answer, the list of products was read and none is
 //            active (why 'no-answer')
 //   unknown: Defender did not answer and the list of products was not read
+//            (why ''), or Defender is off and the list was not read (why
+//            'off-unread'). Defender switches itself off when another antivirus
+//            is installed, so "off" alone proves nothing.
 // SecurityCenter2 productState: 0x1000 = real-time protection on, 0x10 = out of date.
 function antivirusState(data) {
   const d = isObj(data) ? data : {};
@@ -197,6 +213,9 @@ function antivirusState(data) {
   let state = 'unknown';
   let why = '';
   if (rtp === true || active.length) state = 'on';
+  // An older scan sent null both for "no products" and for "not read", so there
+  // Defender off keeps the answer it always had.
+  else if (rtp === false && rs.v2 && !productsRead) why = 'off-unread';
   else if (rtp === false) { state = 'off'; why = 'off'; }
   else if (productsRead) { state = 'off'; why = 'no-answer'; }
   return {
@@ -389,17 +408,22 @@ function startPlace(exe, command) {
 }
 
 // A Defender exclusion that covers somewhere malware lives or a kind of file
-// that runs: a whole drive or something at the top of one; a user's folders,
-// ProgramData, a Temp folder, the Recycle Bin; a program file type; a network
-// address. (Scam recovery raises every exclusion; these are the ones the
-// scanner warns about, the rest get a calm note.)
+// that runs: a whole drive, or a program at the top of one; the whole Windows or
+// Program Files folder; a user's folders, ProgramData, a Temp folder, the
+// Recycle Bin; a program file type; a network address. An ordinary folder at the
+// top of a drive (D:\Games) is a common choice and only gets the calm note.
+// (Scam recovery raises every exclusion; these are the ones the scanner warns
+// about.)
 const RISKY_EXTENSIONS = ['exe', 'dll', 'bat', 'cmd', 'ps1', 'vbs', 'js', 'scr', 'msi', 'com'];
 function exclusionIsRisky(kind, value) {
   const v = String(value == null ? '' : value).trim().replace(/^"+|"+$/g, '').replace(/\//g, '\\').toLowerCase();
   if (!v) return false;
   if (kind === 'ip') return true;
   if (kind === 'extension') return RISKY_EXTENSIONS.includes(v.replace(/^\*?\./, ''));
-  if (/^[a-z]:\\?\*?$/.test(v) || /^[a-z]:\\[^\\]+\\?$/.test(v)) return true;
+  if (/^(?:[a-z]:|%systemdrive%)\\?\*?$/.test(v)) return true;
+  const top = /^(?:[a-z]:|%systemdrive%)\\[^\\]*\.([a-z0-9]+)$/.exec(v);
+  if (top && RISKY_EXTENSIONS.includes(top[1])) return true;
+  if (/^(?:[a-z]:\\(?:windows|program files(?: \(x86\))?)|%(?:windir|systemroot|programfiles|programfiles\(x86\)|programw6432)%)(?:\\system32)?\\?\*?$/.test(v)) return true;
   if (/\\(users|programdata|temp|\$recycle\.bin)(\\|$)/.test(v)) return true;
   return /%(temp|tmp|appdata|localappdata|userprofile|public|programdata|allusersprofile|homepath)%/.test(v);
 }
@@ -457,6 +481,11 @@ function bitlockerState(data) {
 // 22H2 (build 19045) only. The consumer programme ends on 12 October 2027; the
 // third and last year for organisations ends on 10 October 2028. Whether a PC is
 // enrolled is not collected, so nothing here ever says that it is or is not.
+// The consumer programme covers the Home, Professional, Pro Education and
+// Workstations editions only; Enterprise and Education can only get updates
+// through the programme an organisation buys.
+// Versions before 22H2 each stopped earlier. The Home and Pro dates come from
+// Scam recovery's table; for other editions no date is given.
 const WIN10_END = '2025-10-14';
 const WIN10_ESU_BUILD = 19045;
 const WIN10_ESU_END = '2027-10-12';
@@ -471,14 +500,19 @@ const HOME_PRO_EDITIONS = new Set(arr(SUPPORT_TABLE.homeProEditions).map((e) => 
 const LONG_EDITION = /^(enterprise|education|iotenterprise|serverrdsh)/i;
 // Long-term servicing editions: EnterpriseS, EnterpriseSN, EnterpriseSEval (the
 // Intune table above); IoTEnterpriseS is taken to follow the same pattern.
-const LTSC_EDITION = /^(iot)?enterprises/i;
+// Matched to the end of the name, so another edition that only starts the same way
+// ("EnterpriseSubscription") is not taken for one of them.
+const LTSC_EDITION = /^(iot)?enterprises(n|k|eval|neval)?$/i;
 
 // What is known about this Windows' security updates.
 //   kind:   'unknown' (build not read), 'server', 'ltsc', 'old' (before Windows 10), 'win10', 'win11'
 //   status: 'supported', 'ended', 'esu-only' (Windows 10 22H2: updates only if
 //           enrolled in Extended Security Updates), 'unknown'
 //   end:    last day of free security updates (YYYY-MM-DD) or ''
-//   esuUntil: '2027-10-12' while status is 'esu-only', else ''
+//   esuUntil: '2027-10-12' while status is 'esu-only' on an edition the consumer
+//           programme covers, else ''
+//   esu:    while status is 'esu-only': 'consumer' or 'org' (only an
+//           organisation can buy the updates for this edition), else ''
 //   why:    for status 'unknown' on Windows 11: 'build' (not in the table, so it
 //           may be newer than this version of TM Toolset knows) or 'edition'
 function windowsSupport(system, now) {
@@ -488,18 +522,23 @@ function windowsSupport(system, now) {
   const caption = text(sys.caption);
   const editionId = text(sys.editionId).trim();
   const past = (ymd) => t > Date.parse(ymd + 'T23:59:59Z');
-  const out = (o) => Object.assign({ kind: 'unknown', status: 'unknown', build, version: '', end: '', esuUntil: '', edition: '', why: '' }, o);
+  const out = (o) => Object.assign({ kind: 'unknown', status: 'unknown', build, version: '', end: '', esuUntil: '', esu: '', edition: '', why: '' }, o);
   if (build <= 0) return out({});
   if (/server/i.test(caption) || (/^server/i.test(editionId) && !/^serverrdsh/i.test(editionId))) return out({ kind: 'server' });
   if (/LTS[CB]/i.test(caption) || LTSC_EDITION.test(editionId)) return out({ kind: 'ltsc' });
   if (build < 10240) return out({ kind: 'old', status: 'ended' });
   if (build < 22000) {
+    // Older scans have no EditionID: go by the name, as below.
+    const consumer = editionId ? HOME_PRO_EDITIONS.has(editionId.toLowerCase()) : !(/enterprise|education/i.test(caption) && !/pro\s+education/i.test(caption));
+    const ed = consumer ? 'homepro' : 'long';
     if (build === WIN10_ESU_BUILD) {
       // (Before 14 October 2025 only a PC with a wrong clock, or a test, gets here.)
-      const status = !past(WIN10_END) ? 'supported' : past(WIN10_ESU_END) ? 'ended' : 'esu-only';
-      return out({ kind: 'win10', version: '22H2', end: WIN10_END, status, esuUntil: status === 'esu-only' ? WIN10_ESU_END : '' });
+      const status = !past(WIN10_END) ? 'supported' : past(consumer ? WIN10_ESU_END : WIN10_ESU_ORG_END) ? 'ended' : 'esu-only';
+      const only = status === 'esu-only';
+      return out({ kind: 'win10', version: '22H2', edition: ed, end: WIN10_END, status, esuUntil: only && consumer ? WIN10_ESU_END : '', esu: only ? (consumer ? 'consumer' : 'org') : '' });
     }
-    return out({ kind: 'win10', end: WIN10_END, status: 'ended' });
+    const old = arr(SUPPORT_TABLE.versions).find((v) => isObj(v) && v.windows === 10 && v.build === build);
+    return out({ kind: 'win10', version: old ? String(old.version) : '', edition: ed, end: old && consumer ? String(old.endOfUpdates) : '', status: 'ended' });
   }
   const rel = win11Release(build);
   if (!rel) return out({ kind: 'win11', why: 'build' });
@@ -507,7 +546,10 @@ function windowsSupport(system, now) {
   if (editionId) edition = HOME_PRO_EDITIONS.has(editionId.toLowerCase()) ? 'homepro' : LONG_EDITION.test(editionId) ? 'long' : '';
   // Older scans have no EditionID: go by the name, as before ("Pro Education" follows Pro).
   else edition = /enterprise|education/i.test(caption) && !/pro\s+education/i.test(caption) ? 'long' : 'homepro';
-  if (!edition) return out({ kind: 'win11', version: rel.name, why: 'edition' });
+  // "IoT Enterprise edition is not supported on Windows 11, version 26H1" (build
+  // 28000; Microsoft, "Windows 11 release information", read 22 December 2026), so
+  // no date is claimed for it.
+  if (!edition || (rel.build === 28000 && (/^iotenterprise/i.test(editionId) || (!editionId && /\biot\b/i.test(caption))))) return out({ kind: 'win11', version: rel.name, why: 'edition' });
   const end = edition === 'long' ? rel.endLong : rel.end;
   return out({ kind: 'win11', version: rel.name, edition, end, status: past(end) ? 'ended' : 'supported' });
 }
@@ -568,8 +610,10 @@ function evaluate(d, now) {
   const addExternal = (category, title, summary, opts) => add('info', category, 'External drive ' + title, `${summary} ${EXT_NOTE}`, Object.assign({}, opts, { external: true }));
   // An internal drive shows a fault in this scan (the dirty-volume advice asks).
   let driveFaults = false;
-  const accountNames = arr(isObj(d.accountsChecked) ? d.accountsChecked.names : null);
-  const accountName = (i) => (i != null && accountNames[i] ? String(accountNames[i]) : 'a user account');
+  // An account is named by its number, never by its name: finding details go into
+  // the saved report. The accounts line on the Issue Scan tab lists the names in
+  // this order, on screen only.
+  const accountName = (i) => (i != null && i >= 0 ? `user account ${i + 1}` : 'one user account');
 
   // ---------- System / OS lifecycle ----------
   // Works out once whether this Windows release still gets security updates; the
@@ -614,12 +658,20 @@ function evaluate(d, now) {
     if (support.status === 'esu-only') {
       summary = `${caption} (build ${build}). Windows 10 stopped getting free security updates on ${ukDate(WIN10_END)}. This PC still gets them until ${ukDate(WIN10_ESU_END)} only if it is enrolled in Extended Security Updates, and this scan cannot tell whether it is.`;
       recommendation = `Look in Settings, Update & Security, Windows Update: it says there whether this PC is enrolled in Extended Security Updates. ${ready.advice}`;
+      if (support.esu === 'org') {
+        summary = `${caption} (build ${build}). Windows 10 stopped getting free security updates on ${ukDate(WIN10_END)}. This edition only still gets them if an organisation has bought Extended Security Updates for it, which can run until ${ukDate(WIN10_ESU_ORG_END)}, and this scan cannot tell whether it has.`;
+        recommendation = `Ask whoever manages this PC whether Extended Security Updates have been bought for it. ${ready.advice}`;
+      }
       explain = `Microsoft ended support for Windows 10 on ${ukDate(WIN10_END)}. A PC on version 22H2 can be enrolled in Extended Security Updates and then still gets a security update every month: until ${ukDate(WIN10_ESU_END)} for home users, and until ${ukDate(WIN10_ESU_ORG_END)} for organisations that buy them through volume licensing. A PC that is not enrolled gets none, so newly discovered vulnerabilities stay unpatched. The lasting answer is Windows 11 if the hardware qualifies (a free upgrade), or a replacement PC. Tell the customer, so that it is their informed decision.`;
+    } else if (build === WIN10_ESU_BUILD && support.edition === 'long') {
+      summary = `${caption} (build ${build}). Windows 10 stopped getting free security updates on ${ukDate(WIN10_END)}, and the Extended Security Updates an organisation could buy ended on ${ukDate(WIN10_ESU_ORG_END)}. This PC no longer receives security patches.`;
     } else if (build === WIN10_ESU_BUILD) {
       const orgs = now > Date.parse(WIN10_ESU_ORG_END + 'T23:59:59Z') ? '' : `, unless an organisation pays for Extended Security Updates through volume licensing (until ${ukDate(WIN10_ESU_ORG_END)})`;
       summary = `${caption} (build ${build}). Windows 10 stopped getting free security updates on ${ukDate(WIN10_END)}, and Extended Security Updates for home users ended on ${ukDate(WIN10_ESU_END)}. This PC no longer receives security patches${orgs}.`;
     } else {
-      summary = `${caption} (build ${build}). Microsoft ended support for Windows 10 on ${ukDate(WIN10_END)}, and this older version of Windows 10 stopped getting security updates before then. This PC no longer receives security patches.`;
+      summary = support.end
+        ? `${caption} (build ${build}). This older version of Windows 10${support.version ? ` (${support.version})` : ''} stopped getting security updates on ${ukDate(support.end)}, and Microsoft ended support for Windows 10 on ${ukDate(WIN10_END)} for every version. This PC no longer receives security patches.`
+        : `${caption} (build ${build}). Microsoft ended support for Windows 10 on ${ukDate(WIN10_END)}, and this older version of Windows 10 stopped getting security updates before then. This PC no longer receives security patches.`;
     }
     lifecycleFinding = add('warning', 'System', 'Windows 10 — past end of support', summary, {
       recommendation,
@@ -798,10 +850,25 @@ function evaluate(d, now) {
   }
 
   // ---------- Storage: SMART / physical health ----------
+  // One grade for one drive: Drive Health's own sums over everything this scan
+  // read about it (Windows' health word, wear and its SMART counts), so two
+  // findings about the same drive never name two grades. Windows' word is only
+  // passed on when it is one Drive Health acts on.
+  const smartRows = arr(d.smart).filter(isObj);
+  const gradeOf = (p, s) => driveVerdict.gradeFacts({
+    health: p && /^(healthy|warning|unhealthy)$/i.test(String(p.healthStatus || '')) ? String(p.healthStatus) : '',
+    wearPct: p ? num(p.wearPct, 0) : 0,
+    reallocated: s ? num(s.reallocatedSectors, 0) : 0,
+    pending: s ? num(s.pendingSectors, 0) : 0,
+    offlineUncorrectable: s ? num(s.offlineUncorrectable, 0) : 0,
+    reportedUncorrectable: s ? num(s.reportedUncorrectable, 0) : 0,
+  });
+  const badSectors = (s) => num(s.reallocatedSectors, 0) > 0 || num(s.pendingSectors, 0) > 0 || num(s.offlineUncorrectable, 0) > 0 || num(s.reportedUncorrectable, 0) > 0;
   for (const p of disks) {
     const health = String(p.healthStatus || '').toLowerCase();
     const ext = isExtDisk(p);
     const name = diskName(p);
+    const smartOfDisk = smartRows.find((s) => diskOf(s.diskNumber) === p) || null;
     // NOTE: only an explicit "Unhealthy"/"Warning" is a fault. Windows reports
     // "Unknown" (or a blank) when it simply can't read the drive's status —
     // routine for USB-bridged, virtual and some RAID disks — so that must NOT
@@ -810,7 +877,7 @@ function evaluate(d, now) {
       // Drive Health caps any drive Windows does not call Healthy at 40%, which
       // is Failing, and Boot repair warns on the same reading. The scanner says
       // the same thing: it asks drive-verdict.js for the grade.
-      const g = driveVerdict.gradeFacts({ health: p.healthStatus, wearPct: p.wearPct });
+      const g = gradeOf(p, smartOfDisk);
       const said = `Windows reports this ${p.mediaType || 'disk'} (${name}) as "${p.healthStatus}" (${p.operational || 'unknown'}). Drive Health grades a drive Windows reports this way as ${g.label}.`;
       if (ext) {
         addExternal('Storage', `${name}: Windows reports it as "${p.healthStatus}"`, said, {
@@ -827,19 +894,23 @@ function evaluate(d, now) {
     }
     if (health !== 'unhealthy') {
       const wear = num(p.wearPct, -1);
+      // Another finding already gives this drive's grade when Windows warns about
+      // it or it has bad sectors; the wear finding then states the wear only.
+      const rated = health === 'warning' || (smartOfDisk && badSectors(smartOfDisk)) ? '' : ` Drive Health rates this drive as ${gradeOf(p, smartOfDisk).label}`;
+      const wearText = (tail) => `Estimated wear is ${wear}% of rated endurance.${rated ? rated + (tail || '') + '.' : ''}`;
       if (wear >= WEAR_FAILING) {
         if (ext) {
-          addExternal('Storage', `${name}: SSD heavily worn`, `Estimated wear is ${wear}% of rated endurance. Drive Health rates this drive as Failing.`, { detail: diskDetail(p) });
+          addExternal('Storage', `${name}: SSD heavily worn`, wearText(), { detail: diskDetail(p) });
         } else {
           driveFaults = true;
-          add('warning', 'Storage', `SSD heavily worn: ${name}`, `Estimated wear is ${wear}% of rated endurance. Drive Health rates this drive as Failing.`, {
+          add('warning', 'Storage', `SSD heavily worn: ${name}`, wearText(), {
             recommendation: 'Plan a replacement; back up important data.',
             detail: diskDetail(p),
           });
         }
       } else if (wear >= WEAR_CAUTION) {
-        if (ext) addExternal('Storage', `${name}: SSD wear`, `Estimated wear is ${wear}% of rated endurance. Drive Health rates this drive as Caution.`, { detail: diskDetail(p) });
-        else add('info', 'Storage', `SSD wear: ${name}`, `Estimated wear is ${wear}% of rated endurance. Drive Health rates this drive as Caution — monitor over time.`, { detail: diskDetail(p) });
+        if (ext) addExternal('Storage', `${name}: SSD wear`, wearText(), { detail: diskDetail(p) });
+        else add('info', 'Storage', `SSD wear: ${name}`, wearText(' — monitor over time'), { detail: diskDetail(p) });
       }
       const temp = num(p.temperatureC, 0);
       if (temp >= 70) {
@@ -872,7 +943,7 @@ function evaluate(d, now) {
   }
 
   // ---------- SMART failure attributes ----------
-  for (const s of arr(d.smart).filter(isObj)) {
+  for (const s of smartRows) {
     const realloc = num(s.reallocatedSectors, 0);
     const pending = num(s.pendingSectors, 0);
     const offUnc = num(s.offlineUncorrectable, 0);
@@ -887,10 +958,8 @@ function evaluate(d, now) {
     const name = disk ? diskName(disk) : smartDriveName(s.instance) || 'a drive';
     if (pending > 0 || uncorr > 0) {
       // The grade Drive Health gives the same readings (never Healthy with a
-      // pending or uncorrectable sector). Windows' own health word is passed on
-      // only when it is one Drive Health acts on.
-      const winHealth = disk && /^(healthy|warning|unhealthy)$/i.test(String(disk.healthStatus || '')) ? disk.healthStatus : '';
-      const g = driveVerdict.gradeFacts({ health: winHealth, wearPct: disk ? disk.wearPct : 0, reallocated: realloc, pending, offlineUncorrectable: offUnc, reportedUncorrectable: repUnc });
+      // pending or uncorrectable sector).
+      const g = gradeOf(disk, s);
       const sectors = `${pending} pending and ${uncorr} uncorrectable sector(s) reported by ${name}.`;
       const grade = `Drive Health grades these readings as ${g.label} (${g.pct}% health).`;
       const explain = 'Pending sectors are ones the drive could not read and is waiting to remap; uncorrectable sectors are already lost. Any non-zero count is a real early-failure sign — do not wait for it to grow.';
@@ -910,19 +979,31 @@ function evaluate(d, now) {
           detail: smartDetail(s),
         });
       }
-    } else if (realloc >= 10) {
+    } else if (realloc > 0) {
+      // Graded by Drive Health's sums too: a count it calls Caution or Failing is
+      // never "worth watching" here. `own` is what the sectors alone come to.
+      const g = gradeOf(disk, s);
+      const own = driveVerdict.gradeFacts({ reallocated: realloc });
+      const few = g.label !== 'Failing' && own.label === 'Healthy';
+      const many = `${realloc} sector${realloc === 1 ? '' : 's'}`;
+      const said = `Drive Health grades this drive’s readings as ${g.label} (${g.pct}% health).`;
+      const been = `${realloc === 1 ? 'has' : 'have'} been remapped after read/write errors`;
       if (ext) {
-        addExternal('Storage', `${name}: reallocated sectors (SMART)`, `${realloc} sectors have been remapped after read/write errors.`, { detail: smartDetail(s) });
+        addExternal('Storage', `${name}: ${few ? 'a few ' : ''}reallocated sectors (SMART)`, `${many} ${been}. ${said}`, {
+          recommendation: few ? '' : 'If the data on it matters, copy it off before using the drive any further.',
+          detail: smartDetail(s),
+        });
+      } else if (few) {
+        add('info', 'Storage', 'A few reallocated sectors (SMART)', `${many} on ${name} ${been}. ${said} Worth watching: a rising count means replace the drive.`, { detail: smartDetail(s) });
       } else {
         driveFaults = true;
-        add('warning', 'Storage', 'Reallocated sectors (SMART)', `${realloc} sectors on ${name} have been remapped after read/write errors.`, {
-          recommendation: 'Keep backups current and monitor — a rising count means replace the drive.',
+        add(g.label === 'Failing' ? 'critical' : 'warning', 'Storage', 'Reallocated sectors (SMART)', `${many} on ${name} ${been}. ${said}`, {
+          recommendation: g.label === 'Failing'
+            ? 'Back up this drive now and replace it.'
+            : 'Back up this drive and plan a replacement: a drive that has started remapping sectors usually carries on.',
           detail: smartDetail(s),
         });
       }
-    } else if (realloc > 0) {
-      if (ext) addExternal('Storage', `${name}: a few reallocated sectors (SMART)`, `${realloc} reallocated sector(s) — not urgent, but worth watching.`, { detail: smartDetail(s) });
-      else add('info', 'Storage', 'A few reallocated sectors (SMART)', `${realloc} reallocated sector(s) on ${name} — not urgent, but worth watching.`, { detail: smartDetail(s) });
     }
     if (poh >= 43800 && !ext) {
       add('info', 'Storage', 'High drive age', `${name}: about ${Math.round(poh / 8760)} years of power-on time (${poh} hours).`, { detail: smartDetail(s) });
@@ -968,6 +1049,11 @@ function evaluate(d, now) {
       explain: 'A healthy Defender answers when it is asked for its status. When it does not, it may be damaged, switched off by policy, or disabled by malware. No other antivirus is registered as running in its place.',
       actions: [{ label: 'Open Windows Security', token: 'windows-security' }],
     });
+  } else if (av.state === 'unknown' && av.why === 'off-unread') {
+    add('warning', 'Security', 'Defender is off, and other antivirus could not be checked', 'Microsoft Defender real-time protection is off. That is normal when another antivirus is running, but this scan could not read the list of installed antivirus products, so it cannot say whether the PC is protected.', {
+      recommendation: 'Open Windows Security, Virus & threat protection, and see which antivirus is in charge. If there is none, switch Defender’s real-time protection back on.',
+      actions: [{ label: 'Open Windows Security', token: 'windows-security' }],
+    });
   } else if (av.state === 'unknown') {
     add('info', 'Security', 'Antivirus could not be checked', 'Microsoft Defender did not answer, and the list of installed antivirus products could not be read, so this scan cannot say whether the PC is protected.', {
       recommendation: 'Check Windows Security, Virus & threat protection, by hand.',
@@ -982,7 +1068,7 @@ function evaluate(d, now) {
   // definitions stop updating (or read as a huge number), and that is not a fault.
   const sigAge = num(sec.defenderSigAgeDays, -1);
   const defenderInUse = sec.defenderAV !== false && sec.defenderRTP !== false && !activeAvs.some((a) => !isDefender(a));
-  if (sigAge >= 7 && sigAge <= 3650 && defenderInUse) {
+  if (sigAge > SIG_MAX_DAYS && sigAge <= 3650 && defenderInUse) {
     add('warning', 'Security', 'Antivirus definitions out of date', `Defender signatures are ${sigAge} days old.`, { recommendation: 'Update definitions (Windows Security → Virus & threat protection → Check for updates).' });
   }
 
@@ -1083,7 +1169,7 @@ function evaluate(d, now) {
   // the switch off is not a proxy in use.
   const proxy = proxyState(d);
   if (proxy.hits.length) {
-    const what = (h) => (h.kind === 'manual' ? 'a manual proxy' : h.kind === 'script' ? 'a set-up script' : `a ${h.browser} policy`);
+    const what = (h) => (h.kind === 'manual' ? 'a manual proxy' : h.kind === 'script' ? 'a set-up script' : h.browser === 'Edge' ? 'an Edge policy' : `a ${h.browser} policy`);
     const parts = Array.from(new Set(proxy.hits.map((h) => `${what(h)} for ${h.machine ? 'the whole PC' : 'one user account'}`)));
     add('warning', 'Security', 'A proxy is switched on', `Web traffic is set to go through a proxy: ${parts.join('; ')}. Legitimate on managed networks, but anywhere else it is a known way to watch or redirect what the PC sends.`, {
       recommendation: 'Confirm with the customer that this proxy is expected. If it is not, switch it off in Settings, Network & internet, Proxy, and look for what set it.',
@@ -1258,24 +1344,31 @@ function evaluate(d, now) {
 
   const lastHotfix = d.lastHotfix ? new Date(d.lastHotfix) : null;
   if (lastHotfix && !Number.isNaN(lastHotfix.getTime())) {
-    const days = Math.round((now - lastHotfix.getTime()) / 86400000);
+    // Whole days, counted as the Security check card counts them.
+    const days = Math.floor((now - lastHotfix.getTime()) / 86400000);
     if (outOfSupport && lifecycleFinding) {
       // Say how old the last update is on the end-of-support finding.
       if (days >= 0) lifecycleFinding.detail = [lifecycleFinding.detail, `Last update installed ${days} day${days === 1 ? '' : 's'} ago.`].filter(Boolean).join('\n');
     }
-    if (days >= 60 && support.status === 'esu-only') {
+    if (days >= UPDATE_STALLED_DAYS && support.status === 'esu-only') {
       // Windows 10 22H2: Microsoft still publishes a security update every month
       // for PCs enrolled in Extended Security Updates (until 12 October 2027), so
       // an old last update still means something here.
-      add('warning', 'Maintenance', 'Windows updates look stalled', `The last update was installed ${days} days ago. Windows 10 22H2 still gets a security update every month until ${ukDate(WIN10_ESU_END)} when it is enrolled in Extended Security Updates, so either this PC is not enrolled or its updates are not arriving.`, {
-        recommendation: 'Look in Settings, Update & Security, Windows Update: it says there whether the PC is enrolled. If it is, run Windows Update; if it keeps failing, reset the update components.',
+      add('warning', 'Maintenance', 'Windows updates look stalled', `The last update was installed ${days} days ago. Windows 10 22H2 still gets a security update every month until ${ukDate(support.esu === 'org' ? WIN10_ESU_ORG_END : WIN10_ESU_END)} when it is enrolled in Extended Security Updates, so either this PC is not enrolled or its updates are not arriving.`, {
+        recommendation: support.esu === 'org' ? 'Ask whoever manages this PC whether Extended Security Updates have been bought for it. If they have, run Windows Update; if it keeps failing, reset the update components.' : 'Look in Settings, Update & Security, Windows Update: it says there whether the PC is enrolled. If it is, run Windows Update; if it keeps failing, reset the update components.',
         actions: [{ label: 'Open Windows Update', token: 'windows-update' }],
       });
     } else if (outOfSupport && lifecycleFinding) {
       // Nothing is stalled: Microsoft has stopped publishing updates for this release.
-    } else if (days >= 60) {
+    } else if (days >= UPDATE_STALLED_DAYS) {
       add('warning', 'Maintenance', 'Windows updates look stalled', `The last update was installed ${days} days ago.`, {
         recommendation: 'Run Windows Update; if it keeps failing, reset the update components.',
+        actions: [{ label: 'Open Windows Update', token: 'windows-update' }],
+      });
+    } else if (days > UPDATE_MAX_DAYS) {
+      // The Security check card fails "Updates installed recently" from here on.
+      add('info', 'Maintenance', 'No recent Windows updates', `The last update was installed ${days} days ago. Windows normally gets a security update every month.`, {
+        recommendation: 'Run Windows Update until it says the PC is up to date.',
         actions: [{ label: 'Open Windows Update', token: 'windows-update' }],
       });
     }
@@ -1316,13 +1409,17 @@ function evaluate(d, now) {
   const dirty = dirtyAll.filter((l) => !isExtLetter(l));
   const dirtyExt = dirtyAll.filter((l) => isExtLetter(l));
   if (dirty.length) {
-    // "At the next restart" is only true for the Windows drive, and a repair
-    // writes to the drive: the data comes off first when the drive is suspect.
+    // Windows checks a drive marked this way by itself when the PC next restarts,
+    // and tries to fix what it finds (Microsoft, "fsutil dirty", read 22 December
+    // 2026). A repair writes to the drive, so the data comes off first when the
+    // drive is suspect, and before any restart.
     const isSysLetter = (l) => { const v = volOf(l); return v ? isSysVol(v) : !sysKnown && l.toUpperCase().slice(0, 2) === 'C:'; };
     const sysDirty = dirty.filter(isSysLetter);
     const otherDirty = dirty.filter((l) => !isSysLetter(l));
     const steps = [`Back up the files on ${dirty.length === 1 ? 'it' : 'them'} first.`];
-    if (driveFaults) steps.push('This scan also shows drive faults, so copy the data off before any chkdsk: a repair writes to the drive.');
+    steps.push(driveFaults
+      ? 'This scan also shows drive faults, so copy the data off before you restart the PC or run any chkdsk: Windows may run the check by itself at the next restart, and a repair writes to the drive.'
+      : 'Windows may run the check by itself at the next restart.');
     if (sysDirty.length) steps.push(`For the Windows drive (${sysDirty.join(', ')}), use TM Toolset → Repairs → Check Disk (scan), or the File-system check on this tab, to see whether there are real errors. A repair of that drive (chkdsk /f) runs at the next restart.`);
     if (otherDirty.length) steps.push(`For ${otherDirty.join(', ')}, run chkdsk /f once the data is safe.`);
     add('warning', 'Storage', `Volume marked "dirty": ${dirty.join(', ')}`, 'Windows has flagged the volume as needing a disk check, usually after an unclean shutdown or file-system errors.', {
@@ -1462,7 +1559,7 @@ function evaluate(d, now) {
     });
   }
   if (ex.risky.length) {
-    add('warning', 'Security', 'Antivirus exclusions in suspicious locations', `${ex.risky.length} Defender exclusion(s) cover a place or a kind of file that malware uses: a user folder, Temp, ProgramData, the top of a drive, a program file type or a network address. Malware commonly adds these to whitelist itself.`, {
+    add('warning', 'Security', 'Antivirus exclusions in suspicious locations', `${ex.risky.length} Defender exclusion(s) cover a place or a kind of file that malware uses: a user folder, Temp, ProgramData, a whole drive, the Windows or Program Files folder, a program at the top of a drive, a program file type or a network address. Malware commonly adds these to whitelist itself.`, {
       recommendation: 'Review each exclusion and remove any you did not set.',
       explain: 'Legit software occasionally adds an exclusion, but one that covers a user folder, Temp, a whole drive or every .exe file is a classic way malware tells antivirus to ignore it.',
       detail: ex.risky.map(exLine).concat(ex.others.length ? ['', 'Other exclusions:'].concat(ex.others.map(exLine)) : []).join('\n'),
@@ -1471,7 +1568,9 @@ function evaluate(d, now) {
   } else if (ex.others.length) {
     add('info', 'Security', `${ex.others.length} antivirus exclusion(s) configured`, 'Worth a glance to confirm they are all intentional.', { detail: ex.others.map((e) => e.value).join('\n') });
   }
-  if (ex.tamperOff === true) {
+  // Tamper Protection guards Defender, so it only matters while Defender is the
+  // antivirus in charge (the same test as the Security check card).
+  if (ex.tamperOff === true && av.defenderOn && !av.others.length) {
     add('warning', 'Security', 'Defender Tamper Protection is off', 'Tamper Protection stops malware (or users) from disabling Defender — it is off here.', {
       recommendation: 'Turn Tamper Protection back on in Windows Security.',
       actions: [{ label: 'Open Windows Security', token: 'windows-security' }],
@@ -1764,7 +1863,7 @@ function buildSummary(sys, counts, notRun) {
   let line = parts.join('  ·  ');
   // An incomplete scan never says that no issues were found.
   const gap = notRun > 0 ? `scan incomplete: ${notRun} check${notRun === 1 ? '' : 's'} could not be run` : '';
-  if (counts.critical) line += `  —  ${counts.critical} critical issue${counts.critical === 1 ? '' : 's'} need attention${gap ? '; ' + gap : ''}`;
+  if (counts.critical) line += `  —  ${counts.critical} critical issue${counts.critical === 1 ? ' needs' : 's need'} attention${gap ? '; ' + gap : ''}`;
   else if (counts.warning) line += `  —  ${counts.warning} thing${counts.warning === 1 ? '' : 's'} to look at${gap ? '; ' + gap : ''}`;
   else if (gap) line += `  —  ${gap}`;
   else line += '  —  no major issues found by this scan';
@@ -1772,7 +1871,7 @@ function buildSummary(sys, counts, notRun) {
 }
 
 module.exports = {
-  WEAR_CAUTION, WEAR_FAILING, evaluate, win11Cpu, win11Readiness, win11Release, smartDriveName, userinitAltered,
+  WEAR_CAUTION, WEAR_FAILING, UPDATE_MAX_DAYS, UPDATE_STALLED_DAYS, SIG_MAX_DAYS, evaluate, win11Cpu, win11Readiness, win11Release, smartDriveName, userinitAltered,
   // Shared judgements (the Security check card and the customer report use the same ones).
   windowsSupport, antivirusState, uacState, firewallState, policyState, proxyState, exclusionState, exclusionIsRisky, bitlockerState,
   startPlace, notCheckedOf, ukDate,

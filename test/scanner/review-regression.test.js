@@ -85,7 +85,11 @@ test('an incomplete second scan with no problems is not marked "ok" on the job s
 // Finish waits for a scan already running in the Issue Scan tab. That wait was
 // longer than the old 120 s scan limit; the limit is now 210 s.
 test('Finish waits at least as long as a scan may take', () => {
-  const wait = Number(/const WAIT_MS = (\d+);/.exec(read('src/renderer/job-record.js'))[1]);
+  // The wait for a running scan has its own limit, so the other waits that use
+  // WAIT_MS are not made longer. The loop must be the one that uses it.
+  const src = read('src/renderer/job-record.js');
+  const wait = Number(/const SCAN_WAIT_MS = (\d+);/.exec(src)[1]);
+  assert.match(src, /if \(busy\(\)\) \{\s*const until = Date\.now\(\) \+ SCAN_WAIT_MS;/);
   assert.ok(wait >= scan.SCAN_TIMEOUT_MS, 'waits ' + wait + ' ms for a scan that may take ' + scan.SCAN_TIMEOUT_MS + ' ms');
 });
 
