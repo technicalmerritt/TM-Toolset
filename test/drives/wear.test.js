@@ -9,17 +9,43 @@ const drive = (model, attrs, extra) => Object.assign({ model, serial: 'S1', busT
   smartSource: 'ata-passthrough',
   smartAttributes: Object.entries(attrs).map(([id, [value, raw]]) => ({ id: Number(id), value, raw, worst: value, threshold: null })) }, extra);
 
-test('the drive\'s own life left is used when Windows says 0', () => {
-  for (const [model, attrs, used] of [
-    ['CT500MX500SSD1', { 202: [70, 30] }, 30],
-    ['Samsung SSD 860 EVO 500GB', { 177: [62, 700] }, 38],
-    ['SAMSUNG MZ7LN256HMJP-000L7', { 177: [80, 200] }, 20],
-    ['INTEL SSDSC2BW240A4', { 233: [55, 0] }, 45],
-  ]) {
-    const d = drive(model, attrs);
-    assert.deepEqual(V.ssdWear(d), { used, from: 'drive', sure: true }, model);
-    assert.equal(V.smart(d).pct, 100 - used, model);
-    assert.match(V.smartReasons(d).reasons.join(' '), new RegExp(used + '% of the drive’s rated life'));
+// Published smartctl readings (linuxhw/SMART, smartmontools tickets): model, firmware,
+// attribute, value, raw, and the % used the drive itself reports. No serial numbers.
+const REAL = [
+  ['Samsung SSD 870 EVO 2TB', 'SVT03B6Q', 177, 77, 407, 23],
+  ['Samsung SSD 860 EVO 250GB', 'RVT04B6Q', 177, 85, 266, 15],
+  ['CT500MX500SSD1', 'M3CR023', 202, 71, 29, 29],
+  ['CT500MX500SSD1', 'M3CR023', 202, 252, 104, 100], // past its rated life: the value wraps round
+  ['KINGSTON SUV400S37240G', '', 231, 44, 56, 56],
+  ['KINGSTON SKC600512G', 'S4800105', 231, 88, 88, 12],
+  ['KINGSTON SA400S37240G', 'SBFKB1E1', 231, 25, 75, 24],
+  ['KINGSTON SA400S37240G', 'SBFKB1E1', 231, 100, 84, 15],
+  ['KINGSTON SA400S37480G', 'SBFKB1D1', 231, 1, 99, 0], // nearly new: reading the value would condemn it
+  ['PNY CS900 120GB SSD', 'CS900113', 231, 100, 83, 16],
+  ['Patriot Burst 120GB', 'SBFM11.1', 231, 100, 21, 78],
+  ['SK hynix SC311 SATA 128GB', '70000P10', 177, 87, 201, 13],
+  ['INTEL SSDSC2BW120A4', 'DC32', 233, 58, 0, 41],
+  ['WDC  WDS100T2B0A-00SM50', '401000WD', 230, 42, 0x2a2b1b5a2a2b, 27],
+  ['WDC WDS100T2B0A-00SM50', 'X61130WD', 230, 100, 0x232c28502850, 40],
+  ['Seagate BarraCuda 120 SSD ZA500CM10003', 'STES1020', 231, 100, 84, null], // firmware not in the list
+  ['TOSHIBA KSG60ZMV256G M.2 2280 256GB', 'ABDA', 173, 184, 0, 17],
+];
+test('published readings from real drives come out right', () => {
+  for (const [model, firmware, id, value, raw, used] of REAL) {
+    const w = V.ssdWear(drive(model, { [id]: [value, raw] }, { firmware }));
+    if (used == null) { assert.equal(w.sure, false, model + ' ' + firmware); continue; }
+    assert.ok(Math.abs(w.used - used) <= 2, model + ' ' + firmware + ': read ' + w.used + ', drive says ' + used);
+    assert.equal(w.from, 'drive');
+    if (w.used > 15) assert.match(V.smartReasons(drive(model, { [id]: [value, raw] }, { firmware })).reasons.join(' '), /rated life/);
+  }
+});
+
+test('models that can read too healthy say at least', () => {
+  for (const [model, firmware, id, value, raw] of [['CT120BX500SSD1', 'M6CR013', 202, 73, 73], ['KINGSTON SA400S37240G', 'S1Z40102', 231, 60, 60]]) {
+    const d = drive(model, { [id]: [value, raw] }, { firmware });
+    assert.equal(V.ssdWear(d).atLeast, true, model);
+    assert.match(V.smartReasons(d).reasons.join(' '), /At least \d+% of the drive’s rated life/);
+    assert.equal(V.ssdWear(drive(model, { [id]: [100, 100] }, { firmware })).sure, false, 'at least 0% says nothing');
   }
 });
 
@@ -48,6 +74,7 @@ test('the worse of the two readings wins', () => {
 test('odd readings are ignored, not believed', () => {
   assert.equal(V.ssdWear(drive('CT500MX500SSD1', { 202: [70, 5] })).sure, false, 'the two figures disagree');
   assert.equal(V.ssdWear(drive('CT500MX500SSD1', { 202: [0, 120] })).used, 100, 'past its rated life');
+  assert.equal(V.ssdWear(drive('KINGSTON SA400S37240G', { 231: [0, 0] }, { firmware: 'SBFK62C3' })).sure, false, '0 is not filled in');
   for (const v of [0, 101, 200, 253, null, '50']) assert.equal(V.ssdWear(drive('Samsung SSD 860 EVO 500GB', { 177: [v, 1] })).sure, false, String(v));
   assert.doesNotThrow(() => { V.ssdWear(null); V.ssdWear({}); V.ssdWear({ smartAttributes: [null], model: 5 }); });
 });
@@ -62,4 +89,60 @@ test('NVMe drives are unchanged', () => {
   const d = { model: 'X', busType: 'NVMe', health: 'Healthy', nvme: { percentageUsed: 40, availableSpare: 100, spareThreshold: 10, criticalWarning: 0, mediaErrors: 0 } };
   assert.equal(V.smart(d).pct, 60);
   assert.deepEqual(V.ssdWear(d), { used: 40, from: 'drive', sure: true });
+});
+
+// ---- Found in review ----
+const at = (id, value, raw, threshold, worst = value) => ({ id, value, raw, threshold, worst });
+const withAttrs = (model, list, extra) => Object.assign(drive(model, {}, extra), { smartAttributes: list });
+
+test('a life-left reading of plain 0 is never Healthy, and says why', () => {
+  for (const [model, id, extra] of [['Samsung SSD 860 EVO 500GB', 177], ['INTEL SSDSC2BW240A4', 233], ['KINGSTON SA400S37240G', 231, { firmware: 'SBFK62C3' }]]) {
+    for (const wearPct of [0, null]) {
+      const d = drive(model, { [id]: [0, 0] }, Object.assign({ wearPct }, extra));
+      assert.equal(V.smart(d).label, 'Caution', model);
+      assert.match(V.smartReasons(d).reasons.join(' '), /reading is 0/);
+      assert.equal(V.smartReasons(d).fault, false);
+    }
+  }
+});
+
+test('a Crucial at 0 with 100 used beside it is used up, not unclear', () => {
+  const w = V.ssdWear(drive('CT1000BX500SSD1', { 202: [0, 100] }, { firmware: 'M6CR030' }));
+  assert.equal(w.used, 100);
+  assert.equal(w.zero, undefined);
+});
+
+test('light wear does not push a drive capped at Caution into Failing', () => {
+  for (const v of [100, 98, 97, 90]) assert.equal(V.smart(withAttrs('Samsung SSD 860 EVO 500GB', [at(177, v, 1, null), at(190, 40, 60, 45)])).pct, 56, String(v));
+});
+
+test('worn out is not a fault, even when the reading reaches its own limit', () => {
+  const r = V.smartReasons(withAttrs('CT500MX500SSD1', [at(202, 0, 103, 1)]));
+  assert.equal(r.fault, false);
+  assert.deepEqual(r.reasons.length, 1);
+  assert.match(r.reasons[0], /all of its rated life/);
+});
+
+test('a known SSD keeps its wear when Windows calls it a hard disk', () => {
+  assert.equal(V.smart(drive('Samsung SSD 860 EVO 500GB', { 177: [60, 1] }, { mediaType: 'HDD', wearPct: 40 })).pct, 60);
+});
+
+test('a hard disk in a dock is not called an SSD', () => {
+  const d = withAttrs('WDC WD10SPZX-00Z10T0 USB Device', [at(3, 180, 1500, 21), at(9, 90, 9000, null)], { busType: 'USB', mediaType: 'Unspecified', spindleSpeed: 4294967295 });
+  assert.equal(V.isSsd(d), false);
+  assert.equal(V.ssdWear(d), null);
+  assert.equal(V.isSsd({ model: 'ACME SSD 240GB', mediaType: 'Unspecified' }), true);
+  assert.equal(V.isSsd({ model: 'ACME 240GB', mediaType: 'Unspecified' }), null);
+});
+
+test('wear that is the main reason for Caution is named', () => {
+  const d = withAttrs('CT500MX500SSD1', [at(202, 86, 14, 1), at(199, 100, 2, null)]);
+  assert.equal(V.smart(d).label, 'Caution');
+  assert.match(V.smartReasons(d).reasons.join(' '), /14% of the drive’s rated life/);
+});
+
+test('a bare 0% from Windows and nothing else is Unknown, not 100%', () => {
+  const d = drive('ACME SSD 240GB', {}, { smartSource: 'reliability-counter', temperatureC: null, powerOnHours: null, smartAttributes: [] });
+  assert.equal(V.smart(d).pct, null);
+  assert.equal(V.smart(Object.assign({}, d, { wearPct: 20 })).pct, 80);
 });

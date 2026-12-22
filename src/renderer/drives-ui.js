@@ -11,7 +11,7 @@
 
   // The health sums and bands live in drive-verdict.js (window.TMDriveVerdict),
   // shared with Boot repair so the two screens can never disagree about a drive.
-  const { arr, num, attrMap, rawOf, looksBridged, serialIsPlaceholder, smartIsPlaceholder, smartIsKnown, healthPct, ssdWear, smartReasons, healthClass, bandLabel } = window.TMDriveVerdict;
+  const { arr, num, attrMap, rawOf, looksBridged, serialIsPlaceholder, smartIsPlaceholder, smartIsKnown, healthPct, isSsd, ssdWear, smartReasons, healthClass, bandLabel } = window.TMDriveVerdict;
 
   function $(s) { return document.querySelector(s); }
   function el(tag, cls, text) {
@@ -204,18 +204,20 @@
     // How worn it is comes from drive-verdict.js only, so this can never disagree with
     // the health figure or read a number that means something else on this make.
     const wear = ssdWear(dr);
-    if (wear || /ssd/i.test(dr.mediaType || '')) {
+    if (wear || isSsd(dr)) {
       const used = wear ? wear.used : null;
       if (used == null) return { text: 'Not known', note: 'this drive does not report how worn it is in a way the app can read' };
-      if (!wear.sure) return { text: 'Not known', note: 'Windows shows 0% wear, but on this kind of SSD that can mean the drive isn’t reporting it. Check with the drive maker’s own tool' };
+      if (wear.zero) return { text: 'Not known', note: 'the drive’s own “life left” reading is 0, which can mean it is worn out or that it isn’t filled in' };
+      if (wear.atLeast) return { text: 'Not known', note: 'this model’s own wear figure can read lower than the real wear, so the time left can’t be worked out from it' };
+      if (!wear.sure) return { text: 'Not known', note: 'Windows shows 0% wear, but on a SATA or USB SSD that can mean the drive isn’t reporting it. Check with the drive maker’s own tool' };
       if (used >= 100) return { text: 'Rated life used', note: 'the drive has used all of its rated life. It may keep working, but plan to replace it' };
       if (used > 0 && poh > 0) {
         const remH = poh * (100 - used) / used;
         const yrs = remH / 8760;
-        return { text: `~${yrs.toFixed(1)} yr left`, note: `estimate from ${used}% life used at the current write rate` };
+        return { text: yrs > 10 ? '> 10 yr' : `~${yrs.toFixed(1)} yr left`, note: `estimate from ${used}% life used at the current write rate` };
       }
       if (used === 0) return { text: '> 5 yr (minimal wear)', note: 'SSD reports essentially no wear yet' };
-      return { text: 'Not known', note: used + '% life used, but the drive does not report its hours, so the rate can’t be worked out' };
+      return { text: 'Not known', note: used + '% life used, but Windows gives no power-on hours for this drive, so the rate can’t be worked out' };
     }
     // HDD: compare against a typical 5-year design life.
     if (poh > 0) {
@@ -682,7 +684,7 @@
     const temp = num(dr.temperatureC);
     if (temp > 0) gauges.appendChild(bar('Temperature', temp, 70, tempClass(temp), temp + ' °C'));
     const wear = ssdWear(dr);
-    if (wear && wear.sure) gauges.appendChild(bar('Life used (SSD wear)', wear.used, 100, wear.used >= 80 ? 'bad' : wear.used >= 50 ? 'warn' : 'good', wear.used + '%'));
+    if (wear && wear.sure) gauges.appendChild(bar('Life used (SSD wear)', wear.used, 100, wear.used >= 80 ? 'bad' : wear.used >= 50 ? 'warn' : 'good', (wear.atLeast ? 'at least ' : '') + wear.used + '%'));
     if (gauges.children.length) card.appendChild(gauges);
 
     // Specs
@@ -779,7 +781,7 @@
       (a.pct == null ? '' : ' · Performance ' + perf + '%') +
       (dr.temperatureC != null ? ' · ' + e(dr.temperatureC) + ' °C' : '') +
       (dr.powerOnHours != null ? ' · ' + e(dr.powerOnHours) + ' h on' : '') +
-      (wear && wear.sure && smartIsKnown(dr) ? ' · wear ' + e(wear.used) + '%' : '') +
+      (wear && wear.sure && smartIsKnown(dr) ? ' · wear ' + (wear.atLeast ? 'at least ' : '') + e(wear.used) + '%' : '') +
       '<br><em>Based on:</em> ' + e(a.basis) + ' · <em>SMART source:</em> ' + e(dr.smartSource || 'n/a') +
       (window.TMDriveOpt && window.TMDriveOpt.syncroLine(dr) ? '<br>' + e(window.TMDriveOpt.syncroLine(dr)) : '') +
       '<br>' + driveIdLine(dr) + '</p>';

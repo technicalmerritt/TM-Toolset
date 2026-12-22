@@ -4949,8 +4949,34 @@ gives that warning a fixed figure, so neither percentage is a measurement.
 - "Reported status" is now "Status in Windows".
 - The three buttons on each drive card are solid orange (owner approved the
   sample, 22 December 2026).
-- **Still to do:** SATA SSD wear comes only from Windows' counter. The drive's own
-  life-left attributes (231, 233, 202, 177, 173, 169) are listed but not used, and
-  they mean different things by maker. Needs a table by maker, from smartmontools.
 - Not tested on a real drive. Bench: re-read the drive this came from.
 - Merging: `claude/scanner-update` also changes `healthPct`; keep both.
+
+## 47. Drive Health: SATA SSD wear from the drive itself (0.94.3)
+
+Windows' wear counter is often missing or a plain 0 on a SATA SSD, so a worn one
+could score 100%. `ssdWear` in `drive-verdict.js` now also reads the drive's own
+life-left attribute, by model and firmware (`LIFE_LEFT`), and takes the worse.
+
+- **How the list was checked:** the app's own `ssdWear` was run over the public
+  linuxhw/SMART readings (68,290 SSDs) and compared with "Percentage Used Endurance
+  Indicator", which the same drives report separately. Of 12,247 worn drives on
+  models read exactly, 12,187 were within 5 points. Do not add a row without this.
+  Samsung 750, 830 and 840 report no such figure; their value falls in a straight
+  line with erase count, like the ones that could be compared.
+- **Marked "at least"** (right or too hopeful, never too harsh): Crucial BX500 except
+  firmware M6CR02, and Kingston A400 except firmware SBF.
+- **Not read, shown as "Not known":** ADATA SU6xx/SU8xx, SPCC, unbranded, Intel 535,
+  540s and 545s, WD SA510, most SanDisk SSD Plus, older Crucial (MX100, MX200, M5xx).
+- **Traps:** on a Kingston A400 only the RAW number is life left (the value can be
+  life used). WD and SanDisk 230 is packed: % used is `(raw >> 24) & 0xFF`.
+- A plain 0 is "worn out or not filled in": Caution, never Healthy.
+- A bare 0% from Windows is no longer shown as a fact in Drive Health, Information or
+  the Issue Scanner's detail.
+- **Better still, needs a real PC:** read the drive's own endurance figure (ATA Device
+  Statistics log 04h, page 07h, offset 08h). It is a new read command in `drives.ps1`,
+  so it must be tried on real drives first. Ignore 255.
+- Not tested on a real drive. Bench: compare a worn Samsung, Crucial, Kingston A400
+  and WD with HD Sentinel.
+- Merging: `claude/scanner-update` still says "Drive Health rates this drive as ..."
+  from Windows' counter alone; use this version's wording there.

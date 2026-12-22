@@ -6,7 +6,8 @@
 const win11 = require('./win11');
 
 const SEVERITY_WEIGHT = { critical: 22, warning: 9, info: 0, ok: 0 };
-// SSD wear, in the same bands as Drive Health (renderer/drive-verdict.js): health is
+// SSD wear by Windows' own counter, in Drive Health's bands (renderer/drive-verdict.js,
+// which also reads the drive itself and so can show more wear): health is
 // 100 minus wear, below 85% is "Caution" and below 55% is "Failing". So more
 // than 15% worn is Caution and more than 45% worn is Failing.
 const WEAR_CAUTION = 16;
@@ -251,12 +252,12 @@ function evaluate(d, now) {
       }
       const wear = num(p.wearPct, -1);
       if (wear >= WEAR_FAILING) {
-        add('warning', 'Storage', `SSD heavily worn: ${p.friendlyName}`, `Estimated wear is ${wear}% of rated endurance. Drive Health rates this drive as Failing.`, {
+        add('warning', 'Storage', `SSD heavily worn: ${p.friendlyName}`, `Windows' own counter says ${wear}% of its rated life is used. Drive Health reads the drive itself, so check it there too.`, {
           recommendation: 'Plan a replacement; back up important data.',
           detail: diskDetail(p),
         });
       } else if (wear >= WEAR_CAUTION) {
-        add('info', 'Storage', `SSD wear: ${p.friendlyName}`, `Estimated wear is ${wear}% of rated endurance. Drive Health rates this drive as Caution — monitor over time.`, { detail: diskDetail(p) });
+        add('info', 'Storage', `SSD wear: ${p.friendlyName}`, `Windows' own counter says ${wear}% of its rated life is used. Keep an eye on it; Drive Health reads the drive itself, so check it there too.`, { detail: diskDetail(p) });
       }
       const temp = num(p.temperatureC, 0);
       if (temp >= 70) {
@@ -944,7 +945,7 @@ function diskDetail(p) {
   if (p.mediaType) bits.push(`Type: ${p.mediaType}`);
   if (p.busType) bits.push(`Bus: ${p.busType}`);
   if (p.sizeGB) bits.push(`Size: ${p.sizeGB} GB`);
-  if (p.wearPct != null) bits.push(`Wear: ${p.wearPct}%`);
+  if (p.wearPct > 0 || (p.wearPct === 0 && /nvme/i.test(p.busType || ''))) bits.push(`Wear: ${p.wearPct}%`);
   if (p.temperatureC != null) bits.push(`Temp: ${p.temperatureC} °C`);
   if (p.powerOnHours != null) bits.push(`Power-on hours: ${p.powerOnHours}`);
   return bits.join('\n');
