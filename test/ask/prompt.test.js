@@ -81,7 +81,7 @@ test('lengths and counts are held', () => {
   });
   assert.ok(r.cause.length <= 400 && r.cause.endsWith('\u2026'));
   assert.ok(r.ifNot.length <= 600);
-  assert.deepEqual([r.ignore.length, r.need.length, r.why.length, r.steps.length, r.why[0].lines.length], [6, 5, 6, 8, 8]);
+  assert.deepEqual([r.ignore.length, r.need.length, r.why.length, r.steps.length, r.why[0].lines.length], [4, 5, 4, 6, 8]);
   assert.ok(r.steps[0].text.length <= 300 && r.steps[0].detail.length <= 800 && r.ignore[0].length <= 300);
 });
 
