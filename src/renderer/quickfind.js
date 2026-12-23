@@ -40,6 +40,7 @@
     ['Settings', 'settings', null, 'settings syncro api token'],
     ['Check for updates / licence', 'settings', ['data-ssub', 'general'], 'update upgrade version licence license activate'],
     ['Syncro & Emsisoft connections', 'settings', ['data-ssub', 'connections'], 'syncro api token subdomain agent installer emsisoft key'],
+    ['Claude key and monthly limit', 'settings', ['data-ssub', 'claude'], 'ask claude ai api key anthropic limit cost'],
     ['Supplier accounts (Target, eBay keys)', 'settings', ['data-ssub', 'suppliers'], 'target keys account security code xml ebay github token supplier'],
     ['Branding & theme', 'settings', ['data-ssub', 'branding'], 'brand logo theme colour color white label light dark'],
     ['Recommended-tools & Microsoft 365 feeds', 'settings', ['data-ssub', 'feeds'], 'feed recommended tools microsoft 365 m365'],

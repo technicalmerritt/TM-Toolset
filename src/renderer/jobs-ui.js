@@ -1163,7 +1163,7 @@
     return null;
   }
 
-  window.TMJobs = { signal, fact, presetFor, active, results, keep, kept, recorded, forReport, recordPart, stepInfo, partName: () => partName };
+  window.TMJobs = { signal, fact, presetFor, active, results, keep, kept, recorded, forReport, recordPart, stepInfo, partName: () => partName, openTab };
 
   // ---------- start-up ----------
   async function load() {
