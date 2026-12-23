@@ -17,9 +17,11 @@ function shorten(text, max) {
 }
 
 function forPage(data) {
-  if (!data || typeof data !== 'object' || !Array.isArray(data.sources)) return data;
+  if (!data || typeof data !== 'object' || !data.sources || typeof data.sources !== 'object') return data;
+  // A list of one can come back from PowerShell as the thing itself.
+  const sources = Array.isArray(data.sources) ? data.sources : [data.sources];
   return Object.assign({}, data, {
-    sources: data.sources.map((s) => (s && typeof s === 'object' ? Object.assign({}, s, { text: shorten(s.text, PAGE_TEXT) }) : s)),
+    sources: sources.map((s) => (s && typeof s === 'object' ? Object.assign({}, s, { text: shorten(s.text, PAGE_TEXT) }) : s)),
   });
 }
 

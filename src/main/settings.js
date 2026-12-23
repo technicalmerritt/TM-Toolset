@@ -28,10 +28,14 @@ let _writeConfig = null;
 // the same time. Every save below reads the whole file, changes one block and
 // writes it back, so two saves that overlapped could drop one of the changes.
 let _exclusive = null;
-function configure({ readConfig, writeConfig, exclusive } = {}) {
+// `clearCopies()` removes the damaged and cut-off copies of tools.json beside it
+// and says { failed } for any it could not. Used when the Claude key is removed.
+let _clearCopies = null;
+function configure({ readConfig, writeConfig, exclusive, clearCopies } = {}) {
   if (typeof readConfig === 'function') _readConfig = readConfig;
   if (typeof writeConfig === 'function') _writeConfig = writeConfig;
   if (typeof exclusive === 'function') _exclusive = exclusive;
+  if (typeof clearCopies === 'function') _clearCopies = clearCopies;
 }
 const oneAtATime = (fn) => (...a) => (_exclusive ? _exclusive(() => fn(...a)) : fn(...a));
 
@@ -384,6 +388,64 @@ async function saveBackup({ host, share, base, username, password, keepDays } = 
   };
 }
 
+// ─────────────────────────────────────────────────────────────────────────
+//  Claude API key and this stick's monthly limit, for Ask Claude (src/main/ask/).
+//  Obfuscated like the other secrets, NOT encrypted. Unlike them it never goes
+//  onto another stick: every copy of tools.json is made through
+//  ask/travel.js, which leaves this block out. One key per stick.
+//  The key is only ever handed to main (getClaudeForApi), never to the page.
+// ─────────────────────────────────────────────────────────────────────────
+const CLAUDE_LIMIT_DEFAULT = 10;   // dollars a month
+const CLAUDE_LIMIT_MAX = 100;
+function claudeLimit(v) {
+  return (typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= CLAUDE_LIMIT_MAX) ? Math.round(v * 100) / 100 : null;
+}
+// A normal API key. An Admin key (sk-ant-admin...) can manage the whole Claude
+// account and is refused.
+function claudeKeyOk(key) {
+  return typeof key === 'string' && /^sk-ant-[A-Za-z0-9_-]{8,250}$/.test(key) && !/^sk-ant-admin/i.test(key);
+}
+async function readClaude() {
+  if (!_readConfig) return {};
+  let cfg; try { cfg = await _readConfig(); } catch { cfg = null; }
+  cfg = cfg && typeof cfg === 'object' ? cfg : {};
+  return (cfg.claude && typeof cfg.claude === 'object') ? cfg.claude : {};
+}
+const claudePublic = (c) => ({ hasKey: !!(c && c.key && c.key.v), limitUsd: claudeLimit(c && c.limitUsd) || CLAUDE_LIMIT_DEFAULT });
+async function getClaudePublic() { return claudePublic(await readClaude()); }
+async function getClaudeForApi() { const c = await readClaude(); return { key: unpackToken(c && c.key), limitUsd: claudePublic(c).limitUsd }; }
+async function saveClaude({ key, limitUsd } = {}) {
+  if (!_readConfig || !_writeConfig) throw new Error('Settings store not initialised.');
+  const cfg = (await _readConfig()) || {};
+  const cur = (cfg.claude && typeof cfg.claude === 'object') ? cfg.claude : {};
+  const next = { key: cur.key || null, limitUsd: claudeLimit(cur.limitUsd) || CLAUDE_LIMIT_DEFAULT };
+  if (key !== undefined) {
+    const k = typeof key === 'string' ? key.trim() : '';
+    if (!claudeKeyOk(k)) throw new Error('That is not a Claude API key.');
+    next.key = packToken(k);
+  }
+  if (limitUsd !== undefined) {
+    const n = claudeLimit(limitUsd);
+    if (n === null) throw new Error('That limit is not allowed.');
+    next.limitUsd = n;
+  }
+  cfg.claude = next;
+  await _writeConfig(cfg);
+  return claudePublic(next);
+}
+// Take the key out of tools.json AND out of every copy of it left beside it.
+// `leftover` is how many copies could not be removed. The limit is kept.
+async function removeClaude() {
+  if (!_readConfig || !_writeConfig) throw new Error('Settings store not initialised.');
+  const cfg = (await _readConfig()) || {};
+  const limitUsd = claudeLimit(cfg.claude && cfg.claude.limitUsd);
+  delete cfg.claude;
+  if (limitUsd && limitUsd !== CLAUDE_LIMIT_DEFAULT) cfg.claude = { limitUsd };
+  await _writeConfig(cfg);
+  const r = _clearCopies ? await _clearCopies() : null;
+  return Object.assign(claudePublic(cfg.claude), { leftover: (r && Number(r.failed)) || 0 });
+}
+
 module.exports = {
   configure, getPublic, getForApi, save: oneAtATime(save),
   getEmsisoftPublic, getEmsisoftForApi, saveEmsisoft: oneAtATime(saveEmsisoft),
@@ -391,4 +453,5 @@ module.exports = {
   getTargetPublic, getTargetForApi, saveTarget: oneAtATime(saveTarget),
   getGithubPublic, getGithubForApi, saveGithub: oneAtATime(saveGithub),
   getBackupPublic, getBackupForApi, saveBackup: oneAtATime(saveBackup), backupTargetProblem, backupKeepDays,
+  getClaudePublic, getClaudeForApi, saveClaude: oneAtATime(saveClaude), removeClaude: oneAtATime(removeClaude), claudeKeyOk, claudeLimit, CLAUDE_LIMIT_MAX,
 };

@@ -165,5 +165,5 @@ test('main shortens the text for the page and keeps the full result as it was', 
   assert.deepEqual([page.ok, page.total, page.sources[0].provider], [true, 2, 'disk']);
   assert.equal(JSON.stringify(full), before);
   for (const odd of [null, undefined, { ok: false }, 'x']) assert.equal(forPage(odd), odd);
-  assert.match(read('main/main.js'), /ipcMain\.handle\('diag:events'[\s\S]{0,500}diagEvents\.forPage\(full\)/);
+  assert.match(read('main/main.js'), /ipcMain\.handle\('diag:events'[\s\S]{0,500}askPages\.keepEvents\(/);
 });

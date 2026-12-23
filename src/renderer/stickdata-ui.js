@@ -30,8 +30,9 @@
     'scam-jobs': { what: 'Scam recovery job folders', label: 'closed scam recovery job folders', holds: 'Windows account names, ticket numbers, program names', tone: 'warn' },
     'scam-cases': { what: 'Scam case records', label: 'scam case records', holds: 'Nothing personal', tone: 'ok' },
     'scam-suggestions': { what: 'Scam library suggestions', label: 'scam library suggestions', holds: 'Your own notes', tone: 'flat' },
+    'ask-questions': { what: 'Saved questions for Claude', label: 'saved questions for Claude', holds: 'Details of customers’ PCs, with names removed', tone: 'flat' },
   };
-  const SERVICES = { syncro: 'Syncro token', emsisoft: 'Emsisoft key', ebay: 'eBay keys', target: 'Target account', github: 'GitHub token', nas: 'NAS password' };
+  const SERVICES = { syncro: 'Syncro token', emsisoft: 'Emsisoft key', ebay: 'eBay keys', target: 'Target account', github: 'GitHub token', nas: 'NAS password', claude: 'Claude key' };
 
   const UNREAD = 'Some lists could not be read, so they are marked “Not read”. Check the USB stick is still plugged in, then open this page again.';
   const $ = (id) => document.getElementById(id);
@@ -231,7 +232,7 @@
     if (busy || !window.stickData) return;
     const yes = await window.tmConfirm({
       title: 'Delete everything about jobs and customers?',
-      message: 'This deletes saved PC builds and their history, intake and QC checklists, job records for customer reports, the activity log, board identity cards, guided job progress, saved BitLocker recovery keys and copies of damaged data files. Kept: your settings, saved keys, tools, the register of NAS backups, your feedback notes, parts search history, power signatures and unpacked BIOS packages. You are asked once more before anything is deleted.',
+      message: 'This deletes saved PC builds and their history, intake and QC checklists, job records for customer reports, the activity log, board identity cards, guided job progress, saved BitLocker recovery keys, saved questions for Claude and copies of damaged data files. Kept: your settings, saved keys, tools, the register of NAS backups, your feedback notes, parts search history, power signatures and unpacked BIOS packages. You are asked once more before anything is deleted.',
       okLabel: 'Continue',
       danger: true,
     });

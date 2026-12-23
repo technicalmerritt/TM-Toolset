@@ -472,15 +472,7 @@ function withoutSignIn(cfg) {
   if (isObj(out[KEY]) && 'refresh' in out[KEY]) delete out[KEY].refresh;
   return out;
 }
-// Are two tools.json texts the same settings, apart from the sign-in? (A copy
-// made by Make boot stick never has the sign-in, so it would otherwise always
-// look different from this PC's.)
-function sameSettingsApartFromSignIn(aText, bText) {
-  let a; let b;
-  try { a = JSON.parse(String(aText)); b = JSON.parse(String(bText)); } catch { return false; }
-  if (!isObj(a) || !isObj(b)) return false;
-  return JSON.stringify(withoutSignIn(a)) === JSON.stringify(withoutSignIn(b));
-}
+// (ask/travel.js makes that copy and compares two of them.)
 
 // ---- IPC ----
 function register(ipcMain, auth, deps) {
@@ -517,4 +509,4 @@ function register(ipcMain, auth, deps) {
   });
 }
 
-module.exports = { createMsAuth, register, withoutSignIn, sameSettingsApartFromSignIn, startLoopback, authorizeUrl, pkce, newState, isGuid, aadstsOf, classify, pack, unpack, MsError, MSG, SCOPE, KEY, LOGIN, GRAPH };
+module.exports = { createMsAuth, register, withoutSignIn, startLoopback, authorizeUrl, pkce, newState, isGuid, aadstsOf, classify, pack, unpack, MsError, MSG, SCOPE, KEY, LOGIN, GRAPH };
