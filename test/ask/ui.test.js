@@ -174,6 +174,24 @@ it('the button is off until the page has read the PC, and a different PC is stil
   await p.shot('01-button-on-dark');
 });
 
+it('names that could not be read: the preview says to read it closely, above the text', async (t) => {
+  const p = await boot(t);
+  await p.open();
+  await p.set(() => { window.T.next.preview = [{ ok: true, data: { previewId: 'n1', text: 'QUESTION FROM THE TECHNICIAN\nL1: Will not start', notice: 'This PC could not tell the app serial numbers. <img src=x onerror=alert(1)>' } }]; });
+  await p.ask();
+  has(await p.text(), /Read this one closely[\s\S]*serial numbers\. <img src=x[\s\S]*L1/);
+  assert.equal(await p.page.locator('#askPanel img').count(), 0);
+});
+
+it('another ticket clears the question, and the app says so', async (t) => {
+  const p = await boot(t);
+  await p.ticket(T1);
+  await p.answer();
+  await p.page.keyboard.press('Escape');
+  await p.ticket(T2);
+  await p.page.waitForFunction(() => /ticket changed, so your Ask Claude question was cleared/.test(document.getElementById('toast').textContent));
+});
+
 it('without window.askClaude no button is added and Settings says so', async (t) => {
   const p = await boot(t, { missing: true });
   assert.equal(await p.page.locator('.ask-open').count(), 0);

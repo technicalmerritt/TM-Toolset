@@ -144,7 +144,7 @@ test('a failed scan is never posted, and clears the earlier result', async () =>
 
 test('the button is on the page, with the same look as the Crash Analysis one', () => {
   const html = read('renderer/index.html');
-  for (const id of ['crashSyncro', 'dgEventsSyncro']) assert.equal(html.split('<button id="' + id + '" class="btn btn--primary" type="button">Send to Syncro</button>').length, 2);
+  for (const id of ['crashSyncro', 'dgEventsSyncro']) assert.equal(html.split('<button id="' + id + '" class="btn" type="button">Send to Syncro</button>').length, 2);
 });
 
 test('0xA5 is ACPI_BIOS_ERROR, with the safe steps first', () => {

@@ -578,8 +578,8 @@
           <details class="ask-more ask-setup">
             <summary>How to get a key</summary>
             <ol class="ask-list">
-              <li>Open the Claude Console and sign in. It is billed separately from a claude.ai plan.</li>
-              <li>Add some credit under Billing.</li>
+              <li>Open the Claude Console and sign in, or make an account there.</li>
+              <li>Add credit. On a Claude Max plan, go to claude.ai, then Settings, Billing, API credits, and link your Console organisation to get the monthly credit. Otherwise buy some under Billing in the Console.</li>
               <li>Make a workspace for this stick and give it a monthly spend limit.</li>
               <li>Make an API key in that workspace and copy it. The Console shows it only once.</li>
               <li>Paste it above, press Save key, then Test.</li>
@@ -601,6 +601,7 @@
             <button id="askLimitSave" class="btn" type="button">Save limit</button>
           </div>
           <p id="askUsed" class="tkp__note"></p>
+          <p id="askLimitNote" class="tkp__note"></p>
         </div>
         <p id="askSetStatus" class="info-line" role="status" aria-live="polite"></p>
         <div class="ask-card">
@@ -2533,7 +2534,7 @@
         <p class="muted">The nasties from the last 7 days of Windows event logs, grouped and explained — unexpected shutdowns, disk errors, hardware (WHEA) errors, blue screens, service failures and app crashes.</p>
         <div class="bk-actions">
           <button id="dgEventsGo" class="btn btn--primary" type="button">Scan recent problems</button>
-          <button id="dgEventsSyncro" class="btn btn--primary" type="button">Send to Syncro</button>
+          <button id="dgEventsSyncro" class="btn" type="button">Send to Syncro</button>
         </div>
         <div id="dgEventsResult" role="status" aria-live="polite"></div>
       </section>

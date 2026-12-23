@@ -42,7 +42,7 @@
     },
     removeKey: () => api.call('removeKey'),
     setLimit: (limitUsd) => api.call('setLimit', { limitUsd }),
-    // { where, other, question, pages, convId? } -> { previewId, text }
+    // { where, other, question, pages, convId? } -> { previewId, text, notice }
     preview: (q) => api.call('preview', q),
     // -> { convId, reply, costUsd, usedUsd, limitUsd, bitlocker, followUpsLeft, lines }
     send: (previewId) => api.call('send', { previewId }),
@@ -485,7 +485,7 @@
     if (q !== mine || my !== mine.seq) return;
     say('');
     if (!r.ok || !str(r.data.previewId) || !str(r.data.text)) { failed(r.ok ? { code: '' } : r); return; }
-    mine.preview = { id: r.data.previewId, text: r.data.text, args, readAt, saved: false };
+    mine.preview = { id: r.data.previewId, text: r.data.text, notice: str(r.data.notice), args, readAt, saved: false };
     mine.fail = null;
     show('preview');
   }
@@ -511,6 +511,7 @@
   function viewPreview() {
     heading('This is what will be sent', 'Names, serial numbers and network addresses are taken out. Have a quick look in case something slipped through.');
     const p = q.preview;
+    if (p.notice) add(els.body, add(el('div', 'ask-card ask-card--warn'), el('b', null, 'Read this one closely'), el('span', null, p.notice)));
     add(els.body, sentBox(p.text));
     const rules = str(status && status.instructions);
     if (rules) {
@@ -992,6 +993,7 @@
     $('askKey').disabled = !s || cant;
     $('askKeySave').disabled = !s || cant;
     $('askLimitSave').disabled = !s;
+    $('askLimitNote').textContent = s ? str(s.limitNote) : '';
     const lim = $('askLimit');
     if (s && document.activeElement !== lim) lim.value = Number.isFinite(Number(s.limitUsd)) ? String(s.limitUsd) : '';
     $('askUsed').textContent = s ? 'Claude bills in dollars. Used so far this month: ' + (spent(s.usedUsd) || 'could not be read') + '.' : '';
@@ -1086,8 +1088,11 @@
         // Asked before any ticket was loaded: it belongs to the first one that is,
         // or there would be no way to save the answer.
         if (q.ticketId === null) { q.ticketId = id; return; }
+        const lost = q.turns.length > 0 || !!q.text.trim();
         closePanel(false);
         forget();
+        // After ticket.js has said what it loaded, or its message would cover this one.
+        if (lost) setTimeout(() => toast('The ticket changed, so your Ask Claude question was cleared.' + (id ? ' The new ticket is in the top bar.' : '')), 0);
       });
     }
     if (window.tmPresent) window.tmPresent.onChange((on) => { if (on) closePanel(false); });

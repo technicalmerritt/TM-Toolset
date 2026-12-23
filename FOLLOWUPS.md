@@ -5035,3 +5035,39 @@ stub that works out the real queries with .NET's XPath, which is not the same as
 - Send to Syncro on a test ticket: the note holds up to three event messages per group,
   which can include file paths and program names.
 - The TPM step for 0xA5 rests on HP owners' reports and one bench job, not on HP's advice.
+
+## 49. Ask Claude (0.95.0)
+
+Asks the Claude API about this PC from Recent Problems and Crash Analysis. `src/main/ask/`:
+`facts.ps1` (this PC), `scrub.js`, `bundles.js` (named fields only), `prompt.js` (fixed
+instructions, reply shape, tab list), `client.js` (built-in fetch, `api.anthropic.com` only, no
+tools), `usage.js` (monthly limit), `saved.js`, `travel.js` (the key never goes to another
+stick), `ask-ipc.js`. Screen: `src/renderer/ask-ui.js`. Advice only: nothing it returns can run.
+
+Rules to keep: main builds the text from its own copy of the results; what is previewed is what
+is sent; a field that is not listed is never sent; no web search (planted text could steer a
+query); refused while a scam job is open; commands are shown as text and never run.
+
+The key is base64 in `tools.json`, like the others. A lost stick means deleting its key in the
+Claude Console. The limit in the app counts one stick; the Console limit is the real stop.
+
+The instructions were tried on Claude with four made-up jobs (HP ACPI error, failing disk,
+planted note, graphics driver). That was not through the API and not in the app. Try them
+again after any change to `SYSTEM` in `prompt.js`.
+
+Tests: `NODE_PATH=$(npm root -g) ASK_ENGINE=$PWD TM_TEST_PWSH=<pwsh> node --test test/ask/*.test.js`.
+
+**Needs a real Windows PC and a real key:**
+- 49a. Settings > Claude: save a key, Test, Remove, set a limit.
+- 49b. Recent Problems, then Ask Claude: is the preview free of names and serial numbers? Does an
+  answer come back, how long does it take, and what does it cost?
+- 49c. The same in Safe Mode with Networking. Does the preview say anything could not be read?
+- 49d. No internet: save to the stick, open on the bench PC, send.
+- 49e. TPM and BitLocker states against tpm.msc and `manage-bde -status`.
+- 49f. Save to a test ticket: private, right ticket, wording matches the preview.
+- 49g. Make a boot stick: its `tools.json` must have no `claude` block.
+- 49h. A work PC on a domain: is the business's name taken out?
+
+**Known gaps:** phone numbers, postal addresses, Wi-Fi names, other PCs' names and a first name
+on its own are not taken out, so the preview is the last check. The loaded ticket's customer
+name is not known to main. A PC whose clock is far ahead deletes saved questions early.
