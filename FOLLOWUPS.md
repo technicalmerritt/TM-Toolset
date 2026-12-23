@@ -5071,3 +5071,8 @@ Tests: `NODE_PATH=$(npm root -g) ASK_ENGINE=$PWD TM_TEST_PWSH=<pwsh> node --test
 **Known gaps:** phone numbers, postal addresses, Wi-Fi names, other PCs' names and a first name
 on its own are not taken out, so the preview is the last check. The loaded ticket's customer
 name is not known to main. A PC whose clock is far ahead deletes saved questions early.
+
+About $0.39 is set aside for each question. It stays counted if the question is cancelled or
+the app is closed while waiting, because Claude may still charge for it. So the app stops a
+little before the limit. A damaged `claude-usage.json` has to be deleted by hand; a button for
+that would need a sample.
