@@ -40,6 +40,7 @@ const licensing = require('./license/verify');
 const themeClean = require('./theme-clean');
 const idevice = require('./idevice/idevice');
 const netspeed = require('./net/speed');
+const diagEvents = require('./diagnose/events');
 const biosparse = require('./bios/parse');
 const biosanalyze = require('./bios/analyze');
 const biosdiff = require('./bios/diff');
@@ -4660,7 +4661,11 @@ function registerIpc() {
     catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
   ipcMain.handle('diag:events', async () => {
-    try { return { ok: true, data: await runPowerShellScript({ scriptPath: path.join(__dirname, 'diagnose', 'events.ps1'), timeoutMs: 120000 }) }; }
+    try {
+      // `full` has each source's whole message; the page gets the shortened copy.
+      const full = await runPowerShellScript({ scriptPath: path.join(__dirname, 'diagnose', 'events.ps1'), timeoutMs: 120000 });
+      return { ok: true, data: diagEvents.forPage(full) };
+    }
     catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
   ipcMain.handle('diag:memtestResult', async () => {

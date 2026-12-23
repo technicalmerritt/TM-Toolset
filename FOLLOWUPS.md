@@ -4988,3 +4988,50 @@ life-left attribute, by model and firmware (`LIFE_LEFT`), and takes the worse.
   and WD with HD Sentinel.
 - Merging: `claude/scanner-update` still says "Drive Health rates this drive as ..."
   from Windows' counter alone; use this version's wording there.
+
+## 48. Recent Problems: Safe Mode noise, and stop code 0xA5 (fix/recent-problems)
+
+On an HP stuck in Safe Mode the page showed 482 "other" errors. The ones on screen were
+Windows refusing to start services in Safe Mode. Only 500 events were read, so those
+could crowd out an older blue screen or disk error.
+
+- `events.ps1` now has Windows leave error 1084 out of the main read (a `Suppress` in
+  the query) and counts it apart, as the group "Normal in Safe Mode", always last.
+  It goes by the error in the event, not the source: DCOM 10005 with 1084, service
+  7000/7001 with `%%1084`, and a 7001 with `%%1068` only when it leads back to one of
+  those in the same start of Windows. All other DCOM and service errors stay as they were.
+- The three kinds (DCOM 1084, service `%%1084`, 7001 `%%1068`) are each read on their own,
+  up to 1,000. `noiseCut` is true when there were more of the first two: only the Safe Mode
+  count is then "at least". More than 1,000 of the third sets `cutOff`, as some may be real.
+- If more than 500 other errors are left, power loss, blue screens, WHEA, storage and
+  services are each read on their own. `cutOff` is true if any other limit was passed, or a
+  read failed or broke off part way; the page and the note then say so.
+- **Also fixed:** Windows' real name for the blue-screen source is
+  `Microsoft-Windows-WER-SystemErrorReporting`; the old check looked only for "BugCheck",
+  so blue screens were probably counted under "other".
+- New for Ask Claude: `sources[]` (one row per source and event ID, newest message up to
+  2000 characters). `src/main/diagnose/events.js` cuts it to 180 for the page; in the
+  `diag:events` handler `full` is the whole result.
+- **New file for the zip:** `src/main/diagnose/events.js`.
+
+Tests: `TM_TEST_PWSH=<pwsh> node --test test/diagnose/*.test.js`. `Get-WinEvent` is a
+stub that works out the real queries with .NET's XPath, which is not the same as Windows'.
+
+**Needs a real Windows PC (5.1):**
+- Run `events.ps1` on a normal PC. `cutOff` should be false unless there really are more
+  than 500 errors. If it is true with only a few events, Windows refused a query.
+- Compare the counts with Event Viewer (System, Critical and Error, last 7 days).
+- Restart in Safe Mode, then in Safe Mode with Networking: `safeMode` should read
+  `minimal`, then `network`, and "Normal in Safe Mode" should appear. Look at what is left
+  under Service failures: driver failures that are only down to Safe Mode but do not
+  carry error 1084 (7026, or 7001 with another error) are still shown there on purpose.
+- A PC with a real blue screen: it must be under "Blue screens", not "Other errors".
+- Time a scan on a slow PC with a big System log (limit 2 minutes). It is five reads at least.
+- A log with events from removed drivers (no wording): `cutOff` should stay false. The script
+  tells those errors from real read errors by `FormatDescription` in the error's stack trace.
+- **To decide:** DCOM 10005 with error **1068** (seen for netman next to 1084 in forum posts)
+  stays under "Other errors". Check the HP's log before calling it noise: 1068 can be real.
+- A PC that is not in English: the sorting does not use the wording, so it should match.
+- Send to Syncro on a test ticket: the note holds up to three event messages per group,
+  which can include file paths and program names.
+- The TPM step for 0xA5 rests on HP owners' reports and one bench job, not on HP's advice.

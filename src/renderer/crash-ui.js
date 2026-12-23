@@ -42,7 +42,7 @@
     else if (!recent && !older && memOlder) older = 1;
     return { recent: recent, older: older, days: RECENT_DAYS };
   }
-  window.TMCrash = { tally: tally };
+  window.TMCrash = { tally: tally, decode: decode };
 
   // Bug-check lookup, keyed by numeric stop code.
   const COMMON_DRIVER = 'A device driver (graphics, network, storage, chipset or a third-party filter such as antivirus) is the usual culprit.';
@@ -76,6 +76,7 @@
     0xFC: { name: 'ATTEMPTED_EXECUTE_OF_NOEXECUTE_MEMORY', plain: 'A driver tried to run code from a non-executable area.', causes: [COMMON_DRIVER, 'Faulty RAM.'], fixes: [FIX_DRIVERS, FIX_RAM] },
     0x139: { name: 'KERNEL_SECURITY_CHECK_FAILURE', plain: 'Windows caught a corrupted data structure and stopped to stay safe.', causes: ['A driver, or faulty RAM.', 'Disk corruption.'], fixes: [FIX_DRIVERS, FIX_RAM, FIX_SFC] },
     0x4A: { name: 'IRQL_GT_ZERO_AT_SYSTEM_SERVICE', plain: 'A thread returned to user mode at the wrong priority level.', causes: [COMMON_DRIVER], fixes: [FIX_DRIVERS] },
+    0xA5: { name: 'ACPI_BIOS_ERROR', plain: 'Windows and the BIOS disagree about the PC’s power settings or hardware, so Windows stopped.', causes: ['The BIOS gives Windows power or hardware details it cannot use — often after a Windows or BIOS update, or a BIOS reset.', 'A power, chipset or graphics driver.'], fixes: ['Save the customer’s data and the BitLocker recovery key first (BIOS tab → Safeguards). Changing BIOS or TPM settings can make Windows ask for that key.', 'On an HP: open the BIOS (F10), go to Security and set TPM Device to Hidden. HP owners report that this clears the error, and you can set it back. Do not choose Clear TPM.', 'Load the BIOS defaults. Note the SATA mode (AHCI, RAID or Intel VMD) and the boot mode (UEFI or Legacy, and Secure Boot) first. Set them back if they change, or Windows may not start.', 'In Safe Mode, remove the AMD or other graphics driver, then start Windows normally and install a fresh one.', 'Start the PC from a Windows installer USB. If that shows the same error, the fault is in the BIOS or the hardware, not in Windows.'] },
     0xDEADDEAD: { name: 'MANUALLY_INITIATED_CRASH', plain: 'This crash was triggered on purpose (e.g. the keyboard CrashOnCtrlScroll test).', causes: ['Someone forced it deliberately.'], fixes: ['No action needed unless it was unexpected.'] },
   };
 

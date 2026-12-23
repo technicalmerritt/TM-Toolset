@@ -2487,7 +2487,10 @@
 
       <section id="dg-events" class="net-section" hidden>
         <p class="muted">The nasties from the last 7 days of Windows event logs, grouped and explained — unexpected shutdowns, disk errors, hardware (WHEA) errors, blue screens, service failures and app crashes.</p>
-        <div class="bk-actions"><button id="dgEventsGo" class="btn btn--primary" type="button">Scan recent problems</button></div>
+        <div class="bk-actions">
+          <button id="dgEventsGo" class="btn btn--primary" type="button">Scan recent problems</button>
+          <button id="dgEventsSyncro" class="btn btn--primary" type="button">Send to Syncro</button>
+        </div>
         <div id="dgEventsResult" role="status" aria-live="polite"></div>
       </section>
 
