@@ -9,7 +9,9 @@
 #   private      this PC's name, account names, work domain, serial numbers and
 #                network addresses. Main uses them ONLY to find and remove them from the
 #                text. They are never sent, shown or logged. private.complete is
-#                false when they could not all be read, and main then refuses.
+#                false when the PC name or the account list could not be read, and main
+#                then refuses. private.unread names anything else that could not be
+#                read, which the preview tells the technician.
 #
 # BitLocker is status only: it asks for the protection and conversion status and
 # nothing else, so no key protector or recovery key is ever loaded.
@@ -145,7 +147,11 @@ $o.bitlocker = Get-BitLockerState
 $o.safeMode = $safe
 
 Step 'Reading the names to leave out'
+# complete: the PC name and the account list were read. Without them nothing is sent.
+# unread: other names that could not be read. The question can still go, and the
+# preview asks the technician to look for them.
 $complete = $true
+$unread = @()
 $pc = Clean $env:COMPUTERNAME
 if (-not $pc) { $pc = Clean $cs.Name }
 if (-not $pc) { $complete = $false }
@@ -163,7 +169,7 @@ try {
 # The names people see: the account and its full name.
 try {
   foreach ($u in @(Get-CimInstance -ClassName Win32_UserAccount -Filter 'LocalAccount=True' -ErrorAction Stop)) { $accounts += (Clean $u.Name); $accounts += (Clean $u.FullName) }
-} catch { $complete = $false }
+} catch { $unread += 'people' }
 $accounts += Clean $env:USERNAME
 # The registered owner is often the maker or a filler, which is not a name.
 $owner = Clean (Get-Reg $nt 'RegisteredOwner')
@@ -173,7 +179,7 @@ $accounts = @($accounts | Where-Object { $_ } | Sort-Object -Unique)
 # The work domain (or workgroup) often carries the business name. The app may be
 # run from a local account, so the last sign-in is asked as well as this one.
 $domains = @()
-if ($null -eq $cs) { $complete = $false }
+if ($null -eq $cs) { $unread += 'domain' }
 $domains += Clean $cs.Domain
 $domains += Clean $env:USERDOMAIN
 $domains += Clean $env:USERDNSDOMAIN
@@ -185,16 +191,16 @@ foreach ($n in @('LastLoggedOnUser', 'LastLoggedOnSAMUser')) {
 $domains = @($domains | Where-Object { $_ -and $_ -ne '.' -and $_ -ne $pc -and $_ -ne 'WORKGROUP' } | Sort-Object -Unique)
 
 $serials = @((Clean $bios.SerialNumber), (Clean $bb.SerialNumber), (Clean $enc.SerialNumber), (Clean $csp.IdentifyingNumber), (Clean $csp.UUID))
-if ($null -eq $bios -or $null -eq $csp) { $complete = $false }
-try { foreach ($d in @(Get-CimInstance -ClassName Win32_DiskDrive -ErrorAction Stop)) { $serials += (Clean $d.SerialNumber) } } catch { $complete = $false }
+if ($null -eq $bios -or $null -eq $csp) { $unread += 'serials' }
+try { foreach ($d in @(Get-CimInstance -ClassName Win32_DiskDrive -ErrorAction Stop)) { $serials += (Clean $d.SerialNumber) } } catch { $unread += 'serials' }
 $serials = @($serials | Where-Object { $_ -and (Test-RealId $_) } | Sort-Object -Unique)
 
 $macs = @()
-try { foreach ($n in @(Get-CimInstance -ClassName Win32_NetworkAdapter -ErrorAction Stop)) { if ($n.MACAddress) { $macs += (Clean $n.MACAddress) } } } catch { $complete = $false }
+try { foreach ($n in @(Get-CimInstance -ClassName Win32_NetworkAdapter -ErrorAction Stop)) { if ($n.MACAddress) { $macs += (Clean $n.MACAddress) } } } catch { }   # any address in this form is taken out by its pattern
 $macs = @($macs | Sort-Object -Unique)
 
 # A maker that puts the serial number in the product number: leave it out.
 if ($serials -contains $o.productNumber) { $o.productNumber = '' }
 
-$o.private = [ordered]@{ complete = $complete; pcName = $pc; accounts = @($accounts); domains = @($domains); serials = @($serials); macs = @($macs) }
+$o.private = [ordered]@{ complete = $complete; unread = @($unread | Select-Object -Unique); pcName = $pc; accounts = @($accounts); domains = @($domains); serials = @($serials); macs = @($macs) }
 $o | ConvertTo-Json -Depth 5 -Compress

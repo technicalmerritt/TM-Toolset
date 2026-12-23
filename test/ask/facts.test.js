@@ -82,7 +82,7 @@ test('each state has its own answer, and a failed reading is "unknown"', { skip 
   assert.equal(bl((f) => { f.conversion = 1; }), 'suspended');
   assert.equal(bl((f) => { f.cim.Win32_EncryptableVolume.ProtectionStatus = 2; }), 'unknown');
   const bad = run((f) => { f.fail = ['Win32_EncryptableVolume', 'Win32_Tpm', 'Win32_UserAccount']; f.secureBoot = null; f.safe = 1; });
-  assert.deepEqual([bad.bitlocker, bad.tpm, bad.uefi, bad.secureBoot, bad.safeMode, bad.private.complete], ['unknown', 'unknown', 'unknown', 'unknown', 'minimal', false]);
+  assert.deepEqual([bad.bitlocker, bad.tpm, bad.uefi, bad.secureBoot, bad.safeMode, bad.private.complete, bad.private.unread], ['unknown', 'unknown', 'unknown', 'unknown', 'minimal', true, ['people']]);
   const none = run((f) => { f.cim.Win32_Tpm = null; f.fail = ['conversion']; f.secureBoot = null; f.reg.PEFirmwareType = 1; });
   assert.deepEqual([none.tpm, none.bitlocker, none.uefi, none.secureBoot], ['none', 'unknown', 'no', 'off']);
   const safe = run((f) => { f.cim.Win32_Tpm = null; f.safe = 2; f.secureBoot = false; });
@@ -96,8 +96,10 @@ test('the script never mentions a key protector, and is plain ASCII', () => {
   assert.ok(!/KeyProtector|RecoveryPassword|Get-BitLockerVolume|manage-bde/i.test(s));
 });
 
-test('a home PC has no work domain, and a PC that cannot say is not complete', { skip }, () => {
+test('a home PC has no work domain, and a PC that cannot say names what is missing', { skip }, () => {
   const home = run((f) => { f.cim.Win32_ComputerSystem.Domain = 'WORKGROUP'; f.reg.LastLoggedOnUser = '.\\alexr'; }).private;
   assert.deepEqual([home.domains, home.complete], [[], true]);
-  assert.equal(run((f) => { f.fail = ['Win32_ComputerSystem']; }).private.complete, false);
+  const some = run((f) => { f.fail = ['Win32_ComputerSystem', 'Win32_DiskDrive', 'Win32_BIOS']; }).private;
+  assert.deepEqual([some.complete, [...some.unread].sort()], [true, ['domain', 'serials']]);
+  assert.equal(run((f) => { f.fail = ['profiles']; }).private.complete, false);
 });

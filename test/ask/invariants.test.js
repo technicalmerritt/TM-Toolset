@@ -307,3 +307,15 @@ test('Settings is told that the Console limit is the real stop', async (t) => {
   const s = await ready(t);
   assert.match((await s.call('status')).data.limitNote, /wrong date.*limit in the Claude Console/);
 });
+
+test('a serial number that cannot be read does not stop the question, and the preview says so', async (t) => {
+  const s = await ready(t);
+  assert.equal((await s.preview()).data.notice, '');
+  s.facts = Object.assign({}, H.FACTS, { private: Object.assign({}, H.FACTS.private, { serials: [], unread: ['serials', 'people'] }) });
+  const p = await s.preview();
+  assert.equal(p.ok, true, p.error);
+  assert.match(p.data.notice, /serial numbers or people's full names.*Read the text below closely/);
+  assert.ok(!p.data.text.includes('could not tell the app'));
+  s.facts = Object.assign({}, H.FACTS, { private: Object.assign({}, H.FACTS.private, { unread: 'serials' }) });
+  assert.match((await s.preview()).data.notice, /serial numbers, so/);
+});

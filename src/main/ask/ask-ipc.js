@@ -54,7 +54,7 @@ const MSG = {
   expired: 'What was going to be sent is out of date. Check what will be sent again.',
   ended: 'That conversation is closed. Ask a new question.',
   followUps: 'That is the most follow-ups for one question (' + MAX_FOLLOW_UPS + '). Start a new question.',
-  facts: 'This PC\'s details could not be read, so names and serial numbers could not be taken out. Nothing was sent. Try again, or choose "A different PC" and type what you know.',
+  facts: 'This PC\'s details could not be read, so people\'s names could not be taken out. Nothing was sent. Try again, or choose "A different PC" and type what you know.',
   winpe: 'This is TM Rescue, so the customer\'s Windows is not running and cannot be read. Choose "A different PC" and type its make and model.',
   page: 'That page has not been read yet. Open it, let it finish, then ask again.',
   savedPage: 'Results from this PC cannot be added to a question opened from the stick, because it may be about another PC. Start a new question to add them.',
@@ -260,6 +260,14 @@ function register(ipcMain, d) {
   // believed: a name that did not come through would not be taken out.
   const namesRead = (p) => p.complete === true && typeof p.pcName === 'string' && !!p.pcName.trim()
     && [p.accounts, p.domains, p.serials, p.macs].every(Array.isArray) && p.accounts.length > 0;
+  // Names that could not be read do not stop the question (Safe Mode can hide some),
+  // but the preview has to say what to look for.
+  const UNREAD = { people: 'people\'s full names', domain: 'the work network name', serials: 'serial numbers' };
+  const noticeFor = (p) => {
+    const list = (Array.isArray(p.unread) ? p.unread : p.unread ? [p.unread] : []).map((k) => UNREAD[k] || 'some names');
+    if (!list.length) return '';
+    return 'This PC could not tell the app ' + list.join(' or ') + ', so those may not have been taken out. Read the text below closely before you send it.';
+  };
   // For a question typed about another PC only the typed words are sent, so the
   // patterns alone will do when this PC's own names cannot be read.
   const scrubberFor = (f) => makeScrubber(f ? { pcName: f.private.pcName, accounts: f.private.accounts, domains: f.private.domains, serials: f.private.serials, macs: f.private.macs } : {});
@@ -267,7 +275,7 @@ function register(ipcMain, d) {
 
   function keepPreview(p) {
     const previewId = previews.put(Object.assign({ state: 'ready' }, p));
-    return { previewId, text: p.text, sections: sectionsOf(p.text), bitlocker: p.bitlocker, where: p.where };
+    return { previewId, text: p.text, sections: sectionsOf(p.text), bitlocker: p.bitlocker, where: p.where, notice: p.notice || '' };
   }
 
   ipcMain.handle('ask:preview', safe(async (a) => {
@@ -284,13 +292,14 @@ function register(ipcMain, d) {
     if (where === 'this') {
       for (const p of wanted) { const k = pages.get(p); if (!k) return bad('page', MSG.page); results[p] = k.data; }
     }
-    let facts = null; let scrub; let bitlocker;
-    if (conv) { scrub = conv.scrub; bitlocker = conv.bitlocker; } else {
+    let facts = null; let scrub; let bitlocker; let notice = '';
+    if (conv) { scrub = conv.scrub; bitlocker = conv.bitlocker; notice = conv.notice || ''; } else {
       const f = await readFacts();
       if (where === 'this') {
         if (!f || !namesRead(f.private)) { log('preview', 'refused', 'facts'); return bad('facts', MSG.facts); }
         // Only the facts go on; the private part stops here.
         facts = Object.assign({}, f); delete facts.private;
+        notice = noticeFor(f.private);
         bitlocker = BL.includes(f.bitlocker) ? f.bitlocker : 'unknown';
       } else bitlocker = 'unknown';
       scrub = scrubberFor(f);
@@ -299,7 +308,7 @@ function register(ipcMain, d) {
     const c = bundles.compose({ where, facts, other, question: str(a.question, 4001), pages: results, scrub, startAt: conv ? conv.lines.length + 1 : 1, followUp: !!conv });
     if (!c || c.ok !== true) { const [code, text] = FROM_COMPOSE[c && c.code] || ['build', MSG.build]; return bad(code, text); }
     if (bytes(c.text) + (conv ? conv.bytes : 0) > MAX_CONV_BYTES) return bad('too-long', MSG.long);
-    return good(keepPreview({ convId: conv ? String(a.convId) : null, turn: conv ? conv.turns.length : 0, where, text: c.text, lines: c.lines, question: c.question, scrub, bitlocker, fromStick: false }));
+    return good(keepPreview({ convId: conv ? String(a.convId) : null, turn: conv ? conv.turns.length : 0, where, text: c.text, lines: c.lines, question: c.question, scrub, bitlocker, notice, fromStick: false }));
   }));
 
   // ---- Send -----------------------------------------------------------------
@@ -338,7 +347,7 @@ function register(ipcMain, d) {
       let convId = p.convId; let c = conv;
       if (!c) {
         convId = newId();
-        c = { where: p.where, fromStick: p.fromStick, turns: [], messages: [], lines: [], scrub: p.scrub, bitlocker: p.bitlocker, followUps: -1, bytes: 0, outTokens: 0 };
+        c = { where: p.where, fromStick: p.fromStick, turns: [], messages: [], lines: [], scrub: p.scrub, bitlocker: p.bitlocker, notice: p.notice, followUps: -1, bytes: 0, outTokens: 0 };
         convs.set(convId, c);
         while (convs.size > MAX_CONVS) convs.delete(convs.keys().next().value);
       }
