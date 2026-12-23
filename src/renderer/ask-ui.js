@@ -55,9 +55,9 @@
       if (r.ok) r.items = arr(r.data).filter((x) => x && x.id);
       return r;
     },
-    // main: { where, bitlocker, convId, followUpsLeft, lines, turns: [{ question, text, reply }], preview: { previewId, text } | null }
+    // main: { where, bitlocker, convId, followUpsLeft, lines, turns: [{ question, text, reply }], preview: { previewId, text, notice } | null }
     // `turns` holds the answered part. A question still waiting is only in `preview`.
-    // -> r.saved = { where, bitlocker, convId, left, turns: [{ question, reply, lines }], preview: { id, text } | null }
+    // -> r.saved = { where, bitlocker, convId, left, turns: [{ question, reply, lines }], preview: { id, text, notice } | null }
     async openSaved(id) {
       const r = await api.call('openSaved', { id });
       if (!r.ok) return r;
@@ -66,7 +66,7 @@
         where: d.where === 'other' ? 'other' : 'this', bitlocker: d.bitlocker, convId: str(d.convId),
         left: Number.isFinite(d.followUpsLeft) ? d.followUpsLeft : null,
         turns: arr(d.turns).filter((t) => t && t.reply && str(t.reply.cause)).map((t) => ({ question: str(t.question), reply: t.reply, lines: arr(d.lines) })),
-        preview: p && str(p.previewId) && str(p.text) ? { id: p.previewId, text: p.text } : null,
+        preview: p && str(p.previewId) && str(p.text) ? { id: p.previewId, text: p.text, notice: str(p.notice) } : null,
       };
       return r;
     },
@@ -149,6 +149,8 @@
   }
   const CANT_SAVE = 'Questions can’t be saved here, because the app is keeping its data on this PC and not on the stick.';
   const cantSave = () => !!status && status.canSave === false;
+  // null: the file is there but could not be read. The list says what to do about it.
+  const hasSaved = () => !!status && (status.savedCount === null || Number(status.savedCount) > 0);
 
   // =====================================================================
   // Small helpers
@@ -438,7 +440,7 @@
       if (!q.text.trim()) return refuse(box, 'Say what the PC is doing first.');
       return check(b, { where: q.where, other: q.where === 'other' ? { make: q.make.trim(), model: q.model.trim() } : null, question: q.text.trim(), pages: q.where === 'this' ? chosen(PAGES, q.pages) : [] }, false);
     });
-    const saved = Number(status.savedCount) > 0 ? btn('Saved questions (' + Number(status.savedCount) + ')', 'btn--ghost', () => show('saved')) : null;
+    const saved = hasSaved() ? btn('Saved questions' + (status.savedCount === null ? '' : ' (' + Number(status.savedCount) + ')'), 'btn--ghost', () => show('saved')) : null;
     add(els.body, row(go, saved), message());
   }
   function refuse(field, text) {
@@ -823,7 +825,7 @@
     if (r && r.ok) {
       turn.noted = true;
       const done = 'Saved to ticket #' + t.number + ' as a private note.';
-      if (q === mine && open && mine.view === 'ticket') { mine.note = done; show('answer'); } else toast(done);
+      if (q === mine && open && mine.view === 'ticket') { mine.note = done; show('answer'); els.msg.scrollIntoView({ block: 'nearest' }); } else toast(done);
       return;
     }
     if (q !== mine) return;
@@ -890,7 +892,7 @@
     q.turns = s.turns.map((t) => ({ question: t.question, reply: t.reply, lines: t.lines, bitlocker: s.bitlocker, where, saved: true }));
     if (s.preview) {
       q.pendingFollow = q.turns.length > 0;
-      q.preview = { id: s.preview.id, text: s.preview.text, args: { where, other: null, question: sentQuestion(s.preview.text), pages: [] }, readAt: {}, saved: true, savedId: id };
+      q.preview = { id: s.preview.id, text: s.preview.text, notice: s.preview.notice, args: { where, other: null, question: sentQuestion(s.preview.text), pages: [] }, readAt: {}, saved: true, savedId: id };
     }
     syncButtons();
     show(s.preview ? 'preview' : 'answer');
@@ -958,7 +960,7 @@
       const on = !!pageRead(s.page) || q.turns.length > 0 || q.sending;
       s.b.disabled = !on;
       s.line.hidden = on;
-      s.saved.hidden = !(status && Number(status.savedCount) > 0);
+      s.saved.hidden = !hasSaved();
       if (s.page === 'events') {
         // As drawn in the approved screens: once there is something to ask about,
         // Ask Claude is the main button and the scan steps back.

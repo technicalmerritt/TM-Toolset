@@ -154,6 +154,18 @@ test('a different PC never carries this PC\'s readings', () => {
   assert.deepEqual(ask({ where: 'other', other: {} }), { ok: false, code: 'other-model' });
 });
 
+test('wide gaps: the question handed on for the note and the stick is the one shown', () => {
+  for (const typed of ['password:    hunter2', 'Laptop of Sam    Carter\npassword:\t\t\t\thunter2', 'Key 111111-222222-333333-444444-    555555-666666-777777-888888']) {
+    const r = ask({ question: typed });
+    assert.equal(r.ok, true, r.code);
+    assert.equal(r.question, r.lines.slice(0, typed.split('\n').length).map((l) => l.text).join('\n'));
+    assert.doesNotMatch(r.question, /hunter2|Sam|Carter|555555/);
+  }
+  // A gap at the end of a line must not hide what is split over two.
+  assert.equal(ask({ question: 'password:    \n   hunter2' }).question, 'password:\n[secret]');
+  assert.equal(ask({ question: 'Sam    \n   Carter phoned. Key 111111-    222222-    333333-444444-\n555555-666666-777777-888888' }).question, '[removed] phoned. Key [BitLocker key]');
+});
+
 test('the question is scrubbed as a whole and keeps its lines', () => {
   const r = ask({ question: ' Sam Carter says it stops.\r\n\r\nKey 111111-222222-333333-444444-\n555555-666666-777777-888888 \n password: Winter1 ' });
   assert.equal(r.question, '[removed] says it stops.\nKey [BitLocker key]\npassword: [secret]');

@@ -5,7 +5,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const fsp = require('node:fs/promises');
 const H = require('./helpers.js');
+const { WHY } = require('../../src/main/scam/syncro-gate.js');
 
 const read = (...p) => fs.readFileSync(path.join(H.ROOT, ...p), 'utf8');
 async function ready(t, o) { const s = await H.setUp(o); t.after(s.done); return s.withKey(); }
@@ -67,11 +69,14 @@ test('7: over the limit makes no call, and two quick clicks send one', async (t)
   const f = path.join(s.dir, 'claude-usage.json'); const u = s.usage(); u.months['2026-12'].spent = 9.8e6; fs.writeFileSync(f, JSON.stringify(u));
   const q = await s.preview(); const r = await s.call('send', { previewId: q.data.previewId });
   assert.deepEqual([r.ok, r.code, s.calls.length], [false, 'limit', 1]);
-  assert.match(r.error, /^This month's Claude limit is reached\. Nothing was sent\./);
+  assert.match(r.error, /^There is not enough of this month's Claude limit left\. Nothing was sent\./);
   assert.equal((await s.call('setLimit', { limitUsd: 20 })).data.limitUsd, 20);
   assert.equal((await s.call('send', { previewId: q.data.previewId })).ok, true);   // not sent before, so still good
   fs.writeFileSync(f, '{');
-  assert.equal((await s.call('send', { previewId: (await s.preview()).data.previewId })).code, 'usage');
+  const d = await s.call('send', { previewId: (await s.preview()).data.previewId });
+  assert.equal(d.code, 'usage');
+  assert.match(d.error, /damaged\. Nothing was sent\. Delete claude-usage\.json in the TM-Toolset-Data folder/);
+  assert.equal((await s.call('testKey')).error, d.error);
   assert.equal(s.calls.length, 2);
   for (const bad of [0, -1, 101, NaN, '5']) assert.equal((await s.call('setLimit', { limitUsd: bad })).ok, false);
 });
@@ -144,12 +149,29 @@ test('12: scam job open, or not known, calls neither Claude nor Syncro', async (
   const s = await ready(t);
   const a = await s.call('send', { previewId: (await s.preview()).data.previewId });
   const p = await s.preview(); const n = s.calls.length; const scripts = s.scripts;
-  for (const [gate, code] of [[{ ok: false, code: 'scam-open', why: 'pc-open' }, 'scam'], [{ ok: false, code: 'scam-open', why: 'stick-unreadable' }, 'scam-unknown'], [new Error('x'), 'scam-unknown'], [undefined, 'scam-unknown']]) {
+  for (const [gate, code] of [[{ ok: false, code: 'scam-open', why: WHY['pc-open'] }, 'scam'], [{ ok: false, code: 'scam-open', why: WHY['stick-unreadable'] }, 'scam-unknown'], [new Error('x'), 'scam-unknown'], [undefined, 'scam-unknown']]) {
     s.gate = gate; if (gate === undefined) s.deps.scamGate = async () => undefined;
     for (const [c, args] of [['preview', { where: 'this', question: 'x' }], ['send', { previewId: p.data.previewId }], ['testKey'], ['note', { convId: a.data.convId, ticketId: '48213' }]]) assert.equal((await s.call(c, args)).code, code, c);
     assert.equal((await s.call('status')).data.blocked, code);
   }
   assert.deepEqual([s.calls.length, s.notes.length, s.scripts], [n, 0, scripts]);
+});
+
+// The real gate and a real job on a made-up stick: its answer is a sentence, not a code.
+test('12b: a real open scam job is called one, on this PC and in TM Rescue; a damaged one is not', async (t) => {
+  const W = require('../scam-wire/helpers.js');
+  const job = W.setup(); t.after(job.cleanup);
+  const pe = W.fakeIpc();
+  const rescue = W.IPC.register(pe, Object.assign({}, job.deps, { hostname: () => 'MINWINPC', isWinPE: true }));
+  const s = await ready(t);
+  for (const w of [job.w, rescue]) { s.deps.scamGate = w.gateForPc; assert.equal((await s.call('status')).data.blocked, null); }
+  const made = await job.call('scam:createJob', { profileKey: W.SID, sinceUtc: W.SINCE });
+  assert.equal(made.ok, true);
+  const ask = async (w) => { s.deps.scamGate = w.gateForPc; const r = await s.preview(); return [r.code, r.error]; };
+  for (const w of [job.w, rescue]) assert.deepEqual(await ask(w), ['scam', H.ASK.MSG.scam]);
+  fs.writeFileSync(path.join(job.dir, 'scam', made.data.job.jobId, 'job.json'), '{ not json');
+  for (const w of [job.w, rescue]) assert.deepEqual(await ask(w), ['scam-unknown', H.ASK.MSG.scamUnknown]);
+  assert.equal(s.calls.length, 0);
 });
 
 test('14: offline leaves the counter as it was, and the question can be saved, reopened and sent', async (t) => {
@@ -318,4 +340,69 @@ test('a serial number that cannot be read does not stop the question, and the pr
   assert.ok(!p.data.text.includes('could not tell the app'));
   s.facts = Object.assign({}, H.FACTS, { private: Object.assign({}, H.FACTS.private, { unread: 'serials' }) });
   assert.match((await s.preview()).data.notice, /serial numbers, so/);
+});
+
+test('what was taken out of the preview is not in the ticket note or on the stick', async (t) => {
+  const s = await ready(t);
+  const p = await s.preview({ question: 'Laptop of Alex    Rowan. password:    hunter2' });
+  assert.equal((await s.call('save', { previewId: p.data.previewId })).ok, true);
+  const a = await s.call('send', { previewId: p.data.previewId });
+  assert.equal((await s.call('save', { convId: a.data.convId })).ok, true);
+  assert.equal((await s.call('note', { convId: a.data.convId, whatFixed: '', ticketId: '48213' })).ok, true);
+  for (const text of [p.data.text, JSON.stringify(s.notes), fs.readFileSync(path.join(s.dir, 'claude-questions.json'), 'utf8'), JSON.stringify((await s.call('listSaved')).data)]) {
+    assert.doesNotMatch(text, /hunter2|Alex|Rowan/);
+    assert.match(text, /password: \[secret\]/);
+  }
+});
+
+test('a saved follow-up that was never sent is listed as waiting', async (t) => {
+  const s = await ready(t);
+  const a = await s.call('send', { previewId: (await s.preview()).data.previewId });
+  await s.call('save', { convId: a.data.convId });
+  s.clock += 1000;
+  await s.call('save', { previewId: (await s.preview({ convId: a.data.convId, question: 'It starts now' })).data.previewId });
+  assert.deepEqual((await s.call('listSaved')).data.map((x) => x.answered), [false, true]);
+});
+
+test('the "read closely" warning stays with a saved question, sent or not', async (t) => {
+  const s = await ready(t);
+  s.facts = Object.assign({}, H.FACTS, { private: Object.assign({}, H.FACTS.private, { serials: [], unread: ['serials'] }) });
+  const p = await s.preview(); assert.match(p.data.notice, /serial numbers/);
+  const id = (await s.call('save', { previewId: p.data.previewId })).data.id;
+  s.facts = H.FACTS;   // the bench PC, where everything could be read
+  const o = await s.call('openSaved', { id });
+  assert.equal(o.data.preview.notice, p.data.notice);
+  const a = await s.call('send', { previewId: o.data.preview.previewId });
+  const again = await s.call('openSaved', { id: (await s.call('save', { convId: a.data.convId })).data.id });
+  assert.equal((await s.preview({ convId: again.data.convId, question: 'More' })).data.notice, p.data.notice);
+});
+
+test('a full stick: saved questions still list and open, and the messages say it is full, not damaged', async (t) => {
+  const s = await ready(t);
+  const save = async (question) => (await s.call('save', { previewId: (await s.preview({ question })).data.previewId })).data.id;
+  await save('Old one'); s.clock += 20 * 86400000;
+  const id = await save('Newer one'); s.clock += 11 * 86400000;
+  const real = fsp.writeFile;
+  t.after(() => { fsp.writeFile = real; });
+  fsp.writeFile = async () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }); };
+  assert.deepEqual((await s.call('listSaved')).data.map((x) => x.title), ['Newer one']);
+  assert.equal((await s.call('status')).data.savedCount, 1);
+  assert.equal((await s.call('openSaved', { id })).ok, true);
+  assert.equal((await s.call('deleteSaved', { id })).error, H.ASK.MSG.savedDelete);
+  assert.equal((await s.call('save', { previewId: (await s.preview()).data.previewId })).error, H.ASK.MSG.unsaved);
+  fsp.writeFile = real;
+  assert.equal((await s.call('deleteSaved', { id })).ok, true);
+  assert.deepEqual((await s.call('listSaved')).data, []);
+});
+
+test('a damaged saved questions file is called damaged when saving, and is left as it was', async (t) => {
+  const s = await ready(t); const f = path.join(s.dir, 'claude-questions.json');
+  for (const text of ['', '\0\0\0\0', '{', '{"items":5}']) {
+    fs.writeFileSync(f, text);
+    const r = await s.call('save', { previewId: (await s.preview()).data.previewId });
+    assert.equal(r.error, 'The question was not saved. ' + H.ASK.MSG.savedRead);
+    assert.equal((await s.call('deleteSaved', { id: 'a'.repeat(16) })).error, H.ASK.MSG.savedRead);
+    assert.equal((await s.call('status')).data.savedCount, null);
+    assert.equal(fs.readFileSync(f, 'utf8'), text);
+  }
 });

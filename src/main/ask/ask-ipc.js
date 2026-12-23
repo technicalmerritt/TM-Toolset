@@ -21,6 +21,7 @@ const usageLib = require('./usage');
 const savedLib = require('./saved');
 const travel = require('./travel');
 const { tidy } = require('./scrub');
+const { WHY } = require('../scam/syncro-gate');
 
 const PREVIEW_MS = 30 * 60 * 1000;
 const FACTS_MS = 60 * 1000;
@@ -36,10 +37,11 @@ const MSG = {
   nokey: 'There is no Claude key on this stick. Nothing was sent. Add one in Settings.',
   keyformat: 'That is not a Claude API key, so it was not saved. Copy it again from the Claude Console: it starts with sk-ant-. An Admin key will not work here.',
   notallowed: 'Claude refused this key\'s request. Nothing was answered. Check in the Claude Console that the key and its workspace can use Claude Opus 5.6.',
-  limit: 'This month\'s Claude limit is reached. Nothing was sent. Raise it in Settings, or wait until next month.',
+  limit: 'There is not enough of this month\'s Claude limit left. Nothing was sent. Raise it in Settings, or wait until next month.',
   spend: 'The spend limit set in the Claude Console is reached. Raise it there, or wait until next month. Your question is still here.',
   credit: 'Claude credit has run out. Add credit in the Claude Console, then try again. Your question is still here.',
   usage: 'This month\'s Claude cost could not be read or saved on the stick, so nothing was sent. Check the stick is not full or write-protected, then try again.',
+  usageDamaged: 'The file that counts this month\'s Claude cost is damaged. Nothing was sent. Delete ' + usageLib.FILE + ' in the TM-Toolset-Data folder, then try again. The count then starts again from $0, so check the real total in the Claude Console.',
   busy: 'Claude is busy. Your question is still here. Try again in a minute.',
   sending: 'A question is already on its way. Wait for the answer, or cancel it.',
   timeout: 'No answer arrived. You may still be charged. Your question is still here.',
@@ -73,6 +75,7 @@ const MSG = {
   savedFull: 'There are too many saved questions on this stick. Delete some, then try again.',
   savedLong: 'That conversation is too long to save.',
   savedRead: 'The saved questions could not be read. The file on the stick may be damaged. You can delete it in Settings, under Data on this stick.',
+  savedDelete: 'The saved question could not be deleted. Check the stick is not full or write-protected, then try again.',
   savedGone: 'That saved question is no longer on the stick. They are deleted after 30 days.',
   limitNote: 'This limit counts this stick only, and it goes by the PC\'s clock until Claude answers, so a PC with the wrong date can go over it. The spend limit in the Claude Console is the one that always stops spending.',
   settings: 'The setting could not be saved. Check the stick is not full or write-protected, then try again.',
@@ -157,7 +160,7 @@ function register(ipcMain, d) {
     let g;
     try { g = await d.scamGate(); } catch { g = { ok: false }; }
     if (g === null) return null;
-    return isObj(g) && g.why === 'pc-open' ? bad('scam', MSG.scam) : bad('scam-unknown', MSG.scamUnknown);
+    return isObj(g) && g.why === WHY['pc-open'] ? bad('scam', MSG.scam) : bad('scam-unknown', MSG.scamUnknown);
   }
   const storageProblem = () => travel.storageProblem({ dataDir: d.getDataDir(), execPath: d.execPath, env: d.env || process.env });
   // An installed copy could be on a customer's PC, where what is saved would
@@ -216,7 +219,7 @@ function register(ipcMain, d) {
   async function paid({ bodyBytes, maxTokens, extraTokens, limitUsd, run, action }) {
     const signal = current.ac.signal;
     const held = await usage.reserve(usageLib.worstUsd(bodyBytes, maxTokens, extraTokens), limitUsd);
-    if (!held.ok) { log(action, 'refused', held.code); return bad(held.code === 'limit' ? 'limit' : 'usage', held.code === 'limit' ? MSG.limit : MSG.usage, { sent: false }); }
+    if (!held.ok) { log(action, 'refused', held.code); return bad(held.code === 'limit' ? 'limit' : 'usage', held.code === 'limit' ? MSG.limit : held.code === 'damaged' ? MSG.usageDamaged : MSG.usage, { sent: false }); }
     let r;
     try { r = await run(signal); } catch { r = { ok: false, code: 'no-answer', sent: true }; }
     const cost = usageLib.costOf(r.usage);
@@ -266,7 +269,7 @@ function register(ipcMain, d) {
   const noticeFor = (p) => {
     const list = (Array.isArray(p.unread) ? p.unread : p.unread ? [p.unread] : []).map((k) => UNREAD[k] || 'some names');
     if (!list.length) return '';
-    return 'This PC could not tell the app ' + list.join(' or ') + ', so those may not have been taken out. Read the text below closely before you send it.';
+    return 'Windows could not tell the app ' + list.join(' or ') + ', so those may not have been taken out. Read the text below closely before you send it.';
   };
   // For a question typed about another PC only the typed words are sent, so the
   // patterns alone will do when this PC's own names cannot be read.
@@ -383,17 +386,17 @@ function register(ipcMain, d) {
       const c = convs.get(String(a.convId));
       if (!c) return bad('expired', MSG.ended);
       // Text only: Claude's hidden working stays in memory and is never saved.
-      item = { where: c.where, bitlocker: c.bitlocker, turns: kept(c) };
+      item = { where: c.where, bitlocker: c.bitlocker, notice: c.notice, turns: kept(c) };
     } else {
       const v = previews.peek(a.previewId);
       if (!v) return bad('expired', MSG.expired);
       const c = v.convId ? convs.get(v.convId) : null;
-      item = { where: v.where, bitlocker: v.bitlocker, turns: (c ? kept(c) : []).concat([{ text: v.text, question: v.question }]) };
+      item = { where: v.where, bitlocker: v.bitlocker, notice: v.notice, turns: (c ? kept(c) : []).concat([{ text: v.text, question: v.question }]) };
     }
     if (!(await isOwnPc('The question, with details of the PC it is about, would be saved on this PC for 30 days.', 'Yes, save the question here'))) return bad('cancelled', 'Cancelled. The question was not saved.', { cancelled: true });
     item.title = item.turns[0].question.split('\n')[0].slice(0, 120);
     let r;
-    try { r = await saved.save(item); } catch { log('save question', 'failed'); return bad('unsaved', MSG.unsaved); }
+    try { r = await saved.save(item); } catch (e) { log('save question', 'failed'); return bad('unsaved', e && e.code === 'unread' ? 'The question was not saved. ' + MSG.savedRead : MSG.unsaved); }
     if (!r.ok) return bad('unsaved', r.code === 'saved-full' ? MSG.savedFull : MSG.savedLong);
     log('save question', 'done');
     return good({ id: r.id, savedAt: new Date(r.savedAt).toISOString() });
@@ -419,7 +422,8 @@ function register(ipcMain, d) {
     const byPattern = scrubberFor(null);
     const where = x.where === 'other' ? 'other' : 'this';
     const bitlocker = where === 'this' && BL.includes(x.bitlocker) ? x.bitlocker : 'unknown';
-    const c = { where, fromStick: true, turns: [], messages: [], lines: [], scrub, bitlocker, followUps: -1, bytes: 0, outTokens: 0 };
+    const notice = str(x.notice, 400);
+    const c = { where, fromStick: true, turns: [], messages: [], lines: [], scrub, bitlocker, notice, followUps: -1, bytes: 0, outTokens: 0 };
     let waiting = null;
     for (const t of x.turns) {
       if (waiting) return bad('unsaved', MSG.savedRead);
@@ -444,13 +448,13 @@ function register(ipcMain, d) {
       while (convs.size > MAX_CONVS) convs.delete(convs.keys().next().value);
     }
     const out = { id: x.id, savedAt: new Date(x.savedAt).toISOString(), title: x.title, where, bitlocker, convId, followUpsLeft: MAX_FOLLOW_UPS - Math.max(0, c.followUps), lines: c.lines, turns: c.turns.map((t) => ({ question: t.question, text: t.text, reply: t.reply })), preview: null };
-    if (waiting) out.preview = keepPreview({ convId, turn: c.turns.length, where, text: waiting.text, lines: waiting.own, question: waiting.question, scrub, bitlocker, fromStick: true });
+    if (waiting) out.preview = keepPreview({ convId, turn: c.turns.length, where, text: waiting.text, lines: waiting.own, question: waiting.question, scrub, bitlocker, notice, fromStick: true });
     return good(out);
   }));
 
   ipcMain.handle('ask:deleteSaved', safe(async (a) => {
     try { return (await saved.remove(String(a.id || ''))) ? good({ removed: true }) : bad('expired', MSG.savedGone); }
-    catch { return bad('unsaved', MSG.savedRead); }
+    catch (e) { return bad('unsaved', e && e.code === 'unread' ? MSG.savedRead : MSG.savedDelete); }
   }));
 
   // ---- The ticket note ------------------------------------------------------

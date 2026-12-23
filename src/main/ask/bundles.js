@@ -209,8 +209,10 @@ function compose(input) {
   const raw = typeof o.question === 'string' ? o.question.trim() : '';
   if (raw.length > MAX_QUESTION) return { ok: false, code: 'question-long' };
   const clean = (s) => scrub.clean(s);
-  // The whole question at once: a key can be split over two lines.
-  const question = tidy(clean(raw)).split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+  // The whole question at once: a key can be split over two lines. Wide gaps are
+  // closed up first, because they would hide a name or a password from the scrub.
+  const neat = (v) => tidy(v).split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+  const question = neat(clean(neat(raw)));
   if (!question) return { ok: false, code: 'question' };
 
   const sections = [[HEADINGS.question, question.split('\n')]];
@@ -259,7 +261,8 @@ function compose(input) {
   const text = blocks.join('\n\n');
   // Fail closed. The headings are ours, so only the lines are checked.
   if (lines.some((l) => scrub.left(l.text).length)) return { ok: false, code: 'private' };
-  return { ok: true, text, lines, question };
+  // The question as shown, after the last scrub: a note or a saved question gets this.
+  return { ok: true, text, lines, question: lines.slice(0, sections[0][1].length).map((l) => l.text).join('\n') };
 }
 
 module.exports = { factsLines, eventsLines, crashLines, compose, HEADINGS, MAX_QUESTION, MAX_PAGE };

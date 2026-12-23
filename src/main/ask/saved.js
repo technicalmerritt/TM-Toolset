@@ -41,11 +41,14 @@ function create(o) {
   const file = () => path.join(dir(), FILE);
 
   // Missing is empty. Damaged throws, so it is never overwritten with nothing.
+  // The code tells it apart from a stick that cannot be written to.
+  const unread = () => Object.assign(new Error('the questions file could not be read'), { code: 'unread' });
   async function read() {
     let raw;
-    try { raw = await fsp.readFile(file(), 'utf8'); } catch (e) { if (e && e.code === 'ENOENT') return []; throw e; }
-    const d = JSON.parse(raw);
-    if (!isObj(d) || !Array.isArray(d.items)) throw new Error('not a questions file');
+    try { raw = await fsp.readFile(file(), 'utf8'); } catch (e) { if (e && e.code === 'ENOENT') return []; throw unread(); }
+    let d;
+    try { d = JSON.parse(raw); } catch { throw unread(); }
+    if (!isObj(d) || !Array.isArray(d.items)) throw unread();
     return d.items.filter(goodItem);
   }
   async function write(items) {
@@ -63,14 +66,13 @@ function create(o) {
     let wrong = false;
     for (const x of all) { const at = datedAt(x.savedAt, t); if (at !== x.savedAt) { x.savedAt = at; wrong = true; } }
     const kept = all.filter((x) => x.savedAt >= t - KEEP_DAYS * DAY);
-    if (kept.length !== all.length) await write(kept);
-    else if (wrong) { try { await write(kept); } catch { /* a stick that is read-only can still be read */ } }
+    if (wrong || kept.length !== all.length) { try { await write(kept); } catch { /* a stick that is full or read-only can still be read; tried again next time */ } }
     return kept;
   }
 
-  // item: { where, title, bitlocker, turns: [{ text, question, lines, answer? }] }.
+  // item: { where, title, bitlocker, notice, turns: [{ text, question, lines, answer? }] }.
   const save = (item) => serial(async () => {
-    const x = { id: crypto.randomBytes(8).toString('hex'), savedAt: now(), where: item.where === 'other' ? 'other' : 'this', title: String(item.title || '').slice(0, 120), bitlocker: String(item.bitlocker || 'unknown').slice(0, 20), turns: item.turns };
+    const x = { id: crypto.randomBytes(8).toString('hex'), savedAt: now(), where: item.where === 'other' ? 'other' : 'this', title: String(item.title || '').slice(0, 120), bitlocker: String(item.bitlocker || 'unknown').slice(0, 20), notice: String(item.notice || '').slice(0, 400), turns: item.turns };
     if (!goodItem(x) || JSON.stringify(x).length > MAX_ITEM_CHARS) return { ok: false, code: 'too-long' };
     const items = await current();
     if (items.length >= MAX_ITEMS) return { ok: false, code: 'saved-full' };
@@ -79,7 +81,7 @@ function create(o) {
     return { ok: true, id: x.id, savedAt: x.savedAt };
   });
   const list = () => serial(async () => (await current())
-    .map((x) => ({ id: x.id, savedAt: new Date(x.savedAt).toISOString(), title: x.title, where: x.where, answered: x.turns.some((t) => isObj(t.answer)), question: x.turns[0].question.slice(0, 200) }))
+    .map((x) => ({ id: x.id, savedAt: new Date(x.savedAt).toISOString(), title: x.title, where: x.where, answered: x.turns.every((t) => isObj(t.answer)), question: x.turns[0].question.slice(0, 200) }))
     .sort((a, b) => (a.savedAt < b.savedAt ? 1 : -1)));
   const open = (id) => serial(async () => (await current()).find((x) => x.id === id) || null);
   const remove = (id) => serial(async () => {

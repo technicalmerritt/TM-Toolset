@@ -39,7 +39,7 @@ test('a damaged or unwritable file refuses, and is left as it was', async (t) =>
   const dir = box(t); const f = path.join(dir, U.FILE); const u = U.create({ dir, now: () => T0 });
   for (const bad of ['{', '[]', '{"months":{"2026-12":{"spent":-5,"requests":0,"open":{}}}}', '{"months":{"2026-12":{}}}']) {
     fs.writeFileSync(f, bad);
-    assert.deepEqual(await u.reserve(0.1, 10), { ok: false, code: 'usage' });
+    assert.deepEqual(await u.reserve(0.1, 10), { ok: false, code: 'damaged' });
     assert.equal(fs.readFileSync(f, 'utf8'), bad);
   }
   assert.equal((await U.create({ dir: path.join(dir, 'gone'), now: () => T0 }).reserve(0.1, 10)).code, 'usage');
@@ -68,7 +68,7 @@ test('saved questions: kept 30 days, never more than text, damaged file untouche
   assert.deepEqual(await s.list(), []);
   assert.ok(!fs.readFileSync(path.join(dir, S.FILE), 'utf8').includes('Will not start'));
   fs.writeFileSync(path.join(dir, S.FILE), '{');
-  await assert.rejects(s.save({ turns: [{ text: 'L1: x', question: 'x' }] }));
+  await assert.rejects(s.save({ turns: [{ text: 'L1: x', question: 'x' }] }), { code: 'unread' });
   assert.equal(fs.readFileSync(path.join(dir, S.FILE), 'utf8'), '{');
   assert.deepEqual(fs.readdirSync(dir), [S.FILE]);
 });

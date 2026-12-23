@@ -56,6 +56,7 @@ const crypto = require('node:crypto');
 const RELEASE_FLAGS = require('./scam/release-flags');
 const BH = require('./scam/by-hand');
 const S = require('./scam/schema');
+const { WHY } = require('./scam/syncro-gate');
 const A = require('./scam/actions-schema');
 const JOB = require('./scam/job');
 const ENGINE = require('./scam/engine');
@@ -1075,7 +1076,7 @@ function register(ipcMain, deps) {
     if (!all || all.ok !== true || !isObj(all.data) || !Array.isArray(all.data.jobs)) return refusal(null);
     for (const x of all.data.jobs) {
       if (!isObj(x) || !x.job) return refusal(null);
-      if (x.job.state !== 'clean' && x.job.state !== 'closed') return refusal(null);
+      if (x.job.state !== 'clean' && x.job.state !== 'closed') return refusal(WHY['pc-open']);
     }
     return null;
   }

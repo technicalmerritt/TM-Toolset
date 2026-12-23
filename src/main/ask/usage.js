@@ -67,15 +67,18 @@ function create(o) {
   let chain = Promise.resolve();
   const serial = (fn) => { const run = chain.then(fn, fn); chain = run.then(() => {}, () => {}); return run; };
 
+  // Refused like any other, but only deleting the file puts it right, so it has its own code.
+  const damaged = () => Object.assign(new Error('not a usage file'), { code: 'damaged' });
   async function read() {
     let raw;
     try { raw = await fsp.readFile(file(), 'utf8'); } catch (e) { if (e && e.code === 'ENOENT') return { version: 1, lastApi: null, months: {} }; throw e; }
-    const d = JSON.parse(raw);
-    if (!isObj(d) || !isObj(d.months)) throw new Error('not a usage file');
+    let d;
+    try { d = JSON.parse(raw); } catch { throw damaged(); }
+    if (!isObj(d) || !isObj(d.months)) throw damaged();
     for (const k of Object.keys(d.months)) {
       const m = d.months[k];
       if (!/^\d{4}-\d{2}$/.test(k) || !isObj(m) || count(m.spent) === null || count(m.requests) === null || !isObj(m.open)
-        || Object.values(m.open).some((v) => count(v) === null)) throw new Error('not a usage file');
+        || Object.values(m.open).some((v) => count(v) === null)) throw damaged();
     }
     return { version: 1, lastApi: Number.isFinite(d.lastApi) ? d.lastApi : null, months: d.months };
   }
@@ -117,7 +120,7 @@ function create(o) {
     const want = micro(usd);
     if (!(want > 0)) return { ok: false, code: 'usage' };
     let d;
-    try { d = await read(); } catch { return { ok: false, code: 'usage' }; }
+    try { d = await read(); } catch (e) { return { ok: false, code: e && e.code === 'damaged' ? 'damaged' : 'usage' }; }
     const k = monthOf(timeNow(d));
     const m = bucket(d, k);
     if (total(m) + want > micro(Number.isFinite(limitUsd) ? limitUsd : DEFAULT_LIMIT_USD)) return { ok: false, code: 'limit' };

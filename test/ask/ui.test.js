@@ -557,10 +557,14 @@ it('save to ticket: needs a ticket, shows the note, sends no HTML', async (t) =>
   await p.page.getByLabel('What fixed it?').fill('Hid the TPM in the BIOS. ' + EVIL);
   assert.ok((await p.page.locator('.ask-notebox').innerText()).includes(EVIL));
   await p.shot('06-save-to-ticket-dark');
+  await p.page.setViewportSize({ width: 1240, height: 640 }); // too short for the whole answer
   await p.b('Save private note').click();
   await p.page.locator('.ask-cause').waitFor();
   assert.deepEqual(await p.calls('note'), [{ convId: 'c1', whatFixed: 'Hid the TPM in the BIOS. ' + EVIL, ticketId: 777 }]);
   has(await p.text(), /Saved to ticket #48213 as a private note/);
+  // On screen, not below the fold: the answer opens at its top.
+  await p.shot('06-saved-to-ticket-dark');
+  assert.equal(await p.page.evaluate(() => { const m = document.querySelector('#askBody .ask-msg').getBoundingClientRect(); const box = document.getElementById('askPanel').getBoundingClientRect(); return m.height > 0 && m.top >= box.top && m.bottom <= Math.min(box.bottom, innerHeight) + 1; }), true);
   assert.equal(await p.b('Saved to ticket').isDisabled(), true);
   assert.equal((await p.calls('syncro.postNote')).length, 0);
 });
@@ -1051,6 +1055,21 @@ it('when saving is off the reason is on the page, and nobody is told to save', a
   hasNot(got, /Save the question to the stick/);
   assert.equal(await p.b('Save to stick').count(), 0);
   await p.shot('07-offline-no-stick-dark');
+});
+it('a saved question keeps its "read this one closely" warning when it is opened', async (t) => {
+  const p = await boot(t, { status: { savedCount: 1 } });
+  await savedList(p);
+  await openOne(p, { ok: true, data: { ...LEFT.data, preview: { ...LEFT.data.preview, notice: 'Windows could not tell the app serial numbers.' } } });
+  has(await p.text(), /Read this one closely[\s\S]*serial numbers/);
+});
+it('a saved questions file that cannot be read can still be reached, and says what to do', async (t) => {
+  const p = await boot(t, { status: { savedCount: null, pages: { events: null, crash: null } } });
+  await p.tab('diagnose');
+  await p.set(() => { window.T.next.listSaved = [{ ok: false, code: 'unsaved', error: 'The saved questions could not be read. You can delete it in Settings, under Data on this stick.' }]; });
+  await p.page.locator('#askOff-events').getByRole('button', { name: 'Saved questions' }).click();
+  await p.page.getByText('under Data on this stick', { exact: false }).first().waitFor();
+  await p.b('Back').click();
+  await p.b('Saved questions').waitFor();
 });
 it('Saved questions can be reached from Recent Problems before the page has read this PC', async (t) => {
   const p = await boot(t, { status: { savedCount: 1, pages: { events: null, crash: null } } });
