@@ -62,6 +62,8 @@ const ALLOWED = [
   // kept aside when one was damaged or pruned (scam/library/cases.js).
   new RegExp('^scam-(?:cases|suggestions)\\.json(?:' + TMP + ')?$', 'i'),
   new RegExp('^scam-(?:cases|suggestions)\\.json(?:' + CORRUPT + '|' + REMOVED + ')$', 'i'),
+  // Ask Claude: saved questions and answers (ask/saved.js).
+  new RegExp('^claude-questions\\.json(?:' + TMP + ')?$', 'i'),
 ];
 const SETTINGS_COPY_RE = new RegExp('^tools\\.json' + CORRUPT + '$', 'i');
 const DATA_COPY_RE = new RegExp('^(?:pcb-builds|checklists|job-records|jobs|parts-history|feedback|backup-register)\\.json' + CORRUPT + '$', 'i');
@@ -653,6 +655,49 @@ const STORES = {
   },
 };
 
+// Ask Claude: saved questions (scrubbed text, but a customer's PC all the same).
+// Changed through the one queue in ask/saved.js, and dated by its rule: a date
+// a wrong clock gave counts as now. A damaged file goes by its own time.
+const askAt = (ctx, at) => require('./ask/saved').datedAt(num(at), ctx.now);
+STORES['ask-questions'] = {
+  name: ['saved question for Claude', 'saved questions for Claude'], keepDays: 30, allJobs: true,
+  async scan(ctx) {
+    const j = await readJson(ctx, 'claude-questions.json');
+    if (!j || !j.st) return { items: [], bytes: 0 };
+    if (j.bad || !j.data || !Array.isArray(j.data.items)) return { items: [{ at: askAt(ctx, j.st.mtimeMs) }], bytes: j.st.size, bad: true };
+    return { items: j.data.items.map((x) => ({ at: askAt(ctx, x && x.savedAt) })), bytes: j.st.size };
+  },
+  remove(ctx, test, days) {
+    return require('./ask/saved').serial(async () => {
+      // Cut-off writes hold the same text. main.js sweeps them at start-up; here
+      // they go when everything does. No write is under way inside this queue.
+      if (days === 0) for (const f of await filesIn(ctx, '', new RegExp('^claude-questions\\.json' + TMP + '$', 'i'))) await unlinkChecked(ctx, f.full);
+      const j = await readJson(ctx, 'claude-questions.json');
+      if (!j || !j.st) return { removed: 0 };
+      if (j.bad || !j.data || !Array.isArray(j.data.items)) {
+        const at = askAt(ctx, j.st.mtimeMs);
+        if (!test(at)) {
+          if (at !== j.st.mtimeMs) await fsp.utimes(j.full, new Date(at), new Date(at)).catch(() => { /* tried again next time */ });
+          return { removed: 0 };
+        }
+        await writeAtomic(ctx, j.full, JSON.stringify({ version: 1, items: [] }));
+        return { removed: 1 };
+      }
+      let wrong = false;
+      const keep = [];
+      for (const x of j.data.items) {
+        const at = askAt(ctx, x && x.savedAt);
+        if (test(at)) continue;
+        if (x && typeof x === 'object' && Number.isFinite(at) && x.savedAt !== at) { x.savedAt = at; wrong = true; }
+        keep.push(x);
+      }
+      if (keep.length === j.data.items.length && !wrong) return { removed: 0 };
+      await writeAtomic(ctx, j.full, JSON.stringify({ version: 1, items: keep }));
+      return { removed: j.data.items.length - keep.length };
+    });
+  },
+};
+
 // Scam recovery: the case records and notes (no names, no tickets; 23 to 24 months).
 Object.assign(STORES, require('./scam/library/cases').STICK_STORES);
 
@@ -699,7 +744,7 @@ STORES['scam-jobs'] = {
 // The order the page lists them in.
 const STORE_IDS = ['pcb-saved', 'checklists', 'job-records', 'activity-log', 'identity', 'jobs', 'settings-copies',
   'pcb-history', 'bitlocker', 'data-copies', 'backup-register', 'feedback', 'parts-history', 'signatures', 'firmware-extracted',
-  'scam-jobs', 'scam-cases', 'scam-suggestions'];
+  'scam-jobs', 'scam-cases', 'scam-suggestions', 'ask-questions'];
 // "Delete everything about jobs and customers". Not included, on purpose:
 // the old settings copies (they are the saved keys and settings), the NAS
 // backup register (the only record of what to delete from the NAS, and

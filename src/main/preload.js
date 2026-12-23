@@ -819,3 +819,32 @@ contextBridge.exposeInMainWorld('scamLib', {
   addSuggestion: (text) => ipcRenderer.invoke('scamCases:addSuggestion', { text: scS(text, 400) }),
   caseStats: () => ipcRenderer.invoke('scamCases:stats'),
 });
+
+// Ask Claude (ask:*). The page sends the typed question, which pages to add and
+// ids main gave it. Main builds, scrubs and keeps the text itself, sends only
+// what it showed in the preview, and never hands the key back.
+const akS = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+const akF = (v, name, max) => akS(v && typeof v === 'object' ? v[name] : v, max);   // the value, or { name: value }
+const akText = (v, max) => akS(typeof v === 'number' ? String(v) : v, max);
+contextBridge.exposeInMainWorld('askClaude', {
+  status: () => ipcRenderer.invoke('ask:status'),
+  saveKey: (o) => ipcRenderer.invoke('ask:saveKey', { key: akF(o, 'key', 300) }),
+  testKey: () => ipcRenderer.invoke('ask:testKey'),
+  removeKey: () => ipcRenderer.invoke('ask:removeKey'),
+  setLimit: (o) => ipcRenderer.invoke('ask:setLimit', { limitUsd: Number(o && typeof o === 'object' ? o.limitUsd : o) }),
+  // The question is let through one over the limit, so main can say it is too
+  // long instead of cutting it short.
+  preview: (o) => ipcRenderer.invoke('ask:preview', {
+    where: akF(o || {}, 'where', 10), question: akF(o || {}, 'question', 4001), convId: akF(o || {}, 'convId', 40),
+    other: { make: akF((o && o.other) || {}, 'make', 80), model: akF((o && o.other) || {}, 'model', 80) },
+    pages: (o && Array.isArray(o.pages) ? o.pages : []).slice(0, 2).map((p) => akS(p, 10)),
+  }),
+  send: (o) => ipcRenderer.invoke('ask:send', { previewId: akF(o, 'previewId', 40) }),
+  cancel: () => ipcRenderer.invoke('ask:cancel'),
+  end: (o) => ipcRenderer.invoke('ask:end', { convId: akF(o, 'convId', 40) }),
+  save: (o) => ipcRenderer.invoke('ask:save', { previewId: akF(o || {}, 'previewId', 40), convId: akF(o || {}, 'convId', 40) }),
+  listSaved: () => ipcRenderer.invoke('ask:listSaved'),
+  openSaved: (o) => ipcRenderer.invoke('ask:openSaved', { id: akF(o, 'id', 40) }),
+  deleteSaved: (o) => ipcRenderer.invoke('ask:deleteSaved', { id: akF(o, 'id', 40) }),
+  note: (o) => ipcRenderer.invoke('ask:note', { convId: akF(o || {}, 'convId', 40), whatFixed: akF(o || {}, 'whatFixed', 1000), ticketId: akText(o && o.ticketId, 20) }),
+});

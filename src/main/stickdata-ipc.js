@@ -47,6 +47,7 @@ async function services(settings) {
   await add('target', 'getTargetPublic', 'hasKeys');
   await add('github', 'getGithubPublic', 'hasToken');
   await add('nas', 'getBackupPublic', 'hasPassword');
+  await add('claude', 'getClaudePublic', 'hasKey');
   return out;
 }
 

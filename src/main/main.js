@@ -87,6 +87,8 @@ let isRestoreBusy = () => false;      // set once Restore files is registered (t
 // null means go ahead; otherwise the refusal to return as it is. Set once the scam handlers are registered.
 let scamGate = async () => null;
 let isScamBusy = () => false;
+// The last Recent Problems and Crash Analysis results, for Ask Claude (memory only).
+const askPages = require('./ask/pages').create();
 let placeBootFixLauncher = async () => ({ ok: false });   // set with them: TM-BootFix.cmd next to the exe
 // A boot repair gives a customer drive's boot partition a temporary letter and
 // writes to it: a backup, an image, a partition change or a stick erase must not
@@ -503,7 +505,12 @@ async function updateConfig(change) {
 // credentials travel on the USB stick) using the serialized atomic writer.
 // Its save functions each read, change and write the file, so they run one at
 // a time through the same queue.
-settings.configure({ readConfig, writeConfig, exclusive: withConfigLock });
+settings.configure({
+  readConfig, writeConfig, exclusive: withConfigLock,
+  // Removing the Claude key: no write can be under way here (the lock is held),
+  // so every copy and cut-off temporary file beside tools.json can go.
+  clearCopies: () => require('./stale-files').sweep(getConfigPath(), { all: true }),
+});
 
 // Syncro agent installer link. Only the ACCOUNT-WIDE installer link is ever
 // kept: a per-customer link bakes in its own customer and ignores --customerid,
@@ -874,6 +881,7 @@ const SESSION_START = new Date().toISOString();
 function scrubLogText(v) {
   return String(v == null ? '' : v)
     .replace(/[\r\n]+/g, ' ')
+    .replace(/sk-ant-[A-Za-z0-9_-]+/gi, 'sk-ant-(removed)')   // a Claude API key
     .replace(/([\\/]Users[\\/])[^\\/|"<>\r\n]+/gi, '$1...');
 }
 function tmLog(category, action, status, detail) {
@@ -2652,18 +2660,14 @@ function registerIpc() {
     const tmp = path.join(data, 'tools.json.' + crypto.randomUUID().slice(0, 8) + '.tmp');
     try {
       // The Microsoft 365 sign-in stays on this stick only: the copy has the
-      // IDs but not the sign-in, so the other stick signs in for itself.
+      // IDs but not the sign-in, so the other stick signs in for itself. The
+      // Claude key never goes with the copy either, and one already on the other
+      // stick is kept (ask/travel.js).
       const raw = await fsp.readFile(getConfigPath(), 'utf8');
-      let cfg = null;
-      try { cfg = JSON.parse(raw); } catch { cfg = null; }
-      if (cfg && typeof cfg === 'object' && cfg.msGraph && typeof cfg.msGraph === 'object' && 'refresh' in cfg.msGraph) {
-        const text = JSON.stringify(require('./ms-auth').withoutSignIn(cfg), null, 2);
-        await fsp.writeFile(tmp, text, 'utf8');
-        if ((await fsp.readFile(tmp, 'utf8')) !== text) { const e = new Error('the copy is not the same'); e.code = 'EVERIFY'; throw e; }
-      } else {
-        await fsp.writeFile(tmp, raw, 'utf8');
-        if ((await fsp.stat(tmp)).size !== Buffer.byteLength(raw, 'utf8')) { const e = new Error('the copy is not the same size'); e.code = 'EVERIFY'; throw e; }
-      }
+      const there = await fsp.readFile(path.join(data, 'tools.json'), 'utf8').catch((e) => { if (e && e.code === 'ENOENT') return null; throw e; });
+      const text = require('./ask/travel').copyText(raw, there, recoverFirstJson);
+      await fsp.writeFile(tmp, text, 'utf8');
+      if ((await fsp.readFile(tmp, 'utf8')) !== text) { const e = new Error('the copy is not the same'); e.code = 'EVERIFY'; throw e; }
       await fsp.rename(tmp, path.join(data, 'tools.json'));
     } finally { await fsp.rm(tmp, { force: true }).catch(() => {}); }
   }
@@ -2676,7 +2680,7 @@ function registerIpc() {
   // The first time the saved keys go onto a stick, main asks in a window of its own,
   // so a page cannot put the API keys on a stick without the technician saying yes.
   const bootAskKeys = (info) => askDestructive('Copy your saved API keys and settings to ' + bootStickTitle(info) + '?',
-    'This stick has none of your keys on it yet. Anyone who has the stick can use them, so only do this on a stick you keep yourself.',
+    'This stick has none of your keys on it yet. Anyone who has the stick can use them, so only do this on a stick you keep yourself. Your Claude key is not copied: each stick has its own.',
     'Copy my keys');
 
   // What a stick holds besides its boot loader: the copy of TM Toolset, whether its
@@ -2704,10 +2708,10 @@ function registerIpc() {
       if (!theirs || !theirs.isFile()) x.settings = { state: 'none', pc };
       else if (!pc) x.settings = { state: 'stickOnly', pc };
       else {
-        // The copy never holds the Microsoft 365 sign-in (bootCopyKeys), so that
-        // alone does not make the stick's settings "not the same".
+        // The copy never holds the Microsoft 365 sign-in or the Claude key
+        // (bootCopyKeys), so those alone do not make the stick's settings "not the same".
         const same = theirs.size < 5 * 1048576 && mine.size < 5 * 1048576 && ((mine.size === theirs.size && await sha256File(getConfigPath()) === await sha256File(there))
-          || require('./ms-auth').sameSettingsApartFromSignIn(await fsp.readFile(getConfigPath(), 'utf8'), await fsp.readFile(there, 'utf8')));
+          || require('./ask/travel').sameSettings(await fsp.readFile(getConfigPath(), 'utf8'), await fsp.readFile(there, 'utf8')));
         // FAT keeps times to two seconds, so a small difference is not "newer".
         x.settings = { state: same ? 'same' : theirs.mtimeMs > mine.mtimeMs + 3000 ? 'stickNewer' : 'pcNewer', pc, when: new Date(theirs.mtimeMs).toISOString() };
       }
@@ -3577,11 +3581,13 @@ function registerIpc() {
 
   // ---- Crash analysis (blue-screen history, plain English) ----
   ipcMain.handle('crash:list', async () => {
+    askPages.clear('crash');
     try {
       const data = await runPowerShellScript({
         scriptPath: path.join(__dirname, 'crash', 'crash.ps1'),
         timeoutMs: 90000,
       });
+      askPages.keepCrash(data);
       return { ok: true, data };
     } catch (err) {
       return { ok: false, error: (err && err.message) || String(err) };
@@ -4659,8 +4665,10 @@ function registerIpc() {
     try { return { ok: true, data: await runPowerShellScript({ scriptPath: path.join(__dirname, 'diagnose', 'authenticity.ps1'), timeoutMs: 60000 }) }; }
     catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
+  // The full result is kept in main for Ask Claude; the page gets short texts.
   ipcMain.handle('diag:events', async () => {
-    try { return { ok: true, data: await runPowerShellScript({ scriptPath: path.join(__dirname, 'diagnose', 'events.ps1'), timeoutMs: 120000 }) }; }
+    askPages.clear('events');
+    try { return { ok: true, data: askPages.keepEvents(await runPowerShellScript({ scriptPath: path.join(__dirname, 'diagnose', 'events.ps1'), timeoutMs: 120000 })) }; }
     catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
   ipcMain.handle('diag:memtestResult', async () => {
@@ -5680,7 +5688,7 @@ function registerIpc() {
   // Saved builds are swept by their own store.
   (async () => {
     const stale = require('./stale-files');
-    for (const f of [getConfigPath(), checklistPath(), partsDbPath(), historyPath()]) { try { await stale.sweep(f); } catch { /* best effort */ } }
+    for (const f of [getConfigPath(), checklistPath(), partsDbPath(), historyPath(), path.join(getDataDir(), require('./ask/saved').FILE)]) { try { await stale.sweep(f); } catch { /* best effort */ } }
   })().catch(() => { /* best effort */ });
   ipcMain.handle('pcb:builds:list', async () => {
     try { const db = await pcbStore.list(); return { ok: true, data: { saved: db.saved, history: db.history } }; }
@@ -6096,6 +6104,12 @@ function registerIpc() {
     setTimeout(() => { sc.pruneOnStart().catch(() => {}); }, 8000).unref();
   }
   const scamGateDep = () => scamGate();
+
+  // ---- Ask Claude (ask:*): questions about this PC, refused while a scam job is open ----
+  require('./ask/ask-ipc').register(ipcMain, {
+    settings, syncro, tmLog, runPowerShellScript, getDataDir, brandName, askDestructive, pages: askPages,
+    scamGate: scamGateDep, isWinPE: IS_WINPE, isPackaged: app.isPackaged, execPath: process.execPath, env: process.env,
+  });
 
   // ---- Is this PC already in Syncro, and which open ticket is it here for? (no arguments) ----
   require('./syncro-thispc-ipc').register(ipcMain, { syncro, syncroAgent, settings, tmLog });
