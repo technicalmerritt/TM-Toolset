@@ -1,6 +1,6 @@
 {
-  "version": "0.94.3",
-  "notes": "Drive Health: an SSD that reports it is no longer reliable now shows 35%, the same as HD Sentinel (still Failing). SATA SSDs: wear is now read from the drive itself on models the app knows, so a worn one no longer shows 100% because Windows reports 0%. Where wear can't be read, it says Not known. Information and the Issue Scanner now say when a wear figure is Windows' own.",
-  "zip": "tmtoolset-app-0.94.3.zip",
-  "sha256": "b9da6d438a9eaf2033d97bf9062820b61f0d86aefdcd8bfff8a1a66144fea1f3"
+  "version": "0.95.0",
+  "notes": "New: Ask Claude. On Recent Problems and Crash Analysis you can ask Claude what to do next. You see exactly what will be sent first, with names and serial numbers taken out, and it only gives advice. Add your Claude API key in Settings > Claude to turn it on. Also: Recent Problems now keeps harmless Safe Mode messages apart so they no longer hide real faults, and Crash Analysis explains the ACPI BIOS error (0xA5).",
+  "zip": "tmtoolset-app-0.95.0.zip",
+  "sha256": "16c5c8912feb0bca7c13a7ea766baa8bab85243b6e3dc76a1555d3c0401b4d02"
 }
