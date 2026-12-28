@@ -1,14 +1,14 @@
 {
  "schema": "tm-scam-watch-state/1",
- "last_run": "2026-12-21",
+ "last_run": "2026-12-28",
  "last_monthly_read": "2026-12",
- "last_alert_month": null,
+ "last_alert_month": "2026-12",
  "last_proposal_month": null,
  "open_proposals": [],
  "sources": {
   "herts-connected-rickmansworth": {
-   "last_ok": "2026-12-21",
-   "last_status": "200 OK",
+   "last_ok": "2026-12-28",
+   "last_status": "200 OK, 8 alerts",
    "fails_in_a_row": 0,
    "seen": [
     "https://www.hertsconnected.co.uk/Alerts/A/543016",
@@ -18,12 +18,16 @@
     "https://www.hertsconnected.co.uk/Alerts/A/539403",
     "https://www.hertsconnected.co.uk/Alerts/A/537458",
     "https://www.hertsconnected.co.uk/Alerts/A/537443",
-    "https://www.hertsconnected.co.uk/Alerts/A/535664"
+    "https://www.hertsconnected.co.uk/Alerts/A/535664",
+    "https://www.hertsconnected.co.uk/Alerts/A/545616",
+    "https://www.hertsconnected.co.uk/Alerts/A/545225",
+    "https://www.hertsconnected.co.uk/Alerts/A/545099",
+    "https://www.hertsconnected.co.uk/Alerts/A/544707"
    ]
   },
   "herts-connected-watford-central": {
-   "last_ok": "2026-12-21",
-   "last_status": "200 OK",
+   "last_ok": "2026-12-28",
+   "last_status": "200 OK, 8 alerts",
    "fails_in_a_row": 0,
    "seen": [
     "https://www.hertsconnected.co.uk/Alerts/A/543016",
@@ -33,12 +37,17 @@
     "https://www.hertsconnected.co.uk/Alerts/A/542173",
     "https://www.hertsconnected.co.uk/Alerts/A/542170",
     "https://www.hertsconnected.co.uk/Alerts/A/542167",
-    "https://www.hertsconnected.co.uk/Alerts/A/541956"
+    "https://www.hertsconnected.co.uk/Alerts/A/541956",
+    "https://www.hertsconnected.co.uk/Alerts/A/545616",
+    "https://www.hertsconnected.co.uk/Alerts/A/545225",
+    "https://www.hertsconnected.co.uk/Alerts/A/545099",
+    "https://www.hertsconnected.co.uk/Alerts/A/544707",
+    "https://www.hertsconnected.co.uk/Alerts/A/544179"
    ]
   },
   "report-fraud-alert": {
-   "last_ok": "2026-12-21",
-   "last_status": "200 OK",
+   "last_ok": "2026-12-28",
+   "last_status": "200 OK, 7 alerts, none new",
    "fails_in_a_row": 0,
    "seen": [
     "https://www.reportfraudalert.co.uk/Alerts/A/529745",
@@ -51,20 +60,23 @@
    ]
   },
   "govuk-scam-news": {
-   "last_ok": "2026-12-21",
-   "last_status": "200 application/atom+xml, 20 entries, newest 2026-12-07",
+   "last_ok": "2026-12-28",
+   "last_status": "200 application/atom+xml, 20 entries, newest 2026-12-26",
    "fails_in_a_row": 0,
    "seen": [
     "https://www.gov.uk/government/speeches/economic-crime-plan-launched",
     "https://www.gov.uk/government/news/tech-companies-urged-to-step-up-action-to-protect-brits-from-online-scams",
     "https://www.gov.uk/government/news/home-office-and-mobile-networks-dial-up-the-fight-against-fraud",
     "https://www.gov.uk/government/news/tax-code-notices-go-online-for-millions",
-    "https://www.gov.uk/government/news/nearly-2000-self-assessment-scams-reported"
+    "https://www.gov.uk/government/news/nearly-2000-self-assessment-scams-reported",
+    "https://www.gov.uk/government/news/slc-issues-new-year-scam-warning-to-students",
+    "https://www.gov.uk/government/news/unlicensed-gambling-firms-to-be-kicked-out-of-sport-in-time-for-the-202728-football-season",
+    "https://www.gov.uk/government/news/covid-loan-fraudster-caught-out-by-gold-scam-in-ghana"
    ]
   },
   "govuk-hmrc-scam-news": {
-   "last_ok": "2026-12-21",
-   "last_status": "200 application/atom+xml, 20 entries, newest 2026-11-24",
+   "last_ok": "2026-12-28",
+   "last_status": "200 application/atom+xml, 20 entries, newest 2026-11-24, none new",
    "fails_in_a_row": 0,
    "seen": [
     "https://www.gov.uk/government/news/tax-code-notices-go-online-for-millions",
@@ -72,13 +84,13 @@
    ]
   },
   "three-rivers-news": {
-   "last_ok": "2026-12-21",
-   "last_status": "200 OK, 20 items (more than the 12 expected)",
+   "last_ok": "2026-12-28",
+   "last_status": "200 OK, about 20 items, none new about scams",
    "fails_in_a_row": 0,
    "seen": [
     "https://www.threerivers.gov.uk/news/council-tax-scam-warning-26"
    ],
-   "marker": "newest item 11 Dec 2026; 20 items on first page"
+   "marker": "newest item 24 Dec 2026"
   },
   "report-fraud-data": {
    "last_ok": "2026-12-21",
@@ -463,6 +475,18 @@
      "id": "govuk-scam-news",
      "address": "https://www.gov.uk/government/news/home-office-and-mobile-networks-dial-up-the-fight-against-fraud",
      "dated": "2026-11-25"
+    }
+   ]
+  },
+  {
+   "what": "Someone buying an item you are selling online shows a fake banking app that seems to send the money, then leaves with the goods",
+   "first_seen": "2026-12-28",
+   "matches": "new",
+   "sources": [
+    {
+     "id": "herts-connected-rickmansworth",
+     "address": "https://www.hertsconnected.co.uk/Alerts/A/545616/Hertfordshire-residents-targeted-in-banking-app-scam",
+     "dated": "2026-12-24"
     }
    ]
   }
