@@ -5618,3 +5618,90 @@ For the owner to decide:
   carries a note. Leaving it unticked there instead is a one-word change if preferred.
 - The scan card sits under Windows 11 readiness. Report lines appear only within 12 hours of
   the work. "Low-spec changes" also replaces "Startup items" in New PC setup.
+
+### 51 round three (three faults from the final check of 41860f9, and the shared folder)
+
+What changed (tested here against the pretend Windows only; nothing has run on a real PC).
+Each new test was seen to fail on 41860f9 first.
+
+- The after reading waits for the "same person?" check. Asked before the check was back, it
+  used to start for whoever was signed in. `lowspec:startReading` now waits for the check as
+  the self-starting reading does (and asks for it, if nobody has yet). A check still on its
+  way when the run moves on (put back, a new Apply, another job) is dropped when it answers,
+  and a reading that was waiting for it does not start.
+- A restore point that cannot be made: what was done to make it is read back from Windows
+  before anything is said. If System Restore was off before and will not go off again, or the
+  one-a-day setting has not gone back, the undo record is kept (with no settings in it), the
+  message says exactly what is still in place, and "Put everything back" finishes the job.
+  "Nothing was changed" is said only when that is so. Put back and this path now share one
+  routine for switching System Restore off (`Undo-LsSystemRestore`).
+- Other places a record could be dropped or closed with something of ours still in place:
+  - put back where Windows will not say whether System Restore is on: the record stays open;
+  - put back where a value cannot be read at all: no longer called "changed since"; the
+    record stays open and the next put back finishes it;
+  - a key TM Toolset made that Windows will not remove: put back keeps the record open, and
+    an Apply whose setting was refused keeps that row in the record ("part");
+  - a lost record where putting straight back itself failed: reported as not put back;
+  - a result card for an Apply where every setting was refused but a restore point was made
+    or System Restore switched on no longer begins "Nothing was changed".
+- A second Apply that loses its record now puts back only what IT changed. A value an
+  earlier Apply set, whose own record is still open on the PC, is left exactly as it was,
+  under that record, which still puts it back to the customer's own setting. The message
+  says the earlier changes are still in place. Only if the earlier record has gone too (the
+  whole folder was removed) is that value put back with the rest, and the message then says
+  how many (a count only).
+
+Left as it was, on purpose (owner's call, already listed above): where it was not sure that
+System Restore was off before, it is switched on, left on for good, said so, and no record
+is kept for it; and put back that finds somebody else's restore point leaves System Restore
+on and closes the record.
+
+The shared folder, `C:\ProgramData\TM Toolset` (read through, not run on Windows):
+- The scam quarantine makes `TM Toolset` and `Quarantine` as ordinary folders (ProgramData's
+  own permissions, so standard users may add to them) and locks only each job folder and
+  each quarantined file. Low-spec then finds `TM Toolset` owned by an administrator but
+  loose, and tightens it: administrators and Windows full control, users read only, nothing
+  inherited. `Quarantine` picks the tighter rules up by inheritance; the job folders and the
+  quarantined files keep their own stricter rules. Nothing is moved or deleted.
+- The quarantine runs elevated, so afterwards it can still make job folders, write, put a
+  file back and delete: administrators keep full control. Its own check looks only at the
+  job folder.
+- Every Apply would refuse (nothing changed, message naming the folder) on such a PC in two
+  cases: the folder the quarantine made is owned by a person's own account, not by the
+  Administrators group (see 51au: likely on a PC with UAC switched off, or under the
+  built-in Administrator account), or a standard user made `lowspec` inside the loose folder
+  before low-spec first ran. Both fail safe. The message tells the technician to delete the
+  folder "if nothing in it is wanted": on such a PC it holds the quarantine, so that advice
+  is wrong there. Scam fixes are switched off in this version, so the quarantine cannot make
+  the folder yet; this matters from the release that switches them on.
+- Not changed here: trusting a folder owned by the technician's own administrator account is
+  only safe where that account has no unelevated half (UAC off), and that needs a real
+  Windows to prove. If 51au shows the refusal, the smallest fix is for the quarantine to
+  make `TM Toolset` the way low-spec does (owner Administrators, locked from the start).
+
+Still to do on the bench, a real Windows 11 PC (and Windows 10 where it says):
+- 51au. The shared folder, quarantine first. On a PC with no `C:\ProgramData\TM Toolset`:
+  make that folder and `Quarantine` inside it from an elevated PowerShell with
+  `New-Item -ItemType Directory` (as the quarantine does), put a file in it, then note the
+  owner (`(Get-Acl 'C:\ProgramData\TM Toolset').Owner`). Run Low-spec Apply: it must work,
+  the owner must be `BUILTIN\Administrators`, and a standard user must no longer be able to
+  make a file in `TM Toolset` or `Quarantine`, while the file put there is still readable
+  and deletable from the elevated window. Repeat signed in as the built-in Administrator,
+  and on a PC with UAC switched off: if the owner there is the person's own account, Apply
+  will refuse with the "was not made by an administrator" message. Say if it does.
+- 51av. A restore point that fails where System Restore was off: switch System Restore off,
+  delete all restore points, set the Volume Shadow Copy service to Disabled, then Apply with
+  the restore point ticked. The message must not say "nothing was changed" unless System
+  Restore reads off again afterwards (System protection); if it is still on, "Put everything
+  back" must be offered and must switch it off once the service is back to Manual.
+- 51aw. A second Apply that loses its record: Apply two settings, then Apply two more with
+  the Windows drive filled part way (as 51ap). The first Apply's settings must still be
+  switched off, its record must still be offered, and putting it back must end on the
+  settings as they were before either Apply.
+- 51ax. The after reading and the wrong person: Apply as one person, restart, sign in as
+  another, open TM Toolset and press "Take the after reading" as fast as it can be pressed.
+  It must refuse with "A different person is signed in", and no reading may start by itself.
+- 51ay. A key that will not go: Apply "Google Chrome: staying on when closed" on a PC with no
+  `HKLM\SOFTWARE\Policies\Google` key, then in Regedit deny Delete on that key to
+  Administrators and SYSTEM, and put back. The setting must read as back, the record must
+  stay offered, and after the Deny is removed the next put back must remove the key.

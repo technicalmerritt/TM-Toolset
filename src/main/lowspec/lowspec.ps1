@@ -1272,6 +1272,51 @@ function Remove-LsMadeKeys($Item, [int]$Made) {
   }
 }
 
+# After Remove-LsMadeKeys: is a key TM Toolset itself made for this value still
+# there with nothing in it? Then Windows would not remove it, and the value is
+# not finished with. A key that is gone, or that now holds something (somebody
+# else's setting, or another value of ours not yet back), is not "left".
+function Test-LsMadeKeyLeft($Item, [int]$Made) {
+  if ($Made -lt 1) { return $false }
+  $parts = @($Item.sub -split '\\')
+  $floor = 3
+  if ($Item.root -ceq 'HKU') { $floor = 4 }
+  for ($n = 0; $n -lt $Made; $n++) {
+    $depth = $parts.Count - $n
+    if ($depth -lt $floor) { break }
+    $l = Reg-List $Item.root (($parts[0..($depth - 1)]) -join '\')
+    if ($null -eq $l) { continue }
+    return (@($l.values).Count -eq 0 -and @($l.keys).Count -eq 0)
+  }
+  return $false
+}
+
+# System Restore was known to be off, and TM Toolset switched it on: switch it
+# off again, and READ BACK whether that took. One place, used by put back and
+# by an Apply that stops because the restore point could not be made.
+#   already      it is off now: nothing to do
+#   back         switched off, and Windows now says off
+#   kept-points  left on: a restore point that is not TM Toolset's own is on the
+#                PC (or Windows will not list them), and switching off deletes them all
+#   failed       Windows would not switch it off, or still says on afterwards
+#   left         Windows will not say whether it is on, so nothing is known
+# Only "already" and "back" mean System Restore is off again.
+function Undo-LsSystemRestore {
+  try {
+    $on = Get-LsSystemRestoreOn
+    if ($on -eq $false) { return 'already' }
+    if ($on -ne $true) { return 'left' }
+    $pts = $null
+    try { $pts = Get-LsRestorePoints } catch { $pts = $null }
+    if ($null -eq $pts -or -not $pts.ok -or [int]$pts.other -gt 0) { return 'kept-points' }
+    Set-LsSystemRestore $false
+    $now = Get-LsSystemRestoreOn
+    if ($now -eq $false) { return 'back' }
+    if ($now -eq $true) { return 'failed' }
+    return 'left'
+  } catch { return 'failed' }
+}
+
 # Was System Restore on? $true, $false, or $null for "cannot be sure".
 # "Off" is believed only when Windows' own switch says off AND the PC holds no
 # restore point at all. A PC that says off but has restore points, or will not
@@ -1325,21 +1370,63 @@ function Save-LsRecordSure($Rec) {
 }
 
 # The record could not be kept on the PC part way through Apply. Nothing may
-# stay changed without a record, so everything this Apply has changed is put
+# stay changed without a record, so everything THIS Apply has changed is put
 # straight back from the copy in memory, and Apply stops.
 #   $Live: the record's rows as Apply walked them; $Ids: the id the page knows each by.
-function Undo-LsLost($Rec, $Live, $Ids, $Results, $Restore, $Ctx) {
+#   $Carried: page id -> which of that row's values an EARLIER Apply of ours had
+#     set already (their "before" was carried forward from that Apply's record).
+# A carried value is not this Apply's to put back: it stays as it is, under the
+# earlier record, which still holds how it was before and can still put it
+# back. That is checked here, on the PC, at this moment: only a value an open
+# record OTHER than this one still holds is left. If that earlier record has
+# gone too (the whole folder was removed), the value would be left changed with
+# no record at all, so it is put back with the rest, and counted in "also" so
+# the answer can say so.
+function Undo-LsLost($Rec, $Live, $Ids, $Results, $Restore, $Ctx, $Carried) {
+  $rows = @($Rec.rows)
+  $idOf = @{}
+  for ($j = 0; $j -lt $rows.Count; $j++) {
+    for ($k = 0; $k -lt @($Live).Count; $k++) { if ([object]::ReferenceEquals(@($Live)[$k], $rows[$j])) { $idOf[$j] = [string]@($Ids)[$k] } }
+  }
+  $skip = @{}
+  $shared = @{}
+  $others = $null
+  for ($j = 0; $j -lt $rows.Count; $j++) {
+    if (-not $idOf.ContainsKey($j) -or $null -eq $Carried -or -not $Carried.ContainsKey($idOf[$j])) { continue }
+    $mine = @($Carried[$idOf[$j]])
+    if ($mine.Count -eq 0) { continue }
+    $shared[$j] = $mine
+    if ($null -eq $others) {
+      $others = @()
+      try { $others = @(Get-LsOpenRecords | Where-Object { $null -ne $_ -and $_.id -cne $Rec.id }) } catch { $others = @() }
+    }
+    $keep = @()
+    foreach ($n in $mine) {
+      $n = [int]$n
+      $vals = @($rows[$j].vals)
+      if ($n -ge $vals.Count) { continue }
+      $held = $null
+      try { $held = Find-LsEarlierBefore $others $rows[$j] ([string]$rows[$j].scope) ([string]$Rec.sid) $n $vals[$n].a } catch { $held = $null }
+      if ($null -ne $held) { $keep += $n }
+    }
+    if ($keep.Count -gt 0) { $skip[$j] = $keep }
+  }
   $pb = $null
-  try { $pb = Invoke-LsPutBack $Rec $Ctx } catch { $pb = $null }
+  try { $pb = Invoke-LsPutBack $Rec $Ctx $skip } catch { $pb = $null }
   $byId = @{}
   $stuck = $false
-  $rows = @($Rec.rows)
+  $also = 0
   for ($j = 0; $j -lt $rows.Count; $j++) {
-    $id = ''
-    for ($k = 0; $k -lt @($Live).Count; $k++) { if ([object]::ReferenceEquals(@($Live)[$k], $rows[$j])) { $id = [string]@($Ids)[$k] } }
-    if ($id -eq '') { continue }
+    if (-not $idOf.ContainsKey($j)) { continue }
+    $id = $idOf[$j]
     $res = 'left'
-    if ($null -ne $pb -and $pb.ok -and $j -lt @($pb.rows).Count) { $res = [string]@($pb.rows)[$j].result }
+    if ($null -ne $pb -and $pb.ok -and $j -lt @($pb.rows).Count) {
+      $res = [string]@($pb.rows)[$j].result
+      if ($shared.ContainsKey($j)) {
+        $parts = @(@($pb.rows)[$j].parts)
+        foreach ($n in @($shared[$j])) { if ([int]$n -lt $parts.Count -and [string]$parts[[int]$n] -ceq 'back') { $also++ } }
+      }
+    }
     if ($res -ceq 'back') { $byId[$id] = 'lost-back' }
     elseif ($res -ceq 'already') { $byId[$id] = 'lost' }
     else { $byId[$id] = 'lost-stuck'; $stuck = $true }
@@ -1356,9 +1443,13 @@ function Undo-LsLost($Rec, $Live, $Ids, $Results, $Restore, $Ctx) {
     if ($byId.ContainsKey([string]$id)) { $why = $byId[[string]$id] }
     $out += [ordered]@{ id = $id; result = 'refused'; why = $why }
   }
-  if ($null -ne $pb -and $pb.ok -and $null -ne $pb.restore) {
-    if ($pb.restore.systemRestore -ceq 'back') { $Restore.switchedOn = $false; $Restore.made = $false }
-    if ($pb.restore.systemRestore -ceq 'failed' -or $pb.restore.freq -ceq 'failed') { $stuck = $true }
+  if ($null -eq $pb -or -not $pb.ok) {
+    # Putting back did not run to its end: nothing is known to be back.
+    $stuck = $true
+  } elseif ($null -ne $pb.restore) {
+    $sr = [string]$pb.restore.systemRestore
+    if ($sr -ceq 'back' -or $sr -ceq 'already') { $Restore.switchedOn = $false; $Restore.made = $false }
+    if ($sr -ceq 'failed' -or $sr -ceq 'left' -or $pb.restore.freq -ceq 'failed') { $stuck = $true }
   }
   # Nothing is left changed: no record is wanted. Something would not go back:
   # the record is the only way to try again, so it is kept if it can be.
@@ -1369,7 +1460,7 @@ function Undo-LsLost($Rec, $Live, $Ids, $Results, $Restore, $Ctx) {
     if (Save-LsRecordSure $Rec) { $keep = $Rec.id }
   }
   Step @{ c = 'lost' }
-  return [ordered]@{ ok = $true; record = $keep; rows = @($out); restore = $Restore; stopped = 'lost' }
+  return [ordered]@{ ok = $true; record = $keep; rows = @($out); restore = $Restore; stopped = 'lost'; also = $also }
 }
 
 # Make the chosen changes. $Ctx: @{ sid (the person at the screen now); managed; build; now (UTC) }
@@ -1377,6 +1468,9 @@ function Invoke-LsApply($Plan, $Ctx) {
   $results = @()
   $work = @()
   $open = $null
+  # The page's id of a row -> which of its values an earlier Apply of ours had
+  # already set (see Undo-LsLost: those are not this Apply's to put back).
+  $carried = @{}
   # 1. Read how every chosen setting is now. Nothing is written in this step.
   foreach ($r in $Plan.rows) {
     $t = $null
@@ -1415,7 +1509,11 @@ function Invoke-LsApply($Plan, $Ctx) {
       for ($n = 0; $n -lt @($vals).Count; $n++) {
         if (-not (Test-LsSame $vals[$n].b $vals[$n].a)) { continue }
         $earlier = Find-LsEarlierBefore $open $r $t.scope $Plan.sid $n $vals[$n].a
-        if ($null -ne $earlier -and (Test-LsBefore $r.kind $vals[$n].a $earlier)) { $vals[$n].b = $earlier }
+        if ($null -ne $earlier -and (Test-LsBefore $r.kind $vals[$n].a $earlier)) {
+          $vals[$n].b = $earlier
+          if (-not $carried.ContainsKey([string]$r.id)) { $carried[[string]$r.id] = @() }
+          $carried[[string]$r.id] += $n
+        }
       }
     }
     $row = [ordered]@{ kind = $r.kind }
@@ -1423,7 +1521,10 @@ function Invoke-LsApply($Plan, $Ctx) {
     $row.scope = $t.scope; $row.ok = $false; $row.madeKey = $madeKey; $row.vals = @($vals)
     $work += @{ id = $r.id; row = $row; items = $t.items }
   }
-  $restore = [ordered]@{ asked = [bool]$Plan.restorePoint; made = $false; switchedOn = $false; wasOn = $null; error = '' }
+  # srLeft: why System Restore is still on although it was known to be off before
+  #   ('' when it is not; else failed | kept-points | left, as Undo-LsSystemRestore says).
+  # freqLeft: Windows' one-a-day setting is still as TM Toolset set it.
+  $restore = [ordered]@{ asked = [bool]$Plan.restorePoint; made = $false; switchedOn = $false; wasOn = $null; error = ''; srLeft = ''; freqLeft = $false }
   if ($work.Count -eq 0) { return [ordered]@{ ok = $true; record = $null; rows = @($results); restore = $restore; stopped = '' } }
 
   # 2. The undo record, before anything is changed (the restore point included).
@@ -1492,33 +1593,59 @@ function Invoke-LsApply($Plan, $Ctx) {
       $rec.restore.made = $true
       $restore.made = $true
     } catch { $failed = 'restore' }
-    # The "one a day" setting goes straight back, whether or not the point was made.
+    # The "one a day" setting goes straight back, whether or not the point was
+    # made, and is read back. The record's note of it is cleared only when it
+    # reads back as it was before, or no longer holds what TM Toolset set
+    # (somebody else has changed it since: no longer ours). Still holding our
+    # value, or not readable: the note stays, so the record is kept for it.
     try {
       if ($rec.restore.freqSet) {
         $cur = ConvertTo-LsVal (Reg-Get $freqRoot $freqSub $freqName)
         if ($null -ne $cur -and (Test-LsSame $cur @{ t = 'dword'; d = 0 }) -and -not (Test-LsSame $cur $rec.restore.freqBefore)) {
           Write-LsVal @{ root = $freqRoot; sub = $freqSub; name = $freqName } $rec.restore.freqBefore
+          $cur = ConvertTo-LsVal (Reg-Get $freqRoot $freqSub $freqName)
         }
-        $rec.restore.freqSet = $false
+        if ($null -eq $cur -or (Test-LsSame $cur $rec.restore.freqBefore) -or -not (Test-LsSame $cur @{ t = 'dword'; d = 0 })) { $rec.restore.freqSet = $false }
       }
     } catch { }
+    $restore.freqLeft = [bool]$rec.restore.freqSet
     if ($failed -ne '') {
-      # No restore point: stop here, with nothing changed.
-      # System Restore goes off again only where TM Toolset really switched it on
-      # AND it was known to be off. Where that was not sure, it is left on:
-      # switching it off deletes every restore point the customer has.
-      if ($restore.switchedOn -and $restore.wasOn -eq $false) {
-        try { Set-LsSystemRestore $false; $restore.switchedOn = $false } catch { }
+      # No restore point: stop here, with none of the chosen changes made.
+      # What was done to make one is undone as far as it safely can be, and what
+      # is still in place afterwards is read from Windows, never assumed:
+      #   - System Restore goes off again only where it was known to be off
+      #     before (Undo-LsSystemRestore: the steps put back takes, read back
+      #     afterwards). The record said "switched on" before the switch was
+      #     tried, so this is asked even if the switch-on itself reported an error.
+      #   - Where it was not sure, it is left on (switching it off deletes every
+      #     restore point the customer has) and the answer says so.
+      #   - The record is dropped only when nothing of ours is left in place.
+      #     System Restore still on where it was off before, or the one-a-day
+      #     setting still not back: the record stays, so put back can finish.
+      $srLeft = ''
+      if ($rec.restore.switchedOn -and $restore.wasOn -eq $false) {
+        $srLeft = [string](Undo-LsSystemRestore)
+        if ($srLeft -ceq 'back' -or $srLeft -ceq 'already') { $srLeft = ''; $restore.switchedOn = $false } else { $restore.switchedOn = $true }
       }
-      # The record says what is true now: "switched on" stays only when it was
-      # switched on, was known to be off before, and could not be switched off again.
-      $rec.restore.switchedOn = [bool]($restore.switchedOn -and $restore.wasOn -eq $false)
+      $rec.restore.switchedOn = [bool]($srLeft -ne '')
+      $restore.srLeft = $srLeft
       $restore.error = 'failed'
-      try { if (-not $rec.restore.switchedOn -and -not $rec.restore.freqSet) { Remove-LsRecord $rec } else { $rec.rows = @(); Save-LsRecord $rec } } catch { }
-      Step @{ c = 'rp-failed' }
-      return [ordered]@{ ok = $true; record = $null; rows = @($results); restore = $restore; stopped = 'restore' }
+      $keptId = $null
+      if (-not $rec.restore.switchedOn -and -not $rec.restore.freqSet) {
+        try { Remove-LsRecord $rec } catch { }
+      } else {
+        $rec.rows = @()
+        if (Save-LsRecordSure $rec) { $keptId = $rec.id }
+        else {
+          # Not saved again: an older, whole copy may still be there, and says at least as much.
+          try { $older = Read-LsRecord $rec.id; if ($older.record -and $older.record.state -ceq 'open') { $keptId = $rec.id } } catch { }
+        }
+      }
+      # Two different lines on screen: "nothing was changed" is said only when that is so.
+      if ($restore.switchedOn -or $restore.freqLeft) { Step @{ c = 'rp-failed-left' } } else { Step @{ c = 'rp-failed' } }
+      return [ordered]@{ ok = $true; record = $keptId; rows = @($results); restore = $restore; stopped = 'restore' }
     }
-    if (-not (Save-LsRecordSure $rec)) { return (Undo-LsLost $rec $live $ids $results $restore $Ctx) }
+    if (-not (Save-LsRecordSure $rec)) { return (Undo-LsLost $rec $live $ids $results $restore $Ctx $carried) }
     Step @{ c = 'rp-made' }
   }
 
@@ -1535,7 +1662,7 @@ function Invoke-LsApply($Plan, $Ctx) {
       # The row no longer matches this PC: nothing is written for it.
       $rec.rows = @($rec.rows | Where-Object { -not [object]::ReferenceEquals($_, $row) })
       $results += [ordered]@{ id = $id; result = 'refused'; why = 'invalid' }
-      if (-not (Save-LsRecordSure $rec)) { return (Undo-LsLost $rec $live $ids $results $restore $Ctx) }
+      if (-not (Save-LsRecordSure $rec)) { return (Undo-LsLost $rec $live $ids $results $restore $Ctx $carried) }
       Step @{ c = 'row'; id = $id; r = 'refused' }
       continue
     }
@@ -1557,7 +1684,7 @@ function Invoke-LsApply($Plan, $Ctx) {
     if ($okRow) {
       $row.ok = $true
       $results += [ordered]@{ id = $id; result = 'done'; why = '' }
-      if (-not (Save-LsRecordSure $rec)) { return (Undo-LsLost $rec $live $ids $results $restore $Ctx) }
+      if (-not (Save-LsRecordSure $rec)) { return (Undo-LsLost $rec $live $ids $results $restore $Ctx $carried) }
       Step @{ c = 'row'; id = $id; r = 'done' }
     } else {
       # Put back what was written, and read each one back: is it as it was before?
@@ -1570,19 +1697,31 @@ function Invoke-LsApply($Plan, $Ctx) {
         try { $cur = ConvertTo-LsVal (Reg-Get $i.root $i.sub $i.name) } catch { $cur = $null }
         if (-not (Test-LsSame $cur $was)) { $stuck = $true }
       }
+      if (-not $stuck) {
+        # Any key that had to be made for it goes too, if it holds nothing. One
+        # that is still there and empty afterwards (Windows would not remove
+        # it) is something of ours left on the PC: the row then stays in the
+        # record like a part-change, so put back can try again.
+        for ($n = 0; $n -lt $items.Count; $n++) {
+          $mk = [int]@($row.vals)[$n].k
+          if ($mk -lt 1) { continue }
+          try { Remove-LsMadeKeys $items[$n] $mk } catch { }
+          $keyLeft = $true
+          try { $keyLeft = [bool](Test-LsMadeKeyLeft $items[$n] $mk) } catch { $keyLeft = $true }
+          if ($keyLeft) { $stuck = $true }
+        }
+      }
       if ($stuck) {
         # Windows took part of the change and would not give it back. The row
         # stays in the record, so "Put everything back" can try again, and it is
         # reported as part-changed, never as "nothing was changed".
         $results += [ordered]@{ id = $id; result = 'refused'; why = 'part' }
-        if (-not (Save-LsRecordSure $rec)) { return (Undo-LsLost $rec $live $ids $results $restore $Ctx) }
+        if (-not (Save-LsRecordSure $rec)) { return (Undo-LsLost $rec $live $ids $results $restore $Ctx $carried) }
         Step @{ c = 'row'; id = $id; r = 'refused' }
       } else {
-        # Any key that had to be made for it goes too, if it holds nothing.
-        for ($n = 0; $n -lt $items.Count; $n++) { try { Remove-LsMadeKeys $items[$n] ([int]@($row.vals)[$n].k) } catch { } }
         $rec.rows = @($rec.rows | Where-Object { -not [object]::ReferenceEquals($_, $row) })
         $results += [ordered]@{ id = $id; result = 'refused'; why = 'windows' }
-        if (-not (Save-LsRecordSure $rec)) { return (Undo-LsLost $rec $live $ids $results $restore $Ctx) }
+        if (-not (Save-LsRecordSure $rec)) { return (Undo-LsLost $rec $live $ids $results $restore $Ctx $carried) }
         Step @{ c = 'row'; id = $id; r = 'refused' }
       }
     }
@@ -1613,22 +1752,38 @@ function Get-LsRowRef($Row) {
 #   back | already | changed | failed
 # A record that has been put back already is refused outright: putting it back
 # a second time could undo a choice the customer has made since.
-function Invoke-LsPutBack($Rec, $Ctx) {
+# The record is closed only when nothing of ours is known, or could still be,
+# in place: a value or key Windows would not let be read, written or removed
+# counts as "failed", which keeps the record open for another try.
+#   $Skip (only from Undo-LsLost): row number -> the values of that row to leave
+#   exactly as they are, because an earlier record that is still open holds
+#   them. Their part is 'earlier'.
+function Invoke-LsPutBack($Rec, $Ctx, $Skip = $null) {
   if ($Rec.state -cne 'open') { return [ordered]@{ ok = $false; error = 'record'; why = 'closed' } }
   $out = @()
   $sidLoaded = $true
   try { $sidLoaded = Reg-KeyExists 'HKU' $Rec.sid } catch { $sidLoaded = $false }
+  $rowNo = -1
   foreach ($r in @($Rec.rows)) {
+    $rowNo++
     $ref = Get-LsRowRef $r
     if ($r.scope -ceq 'user' -and -not $sidLoaded) { $ref.result = 'left'; $ref.why = 'signed-out'; $out += $ref; continue }
-    $t = $null
-    try { $t = Get-LsTargets $r $Rec.sid } catch { $t = $null }
+    $t = $null; $asked = $true
+    try { $t = Get-LsTargets $r $Rec.sid } catch { $t = $null; $asked = $false }
+    # Windows would not answer at all: that is not "changed since". Left for another try.
+    if (-not $asked) { $ref.result = 'left'; $ref.why = 'windows'; $out += $ref; continue }
     if ($null -eq $t -or @($t.items).Count -ne @($r.vals).Count) { $ref.result = 'left'; $ref.why = 'changed'; $out += $ref; continue }
+    $leave = @()
+    if ($null -ne $Skip -and $Skip.ContainsKey($rowNo)) { $leave = @($Skip[$rowNo]) }
     $parts = @(); $onAgain = $false
     for ($n = 0; $n -lt @($t.items).Count; $n++) {
       $i = $t.items[$n]; $v = @($r.vals)[$n]
-      $cur = $null
-      try { $cur = ConvertTo-LsVal (Reg-Get $i.root $i.sub $i.name) } catch { $cur = $null }
+      if ($leave -contains $n) { $parts += 'earlier'; continue }
+      $cur = $null; $read = $true
+      try { $cur = ConvertTo-LsVal (Reg-Get $i.root $i.sub $i.name) } catch { $cur = $null; $read = $false }
+      # Windows would not let it be read: nothing is known about it, so it is
+      # not called "changed since". It may still be as TM Toolset left it.
+      if (-not $read) { $parts += 'failed'; continue }
       if ($null -eq $cur) { $parts += 'changed'; continue }
       if (Test-LsSame $cur $v.b) { $parts += 'already'; continue }
       if (-not (Test-LsSame $cur $i.want)) {
@@ -1645,10 +1800,17 @@ function Invoke-LsPutBack($Rec, $Ctx) {
       } catch { $part = 'failed' }
       $parts += $part
     }
-    # A key TM Toolset made for a value that is now back as it was: removed if it holds nothing.
+    # A key TM Toolset made for a value that is now back as it was: removed if
+    # it holds nothing. If it is still there and empty afterwards, Windows
+    # would not remove it: that value is not finished, so the record stays open.
     for ($n = 0; $n -lt @($t.items).Count; $n++) {
       if ($parts[$n] -cne 'back' -and $parts[$n] -cne 'already') { continue }
-      try { Remove-LsMadeKeys $t.items[$n] ([int]@($r.vals)[$n].k) } catch { }
+      $mk = [int]@($r.vals)[$n].k
+      if ($mk -lt 1) { continue }
+      try { Remove-LsMadeKeys $t.items[$n] $mk } catch { }
+      $keyLeft = $true
+      try { $keyLeft = [bool](Test-LsMadeKeyLeft $t.items[$n] $mk) } catch { $keyLeft = $true }
+      if ($keyLeft) { $parts[$n] = 'failed' }
     }
     $nBack = @($parts | Where-Object { $_ -ceq 'back' }).Count
     $nChanged = @($parts | Where-Object { $_ -ceq 'changed' }).Count
@@ -1680,24 +1842,10 @@ function Invoke-LsPutBack($Rec, $Ctx) {
       } catch { $restore.freq = 'failed' }
     }
     if ($Rec.restore.switchedOn -and $Rec.restore.srWasOn -eq $false) {
-      try {
-        $on = Get-LsSystemRestoreOn
-        if ($on -eq $false) { $restore.systemRestore = 'already' }
-        elseif ($on -eq $true) {
-          # Switching System Restore off deletes every restore point on the PC.
-          # It goes off again only while the only points there are TM Toolset's
-          # own. If Windows, a program or the customer has made one since, or
-          # Windows will not list them, it stays on, and the answer says so.
-          $pts = $null
-          try { $pts = Get-LsRestorePoints } catch { $pts = $null }
-          if ($null -eq $pts -or -not $pts.ok -or [int]$pts.other -gt 0) { $restore.systemRestore = 'kept-points' }
-          else {
-            Set-LsSystemRestore $false
-            if ((Get-LsSystemRestoreOn) -eq $true) { $restore.systemRestore = 'failed' } else { $restore.systemRestore = 'back' }
-          }
-        }
-        else { $restore.systemRestore = 'left' }
-      } catch { $restore.systemRestore = 'failed' }
+      # Switching System Restore off deletes every restore point on the PC. It
+      # goes off again only while the only points there are TM Toolset's own;
+      # and whether it really went off is read back (Undo-LsSystemRestore).
+      $restore.systemRestore = [string](Undo-LsSystemRestore)
     } elseif ($Rec.restore.switchedOn -and $null -eq $Rec.restore.srWasOn) {
       # It was not sure whether System Restore was on before TM Toolset switched
       # it on. It may well have been on already, and switching it off deletes
@@ -1708,9 +1856,11 @@ function Invoke-LsPutBack($Rec, $Ctx) {
   }
   # A row left because its person is signed out, or because Windows refused, can
   # still go back another time, and so can a restore-point side effect Windows
-  # refused: the record stays open, so it is offered again.
+  # refused: the record stays open, so it is offered again. The same goes when
+  # Windows will not say whether System Restore is on ('left'): TM Toolset
+  # switched it on, it may still be on, so the record is not closed on a guess.
   $again = @($out | Where-Object { $_.result -ceq 'left' -and ($_.why -ceq 'signed-out' -or $_.why -ceq 'windows') }).Count
-  if ($restore.freq -ceq 'failed' -or $restore.systemRestore -ceq 'failed') { $again++ }
+  if ($restore.freq -ceq 'failed' -or $restore.systemRestore -ceq 'failed' -or $restore.systemRestore -ceq 'left') { $again++ }
   $saved = $true
   if ($again -eq 0) {
     $Rec.state = 'back'

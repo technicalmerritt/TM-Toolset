@@ -94,6 +94,11 @@ function register(ipcMain, deps) {
   let records = null;         // undo records on this PC (null until the list has been read)
   let effects = null;         // "Did the changes take effect?" for this start of Windows
   let effectsP = null;
+  // Counts up every time the run moves on to other changes (a new apply, a put
+  // back, another job). A check still on its way to Windows then belongs to an
+  // older undo record: its answer is dropped when it comes back (startEffects).
+  let effectsGen = 0;
+  const dropEffects = () => { effects = null; effectsGen++; };
   let lastApply = null;       // the last apply's rows, by name (this run of the app only)
   let lastBack = null;
   let busy = '';              // 'apply' | 'putback' | 'list' | ''
@@ -221,7 +226,7 @@ function register(ipcMain, deps) {
       e.before = null; e.after = null; e.noAfter = false; e.applied = null; e.back = null; e.leaveOut = false; e.wantBefore = null;
       e.parts = { before: null, after: null }; e.seen = { edge: false, chrome: false }; e.run = run;
     });
-    effects = null; lastApply = null; lastBack = null;
+    dropEffects(); lastApply = null; lastBack = null;
     return fresh || s;
   }
 
@@ -274,7 +279,12 @@ function register(ipcMain, deps) {
     if (!which) return;
     (async () => {
       // The after reading is only for the same person: wait for that check.
+      const gen = effectsGen;
       if (which === 'after' && effectsP) await effectsP;
+      // That wait can be a long one. The run must still be the one that was
+      // waiting: if the changes were put back, made again, or another job
+      // started a fresh run meanwhile, nothing starts by itself.
+      if (which === 'after' && gen !== effectsGen) return;
       if (which === 'after' && effects && effects.sameUser === false) return;
       if (busy || reading.active()) return;
       await startNow(which);
@@ -411,8 +421,12 @@ function register(ipcMain, deps) {
   }
 
   function startEffects(recordId) {
-    effectsP = ps.run('check', { recordId }).then((raw) => {
-      effectsP = null;
+    const gen = effectsGen;
+    const p = ps.run('check', { recordId }).then((raw) => {
+      if (effectsP === p) effectsP = null;
+      // The run has moved on since this was asked: the answer is about an older
+      // record, so it is dropped. The page is told, so it asks again if it still wants one.
+      if (gen !== effectsGen) { changed(); return; }
       if (!isObj(raw) || raw.ok !== true || !Array.isArray(raw.rows)) { effects = { title: 'Did the changes take effect?', note: 'The undo record on this PC could not be read, so this was not checked.', checks: [], sameUser: null }; changed(); return; }
       const rows = raw.rows.filter(isObj).slice(0, 64).map((r) => ({ ref: refOf(r), set: typeof r.set === 'boolean' ? r.set : null, running: typeof r.running === 'boolean' ? r.running : null, label: typeof r.label === 'string' ? r.label : '' })).filter((r) => r.ref);
       const checks = [];
@@ -428,7 +442,8 @@ function register(ipcMain, deps) {
       if (quiet.length) checks.unshift({ state: 'ok', text: X.joinAnd(quiet) + ' did not start' });
       effects = { title: 'Did the changes take effect?', note: 'Checked after the restart', checks, sameUser: typeof raw.sameUser === 'boolean' ? raw.sameUser : null };
       changed();
-    }).catch(() => { effectsP = null; });
+    }).catch(() => { if (effectsP === p) effectsP = null; });
+    effectsP = p;
   }
 
   // A row as lowspec.ps1 names it -> a checked reference, or null.
@@ -512,6 +527,8 @@ function register(ipcMain, deps) {
   // It was off before, but a restore point that is not TM Toolset's own is on the PC now.
   const SR_KEPT_POINTS = 'System Restore was off before the changes, but it has been left on: switching it off deletes every restore point on this PC, and there is now one that TM Toolset did not make. To switch it off by hand: Control Panel, System, System protection.';
   const SR_FAILED = 'System Restore was off before the changes, and Windows would not switch it off again. It is safe to leave on. The undo record stays on this PC: \u201cPut everything back\u201d tries again.';
+  // Windows will not say whether it is on now. It may still be, so the record is not closed on a guess.
+  const SR_LEFT = 'System Restore was switched on for the restore point, and Windows will not say whether it is still on, so it was not switched off. It is safe to leave on. The undo record stays on this PC: \u201cPut everything back\u201d tries again.';
   const FREQ_FAILED = 'Windows\u2019 own setting for how often a restore point may be made could not be put back. The undo record stays on this PC: \u201cPut everything back\u201d tries again.';
   const FREQ_LEFT = 'Windows\u2019 own setting for how often a restore point may be made has been changed since, by Windows or by someone else, so it was left as it is.';
   const LOG_TEXT = {
@@ -523,6 +540,8 @@ function register(ipcMain, deps) {
     lost: 'The undo record could not be kept on this PC: the changes made so far are put straight back',
     'rp-made': 'System Restore point made: \u201cTM Toolset: before low-spec changes\u201d',
     'rp-failed': 'The System Restore point could not be made. Nothing was changed.',
+    // The same, where something done to make the restore point is still in place (System Restore on, or Windows' one-a-day setting).
+    'rp-failed-left': 'The System Restore point could not be made. None of the chosen changes were made, but a Windows setting changed to make it has not gone back.',
   };
   const stamp = (t) => { const dt = new Date(t); const p = (n) => String(n).padStart(2, '0'); return p(dt.getHours()) + ':' + p(dt.getMinutes()) + ':' + p(dt.getSeconds()); };
 
@@ -558,7 +577,7 @@ function register(ipcMain, deps) {
             line(C.logText(refs.get(st.id), names.get(st.id) || 'A setting', st.r === 'done' ? 'done' : 'refused'), st.r === 'done' ? 'ok' : 'bad');
           } else if (LOG_TEXT[st.c]) {
             if (st.c === 'rp-made') restoreAt = now();
-            line(LOG_TEXT[st.c], st.c === 'rp-failed' || st.c === 'lost' ? 'bad' : 'ok');
+            line(LOG_TEXT[st.c], st.c === 'rp-failed' || st.c === 'rp-failed-left' || st.c === 'lost' ? 'bad' : 'ok');
           }
         },
       });
@@ -579,11 +598,7 @@ function register(ipcMain, deps) {
         // "nothing was changed" on trust: it looks, the same way as for no answer.
         return await noAnswer('error');
       }
-      if (raw.stopped === 'restore') {
-        // Where Windows would not say whether System Restore was on, it was switched on and is left on.
-        const leftOn = isObj(raw.restore) && raw.restore.switchedOn === true;
-        return { ok: false, error: 'The System Restore point could not be made, so nothing was changed. ' + (leftOn ? 'System Restore was switched on for it and has been left on, which is safe. ' : '') + 'Untick \u201cCreate a System Restore point first\u201d to go on without one, or switch System Restore on in Windows and try again.' };
-      }
+      if (raw.stopped === 'restore') return restoreFailed(raw);
       if (raw.stopped === 'lost') return await lostRecord(raw, refs, names);
       const changedRows = [];
       const notChanged = [];
@@ -618,7 +633,7 @@ function register(ipcMain, deps) {
           if (s.parts) s.parts.after = null;
         }
       });
-      effects = null;
+      dropEffects();
       changed();
       log('apply', 'ok', 'done ' + changedRows.length + ', refused ' + notChanged.length + ', already off ' + already.length);
       const job = await jobFacts();
@@ -626,7 +641,11 @@ function register(ipcMain, deps) {
       lastApply = {
         headline: applyHeadline(changedRows.length, notChanged.length),
         mark: notChanged.length ? 'warn' : 'ok',
-        line: applyLine({ record, done: changedRows.length, restorePoint: made, restoreAt: made ? (restoreAt || t) : null }) + (keptOn ? ' ' + SR_KEPT_ON : ''),
+        // No row was changed and no record is kept, but a restore point was made
+        // or System Restore was switched on: that is not "nothing was changed".
+        line: (!record && !changedRows.length && (made || keptOn)
+          ? 'None of the chosen changes were made.' + (made ? ' A System Restore point was made at ' + X.clock(restoreAt || t) + '.' : '')
+          : applyLine({ record, done: changedRows.length, restorePoint: made, restoreAt: made ? (restoreAt || t) : null })) + (keptOn ? ' ' + SR_KEPT_ON : ''),
         changedTitle: 'Changed', changedNote: 'each one read back to check Windows accepted it',
         changed: changedRows, notChanged, already,
         restart: changedRows.length ? restartCard(job) : null,
@@ -640,6 +659,37 @@ function register(ipcMain, deps) {
     } finally {
       busy = '';
     }
+  }
+
+  // The restore point could not be made, so none of the chosen changes were
+  // made. "Nothing was changed" is said only when that is so: making a restore
+  // point can mean switching System Restore on, and lifting Windows' one-a-day
+  // limit, and the script says (having read Windows back) what of that is still
+  // in place. Where it is, and it can be put back, the undo record is kept.
+  function restoreFailed(raw) {
+    const rs = isObj(raw.restore) ? raw.restore : {};
+    const record = typeof raw.record === 'string' && RECORD_ID.test(raw.record) ? raw.record : '';
+    const on = rs.switchedOn === true;
+    const AGAIN = record ? ' The undo record stays on this PC: \u201cPut everything back\u201d tries again.' : ' No undo record of it could be kept. To switch it off by hand: Control Panel, System, System protection.';
+    const said = [];
+    if (on && rs.wasOn === false) {
+      // It was off before. It is on now, and that is TM Toolset's doing.
+      if (rs.srLeft === 'kept-points') said.push('System Restore was off before, was switched on for the restore point, and has been left on: switching it off deletes every restore point on this PC, and there is now one that TM Toolset did not make.' + AGAIN);
+      else if (rs.srLeft === 'left') said.push('System Restore was off before and was switched on for the restore point. Windows will not say whether it is still on, so it was not switched off. It is safe to leave on.' + AGAIN);
+      else said.push('System Restore was off before, was switched on for the restore point, and is still on: Windows would not switch it off again. It is safe to leave on.' + AGAIN);
+    } else if (on) {
+      // Not known to have been off: it is never switched off on a guess.
+      said.push('System Restore was switched on for it and is still on. TM Toolset could not be sure it was off before, and switching it off would delete the customer\u2019s restore points, so it has been left on, which is safe.');
+    }
+    if (rs.freqLeft === true) said.push(record ? FREQ_FAILED : 'Windows\u2019 own setting for how often a restore point may be made could not be put back, and no undo record of it could be kept.');
+    if (record) {
+      // The record is on the PC and open: it is offered for put back.
+      records = [{ id: record, at: now(), state: 'open', rows: 0 }].concat((records || []).filter((r) => r.id !== record));
+      changed();
+    }
+    log('apply', 'failed', 'no restore point' + (said.length ? ', a restore-point setting is still in place' : ''));
+    if (!said.length) return { ok: false, error: 'The System Restore point could not be made, so nothing was changed. Untick \u201cCreate a System Restore point first\u201d to go on without one, or switch System Restore on in Windows and try again.' };
+    return { ok: false, error: 'The System Restore point could not be made, so none of the changes you chose were made. ' + said.join(' ') + ' Untick \u201cCreate a System Restore point first\u201d to go on without one, or try again' + (on ? ' now that System Restore is on.' : '.') };
   }
 
   // The undo record could not be kept part way through (the folder went, or the
@@ -664,7 +714,15 @@ function register(ipcMain, deps) {
     changed();
     log('apply', 'failed', 'the undo record could not be kept: put straight back ' + back + ', not put back ' + stuck.length);
     const WHY = 'The undo record could not be kept on this PC part way through: the Windows drive may be full, or the folder C:\\ProgramData\\TM Toolset was removed. ';
-    const SR = keptOn ? ' System Restore was switched on for the restore point and has been left on, which is safe.' : '';
+    let SR = keptOn ? ' System Restore was switched on for the restore point and has been left on, which is safe.' : '';
+    // A setting an earlier run had switched off, whose own undo record is no
+    // longer on this PC, was put back with the rest (it would otherwise have
+    // been left switched off with no record at all). Said, with the count only.
+    const also = Number.isInteger(raw.also) && raw.also > 0 ? Math.min(raw.also, 512) : 0;
+    if (also) SR += ' ' + (also === 1 ? 'One setting' : also + ' settings') + ' switched off by an earlier run ' + (also === 1 ? 'was' : 'were') + ' put back as well, because the undo record for ' + (also === 1 ? 'it' : 'them') + ' is no longer on this PC.';
+    // Changes from an earlier run that still have their own record are left exactly as they were.
+    const earlier = !!(records && records.some((r) => r.state === 'open' && r.id !== record));
+    if (earlier) SR += ' Changes made by an earlier run are still in place, with their own undo record: \u201cPut everything back\u201d undoes those.';
     if (!stuck.length) return { ok: false, error: WHY + (back ? 'The ' + (back === 1 ? 'change' : back + ' changes') + ' already made ' + (back === 1 ? 'was' : 'were') + ' put straight back, so nothing is changed now.' : 'Nothing had been changed yet, so nothing is changed now.') + SR + ' Check the Windows drive has free space, press Refresh, then choose again.' };
     const these = X.joinAnd(stuck.slice(0, 6)) + (stuck.length > 6 ? ' and ' + (stuck.length - 6) + ' more' : '');
     return { ok: false, error: WHY + 'TM Toolset put the changes straight back, but Windows would not take ' + (stuck.length === 1 ? 'this one' : 'these') + ' back: ' + these + '. ' + (record ? 'A record of ' + (stuck.length === 1 ? 'it' : 'them') + ' was kept: press Refresh, then \u201cPut everything back\u201d to try again.' : 'No record of ' + (stuck.length === 1 ? 'it' : 'them') + ' could be kept, so switch ' + (stuck.length === 1 ? 'it' : 'them') + ' back on by hand in Windows.') + SR };
@@ -686,7 +744,7 @@ function register(ipcMain, deps) {
     });
     if (!saved) return { ok: false, error: 'TM Toolset could not write to the USB stick, so it would not remember this run after the restart. Check the stick is plugged in and not full, then try again.' };
     appliedHere = t;
-    effects = null;
+    dropEffects();
     lastBack = null;
     lastApply = {
       headline: applyHeadline(0, 0), mark: 'ok',
@@ -779,7 +837,7 @@ function register(ipcMain, deps) {
       const rs = isObj(raw.restore) ? raw.restore : {};
       const extra = [];
       if (rs.systemRestore === 'back') extra.push('System Restore was off before, so it has been switched off again.');
-      if (rs.systemRestore === 'left') extra.push('System Restore was switched on for the restore point and could not be switched off again. It is safe to leave on.');
+      if (rs.systemRestore === 'left') extra.push(SR_LEFT);
       // Not known to have been off before: it is never switched off on a guess.
       if (rs.systemRestore === 'kept') extra.push(SR_KEPT_ON);
       // Off before, but somebody else's restore point is on the PC now: switching it off would delete that.
@@ -795,7 +853,7 @@ function register(ipcMain, deps) {
       await store.update((s) => { if (s.applied && s.applied.record === args.recordId) s.back = { at: t, back: back.length, left: left.length, open: again }; });
       if (records && !again) records = records.map((r) => (r.id === args.recordId ? Object.assign({}, r, { state: 'back' }) : r));
       catalogue = null;
-      effects = null;
+      dropEffects();
       changed();
       log('putback', 'ok', 'put back ' + back.length + ', left ' + left.length + ', nothing to do ' + nothing.length);
       const job = await jobFacts();
@@ -826,7 +884,7 @@ function register(ipcMain, deps) {
   async function backNoAnswer(recordId, silent) {
     const HEARD = silent ? 'TM Toolset did not hear back from Windows' : 'Putting back stopped with an error part way';
     catalogue = null;
-    effects = null;
+    dropEffects();
     let fresh = null;
     try { fresh = C.cleanList(await ps.run('list')); } catch { fresh = null; }
     log('putback', 'failed', silent ? 'no answer from Windows' : 'the script stopped with an error');
@@ -931,6 +989,23 @@ function register(ipcMain, deps) {
     if (args.which === 'after') {
       if (!s.applied && !s.before) return { ok: false, error: 'There is no before reading to compare with. Take the before reading first.' };
       if (s.applied && !restartedSince(s.applied)) return { ok: false, error: 'This PC has not been restarted since the changes were made. Restart it first, then take the after reading.' };
+      // The after reading is only for the same person, and that is known only
+      // from the check made after the restart. It is waited for here, as
+      // autoStart waits for it (and asked for now, if nobody has asked yet):
+      // a reading asked for before the check is back must not slip past it.
+      if (s.applied && s.applied.record) {
+        if (!effects && !effectsP) startEffects(s.applied.record);
+        if (effectsP) {
+          const gen = effectsGen;
+          await effectsP;
+          // Something else may have started while that was waited for.
+          if (busy) return { ok: false, error: BUSY };
+          if (reading.active()) return { ok: true, data: reading.view() };
+          // Or finished: the changes were put back or made again meanwhile, so
+          // the check that came back is not about what is on this PC now.
+          if (gen !== effectsGen) return { ok: false, error: 'The changes on this PC were altered while TM Toolset was checking them, so the after reading was not started. Press Refresh, then try again.' };
+        }
+      }
       if (effects && effects.sameUser === false) return { ok: false, error: 'A different person is signed in from when the changes were made. Sign in as the same person, then take the after reading.' };
     }
     const started = await startNow(args.which);

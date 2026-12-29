@@ -574,3 +574,243 @@ Result @{ one = (Rows $one); two = $two }`);
   assert.deepStrictEqual(out.log, [], 'nothing written, nothing saved');
   assert.deepStrictEqual(out.reg[KEYS.urunOk].Spotify, { t: 'bin', d: OFF }, 'the customer\u2019s own choice stands');
 });
+
+// ---- the third round: no record is dropped or closed while something of ours is still in place ----
+// (each of these failed on the code before its fix)
+
+test('the restore point cannot be made and System Restore will not go off again: it is read back, the record stays, and the answer says it is still on', { skip }, () => {
+  const out = run(`
+$global:FakeSrOn = $false
+$global:FakeRpFails = $true
+$global:FakeSrSticks = $true      # Windows says "done" to the switch-off, and System Restore stays on
+$v0 = Snap; $k0 = Fake-KeyList
+$res = Invoke-LsApply (Plan $all $true) (Ctx)
+$open = @(Open-Ids)
+$rec = $null
+if ($res.record) { $rec = (Read-LsRecord $res.record).record }
+$srAfter = $global:FakeSrOn
+$same = ((Snap) -ceq $v0)
+$log = @($global:FakeLog)
+# Later Windows does take it: put back finishes the job from that record.
+$global:FakeSrSticks = $false
+$pb = $null
+if ($open.Count -gt 0) { $pb = PutBack $open[0] }
+Out-Test @{ res = $res; open = $open; rec = $rec; srAfter = $srAfter; same = $same; log = $log; pb = $pb; srEnd = $global:FakeSrOn; openEnd = @(Open-Ids); keys = ((Fake-KeyList) -ceq $k0) }`);
+  assert.strictEqual(out.res.stopped, 'restore');
+  assert.strictEqual(out.res.rows.length, 0);
+  assert.strictEqual(out.same, true, 'none of the chosen settings was written');
+  assert.deepStrictEqual(writes(out.log).filter((l) => /^(sr|rp)/.test(l)), ['sr True', 'rp', 'sr False']);
+  // System Restore is still on, by TM Toolset's doing: the answer says so, and does not say "off again".
+  assert.strictEqual(out.srAfter, true);
+  assert.strictEqual(out.res.restore.switchedOn, true, 'the answer does not claim it was switched off again');
+  assert.strictEqual(out.res.restore.srLeft, 'failed');
+  assert.strictEqual(out.res.restore.wasOn, false);
+  // The record is kept, with no rows, saying exactly that.
+  assert.ok(out.res.record, 'the record id is handed back');
+  assert.deepStrictEqual(out.open, [out.res.record]);
+  assert.strictEqual(out.rec.rows.length, 0);
+  assert.strictEqual(out.rec.restore.switchedOn, true);
+  assert.strictEqual(out.rec.restore.srWasOn, false);
+  // And put back, from that record, ends on the customer's own setting: off.
+  assert.strictEqual(out.pb.restore.systemRestore, 'back');
+  assert.strictEqual(out.srEnd, false);
+  assert.deepStrictEqual(out.openEnd, []);
+  assert.strictEqual(out.keys, true);
+});
+
+test('the restore point cannot be made and the one-a-day setting does not go back: it is read back, the record stays, and put back finishes it', { skip }, () => {
+  const out = run(`
+$fk = 'SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SystemRestore'
+Fake-Put 'HKLM' $fk 'SystemRestorePointCreationFrequency' @{ t = 'dword'; d = 1440 }
+$global:FakeSrOn = $true
+$global:FakeRpFails = $true
+$v0 = Snap
+# Windows takes the first write (the limit lifted) and silently drops the next (the limit put back).
+$script:RealSet = \${function:Reg-Set}
+$global:FreqWrites = 0
+$global:FreqDrop = $true
+function Reg-Set([string]$Root, [string]$Sub, [string]$Name, $Val) {
+  if ($Name -ceq 'SystemRestorePointCreationFrequency') { $global:FreqWrites++; if ($global:FreqDrop -and $global:FreqWrites -gt 1) { return } }
+  & $script:RealSet $Root $Sub $Name $Val
+}
+$res = Invoke-LsApply (Plan $all $true) (Ctx)
+$open = @(Open-Ids)
+$rec = $null
+if ($res.record) { $rec = (Read-LsRecord $res.record).record }
+$freqAfter = (Reg-Get 'HKLM' $fk 'SystemRestorePointCreationFrequency')
+$global:FreqDrop = $false
+$pb = $null
+if ($open.Count -gt 0) { $pb = PutBack $open[0] }
+Out-Test @{ res = $res; open = $open; rec = $rec; freqAfter = $freqAfter; pb = $pb; end = ((Snap) -ceq $v0); openEnd = @(Open-Ids); sr = $global:FakeSrOn }`);
+  assert.strictEqual(out.res.stopped, 'restore');
+  assert.deepStrictEqual(out.freqAfter, { t: 'dword', d: 0 }, 'the limit is still lifted');
+  assert.strictEqual(out.res.restore.freqLeft, true, 'and the answer says so');
+  assert.strictEqual(out.res.restore.switchedOn, false);
+  assert.ok(out.res.record, 'the record id is handed back');
+  assert.deepStrictEqual(out.open, [out.res.record]);
+  assert.strictEqual(out.rec.restore.freqSet, true);
+  assert.deepStrictEqual(out.rec.restore.freqBefore, { t: 'dword', d: 1440 });
+  assert.strictEqual(out.pb.restore.freq, 'back');
+  assert.strictEqual(out.end, true, 'put back ends on the customer\u2019s own setting');
+  assert.deepStrictEqual(out.openEnd, []);
+  assert.strictEqual(out.sr, true, 'System Restore was on, and is never touched');
+});
+
+test('a second Apply that loses its record puts back only what IT changed: a value an earlier, still-open record set stays under that record, which then puts it back', { skip }, () => {
+  const out = run(`
+$v0 = Snap; $k0 = Fake-KeyList
+# First Apply: both of Edge's values. Its record stays open.
+$a = Invoke-LsApply (Plan @($edge) $false) (Ctx)
+# One of the two is taken back by hand.
+$global:FakeReg['${KEYS.edge}'].Remove('backgroundmodeenabled')
+$v1 = Snap
+# Second Apply: Edge again, and Widgets. Its record is saved once, and never again (the drive is full).
+$global:FakeSaveN = 0; $global:FakeSaveFailsFrom = 2
+$global:FakeLog.Clear()
+$b = Invoke-LsApply (Plan @($edge, $widgets) $false) (Ctx)
+$global:FakeSaveFailsFrom = 0
+$log = @($global:FakeLog)
+$v2 = Snap
+$open = @(Open-Ids)
+$first = (Read-LsRecord $a.record).record
+$boost = Reg-Get 'HKLM' 'SOFTWARE\\Policies\\Microsoft\\Edge' 'StartupBoostEnabled'
+$pb = PutBack $a.record
+Out-Test @{ a = $a.record; b = $b; rows = (Rows $b); log = $log; asBefore = ($v2 -ceq $v1); open = $open; firstState = $first.state; firstVals = @($first.rows[0].vals); boost = $boost; pb = (Rows $pb); parts = @($pb.rows[0].parts); end = ((Snap) -ceq $v0); keys = ((Fake-KeyList) -ceq $k0); openEnd = @(Open-Ids) }`);
+  assert.strictEqual(out.b.stopped, 'lost');
+  assert.strictEqual(out.b.record, null);
+  // This Apply's own change went back; Widgets had not been reached.
+  assert.deepStrictEqual(out.rows, { 'edge-bg': 'refused:lost-back', widgets: 'refused:lost' });
+  // The value the FIRST Apply set was not touched: the PC is exactly as it was before the second Apply.
+  assert.strictEqual(out.asBefore, true, 'the PC is as it was before this Apply, the earlier change included');
+  assert.deepStrictEqual(out.boost, { t: 'dword', d: 0 });
+  assert.strictEqual(writes(out.log).some((l) => /StartupBoostEnabled/.test(l)), false, 'the earlier Apply\u2019s value is neither written nor removed');
+  assert.strictEqual(out.b.also, 0);
+  // The earlier record still describes the PC: open, holding that value as "set by us, not there before".
+  assert.deepStrictEqual(out.open, [out.a]);
+  assert.strictEqual(out.firstState, 'open');
+  assert.deepStrictEqual(out.firstVals[0].b, { t: 'none' });
+  // And putting it back ends on the customer's own settings, keys and all.
+  assert.deepStrictEqual(out.pb, { 'edge-bg': 'back' });
+  assert.deepStrictEqual(out.parts, ['back', 'already']);
+  assert.strictEqual(out.end, true);
+  assert.strictEqual(out.keys, true);
+  assert.deepStrictEqual(out.openEnd, []);
+});
+
+test('a second Apply that loses its record when the earlier record has gone too (the folder was removed): the earlier value is put back as well, and counted', { skip }, () => {
+  const out = run(`
+$v0 = Snap
+$a = Invoke-LsApply (Plan @($edge) $false) (Ctx)
+$global:FakeReg['${KEYS.edge}'].Remove('backgroundmodeenabled')
+# The whole folder goes just before the second save, and no save works after that.
+$global:FakeSaveN = 0; $global:FakeSaveFailsFrom = 2; $global:FakeFolderGoesAt = 2
+$b = Invoke-LsApply (Plan @($edge, $widgets) $false) (Ctx)
+$global:FakeSaveFailsFrom = 0; $global:FakeFolderGoesAt = 0
+Out-Test @{ b = $b; rows = (Rows $b); end = ((Snap) -ceq $v0); open = @(Open-Ids) }`);
+  assert.strictEqual(out.b.stopped, 'lost');
+  assert.deepStrictEqual(out.rows, { 'edge-bg': 'refused:lost-back', widgets: 'refused:lost' });
+  // No record of any kind is left, so nothing may stay switched off: the PC is as the customer had it.
+  assert.deepStrictEqual(out.open, []);
+  assert.strictEqual(out.end, true);
+  // And the answer counts the earlier value that went back with the rest, so the message can say so.
+  assert.strictEqual(out.b.also, 1);
+});
+
+test('put back: a value Windows will not let be read is not called "changed since": the record stays open and the next put back finishes it', { skip }, () => {
+  const out = run(`
+$v0 = Snap; $k0 = Fake-KeyList
+$a = Invoke-LsApply (Plan @($edge) $false) (Ctx)
+$script:RealGet = \${function:Reg-Get}
+$global:Blind = $true
+function Reg-Get([string]$Root, [string]$Sub, [string]$Name) {
+  if ($global:Blind -and $Name -ceq 'BackgroundModeEnabled') { throw 'Access is denied.' }
+  & $script:RealGet $Root $Sub $Name
+}
+$one = PutBack $a.record
+$open1 = @(Open-Ids)
+$still = & $script:RealGet 'HKLM' 'SOFTWARE\\Policies\\Microsoft\\Edge' 'BackgroundModeEnabled'
+$global:Blind = $false
+$two = PutBack $a.record
+Out-Test @{ one = (Rows $one); parts1 = @($one.rows[0].parts); state1 = $one.state; open1 = $open1; still = $still; two = (Rows $two); state2 = $two.state; end = ((Snap) -ceq $v0); keys = ((Fake-KeyList) -ceq $k0); openEnd = @(Open-Ids) }`);
+  assert.deepStrictEqual(out.still, { t: 'dword', d: 0 }, 'the value TM Toolset set is still there');
+  assert.deepStrictEqual(out.parts1, ['back', 'failed']);
+  assert.deepStrictEqual(out.one, { 'edge-bg': 'left:windows' });
+  assert.strictEqual(out.state1, 'open');
+  assert.deepStrictEqual(out.open1.length, 1, 'the record is not closed while our value may still be in place');
+  assert.deepStrictEqual(out.two, { 'edge-bg': 'back' });
+  assert.strictEqual(out.state2, 'back');
+  assert.strictEqual(out.end, true);
+  assert.strictEqual(out.keys, true);
+  assert.deepStrictEqual(out.openEnd, []);
+});
+
+test('a key TM Toolset made that Windows will not remove: put back keeps the record open for it, and Apply keeps a refused row in the record for it', { skip }, () => {
+  const out = run(`
+$k0 = Fake-KeyList; $v0 = Snap
+$script:RealDelKey = \${function:Reg-DelKeyIfEmpty}
+$global:NoDel = $false
+function Reg-DelKeyIfEmpty([string]$Root, [string]$Sub) {
+  $l = Reg-List $Root $Sub
+  if ($global:NoDel -and $null -ne $l -and @($l.values).Count -eq 0 -and @($l.keys).Count -eq 0) { throw 'Access is denied.' }
+  & $script:RealDelKey $Root $Sub
+}
+$r = [ordered]@{}
+# 1. Put back: the value goes back, the two keys made for it will not go.
+$a = Invoke-LsApply (Plan @($chrome) $false) (Ctx)
+$global:NoDel = $true
+$one = PutBack $a.record
+$r.one = (Rows $one); $r.parts1 = @($one.rows[0].parts); $r.open1 = @(Open-Ids).Count; $r.keys1 = ((Fake-KeyList) -ceq $k0); $r.vals1 = ((Snap) -ceq $v0)
+$global:NoDel = $false
+$two = PutBack $a.record
+$r.two = (Rows $two); $r.open2 = @(Open-Ids).Count; $r.keys2 = ((Fake-KeyList) -ceq $k0)
+# 2. Apply: Windows makes the keys, refuses the value, and will not remove the keys again.
+$script:RealSet = \${function:Reg-Set}
+$global:Refuse = $true
+function Reg-Set([string]$Root, [string]$Sub, [string]$Name, $Val) {
+  if ($global:Refuse -and $Sub -ceq 'SOFTWARE\\Policies\\Google\\Chrome') { Fake-MakeKey $Root $Sub; throw 'Access is denied.' }
+  & $script:RealSet $Root $Sub $Name $Val
+}
+$global:NoDel = $true
+$b = Invoke-LsApply (Plan @($chrome) $false) (Ctx)
+$r.apply = (Rows $b); $r.record = [bool]$b.record; $r.open3 = @(Open-Ids).Count; $r.keys3 = ((Fake-KeyList) -ceq $k0); $r.vals3 = ((Snap) -ceq $v0)
+$global:NoDel = $false; $global:Refuse = $false
+if ($b.record) { $three = PutBack $b.record; $r.three = (Rows $three) }
+$r.open4 = @(Open-Ids).Count; $r.keys4 = ((Fake-KeyList) -ceq $k0); $r.vals4 = ((Snap) -ceq $v0)
+Out-Test $r`);
+  // Put back: the setting itself is back, but something of ours (two empty keys) is still on the PC.
+  assert.strictEqual(out.vals1, true);
+  assert.strictEqual(out.keys1, false);
+  assert.deepStrictEqual(out.parts1, ['failed']);
+  assert.deepStrictEqual(out.one, { 'chrome-bg': 'left:windows' });
+  assert.strictEqual(out.open1, 1, 'so the record is not closed');
+  assert.deepStrictEqual(out.two, { 'chrome-bg': 'already' });
+  assert.deepStrictEqual([out.open2, out.keys2], [0, true], 'the next put back removes the keys and closes the record');
+  // Apply: nothing of the setting was written, but the keys are there: the row stays in the record.
+  assert.strictEqual(out.vals3, true);
+  assert.strictEqual(out.keys3, false);
+  assert.deepStrictEqual(out.apply, { 'chrome-bg': 'refused:part' });
+  assert.strictEqual(out.record, true, 'the record is kept while a key of ours is still on the PC');
+  assert.strictEqual(out.open3, 1);
+  assert.deepStrictEqual(out.three, { 'chrome-bg': 'already' });
+  assert.deepStrictEqual([out.open4, out.keys4, out.vals4], [0, true, true]);
+});
+
+test('put back where Windows will not say whether System Restore is on: the record is not closed on a guess', { skip }, () => {
+  const out = run(`
+$global:FakeSrOn = $false
+$res = Invoke-LsApply (Plan @($widgets) $true) (Ctx)
+# Windows stops answering the question.
+$global:FakeSrOn = $null
+$global:FakeLog.Clear()
+$one = PutBack $res.record
+$log = @($global:FakeLog)
+$open1 = @(Open-Ids).Count
+$global:FakeSrOn = $true
+$two = PutBack $res.record
+Out-Test @{ one = $one.restore.systemRestore; state1 = $one.state; open1 = $open1; log = $log; two = $two.restore.systemRestore; state2 = $two.state; sr = $global:FakeSrOn; open2 = @(Open-Ids).Count }`);
+  assert.strictEqual(out.one, 'left');
+  assert.strictEqual(out.log.some((l) => /^sr /.test(l)), false, 'nothing is switched on a guess');
+  assert.deepStrictEqual([out.state1, out.open1], ['open', 1]);
+  assert.strictEqual(out.two, 'back');
+  assert.deepStrictEqual([out.state2, out.sr, out.open2], ['back', false, 0]);
+});

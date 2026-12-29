@@ -131,7 +131,7 @@ Result @{ res = $res }`);
     'set HKLM\\SOFTWARE\\Policies\\Microsoft\\Dsh :: AllowNewsAndInterests',
     'save 1',
   ]);
-  assert.deepStrictEqual(out.res.restore, { asked: true, made: true, switchedOn: true, wasOn: false, error: '' });
+  assert.deepStrictEqual(out.res.restore, { asked: true, made: true, switchedOn: true, wasOn: false, error: '', srLeft: '', freqLeft: false });
   assert.deepStrictEqual(recordsOf(out)[0].restore, { srWasOn: false, switchedOn: true, freqBefore: { t: 'none' }, freqSet: false, made: true });
   assert.strictEqual(out.sr, true);
   assert.deepStrictEqual(out.reg[KEYS.freq], {});

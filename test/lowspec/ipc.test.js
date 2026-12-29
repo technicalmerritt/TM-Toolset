@@ -66,7 +66,8 @@ function rig(over) {
       // Windows never answers: the script is stopped part way (with or without a record started).
       if (env.applyNoAnswer) { if (env.applyNoAnswer === 'record') env.records = [{ id: env.record, at: Math.floor(t / 1000), state: 'open', rows: 2 }]; if (env.applyNoAnswer === 'blind') env.listOk = false; throw new Error('timed out'); }
       // The script answers, but with an error or a refusal of its own (and may have left a record behind).
-      if (env.applyRaw) return typeof env.applyRaw === 'function' ? env.applyRaw(plan, t) : env.applyRaw;
+      // applySteps: progress lines the script sends before that answer.
+      if (env.applyRaw) { for (const c of env.applySteps || []) onProgress(JSON.stringify({ c })); return typeof env.applyRaw === 'function' ? env.applyRaw(plan, t) : env.applyRaw; }
       if (plan.restorePoint) {
         onProgress(JSON.stringify({ c: env.restoreOn === true ? 'sr-already' : env.restoreOn === false ? 'sr-on' : 'sr-on-unknown' }));
         if (env.rpFails) { onProgress(JSON.stringify({ c: 'rp-failed' })); return { ok: true, record: null, rows: [], restore: { asked: true, made: false, switchedOn: env.restoreLeftOn }, stopped: 'restore' }; }
@@ -83,6 +84,8 @@ function rig(over) {
       return { ok: true, record: made ? env.record : null, rows, restore: { asked: plan.restorePoint, made: plan.restorePoint, switchedOn: plan.restorePoint && env.restoreOn !== true, wasOn: plan.restorePoint ? env.restoreOn : null, error: '' }, stopped: '' };
     }
     if (mode === 'check') {
+      // checkGate: a promise the answer waits for (Windows is slow to answer the check).
+      if (env.checkGate) await env.checkGate;
       return { ok: true, id: arg('-RecordId'), rows: env.checkRows || [
         { kind: 'startup', place: 'urun', name: 'Spotify', scope: 'user', set: true, running: false, label: 'Spotify' },
         { kind: 'startup', place: 'urun', name: 'Steam', scope: 'user', set: true, running: false, label: 'Steam' },
@@ -702,7 +705,9 @@ test('apply: a restore point that fails where System Restore was switched on and
   await read(r, 'before');
   const list = (await r.call('lowspec:list')).data;
   const res = await r.call('lowspec:apply', { ids: list.rows.filter((x) => x.ticked).map((x) => x.id), restorePoint: true });
-  assert.strictEqual(res.error, 'The System Restore point could not be made, so nothing was changed. System Restore was switched on for it and has been left on, which is safe. Untick \u201cCreate a System Restore point first\u201d to go on without one, or switch System Restore on in Windows and try again.');
+  // System Restore was switched on: that is something changed, so "nothing was changed" is not said.
+  assert.strictEqual(res.error, 'The System Restore point could not be made, so none of the changes you chose were made. System Restore was switched on for it and is still on. TM Toolset could not be sure it was off before, and switching it off would delete the customer\u2019s restore points, so it has been left on, which is safe. Untick \u201cCreate a System Restore point first\u201d to go on without one, or try again now that System Restore is on.');
+  assert.doesNotMatch(res.error, /nothing was changed/i);
 });
 
 test('put back that leaves rows for later keeps the record open: it is offered again until everything is back', async () => {
@@ -1304,4 +1309,212 @@ test('"Read again" on the result: the stage strip goes back to the reading being
   // Timings replaced (as the tests and a later tuning can): the page is told those minutes, not the usual ones.
   const quick = rig({ deps: { T: { settleMs: 4 * MIN, windowMs: 2 * MIN, limitMs: 12 * MIN } } });
   assert.deepStrictEqual((await quick.call('lowspec:status')).data.times, { settleMin: 4, readMin: 2, limitMin: 12 });
+});
+
+// ---- the third round ------------------------------------------------------------------
+
+test('the after reading waits for the "same person?" check: asked before the check is back, it never starts for a different person', async () => {
+  const DIFFERENT = 'A different person is signed in from when the changes were made. Sign in as the same person, then take the after reading.';
+  // Windows is slow to answer the check. The page asks for the status, and the button is pressed at once.
+  let open = null;
+  let r = await upToRestart(null, { sameUser: false, checkGate: new Promise((f) => { open = f; }) });
+  const s = (await r.call('lowspec:status')).data;
+  assert.strictEqual(s.stage, 'after');
+  assert.strictEqual(s.effects, null, 'the check has not answered yet');
+  let early = null;
+  const asked = r.call('lowspec:startReading', { which: 'after' });
+  asked.then((x) => { early = x; });
+  await tickImm(8);
+  assert.strictEqual(early, null, 'no answer, and no reading, before the check is back');
+  assert.strictEqual(r.seen.runs.includes('fair'), false);
+  open();
+  let res = await asked;
+  assert.deepStrictEqual(res, { ok: false, error: DIFFERENT });
+  await tickImm(8);
+  assert.strictEqual((await r.call('lowspec:status')).data.reading, null);
+  assert.strictEqual(r.seen.runs.includes('fair'), false, 'no reading was started for the wrong person');
+
+  // Asked before the app has even been asked for its status: the check is made first, then the same refusal.
+  r = await upToRestart(null, { sameUser: false });
+  res = await r.call('lowspec:startReading', { which: 'after' });
+  assert.deepStrictEqual(res, { ok: false, error: DIFFERENT });
+  assert.strictEqual(r.seen.runs.filter((m) => m === 'check').length, 1);
+  assert.strictEqual(r.seen.runs.includes('fair'), false);
+
+  // The same person, with the same slow check: the reading starts once the check is back, and only once
+  // (the reading that starts by itself after the restart was waiting for the same check).
+  r = await upToRestart(null, { sameUser: true, checkGate: new Promise((f) => { open = f; }) });
+  await r.call('lowspec:status');
+  early = null;
+  const again = r.call('lowspec:startReading', { which: 'after' });
+  again.then((x) => { early = x; });
+  await tickImm(8);
+  assert.strictEqual(early, null);
+  open();
+  res = await again;
+  assert.strictEqual(res.ok, true, JSON.stringify(res));
+  assert.strictEqual(res.data.which, 'after');
+  await tickImm(8);
+  assert.strictEqual(r.seen.runs.filter((m) => m === 'fair').length, 1, 'one reading, not two');
+  assert.strictEqual(r.seen.runs.filter((m) => m === 'check').length, 1, 'and one check');
+});
+
+test('a check still on its way when the run moves on is dropped when it answers: a new job is not told about, or held up by, the old changes', async () => {
+  const JOB_A = { job: 'tuneup', startedAt: 1798539000000, part: '', changes: null, updates: null };
+  const JOB_B = { job: 'visit', startedAt: 1798639000000, part: '', changes: null, updates: null };
+  let open = null;
+  const r = await upToRestart({ job: JOB_A }, { sameUser: true, checkGate: new Promise((f) => { open = f; }) });
+  let s = (await r.call('lowspec:status')).data;
+  assert.strictEqual(s.stage, 'after');
+  assert.strictEqual(r.seen.runs.filter((m) => m === 'check').length, 1, 'the check is on its way');
+  // A different guided job is started on this PC before the check answers: a fresh run.
+  r.env.job = JOB_B;
+  await r.clock.advance(4000);
+  s = (await r.call('lowspec:status')).data;
+  assert.strictEqual(s.stage, 'before');
+  const before = changedCount(r);
+  open();
+  await tickImm(8);
+  s = (await r.call('lowspec:status')).data;
+  assert.strictEqual(s.effects, null, 'the answer about the old changes is not shown for the new run');
+  assert.strictEqual(changedCount(r), before + 1, 'the page is told once, so it asks again if it still wants a check');
+  assert.strictEqual(r.seen.runs.filter((m) => m === 'check').length, 1, 'and no check is made for a run with no changes');
+  // The after reading that was waiting for that check does not start by itself in the new run.
+  assert.strictEqual(s.reading, null);
+  assert.strictEqual(r.seen.runs.includes('fair'), false, 'no reading was started for changes this run did not make');
+  // The new run's own before reading starts as usual.
+  const res = await r.call('lowspec:startReading', { which: 'before' });
+  assert.strictEqual(res.ok, true, JSON.stringify(res));
+  assert.strictEqual(res.data.which, 'before');
+
+  // The same for a reading that was ASKED for and is waiting on the check: if the changes are
+  // put back meanwhile, the answer that comes back is about nothing on this PC now, and no reading starts.
+  let open2 = null;
+  const q = await upToRestart(null, { sameUser: true, checkGate: new Promise((f) => { open2 = f; }) });
+  await q.call('lowspec:list');
+  const waiting = q.call('lowspec:startReading', { which: 'after' });
+  await tickImm(8);
+  const back = await q.call('lowspec:putBack', { recordId: REC });
+  assert.strictEqual(back.ok, true, JSON.stringify(back));
+  open2();
+  const late = await waiting;
+  assert.deepStrictEqual(late, { ok: false, error: 'The changes on this PC were altered while TM Toolset was checking them, so the after reading was not started. Press Refresh, then try again.' });
+  assert.strictEqual(q.seen.runs.includes('fair'), false);
+});
+
+test('the restore point cannot be made and System Restore is still on: "nothing was changed" is not said, the log line is the truthful one, and put back is offered', async () => {
+  const r = rig({ env: { restoreOn: false } });
+  await read(r, 'before');
+  let list = (await r.call('lowspec:list')).data;
+  // The script: switched on, the restore point failed, Windows would not switch it off again; the record is kept.
+  r.env.applyRaw = (plan, t) => {
+    r.env.records = [{ id: REC, at: Math.floor(t / 1000), state: 'open', rows: 0 }];
+    return { ok: true, record: REC, rows: [], restore: { asked: true, made: false, switchedOn: true, wasOn: false, error: 'failed', srLeft: 'failed', freqLeft: false }, stopped: 'restore' };
+  };
+  let res = await r.call('lowspec:apply', { ids: tickedIds(list), restorePoint: true });
+  assert.strictEqual(res.ok, false);
+  assert.strictEqual(res.error, 'The System Restore point could not be made, so none of the changes you chose were made. System Restore was off before, was switched on for the restore point, and is still on: Windows would not switch it off again. It is safe to leave on. The undo record stays on this PC: \u201cPut everything back\u201d tries again. Untick \u201cCreate a System Restore point first\u201d to go on without one, or try again now that System Restore is on.');
+  assert.doesNotMatch(res.error, /nothing was changed/i);
+  // The record is offered at once, and again after the list is read.
+  let s = (await r.call('lowspec:status')).data;
+  assert.strictEqual(s.waiting.putBack.id, REC);
+  assert.strictEqual(s.applied, null, 'no change is counted, and the run does not move on');
+  list = (await r.call('lowspec:list')).data;
+  assert.strictEqual(list.putBack.id, REC);
+  // Put back from it: the script switches System Restore off, and the result says so.
+  r.env.putback = (id, t) => ({ ok: true, id, at: Math.floor(t / 1000) - 60, rows: [], restore: { freq: 'none', systemRestore: 'back' }, saved: true, state: 'back' });
+  res = await r.call('lowspec:putBack', { recordId: REC });
+  assert.strictEqual(res.ok, true, JSON.stringify(res));
+  assert.deepStrictEqual(res.data.extra, ['System Restore was off before, so it has been switched off again.']);
+
+  // The one-a-day setting, where no record of it could be kept.
+  const r2 = rig({ env: { restoreOn: false } });
+  await read(r2, 'before');
+  list = (await r2.call('lowspec:list')).data;
+  r2.env.applyRaw = () => ({ ok: true, record: null, rows: [], restore: { asked: true, made: false, switchedOn: false, wasOn: true, error: 'failed', srLeft: '', freqLeft: true }, stopped: 'restore' });
+  res = await r2.call('lowspec:apply', { ids: tickedIds(list), restorePoint: true });
+  // The one-a-day setting did not go back and no record of it could be kept: said, with no promise of a put back.
+  assert.strictEqual(res.error, 'The System Restore point could not be made, so none of the changes you chose were made. Windows\u2019 own setting for how often a restore point may be made could not be put back, and no undo record of it could be kept. Untick \u201cCreate a System Restore point first\u201d to go on without one, or try again.');
+
+  // Where everything went back, the plain message stands, and it is true.
+  const r3 = rig({ env: { restoreOn: false } });
+  await read(r3, 'before');
+  list = (await r3.call('lowspec:list')).data;
+  r3.env.applyRaw = () => ({ ok: true, record: null, rows: [], restore: { asked: true, made: false, switchedOn: false, wasOn: false, error: 'failed', srLeft: '', freqLeft: false }, stopped: 'restore' });
+  res = await r3.call('lowspec:apply', { ids: tickedIds(list), restorePoint: true });
+  assert.strictEqual(res.error, 'The System Restore point could not be made, so nothing was changed. Untick \u201cCreate a System Restore point first\u201d to go on without one, or switch System Restore on in Windows and try again.');
+  assert.strictEqual((await r3.call('lowspec:status')).data.waiting.putBack, null);
+});
+
+test('the script\u2019s progress line for a failed restore point with something left in place reaches the page in its own words, marked bad', async () => {
+  const LEFT = 'The System Restore point could not be made. None of the chosen changes were made, but a Windows setting changed to make it has not gone back.';
+  const r = rig({ env: { restoreOn: null } });
+  await read(r, 'before');
+  const list = (await r.call('lowspec:list')).data;
+  r.env.applySteps = ['sr-on-unknown', 'rp-failed-left'];
+  r.env.applyRaw = () => ({ ok: true, record: null, rows: [], restore: { asked: true, made: false, switchedOn: true, wasOn: null, error: 'failed', srLeft: '', freqLeft: false }, stopped: 'restore' });
+  await r.call('lowspec:apply', { ids: tickedIds(list), restorePoint: true });
+  const lines = r.seen.events.filter((e) => e.payload && e.payload.type === 'apply').map((e) => e.payload.line);
+  const hit = lines.find((l) => l.text === LEFT);
+  assert.ok(hit, JSON.stringify(lines.map((l) => l.text)));
+  assert.strictEqual(hit.state, 'bad');
+  assert.ok(lines.every((l) => !/Nothing was changed/.test(l.text)), 'no line says "Nothing was changed" while System Restore is still on');
+  // The script chooses between the two lines by what it read back from Windows.
+  const ps1 = fs.readFileSync(path.join(LS, 'lowspec.ps1'), 'utf8');
+  assert.match(ps1, /if \(\$restore\.switchedOn -or \$restore\.freqLeft\) \{ Step @\{ c = 'rp-failed-left' \} \} else \{ Step @\{ c = 'rp-failed' \} \}/);
+});
+
+test('apply: the record could not be kept on a PC with an earlier undo record: the message says the earlier changes are still in place; and where that record went too, that they were put back as well', async () => {
+  const OLD = 'ls-20261228-090000-00aa';
+  // An earlier run's record is still open on this PC.
+  let r = rig({ env: { records: [{ id: OLD, at: Math.floor(Date.UTC(2026, 11, 28, 9) / 1000), state: 'open', rows: 3 }] } });
+  await read(r, 'before');
+  let list = (await r.call('lowspec:list')).data;
+  r.env.applyRaw = (plan) => ({ ok: true, record: null, rows: plan.rows.map((x, i) => ({ id: x.id, result: 'refused', why: i < 1 ? 'lost-back' : 'lost' })), restore: { asked: false, made: false, switchedOn: false }, stopped: 'lost', also: 0 });
+  let res = await r.call('lowspec:apply', { ids: tickedIds(list), restorePoint: false });
+  assert.strictEqual(res.error, 'The undo record could not be kept on this PC part way through: the Windows drive may be full, or the folder C:\\ProgramData\\TM Toolset was removed. The change already made was put straight back, so nothing is changed now. Changes made by an earlier run are still in place, with their own undo record: \u201cPut everything back\u201d undoes those. Check the Windows drive has free space, press Refresh, then choose again.');
+  assert.strictEqual((await r.call('lowspec:status')).data.waiting.putBack.id, OLD, 'the earlier record is still offered');
+
+  // The folder went, and the earlier record with it: its value was put back too, and the message says so (a count only).
+  r = rig({ env: { records: [{ id: OLD, at: Math.floor(Date.UTC(2026, 11, 28, 9) / 1000), state: 'open', rows: 3 }] } });
+  await read(r, 'before');
+  list = (await r.call('lowspec:list')).data;
+  r.env.applyRaw = (plan) => {
+    r.env.records = [];
+    return { ok: true, record: null, rows: plan.rows.map((x, i) => ({ id: x.id, result: 'refused', why: i < 1 ? 'lost-back' : 'lost' })), restore: { asked: false, made: false, switchedOn: false }, stopped: 'lost', also: 1 };
+  };
+  res = await r.call('lowspec:apply', { ids: tickedIds(list), restorePoint: false });
+  assert.strictEqual(res.error, 'The undo record could not be kept on this PC part way through: the Windows drive may be full, or the folder C:\\ProgramData\\TM Toolset was removed. The change already made was put straight back, so nothing is changed now. One setting switched off by an earlier run was put back as well, because the undo record for it is no longer on this PC. Check the Windows drive has free space, press Refresh, then choose again.');
+  assert.strictEqual((await r.call('lowspec:status')).data.waiting.putBack, null);
+});
+
+test('put back where Windows will not say whether System Restore is still on: the result says the record stays, and it is offered again', async () => {
+  const r = await upToRestart();
+  await r.call('lowspec:list');
+  r.env.putback = (id, t) => ({ ok: true, id, at: Math.floor(t / 1000) - 60, rows: [{ kind: 'fixed', id: 'widgets', scope: 'machine', result: 'back', why: '', other: false, parts: ['back'] }], restore: { freq: 'none', systemRestore: 'left' }, saved: true, state: 'open' });
+  const res = await r.call('lowspec:putBack', { recordId: REC });
+  assert.strictEqual(res.ok, true, JSON.stringify(res));
+  assert.deepStrictEqual(res.data.extra, ['System Restore was switched on for the restore point, and Windows will not say whether it is still on, so it was not switched off. It is safe to leave on. The undo record stays on this PC: \u201cPut everything back\u201d tries again.']);
+  assert.strictEqual(res.data.stillOpen, true);
+  assert.strictEqual(res.data.recordId, REC);
+});
+
+test('apply where every row was refused but a restore point was made and System Restore switched on: the result does not say "Nothing was changed"', async () => {
+  const r = rig({ env: { restoreOn: null } });
+  await read(r, 'before');
+  const list = (await r.call('lowspec:list')).data;
+  const ids = tickedIds(list);
+  r.env.refuse = ids.slice();
+  const res = await r.call('lowspec:apply', { ids, restorePoint: true });
+  assert.strictEqual(res.ok, true, JSON.stringify(res));
+  assert.strictEqual(res.data.changed.length, 0);
+  assert.doesNotMatch(res.data.line, /nothing was changed/i);
+  assert.match(res.data.line, /^None of the chosen changes were made\. A System Restore point was made at \d\d:\d\d\. System Restore was switched on for the restore point and has been left on\./);
+  // With no restore point asked for, nothing at all was done, and it still says so.
+  const r2 = rig();
+  await read(r2, 'before');
+  const list2 = (await r2.call('lowspec:list')).data;
+  r2.env.refuse = tickedIds(list2);
+  const res2 = await r2.call('lowspec:apply', { ids: tickedIds(list2), restorePoint: false });
+  assert.match(res2.data.line, /^Nothing was changed\./);
 });
