@@ -5293,8 +5293,6 @@ body[data-present="customer"] .ask-off { display: none !important; }
 @media print { #askWrap, .ask-open, .ask-off { display: none !important; } }
 /* ===== end of Ask Claude ===== */
 
-/* ================= PC monitor in the header (monitor-ui.js) =================
-   From the approved sample (option A). Three pieces: the chip in the top bar
 /* ================= Low-spec PC (lowspec-ui.js) =================
    The "Low-spec PC" tab under Optimise, from the approved sample (views 3 to
    10). Text and surfaces come from the theme tokens. The three status hues
@@ -5506,6 +5504,8 @@ body[data-present="customer"] #panel-lowspec { display: none !important; }
 @media print { #panel-lowspec { display: none !important; } }
 /* ===== end of Low-spec PC ===== */
 
+/* ================= PC monitor in the header (monitor-ui.js) =================
+   From the approved sample (option A). Three pieces: the chip in the top bar
    (.mon, with its hover card .mon__tip), the slide-over panel (.monp, the
    ticket panel's .tkp with its own contents) and one card in Settings
    (.mon-set). Text and surfaces come from the theme tokens. The four status
