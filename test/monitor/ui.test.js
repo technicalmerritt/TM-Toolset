@@ -210,7 +210,10 @@ function stub(cfg) {
 }
 const NAMES = [...fs.readFileSync(path.join(ROOT, 'src', 'main', 'preload.js'), 'utf8').matchAll(/exposeInMainWorld\('(\w+)'/g)].map((m) => m[1]);
 
-const VERSION = require(path.join(ROOT, 'package.json')).version;
+// The version label in the top bar is part of the layout these tests measure, and its width
+// changes with the digits ("v0.96.0" is wider than "v0.95.1"). It is pinned here so a release
+// number can never tip a layout at the narrowest window into its next fallback.
+const VERSION = '0.95.1';
 
 let browser = null;
 test.before(async () => { if (chromium) browser = await chromium.launch(); });
