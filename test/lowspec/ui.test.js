@@ -787,6 +787,26 @@ it('"Read again" that cannot be fair: the reading already taken can be kept', as
   has(await p.text(), /The reading was stopped\. No figure was taken\. .*Idle reading: before When it came in · read at 10:10, 12 minutes after a restart Fair reading/);
 });
 
+it('an undo record with no finished change in it (System Restore switched on for a restore point that then failed) is not called "0 settings"', async (t) => {
+  const list = over(P.v4_list, { putBack: { id: REC, at: 1798539120000, date: '12 Nov 2026', count: 0, state: 'open' }, olderRecords: 0 });
+  const p = await boot(t, { status: S_CHANGES, list });
+  await p.open();
+  await p.b('Apply 6 changes').waitFor();
+  const text = await p.text();
+  has(text, /Changed here before: On 12 Nov 2026 TM Toolset made a change on this PC that has not been put back \(for example, System Restore switched on\), and the undo record is still here\. Put everything back/);
+  hasNot(text, /changed 0 settings/);
+  await p.b('Put everything back').click();
+  const modal = p.page.locator('#tmPromptModal');
+  await modal.waitFor();
+  const q = (await modal.innerText()).replace(/\s+/g, ' ');
+  has(q, /Put everything back\? On 12 Nov 2026 TM Toolset made a change on this PC that has not been put back \(for example, System Restore switched on\)\. It goes back to how it was before, if it is still as we left it\. Anything Windows or the customer has changed since is left alone and listed\./);
+  has(q, /Cancel Put it back$/);
+  hasNot(q, /0 settings/);
+  await modal.getByRole('button', { name: 'Cancel' }).click();
+  await modal.waitFor({ state: 'detached' });
+  assert.deepEqual(await p.calls('putBack'), []);
+});
+
 // ---------------------------------------------------------------------------
 // View 10: put everything back
 // ---------------------------------------------------------------------------

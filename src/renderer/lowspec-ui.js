@@ -337,19 +337,25 @@
     if (st.screen === 'applying' && st.run) paintLog();
   }
 
+  // An undo record with no finished change to a setting in it.
+  const noRows = (date) => (str(date) ? 'On ' + date + ' ' : '') + 'TM Toolset made a change on this PC that has not been put back (for example, System Restore switched on)';
   async function putBack(opener) {
     const s = st.status;
     const pb = (s && s.waiting && s.waiting.putBack) || (st.list && st.list.putBack) || (st.result && st.result.putBack) || null;
     if (!pb || typeof pb.id !== 'string' || st.busy) return;
     const n = Number.isInteger(pb.count) ? pb.count : 0;
     const what = n + ' ' + plural(n, 'setting', 'settings');
+    const when = str(pb.date) ? ' on ' + pb.date : '';
     let ok = false;
     if (window.tmConfirm) {
       ok = await window.tmConfirm({
         title: 'Put everything back?',
-        message: 'TM Toolset changed ' + what + ' on this PC' + (str(pb.date) ? ' on ' + pb.date : '') + '. Each one that is still as we left it goes back to how it was before.',
+        // A record that holds no finished change to a setting (System Restore was switched on for a restore point that then failed, say) is not "0 settings".
+        message: n > 0
+          ? 'TM Toolset changed ' + what + ' on this PC' + when + '. Each one that is still as we left it goes back to how it was before.'
+          : noRows(pb.date) + '. It goes back to how it was before, if it is still as we left it.',
         note: 'Anything Windows or the customer has changed since is left alone and listed. Removed programs are not part of this. If System Restore was off before and TM Toolset switched it on, it is switched off again, which removes the restore point TM Toolset made; it stays on if the PC now holds any other restore point. A restart is needed afterwards.',
-        okLabel: 'Put back ' + what,
+        okLabel: n > 0 ? 'Put back ' + what : 'Put it back',
       });
     }
     if (!ok) return;
@@ -612,7 +618,8 @@
     const n = Number.isInteger(pb.count) ? pb.count : 0;
     const box = el('div', 'ls-quiet ls-gap');
     box.appendChild(el('b', null, 'Changed here before: '));
-    let t = 'TM Toolset changed ' + n + ' ' + plural(n, 'setting', 'settings') + ' on this PC' + (str(pb.date) ? ' on ' + pb.date : '') + ', and the undo record is still here.';
+    const when = str(pb.date) ? ' on ' + pb.date : '';
+    let t = (n > 0 ? 'TM Toolset changed ' + n + ' ' + plural(n, 'setting', 'settings') + ' on this PC' + when : noRows(pb.date)) + ', and the undo record is still here.';
     if (older > 0) t += ' ' + older + ' older ' + plural(older, 'record is', 'records are') + ' here too; the newest goes back first.';
     box.appendChild(document.createTextNode(t + ' '));
     box.appendChild(btn('btn btn--sm btn--ghost', 'Put everything back', 'putback', (e) => putBack(e.currentTarget)));

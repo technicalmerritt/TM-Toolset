@@ -388,6 +388,8 @@ function refusedText(ref, name, why) {
   // Already held in Windows in some way TM Toolset does not write and could not be sure of putting back exactly.
   if (why === 'unexpected') return { text: 'This is already set on this PC in an unusual way, which TM Toolset could not be sure of putting back exactly as it was, so it was left alone. Nothing was changed and nothing is recorded. ' + hand.text, button: hand.button, open: hand.open };
   if (why === 'part') return { text: 'Windows took part of this change, refused the rest, and would not take the first part back, so it is part-changed. It is in the undo record on this PC: \u201cPut everything back\u201d tries again.', button: '', open: '' };
+  // The setting is as it was (what was written went back), but an empty key TM Toolset made for it would not go.
+  if (why === 'key') return { text: 'Windows did not accept this, so the setting is as it was. An empty registry key that TM Toolset made for it could not be removed; it holds nothing and changes nothing. It is in the undo record on this PC: \u201cPut everything back\u201d tries again.', button: '', open: '' };
   if (why === 'invalid') return { text: 'This row no longer matches this PC, so nothing was changed. Press Refresh, then choose again.', button: '', open: '' };
   // The undo record could not be kept part way through: what had been changed was put straight back.
   if (why === 'lost-back') return { text: 'The undo record could not be kept on this PC, so this change was put straight back. Nothing is changed.', button: '', open: '' };

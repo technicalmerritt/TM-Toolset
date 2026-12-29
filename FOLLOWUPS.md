@@ -5705,3 +5705,72 @@ Still to do on the bench, a real Windows 11 PC (and Windows 10 where it says):
   `HKLM\SOFTWARE\Policies\Google` key, then in Regedit deny Delete on that key to
   Administrators and SYSTEM, and put back. The setting must read as back, the record must
   stay offered, and after the Deny is removed the next put back must remove the key.
+
+### 51 round three, second set of fixes (a fresh check of c03f1af)
+
+A fresh checker attacked the round-three fixes and found three more low faults and four
+wordings. All were reproduced here first (pretend Windows only: nothing ran on a real PC),
+then fixed, each with a test that fails on c03f1af.
+
+What changed:
+- A key TM Toolset made that Windows will not remove no longer makes put back call the
+  setting "failed" / "left as it is". The setting IS back, and put back now says so: the
+  row counts as put back, "Restart to finish" is shown, and one extra sentence says an empty
+  registry key could not be removed and that the undo record stays for another try. Tried
+  again with the key still stuck, the row says the setting is already back and the key is
+  still there. In the script the row carries `keyLeft`; its parts go on telling the truth
+  about the values. An Apply row Windows refused whose made key would not go is now
+  "refused / key" (the setting is as it was), not "part-changed". A lost-record Apply that
+  leaves such a key counts it (`keys`), keeps the record if it can, and does not say
+  "nothing is changed now".
+- The after reading and the same-person check: when the run moves on (put back, a new
+  Apply, another job) a check still on its way is now forgotten at once, not only dropped
+  when it answers. So "Take the after reading", and the reading that starts by itself,
+  always wait for a check about the changes on the PC now (a fresh one is asked if need be).
+  Before, a put back that stopped with an error while the first check was still out let the
+  after reading start for a different person.
+- A restore point that fails where it was NOT known whether System Restore was on: what is
+  said is now what Windows says afterwards, not what the switch-on reported. A switch-on
+  that reported an error yet took is said as "switched on and still on" (it used to say
+  "nothing was changed"). One that reported nothing yet did not take is not called switched
+  on. Where the switch-on reported an error and Windows will not say either way, the message
+  says exactly that. It is still never switched off on a guess, and no record is kept for it
+  (the owner's existing decision). If a record is kept anyway (for the one-a-day setting),
+  it now says truthfully that System Restore was switched on.
+- Wordings:
+  - "so it was not switched off" is now said only when the switch-off was not tried. Where
+    it was asked for and Windows then will not answer, both Apply and put back say "TM
+    Toolset asked Windows to switch it off again, and Windows will not say whether it is off
+    now" (script word `tried`; the record stays open, as before).
+  - A lost-record Apply that could not save its record again, while the first copy is still
+    on the PC and open, now names that record instead of saying none could be kept.
+  - The one-a-day setting left lifted after an Apply that otherwise worked is now said on
+    the result card (the record was already kept for it), and in the lost-record message.
+  - An undo record with no finished change in it (System Restore switched on for a restore
+    point that then failed) is no longer described as "changed 0 settings": the strip and
+    the question say "TM Toolset made a change on this PC that has not been put back (for
+    example, System Restore switched on)", and the button says "Put it back".
+  - Put back where it was not sure System Restore was off before: "left on" is no longer
+    said if Windows says it is off by then (the customer switched it off since).
+- The shared folder was read through again (lowspec.ps1 New-LsFolder / Set-LsFolderLock,
+  scam act.ps1 New-TmLockedFolder / Invoke-Quarantine). Nothing to add to what is written
+  under round three above, and nothing was changed: it needs 51au on a real Windows.
+
+Checked with the checker's own probes (pretend Windows): 375 System Restore cases, no case
+where something of ours is in place with no record, none where the message says "nothing
+was changed" while it is, none where the one-a-day setting is left unmentioned (was 30 and
+54 cases). The 17 cases still flagged are the record being KEPT when the switch-off took
+but Windows would not say so: the safe side. 196 lost-record cases: unchanged from the
+checker's own run.
+
+Still to do on the bench, a real Windows 11 PC:
+- 51az. The key that will not go, on screen (with 51ay): after the put back the card must
+  say "1 setting put back", "Restart to finish", and that an empty registry key could not be
+  removed; "Put everything back" must still be offered. It must NOT say "Windows did not
+  accept the change back" or "To do it by hand".
+- 51ba. Whether `Enable-ComputerRestore` can report an error and still switch System Restore
+  on (try it with the Volume Shadow Copy service Disabled, and with System Restore switched
+  off by Group Policy). After a failed restore point, compare the message with what System
+  protection shows: they must agree.
+- 51bb. An undo record with no settings in it (51av, where System Restore will not go off
+  again): the strip on the Low-spec PC tab must not say "changed 0 settings".
