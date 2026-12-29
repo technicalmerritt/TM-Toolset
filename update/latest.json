@@ -1,6 +1,6 @@
 {
-  "version": "0.95.1",
-  "notes": "Ask Claude: when it is off because a scam job is open on the PC, the message now says how to put that right (finish the job or mark the PC clean) and has a button that opens Scam recovery.",
-  "zip": "tmtoolset-app-0.95.1.zip",
-  "sha256": "742d8ca79ab89db61bcf7592fca85495785022abc7c1394bc540ba530a1e3ce2"
+  "version": "0.96.0",
+  "notes": "New: a live reading of this PC in the top bar (processor, memory, disk and network). Click it to see what is using the PC, whether that looks normal, and to ask Claude about it. It can be switched off in the panel or in Settings; off means nothing is read.",
+  "zip": "tmtoolset-app-0.96.0.zip",
+  "sha256": "ff6b9335173205586846de58aabf927e41c70a0cea5eda17daf28a2d208e87fa"
 }
