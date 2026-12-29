@@ -235,7 +235,24 @@ function span(sec) {
 // semicolon would read as the next column or the next rule, so they go.
 function words(v, max, clean) {
   if (typeof v !== 'string') return '';
-  return one(one(v, 400, clean).replace(/[,;]+/g, ' '), max, clean);
+  return one(one(v, 400, wordsApart(clean)).replace(/[,;]+/g, ' '), max, clean);
+}
+// A program can be named after a person or a business with the words run
+// together ("AlexRowanSync.exe"). The name-remover looks for whole words, so
+// it would not see that one. Here the text is also read with each capitalised
+// word set apart ("Alex Rowan Sync.exe"); if that finds something, the
+// set-apart, labelled form is what goes on ("[user] Sync.exe"). A name all in
+// small letters with nothing between the words is still not seen: the preview
+// is the last check, as for everything else.
+const apart = (s) => s.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2');
+function wordsApart(clean) {
+  return (text) => {
+    const whole = clean(text);
+    const spaced = apart(whole);
+    if (spaced === whole) return whole;
+    const found = clean(spaced);
+    return found === spaced ? whole : found;
+  };
 }
 // A file name only: if a path ever arrived, everything up to the last
 // separator is thrown away before anything else is done.

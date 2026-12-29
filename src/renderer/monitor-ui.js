@@ -98,6 +98,7 @@
   let labelKey = '';
   let sumKey = '';
   let switching = false;
+  let waited = 0;          // readings passed over while waiting for the first processor figure
 
   // The last minute, for the panel's small graphs. Kept here because main only
   // sends the newest reading. Emptied when the monitor is off or readings stop.
@@ -745,6 +746,10 @@
     listen();
     if (customerView()) return;
     if (!s.header) return;              // nothing measured yet: the chip waits for the first reading
+    // The very first reading has no processor figure (it takes two readings to work one out), so
+    // the chip would open with a blank where the name and the percentage go. It waits for the next
+    // reading, two seconds later, and no longer than that.
+    if (!state && !s.header.cpu && waited < 2) { waited++; return; }
     state = s;
     remember(s);
     drawChip(s);
@@ -757,6 +762,7 @@
   function goOff() {
     enabled = false;
     state = null;
+    waited = 0;
     deafen();
     stopWatching();
     hideTip();

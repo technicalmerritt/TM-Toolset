@@ -1135,6 +1135,25 @@ it('before the first reading there is no chip; it appears with the first one', a
   assert.equal(await p.size(), 'full');
 });
 
+it('the chip does not open with a blank processor figure: it waits for the next reading, and for no more than two', async (t) => {
+  const p = await boot(t, { shut: STARTING });
+  // The very first reading: memory is known, the processor share is not (it takes two readings).
+  const first = withHeader(CALM, { overall: 'measuring' }, { summary: { lines: [LINES.measuring], buttons: [] } });
+  first.header.cpu = null;
+  await p.emit(first);
+  assert.equal(await p.size(), 'none');
+  await p.emit(withHeader(CALM, { overall: 'measuring' }, { summary: { lines: [LINES.measuring], buttons: [] } }));
+  assert.equal(await p.size(), 'full');
+  has(await p.chipText(), /^CPU i5-8250U 23% RAM 3\.9 of 7\.9 GB/);
+  // A PC that never gives a processor figure still gets its chip, on the third reading.
+  const q = await boot(t, { shut: STARTING });
+  await q.emit(first); await q.emit(first);
+  assert.equal(await q.size(), 'none');
+  await q.emit(first);
+  assert.notEqual(await q.size(), 'none');
+  has(await q.chipText(), /RAM 3\.9 of 7\.9 GB/);
+});
+
 // ---------------------------------------------------------------------------
 // View 8: Customer view
 // ---------------------------------------------------------------------------

@@ -408,6 +408,8 @@ test('top line: the processor, which the sample describes but does not draw', ()
   const commit = pc({}, { latest: { commitPct: 93 } });
   s = top({ pc: commit, panel: { open: false } });
   assert.equal(s.lines[0].title, 'Committed memory is at 93% of the limit');
+  // The line under it adds to the title; it does not say the figure a second time.
+  assert.equal(s.lines[0].detail, 'Windows has little memory left to hand out, so programs may be slow to open or may close.');
   assert.equal(s.headline, 'committed memory 93% of the limit');
 });
 

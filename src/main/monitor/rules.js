@@ -341,8 +341,12 @@ function summarise(input) {
       const felt = commitOnly
         ? 'Committed memory is at ' + pct(fig.commit) + '% of the limit, so programs may be slow to open or may close.'
         : 'Memory has been ' + p + '% full for ' + minutesText(dur.mem) + ', so the PC is likely to feel slow.';
+      // With no program to name, the title already gives the figure: the line under it does not say it twice.
+      const feltAlone = commitOnly
+        ? 'Windows has little memory left to hand out, so programs may be slow to open or may close.'
+        : 'Memory has been ' + p + '% full for ' + minutesText(dur.mem) + ', so the PC is likely to feel slow.';
       if (working) return line('mem-working', tone, 'wait', what + '. Working out what is using it', null);
-      if (!progs) return line('mem', tone, 'warn', what, felt);
+      if (!progs) return line('mem', tone, 'warn', what, feltAlone);
       const high = rows.filter((r) => r.highMem && r.kind !== 'own').sort((a, b) => (b.commitMB || 0) - (a.commitMB || 0))[0];
       if (high) {
         const tip = high.known && high.known.freeTip ? high.known.freeTip : 'Closing ' + shortOf(high) + ' would free the most. Save any work in it first.';

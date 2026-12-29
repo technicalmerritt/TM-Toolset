@@ -5083,3 +5083,98 @@ First real use (29 Dec, Windows, 0.95.0): Ask Claude was off because a scam job 
 on that PC. The card said so but not how to put it right. It now says to finish the job or mark
 the PC clean, and has an Open Scam recovery button (so does the "could not check" card).
 Recent Problems scanned on real Windows in that session and showed 22 events.
+
+## 50. Header monitor (0.96.0)
+
+A chip in the top bar shows how busy this PC is (processor, memory, disk, network); a side panel
+says what is using it; "Ask Claude about this" sends the readings as a third Ask page,
+Performance. `src/main/monitor/`: `sampler.js` (processor and memory, read by the app itself
+every 2 seconds), `mon-sampler.ps1` and `reader.js` (one long-running PowerShell reader for
+disk, network, memory detail and, only while the panel is open, the list of programs),
+`rules.js` (when something is called a problem), `known.js` and `programs.js` (what a program
+is), `engine.js`, `index.js` (the four channels and `askSnapshot()`). Screen:
+`src/renderer/monitor-ui.js`. Ask side: `performance*` in `src/main/ask/bundles.js`.
+
+Rules to keep:
+- Off means off: no timer, no reader process, nothing read, and the top bar exactly as 0.95.1.
+  It is on unless `tools.json` holds `monitor.enabled: false`.
+- Never read, keep, show or send window titles, command lines, account names, adapter names,
+  IP or MAC addresses, drive labels or the PC's name. A file path is read only to look up what
+  a program is and to sort it into Windows / Programs / ProgramData / a user folder / somewhere
+  else, then thrown away. Process ids stay in main.
+- Nothing is logged, saved, synced or added to a report. Only the on/off choice is stored.
+- Program names are external data: `textContent` only.
+- Customer view hides the chip and the panel and stops the program list. TM Rescue gets the
+  processor and memory only (no reader).
+- One reader at most. If it dies it is restarted after 5, 20 and 60 seconds, then left off
+  until the monitor is switched off and on. No pop-up: the chip falls back to processor and
+  memory. The reader ends by itself when the app goes (parent id and the closed pipe).
+- No verdict in the first 30 seconds, nor for 5 minutes after a restart, wake or unlock. A
+  program is only called High when the PC itself is in trouble. A PC with 2 cores or 4 GB or
+  less blames no program.
+- Ask Claude: main builds the Performance text from its own snapshot, listed fields only; the
+  preview is exactly what is sent; refused while a scam job is open. Program names and
+  descriptions go through the name-remover, read a second time with run-together words set
+  apart ("AlexRowanSync.exe" becomes "[user] Sync.exe"). A name all in small letters with
+  nothing between the words is still not seen, so the preview stays the last check.
+
+Tests: `NODE_PATH=$(npm root -g) TM_TEST_PWSH=<pwsh> node --test test/monitor/*.test.js`, and
+`test/ask/*.test.js` as in section 49.
+
+**Tested here (Linux, PowerShell 7, nothing on Windows):** the suites; `mon-sampler.ps1` parsed
+and its logic run against stand-ins only. The real app was run under Electron with a pretend
+reader in place of `powershell.exe`, feeding made-up `@@SAMPLE@@` lines: chip and panel,
+program list on only while the panel is open, a memory problem naming the program, Task
+Manager started, the Ask Claude preview and the request sent (the same text, nothing private),
+off and on again, Customer view, the window hidden (reader paused), the reader killed four
+times (back-off 5 / 20 / 60 seconds, then processor and memory only), the app killed outright.
+With the monitor off the top bar was measured against 0.95.1 at 1240 and 820 px, dark and
+light, with and without a ticket: every element in the same place. Cost of the part the app
+does itself, on this Linux box (4 threads), panel shut, 60-second averages: main process
+0.13% of one core with the monitor on, 0.02% off; the page and graphics processes 0.12% and
+0.01%. No reader ran in that measurement, so it says nothing about powershell.exe.
+
+**Needs a real Windows PC (none of this has run on Windows):**
+- 50a. Processor figure on the chip and in the panel against Task Manager, idle and under
+  load. Per-program processor shares against Task Manager's Details tab.
+- 50b. Memory: "in use" against Task Manager's Memory figure; committed against "Committed";
+  the page file figure; a program's "in memory now" and "asked for" against the Details
+  columns Working set and Commit size. Does Memory Compression show under that name?
+- 50c. Disk busy against Task Manager's Active time, on an SSD, a hard disk and a PC with two
+  drives. Is the busiest drive the one named, and is SSD / hard disk right?
+- 50d. Network down and up against Task Manager while a large file downloads. Try Wi-Fi,
+  cable and a VPN: is anything counted twice?
+- 50e. The reader's own cost: powershell.exe's memory and processor share in Task Manager,
+  panel shut and panel open, on an ordinary PC. The app's line "TM Toolset is using ..."
+  should agree. The figure has never been taken.
+- 50f. TM Toolset's own memory figure. On Linux the stand-in figure read 480 to 600 MB and
+  tripped the "TM Toolset itself is using over 600 MB" amber warning now and then. Windows
+  uses a different figure (private memory). If a healthy app on Windows sits near 600 MB,
+  raise the limit in `rules.js` (`own.memBytes`).
+- 50g. Windows in another language (German or French): the reader asks .NET for counters by
+  their English names, which is meant to work in every language. Do disk, committed memory
+  and the program list still appear?
+- 50h. A PC with more than 64 threads, if one comes in: are the processor figures sane?
+- 50i. TM Rescue: chip shows processor and memory only, no reader process, no error.
+- 50j. Switch the monitor off (panel switch and Settings): does powershell.exe really end
+  within a few seconds, and stay gone? Quit the app with it on: nothing left behind. End
+  powershell.exe by hand in Task Manager: it should come back after about 5 seconds.
+- 50k. Customer view: chip and panel gone, back again afterwards.
+- 50l. "Ask Claude about this" on a real PC with a real key: is the Performance section free
+  of names, paths and the PC's name, and is the answer sensible? The new instructions for
+  this page have not been tried on Claude at all.
+- 50m. A slow PC with 4 GB and a hard disk: does the monitor itself make it worse? Does the
+  panel open in reasonable time? It should blame no single program there.
+- 50n. The packed build: the reader script is found and starts (it runs from the unpacked
+  folder), and the named pipe works under Windows PowerShell 5.1 (list arrives when the panel
+  opens, stops when it shuts).
+- 50o. Open Task Manager button. Sleep, wake and unlock: "still settling" for 5 minutes. A
+  job running in TM Toolset (a Defender scan): the top line says the load is expected.
+- 50p. Chip sizes in the real window with a ticket loaded at 1240 px and full screen: nothing
+  overlaps, the bar is no taller.
+
+**Known gaps and choices made in the build:** Performance is ticked only when Ask Claude is
+opened from the monitor. The dot is hollow grey while measuring or settling. The "TM job"
+line always says "running a job" (main only has a count). Ask Claude's status line cannot tell
+"monitor off" from "still measuring". The chip waits one reading (2 seconds) at start-up so
+it never shows a blank processor figure.
