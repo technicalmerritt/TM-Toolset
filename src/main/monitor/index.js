@@ -27,12 +27,14 @@ const path = require('node:path');
 const childProcess = require('node:child_process');
 const { createEngine } = require('./engine');
 const { createReader } = require('./reader');
+const { createShared } = require('./session');
 const { powershellPath, systemFolder } = require('../ps-runner');
 
 const START_DELAY_MS = 1500;       // after the window is shown
 const NOT_UNDERSTOOD = 'That was not understood. Close TM Toolset, open it again, then try once more.';
 
 let engine = null;
+let shared = null;                 // the one reader, shared with a reading session (session.js)
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const fail = (err) => ({ ok: false, error: (err && err.message) || 'The PC monitor could not do that. Try again.' });
@@ -81,6 +83,7 @@ function register(ipcMain, deps) {
   const d = deps || {};
   const platform = d.platform || process.platform;
   const rescue = !!d.isWinPE;
+  shared = null;
   let eng = d.engine || null;
   if (!eng) {
     let reader = null;
@@ -94,10 +97,11 @@ function register(ipcMain, deps) {
         cwd: systemFolder() || undefined,
         parentPid: process.pid,
         platform,
-        onSample: (s) => { if (late) late.onSample(s); },
+        onSample: (s) => { if (late) late.onSample(s); if (shared) shared.fanSample(s); },
         onHardware: (h) => { if (late) late.onHardware(h); },
       });
-      eng = createEngine(engineDeps(d, rescue, reader));
+      shared = createShared(reader);
+      eng = createEngine(engineDeps(d, rescue, shared.forEngine));
       late = eng;
     } else {
       eng = createEngine(engineDeps(d, rescue, null));
@@ -184,6 +188,10 @@ const api = {
   shutdown() { try { if (engine) engine.shutdown(); } catch { /* quitting anyway */ } },
   // Main's own copy of the latest readings for Ask Claude's Performance page, or null.
   askSnapshot() { try { return engine ? engine.askSnapshot() : null; } catch { return null; } },
+  // For the Low-spec PC idle reading: use the one reader for a while, whether
+  // the monitor is on or off. Returns null where there is no reader (not
+  // Windows, TM Rescue). The caller must close() it. See session.js.
+  openReading(opts) { try { return shared ? shared.open(opts) : null; } catch { return null; } },
   openTaskManager,
   readSaved,
   scriptFile,

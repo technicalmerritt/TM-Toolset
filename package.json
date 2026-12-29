@@ -28,6 +28,7 @@
       "**/scam/**",
       "**/ask/**",
       "**/monitor/**",
+      "**/lowspec/**",
       "**/scanner/**",
       "**/drives/**",
       "**/crash/**",

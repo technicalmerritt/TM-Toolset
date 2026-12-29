@@ -850,6 +850,30 @@ contextBridge.exposeInMainWorld('askClaude', {
   note: (o) => ipcRenderer.invoke('ask:note', { convId: akF(o || {}, 'convId', 40), whatFixed: akF(o || {}, 'whatFixed', 1000), ticketId: akText(o && o.ticketId, 20) }),
 });
 
+// Low-spec PC (lowspec:*). The page sends a choice of ids from the list main
+// made for this PC, a few booleans and one undo-record id main gave it. Main
+// takes every reading, holds every registry place, and restarts the PC itself.
+contextBridge.exposeInMainWorld('lowSpec', {
+  status: (o) => ipcRenderer.invoke('lowspec:status', o && o.fresh === true ? { fresh: true } : undefined),
+  startReading: (which) => ipcRenderer.invoke('lowspec:startReading', { which: which === 'after' ? 'after' : 'before' }),
+  stopReading: () => ipcRenderer.invoke('lowspec:stopReading'),
+  list: () => ipcRenderer.invoke('lowspec:list'),
+  apply: (o) => ipcRenderer.invoke('lowspec:apply', {
+    ids: Array.isArray(o && o.ids) ? o.ids.filter((i) => typeof i === 'string').slice(0, 64) : [],
+    restorePoint: !!(o && o.restorePoint === true),
+  }),
+  putBack: (recordId) => ipcRenderer.invoke('lowspec:putBack', { recordId: typeof recordId === 'string' ? recordId.slice(0, 40) : '' }),
+  restartNow: () => ipcRenderer.invoke('lowspec:restartNow'),
+  finishWithoutFigures: () => ipcRenderer.invoke('lowspec:finish', { withoutFigures: true }),
+  setReport: (o) => ipcRenderer.invoke('lowspec:setReport', { leaveOut: !!(o && o.leaveOut === true) }),
+  result: () => ipcRenderer.invoke('lowspec:result'),
+  onEvent: (cb) => {
+    const handler = (_e, payload) => cb(payload);
+    ipcRenderer.on('lowspec:event', handler);
+    return () => ipcRenderer.removeListener('lowspec:event', handler);
+  },
+});
+
 // PC monitor in the header (monitor:*). The page sends two booleans and nothing
 // else: main takes every reading, starts Task Manager itself from System32, and
 // keeps process ids, paths and its copy for Ask Claude to itself.

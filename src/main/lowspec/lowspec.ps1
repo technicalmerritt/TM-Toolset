@@ -1,0 +1,1294 @@
+# Low-spec PC: everything this feature reads from or writes to Windows.
+# Windows PowerShell 5.1. ASCII only.
+#
+#   -Mode facts     the parts the bands are judged by (memory, processor, Windows drive)
+#   -Mode fair      the checks an idle reading needs (sign-in time, how Windows started, ...)
+#   -Mode list      what could be switched off on this PC, and how each is set now
+#   -Mode apply     make the chosen changes        (-PlanB64: the plan from TM Toolset)
+#   -Mode check     after the restart: did each change take?   (-RecordId)
+#   -Mode putback   put everything in one undo record back      (-RecordId)
+#   -Mode attach    add a reading to an undo record             (-RecordId, -PlanB64)
+#   -Mode table     the fixed list of settings (for the tests)
+#   -LoadOnly       define the functions and stop (for the tests)
+#
+# Rules this file keeps:
+#   - WHERE a setting is written comes from the fixed lists in this file, never
+#     from the plan and never from an undo record. A start-up program's name
+#     does come from the record, and is used only as a value name inside
+#     Windows' own fixed start-up lists.
+#   - Per-user settings are written for the person signed in at the screen
+#     (HKEY_USERS\<their account number>), never the administrator's HKCU.
+#   - The undo record is written before anything is changed. Each change is
+#     written, then read back. One that Windows refuses is put back to how it
+#     was, reported, and taken out of the record. Nothing is forced.
+#   - The undo record holds no account name, PC name, customer, ticket or
+#     command line. A user is recorded only by Windows account number (SID).
+#   - Every check can fail on its own: it then reports null ("not known").
+#
+# Output: one JSON object on stdout. Progress: @@STEP@@{json} lines on stderr.
+
+param(
+  [string]$Mode = 'list',
+  [string]$PlanB64 = '',
+  [string]$RecordId = '',
+  [switch]$LoadOnly
+)
+
+$ErrorActionPreference = 'Stop'
+
+# ---- the fixed lists ----------------------------------------------------------
+
+$script:LsVersion = 1
+$script:LsMaxFile = 262144          # an undo record bigger than this is not read
+$script:LsMaxRows = 64
+$script:LsSidRe = '^S-1-(5-21|12-1)(-[0-9]{1,10}){3,6}$'
+$script:LsIdRe = '^ls-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$'
+$script:LsTaskRe = '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+$script:LsOffBytes = '030000000000000000000000'
+$script:LsRestoreName = 'TM Toolset: before low-spec changes'
+
+# Settings TM Toolset may change. scope: machine = all users, user = the person at the screen.
+$script:LsFixed = @(
+  @{ id = 'widgets'; scope = 'machine'; vals = @(
+      @{ sub = 'SOFTWARE\Policies\Microsoft\Dsh'; name = 'AllowNewsAndInterests'; t = 'dword'; d = 0 }) },
+  @{ id = 'feeds'; scope = 'machine'; vals = @(
+      @{ sub = 'SOFTWARE\Policies\Microsoft\Windows\Windows Feeds'; name = 'EnableFeeds'; t = 'dword'; d = 0 }) },
+  @{ id = 'edge-bg'; scope = 'machine'; vals = @(
+      @{ sub = 'SOFTWARE\Policies\Microsoft\Edge'; name = 'StartupBoostEnabled'; t = 'dword'; d = 0 },
+      @{ sub = 'SOFTWARE\Policies\Microsoft\Edge'; name = 'BackgroundModeEnabled'; t = 'dword'; d = 0 }) },
+  @{ id = 'chrome-bg'; scope = 'machine'; vals = @(
+      @{ sub = 'SOFTWARE\Policies\Google\Chrome'; name = 'BackgroundModeEnabled'; t = 'dword'; d = 0 }) },
+  @{ id = 'effects'; scope = 'user'; vals = @(
+      @{ sub = 'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'; name = 'EnableTransparency'; t = 'dword'; d = 0 },
+      @{ sub = 'Control Panel\Desktop\WindowMetrics'; name = 'MinAnimate'; t = 'sz'; d = '0' },
+      @{ sub = 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'; name = 'TaskbarAnimations'; t = 'dword'; d = 0 }) }
+)
+
+# Windows apps with their own start-up switch (per user). The key name is fixed here.
+$script:LsApps = @(
+  @{ app = 'copilot'; pfn = 'Microsoft.Copilot_8wekyb3d8bbwe' },
+  @{ app = 'teams'; pfn = 'MSTeams_8wekyb3d8bbwe' },
+  @{ app = 'teams-old'; pfn = 'MicrosoftTeams_8wekyb3d8bbwe' },
+  @{ app = 'phonelink'; pfn = 'Microsoft.YourPhone_8wekyb3d8bbwe' }
+)
+$script:LsAppRoot = 'Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData'
+
+# Windows' own start-up lists. run: where the entries are. ok: where Windows keeps on/off.
+$script:LsPlaces = @(
+  @{ place = 'mrun'; scope = 'machine'; run = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Run'; ok = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' },
+  @{ place = 'mrun32'; scope = 'machine'; run = 'SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'; ok = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32' },
+  @{ place = 'mfolder'; scope = 'machine'; run = ''; ok = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' },
+  @{ place = 'urun'; scope = 'user'; run = 'Software\Microsoft\Windows\CurrentVersion\Run'; ok = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' },
+  @{ place = 'ufolder'; scope = 'user'; run = ''; ok = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' }
+)
+
+$script:LsBrowsers = @('msedge', 'chrome', 'firefox', 'brave', 'opera', 'vivaldi', 'iexplore')
+$script:LsReadingKeys = @('at', 'memUsedGB', 'memTotalGB', 'cpuPct', 'diskPct', 'procs', 'startup', 'startSec')
+
+function Step($o) {
+  try { [Console]::Error.WriteLine('@@STEP@@' + ($o | ConvertTo-Json -Compress -Depth 4)) } catch { }
+}
+
+# ---- Windows only: the registry (the tests swap these six for a made-up registry) ----
+
+function Open-LsBase([string]$Root) {
+  $hive = [Microsoft.Win32.RegistryHive]::Users
+  if ($Root -eq 'HKLM') { $hive = [Microsoft.Win32.RegistryHive]::LocalMachine }
+  return [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, [Microsoft.Win32.RegistryView]::Registry64)
+}
+
+# -> @{ t = 'none' } | @{ t = 'dword'; d = n } | @{ t = 'sz'; d = text } | @{ t = 'bin'; d = hex } | @{ t = 'other' }
+function Reg-Get([string]$Root, [string]$Sub, [string]$Name) {
+  $base = Open-LsBase $Root
+  try {
+    $key = $base.OpenSubKey($Sub, $false)
+    if ($null -eq $key) { return @{ t = 'none' } }
+    try {
+      if (@($key.GetValueNames()) -notcontains $Name) {
+        # Value names are not case-sensitive in Windows.
+        $hit = @($key.GetValueNames() | Where-Object { $_ -ieq $Name })
+        if ($hit.Count -eq 0) { return @{ t = 'none' } }
+      }
+      $kind = $key.GetValueKind($Name)
+      $raw = $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+      if ($kind -eq [Microsoft.Win32.RegistryValueKind]::DWord) {
+        return @{ t = 'dword'; d = [long][BitConverter]::ToUInt32([BitConverter]::GetBytes([int]$raw), 0) }
+      }
+      if ($kind -eq [Microsoft.Win32.RegistryValueKind]::String) { return @{ t = 'sz'; d = [string]$raw } }
+      if ($kind -eq [Microsoft.Win32.RegistryValueKind]::Binary) {
+        return @{ t = 'bin'; d = (([byte[]]$raw | ForEach-Object { $_.ToString('x2') }) -join '') }
+      }
+      return @{ t = 'other' }
+    } finally { $key.Close() }
+  } finally { $base.Close() }
+}
+
+function Reg-Set([string]$Root, [string]$Sub, [string]$Name, $Val) {
+  $base = Open-LsBase $Root
+  try {
+    $key = $base.CreateSubKey($Sub)
+    try {
+      if ($Val.t -eq 'dword') {
+        $n = [BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]$Val.d), 0)
+        $key.SetValue($Name, $n, [Microsoft.Win32.RegistryValueKind]::DWord)
+      } elseif ($Val.t -eq 'sz') {
+        $key.SetValue($Name, [string]$Val.d, [Microsoft.Win32.RegistryValueKind]::String)
+      } elseif ($Val.t -eq 'bin') {
+        $key.SetValue($Name, [byte[]](ConvertFrom-LsHex $Val.d), [Microsoft.Win32.RegistryValueKind]::Binary)
+      } else { throw 'unsupported' }
+    } finally { $key.Close() }
+  } finally { $base.Close() }
+}
+
+function Reg-Del([string]$Root, [string]$Sub, [string]$Name) {
+  $base = Open-LsBase $Root
+  try {
+    $key = $base.OpenSubKey($Sub, $true)
+    if ($null -eq $key) { return }
+    try { $key.DeleteValue($Name, $false) } finally { $key.Close() }
+  } finally { $base.Close() }
+}
+
+function Reg-KeyExists([string]$Root, [string]$Sub) {
+  $base = Open-LsBase $Root
+  try {
+    $key = $base.OpenSubKey($Sub, $false)
+    if ($null -eq $key) { return $false }
+    $key.Close()
+    return $true
+  } finally { $base.Close() }
+}
+
+# -> @{ values = @(names); keys = @(names) }, or $null when the key is not there
+function Reg-List([string]$Root, [string]$Sub) {
+  $base = Open-LsBase $Root
+  try {
+    $key = $base.OpenSubKey($Sub, $false)
+    if ($null -eq $key) { return $null }
+    try { return @{ values = @($key.GetValueNames()); keys = @($key.GetSubKeyNames()) } } finally { $key.Close() }
+  } finally { $base.Close() }
+}
+
+# Removes a key only when it holds nothing at all. Never removes anything inside it.
+function Reg-DelKeyIfEmpty([string]$Root, [string]$Sub) {
+  $l = Reg-List $Root $Sub
+  if ($null -eq $l) { return }
+  if (@($l.values).Count -gt 0 -or @($l.keys).Count -gt 0) { return }
+  $base = Open-LsBase $Root
+  try { $base.DeleteSubKey($Sub, $false) } finally { $base.Close() }
+}
+
+# ---- pure helpers ---------------------------------------------------------------
+
+function ConvertFrom-LsHex([string]$Hex) {
+  $out = New-Object byte[] ($Hex.Length / 2)
+  for ($i = 0; $i -lt $out.Length; $i++) { $out[$i] = [Convert]::ToByte($Hex.Substring($i * 2, 2), 16) }
+  return , $out
+}
+
+function Test-LsInt($v) { return ($v -is [int] -or $v -is [long]) }
+function Test-LsNum($v) { return ($v -is [int] -or $v -is [long] -or $v -is [double] -or $v -is [decimal]) }
+
+# The property names of a JSON object, or $null when it is not one.
+function Get-LsKeys($o) {
+  if ($null -eq $o -or $o -isnot [System.Management.Automation.PSCustomObject]) { return $null }
+  return @($o.PSObject.Properties | ForEach-Object { $_.Name })
+}
+
+# Exactly these keys: no more, no fewer.
+function Test-LsKeys($o, [string[]]$Want) {
+  $have = Get-LsKeys $o
+  if ($null -eq $have) { return $false }
+  if (@($have).Count -ne @($Want).Count) { return $false }
+  foreach ($k in $Want) { if ($have -cnotcontains $k) { return $false } }
+  return $true
+}
+
+# A value as the record holds it -> a clean hashtable, or $null when it is not valid.
+function ConvertTo-LsVal($o) {
+  $keys = Get-LsKeys $o
+  if ($null -eq $keys) {
+    if ($o -is [hashtable] -and $o.ContainsKey('t')) { $keys = @($o.Keys) } else { return $null }
+  }
+  $t = $o.t
+  if ($t -isnot [string]) { return $null }
+  if ($t -ceq 'none') { if (@($keys).Count -ne 1) { return $null }; return @{ t = 'none' } }
+  if (@($keys).Count -ne 2 -or $keys -cnotcontains 'd') { return $null }
+  $d = $o.d
+  if ($t -ceq 'dword') {
+    if (-not (Test-LsInt $d) -or $d -lt 0 -or $d -gt 4294967295) { return $null }
+    return @{ t = 'dword'; d = [long]$d }
+  }
+  if ($t -ceq 'sz') {
+    if ($d -isnot [string] -or $d.Length -gt 64 -or $d -match '[\x00-\x1f]') { return $null }
+    return @{ t = 'sz'; d = $d }
+  }
+  if ($t -ceq 'bin') {
+    if ($d -isnot [string] -or $d.Length -gt 128 -or ($d.Length % 2) -ne 0 -or $d -cnotmatch '^[0-9a-f]*$') { return $null }
+    return @{ t = 'bin'; d = $d }
+  }
+  return $null
+}
+
+function Test-LsSame($a, $b) {
+  if ($null -eq $a -or $null -eq $b) { return $false }
+  if ($a.t -cne $b.t) { return $false }
+  if ($a.t -ceq 'none') { return $true }
+  if ($a.t -ceq 'dword') { return ([long]$a.d -eq [long]$b.d) }
+  return ([string]$a.d -ceq [string]$b.d)
+}
+
+# A start-up entry's name: used only as a value name, so it cannot steer a path.
+function Test-LsName($n) {
+  if ($n -isnot [string]) { return $false }
+  if ($n.Length -lt 1 -or $n.Length -gt 255) { return $false }
+  if ($n -match '[\x00-\x1f]') { return $false }
+  # A value name is never a path. Windows allows a backslash in one, but no
+  # start-up program TM Toolset offers has it, so it is refused outright.
+  if ($n.Contains('\')) { return $false }
+  return $true
+}
+
+function Find-LsFixed([string]$Id) { foreach ($f in $script:LsFixed) { if ($f.id -ceq $Id) { return $f } }; return $null }
+function Find-LsApp([string]$App) { foreach ($a in $script:LsApps) { if ($a.app -ceq $App) { return $a } }; return $null }
+function Find-LsPlace([string]$Place) { foreach ($p in $script:LsPlaces) { if ($p.place -ceq $Place) { return $p } }; return $null }
+
+# Where one row is written. Everything but a start-up entry's name comes from
+# the fixed lists above. -> @{ scope; items = @(@{ root; sub; name; want }) } or $null.
+function Get-LsTargets($Row, [string]$Sid) {
+  if ($Sid -cnotmatch $script:LsSidRe) { return $null }
+  $kind = $Row.kind
+  if ($kind -ceq 'fixed') {
+    if ($Row.id -isnot [string]) { return $null }
+    $f = Find-LsFixed $Row.id
+    if ($null -eq $f) { return $null }
+    $items = @()
+    foreach ($v in $f.vals) {
+      if ($f.scope -eq 'machine') { $items += @{ root = 'HKLM'; sub = $v.sub; name = $v.name; want = @{ t = $v.t; d = $v.d } } }
+      else { $items += @{ root = 'HKU'; sub = ($Sid + '\' + $v.sub); name = $v.name; want = @{ t = $v.t; d = $v.d } } }
+    }
+    return @{ scope = $f.scope; items = $items }
+  }
+  if ($kind -ceq 'startup') {
+    if ($Row.place -isnot [string]) { return $null }
+    $p = Find-LsPlace $Row.place
+    if ($null -eq $p -or -not (Test-LsName $Row.name)) { return $null }
+    $want = @{ t = 'bin'; d = $script:LsOffBytes }
+    if ($p.scope -eq 'machine') { return @{ scope = 'machine'; items = @(@{ root = 'HKLM'; sub = $p.ok; name = $Row.name; want = $want }) } }
+    return @{ scope = 'user'; items = @(@{ root = 'HKU'; sub = ($Sid + '\' + $p.ok); name = $Row.name; want = $want }) }
+  }
+  if ($kind -ceq 'app') {
+    if ($Row.app -isnot [string] -or $Row.task -isnot [string]) { return $null }
+    $a = Find-LsApp $Row.app
+    if ($null -eq $a -or $Row.task -cnotmatch $script:LsTaskRe) { return $null }
+    $parent = $Sid + '_Classes\' + $script:LsAppRoot + '\' + $a.pfn
+    # The task must be one Windows itself lists under the app's own key.
+    $live = Reg-List 'HKU' $parent
+    if ($null -eq $live -or @($live.keys) -cnotcontains $Row.task) { return $null }
+    return @{ scope = 'user'; items = @(@{ root = 'HKU'; sub = ($parent + '\' + $Row.task); name = 'State'; want = @{ t = 'dword'; d = 1 } }) }
+  }
+  return $null
+}
+
+# A reading: numbers only. -> clean hashtable, or $null.
+function ConvertTo-LsReading($o) {
+  if ($null -eq $o) { return $null }
+  $keys = Get-LsKeys $o
+  if ($null -eq $keys) { return $null }
+  $out = @{}
+  foreach ($k in $keys) {
+    if ($script:LsReadingKeys -cnotcontains $k) { return $null }
+    $v = $o.$k
+    if ($null -eq $v) { $out[$k] = $null; continue }
+    if (-not (Test-LsNum $v) -or $v -lt 0 -or $v -gt 1e15) { return $null }
+    $out[$k] = $v
+  }
+  return $out
+}
+
+# An undo record read from disk: is every part exactly what TM Toolset writes?
+# -> '' when it is, else a short reason (never shown with file contents).
+function Test-LsRecord($o) {
+  if (-not (Test-LsKeys $o @('kind', 'v', 'id', 'at', 'app', 'build', 'sid', 'state', 'backAt', 'restore', 'readings', 'rows'))) { return 'keys' }
+  if ($o.kind -cne 'tm-lowspec-undo') { return 'kind' }
+  if (-not (Test-LsInt $o.v) -or $o.v -ne $script:LsVersion) { return 'version' }
+  if ($o.id -isnot [string] -or $o.id -cnotmatch $script:LsIdRe) { return 'id' }
+  # Times are whole seconds since 1970 (UTC): a number, so nothing can ride in on them.
+  foreach ($k in @('at', 'backAt')) {
+    $v = $o.$k
+    if ($k -eq 'backAt' -and $null -eq $v) { continue }
+    if (-not (Test-LsInt $v) -or $v -lt 1600000000 -or $v -gt 4102444800) { return $k }
+  }
+  if ($o.app -isnot [string] -or $o.app -cnotmatch '^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$') { return 'app' }
+  if (-not (Test-LsInt $o.build) -or $o.build -lt 0 -or $o.build -gt 999999) { return 'build' }
+  if ($o.sid -isnot [string] -or $o.sid -cnotmatch $script:LsSidRe) { return 'sid' }
+  if ($o.state -cne 'open' -and $o.state -cne 'back') { return 'state' }
+  if ($null -ne $o.restore) {
+    if (-not (Test-LsKeys $o.restore @('srWasOn', 'switchedOn', 'freqBefore', 'freqSet', 'made'))) { return 'restore' }
+    if ($null -ne $o.restore.srWasOn -and $o.restore.srWasOn -isnot [bool]) { return 'restore' }
+    foreach ($k in @('switchedOn', 'freqSet', 'made')) { if ($o.restore.$k -isnot [bool]) { return 'restore' } }
+    $fb = ConvertTo-LsVal $o.restore.freqBefore
+    if ($null -eq $fb -or ($fb.t -cne 'none' -and $fb.t -cne 'dword')) { return 'restore' }
+  }
+  if (-not (Test-LsKeys $o.readings @('before', 'after'))) { return 'readings' }
+  foreach ($k in @('before', 'after')) {
+    if ($null -ne $o.readings.$k -and $null -eq (ConvertTo-LsReading $o.readings.$k)) { return 'readings' }
+  }
+  if ($null -eq $o.rows -or $o.rows -isnot [array]) { return 'rows' }
+  if (@($o.rows).Count -gt $script:LsMaxRows) { return 'rows' }
+  foreach ($r in @($o.rows)) {
+    $kind = $r.kind
+    $want = $null
+    if ($kind -ceq 'fixed') { $want = @('kind', 'id', 'scope', 'ok', 'madeKey', 'vals') }
+    elseif ($kind -ceq 'startup') { $want = @('kind', 'place', 'name', 'scope', 'ok', 'madeKey', 'vals') }
+    elseif ($kind -ceq 'app') { $want = @('kind', 'app', 'task', 'scope', 'ok', 'madeKey', 'vals') }
+    else { return 'row' }
+    if (-not (Test-LsKeys $r $want)) { return 'row' }
+    if ($r.scope -cne 'machine' -and $r.scope -cne 'user') { return 'row' }
+    if ($r.ok -isnot [bool] -or $r.madeKey -isnot [bool]) { return 'row' }
+    if ($null -eq $r.vals -or $r.vals -isnot [array] -or @($r.vals).Count -lt 1 -or @($r.vals).Count -gt 8) { return 'row' }
+    foreach ($v in @($r.vals)) {
+      if (-not (Test-LsKeys $v @('b', 'a'))) { return 'row' }
+      if ($null -eq (ConvertTo-LsVal $v.b) -or $null -eq (ConvertTo-LsVal $v.a)) { return 'row' }
+    }
+    if ($kind -ceq 'fixed') {
+      if ($r.id -isnot [string]) { return 'row' }
+      $f = Find-LsFixed $r.id
+      if ($null -eq $f -or $f.scope -cne $r.scope -or @($r.vals).Count -ne @($f.vals).Count) { return 'row' }
+      # What we set must be what this file sets: an edited "a" cannot make put back write something else.
+      for ($i = 0; $i -lt @($f.vals).Count; $i++) {
+        if (-not (Test-LsSame (ConvertTo-LsVal @($r.vals)[$i].a) @{ t = $f.vals[$i].t; d = $f.vals[$i].d })) { return 'row' }
+      }
+    } elseif ($kind -ceq 'startup') {
+      if ($r.place -isnot [string]) { return 'row' }
+      $p = Find-LsPlace $r.place
+      if ($null -eq $p -or $p.scope -cne $r.scope -or -not (Test-LsName $r.name) -or @($r.vals).Count -ne 1) { return 'row' }
+      $v = @($r.vals)[0]
+      if (-not (Test-LsSame (ConvertTo-LsVal $v.a) @{ t = 'bin'; d = $script:LsOffBytes })) { return 'row' }
+      # Before: no entry at all, or Windows' own 12 bytes.
+      $b = ConvertTo-LsVal $v.b
+      if ($b.t -cne 'none' -and -not ($b.t -ceq 'bin' -and $b.d.Length -eq 24)) { return 'row' }
+    } else {
+      if ($r.app -isnot [string] -or $r.task -isnot [string]) { return 'row' }
+      if ($null -eq (Find-LsApp $r.app) -or $r.task -cnotmatch $script:LsTaskRe -or $r.scope -cne 'user' -or @($r.vals).Count -ne 1) { return 'row' }
+      $v = @($r.vals)[0]
+      if (-not (Test-LsSame (ConvertTo-LsVal $v.a) @{ t = 'dword'; d = 1 })) { return 'row' }
+      $b = ConvertTo-LsVal $v.b
+      if ($b.t -cne 'dword' -or $b.d -gt 4) { return 'row' }
+    }
+  }
+  return ''
+}
+
+# A validated record -> plain hashtables (so it can be changed and written again).
+function ConvertTo-LsRecord($o) {
+  $rec = [ordered]@{ kind = 'tm-lowspec-undo'; v = $script:LsVersion; id = $o.id; at = [long]$o.at; app = $o.app; build = [int]$o.build; sid = $o.sid; state = $o.state; backAt = $o.backAt; restore = $null; readings = [ordered]@{ before = (ConvertTo-LsReading $o.readings.before); after = (ConvertTo-LsReading $o.readings.after) }; rows = @() }
+  if ($null -ne $o.restore) {
+    $rec.restore = [ordered]@{ srWasOn = $o.restore.srWasOn; switchedOn = $o.restore.switchedOn; freqBefore = (ConvertTo-LsVal $o.restore.freqBefore); freqSet = $o.restore.freqSet; made = $o.restore.made }
+  }
+  $rows = @()
+  foreach ($r in @($o.rows)) {
+    $row = [ordered]@{ kind = $r.kind }
+    if ($r.kind -ceq 'fixed') { $row.id = $r.id }
+    elseif ($r.kind -ceq 'startup') { $row.place = $r.place; $row.name = $r.name }
+    else { $row.app = $r.app; $row.task = $r.task }
+    $row.scope = $r.scope; $row.ok = $r.ok; $row.madeKey = $r.madeKey
+    $vals = @()
+    foreach ($v in @($r.vals)) { $vals += [ordered]@{ b = (ConvertTo-LsVal $v.b); a = (ConvertTo-LsVal $v.a) } }
+    $row.vals = @($vals)
+    $rows += $row
+  }
+  $rec.rows = @($rows)
+  return $rec
+}
+
+function ConvertTo-LsJson($rec) { return (ConvertTo-Json -InputObject $rec -Depth 8 -Compress) }
+
+# Text from a file -> a checked record, or @{ error = reason }.
+function Read-LsRecordText([string]$Text) {
+  if ($null -eq $Text -or $Text.Length -gt $script:LsMaxFile) { return @{ error = 'size' } }
+  $o = $null
+  try { $o = ConvertFrom-Json -InputObject $Text } catch { return @{ error = 'json' } }
+  $why = ''
+  try { $why = Test-LsRecord $o } catch { $why = 'shape' }
+  if ($why -ne '') { return @{ error = $why } }
+  return @{ record = (ConvertTo-LsRecord $o) }
+}
+
+# The file name of a program from a start-up command line. Only the name
+# leaves this function: the folders (which can hold an account name) do not.
+function Get-LsExeLeaf([string]$Cmd) {
+  if ([string]::IsNullOrWhiteSpace($Cmd)) { return '' }
+  $c = $Cmd.Trim()
+  $path = ''
+  if ($c.StartsWith('"')) {
+    $end = $c.IndexOf('"', 1)
+    if ($end -gt 1) { $path = $c.Substring(1, $end - 1) }
+  }
+  if ($path -eq '') {
+    $m = [regex]::Match($c, '^(.*?\.(exe|com|bat|cmd|scr))(\s|$)', 'IgnoreCase')
+    if ($m.Success) { $path = $m.Groups[1].Value } else { $path = ($c -split '\s+')[0] }
+  }
+  $leaf = ($path -split '[\\/]')[-1]
+  if ($leaf.Length -gt 64 -or $leaf -match '[\x00-\x1f"<>|:*?]') { return '' }
+  return $leaf.ToLowerInvariant()
+}
+
+# The full path of that program (kept inside this script, to look up who made it).
+function Get-LsExePath([string]$Cmd) {
+  if ([string]::IsNullOrWhiteSpace($Cmd)) { return '' }
+  $c = $Cmd.Trim()
+  if ($c.StartsWith('"')) {
+    $end = $c.IndexOf('"', 1)
+    if ($end -gt 1) { return $c.Substring(1, $end - 1) }
+  }
+  $m = [regex]::Match($c, '^(.*?\.(exe|com|bat|cmd|scr))(\s|$)', 'IgnoreCase')
+  if ($m.Success) { return $m.Groups[1].Value }
+  return ''
+}
+
+# Windows' on/off entry for a start-up item: no entry, or an even first byte, means on.
+function Test-LsStartupOn($Val) {
+  if ($null -eq $Val -or $Val.t -ceq 'none') { return $true }
+  if ($Val.t -cne 'bin' -or $Val.d.Length -lt 2) { return $true }
+  $b0 = [Convert]::ToByte($Val.d.Substring(0, 2), 16)
+  return (($b0 -band 1) -eq 0)
+}
+
+# hdd | ssd | emmc | sd, or '' when Windows does not say.
+function Get-LsDriveKind($Media, $Bus, $Spindle) {
+  if ($Bus -eq 13) { return 'emmc' }
+  if ($Bus -eq 12) { return 'sd' }
+  if ($Media -eq 4 -or $Media -eq 5) { return 'ssd' }
+  if ($Media -eq 3) { return 'hdd' }
+  if ($null -ne $Spindle -and $Spindle -ge 1 -and $Spindle -le 100000) { return 'hdd' }
+  return ''
+}
+
+# Windows' own record of the last start, if it is the start this PC is on now.
+# $Events: @{ bootStart = [datetime] (UTC); bootMs = n }. -> seconds, or $null.
+function Select-LsBootRecord($Events, $BootAt) {
+  if ($null -eq $BootAt) { return $null }
+  foreach ($e in @($Events)) {
+    if ($null -eq $e -or $null -eq $e.bootStart) { continue }
+    $gap = [Math]::Abs(($e.bootStart - $BootAt).TotalSeconds)
+    if ($gap -le 180 -and $e.bootMs -gt 0 -and $e.bootMs -lt 3600000) { return [Math]::Round($e.bootMs / 1000) }
+  }
+  return $null
+}
+
+# ---- Windows only: thin readers (each one is swapped out in the tests) ------------
+
+# -> @(@{ n = name without .exe, lower case; ws = bytes; win = has a window; sess = session })
+function Get-LsProcs {
+  $out = @()
+  foreach ($p in @(Get-Process -ErrorAction SilentlyContinue)) {
+    try { $out += @{ n = ([string]$p.ProcessName).ToLowerInvariant(); ws = [long]$p.WorkingSet64; win = ($p.MainWindowHandle -ne [IntPtr]::Zero); sess = [int]$p.SessionId; id = [int]$p.Id } } catch { }
+  }
+  return $out
+}
+
+# The person signed in at the screen TM Toolset is on: the owner of Explorer in
+# our own session. -> @{ sid; signInAt (UTC datetime) } with $null for what is not known.
+function Get-LsDesktopUser {
+  $res = @{ sid = $null; signInAt = $null }
+  try {
+    $mine = (Get-Process -Id $PID).SessionId
+    $ex = @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" -ErrorAction Stop | Where-Object { $_.SessionId -eq $mine } | Sort-Object CreationDate)
+    if ($ex.Count -gt 0) {
+      $own = Invoke-CimMethod -InputObject $ex[0] -MethodName GetOwnerSid -ErrorAction Stop
+      if ($own.Sid -cmatch $script:LsSidRe) { $res.sid = [string]$own.Sid }
+      if ($ex[0].CreationDate) { $res.signInAt = ([datetime]$ex[0].CreationDate).ToUniversalTime() }
+    }
+  } catch { }
+  return $res
+}
+
+# How many people are signed in: sessions with their own Explorer.
+function Get-LsPeople {
+  try {
+    $s = @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" -ErrorAction Stop | ForEach-Object { $_.SessionId } | Sort-Object -Unique)
+    return $s.Count
+  } catch { return $null }
+}
+
+function Get-LsBuild {
+  try { return [int](Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).BuildNumber } catch { return 0 }
+}
+
+# -> @{ domain; entra; mdm }: each $true, $false, or $null for not known.
+function Get-LsManaged {
+  $m = @{ domain = $null; entra = $null; mdm = $null }
+  try { $m.domain = [bool](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).PartOfDomain } catch { }
+  try {
+    $j = Reg-List 'HKLM' 'SYSTEM\CurrentControlSet\Control\CloudDomainJoin\JoinInfo'
+    $m.entra = ($null -ne $j -and @($j.keys).Count -gt 0)
+  } catch { }
+  try {
+    $e = Reg-List 'HKLM' 'SOFTWARE\Microsoft\Enrollments'
+    $hit = $false
+    if ($null -ne $e) {
+      foreach ($k in @($e.keys)) {
+        $pv = Reg-Get 'HKLM' ('SOFTWARE\Microsoft\Enrollments\' + $k) 'ProviderID'
+        if ($pv.t -eq 'sz' -and $pv.d -ne '') { $hit = $true }
+      }
+    }
+    $m.mdm = $hit
+  } catch { }
+  return $m
+}
+
+function Test-LsIsManaged($m) { return ($m.domain -eq $true -or $m.entra -eq $true -or $m.mdm -eq $true) }
+
+# Windows needs a restart to finish an update?
+function Get-LsPendingRestart {
+  try {
+    if (Reg-KeyExists 'HKLM' 'SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') { return $true }
+    if (Reg-KeyExists 'HKLM' 'SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') { return $true }
+    return $false
+  } catch { return $null }
+}
+
+function Get-LsSystemRestoreOn {
+  try {
+    $v = Reg-Get 'HKLM' 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore' 'RPSessionInterval'
+    if ($v.t -eq 'dword') { return ($v.d -ge 1) }
+    return $null
+  } catch { return $null }
+}
+
+function Set-LsSystemRestore([bool]$On) {
+  $drive = $env:SystemDrive + '\'
+  if ($On) { Enable-ComputerRestore -Drive $drive -ErrorAction Stop } else { Disable-ComputerRestore -Drive $drive -ErrorAction Stop }
+}
+
+function New-LsRestorePoint {
+  $before = 0
+  try { $before = [int](@(Get-ComputerRestorePoint -ErrorAction Stop | ForEach-Object { $_.SequenceNumber }) | Measure-Object -Maximum).Maximum } catch { $before = -1 }
+  Checkpoint-Computer -Description $script:LsRestoreName -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop
+  if ($before -ge 0) {
+    $after = -1
+    try { $after = [int](@(Get-ComputerRestorePoint -ErrorAction Stop | ForEach-Object { $_.SequenceNumber }) | Measure-Object -Maximum).Maximum } catch { $after = -1 }
+    if ($after -ge 0 -and $after -le $before) { throw 'Windows did not make a new restore point.' }
+  }
+}
+
+# The undo records' folder: only administrators and Windows itself can write to it.
+function Get-LsFolder { return (Join-Path $env:ProgramData 'TM Toolset\lowspec') }
+
+function New-LsFolder {
+  $dir = Get-LsFolder
+  if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+  $acl = New-Object System.Security.AccessControl.DirectorySecurity
+  $acl.SetAccessRuleProtection($true, $false)
+  $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+  $none = [System.Security.AccessControl.PropagationFlags]::None
+  foreach ($who in @('S-1-5-32-544', 'S-1-5-18')) {
+    $id = New-Object System.Security.Principal.SecurityIdentifier($who)
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($id, 'FullControl', $inherit, $none, 'Allow')))
+  }
+  $users = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-545')
+  $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($users, 'ReadAndExecute', $inherit, $none, 'Allow')))
+  $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')))
+  Set-Acl -LiteralPath $dir -AclObject $acl
+  return $dir
+}
+
+function Save-LsRecord($Rec) {
+  $dir = Get-LsFolder
+  $file = Join-Path $dir ($Rec.id + '.json')
+  $tmp = $file + '.new'
+  [System.IO.File]::WriteAllText($tmp, (ConvertTo-LsJson $Rec), (New-Object System.Text.UTF8Encoding($false)))
+  if (Test-Path -LiteralPath $file) { [System.IO.File]::Delete($file) }
+  [System.IO.File]::Move($tmp, $file)
+}
+
+function Remove-LsRecord($Rec) {
+  $file = Join-Path (Get-LsFolder) ($Rec.id + '.json')
+  if (Test-Path -LiteralPath $file) { [System.IO.File]::Delete($file) }
+}
+
+# One record by its id. The id is checked, and the file is always inside our folder.
+function Read-LsRecord([string]$Id) {
+  if ($Id -cnotmatch $script:LsIdRe) { return @{ error = 'id' } }
+  $file = Join-Path (Get-LsFolder) ($Id + '.json')
+  if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return @{ error = 'missing' } }
+  $info = Get-Item -LiteralPath $file -Force
+  if ($info.Length -gt $script:LsMaxFile) { return @{ error = 'size' } }
+  if ($info.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { return @{ error = 'link' } }
+  $r = Read-LsRecordText ([System.IO.File]::ReadAllText($file))
+  if ($r.record -and $r.record.id -cne $Id) { return @{ error = 'id' } }
+  return $r
+}
+
+# Every readable record, newest first: @(@{ id; at; state; rows })
+function Get-LsRecords {
+  $out = @()
+  $dir = Get-LsFolder
+  if (-not (Test-Path -LiteralPath $dir)) { return $out }
+  foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter 'ls-*.json' -File -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 50)) {
+    $r = Read-LsRecord ($f.BaseName)
+    if ($r.record) { $out += @{ id = $r.record.id; at = $r.record.at; state = $r.record.state; rows = @($r.record.rows).Count } }
+  }
+  return $out
+}
+
+# Shortcuts in a Startup folder: @(@{ name = 'Thing.lnk'; target = full path or '' })
+function Get-LsFolderLinks([string]$Dir) {
+  $out = @()
+  if ([string]::IsNullOrEmpty($Dir) -or -not (Test-Path -LiteralPath $Dir)) { return $out }
+  $sh = $null
+  try { $sh = New-Object -ComObject WScript.Shell } catch { $sh = $null }
+  foreach ($f in @(Get-ChildItem -LiteralPath $Dir -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'desktop.ini' } | Select-Object -First 40)) {
+    $target = ''
+    if ($sh -and $f.Extension -ieq '.lnk') { try { $target = [string]$sh.CreateShortcut($f.FullName).TargetPath } catch { $target = '' } }
+    elseif ($f.Extension -ine '.lnk') { $target = $f.FullName }
+    $out += @{ name = $f.Name; target = $target }
+  }
+  return $out
+}
+
+function Get-LsStartupFolder([string]$Place, [string]$Sid) {
+  if ($Place -eq 'mfolder') { return (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\StartUp') }
+  $v = Reg-Get 'HKU' ($Sid + '\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders') 'Startup'
+  if ($v.t -eq 'sz') { return $v.d }
+  return ''
+}
+
+# Who made a program, and what it calls itself. The path stays in here.
+function Get-LsFileInfo([string]$Path) {
+  $r = @{ company = ''; product = '' }
+  try {
+    if ($Path -and (Test-Path -LiteralPath $Path -PathType Leaf)) {
+      $vi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($Path)
+      $r.company = [string]$vi.CompanyName
+      $r.product = [string]$vi.FileDescription
+      if ([string]::IsNullOrWhiteSpace($r.product)) { $r.product = [string]$vi.ProductName }
+    }
+  } catch { }
+  return $r
+}
+
+function Get-LsCommand([string]$Root, [string]$Sub, [string]$Name) {
+  # The command line itself: read here, never returned and never recorded.
+  $base = Open-LsBase $Root
+  try {
+    $key = $base.OpenSubKey($Sub, $false)
+    if ($null -eq $key) { return '' }
+    try { return [string]$key.GetValue($Name, '') } finally { $key.Close() }
+  } finally { $base.Close() }
+}
+
+# ---- shared logic (runs against the registry functions above) --------------------
+
+function Limit-LsText([string]$s, [int]$max) {
+  if ($null -eq $s) { return '' }
+  $t = ($s -replace '[\x00-\x1f]', ' ').Trim()
+  if ($t.Length -gt $max) { $t = $t.Substring(0, $max) }
+  return $t
+}
+
+# Every start-up entry in Windows' own lists, for all users and for this person.
+function Get-LsStartup([string]$Sid, $Procs) {
+  $out = @()
+  foreach ($p in $script:LsPlaces) {
+    if ($p.scope -eq 'user' -and $Sid -cnotmatch $script:LsSidRe) { continue }
+    $root = 'HKLM'; $pre = ''
+    if ($p.scope -eq 'user') { $root = 'HKU'; $pre = $Sid + '\' }
+    $entries = @()
+    try {
+      if ($p.run -ne '') {
+        $l = Reg-List $root ($pre + $p.run)
+        if ($null -ne $l) {
+          foreach ($n in @($l.values)) {
+            if (-not (Test-LsName $n)) { continue }
+            $cmd = Get-LsCommand $root ($pre + $p.run) $n
+            $entries += @{ name = $n; exe = (Get-LsExeLeaf $cmd); path = (Get-LsExePath $cmd) }
+          }
+        }
+      } else {
+        foreach ($f in @(Get-LsFolderLinks (Get-LsStartupFolder $p.place $Sid))) {
+          if (-not (Test-LsName $f.name)) { continue }
+          $leaf = ''
+          if ($f.target) { $leaf = (($f.target -split '[\\/]')[-1]).ToLowerInvariant() }
+          $entries += @{ name = $f.name; exe = $leaf; path = $f.target }
+        }
+      }
+    } catch { continue }
+    foreach ($e in ($entries | Select-Object -First 60)) {
+      $val = @{ t = 'none' }
+      try { $val = Reg-Get $root ($pre + $p.ok) $e.name } catch { }
+      $info = Get-LsFileInfo ([Environment]::ExpandEnvironmentVariables([string]$e.path))
+      $ws = 0; $running = $false; $count = 0
+      $pn = ($e.exe -replace '\.exe$', '')
+      if ($pn -ne '') {
+        foreach ($pr in @($Procs)) { if ($pr.n -eq $pn) { $running = $true; $count++; $ws += $pr.ws } }
+      }
+      $label = Limit-LsText $info.product 60
+      if ($label -eq '') { $label = Limit-LsText (($e.name -replace '\.lnk$', '')) 60 }
+      $out += [ordered]@{
+        place = $p.place; scope = $p.scope; name = $e.name; label = $label; exe = $e.exe
+        company = (Limit-LsText $info.company 60); on = (Test-LsStartupOn $val); known = ($val.t -eq 'none' -or ($val.t -eq 'bin' -and ([string]$val.d).Length -eq 24))
+        running = $running; procs = $count; wsMB = [Math]::Round($ws / 1MB)
+      }
+    }
+  }
+  return $out
+}
+
+# off: every value is as TM Toolset sets it. on: none is. mixed: some are.
+function Get-LsFixedState($f, [string]$Sid) {
+  $t = Get-LsTargets @{ kind = 'fixed'; id = $f.id } $Sid
+  if ($null -eq $t) { return 'unknown' }
+  $same = 0
+  foreach ($i in $t.items) {
+    $cur = $null
+    try { $cur = Reg-Get $i.root $i.sub $i.name } catch { return 'unknown' }
+    if (Test-LsSame $cur $i.want) { $same++ }
+  }
+  if ($same -eq @($t.items).Count) { return 'off' }
+  if ($same -eq 0) { return 'on' }
+  return 'mixed'
+}
+
+# Are there settings of someone else's in the same policy key?
+function Test-LsOtherPolicy($f) {
+  if ($f.scope -ne 'machine') { return $false }
+  $ours = @($f.vals | ForEach-Object { $_.name })
+  $l = $null
+  try { $l = Reg-List 'HKLM' $f.vals[0].sub } catch { return $false }
+  if ($null -eq $l) { return $false }
+  if (@($l.keys).Count -gt 0) { return $true }
+  foreach ($n in @($l.values)) { if ($ours -notcontains $n) { return $true } }
+  return $false
+}
+
+function Get-LsAppRows([string]$Sid) {
+  $out = @()
+  if ($Sid -cnotmatch $script:LsSidRe) { return $out }
+  foreach ($a in $script:LsApps) {
+    $parent = $Sid + '_Classes\' + $script:LsAppRoot + '\' + $a.pfn
+    $l = $null
+    try { $l = Reg-List 'HKU' $parent } catch { continue }
+    if ($null -eq $l) { continue }
+    foreach ($task in @($l.keys)) {
+      if ($task -cnotmatch $script:LsTaskRe) { continue }
+      $v = $null
+      try { $v = Reg-Get 'HKU' ($parent + '\' + $task) 'State' } catch { continue }
+      if ($v.t -ne 'dword') { continue }
+      $out += [ordered]@{ app = $a.app; task = $task; state = [int]$v.d }
+    }
+  }
+  return $out
+}
+
+# Is this folder of the person's kept in OneDrive? $true, $false, or $null.
+function Get-LsOneDrive([string]$Sid) {
+  $r = [ordered]@{ desktop = $null; documents = $null; pictures = $null }
+  if ($Sid -cnotmatch $script:LsSidRe) { return $r }
+  $sub = $Sid + '\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'
+  $map = @{ desktop = 'Desktop'; documents = 'Personal'; pictures = 'My Pictures' }
+  foreach ($k in @('desktop', 'documents', 'pictures')) {
+    try {
+      $v = Reg-Get 'HKU' $sub $map[$k]
+      if ($v.t -eq 'sz') { $r[$k] = [bool]($v.d -match '(?i)\\OneDrive( - [^\\]*)?(\\|$)') }
+    } catch { }
+  }
+  return $r
+}
+
+function Get-LsBrowsers($Procs) {
+  $out = @()
+  foreach ($b in $script:LsBrowsers) {
+    $n = 0; $w = 0; $ws = 0
+    foreach ($p in @($Procs)) { if ($p.n -eq $b) { $n++; $ws += $p.ws; if ($p.win) { $w++ } } }
+    $out += [ordered]@{ exe = $b; procs = $n; windows = $w; wsMB = [Math]::Round($ws / 1MB) }
+  }
+  return $out
+}
+
+function Get-LsUnix([datetime]$When) {
+  return [long][Math]::Floor(($When.ToUniversalTime() - (New-Object datetime 1970, 1, 1, 0, 0, 0, ([DateTimeKind]::Utc))).TotalSeconds)
+}
+
+# What a few named Windows extras hold right now: @(@{ id; procs; mb })
+$script:LsUsing = @(
+  @{ id = 'widgets'; names = @('widgets', 'widgetservice') },
+  @{ id = 'feeds'; names = @('widgets', 'widgetservice') },
+  @{ id = 'edge-bg'; names = @('msedge') },
+  @{ id = 'chrome-bg'; names = @('chrome') },
+  @{ id = 'app-copilot'; names = @('copilot') },
+  @{ id = 'app-teams'; names = @('ms-teams') },
+  @{ id = 'app-teams-old'; names = @('teams') },
+  @{ id = 'app-phonelink'; names = @('phoneexperiencehost', 'yourphone') }
+)
+function Get-LsUsing($Procs) {
+  $out = @()
+  foreach ($u in $script:LsUsing) {
+    $n = 0; $ws = 0
+    foreach ($p in @($Procs)) { if ($u.names -contains $p.n) { $n++; $ws += $p.ws } }
+    $out += [ordered]@{ id = $u.id; procs = $n; mb = [Math]::Round($ws / 1MB) }
+  }
+  return $out
+}
+
+function New-LsId([datetime]$Now) {
+  return ('ls-' + $Now.ToString('yyyyMMdd-HHmmss') + '-' + ('{0:x4}' -f (Get-Random -Minimum 0 -Maximum 65536)))
+}
+
+# The plan from TM Toolset, checked. -> @{ plan } or @{ error }.
+function Read-LsPlan([string]$B64) {
+  $o = $null
+  try { $o = ConvertFrom-Json -InputObject ([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($B64))) } catch { return @{ error = 'plan' } }
+  if (-not (Test-LsKeys $o @('v', 'sid', 'app', 'restorePoint', 'reading', 'rows'))) { return @{ error = 'plan' } }
+  if ($o.v -ne $script:LsVersion -or $o.sid -isnot [string] -or $o.sid -cnotmatch $script:LsSidRe) { return @{ error = 'plan' } }
+  if ($o.app -isnot [string] -or $o.app -cnotmatch '^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$') { return @{ error = 'plan' } }
+  if ($o.restorePoint -isnot [bool]) { return @{ error = 'plan' } }
+  $reading = $null
+  if ($null -ne $o.reading) { $reading = ConvertTo-LsReading $o.reading; if ($null -eq $reading) { return @{ error = 'plan' } } }
+  if ($null -eq $o.rows -or @($o.rows).Count -lt 1 -or @($o.rows).Count -gt $script:LsMaxRows) { return @{ error = 'plan' } }
+  $rows = @()
+  $seen = @{}
+  foreach ($r in @($o.rows)) {
+    $row = $null
+    if ($r.kind -ceq 'fixed' -and (Test-LsKeys $r @('kind', 'id'))) { $row = @{ kind = 'fixed'; id = $r.id } }
+    elseif ($r.kind -ceq 'startup' -and (Test-LsKeys $r @('kind', 'id', 'place', 'name'))) { $row = @{ kind = 'startup'; id = $r.id; place = $r.place; name = $r.name } }
+    elseif ($r.kind -ceq 'app' -and (Test-LsKeys $r @('kind', 'id', 'app', 'task'))) { $row = @{ kind = 'app'; id = $r.id; app = $r.app; task = $r.task } }
+    if ($null -eq $row -or $row.id -isnot [string] -or $row.id -cnotmatch '^[a-z0-9-]{1,40}$' -or $seen.ContainsKey($row.id)) { return @{ error = 'plan' } }
+    $seen[$row.id] = $true
+    $rows += $row
+  }
+  return @{ plan = @{ sid = $o.sid; app = $o.app; restorePoint = $o.restorePoint; reading = $reading; rows = $rows } }
+}
+
+function Write-LsVal($Item, $Val) {
+  if ($Val.t -ceq 'none') { Reg-Del $Item.root $Item.sub $Item.name } else { Reg-Set $Item.root $Item.sub $Item.name $Val }
+}
+
+# Make the chosen changes. $Ctx: @{ sid (the person at the screen now); managed; build; now (UTC) }
+function Invoke-LsApply($Plan, $Ctx) {
+  $results = @()
+  $work = @()
+  # 1. Read how every chosen setting is now. Nothing is written in this step.
+  foreach ($r in $Plan.rows) {
+    $t = $null
+    try { $t = Get-LsTargets $r $Plan.sid } catch { $t = $null }
+    if ($null -eq $t) { $results += [ordered]@{ id = $r.id; result = 'refused'; why = 'invalid' }; continue }
+    if ($t.scope -eq 'machine' -and $Ctx.managed) { $results += [ordered]@{ id = $r.id; result = 'refused'; why = 'managed' }; continue }
+    if ($r.kind -eq 'startup') {
+      # The entry must still be in the start-up list it was found in.
+      $there = $false
+      try { foreach ($e in @(Get-LsStartup $Plan.sid @())) { if ($e.place -ceq $r.place -and $e.name -ceq $r.name) { $there = $true } } } catch { $there = $false }
+      if (-not $there) { $results += [ordered]@{ id = $r.id; result = 'refused'; why = 'missing' }; continue }
+    }
+    $vals = @(); $bad = $false; $same = 0; $madeKey = $false
+    foreach ($i in $t.items) {
+      $cur = $null
+      try { $cur = Reg-Get $i.root $i.sub $i.name } catch { $bad = $true; break }
+      $clean = ConvertTo-LsVal $cur
+      if ($null -eq $clean) { $bad = $true; break }
+      if (Test-LsSame $clean $i.want) { $same++ }
+      $vals += [ordered]@{ b = $clean; a = $i.want }
+    }
+    if ($bad) { $results += [ordered]@{ id = $r.id; result = 'refused'; why = 'unexpected' }; continue }
+    if ($same -eq @($t.items).Count) { $results += [ordered]@{ id = $r.id; result = 'already'; why = '' }; continue }
+    if ($r.kind -eq 'fixed' -and $t.scope -eq 'machine') {
+      try { $madeKey = -not (Reg-KeyExists $t.items[0].root $t.items[0].sub) } catch { $madeKey = $false }
+    }
+    $row = [ordered]@{ kind = $r.kind }
+    if ($r.kind -eq 'fixed') { $row.id = $r.id } elseif ($r.kind -eq 'startup') { $row.place = $r.place; $row.name = $r.name } else { $row.app = $r.app; $row.task = $r.task }
+    $row.scope = $t.scope; $row.ok = $false; $row.madeKey = $madeKey; $row.vals = @($vals)
+    $work += @{ id = $r.id; row = $row; items = $t.items }
+  }
+  $restore = [ordered]@{ asked = [bool]$Plan.restorePoint; made = $false; switchedOn = $false; wasOn = $null; error = '' }
+  if ($work.Count -eq 0) { return [ordered]@{ ok = $true; record = $null; rows = @($results); restore = $restore; stopped = '' } }
+
+  # 2. The undo record, before anything is changed (the restore point included).
+  $rec = [ordered]@{ kind = 'tm-lowspec-undo'; v = $script:LsVersion; id = (New-LsId $Ctx.now); at = (Get-LsUnix $Ctx.now); app = $Plan.app; build = [int]$Ctx.build; sid = $Plan.sid; state = 'open'; backAt = $null; restore = $null; readings = [ordered]@{ before = $Plan.reading; after = $null }; rows = @($work | ForEach-Object { $_.row }) }
+  $freqRoot = 'HKLM'; $freqSub = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'; $freqName = 'SystemRestorePointCreationFrequency'
+  if ($Plan.restorePoint) {
+    $srOn = Get-LsSystemRestoreOn
+    $fb = @{ t = 'none' }
+    try { $fb = ConvertTo-LsVal (Reg-Get $freqRoot $freqSub $freqName) } catch { $fb = $null }
+    if ($null -eq $fb -or ($fb.t -cne 'none' -and $fb.t -cne 'dword')) { $fb = @{ t = 'none' } }
+    $restore.wasOn = $srOn
+    $rec.restore = [ordered]@{ srWasOn = $srOn; switchedOn = $false; freqBefore = $fb; freqSet = $false; made = $false }
+  }
+  try { New-LsFolder | Out-Null; Save-LsRecord $rec } catch {
+    return [ordered]@{ ok = $false; record = $null; rows = @($results); restore = $restore; stopped = 'record' }
+  }
+  Step @{ c = 'record' }
+
+  # 3. The restore point, with its two side effects written into the record first.
+  if ($Plan.restorePoint) {
+    $failed = ''
+    try {
+      if ($restore.wasOn -ne $true) {
+        $rec.restore.switchedOn = $true; Save-LsRecord $rec
+        Set-LsSystemRestore $true
+        $restore.switchedOn = $true
+        Step @{ c = 'sr-on' }
+      } else { Step @{ c = 'sr-already' } }
+      $rec.restore.freqSet = $true; Save-LsRecord $rec
+      Reg-Set $freqRoot $freqSub $freqName @{ t = 'dword'; d = 0 }
+      New-LsRestorePoint
+      $rec.restore.made = $true
+      $restore.made = $true
+    } catch { $failed = 'restore' }
+    # The "one a day" setting goes straight back, whether or not the point was made.
+    try {
+      if ($rec.restore.freqSet) {
+        $cur = ConvertTo-LsVal (Reg-Get $freqRoot $freqSub $freqName)
+        if ($null -ne $cur -and (Test-LsSame $cur @{ t = 'dword'; d = 0 }) -and -not (Test-LsSame $cur $rec.restore.freqBefore)) {
+          Write-LsVal @{ root = $freqRoot; sub = $freqSub; name = $freqName } $rec.restore.freqBefore
+        }
+        $rec.restore.freqSet = $false
+      }
+    } catch { }
+    if ($failed -ne '') {
+      # No restore point: stop here, with nothing changed.
+      try { if ($restore.switchedOn) { Set-LsSystemRestore $false; $restore.switchedOn = $false; $rec.restore.switchedOn = $false } } catch { }
+      $restore.error = 'failed'
+      try { if (-not $rec.restore.switchedOn -and -not $rec.restore.freqSet) { Remove-LsRecord $rec } else { $rec.rows = @(); Save-LsRecord $rec } } catch { }
+      Step @{ c = 'rp-failed' }
+      return [ordered]@{ ok = $true; record = $null; rows = @($results); restore = $restore; stopped = 'restore' }
+    }
+    try { Save-LsRecord $rec } catch { }
+    Step @{ c = 'rp-made' }
+  }
+
+  # 4. Each change: write, read back. One that Windows refuses goes back and out of the record.
+  foreach ($w in $work) {
+    $written = @(); $okRow = $true
+    for ($n = 0; $n -lt @($w.items).Count; $n++) {
+      $i = $w.items[$n]
+      $before = @($w.row.vals)[$n].b
+      if (Test-LsSame $before $i.want) { continue }
+      try {
+        Reg-Set $i.root $i.sub $i.name $i.want
+        $written += $n
+        $back = ConvertTo-LsVal (Reg-Get $i.root $i.sub $i.name)
+        if (-not (Test-LsSame $back $i.want)) { $okRow = $false; break }
+      } catch { $okRow = $false; break }
+    }
+    if ($okRow) {
+      $w.row.ok = $true
+      try { Save-LsRecord $rec } catch { }
+      $results += [ordered]@{ id = $w.id; result = 'done'; why = '' }
+      Step @{ c = 'row'; id = $w.id; r = 'done' }
+    } else {
+      foreach ($n in $written) {
+        $i = $w.items[$n]
+        try { Write-LsVal $i @($w.row.vals)[$n].b } catch { }
+      }
+      if ($w.row.madeKey) { try { Reg-DelKeyIfEmpty $w.items[0].root $w.items[0].sub } catch { } }
+      $rec.rows = @($rec.rows | Where-Object { -not [object]::ReferenceEquals($_, $w.row) })
+      try { Save-LsRecord $rec } catch { }
+      $results += [ordered]@{ id = $w.id; result = 'refused'; why = 'windows' }
+      Step @{ c = 'row'; id = $w.id; r = 'refused' }
+    }
+  }
+  $kept = @($rec.rows).Count
+  if ($kept -eq 0 -and ($null -eq $rec.restore -or -not $rec.restore.switchedOn)) {
+    try { Remove-LsRecord $rec } catch { }
+    return [ordered]@{ ok = $true; record = $null; rows = @($results); restore = $restore; stopped = '' }
+  }
+  return [ordered]@{ ok = $true; record = $rec.id; rows = @($results); restore = $restore; stopped = '' }
+}
+
+# The words a row is known by on screen: which setting it is, never where it is.
+function Get-LsRowRef($Row) {
+  if ($Row.kind -ceq 'fixed') { return [ordered]@{ kind = 'fixed'; id = $Row.id; scope = $Row.scope } }
+  if ($Row.kind -ceq 'startup') { return [ordered]@{ kind = 'startup'; place = $Row.place; name = $Row.name; scope = $Row.scope } }
+  return [ordered]@{ kind = 'app'; app = $Row.app; task = $Row.task; scope = $Row.scope }
+}
+
+# Put one record back. Still as we left it: goes back. Already back: nothing
+# to do. Anything else: left alone and listed.
+function Invoke-LsPutBack($Rec, $Ctx) {
+  $out = @()
+  $sidLoaded = $true
+  try { $sidLoaded = Reg-KeyExists 'HKU' $Rec.sid } catch { $sidLoaded = $false }
+  foreach ($r in @($Rec.rows)) {
+    $ref = Get-LsRowRef $r
+    if ($r.scope -ceq 'user' -and -not $sidLoaded) { $ref.result = 'left'; $ref.why = 'signed-out'; $out += $ref; continue }
+    $t = $null
+    try { $t = Get-LsTargets $r $Rec.sid } catch { $t = $null }
+    if ($null -eq $t -or @($t.items).Count -ne @($r.vals).Count) { $ref.result = 'left'; $ref.why = 'changed'; $out += $ref; continue }
+    $ours = @(); $changed = $false; $onAgain = $false
+    for ($n = 0; $n -lt @($t.items).Count; $n++) {
+      $i = $t.items[$n]; $v = @($r.vals)[$n]
+      $cur = $null
+      try { $cur = ConvertTo-LsVal (Reg-Get $i.root $i.sub $i.name) } catch { $cur = $null }
+      if ($null -eq $cur) { $changed = $true; continue }
+      if (Test-LsSame $cur $v.b) { continue }
+      if (Test-LsSame $cur $i.want) { $ours += $n; continue }
+      $changed = $true
+      if ($r.kind -ceq 'startup' -and (Test-LsStartupOn $cur)) { $onAgain = $true }
+    }
+    if ($changed) { $ref.result = 'left'; $ref.why = 'changed'; if ($onAgain) { $ref.why = 'on-again' }; $out += $ref; continue }
+    if ($ours.Count -eq 0) { $ref.result = 'already'; $ref.why = ''; $out += $ref; continue }
+    $okRow = $true
+    foreach ($n in $ours) {
+      $i = $t.items[$n]; $v = @($r.vals)[$n]
+      try {
+        Write-LsVal $i $v.b
+        $back = ConvertTo-LsVal (Reg-Get $i.root $i.sub $i.name)
+        if (-not (Test-LsSame $back $v.b)) { $okRow = $false }
+      } catch { $okRow = $false }
+    }
+    if ($okRow -and $r.madeKey -and $r.kind -ceq 'fixed') { try { Reg-DelKeyIfEmpty $t.items[0].root $t.items[0].sub } catch { } }
+    if ($okRow) { $ref.result = 'back'; $ref.why = '' } else { $ref.result = 'left'; $ref.why = 'windows' }
+    if ($r.kind -ceq 'fixed') { $f = Find-LsFixed $r.id; $ref.other = (Test-LsOtherPolicy $f) }
+    $out += $ref
+  }
+  # The restore point's two side effects.
+  $restore = [ordered]@{ freq = 'none'; systemRestore = 'none' }
+  if ($null -ne $Rec.restore) {
+    if ($Rec.restore.freqSet) {
+      try {
+        $item = @{ root = 'HKLM'; sub = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'; name = 'SystemRestorePointCreationFrequency' }
+        $cur = ConvertTo-LsVal (Reg-Get $item.root $item.sub $item.name)
+        if (Test-LsSame $cur $Rec.restore.freqBefore) { $restore.freq = 'already' }
+        elseif (Test-LsSame $cur @{ t = 'dword'; d = 0 }) { Write-LsVal $item $Rec.restore.freqBefore; $restore.freq = 'back' }
+        else { $restore.freq = 'left' }
+      } catch { $restore.freq = 'left' }
+    }
+    if ($Rec.restore.switchedOn -and $Rec.restore.srWasOn -eq $false) {
+      try {
+        $on = Get-LsSystemRestoreOn
+        if ($on -eq $false) { $restore.systemRestore = 'already' }
+        elseif ($on -eq $true) { Set-LsSystemRestore $false; $restore.systemRestore = 'back' }
+        else { $restore.systemRestore = 'left' }
+      } catch { $restore.systemRestore = 'left' }
+    }
+  }
+  $Rec.state = 'back'
+  $Rec.backAt = (Get-LsUnix $Ctx.now)
+  $saved = $true
+  try { Save-LsRecord $Rec } catch { $saved = $false }
+  return [ordered]@{ ok = $true; id = $Rec.id; at = $Rec.at; rows = @($out); restore = $restore; saved = $saved }
+}
+
+# After the restart: is each change still set, and did the programs stay away?
+function Invoke-LsCheck($Rec, $Procs) {
+  $out = @()
+  $startup = $null
+  foreach ($r in @($Rec.rows)) {
+    $ref = Get-LsRowRef $r
+    $ref.set = $null; $ref.running = $null
+    $t = $null
+    try { $t = Get-LsTargets $r $Rec.sid } catch { $t = $null }
+    if ($null -ne $t -and @($t.items).Count -eq @($r.vals).Count) {
+      $all = $true
+      foreach ($i in $t.items) {
+        try { if (-not (Test-LsSame (ConvertTo-LsVal (Reg-Get $i.root $i.sub $i.name)) $i.want)) { $all = $false } } catch { $all = $false }
+      }
+      $ref.set = $all
+    }
+    if ($r.kind -ceq 'startup') {
+      if ($null -eq $startup) { try { $startup = @(Get-LsStartup $Rec.sid $Procs) } catch { $startup = @() } }
+      foreach ($e in $startup) { if ($e.place -ceq $r.place -and $e.name -ceq $r.name) { $ref.running = [bool]$e.running; $ref.label = $e.label } }
+    } elseif ($r.kind -ceq 'fixed') {
+      $names = @()
+      if ($r.id -ceq 'widgets') { $names = @('widgets', 'widgetservice') }
+      elseif ($r.id -ceq 'edge-bg') { $names = @('msedge') }
+      elseif ($r.id -ceq 'chrome-bg') { $names = @('chrome') }
+      if ($names.Count -gt 0) {
+        $n = 0; $w = 0
+        foreach ($p in @($Procs)) { if ($names -contains $p.n) { $n++; if ($p.win) { $w++ } } }
+        # A browser with a window open is being used, not running in the background.
+        if ($r.id -ceq 'widgets') { $ref.running = ($n -gt 0) } else { $ref.running = ($n -gt 0 -and $w -eq 0) }
+      }
+    }
+    $out += $ref
+  }
+  return [ordered]@{ ok = $true; id = $Rec.id; at = $Rec.at; state = $Rec.state; app = $Rec.app; rows = @($out); restore = $Rec.restore; readings = $Rec.readings }
+}
+
+if ($LoadOnly) { return }
+
+# ---- Windows only: the modes ------------------------------------------------------
+
+function Out-Ls($o) { ConvertTo-Json -InputObject $o -Depth 8 -Compress }
+
+function Get-LsFacts {
+  $f = [ordered]@{ ok = $true; build = 0; caption = ''; home = $null; memory = $null; cpu = $null; drive = $null; managed = (Get-LsManaged); laptop = $null; battery = $null }
+  try {
+    $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+    $f.build = [int]$os.BuildNumber
+    $f.caption = Limit-LsText ([string]$os.Caption -replace '^Microsoft\s+', '') 60
+    $f.home = [bool]($os.OperatingSystemSKU -in @(98, 99, 100, 101))
+    $mem = [ordered]@{ usableBytes = [long]$os.TotalVisibleMemorySize * 1024; fittedBytes = $null; sticks = @(); slots = $null }
+    try {
+      $mods = @(Get-CimInstance Win32_PhysicalMemory -ErrorAction Stop)
+      $sum = 0; $sticks = @()
+      foreach ($m in $mods) { if ($m.Capacity -gt 0) { $sum += [long]$m.Capacity; $sticks += [long]$m.Capacity } }
+      if ($sum -gt 0) { $mem.fittedBytes = $sum; $mem.sticks = @($sticks) }
+    } catch { }
+    try {
+      $slots = 0
+      foreach ($a in @(Get-CimInstance Win32_PhysicalMemoryArray -ErrorAction Stop)) { if ($a.MemoryDevices -gt 0) { $slots += [int]$a.MemoryDevices } }
+      if ($slots -gt 0 -and $slots -le 64) { $mem.slots = $slots }
+    } catch { }
+    $f.memory = $mem
+  } catch { }
+  try {
+    $cpus = @(Get-CimInstance Win32_Processor -ErrorAction Stop)
+    if ($cpus.Count -gt 0) {
+      $cores = 0; $threads = 0
+      foreach ($c in $cpus) { $cores += [int]$c.NumberOfCores; $threads += [int]$c.NumberOfLogicalProcessors }
+      $f.cpu = [ordered]@{ name = (Limit-LsText ([string]$cpus[0].Name -replace '\s+', ' ') 80); cores = $cores; threads = $threads; mhz = [int]$cpus[0].MaxClockSpeed }
+    }
+  } catch { }
+  try {
+    $letter = ([string]$env:SystemDrive).TrimEnd(':')
+    $d = [ordered]@{ letter = ($letter + ':'); kind = $null; sizeBytes = $null; rpm = $null; volBytes = $null; freeBytes = $null }
+    try {
+      $v = Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='" + $letter + ":'") -ErrorAction Stop
+      if ($v.Size -gt 0) { $d.volBytes = [long]$v.Size; $d.freeBytes = [long]$v.FreeSpace }
+    } catch { }
+    try {
+      $part = Get-Partition -DriveLetter $letter -ErrorAction Stop
+      $pd = @(Get-PhysicalDisk -ErrorAction Stop | Where-Object { [string]$_.DeviceId -eq [string]$part.DiskNumber })
+      if ($pd.Count -eq 1) {
+        $media = 0; $bus = 0
+        try { $media = [int](Get-CimInstance -Namespace root\Microsoft\Windows\Storage -ClassName MSFT_PhysicalDisk -Filter ("DeviceId='" + $part.DiskNumber + "'") -ErrorAction Stop).MediaType } catch { }
+        try { $bus = [int](Get-CimInstance -Namespace root\Microsoft\Windows\Storage -ClassName MSFT_PhysicalDisk -Filter ("DeviceId='" + $part.DiskNumber + "'") -ErrorAction Stop).BusType } catch { }
+        $spin = $null
+        try { $spin = [long]$pd[0].SpindleSpeed } catch { }
+        $kind = Get-LsDriveKind $media $bus $spin
+        if ($kind -ne '') { $d.kind = $kind }
+        if ($pd[0].Size -gt 0) { $d.sizeBytes = [long]$pd[0].Size }
+        if ($kind -eq 'hdd' -and $null -ne $spin -and $spin -ge 1 -and $spin -le 100000) { $d.rpm = [int]$spin }
+      }
+    } catch { }
+    $f.drive = $d
+  } catch { }
+  try {
+    $types = @((Get-CimInstance Win32_SystemEnclosure -ErrorAction Stop).ChassisTypes)
+    $f.laptop = [bool](@($types | Where-Object { $_ -in @(8, 9, 10, 11, 12, 14, 18, 21, 30, 31, 32) }).Count -gt 0)
+  } catch { }
+  try { $f.battery = [bool](@(Get-CimInstance Win32_Battery -ErrorAction Stop).Count -gt 0) } catch { }
+  return $f
+}
+
+function Get-LsFair {
+  $r = [ordered]@{ ok = $true; sid = $null; signInAt = $null; bootAt = $null; bootType = $null; people = $null; browsers = $null; startupOn = $null; startupTotal = $null; startSec = $null; pendingRestart = $null; nowAt = $null }
+  $epoch = [datetime]'1970-01-01T00:00:00Z'
+  $epoch = $epoch.ToUniversalTime()
+  $r.nowAt = [long]([datetime]::UtcNow - $epoch).TotalMilliseconds
+  $u = Get-LsDesktopUser
+  $r.sid = $u.sid
+  if ($null -ne $u.signInAt) { $r.signInAt = [long]($u.signInAt - $epoch).TotalMilliseconds }
+  $boot = $null
+  try { $boot = ([datetime](Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime).ToUniversalTime(); $r.bootAt = [long]($boot - $epoch).TotalMilliseconds } catch { }
+  try {
+    $ev = Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-Boot'; Id = 27 } -MaxEvents 1 -ErrorAction Stop
+    if ($null -ne $boot -and $ev -and [Math]::Abs(($ev.TimeCreated.ToUniversalTime() - $boot).TotalSeconds) -le 300) {
+      $bt = [int]$ev.Properties[0].Value
+      if ($bt -ge 0 -and $bt -le 2) { $r.bootType = $bt }
+    }
+  } catch { }
+  $r.people = Get-LsPeople
+  $procs = @()
+  try { $procs = @(Get-LsProcs); $r.browsers = @(Get-LsBrowsers $procs) } catch { }
+  try {
+    if ($r.sid) {
+      $su = @(Get-LsStartup $r.sid @())
+      $r.startupTotal = $su.Count
+      $r.startupOn = @($su | Where-Object { $_.on }).Count
+    }
+  } catch { }
+  try {
+    $evs = @()
+    foreach ($e in @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Diagnostics-Performance/Operational'; Id = 100 } -MaxEvents 3 -ErrorAction Stop)) {
+      $x = [xml]$e.ToXml()
+      $bs = $null; $ms = 0
+      foreach ($d in $x.Event.EventData.Data) {
+        if ($d.Name -eq 'BootStartTime') { $bs = ([datetime]$d.'#text').ToUniversalTime() }
+        if ($d.Name -eq 'BootTime') { $ms = [long]$d.'#text' }
+      }
+      $evs += @{ bootStart = $bs; bootMs = $ms }
+    }
+    $r.startSec = Select-LsBootRecord $evs $boot
+  } catch { }
+  $r.pendingRestart = Get-LsPendingRestart
+  return $r
+}
+
+function Get-LsList {
+  $u = Get-LsDesktopUser
+  $sid = $u.sid
+  $procs = @()
+  try { $procs = @(Get-LsProcs) } catch { }
+  $r = [ordered]@{ ok = $true; sid = $sid; build = (Get-LsBuild); managed = (Get-LsManaged); fixed = @(); apps = @(); startup = @(); browsers = @(); onedrive = $null; restore = $null; pendingRestart = (Get-LsPendingRestart); people = (Get-LsPeople); records = @(); using = @() }
+  foreach ($f in $script:LsFixed) {
+    $state = 'unknown'
+    if ($f.scope -eq 'machine' -or $sid) { $state = Get-LsFixedState $f ([string]$sid + '') }
+    if ($f.scope -eq 'machine' -and -not $sid) {
+      # All-users settings do not need the person: read them with a stand-in account number.
+      $state = Get-LsFixedState $f 'S-1-5-21-0-0-0'
+    }
+    $r.fixed += [ordered]@{ id = $f.id; scope = $f.scope; state = $state; other = (Test-LsOtherPolicy $f) }
+  }
+  if ($sid) {
+    try { $r.apps = @(Get-LsAppRows $sid) } catch { }
+    try { $r.startup = @(Get-LsStartup $sid $procs) } catch { }
+    $r.onedrive = Get-LsOneDrive $sid
+  }
+  try { $r.browsers = @(Get-LsBrowsers $procs) } catch { }
+  try { $r.using = @(Get-LsUsing $procs) } catch { }
+  $free = $null
+  try { $free = [Math]::Round((Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='" + $env:SystemDrive + "'") -ErrorAction Stop).FreeSpace / 1GB, 1) } catch { }
+  $r.restore = [ordered]@{ on = (Get-LsSystemRestoreOn); freeGB = $free }
+  try { $r.records = @(Get-LsRecords) } catch { }
+  return $r
+}
+
+try {
+  if ($Mode -eq 'table') {
+    Out-Ls ([ordered]@{ ok = $true; fixed = @($script:LsFixed | ForEach-Object { [ordered]@{ id = $_.id; scope = $_.scope; values = @($_.vals).Count } }); apps = @($script:LsApps | ForEach-Object { $_.app }); places = @($script:LsPlaces | ForEach-Object { [ordered]@{ place = $_.place; scope = $_.scope } }); readingKeys = @($script:LsReadingKeys) })
+    exit 0
+  }
+  if ($env:OS -ne 'Windows_NT') { Out-Ls ([ordered]@{ ok = $false; error = 'windows' }); exit 0 }
+  if ($Mode -eq 'facts') { Out-Ls (Get-LsFacts); exit 0 }
+  if ($Mode -eq 'fair') { Out-Ls (Get-LsFair); exit 0 }
+  if ($Mode -eq 'list') { Out-Ls (Get-LsList); exit 0 }
+  if ($Mode -eq 'apply') {
+    $p = Read-LsPlan $PlanB64
+    if ($p.error) { Out-Ls ([ordered]@{ ok = $false; error = 'plan' }); exit 0 }
+    $u = Get-LsDesktopUser
+    # The plan must be for the person at the screen now.
+    if (-not $u.sid -or $u.sid -cne $p.plan.sid) { Out-Ls ([ordered]@{ ok = $false; error = 'user' }); exit 0 }
+    $ctx = @{ sid = $u.sid; managed = (Test-LsIsManaged (Get-LsManaged)); build = (Get-LsBuild); now = [datetime]::UtcNow }
+    Out-Ls (Invoke-LsApply $p.plan $ctx)
+    exit 0
+  }
+  if ($Mode -eq 'check' -or $Mode -eq 'putback' -or $Mode -eq 'attach') {
+    $r = Read-LsRecord $RecordId
+    if ($r.error) { Out-Ls ([ordered]@{ ok = $false; error = 'record'; why = $r.error }); exit 0 }
+    if ($Mode -eq 'check') {
+      $c = Invoke-LsCheck $r.record @(Get-LsProcs)
+      $u = Get-LsDesktopUser
+      $c.sameUser = $null
+      if ($u.sid) { $c.sameUser = ($u.sid -ceq $r.record.sid) }
+      Out-Ls $c
+      exit 0
+    }
+    if ($Mode -eq 'putback') { Out-Ls (Invoke-LsPutBack $r.record @{ now = [datetime]::UtcNow }); exit 0 }
+    $reading = $null
+    try { $reading = ConvertTo-LsReading (ConvertFrom-Json -InputObject ([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($PlanB64)))) } catch { $reading = $null }
+    if ($null -eq $reading) { Out-Ls ([ordered]@{ ok = $false; error = 'plan' }); exit 0 }
+    $r.record.readings.after = $reading
+    Save-LsRecord $r.record
+    Out-Ls ([ordered]@{ ok = $true; id = $r.record.id })
+    exit 0
+  }
+  Out-Ls ([ordered]@{ ok = $false; error = 'mode' })
+  exit 0
+} catch {
+  # No detail: a Windows error message can hold a path with an account name in it.
+  Out-Ls ([ordered]@{ ok = $false; error = 'failed' })
+  exit 0
+}

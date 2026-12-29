@@ -92,6 +92,7 @@ const askPages = require('./ask/pages').create();
 // PC monitor in the header (monitor:*). Registered with the other handlers, started once the
 // window is on screen. pcMonitor.askSnapshot() is main's own copy of its readings for Ask Claude.
 const pcMonitor = require('./monitor');
+const lowSpec = require('./lowspec');
 let placeBootFixLauncher = async () => ({ ok: false });   // set with them: TM-BootFix.cmd next to the exe
 // A boot repair gives a customer drive's boot partition a temporary letter and
 // writes to it: a backup, an image, a partition change or a stick erase must not
@@ -6121,6 +6122,36 @@ function registerIpc() {
     });
   } catch { /* the app starts without the monitor */ }
 
+  // ---- Low-spec PC (lowspec:*): idle readings, a short list of reversible changes, the result ----
+  try {
+    lowSpec.register(ipcMain, {
+      app, powerMonitor: require('electron').powerMonitor, isWinPE: IS_WINPE, getDataDir, getMachineId, tmLog,
+      getWindow: () => mainWindow, monitor: pcMonitor,
+      // Is another job running? `mine` is how many of Low-spec PC's own questions to Windows are in flight.
+      jobsRunning: (mine) => {
+        try { return (psActiveCount() - (Number(mine) || 0)) > 0 || !!packChild || !!isBootBusy() || !!isBootRepairBusy() || !!isRestoreBusy() || !!isScamBusy() || _updateBusy || loadTestRunning(); } catch { return true; }
+      },
+      // What the guided job on this PC already knows was done (counts and program names it holds already).
+      jobFacts: async () => {
+        const j = await jobsStore().get(getMachineId());
+        if (!j || !j.job) return null;
+        const out = { job: j.job, startedAt: j.startedAt, part: j.part && j.part.kind ? j.part.kind : '', changes: null, updates: null };
+        try {
+          const jr = require('./job-record-store');
+          const recs = jr.createFileStore({ file: path.join(getDataDir(), jr.FILE), machineId: getMachineId, onError: (what) => tmLog('jobrec', what, 'failed') });
+          const hit = await recs.findRun(j.job + ':' + j.startedAt);
+          const got = hit ? await recs.get(hit.ticketId) : null;
+          const rec = got && got.ok && got.data ? got.data : got && got.changes ? got : null;
+          if (rec && rec.changes) {
+            out.changes = { debloat: rec.changes.debloat, cleanup: rec.changes.cleanup, startup: rec.changes.startup };
+            out.updates = rec.after && rec.after.updates ? rec.after.updates : null;
+          }
+        } catch { /* not recorded */ }
+        return out;
+      },
+    });
+  } catch { /* the app starts without Low-spec PC */ }
+
   // ---- Ask Claude (ask:*): questions about this PC, refused while a scam job is open ----
   require('./ask/ask-ipc').register(ipcMain, {
     settings, syncro, tmLog, runPowerShellScript, getDataDir, brandName, askDestructive, pages: askPages,
@@ -6780,6 +6811,7 @@ if (_elevating) {
   // Never leave the live GPU monitor's PowerShell running after the app exits.
   app.on('before-quit', () => {
     try { gpu.stopGpuLive(); } catch { /* ignore */ }
+    try { lowSpec.shutdown(); } catch { /* ignore */ }
     try { pcMonitor.shutdown(); } catch { /* ignore */ }
     try { require('./thermal/load').stopAll('closed'); } catch { /* ignore */ }
   });
