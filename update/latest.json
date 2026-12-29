@@ -1,6 +1,6 @@
 {
-  "version": "0.95.0",
-  "notes": "New: Ask Claude. On Recent Problems and Crash Analysis you can ask Claude what to do next. You see exactly what will be sent first, with names and serial numbers taken out, and it only gives advice. Add your Claude API key in Settings > Claude to turn it on. Also: Recent Problems now keeps harmless Safe Mode messages apart so they no longer hide real faults, and Crash Analysis explains the ACPI BIOS error (0xA5).",
-  "zip": "tmtoolset-app-0.95.0.zip",
-  "sha256": "16c5c8912feb0bca7c13a7ea766baa8bab85243b6e3dc76a1555d3c0401b4d02"
+  "version": "0.95.1",
+  "notes": "Ask Claude: when it is off because a scam job is open on the PC, the message now says how to put that right (finish the job or mark the PC clean) and has a button that opens Scam recovery.",
+  "zip": "tmtoolset-app-0.95.1.zip",
+  "sha256": "742d8ca79ab89db61bcf7592fca85495785022abc7c1394bc540ba530a1e3ce2"
 }
