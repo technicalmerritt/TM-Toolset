@@ -398,7 +398,10 @@
     }
     // The upgrade advice stands on its own: it is about the PC as it is now.
     out.advisories = arr(rep.advisories).filter(isObj).map((x) => ({ id: x.id, level: x.level, title: x.title, text: x.text }));
-    if ((out.did.length || out.rows.length) && typeof r.syncroNote === 'string') out.syncroNote = r.syncroNote;
+    // Changes made on this job and put back since: nothing of them goes on the
+    // customer's copy, but the technician's copy still says so (counts only).
+    const putBack = count(c.done) > 0 && isObj(s.applied) && fresh(s.applied.at) && isObj(s.back) && isNum(s.back.at) && s.back.at > s.applied.at;
+    if ((out.did.length || out.rows.length || putBack) && typeof r.syncroNote === 'string') out.syncroNote = r.syncroNote;
     return lowSpecOf(out);
   }
 

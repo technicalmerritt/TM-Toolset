@@ -474,6 +474,12 @@ test('the three steps tick from the engine\u2019s stage, and are still ticked af
   // A second restart, for good measure: nothing is lost and nothing is unticked.
   await p.restart();
   assert.deepEqual(state(await p.plan()), [[true, 'Reading taken'], [true, '5 changes made'], [true, 'Reading taken']]);
+  // The changes are put back from the result: the step stays done, and says what became of them.
+  await p.main({ back: { at: a.at + 90 * H.MIN, back: 4, left: 1, open: true } });
+  assert.deepEqual(state(await p.plan()), [[true, 'Reading taken'], [true, '5 changes made, then put back'], [true, 'Reading taken']]);
+  // A put back from before these changes were made says nothing here.
+  await p.main({ back: { at: a.at - 5 * H.MIN, back: 3, left: 0, open: false } });
+  assert.deepEqual(state(await p.plan()), [[true, 'Reading taken'], [true, '5 changes made'], [true, 'Reading taken']]);
   await p.clean('#jobLowSpec, #jobLowSpecChip, #jobHost .job-group, #jobHost .job-step');
 });
 
@@ -520,6 +526,29 @@ test('the job bar on a low-spec step: no "Done" for work not yet done, and the b
   b = await bar();
   assert.equal(b.step, 'Low-spec changes.');
   assert.deepEqual(b.buttons.filter((x) => /^Done/.test(x)), []);
+  // The changes are made. The screen now says "Restart needed": the bar is about
+  // that same step, "Restart and read again", and offers no "Done" of an earlier
+  // step beside the screen's own "Restart now" (earlier steps are still open here).
+  const a = H.applied();
+  await p.main({ stage: 'restart', applied: { at: a.at, record: a.record, done: 5, refused: 1, already: 0 }, waiting: { restart: true, afterReading: false, putBack: null, restartCard: null } });
+  await p.page.waitForTimeout(200);
+  assert.equal(await p.tab(), 'lowspec');
+  b = await bar();
+  assert.equal(b.step, 'Restart and read again.');
+  assert.match(b.n, /^Step 17 of 21$/);
+  assert.deepEqual(b.buttons.filter((x) => /^Done/.test(x)), []);
+  // The same while the after reading is under way after the restart.
+  await p.main({ stage: 'after', reading: { which: 'after', stage: 'settling' }, waiting: { restart: false, afterReading: true, putBack: null, restartCard: null } });
+  await p.page.waitForTimeout(200);
+  b = await bar();
+  assert.equal(b.step, 'Restart and read again.');
+  assert.deepEqual(b.buttons.filter((x) => /^Done/.test(x)), []);
+  // Away from the Low-spec PC tab the bar is about the job's next step, as always.
+  await p.set(() => window.tmSelectTab('logs'));
+  await p.page.waitForTimeout(200);
+  assert.equal(await p.tab(), 'logs');
+  b = await bar();
+  assert.equal(b.step, first + '.');
 });
 
 test('finished without figures, no change made, and a part fitted half way: each is said plainly', { skip }, async (t) => {
@@ -738,4 +767,64 @@ test('the Report tab: an unfair reading leaves the rows out; a Fine PC, TM Rescu
   await rescue.page.waitForFunction(() => document.body.classList.contains('tm-rescue'));
   const facts = await rescue.set(async () => { const st = await window.lowSpec.status(), res = await window.lowSpec.result(); return window.TMReportBuild.lowSpecFacts(st.data, res.data, 0, Date.now()); });
   assert.equal(facts, null);
+});
+
+// ---- the second round of reviews: the low-spec words on the job screens, on every colour preset ----
+// Text against what is behind it, as WCAG works it out (4.5 to 1 for small text).
+const contrastOf = (page, sel) => page.evaluate((q) => {
+  const rgba = (css) => {
+    const n = (String(css).match(/-?[\d.]+(?:e-?\d+)?%?/g) || []).map((x) => (x.endsWith('%') ? parseFloat(x) / 100 : parseFloat(x)));
+    if (/^color\(srgb/.test(css)) return [n[0] * 255, n[1] * 255, n[2] * 255, n.length > 3 ? n[3] : 1];
+    if (/^rgba?\(/.test(css)) return [n[0], n[1], n[2], n.length > 3 ? n[3] : 1];
+    throw new Error('colour not understood: ' + css);
+  };
+  const over = (top, under) => [0, 1, 2].map((i) => top[i] * top[3] + under[i] * (1 - top[3])).concat(1);
+  const lum = (x) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(x[0]) + 0.7152 * f(x[1]) + 0.0722 * f(x[2]); };
+  const out = [];
+  for (const n of document.querySelectorAll(q)) {
+    if (!n.offsetParent || !n.textContent.trim()) continue;
+    const layers = [];
+    for (let e = n; e; e = e.parentElement) { const b = rgba(getComputedStyle(e).backgroundColor); if (b[3] > 0) layers.push(b); if (b[3] === 1) break; }
+    let bg = [255, 255, 255, 1];
+    for (const b of layers.reverse()) bg = over(b, bg);
+    const fg = over(rgba(getComputedStyle(n).color), bg);
+    const a = lum(fg), b = lum(bg);
+    out.push({ sel: q, text: n.textContent.trim().slice(0, 30), ratio: Math.round(((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) * 100) / 100 });
+  }
+  return out;
+}, sel);
+const PRESETS = [['as shipped', null], ['TM Default', '#0e1b33', '#f26419'], ['Light', '#f4f6fa', '#f26419'], ['Graphite', '#1b1d22', '#4a9eff'], ['Slate', '#141a33', '#7b5cff'],
+  ['Emerald', '#0f2420', '#16c784'], ['Crimson', '#241014', '#ff4d4f'], ['Paper', '#faf9f6', '#2f6df6'], ['Oaklands', '#f5f7f4', '#0a7f39']]
+  .map(([name, bg, accent]) => [name, bg ? { brand: '', accent, bg } : null]);
+test('contrast on every colour preset: the low-spec line on the picker, the "steps added" tag, and the line in the job are 4.5 to 1 or better', { skip }, async (t) => {
+  const bad = [];
+  let seen = 0;
+  for (const [tone, theme] of PRESETS) {
+    const p = await boot(t);
+    if (theme) { await p.set((th) => localStorage.setItem('tmTheme', JSON.stringify(th)), theme); await p.restart(); }
+    let got = [];
+    for (const sel of ['#jobLowSpecPick .db-preset__text', '#jobHost .job-card__ls']) got = got.concat(await contrastOf(p.page, sel));
+    await p.start('tuneup');
+    // (The chip beside it is the job's ordinary option chip, the same as its neighbours: not measured here.)
+    got = got.concat(await contrastOf(p.page, '#jobLowSpec .db-preset__text'));
+    assert.ok(got.length >= 5, tone + ': each was on screen (' + got.length + ')');
+    seen += got.length;
+    for (const g of got) if (g.ratio < 4.5) bad.push(tone + ' ' + g.sel + ' "' + g.text + '" ' + g.ratio);
+    await p.page.context().close();
+  }
+  assert.ok(seen >= 45);
+  assert.deepEqual([...new Set(bad)], []);
+});
+
+test('a job step\u2019s "Open": the button pressed is hidden with the job list, and focus goes to the Low-spec PC tab, not to nothing', { skip }, async (t) => {
+  const p = await boot(t);
+  await p.start('tuneup');
+  const open = p.page.locator('#jobHost [data-fkey="lowspec-before:open"]');
+  await open.focus();
+  await p.page.keyboard.press('Enter');
+  await p.page.waitForFunction(() => document.getElementById('lsBody') && document.getElementById('lsBody').childElementCount > 0);
+  await p.page.waitForTimeout(400);
+  assert.equal(await p.tab(), 'lowspec');
+  const at = await p.set(() => { const a = document.activeElement; return { body: !a || a === document.body, inTab: !!a && document.getElementById('panel-lowspec').contains(a), seen: !!a && a.getClientRects().length > 0 }; });
+  assert.deepEqual(at, { body: false, inTab: true, seen: true });
 });

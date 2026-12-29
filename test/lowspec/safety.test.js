@@ -1,0 +1,576 @@
+'use strict';
+// Low-spec PC: what the second round of reviews found in Apply, put back and
+// the undo record. Each test here failed on the code before its fix.
+//
+//   - a second Apply must not record TM Toolset's own value as "how it was"
+//   - put back goes value by value
+//   - a record that cannot be kept part way through: everything goes straight back
+//   - Windows' one-a-day restore point setting, held in an unusual way, is left alone
+//   - keys TM Toolset had to make are removed again, at every level
+//   - a record already put back is never put back twice
+//   - a side effect Windows refused at put back keeps the record open
+//   - System Restore is never switched off while anybody else's restore point exists
+//   - the record is read through one open file; a save cut short loses nothing
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { PWSH, SID, OFF, runPs, tmpDir } = require('./helpers');
+
+const skip = PWSH ? false : 'TM_TEST_PWSH is not set';
+const U = SID.toLowerCase();
+const KEYS = {
+  edge: 'hklm|software\\policies\\microsoft\\edge',
+  chrome: 'hklm|software\\policies\\google\\chrome',
+  personalize: 'hku|' + U + '\\software\\microsoft\\windows\\currentversion\\themes\\personalize',
+  metrics: 'hku|' + U + '\\control panel\\desktop\\windowmetrics',
+  advanced: 'hku|' + U + '\\software\\microsoft\\windows\\currentversion\\explorer\\advanced',
+  urunOk: 'hku|' + U + '\\software\\microsoft\\windows\\currentversion\\explorer\\startupapproved\\run',
+  freq: 'hklm|software\\microsoft\\windows nt\\currentversion\\systemrestore',
+};
+
+// A made-up PC: one person signed in, three start-up programs, Copilot set to start.
+const PC = `
+$sid = $global:Sid
+$app = $sid + '_Classes\\' + $script:LsAppRoot + '\\Microsoft.Copilot_8wekyb3d8bbwe\\CopilotStartupTask'
+function Make-Pc {
+  Fake-MakeKey 'HKU' $sid
+  Fake-MakeKey 'HKU' ($sid + '\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced')
+  Fake-Put 'HKU' ($sid + '\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize') 'EnableTransparency' @{ t = 'dword'; d = 1 }
+  Fake-Put 'HKU' ($sid + '\\Control Panel\\Desktop\\WindowMetrics') 'MinAnimate' @{ t = 'sz'; d = '1' }
+  Fake-Put 'HKU' ($sid + '\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced') 'TaskbarAnimations' @{ t = 'dword'; d = 1 }
+  Fake-Run 'urun' 'Spotify' '"C:\\Program Files\\Spotify\\Spotify.exe" --autostart'
+  Fake-Run 'mrun' 'Steam' '"C:\\Program Files (x86)\\Steam\\steam.exe" -silent'
+  Fake-Run 'mrun32' 'Demo Player' '"C:\\Program Files (x86)\\Demo\\demo.exe" -tray'
+  Fake-Put 'HKU' $app 'State' @{ t = 'dword'; d = 2 }
+}
+Make-Pc
+function Ctx { return @{ sid = $sid; managed = $false; build = 26100; now = [datetime]::UtcNow } }
+$ctx = Ctx
+function Plan($rows, $rp) { return @{ sid = $sid; app = '0.97.0'; restorePoint = [bool]$rp; reading = $null; rows = @($rows) } }
+$edge = @{ kind = 'fixed'; id = 'edge-bg' }
+$chrome = @{ kind = 'fixed'; id = 'chrome-bg' }
+$widgets = @{ kind = 'fixed'; id = 'widgets' }
+$effects = @{ kind = 'fixed'; id = 'effects' }
+$spotify = @{ kind = 'startup'; id = 'su-spotify'; place = 'urun'; name = 'Spotify' }
+$steam = @{ kind = 'startup'; id = 'su-steam'; place = 'mrun'; name = 'Steam' }
+$demo = @{ kind = 'startup'; id = 'su-demo'; place = 'mrun32'; name = 'Demo Player' }
+$copilot = @{ kind = 'app'; id = 'app-copilot'; app = 'copilot'; task = 'CopilotStartupTask' }
+$all = @($widgets, $edge, $chrome, $effects, $spotify, $steam, $demo, $copilot)
+# Every value on the PC, as one text.
+function Snap {
+  $lines = @()
+  foreach ($k in @($global:FakeReg.Keys | Sort-Object)) {
+    foreach ($n in @($global:FakeReg[$k].Keys | Sort-Object)) { $e = $global:FakeReg[$k][$n]; $lines += ($k + ' :: ' + $e.name + ' = ' + $e.val.t + ':' + [string]$e.val.d) }
+  }
+  return ($lines -join [char]10)
+}
+function PutBack($id) { $r = Read-LsRecord $id; if ($r.error) { return @{ error = $r.error } }; return (Invoke-LsPutBack $r.record @{ now = [datetime]::UtcNow }) }
+function Open-Ids { return @(Get-LsRecords | Where-Object { $_.state -ceq 'open' } | ForEach-Object { $_.id }) }
+function Rows($o) { $h = [ordered]@{}; foreach ($r in @($o.rows)) { $n = $r.id; if (-not $n) { $n = $r.name }; if (-not $n) { $n = $r.app }; $h[[string]$n] = [string]$r.result + $(if ($r.why) { ':' + $r.why } else { '' }) }; return $h }
+function Result($extra) { $o = @{ log = @($global:FakeLog); files = (Fake-Files); reg = (Fake-Dump); sr = $global:FakeSrOn }; foreach ($k in $extra.Keys) { $o[$k] = $extra[$k] }; Out-Test $o }
+`;
+const run = (body, opts) => runPs(PC + body, opts).out;
+const writes = (log) => log.filter((l) => /^(set|del|delkey|sr) |^rp$/.test(l));
+
+// ---- a second Apply ------------------------------------------------------------------
+
+test('a second Apply does not record our own value as "how it was": putting the newest record back leaves nothing switched off', { skip }, () => {
+  const out = run(`
+$v0 = Snap; $k0 = Fake-KeyList
+$one = Invoke-LsApply (Plan @($edge) $false) $ctx
+# Somebody changes one of Edge's two settings by hand.
+Fake-Put 'HKLM' 'SOFTWARE\\Policies\\Microsoft\\Edge' 'StartupBoostEnabled' @{ t = 'dword'; d = 1 }
+$ctx2 = @{ sid = $sid; managed = $false; build = 26100; now = [datetime]::UtcNow.AddSeconds(5) }
+$global:FakeLog.Clear()
+$two = Invoke-LsApply (Plan @($edge) $false) $ctx2
+$twoLog = @($global:FakeLog)
+$rec2 = (Read-LsRecord $two.record).record
+# "Put everything back" offers the newest record first.
+$backTwo = PutBack $two.record
+$mid = Fake-Dump
+$backOne = PutBack $one.record
+Result @{ one = (Rows $one); two = (Rows $two); twoLog = $twoLog; vals2 = @($rec2.rows[0].vals); backTwo = (Rows $backTwo); partsTwo = @($backTwo.rows[0].parts); mid = $mid; backOne = (Rows $backOne); partsOne = @($backOne.rows[0].parts); open = @(Open-Ids).Count; same = ((Snap) -ceq $v0) }`);
+  assert.deepStrictEqual(out.one, { 'edge-bg': 'done' });
+  assert.deepStrictEqual(out.two, { 'edge-bg': 'done' });
+  // The second record: the hand-set value as it was found; the other value's
+  // "before" is what the FIRST record says (not there), not the 0 we put there.
+  assert.deepStrictEqual(out.vals2.map((v) => v.b), [{ t: 'dword', d: 1 }, { t: 'none' }]);
+  // Only the value that needed changing was written the second time.
+  assert.deepStrictEqual(writes(out.twoLog), ['set HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge :: StartupBoostEnabled']);
+  // Putting the newest record back: the hand-set value returns, and OUR value goes.
+  assert.deepStrictEqual(out.backTwo, { 'edge-bg': 'back' });
+  assert.deepStrictEqual(out.mid[KEYS.edge], { StartupBoostEnabled: { t: 'dword', d: 1 } }, 'nothing of ours is left switched off');
+  // The older record then has nothing left to do for the value that is back,
+  // and leaves the one somebody set by hand.
+  assert.deepStrictEqual(out.backOne, { 'edge-bg': 'left:changed' });
+  assert.deepStrictEqual(out.partsOne, ['changed', 'already']);
+  assert.strictEqual(out.open, 0);
+});
+
+test('a second Apply, older record put back first: still nothing of ours is left switched off', { skip }, () => {
+  const out = run(`
+$one = Invoke-LsApply (Plan @($edge) $false) $ctx
+Fake-Put 'HKLM' 'SOFTWARE\\Policies\\Microsoft\\Edge' 'StartupBoostEnabled' @{ t = 'dword'; d = 1 }
+$two = Invoke-LsApply (Plan @($edge) $false) @{ sid = $sid; managed = $false; build = 26100; now = [datetime]::UtcNow.AddSeconds(5) }
+$backOne = PutBack $one.record
+$backTwo = PutBack $two.record
+Result @{ backOne = (Rows $backOne); backTwo = (Rows $backTwo); keyList = (Fake-KeyList) }`);
+  assert.deepStrictEqual(out.backOne, { 'edge-bg': 'back' });
+  assert.strictEqual(out.reg[KEYS.edge], undefined, 'both values are as they were before TM Toolset first came');
+  assert.doesNotMatch(out.keyList, /policies\\microsoft\\edge/, 'and the key TM Toolset made is gone');
+});
+
+test('an Apply stopped dead after lifting Windows\u2019 one-a-day limit: the next Apply puts the limit back as it really was', { skip }, () => {
+  const out = run(`
+$fk = 'SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SystemRestore'
+Fake-Put 'HKLM' $fk 'SystemRestorePointCreationFrequency' @{ t = 'dword'; d = 1440 }
+$v0 = Snap
+# The first Apply is stopped dead just as it makes the restore point: the limit is left lifted.
+# ("break" outside a loop unwinds straight out of Apply to the loop below: none of Apply's own tidying-up runs.)
+function New-LsRestorePoint { break }
+foreach ($once in @(1)) { Invoke-LsApply (Plan @($widgets) $true) $ctx | Out-Null }
+$left = ConvertTo-LsVal (Reg-Get 'HKLM' $fk 'SystemRestorePointCreationFrequency')
+$openAfterKill = @(Open-Ids).Count
+function New-LsRestorePoint { [void]$global:FakeLog.Add('rp') }
+$two = Invoke-LsApply (Plan @($widgets) $true) @{ sid = $sid; managed = $false; build = 26100; now = [datetime]::UtcNow.AddSeconds(5) }
+$after = ConvertTo-LsVal (Reg-Get 'HKLM' $fk 'SystemRestorePointCreationFrequency')
+$backTwo = PutBack $two.record
+Result @{ left = $left; openAfterKill = $openAfterKill; two = (Rows $two); after = $after; same = ((Snap) -ceq $v0) }`);
+  assert.deepStrictEqual(out.left, { t: 'dword', d: 0 }, 'the stop left the limit lifted');
+  assert.strictEqual(out.openAfterKill, 1, 'the first record is still there, saying what the limit was');
+  assert.deepStrictEqual(out.two, { widgets: 'done' });
+  assert.deepStrictEqual(out.after, { t: 'dword', d: 1440 }, 'after the second Apply the limit is as the customer had it');
+  assert.strictEqual(out.same, true, 'and after put back the PC is exactly as it was');
+});
+
+// ---- put back, value by value ----------------------------------------------------------
+
+test('put back goes value by value: the value somebody changed is left and listed, the rest of the row still goes back', { skip }, () => {
+  const out = run(`
+# (On this PC taskbar animations had never been set either way.)
+Reg-Del 'HKU' ($sid + '\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced') 'TaskbarAnimations'
+$v0 = Snap
+$res = Invoke-LsApply (Plan @($effects, $spotify) $false) $ctx
+# The customer switches taskbar animations back on in Windows.
+Fake-Put 'HKU' ($sid + '\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced') 'TaskbarAnimations' @{ t = 'dword'; d = 1 }
+$global:FakeLog.Clear()
+$pb = PutBack $res.record
+Result @{ pb = $pb; rows = (Rows $pb); state = (Read-LsRecord $res.record).record.state }`);
+  assert.deepStrictEqual(out.rows, { effects: 'left:part', Spotify: 'back' });
+  assert.deepStrictEqual(out.pb.rows[0].parts, ['back', 'back', 'changed'], 'which value went which way, in the setting\u2019s own order');
+  assert.deepStrictEqual(out.reg[KEYS.personalize].EnableTransparency, { t: 'dword', d: 1 }, 'see-through windows are back on');
+  assert.deepStrictEqual(out.reg[KEYS.metrics].MinAnimate, { t: 'sz', d: '1' }, 'window animation is back on');
+  assert.deepStrictEqual(out.reg[KEYS.advanced].TaskbarAnimations, { t: 'dword', d: 1 }, 'the customer\u2019s own choice stands');
+  assert.strictEqual(out.log.some((l) => /TaskbarAnimations/.test(l)), false, 'the changed value was not written to');
+  assert.strictEqual(out.reg[KEYS.urunOk], undefined, 'and Spotify starts with Windows again (the key TM Toolset made for it is gone too)');
+  assert.strictEqual(out.state, 'back', 'nothing is left that could go back later, so the record closes');
+});
+
+test('put back, value by value: a value Windows will not take back keeps the record open, and the next put back finishes only what is left', { skip }, () => {
+  const out = run(`
+$v0 = Snap
+$res = Invoke-LsApply (Plan @($effects) $false) $ctx
+$global:FakeRefuse['hku|' + ($sid + '\\control panel\\desktop\\windowmetrics').ToLower() + '|minanimate'] = 'throw'
+$one = PutBack $res.record
+$state = (Read-LsRecord $res.record).record.state
+$global:FakeRefuse.Clear(); $global:FakeLog.Clear()
+$two = PutBack $res.record
+Result @{ one = $one; state = $state; two = $two; same = ((Snap) -ceq $v0) }`);
+  assert.strictEqual(out.one.rows[0].result + ':' + out.one.rows[0].why, 'left:windows');
+  assert.deepStrictEqual(out.one.rows[0].parts, ['back', 'failed', 'back']);
+  assert.strictEqual(out.state, 'open');
+  assert.deepStrictEqual(out.two.rows[0].parts, ['already', 'back', 'already']);
+  assert.deepStrictEqual(writes(out.log), ['set HKU\\' + SID + '\\Control Panel\\Desktop\\WindowMetrics :: MinAnimate']);
+  assert.strictEqual(out.same, true);
+});
+
+// ---- the record cannot be kept part way through ----------------------------------------
+
+test('the record folder is removed part way through Apply: it is made again, the record is saved whole, and everything can still be put back', { skip }, () => {
+  const out = run(`
+$v0 = Snap
+$global:FakeFolderGoesAt = 4
+$res = Invoke-LsApply (Plan $all $true) $ctx
+$global:FakeFolderGoesAt = 0
+$read = Read-LsRecord ([string]$res.record)
+$open = @(Open-Ids)
+$pb = PutBack $res.record
+Result @{ res = (Rows $res); record = $res.record; readError = $read.error; rows = @($read.record.rows).Count; open = $open; back = (Rows $pb); same = ((Snap) -ceq $v0); saves = $global:FakeSaveN }`);
+  assert.ok(out.saves >= 5, 'the folder really did go part way through');
+  assert.ok(Object.values(out.res).every((r) => r === 'done'), JSON.stringify(out.res));
+  assert.match(String(out.record), /^ls-/);
+  assert.ok(!out.readError, 'the record Apply handed back is on the PC and reads back: ' + out.readError);
+  assert.strictEqual(out.rows, 8);
+  assert.deepStrictEqual(out.open, [out.record]);
+  assert.ok(Object.values(out.back).every((r) => r === 'back'), JSON.stringify(out.back));
+  assert.strictEqual(out.same, true);
+});
+
+test('the record cannot be saved from some point on (folder gone, or the drive full): nothing is reported done that is not on record, and nothing stays changed', { skip }, () => {
+  const out = run(`
+$cases = @()
+foreach ($mode in @('full', 'gone')) {
+  foreach ($sr in @($true, $false)) {
+    for ($n = 2; $n -lt 40; $n++) {
+      Fake-Reset; $global:FakeLog.Clear(); $global:FakeSaveN = 0; $global:FakeSrOn = $sr; $global:FakePoints = @{ ok = $true; mine = 0; other = 0 }
+      if (Test-Path -LiteralPath $global:FakeDir) { Remove-Item -LiteralPath $global:FakeDir -Recurse -Force }
+      Make-Pc
+      $v0 = Snap; $k0 = Fake-KeyList
+      $global:FakeSaveFailsFrom = $n
+      if ($mode -eq 'gone') { $global:FakeFolderGoesAt = $n }
+      $res = Invoke-LsApply (Plan $all $true) (Ctx)
+      $reached = ($global:FakeSaveN -ge $n)
+      $global:FakeSaveFailsFrom = 0; $global:FakeFolderGoesAt = 0
+      if (-not $reached) { break }
+      $done = @($res.rows | Where-Object { $_.result -ceq 'done' }).Count
+      $readable = $false
+      if ($res.record) { $readable = [bool](Read-LsRecord $res.record).record }
+      $changed = ((Snap) -cne $v0)
+      # Whatever an older, whole copy of the record still offers is put back too.
+      foreach ($id in @(Open-Ids)) { PutBack $id | Out-Null }
+      $cases += @{ mode = $mode; sr = $sr; n = $n; stopped = [string]$res.stopped; done = $done; record = [bool]$res.record; readable = $readable; changed = $changed; endSame = ((Snap) -ceq $v0); keysSame = ((Fake-KeyList) -ceq $k0); srEnd = $global:FakeSrOn; whys = @($res.rows | ForEach-Object { [string]$_.why } | Sort-Object -Unique) }
+    }
+  }
+}
+Out-Test @{ cases = $cases }`);
+  assert.ok(out.cases.length >= 40, 'cases tried: ' + out.cases.length);
+  const bad = [];
+  for (const c of out.cases) {
+    const at = c.mode + ' from save ' + c.n + ', System Restore ' + (c.sr ? 'on' : 'off');
+    // A record id handed back must be a record on the PC.
+    if (c.record && !c.readable) bad.push(at + ': a record id that is not on the PC');
+    // Rows reported done need a record that reads back.
+    if (c.done > 0 && !c.readable) bad.push(at + ': ' + c.done + ' reported done with no record on the PC');
+    // No record: the PC must be exactly as it was.
+    if (!c.record && c.changed) bad.push(at + ': no record, yet the PC is changed');
+    // And in every case put back gets the PC back exactly.
+    if (!c.endSame) bad.push(at + ': put back cannot undo it');
+    if (c.srEnd !== c.sr) bad.push(at + ': System Restore is not as it was');
+  }
+  assert.deepStrictEqual(bad, [], bad.slice(0, 6).join('\n'));
+  // The stop is reported as what it is, with a reason per row the page has words for.
+  const lost = out.cases.filter((c) => c.stopped === 'lost');
+  assert.ok(lost.length > 10, 'stopped for a lost record: ' + lost.length);
+  for (const c of lost) for (const w of c.whys) assert.ok(['lost', 'lost-back', 'managed', 'missing', 'unexpected', 'invalid', 'windows'].includes(w), 'reason ' + w);
+  assert.ok(lost.some((c) => c.whys.includes('lost-back')), 'some rows had been made and were put straight back');
+});
+
+// ---- Windows' one-a-day restore point setting ------------------------------------------
+
+for (const c of [
+  { what: 'held as text', set: "Fake-Put 'HKLM' $fk 'SystemRestorePointCreationFrequency' @{ t = 'sz'; d = '1440' }", val: { t: 'sz', d: '1440' } },
+  { what: 'held as bytes', set: "Fake-Put 'HKLM' $fk 'SystemRestorePointCreationFrequency' @{ t = 'bin'; d = 'a005' }", val: { t: 'bin', d: 'a005' } },
+  { what: 'of a kind TM Toolset never writes', set: "Fake-Put 'HKLM' $fk 'SystemRestorePointCreationFrequency' @{ t = 'esz'; d = '%X%' }", val: { t: 'esz', d: '%X%' } },
+]) {
+  test('Windows\u2019 one-a-day restore point setting ' + c.what + ' is left exactly as it is: never overwritten, never deleted', { skip }, () => {
+    const out = run(`
+$fk = 'SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SystemRestore'
+${c.set}
+$v0 = Snap
+$res = Invoke-LsApply (Plan @($widgets) $true) $ctx
+$applyLog = @($global:FakeLog)
+$rec = (Read-LsRecord $res.record).record
+$pb = PutBack $res.record
+# And when the restore point cannot be made, "nothing was changed" is true of it too.
+$global:FakeLog.Clear(); $global:FakeRpFails = $true
+$res2 = Invoke-LsApply (Plan @($widgets) $true) @{ sid = $sid; managed = $false; build = 26100; now = [datetime]::UtcNow.AddSeconds(5) }
+Result @{ res = (Rows $res); applyLog = $applyLog; freqSet = $rec.restore.freqSet; made = $rec.restore.made; pbFreq = $pb.restore.freq; stopped2 = $res2.stopped; same = ((Snap) -ceq $v0) }`);
+    assert.deepStrictEqual(out.res, { widgets: 'done' });
+    assert.strictEqual(out.made, true, 'the restore point is still made');
+    assert.strictEqual(out.freqSet, false);
+    assert.strictEqual(out.applyLog.some((l) => /SystemRestorePointCreationFrequency/.test(l)), false, 'not one write to it: ' + out.applyLog.join('; '));
+    assert.strictEqual(out.pbFreq, 'none');
+    assert.strictEqual(out.stopped2, 'restore');
+    assert.strictEqual(out.log.some((l) => /SystemRestorePointCreationFrequency/.test(l)), false);
+    assert.deepStrictEqual(out.reg[KEYS.freq].SystemRestorePointCreationFrequency, c.val);
+    assert.strictEqual(out.same, true);
+  });
+}
+
+// ---- keys TM Toolset had to make ---------------------------------------------------------
+
+test('keys TM Toolset had to make are removed again at every level, and only those: the PC ends with exactly the keys it began with', { skip }, () => {
+  const out = run(`
+$k0 = Fake-KeyList; $v0 = Snap
+$res = Invoke-LsApply (Plan $all $false) $ctx
+$kMid = Fake-KeyList
+$rec = (Read-LsRecord $res.record).record
+$pb = PutBack $res.record
+Result @{ res = (Rows $res); k0 = $k0; kMid = $kMid; kEnd = (Fake-KeyList); same = ((Snap) -ceq $v0); ks = @($rec.rows | ForEach-Object { , @($_.vals | ForEach-Object { $_.k }) }) }`);
+  assert.ok(Object.values(out.res).every((r) => r === 'done'));
+  // Chrome's setting needed two keys made (Google, then Chrome); the 32-bit start-up list needed one.
+  assert.match(out.kMid, /hklm\|software\\policies\\google\\chrome/);
+  assert.match(out.kMid, /startupapproved\\run32/);
+  assert.doesNotMatch(out.k0, /policies\\google|startupapproved\\run32/);
+  assert.strictEqual(out.kEnd, out.k0, 'not one key left behind, not one taken away');
+  assert.strictEqual(out.same, true);
+  // The record holds a small count per value, never a path.
+  assert.deepStrictEqual(out.ks, [[1], [1, 1], [2], [0, 0, 0], [2], [1], [1], [0]]);
+});
+
+test('a key that was there before, or that now holds somebody else\u2019s setting, is never removed; and an edited count cannot reach a key near the top', { skip }, () => {
+  const out = run(`
+# Google's key is already there (empty), and Edge's key holds a setting of somebody else's.
+Fake-MakeKey 'HKLM' 'SOFTWARE\\Policies\\Google'
+Fake-Put 'HKLM' 'SOFTWARE\\Policies\\Microsoft\\Edge' 'HomepageLocation' @{ t = 'sz'; d = 'https://intranet.example' }
+$k0 = Fake-KeyList
+$res = Invoke-LsApply (Plan @($chrome, $edge) $false) $ctx
+$pb = PutBack $res.record
+$kEnd = Fake-KeyList
+# An edited record claims TM Toolset made eight levels of keys for Widgets.
+$res2 = Invoke-LsApply (Plan @($widgets) $false) @{ sid = $sid; managed = $false; build = 26100; now = [datetime]::UtcNow.AddSeconds(5) }
+$file = Join-Path $global:FakeDir ($res2.record + '.json')
+$o = ConvertFrom-Json ([System.IO.File]::ReadAllText($file))
+$o.rows[0].vals[0].k = 8
+[System.IO.File]::WriteAllText($file, (ConvertTo-Json -InputObject $o -Depth 8 -Compress))
+$o.rows[0].vals[0].k = 9
+$tooMany = (Read-LsRecordText (ConvertTo-Json -InputObject $o -Depth 8 -Compress)).error
+# Everything else under Policies\\Microsoft has gone, so that key is empty too.
+Reg-Del 'HKLM' 'SOFTWARE\\Policies\\Microsoft\\Edge' 'HomepageLocation'; Reg-DelKeyIfEmpty 'HKLM' 'SOFTWARE\\Policies\\Microsoft\\Edge'
+$global:FakeLog.Clear()
+$pb2 = PutBack $res2.record
+Result @{ k0 = $k0; kEnd = $kEnd; back2 = (Rows $pb2); tooMany = $tooMany; keyList = (Fake-KeyList) }`);
+  assert.strictEqual(out.kEnd, out.k0);
+  assert.match(out.kEnd, /hklm\|software\\policies\\google(\n|$)/, 'the empty key that was there before is still there');
+  assert.match(out.kEnd, /hklm\|software\\policies\\microsoft\\edge(\n|$)/);
+  assert.strictEqual(out.tooMany, 'row', 'a count over 8 is not a record TM Toolset wrote');
+  assert.deepStrictEqual(out.back2, { widgets: 'back' });
+  assert.deepStrictEqual(out.log.filter((l) => /^delkey/.test(l)), ['delkey HKLM\\SOFTWARE\\Policies\\Microsoft\\Dsh', 'delkey HKLM\\SOFTWARE\\Policies\\Microsoft'], 'empty keys on the setting\u2019s own path, and no nearer the top than that');
+  assert.match(out.keyList, /hklm\|software\\policies(\n|$)/);
+  assert.match(out.keyList, /hklm\|software(\n|$)/);
+});
+
+// ---- the restore point's side effects at put back ----------------------------------------
+
+test('put back: a System Restore switch-off Windows refuses keeps the record open, and is tried again next time', { skip }, () => {
+  const out = run(`
+$global:FakeSrOn = $false
+$res = Invoke-LsApply (Plan @($widgets) $true) $ctx
+$global:FakeSrThrows = $true
+$one = PutBack $res.record
+$stateOne = (Read-LsRecord $res.record).record.state
+$global:FakeSrThrows = $false; $global:FakeSrSticks = $true
+$two = PutBack $res.record
+$stateTwo = (Read-LsRecord $res.record).record.state
+$global:FakeSrSticks = $false
+$three = PutBack $res.record
+Result @{ one = $one.restore.systemRestore; rowsOne = (Rows $one); stateOne = $stateOne; two = $two.restore.systemRestore; stateTwo = $stateTwo; three = $three.restore.systemRestore; stateThree = (Read-LsRecord $res.record).record.state; open = @(Open-Ids).Count }`);
+  assert.deepStrictEqual(out.rowsOne, { widgets: 'back' });
+  assert.strictEqual(out.one, 'failed');
+  assert.strictEqual(out.stateOne, 'open', 'not closed: it can still be tried again');
+  // Windows said "done" but System Restore is still on: read back, and not believed.
+  assert.strictEqual(out.two, 'failed');
+  assert.strictEqual(out.stateTwo, 'open');
+  assert.strictEqual(out.three, 'back');
+  assert.strictEqual(out.stateThree, 'back');
+  assert.strictEqual(out.sr, false);
+  assert.strictEqual(out.open, 0);
+});
+
+test('put back: the one-a-day setting Windows will not take back is reported, keeps the record open, and goes back next time', { skip }, () => {
+  const out = run(`
+$fk = 'SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SystemRestore'
+Fake-Put 'HKLM' $fk 'SystemRestorePointCreationFrequency' @{ t = 'dword'; d = 1440 }
+$rk = 'hklm|' + $fk.ToLower() + '|systemrestorepointcreationfrequency'
+# Apply: Windows takes the write to 0 and refuses the write back to 1440.
+$global:FakeAllow[$rk] = 1
+$res = Invoke-LsApply (Plan @($widgets) $true) $ctx
+$one = PutBack $res.record
+$stateOne = (Read-LsRecord $res.record).record.state
+$global:FakeAllow.Clear()
+$two = PutBack $res.record
+Result @{ one = $one.restore.freq; stateOne = $stateOne; two = $two.restore.freq; end = (ConvertTo-LsVal (Reg-Get 'HKLM' $fk 'SystemRestorePointCreationFrequency')); stateTwo = (Read-LsRecord $res.record).record.state }`);
+  assert.strictEqual(out.one, 'failed');
+  assert.strictEqual(out.stateOne, 'open');
+  assert.strictEqual(out.two, 'back');
+  assert.deepStrictEqual(out.end, { t: 'dword', d: 1440 });
+  assert.strictEqual(out.stateTwo, 'back');
+});
+
+// ---- System Restore and other people's restore points --------------------------------------
+
+test('System Restore says off but the PC holds restore points: that is "cannot be sure", so it is switched on and never switched off', { skip }, () => {
+  const out = run(`
+$global:FakeSrOn = $false
+$global:FakePoints = @{ ok = $true; mine = 0; other = 3 }
+$state = Get-LsRestoreState
+$res = Invoke-LsApply (Plan @($widgets) $true) $ctx
+$rec = (Read-LsRecord $res.record).record
+$pb = PutBack $res.record
+# Windows will not list the points at all: the same.
+$global:FakeSrOn = $false; $global:FakePoints = @{ ok = $false; mine = 0; other = 0 }
+$stateNoList = Get-LsRestoreState
+# Off, and no restore point anywhere: known to be off.
+$global:FakePoints = @{ ok = $true; mine = 0; other = 0 }
+$stateOff = Get-LsRestoreState
+$global:FakeSrOn = $true
+Result @{ state = $state; wasOn = $res.restore.wasOn; srWasOn = $rec.restore.srWasOn; switchedOn = $rec.restore.switchedOn; pb = $pb.restore.systemRestore; stateNoList = $stateNoList; stateOff = $stateOff; stateOn = (Get-LsRestoreState); points = $global:FakePoints }`);
+  assert.strictEqual(out.state, null);
+  assert.strictEqual(out.wasOn, null);
+  assert.strictEqual(out.srWasOn, null);
+  assert.strictEqual(out.switchedOn, true);
+  assert.strictEqual(out.pb, 'kept');
+  assert.deepStrictEqual(out.log.filter((l) => /^sr /.test(l)), ['sr True'], 'switched on once, never off');
+  assert.strictEqual(out.stateNoList, null);
+  assert.strictEqual(out.stateOff, false);
+  assert.strictEqual(out.stateOn, true);
+});
+
+test('put back where System Restore was off: it goes off again only while the only restore point is TM Toolset\u2019s own', { skip }, () => {
+  const out = run(`
+$global:FakeSrOn = $false
+# 1. Only our own point: switched off again, as it was.
+$a = Invoke-LsApply (Plan @($widgets) $true) $ctx
+$pointsA = $global:FakePoints.mine
+$pa = PutBack $a.record
+$srA = $global:FakeSrOn
+# 2. Windows Update makes a restore point of its own before put back: left on.
+$b = Invoke-LsApply (Plan @($widgets) $true) @{ sid = $sid; managed = $false; build = 26100; now = [datetime]::UtcNow.AddSeconds(5) }
+$global:FakePoints.other = 1
+$global:FakeLog.Clear()
+$pb = PutBack $b.record
+$srB = $global:FakeSrOn; $logB = @($global:FakeLog)
+$stateB = (Read-LsRecord $b.record).record.state
+# 3. Windows will not list the points: left on.
+$global:FakeSrOn = $false; $global:FakePoints = @{ ok = $true; mine = 0; other = 0 }
+$c = Invoke-LsApply (Plan @($widgets) $true) @{ sid = $sid; managed = $false; build = 26100; now = [datetime]::UtcNow.AddSeconds(10) }
+$global:FakePoints.ok = $false
+$pc = PutBack $c.record
+Result @{ pointsA = $pointsA; pa = $pa.restore.systemRestore; srA = $srA; pb = $pb.restore.systemRestore; srB = $srB; logB = $logB; stateB = $stateB; pointsB = $global:FakePoints.other; pc = $pc.restore.systemRestore }`);
+  assert.strictEqual(out.pointsA, 1);
+  assert.strictEqual(out.pa, 'back');
+  assert.strictEqual(out.srA, false);
+  assert.strictEqual(out.pb, 'kept-points');
+  assert.strictEqual(out.srB, true, 'left on: switching it off would delete a restore point that is not ours');
+  assert.deepStrictEqual(out.logB.filter((l) => /^sr /.test(l)), []);
+  assert.strictEqual(out.stateB, 'back', 'a decision, not a failure: the record closes');
+  assert.strictEqual(out.pc, 'kept-points');
+  assert.strictEqual(out.sr, true);
+});
+
+// ---- the record file -----------------------------------------------------------------------
+
+test('a record is read through one open file: what is checked is what is believed, even if the file is swapped during the check', { skip }, () => {
+  const out = run(`
+$res = Invoke-LsApply (Plan @($widgets) $false) $ctx
+$file = Join-Path $global:FakeDir ($res.record + '.json')
+$good = [System.IO.File]::ReadAllText($file)
+# While TM Toolset is checking who owns the file, somebody swaps another one in under its name.
+$script:PlainSec = \${function:Get-LsSecurity}
+$global:Swaps = 0
+function Get-LsSecurity([string]$Path) {
+  if ($Path -eq $file -and $global:Swaps -eq 0) {
+    $global:Swaps++
+    # A record that would pass every check: the same one, renamed to Edge's setting, with its value twice.
+    $o = ConvertFrom-Json $good
+    $o.rows[0].id = 'edge-bg'
+    $o.rows[0].vals = @($o.rows[0].vals[0], $o.rows[0].vals[0])
+    $evil = ConvertTo-Json -InputObject $o -Depth 8 -Compress
+    try { [System.IO.File]::Delete($file) } catch { }
+    try { [System.IO.File]::WriteAllText($file, $evil) } catch { }
+  }
+  return (& $script:PlainSec $Path)
+}
+$r = Read-LsRecord $res.record
+# (The swapped-in file is a record that reads back by itself: the test is a real one.)
+$evilReads = [bool](Read-LsRecord $res.record).record
+Result @{ swaps = $global:Swaps; error = $r.error; rowId = $(if ($r.record) { $r.record.rows[0].id } else { '' }); evilReads = $evilReads }`);
+  assert.strictEqual(out.swaps, 1, 'the swap was tried during the check');
+  assert.strictEqual(out.evilReads, true, 'the swapped-in file would have been believed, had it been the one read');
+  // What is believed is the file that was open while it was checked, never the
+  // one swapped in under its name. (On Windows the swap itself is refused while
+  // the file is held; here it goes through, and the held file is still the one read.)
+  assert.strictEqual(out.error || '', '');
+  assert.strictEqual(out.rowId, 'widgets');
+});
+
+test('the source: a record is opened once, held against writers, checked, and read through the same handle', () => {
+  const text = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main', 'lowspec', 'lowspec.ps1'), 'utf8');
+  const at = text.indexOf('\nfunction Read-LsRecordFile(');
+  const fn = text.slice(at, text.indexOf('\nfunction ', at + 10));
+  assert.match(fn, /FileStream\(\$File, \[System\.IO\.FileMode\]::Open, \[System\.IO\.FileAccess\]::Read, \[System\.IO\.FileShare\]::Read\)/);
+  assert.ok(fn.indexOf('Get-LsSecurity $File') > fn.indexOf('New-Object System.IO.FileStream'), 'checked while it is held');
+  assert.ok(fn.indexOf('$fs.Read(') > fn.indexOf('Test-LsLocked $sec'), 'read after the check, through the handle');
+  assert.doesNotMatch(fn, /ReadAllText/);
+  assert.doesNotMatch(text.slice(text.indexOf('\nfunction Read-LsRecord('), text.indexOf('\nfunction Test-LsRecordHolds(')), /ReadAllText/);
+});
+
+test('a save cut short at its last step loses nothing: the record is found under either spare name, listed, and given its own name back', { skip }, () => {
+  const out = run(`
+$res = Invoke-LsApply (Plan @($widgets, $spotify) $false) $ctx
+$id = $res.record
+$file = Join-Path $global:FakeDir ($id + '.json')
+$r = [ordered]@{}
+# Windows stopped with the new copy written and the swap not finished.
+[System.IO.File]::Move($file, $file + '.new')
+$r.listedNew = @(Get-LsRecords | ForEach-Object { $_.id + ':' + $_.state + ':' + $_.rows })
+$r.namesNew = @(Get-ChildItem -LiteralPath $global:FakeDir -File | ForEach-Object { $_.Name })
+# ... or with only the old copy left, under its spare name.
+[System.IO.File]::Move($file, $file + '.old')
+$r.readOld = [bool](Read-LsRecord $id).record
+$r.namesOld = @(Get-ChildItem -LiteralPath $global:FakeDir -File | ForEach-Object { $_.Name })
+# A half-written new copy never hides a whole old one.
+[System.IO.File]::Move($file, $file + '.old')
+[System.IO.File]::WriteAllText($file + '.new', '{"kind":"tm-lowspec-undo","v":1,"id":"' + $id + '","rows":[{"ki')
+$r.readHalf = [bool](Read-LsRecord $id).record
+# A spare copy an ordinary user owns is not believed.
+[System.IO.File]::Delete($file + '.new')
+[System.IO.File]::Move($file, $file + '.new')
+$global:FakeSec[($id + '.json.new')] = @{ owner = '${SID}'; link = $false; rules = @() }
+$r.readTheirs = (Read-LsRecord $id).error
+$global:FakeSec.Clear()
+$r.readBack = [bool](Read-LsRecord $id).record
+# And put back works from the recovered record.
+$pb = PutBack $id
+$r.back = (Rows $pb)
+$r.namesEnd = @(Get-ChildItem -LiteralPath $global:FakeDir -File | ForEach-Object { $_.Name })
+Out-Test $r`);
+  assert.deepStrictEqual(out.listedNew.length, 1);
+  assert.match(out.listedNew[0], /^ls-.*:open:2$/);
+  assert.deepStrictEqual(out.namesNew.map((n) => n.replace(/^ls-[0-9a-f-]+/, 'ID')), ['ID.json']);
+  assert.strictEqual(out.readOld, true);
+  assert.deepStrictEqual(out.namesOld.map((n) => n.replace(/^ls-[0-9a-f-]+/, 'ID')), ['ID.json']);
+  assert.strictEqual(out.readHalf, true, 'the whole old copy is used when the new one is not a whole record');
+  assert.strictEqual(out.readTheirs, 'missing');
+  assert.strictEqual(out.readBack, true);
+  assert.deepStrictEqual(out.back, { widgets: 'back', Spotify: 'back' });
+  assert.deepStrictEqual(out.namesEnd.map((n) => n.replace(/^ls-[0-9a-f-]+/, 'ID')).filter((n) => n === 'ID.json'), ['ID.json']);
+});
+
+test('saving never writes through a file somebody left under the spare name, and leaves no spare copy behind', { skip }, () => {
+  const dir = tmpDir();
+  const victim = path.join(dir, 'victim.txt');
+  fs.writeFileSync(victim, 'something of somebody else\u2019s');
+  const out = run(`
+$res = Invoke-LsApply (Plan @($widgets) $false) $ctx
+$file = Join-Path $global:FakeDir ($res.record + '.json')
+# A second name for some other file, planted where the next save will write its new copy.
+& /bin/ln '${victim.replace(/'/g, "''")}' ($file + '.new')
+& /bin/ln -s '${victim.replace(/'/g, "''")}' ($file + '.old')
+$rec = (Read-LsRecord $res.record).record
+$rec.readings.after = ConvertTo-LsReading ([pscustomobject]@{ at = 1798547460000; memUsedGB = 2.5 })
+& $script:RealSave $rec
+$names = @(Get-ChildItem -LiteralPath $global:FakeDir -Force | ForEach-Object { $_.Name })
+Result @{ names = $names; id = $res.record; saved = (Read-LsRecord $res.record).record.readings.after.memUsedGB }`, { dir });
+  assert.strictEqual(fs.readFileSync(victim, 'utf8'), 'something of somebody else\u2019s', 'the other file was not written into');
+  assert.strictEqual(out.saved, 2.5);
+  assert.deepStrictEqual(out.names, [out.id + '.json']);
+});
+
+// ---- a record already put back ---------------------------------------------------------------
+
+test('a record already put back is refused outright: the customer\u2019s later choice is not undone', { skip }, () => {
+  const out = run(`
+$res = Invoke-LsApply (Plan @($spotify, $widgets) $false) $ctx
+$one = PutBack $res.record
+# Later the customer switches Spotify's start-up off themselves, in Task Manager.
+Fake-Put 'HKU' ($sid + '\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run') 'Spotify' @{ t = 'bin'; d = '${OFF}' }
+$global:FakeLog.Clear()
+$two = PutBack $res.record
+Result @{ one = (Rows $one); two = $two }`);
+  assert.deepStrictEqual(out.one, { Spotify: 'back', widgets: 'back' });
+  assert.deepStrictEqual(out.two, { ok: false, error: 'record', why: 'closed' });
+  assert.deepStrictEqual(out.log, [], 'nothing written, nothing saved');
+  assert.deepStrictEqual(out.reg[KEYS.urunOk].Spotify, { t: 'bin', d: OFF }, 'the customer\u2019s own choice stands');
+});

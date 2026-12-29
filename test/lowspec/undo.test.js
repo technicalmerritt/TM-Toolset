@@ -228,10 +228,11 @@ $sid = $global:Sid
 $ctx = @{ sid = $sid; managed = $false; build = 26100; now = [datetime]::UtcNow }
 function Plan($rows) { return @{ sid = $sid; app = '0.97.0'; restorePoint = $false; reading = $null; rows = @($rows) } }
 function Reset-Pc {
-  $global:FakeReg = @{}; $global:FakeNames = @{}; $global:FakeLinks = @{}
+  Fake-Reset; $global:FakeLinks = @{}
   $global:FakeLog.Clear()
   if (Test-Path -LiteralPath $global:FakeDir) { Get-ChildItem -LiteralPath $global:FakeDir -File | Remove-Item -Force }
   Fake-MakeKey 'HKU' $sid
+  Fake-StandardUser $sid
 }
 # Every value on the PC, as one text. Keys that hold nothing do not count.
 function Snap {
@@ -244,8 +245,9 @@ function Snap {
   }
   return ($lines -join [char]10)
 }
-# The all-users policy keys that exist at all (TM Toolset must not leave one behind that it made).
-function PolKeys { return ((@($global:FakeReg.Keys | Where-Object { $_.StartsWith('hklm|software\\policies\\') } | Sort-Object)) -join [char]10) }
+# Every key that exists at all, anywhere (TM Toolset must not leave one behind
+# that it made, at any level, nor take one away that was there before).
+function PolKeys { return (Fake-KeyList) }
 
 $long64 = 'x' * 64
 $long65 = 'x' * 65
@@ -335,7 +337,7 @@ function Run-Case($what, $row, [scriptblock]$Setup, $With, $sts) {
     $pb = Invoke-LsPutBack $read.record @{ now = [datetime]::UtcNow }
     foreach ($b in @($pb.rows)) { if ($b.result -cne 'back') { Fail $what ('put back said ' + $b.result + ':' + $b.why) } }
     if ((Snap) -cne $before) { Fail $what 'put back did not restore exactly what was there' }
-    if ((PolKeys) -cne $polBefore) { Fail $what 'put back left a policy key behind, or took one away' }
+    if ((PolKeys) -cne $polBefore) { Fail $what 'put back left a key behind that TM Toolset made, or took one away' }
   } else {
     # Refused, or nothing to do: nothing changed, nothing recorded.
     $global:Tally[$got]++
@@ -449,14 +451,16 @@ test('the script has one test for "can this be put back", and both Apply and the
     while (at >= 0) { assert.ok(at > door, w + 'before the record has been read back'); at = apply.indexOf(w, at + 1); }
   }
   assert.match(body('Start-LsRecord'), /Read-LsRecord \$Rec\.id/);
-  assert.match(body('Read-LsRecord'), /Read-LsRecordText/);
+  assert.match(body('Read-LsRecord'), /Read-LsRecordFile \$file \$Id/);
+  assert.match(body('Read-LsRecordFile'), /Read-LsRecordText \$text/);
   assert.match(body('Read-LsRecordText'), /Test-LsRecord \$o/);
 });
 
 // ---- 4. System Restore, where Windows will not say whether it is on ---------------
 
 const SR = `
-function Get-LsSystemRestoreOn { return $global:SrSays }
+# $global:SrSays: what Windows says about System Restore. $null = it will not say; otherwise it says how things are.
+function Get-LsSystemRestoreOn { if ($null -eq $global:SrSays) { return $null }; return $global:FakeSrOn }
 function Step($o) { [void]$global:FakeLog.Add('step ' + $o.c) }
 `;
 
@@ -488,7 +492,7 @@ Result @{ res = $res; file = $file; applyLog = $applyLog; one = $one; two = $two
   // Put back: the setting goes back, System Restore stays on, and the answer says so.
   assert.deepStrictEqual(out.one.rows.map((r) => r.result), ['back']);
   assert.strictEqual(out.one.restore.systemRestore, 'kept');
-  assert.strictEqual(out.two.restore.systemRestore, 'kept', 'said again every time, never acted on');
+  assert.deepStrictEqual(out.two, { ok: false, error: 'record', why: 'closed' }, 'a record already put back is not put back again');
   assert.deepStrictEqual(out.log.filter((l) => /^sr /.test(l)), [], 'System Restore was never switched off');
   assert.strictEqual(out.sr, true, 'still on: the customer\u2019s restore points are safe');
 });

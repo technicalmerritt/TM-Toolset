@@ -165,7 +165,8 @@
       const made = ls.applied ? Math.max(0, Math.round(Number(ls.applied.done) || 0)) : 0;
       const got = {
         before: ls.before ? { note: 'Reading taken', kind: 'ok' } : null,
-        changes: ls.applied ? { note: made ? plural(made, 'change') + ' made' : 'No changes made', kind: 'ok' } : null,
+        // Put back since: the step stays done (the work was done), and says what became of it.
+        changes: ls.applied ? (made && ls.back && Number(ls.back.at) > Number(ls.applied.at) ? { note: plural(made, 'change') + ' made, then put back', kind: 'warn' } : { note: made ? plural(made, 'change') + ' made' : 'No changes made', kind: 'ok' }) : null,
         after: ls.after ? { note: 'Reading taken', kind: 'ok' } : (ls.noAfter === true ? { note: 'Finished without figures', kind: 'warn' } : null),
       };
       for (const st of planned.steps) {
@@ -326,7 +327,13 @@
     // The three low-spec steps share one tab and tick themselves. Being on that
     // tab does not pull the bar forward to a later one of them (after the before
     // reading the next step is still "Clean out the dust", not "Low-spec changes").
-    return asked || open.find((s) => on(s) && !s.lowspec) || open[0];
+    // But once the changes are made the Low-spec PC run is in the middle of its
+    // own work: its screen says "Restart needed", then takes the after reading.
+    // While that screen is showing, the bar is about the same step as the screen
+    // ("Restart and read again"), not about some earlier step with a "Done" of its own.
+    const stage = ls && !lsOff() ? ls.stage : '';
+    const mid = stage === 'restart' || stage === 'after' ? open.find((s) => s.lowspec === 'after' && on(s)) : null;
+    return asked || mid || open.find((s) => on(s) && !s.lowspec) || open[0];
   }
   function nextAfter(step) {
     if (!planned || !step) return null;

@@ -233,3 +233,25 @@ test('put back after the readings: the old figures are not shown, on the technic
   assert.strictEqual(old.fair, true);
   assert.strictEqual(old.rows.length, 6);
 });
+
+test('put back after the readings: the upgrade advice quotes no figure from a reading that no longer describes this PC', () => {
+  const live = sample();
+  assert.match(live.advice.tech[0].text, /Even now the disk is 14% busy/);
+  assert.match(live.advice.tech[1].text, /Windows uses 2\.5 GB of it/);
+  const r = sample({ back: { at: T0 + 200 * 60000, back: 5, left: 0 } });
+  // The same advice, from the parts alone.
+  assert.deepStrictEqual(r.advice.tech.map((a) => a.id), ['ssd', 'memory', 'cpu']);
+  const said = JSON.stringify([r.advice, r.report.advisories]);
+  assert.doesNotMatch(said, /Even now|% busy|Windows uses/);
+  assert.match(r.advice.tech[0].text, /^Windows is on a 1 TB hard disk \(5,400 rpm\)\. Starting Windows, opening programs/);
+  assert.match(r.advice.tech[1].text, /^4 GB is fitted\. Windows reports one of two memory slots free/);
+  // A put back from an earlier run changes nothing.
+  assert.match(sample({ back: { at: T0 - 5 * 60000, back: 3, left: 0 } }).advice.tech[0].text, /Even now the disk is 14% busy/);
+});
+
+test('a put back whose count main never got: the Syncro note says it was put back and claims no numbers', () => {
+  const r = sample({ back: { at: T0 + 200 * 60000, back: 0, left: 0, unsure: true } });
+  assert.strictEqual(r.fair, false);
+  assert.match(r.syncroNote, /^Low-spec PC: 5 changes made, 1 could not be made\. Later put back \(how many went back was not recorded\)\. No before-and-after figures: the changes were put back after the readings\.$/);
+  assert.doesNotMatch(r.syncroNote, /0 put back/);
+});

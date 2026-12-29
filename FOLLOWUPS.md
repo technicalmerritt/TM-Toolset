@@ -5473,7 +5473,133 @@ Owed on a real Windows PC (none of this has run on Windows):
   point, and once more just after the first row): the screen must say changes may be
   part-made and offer put back, never "nothing was changed".
 
+### 51 round two, second set of fixes (three fresh reviews of 819f942)
+
+What changed (all of it tested here against the pretend Windows only; `test/lowspec/safety.test.js`
+is new, and each test in it was seen to fail on the code before the fix):
+
+- A second Apply no longer records TM Toolset's own value as "how it was before". If an
+  earlier record that is still open holds the true "before" for a value, the new record
+  carries it forward, so putting back in either order ends on the customer's own setting.
+  The same goes for the one-a-day restore-point value after an Apply that was stopped dead.
+- Put back works value by value. A setting made of two or three values (Edge, the window
+  effects) goes back as far as it can; the screen names the part that did not go back and
+  the record stays open for it.
+- Every save of the undo record after the first is now checked. If one fails (drive full,
+  folder removed), the changes made so far are put straight back, nothing is counted as
+  done, and the message says so. A change Windows will not take back is named.
+- The one-a-day restore-point value is only ever written or removed when it is absent or a
+  number. A value of any other kind is left exactly as it is.
+- Keys TM Toolset had to make are counted in the record (`k`, 0 to 8 levels) and removed
+  again at put back when they are empty. Keys that were already there are never removed.
+- A record already put back is refused, in the script and in main, and is not run twice.
+- Put back with no answer, or an error, no longer says "nothing was changed" on trust: main
+  reads the PC's records again and says what they show.
+- A System Restore switch-off or frequency write that fails at put back keeps the record
+  open, is shown, and is read back.
+- System Restore is only believed "off" when Windows says off AND the PC holds no restore
+  point. Put back switches it off again only when the single restore point is TM Toolset's
+  own; otherwise it is left on and the screen says so. The question box before put back
+  now says a restore point is removed in that case.
+- The undo folder is never adopted. `C:\ProgramData\TM Toolset` (and `lowspec` in it) must
+  be made by this run or already belong to an administrator and not be a link; otherwise
+  Apply refuses, says which folder, and changes nothing.
+- A record is opened once, checked while it is held open, and read through that same
+  handle, so it cannot be swapped between the check and the read.
+- A save is written to `<id>.json.new`, then swapped in with the old one kept as
+  `<id>.json.old` until the swap is done. A cut-short save is recovered from whichever of
+  the two is whole.
+- A reading now also asks Windows to keep the display on, which is what holds off Modern
+  Standby.
+- "Restarted since the changes" no longer rests on the clock alone: the time Windows had
+  been running at Apply is kept on the stick (`applied.up`), and a run of the app that made
+  the changes itself never believes a restart it did not see.
+- Screens: the orange button keeps its dark label inside the Low-spec PC lists; the job bar
+  follows the Low-spec PC screen during "Restart" and the after reading; the result offers
+  an after reading only when there is a before reading; after a put back the upgrade advice
+  quotes no old figure, step 16 reads "5 changes made, then put back", and the technician's
+  copy and the private Syncro note keep one line of counts; with nothing ticked the line
+  above the list, the restore-point box and the note under the bar all say so, and a
+  disabled Apply has its reason beside it; the small chips on these screens are 4.5 to 1
+  or better on every preset; a job step's "Open" puts focus on this tab's heading; "Read
+  again" moves the stage strip back; a stopped reading says "No: Quiet for 60 seconds"; the
+  minutes on the page come from main.
+
+Bench checks these fixes need on real Windows (none could be run here):
+
+- 51ag. FIRST, with 51ac. The undo folder is now made with its permissions in one call
+  (`Directory.CreateDirectory(path, DirectorySecurity)`) and its owner is checked straight
+  after. On a clean PC run Apply as the built-in Administrator, as an administrator behind
+  UAC, and as a standard user who types an admin password: each must go through. If the
+  owner at birth is not what the check expects, every Apply stops with "The folder ... was
+  not made by an administrator". That fails safe, but the feature would do nothing.
+- 51ah. Make `C:\ProgramData\TM Toolset` first as a standard user (ProgramData lets any user
+  make a folder), then run Apply: it must refuse, name the folder, and change nothing. Do
+  the same with a junction (`mklink /J`) in its place, and with `lowspec` inside a good
+  folder made by a standard user. After the folder is deleted, Apply must work.
+- 51ai. The record is read while held open with sharing set to read only. Check that
+  `Get-Acl` and `Get-Item` on that open file work under Windows PowerShell 5.1 (if they do
+  not, every put back says the record cannot be read), and that from a second window a
+  standard user can neither rename, replace nor delete the file while a put back runs.
+- 51aj. `File.Replace` with a backup name on NTFS, with antivirus watching: after an Apply
+  the folder holds the record and no `.new` or `.old`. Then pull the power during an Apply
+  on a scrap PC: on the next start "Put everything back" must find a whole record (the
+  `.new` or the `.old` promoted), never "damaged". Plant a file called
+  `<id>.json.new` that is a hard link to some other file: a save must not write through it.
+- 51ak. `Get-ComputerRestorePoint` on a PC with System Restore off and no restore points
+  must come back empty, not as an error. If it errors, every such PC reads as "not sure",
+  and System Restore is switched on and left on at put back (safe, but not what is meant).
+  Also check the description text of the restore point TM Toolset makes is the one the
+  script looks for, on a non-English Windows too.
+- 51al. Put back on a PC where System Restore was off before: with only TM Toolset's restore
+  point it is switched off again and `RPSessionInterval` reads 0 at once (if the value
+  lags, the screen will say the switch-off failed and keep the record open); with any
+  other restore point made since, it is left on and the screen says so.
+- 51am. Keys made and removed: on a PC with no `HKLM\SOFTWARE\Policies\Google` and no
+  `...\Explorer\StartupApproved\Run32`, Apply the Chrome and a 32-bit start-up row, then put
+  back: the keys TM Toolset made are gone and every key that was there before is still
+  there. With some other value added to a made key in between, the key must stay.
+- 51an. Two Applies, then put back the older record first, then the newer; and the other
+  way round. Each time every setting must end as the customer had it, read in `regedit`.
+- 51ao. Set `SystemRestorePointCreationFrequency` by hand as text (`reg add ... /t REG_SZ /d
+  1440`), Apply with the restore point ticked: the value must be untouched, before and
+  after put back. The restore point may then be refused by Windows' one-a-day rule: the
+  log must say it was not made.
+- 51ap. Fill the Windows drive (or deny write on the undo folder part way) so a later save
+  fails: the changes made so far must be put straight back, the screen must say "put
+  straight back, so nothing is changed now", and no step is ticked.
+- 51aq. Modern Standby laptop (`powercfg /a` shows S0 Low Power Idle), screen set to turn off
+  after 1 minute, on mains: the PC must stay awake through settle and reading
+  (`powercfg /requests` shows TM Toolset under DISPLAY and SYSTEM), and sleep normally
+  once the reading ends or is stopped.
+- 51ar. The clock: Apply, then set the clock forward two hours without restarting and press
+  Refresh, then close and reopen TM Toolset: it must still say "Restart needed". Then set
+  the clock back a day, restart, and open TM Toolset within a few minutes: the after
+  reading must be offered. (Known gap: clock set back AND the app opened later after the
+  restart than Windows had been running at Apply reads as "not restarted"; restart again.)
+- 51as. Windows PowerShell 5.1 and one-item lists: each value in the record now carries a
+  `k` number, and put back answers with a `parts` list for each setting. Check a one-value
+  setting (Widgets) still saves and reads back (51ac), and that a one-part answer still
+  reaches the screen as a list (5.1 can flatten one-item lists when it writes JSON).
+- 51at. A setting that goes back in part: after Apply, change one of the two Edge values by
+  hand, then put back: the screen must name the part left alone, the other part must be
+  back, and "Put everything back" must be offered again.
+
 For the owner to decide:
+- The job bar and the Low-spec PC screen can still both show an orange button at the
+  "choose changes" stage when earlier steps of the job are open (bar "Done, next step",
+  screen "Apply 6 changes"). During "Restart" and the after reading this is now put right.
+  An earlier decision keeps the bar on the job's next step at that stage, so the remaining
+  fix is a look change: draw the bar's button plain while the Low-spec PC tab is showing.
+  Needs a sample first; not built.
+- Put back switches System Restore off again when it was off before and the only restore
+  point is TM Toolset's own, which removes that restore point. The question box now says
+  so. If it should never be switched off again (left on, and said), that is a small change.
+- Oaklands' green button with its black label measures 4.11 to 1 everywhere in the app,
+  and the ordinary option chips beside the job title measure about 4.0 on the light
+  presets. Both are app-wide, older than this feature, and were left alone.
+- A job step's "Open" leaves focus on nothing in the other tabs too (older, app-wide). It
+  is put right for the Low-spec PC tab only.
 - With nothing ticked, or nothing to offer, the Apply button now reads "Go on without
   changes" (it asks first, changes nothing, and leads to the restart and the after reading,
   so the job still gets its figures). The review said the fault was real but the way out

@@ -273,6 +273,8 @@
     }
     render();
   }
+  // The reading's own timings, as main gives them (the usual ones if it does not).
+  function minutes(v, usual) { return Number.isInteger(v) && v > 0 && v < 600 ? v : usual; }
   function ticked(row) { return st.ticks.has(row.id) ? st.ticks.get(row.id) : row.ticked === true; }
   function chosen() { return st.list ? arr(st.list.rows).filter(ticked).map((r) => r.id).filter((id) => typeof id === 'string') : []; }
   function restoreOn() { return st.restore === null ? !!(st.list && st.list.restorePoint && st.list.restorePoint.ticked) : st.restore; }
@@ -346,7 +348,7 @@
       ok = await window.tmConfirm({
         title: 'Put everything back?',
         message: 'TM Toolset changed ' + what + ' on this PC' + (str(pb.date) ? ' on ' + pb.date : '') + '. Each one that is still as we left it goes back to how it was before.',
-        note: 'Anything Windows or the customer has changed since is left alone and listed. Removed programs are not part of this. A restart is needed afterwards.',
+        note: 'Anything Windows or the customer has changed since is left alone and listed. Removed programs are not part of this. If System Restore was off before and TM Toolset switched it on, it is switched off again, which removes the restore point TM Toolset made; it stays on if the PC now holds any other restore point. A restart is needed afterwards.',
         okLabel: 'Put back ' + what,
       });
     }
@@ -707,7 +709,7 @@
       const ways = el('div', 'ls-list');
       const way = (title, text) => { const row = el('div', 'ls-else'); const t = el('div', 'ls-else__text'); t.append(el('b', null, title), el('span', null, text)); row.appendChild(t); ways.appendChild(row); return row; };
       if (v.stage !== 'stopped') {
-        const w = way('Wait', 'Nothing to press. It takes the reading by itself as soon as the PC is quiet. If it is still busy 30 minutes after sign-in, it stops and no figure is shown.');
+        const w = way('Wait', 'Nothing to press. It takes the reading by itself as soon as the PC is quiet. If it is still busy ' + minutes(v.limitMin, 30) + ' minutes after sign-in, it stops and no figure is shown.');
         rd.trying = w.appendChild(el('span', 'ls-else__state', v.cause ? str(v.cause.trying) : ''));
       }
       const fix = v.cause && v.cause.fix;
@@ -884,8 +886,8 @@
     if (rows.length) {
       const pre = el('div', 'db-preset');
       const text = el('span', 'db-preset__text');
-      const sm = /^([^:]{1,60}:)\s*(.*)$/.exec(str(L.summary));
-      if (sm) text.append(el('strong', null, sm[1]), document.createTextNode(' ' + sm[2])); else text.textContent = str(L.summary);
+      text.id = 'lsSummary';
+      paintSummary(text);
       pre.appendChild(text);
       pre.appendChild(btn('btn btn--sm btn--ghost', 'Untick all', 'untick', toggleAll));
       f.appendChild(pre);
@@ -988,8 +990,9 @@
       box.checked = restoreOn();
       box.addEventListener('change', () => { st.restore = box.checked; });
       lab.append(box, el('span', null, str(RP.label) || 'Create a System Restore point first (recommended)'));
+      lab.id = 'lsRestoreLab';
       row.appendChild(lab);
-      if (str(RP.note)) row.appendChild(el('span', 'ls-sum__hint', RP.note));
+      if (str(RP.note)) { const note = el('span', 'ls-sum__hint', RP.note); note.id = 'lsRestoreNote'; row.appendChild(note); }
     } else {
       row.appendChild(el('span', 'ls-sum__hint', 'Nothing to switch off on this PC. The after reading still shows what the rest of the work did.'));
     }
@@ -1000,7 +1003,8 @@
     go.id = 'lsApply';
     row.appendChild(go);
     pin.appendChild(row);
-    if (str(L.foot)) pin.appendChild(el('p', 'ls-applynote', L.foot));
+    // (Its words follow the ticks: see paintCount.)
+    if (str(L.foot) || rows.length) { const foot = el('p', 'ls-applynote', str(L.foot)); foot.id = 'lsFoot'; pin.appendChild(foot); }
     f.appendChild(pin);
   }
   function changeRow(r, n) {
@@ -1047,21 +1051,54 @@
     for (const box of document.querySelectorAll('#lsBody input[data-ls-id]')) { const r = arr(st.list.rows).find((x) => x.id === box.dataset.lsId); if (r) box.checked = ticked(r); }
     paintCount();
   }
+  // The line above the list. Main's own words ("6 of 9 are ticked for you: ...")
+  // are true only while the ticks are the suggested ones; once the technician
+  // has changed them the line says what is ticked now.
+  function paintSummary(node) {
+    const L = st.list;
+    if (!node || !L) return;
+    const rows = arr(L.rows);
+    const suggested = rows.filter((r) => r.ticked === true).length;
+    const asSuggested = rows.every((r) => ticked(r) === (r.ticked === true));
+    const n = rows.filter(ticked).length;
+    if (asSuggested) {
+      const sm = /^([^:]{1,60}:)\s*(.*)$/.exec(str(L.summary));
+      if (sm) node.replaceChildren(el('strong', null, sm[1]), document.createTextNode(' ' + sm[2])); else node.textContent = str(L.summary);
+      return;
+    }
+    const lead = n === 0 ? 'Nothing is ticked:' : n + ' of ' + rows.length + ' ' + plural(n, 'is', 'are') + ' ticked, by your own choice:';
+    const rest = (n === 0 ? 'nothing will be changed. ' : '') + (suggested ? suggested + ' ' + plural(suggested, 'was', 'were') + ' ticked for you' + (n === 0 ? '; \u201cTick the suggested ones\u201d brings ' + plural(suggested, 'it', 'them') + ' back.' : '.') : 'none was ticked for you.');
+    node.replaceChildren(el('strong', null, lead), document.createTextNode(' ' + rest));
+  }
   // "6 chosen" and "Apply 6 changes" follow the ticks.
   function paintCount() {
     const n = chosen().length;
     const count = $('lsChosen');
     const go = $('lsApply');
+    // Nothing ticked: with a before reading the button goes on to the after reading instead.
+    const onward = n === 0 && canGoOn();
     if (count) count.textContent = n + ' chosen';
     if (go) {
-      // Nothing ticked: with a before reading the button goes on to the after reading instead.
-      const onward = n === 0 && canGoOn();
       go.textContent = onward ? 'Go on without changes' : 'Apply ' + n + ' ' + plural(n, 'change', 'changes');
       go.disabled = onward ? (st.listBusy || !!st.busy) : (n === 0 || st.listBusy || !!st.busy || !!(st.list && str(st.list.blocked)));
       if (onward) go.setAttribute('aria-label', 'Go on without changes: restart, then take the after reading'); else go.removeAttribute('aria-label');
     }
     const un = document.querySelector('#lsBody [data-ls-key="untick"]');
     if (un) un.textContent = n === 0 ? 'Tick the suggested ones' : 'Untick all';
+    paintSummary($('lsSummary'));
+    // The restore point and the undo record go with changes. With nothing ticked
+    // neither is made, so the bar does not offer the one or promise the other.
+    const offered = !!(st.list && arr(st.list.rows).length);
+    for (const id of ['lsRestoreLab', 'lsRestoreNote']) { const node = $(id); if (node) node.hidden = offered && n === 0; }
+    const foot = $('lsFoot');
+    if (foot && offered) {
+      foot.textContent = n > 0 ? str(st.list.foot)
+        : onward ? 'Nothing is ticked, so nothing is changed and no undo record or restore point is made. The after reading still shows what the rest of the work did.'
+          : 'Nothing is ticked, so there is nothing to apply. Tick a change above, or press \u201cTick the suggested ones\u201d.';
+      foot.hidden = !foot.textContent;
+      // The reason a disabled button is disabled is read out with it.
+      if (go) { if (n === 0 && !onward) go.setAttribute('aria-describedby', 'lsFoot'); else go.removeAttribute('aria-describedby'); }
+    }
   }
 
   // ---- applying ----
@@ -1160,7 +1197,7 @@
       const acts = el('div', 'ls-sum__acts');
       if (s.before) {
         // It starts by itself when TM Toolset is opened soon after the restart; this card is what is left when it did not.
-        card.appendChild(el('p', 'ls-foot', 'The same idle reading as before, now that this PC has restarted. It starts by itself when TM Toolset is opened within 30 minutes of the restart. It has not started here: press the button, and if the PC has been on too long it asks for a restart first. Then it waits until 10 minutes after sign-in, and reads for 3 minutes. Hands off.'));
+        card.appendChild(el('p', 'ls-foot', 'The same idle reading as before, now that this PC has restarted. It starts by itself when TM Toolset is opened within ' + minutes(s.times && s.times.limitMin, 30) + ' minutes of the restart. It has not started here: press the button, and if the PC has been on too long it asks for a restart first. Then it waits until ' + minutes(s.times && s.times.settleMin, 10) + ' minutes after sign-in, and reads for ' + minutes(s.times && s.times.readMin, 3) + ' minutes. Hands off.'));
         acts.appendChild(btn('btn btn--primary', 'Take the after reading', 'start', () => startReading('after')));
         acts.appendChild(btn('btn btn--ghost', 'Finish without figures', 'finish', finishWithoutFigures));
       } else {
@@ -1207,7 +1244,9 @@
       f.appendChild(top.box);
       if (s.back) {
         const q = el('p', 'ls-quiet ls-gap');
-        q.append(el('b', null, 'Put back since: '), document.createTextNode(s.back.back + ' ' + plural(s.back.back, 'setting', 'settings') + ' put back, ' + s.back.left + ' left as ' + plural(s.back.left, 'it is', 'they are') + '.'));
+        q.append(el('b', null, 'Put back since: '), document.createTextNode(s.back.unsure === true
+          ? 'the undo record on this PC says so, but TM Toolset did not get the list of what went back. Open the list of changes to see what is switched off now.'
+          : s.back.back + ' ' + plural(s.back.back, 'setting', 'settings') + ' put back, ' + s.back.left + ' left as ' + plural(s.back.left, 'it is', 'they are') + '.'));
         f.appendChild(q);
       }
       const rows = fair ? arr(R.rows) : [];
@@ -1268,7 +1307,8 @@
         acts.appendChild(chip);
       }
       if (tech.some((x) => x.quote) && window.tmDiagnosis && window.tmDiagnosis.open) acts.appendChild(btn('btn btn--ghost', 'Quote an upgrade', 'quote', (e) => window.tmDiagnosis.open(e.currentTarget)));
-      if (s.applied && !s.back) acts.appendChild(btn('btn btn--ghost', s.after ? 'Read again' : 'Take the after reading', 'again', () => startReading('after')));
+      // Only where there is a before reading to compare it with: without one an after reading shows no figures.
+      if (s.applied && !s.back && s.before) acts.appendChild(btn('btn btn--ghost', s.after ? 'Read again' : 'Take the after reading', 'again', () => startReading('after')));
       if (s.back || !s.applied) acts.appendChild(btn('btn btn--ghost', 'Start again with a new before reading', 'restart-run', () => startReading('before')));
       const pb = R.putBack || (s.waiting && s.waiting.putBack);
       if (pb) { const sp = el('span', 'ls-sp'); sp.appendChild(btn('btn btn--ghost', 'Put everything back', 'putback', (e) => putBack(e.currentTarget))); acts.appendChild(sp); }
@@ -1353,8 +1393,11 @@
       open();
       // Opened from a job step: the button that was pressed has gone, which leaves
       // focus on nothing. It goes to this tab's heading. (A click on the tab keeps its own focus.)
+      // The browser only lets go of a hidden button at its next frame, so a button
+      // that still holds focus but is no longer on screen counts as nothing too.
       setTimeout(() => {
-        if (!shown() || (document.activeElement && document.activeElement !== document.body)) return;
+        const a = document.activeElement;
+        if (!shown() || (a && a !== document.body && a.getClientRects().length > 0)) return;
         const t = document.querySelector('#lsBody [data-ls-focus]') || $('lsTitle');
         if (t) { try { t.focus({ preventScroll: true }); } catch { /* ignore */ } }
       }, 0);

@@ -184,7 +184,7 @@ test('where Windows will not say whether System Restore is on, the tick box says
   const unknown = build({ restore: { on: null, freeGB: 200 } }).restorePoint;
   assert.strictEqual(unknown.ticked, true);
   assert.strictEqual(unknown.label, 'Create a System Restore point first (recommended)');
-  assert.strictEqual(unknown.note, 'Windows did not say whether System Restore is on: this switches it on, and it is left on afterwards.');
+  assert.strictEqual(unknown.note, 'TM Toolset could not be sure whether System Restore is on: this switches it on, and it is left on afterwards.');
   // Short of space as well: left unticked, and the note still says what ticking it would do.
   const short = build({ restore: { on: null, freeGB: 6 } }).restorePoint;
   assert.strictEqual(short.ticked, false);

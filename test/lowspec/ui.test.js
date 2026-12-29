@@ -799,7 +799,7 @@ for (const [tone, theme] of TONES) {
     const modal = p.page.locator('#tmPromptModal');
     await modal.waitFor();
     const q = (await modal.innerText()).replace(/\s+/g, ' ');
-    has(q, /Put everything back\? TM Toolset changed 5 settings on this PC on 29 Dec 2026\. Each one that is still as we left it goes back to how it was before\. Anything Windows or the customer has changed since is left alone and listed\. Removed programs are not part of this\. A restart is needed afterwards\./);
+    has(q, /Put everything back\? TM Toolset changed 5 settings on this PC on 29 Dec 2026\. Each one that is still as we left it goes back to how it was before\. Anything Windows or the customer has changed since is left alone and listed\. Removed programs are not part of this\. If System Restore was off before and TM Toolset switched it on, it is switched off again, which removes the restore point TM Toolset made; it stays on if the PC now holds any other restore point\. A restart is needed afterwards\./);
     has(q, /Cancel Put back 5 settings$/);
     await p.shot('v10-question-' + tone);
     // Cancel changes nothing.
@@ -1157,7 +1157,7 @@ for (const [w, h] of [[820, 420], [820, 540], [1240, 940]]) {
 // ever holds, so it is measured at the smallest window too.
 for (const [w, h] of [[820, 420], [820, 540], [1240, 940]]) {
   it('the tick box says System Restore will be switched on and left on, and the bar still ends inside the window at ' + w + ' by ' + h, async (t) => {
-    const NOTE = 'Windows did not say whether System Restore is on: this switches it on, and it is left on afterwards.';
+    const NOTE = 'TM Toolset could not be sure whether System Restore is on: this switches it on, and it is left on afterwards.';
     const p = await boot(t, { status: S_CHANGES, list: over(P.v4_list, { restorePoint: { label: 'Create a System Restore point first (recommended)', ticked: true, note: NOTE } }), width: w, height: h });
     await p.open();
     await p.b('Apply 6 changes').waitFor();
@@ -1185,3 +1185,155 @@ for (const [w, h] of [[820, 420], [820, 540], [1240, 940]]) {
     assert.deepEqual(p.bad, []);
   });
 }
+
+// ---------------------------------------------------------------------------
+// The second round of reviews
+// ---------------------------------------------------------------------------
+const STOPPED_AFTER = over(P.v9_gave_up.reading || P.v9_gave_up, { which: 'after' });
+for (const [tone, theme] of PRESETS) {
+  it('contrast (' + tone + '): every orange button keeps its dark label, and the small chips on these screens are 4.5 to 1 or better', async (t) => {
+    let got = [];
+    const measure = async (p, sel, least) => { const m = await contrastOf(p.page, sel); assert.ok(m.length >= least, sel + ' is on screen (' + m.length + ')'); got = got.concat(m.map((x) => Object.assign({ sel }, x))); };
+    // "Restart now" after a put back (in the row of buttons under the lists).
+    let p = await boot(t, { theme, status: over(S_BACK, { backResult: P.v10_putBack.data }) });
+    await p.open();
+    await p.b('Restart now').waitFor();
+    await measure(p, '#lsBody .btn--primary', 1);
+    await measure(p, '#lsBody .scard__pill', 2);
+    // "Restart now" on a reading that stopped (inside a "What you can do" row), and its badge.
+    p = await boot(t, { theme, status: over(S_AFTER, { reading: STOPPED_AFTER }) });
+    await p.open();
+    await p.b('Restart now').waitFor();
+    await measure(p, '#lsBody .btn--primary', 1);
+    // The badges on a reading under way and on one that is kept.
+    p = await boot(t, { theme, status: over(S_BEFORE, { reading: EV.settling.reading }) });
+    await p.open();
+    await p.b('Stop').waitFor();
+    await measure(p, '#lsBody .repairs-state', 1);
+    // The list: "Fair reading", "Check first", "To do", the scope tags, and Apply.
+    p = await boot(t, { theme, status: S_CHANGES });
+    await p.open();
+    await p.page.locator('#lsApply').waitFor();
+    await measure(p, '#lsBody .repairs-state', 1);
+    await measure(p, '#lsBody .pv-chip--warn', 1);
+    await measure(p, '#lsBody .scard__pill', 1);
+    await measure(p, '#lsBody .db-tag', 1);
+    await measure(p, '#lsBody .btn--primary', 1);
+    // The orange button's label is the app's own for that button (black on the orange), never the page's text colour.
+    const labels = await p.page.evaluate(() => {
+      const ref = document.createElement('button');
+      ref.className = 'btn btn--primary';
+      document.body.appendChild(ref);
+      const want = getComputedStyle(ref).color;
+      ref.remove();
+      return { want, text: getComputedStyle(document.body).color, got: [...document.querySelectorAll('#lsBody .btn--primary')].map((b) => getComputedStyle(b).color) };
+    });
+    assert.notEqual(labels.want, labels.text);
+    assert.deepEqual(labels.got, labels.got.map(() => labels.want));
+    // (Oaklands' own green with its black label is 4.11 everywhere in the app: that preset is not this tab's to change.)
+    assert.deepEqual(got.filter((x) => x.ratio < 4.5 && !(tone === 'Oaklands' && x.sel === '#lsBody .btn--primary')), []);
+  });
+}
+
+it('the result offers an after reading only where there is a before reading to compare it with', async (t) => {
+  // Changes made with no before reading, then finished without figures.
+  const NO_BEFORE = over(S_RESULT, { before: null, after: null, noAfter: true });
+  let p = await boot(t, { status: NO_BEFORE, result: R_NONE });
+  await p.open();
+  await p.b('Put everything back').waitFor();
+  assert.equal(await p.b('Take the after reading').count(), 0, 'it would only say "Restart first" and then show no figures');
+  assert.equal(await p.b('Read again').count(), 0);
+  // With a before reading and no after reading it is still offered.
+  p = await boot(t, { status: over(S_RESULT, { after: null, noAfter: true }), result: R_NONE });
+  await p.open();
+  await p.b('Take the after reading').waitFor();
+  // And with both, "Read again".
+  p = await boot(t, { status: S_RESULT });
+  await p.open();
+  await p.b('Read again').waitFor();
+});
+
+it('nothing ticked: the line above the list, the restore point box and the note under the bar all say so', async (t) => {
+  const p = await boot(t, { status: S_CHANGES });
+  await p.open();
+  await p.page.locator('#lsApply').waitFor();
+  const summary = () => p.page.locator('#lsSummary').innerText();
+  const foot = () => p.page.locator('#lsFoot').innerText();
+  const suggested = await summary();
+  has(suggested, /^\d+ of \d+ are ticked for you: /);
+  const FOOT = await foot();
+  has(FOOT, /^An undo record is saved on this PC before anything is changed/);
+  assert.equal(await p.page.locator('#lsRestoreLab').isVisible(), true);
+  // Untick all.
+  await p.b('Untick all').click();
+  assert.equal(await p.page.locator('#lsApply').innerText(), 'Go on without changes');
+  has(await summary(), /^Nothing is ticked: nothing will be changed\. \d+ were ticked for you; \u201cTick the suggested ones\u201d brings them back\.$/);
+  assert.equal(await p.page.locator('#lsRestoreLab').isVisible(), false, 'no restore point goes with "no changes"');
+  assert.equal(await foot(), 'Nothing is ticked, so nothing is changed and no undo record or restore point is made. The after reading still shows what the rest of the work did.');
+  // One ticked by hand: the line says it is the technician's own choice, and the bar is as it was.
+  await p.page.locator('#lsBody input[data-ls-id]').first().check();
+  has(await summary(), /^1 of \d+ is ticked, by your own choice: \d+ were ticked for you\.$/);
+  assert.equal(await p.page.locator('#lsRestoreLab').isVisible(), true);
+  assert.equal(await foot(), FOOT);
+  // The suggested ones again: main's own words again.
+  await p.b('Untick all').click();
+  await p.b('Tick the suggested ones').click();
+  assert.equal(await summary(), suggested);
+  assert.equal(await foot(), FOOT);
+  assert.deepEqual(p.bad, []);
+  await p.clean();
+});
+
+it('nothing ticked and no before reading: the disabled Apply button has its reason beside it, and read out with it', async (t) => {
+  // "Choose changes without a reading": the list with no before reading.
+  const p = await boot(t, { status: S_BEFORE });
+  await p.open();
+  await p.b('Choose changes without a reading').click();
+  await p.page.locator('#lsApply').waitFor();
+  await p.b('Untick all').click();
+  const go = p.page.locator('#lsApply');
+  assert.equal(await go.innerText(), 'Apply 0 changes');
+  assert.equal(await go.isDisabled(), true);
+  assert.equal(await p.page.locator('#lsFoot').innerText(), 'Nothing is ticked, so there is nothing to apply. Tick a change above, or press \u201cTick the suggested ones\u201d.');
+  assert.equal(await go.getAttribute('aria-describedby'), 'lsFoot');
+  await p.b('Tick the suggested ones').click();
+  assert.equal(await go.isDisabled(), false);
+  assert.equal(await go.getAttribute('aria-describedby'), null);
+});
+
+it('a reading that has stopped trying is not "waiting for" quiet, and the minutes on the page are main\u2019s own', async (t) => {
+  // As main now sends it: the quiet check is a plain "no" once the reading has stopped.
+  const stopped = clone(STOPPED_AFTER);
+  for (const c of stopped.checks) if (c.id === 'quiet') { c.state = 'bad'; c.text = 'Quiet for 60 seconds'; }
+  let p = await boot(t, { status: over(S_AFTER, { reading: stopped }) });
+  await p.open();
+  await p.b('Restart now').waitFor();
+  const words = await p.page.evaluate(() => [...document.querySelectorAll('#lsBody .ls-checks li')].map((li) => li.textContent));
+  assert.ok(words.includes('No: Quiet for 60 seconds'), JSON.stringify(words));
+  assert.equal(words.some((w) => /^Waiting for: /.test(w)), false);
+  // A reading still trying, with a shorter limit than usual: the page says main's number, not "30".
+  const quiet = over(UNFAIR, { which: 'before', head: 'Idle reading: before', line: 'No before reading yet: it would not be a fair one.', limitMin: 12 });
+  p = await boot(t, { status: over(S_BEFORE, { reading: quiet }) });
+  await p.open();
+  await p.b('Open Windows Update').waitFor();
+  has(await p.text(), /If it is still busy 12 minutes after sign-in, it stops and no figure is shown\./);
+  // The after card likewise.
+  p = await boot(t, { status: over(S_AFTER, { times: { settleMin: 4, readMin: 2, limitMin: 12 } }) });
+  await p.open();
+  await p.b('Take the after reading').waitFor();
+  has(await p.text(), /opened within 12 minutes of the restart\. .* Then it waits until 4 minutes after sign-in, and reads for 2 minutes\./);
+  // Without them (an older main) the usual minutes are said.
+  p = await boot(t, { status: S_AFTER });
+  await p.open();
+  await p.b('Take the after reading').waitFor();
+  has(await p.text(), /opened within 30 minutes of the restart\. .* Then it waits until 10 minutes after sign-in, and reads for 3 minutes\./);
+});
+
+it('put back where main did not get the count: the result says so and claims no numbers', async (t) => {
+  const p = await boot(t, { status: over(S_RESULT, { back: { at: 1798540440000, back: 0, left: 0, open: false, unsure: true }, waiting: { restart: false, afterReading: false, putBack: null, restartCard: null } }), result: over(R_NONE, { putBack: null }) });
+  await p.open();
+  await p.b('Start again with a new before reading').waitFor();
+  const text = await p.text();
+  has(text, /Put back since: the undo record on this PC says so, but TM Toolset did not get the list of what went back\./);
+  assert.doesNotMatch(text, /0 settings put back/);
+});

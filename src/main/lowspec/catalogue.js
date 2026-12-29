@@ -331,7 +331,7 @@ function buildCatalogue(list, ctx) {
       // switches it on and it is never switched off again (that would delete
       // the customer's restore points). The note says so before it is pressed.
       note: srUnknown
-        ? (short ? 'Left unticked: the Windows drive is short of space. If ticked, System Restore is switched on and left on.' : 'Windows did not say whether System Restore is on: this switches it on, and it is left on afterwards.')
+        ? (short ? 'Left unticked: the Windows drive is short of space. If ticked, System Restore is switched on and left on.' : 'TM Toolset could not be sure whether System Restore is on: this switches it on, and it is left on afterwards.')
         : (srOff && short ? 'Left unticked: the Windows drive is short of space, and restore points use some.' : ''),
     },
     foot: 'An undo record is saved on this PC before anything is changed, so any TM Toolset stick can put everything back later. The changes take effect after a restart.',
@@ -389,6 +389,10 @@ function refusedText(ref, name, why) {
   if (why === 'unexpected') return { text: 'This is already set on this PC in an unusual way, which TM Toolset could not be sure of putting back exactly as it was, so it was left alone. Nothing was changed and nothing is recorded. ' + hand.text, button: hand.button, open: hand.open };
   if (why === 'part') return { text: 'Windows took part of this change, refused the rest, and would not take the first part back, so it is part-changed. It is in the undo record on this PC: \u201cPut everything back\u201d tries again.', button: '', open: '' };
   if (why === 'invalid') return { text: 'This row no longer matches this PC, so nothing was changed. Press Refresh, then choose again.', button: '', open: '' };
+  // The undo record could not be kept part way through: what had been changed was put straight back.
+  if (why === 'lost-back') return { text: 'The undo record could not be kept on this PC, so this change was put straight back. Nothing is changed.', button: '', open: '' };
+  if (why === 'lost') return { text: 'The undo record could not be kept on this PC, so this was not changed.', button: '', open: '' };
+  if (why === 'lost-stuck') return { text: 'The undo record could not be kept on this PC, and Windows would not take this change back, so it is still switched off. ' + hand.text.replace('switch off', 'switch on'), button: hand.button, open: hand.open };
   return { text: 'Windows did not accept this, so nothing was changed and nothing is recorded. ' + hand.text, button: hand.button, open: hand.open };
 }
 
@@ -404,7 +408,27 @@ function backText(ref, row) {
   return 'Back on for this user.';
 }
 
-function leftText(ref, name, why) {
+// The separate Windows settings inside one row, in the order lowspec.ps1 holds them.
+const PARTS = {
+  'edge-bg': ['Startup boost', 'staying on when closed'],
+  effects: ['see-through windows', 'window animations', 'taskbar animations'],
+};
+
+function leftText(ref, name, why, parts) {
+  // One row, several Windows settings: each went its own way.
+  const names = ref.kind === 'fixed' ? PARTS[ref.id] : null;
+  if (names && Array.isArray(parts) && parts.length === names.length && (why === 'part' || why === 'windows')) {
+    const of = (what) => names.filter((_, i) => parts[i] === what);
+    const say = (l) => { const t = X.joinAnd(l); return t.charAt(0).toUpperCase() + t.slice(1); };
+    const out = [];
+    const back = of('back').concat(of('already'));
+    if (back.length) out.push(say(back) + ': back as ' + (back.length === 1 ? 'it was' : 'they were') + '.');
+    const changed = of('changed');
+    if (changed.length) out.push(say(changed) + ': changed since we set ' + (changed.length === 1 ? 'it' : 'them') + ', by Windows or by someone else. That is not ours to undo, so ' + (changed.length === 1 ? 'it was' : 'they were') + ' left alone.');
+    const failed = of('failed');
+    if (failed.length) out.push(say(failed) + ': Windows did not accept the change back. \u201cPut everything back\u201d tries again.');
+    if (out.length) return out.join(' ');
+  }
   if (why === 'on-again') return 'Changed since we set it: someone has switched it back on in Task Manager. That is their choice, not ours to undo, so it was left alone.';
   if (why === 'signed-out') return 'This was changed for one person, and they are not signed in now. Sign in as that person, open TM Toolset and put it back again.';
   if (why === 'windows') return 'Windows did not accept the change back, so it was left as it is. ' + byHand(ref, name).text.replace('switch off', 'switch on');

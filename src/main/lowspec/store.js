@@ -16,7 +16,7 @@
 //       noAfter:  true when the technician finished without an after reading
 //       parts:    { before: {memGB, driveKind, driveGB} | null, after: ... | null }
 //       seen:     { edge, chrome }              seen running with no window open
-//       applied:  { at, record, done, refused, already, startup, extras: [setting ids],
+//       applied:  { at, up (ms Windows had been running), record, done, refused, already, startup, extras: [setting ids],
 //                   restorePoint, restoreAt } | null
 //       back:     { at, back, left } | null     put back
 //       leaveOut: true when the technician left it off the customer report
@@ -75,12 +75,15 @@ function cleanEntry(e) {
     const a = e.applied;
     out.applied = {
       at: when(a.at), record: typeof a.record === 'string' && RECORD.test(a.record) ? a.record : '',
+      // How long Windows had been running when the changes were made (ms): a
+      // shorter time later means it has restarted, whatever the clock says.
+      up: X.isNum(a.up) && a.up >= 0 && a.up < 1e12 ? Math.round(a.up) : null,
       done: int(a.done, 64) || 0, refused: int(a.refused, 64) || 0, already: int(a.already, 64) || 0, startup: int(a.startup, 64) || 0,
       extras: (Array.isArray(a.extras) ? a.extras : []).filter((x, i, l) => EXTRAS.includes(x) && l.indexOf(x) === i),
       restorePoint: a.restorePoint === true, restoreAt: when(a.restoreAt),
     };
   }
-  if (X.isObj(e.back) && when(e.back.at) !== null) out.back = { at: when(e.back.at), back: int(e.back.back, 64) || 0, left: int(e.back.left, 64) || 0, open: e.back.open === true };
+  if (X.isObj(e.back) && when(e.back.at) !== null) out.back = { at: when(e.back.at), back: int(e.back.back, 64) || 0, left: int(e.back.left, 64) || 0, open: e.back.open === true, unsure: e.back.unsure === true };
   return out;
 }
 

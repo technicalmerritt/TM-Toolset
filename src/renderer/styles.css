@@ -5347,7 +5347,7 @@ body[data-present="customer"] .ask-off { display: none !important; }
 .ls-whyline__v { font-weight: 600; color: var(--warn-text, #f6c871); font-size: 14px; }
 .ls-whyline__t { flex: 1 1 300px; min-width: 0; }
 .ls-whyline__t b { font-weight: 600; }
-.ls-whyline .btn { color: var(--text); }
+.ls-whyline .btn:not(.btn--primary) { color: var(--text); }
 .ls-whyline--fine { background: color-mix(in srgb, var(--ls-ok) 18%, var(--bg-elev)); }
 :root[data-tone="light"] .ls-whyline--fine { background: color-mix(in srgb, var(--ls-ok) 14%, var(--bg)); }
 .ls-whyline--fine .ls-whyline__v { color: var(--ok-text, #7fe0ad); }
@@ -5367,7 +5367,7 @@ body[data-present="customer"] .ask-off { display: none !important; }
 .ls-read__head h3 { margin: 0; font-size: 15px; font-weight: 600; }
 .ls-read__when { font-size: 12.5px; color: var(--text-dim); margin-right: auto; }
 .ls-read .repairs-state { white-space: nowrap; }
-.ls-read__head .btn { color: var(--text); }
+.ls-read__head .btn:not(.btn--primary) { color: var(--text); }
 .ls-tiles { display: grid; grid-template-columns: 1.35fr repeat(5, minmax(0, 1fr)); gap: 8px; }
 .ls-tile { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ls-tile__lbl { font-size: 10.5px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .04em; line-height: 1.3; min-height: 27px; }
@@ -5391,7 +5391,8 @@ body[data-present="customer"] .ask-off { display: none !important; }
 .ls-wait__bar { display: block; width: 100%; max-width: 420px; height: 6px; margin-top: 8px; border: 0; border-radius: 6px; background: var(--bg-elev-2); overflow: hidden; appearance: none; -webkit-appearance: none; }
 .ls-wait__bar::-webkit-progress-bar { background: var(--bg-elev-2); border-radius: 6px; }
 .ls-wait__bar::-webkit-progress-value { background: var(--accent); border-radius: 6px; }
-.ls-wait .btn { flex: 0 0 auto; color: var(--text); }
+.ls-wait .btn { flex: 0 0 auto; }
+.ls-wait .btn:not(.btn--primary) { color: var(--text); }
 .ls-checks { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
 .ls-checks li { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; border-radius: 999px; background: var(--bg); border: 1px solid var(--border); }
 .ls-checks li::before { content: "\2713"; color: var(--ok-text, #7fe0ad); font-weight: 700; }
@@ -5420,19 +5421,22 @@ body[data-present="customer"] .ask-off { display: none !important; }
 :root[data-tone="light"] .ls-lose, :root[data-tone="light"] .ls-use { color: var(--text); }
 .ls-quiet { padding: 7px 12px; font-size: 12.5px; color: var(--text-dim); border-radius: 9px; border: 1px dashed var(--border); }
 .ls-quiet b { color: var(--text); font-weight: 600; }
-.ls-quiet .btn { margin-left: 10px; color: var(--text); }
+.ls-quiet .btn { margin-left: 10px; }
+.ls-quiet .btn:not(.btn--primary) { color: var(--text); }
 .ls-else { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 9px; background: var(--bg-elev); border: 1px solid var(--border); font-size: 13px; }
 .ls-else__text { flex: 1; min-width: 0; }
 .ls-else__text b { font-weight: 600; }
 .ls-else__text span { display: block; font-size: 12px; color: var(--text-dim); }
 .ls-else__state { flex: 0 0 auto; font-size: 12px; font-weight: 600; color: var(--warn-text, #f6c871); white-space: nowrap; }
-.ls-else .btn { flex: 0 0 auto; color: var(--text); }
+/* (Never on the orange button: its label is black, 7:1. White on orange is 2.9:1.) */
+.ls-else .btn { flex: 0 0 auto; }
+.ls-else .btn:not(.btn--primary) { color: var(--text); }
 .ls-ready { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 16px; font-size: 12.5px; color: var(--text-dim); }
 .ls-fold { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 8px 12px; border-radius: 9px; border: 1px solid var(--border); background: var(--bg-elev); font-size: 12.5px; color: var(--text-dim); }
 .ls-fold__arrow { color: var(--text-dim); font-size: 11px; }
 .ls-fold__t { flex: 1; min-width: 0; }
 .ls-fold b { color: var(--text); font-weight: 600; }
-.ls-fold .btn { color: var(--text); }
+.ls-fold .btn:not(.btn--primary) { color: var(--text); }
 .ls-alone { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
 .ls-alone li { padding: 8px 12px; border-radius: 9px; background: var(--bg); border: 1px solid var(--border); font-size: 12.5px; color: var(--text-dim); }
 .ls-alone b { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 1px; }
@@ -5490,7 +5494,18 @@ body[data-present="customer"] .ask-off { display: none !important; }
 .ls-up span { color: color-mix(in srgb, var(--text) 84%, var(--bg-elev)); }
 .ls-acts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
 .ls-acts .ls-sp { margin-left: auto; }
-.ls-acts .btn, .ls-sum__acts .btn--ghost { color: var(--text); }
+.ls-acts .btn:not(.btn--primary), .ls-sum__acts .btn--ghost { color: var(--text); }
+/* The small chips these screens borrow from other tabs. Each keeps its own
+   colour, pulled a little towards the text colour, so that it is 4.5 to 1 or
+   better on every colour preset (they measured 3.9 to 4.4 on some). Only here. */
+#panel-lowspec .repairs-state--run, #panel-lowspec .repairs-state--warn { color: color-mix(in srgb, var(--warn-text, #f3b23c) 70%, var(--text)); }
+#panel-lowspec .repairs-state--good { color: color-mix(in srgb, var(--ok-text, #3ec07a) 70%, var(--text)); }
+#panel-lowspec .repairs-state--bad { color: color-mix(in srgb, var(--bad-text, #ff5c6c) 70%, var(--text)); }
+#panel-lowspec .pv-chip--warn { color: color-mix(in srgb, var(--warn-text, #ff9a3c) 70%, var(--text)); }
+#panel-lowspec .scard__pill--flat { color: color-mix(in srgb, var(--text-dim) 60%, var(--text)); }
+/* The low-spec line on the job picker and in the job, on the light presets (it measured 3.5), and the "steps added" tag (3.9 on Slate). */
+:root[data-tone="light"] .job-lowspec { --text-dim: color-mix(in srgb, var(--text) 74%, var(--bg)); }
+.job-tag--new.job-card__ls { color: color-mix(in srgb, var(--accent-text, var(--accent)) 72%, var(--text)); }
 .ls-onrep { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 8px; font-size: 13px; border: 1px solid color-mix(in srgb, var(--ls-ok) 45%, var(--border)); background: color-mix(in srgb, var(--ls-ok) var(--ls-tint), var(--ls-base)); }
 .ls-onrep i { font-style: normal; font-weight: 700; color: var(--ok-text, #7fe0ad); }
 .ls-onrep .job-link { padding: 0 0 0 4px; font-size: 13px; color: color-mix(in srgb, var(--text) 80%, var(--ls-base)); }

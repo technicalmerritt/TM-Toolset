@@ -83,6 +83,7 @@ function runStatus(input) {
     after: f ? { which: 'after', figures: f } : null,
     noAfter: !!i.noAfter,
     applied: a ? { at: a.at, record: a.record, done: a.done, refused: a.refused, already: a.already } : null,
+    back: i.back || null,
   };
 }
 

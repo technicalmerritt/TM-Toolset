@@ -306,7 +306,10 @@ function buildResult(input) {
     if (custRows.some((r) => r.id !== 'startup')) custNote = 'Measured with nothing open except our own tool, a few minutes after a restart, ' + (inJob ? 'when it came in and again after all our work' : 'before and after our work') + '. The figures will vary from day to day.';
   }
 
-  const advice = upgradeAdvice(i.facts, i.band, a || b);
+  // The advice quotes the latest idle reading ("Even now the disk is 14% busy").
+  // Once the changes are put back no reading describes this PC as it is now,
+  // so the advice is given from the parts alone, with no figure.
+  const advice = upgradeAdvice(i.facts, i.band, backSince ? null : (a || b));
 
   // ---- the Syncro note: counts and figures, never a name ----
   const note = [];
@@ -314,7 +317,7 @@ function buildResult(input) {
     let s = 'Low-spec PC: ' + (done || applied.refused ? done + ' ' + X.plural(done, 'change') + ' made' : 'no changes made');
     if (applied.refused) s += ', ' + applied.refused + ' could not be made';
     s += '.';
-    if (i.back && i.back.at > applied.at) s += ' Later put back: ' + i.back.back + ' put back, ' + i.back.left + ' left as ' + (i.back.left === 1 ? 'it is' : 'they are') + '.';
+    if (i.back && i.back.at > applied.at) s += i.back.unsure === true ? ' Later put back (how many went back was not recorded).' : ' Later put back: ' + i.back.back + ' put back, ' + i.back.left + ' left as ' + (i.back.left === 1 ? 'it is' : 'they are') + '.';
     else if (applied.record) s += ' Undo record saved on the PC.';
     note.push(s);
   }

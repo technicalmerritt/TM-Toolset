@@ -173,7 +173,8 @@ test('status on the sample PC: the band, the reasons, the stage and the steps', 
   const res = await r.call('lowspec:status');
   assert.strictEqual(res.ok, true);
   const s = res.data;
-  assert.deepStrictEqual(Object.keys(s).sort(), ['after', 'applied', 'applyResult', 'available', 'back', 'backResult', 'band', 'before', 'busy', 'detect', 'effects', 'intro', 'leaveOut', 'noAfter', 'reading', 'reason', 'run', 'stage', 'stepper', 'waiting'].sort());
+  assert.deepStrictEqual(Object.keys(s).sort(), ['after', 'applied', 'applyResult', 'available', 'back', 'backResult', 'band', 'before', 'busy', 'detect', 'effects', 'intro', 'leaveOut', 'noAfter', 'reading', 'reason', 'run', 'stage', 'stepper', 'times', 'waiting'].sort());
+  assert.deepStrictEqual(s.times, { settleMin: 10, readMin: 3, limitMin: 30 }, 'the minutes the page says are the ones the reading uses');
   assert.strictEqual(s.available, true);
   assert.strictEqual(s.band, 'low');
   assert.strictEqual(s.detect.title, 'This PC is low-spec');
@@ -427,7 +428,7 @@ test('the whole run: before, changes, restart, after, result, put back', async (
 
   // 6. Put back, later, from the record on the PC.
   res = await r.call('lowspec:putBack', { recordId: 'ls-20200101-000000-0000' });
-  assert.strictEqual(res.error, 'That undo record was not found on this PC. Open Low-spec PC again, then try once more.');
+  assert.strictEqual(res.error, 'That undo record was not found on this PC, or has already been put back. Open Low-spec PC again, then try once more.');
   res = await r.call('lowspec:putBack', { recordId: REC });
   assert.strictEqual(res.ok, true, JSON.stringify(res));
   const b = res.data;
@@ -469,7 +470,7 @@ test('privacy: the stick holds counts and figures only, and the log holds counts
     assert.strictEqual(text.includes(secret), false, 'lowspec.json holds ' + secret);
   }
   // Only these keys may ever be written.
-  const allowed = new Set(['open', 'wantBefore', 'v', 'pcs', 'pc-one', 'updatedAt', 'run', 'before', 'after', 'noAfter', 'parts', 'seen', 'applied', 'back', 'leaveOut', 'at', 'memUsedGB', 'memTotalGB', 'cpuPct', 'diskPct', 'procs', 'startup', 'startSec', 'afterRestartMin', 'mains', 'people', 'ownMemGB', 'touches', 'memGB', 'driveKind', 'driveGB', 'edge', 'chrome', 'record', 'done', 'refused', 'already', 'extras', 'restorePoint', 'restoreAt', 'left']);
+  const allowed = new Set(['open', 'unsure', 'up', 'wantBefore', 'v', 'pcs', 'pc-one', 'updatedAt', 'run', 'before', 'after', 'noAfter', 'parts', 'seen', 'applied', 'back', 'leaveOut', 'at', 'memUsedGB', 'memTotalGB', 'cpuPct', 'diskPct', 'procs', 'startup', 'startSec', 'afterRestartMin', 'mains', 'people', 'ownMemGB', 'touches', 'memGB', 'driveKind', 'driveGB', 'edge', 'chrome', 'record', 'done', 'refused', 'already', 'extras', 'restorePoint', 'restoreAt', 'left']);
   JSON.stringify(JSON.parse(text), (k, v) => { if (k && !/^\d+$/.test(k)) assert.ok(allowed.has(k), 'unexpected key on the stick: ' + k); return v; });
   // Every text value on the stick is one of a few fixed words.
   JSON.stringify(JSON.parse(text), (k, v) => { if (typeof v === 'string') assert.match(v, /^(tuneup:\d+|ls-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}|hdd|ssd|emmc|sd|widgets|feeds|edge-bg|chrome-bg|effects|)$/, k + '=' + v); return v; });
@@ -766,11 +767,18 @@ test('a reading keeps the PC awake through Electron, and lets it go at the end',
   const powerSaveBlocker = { start: (kind) => { b.started.push(kind); return b.next++; }, isStarted: (id) => !b.stopped.includes(id), stop: (id) => b.stopped.push(id) };
   const r = rig({ deps: { powerSaveBlocker } });
   await r.call('lowspec:startReading', { which: 'before' });
-  assert.deepStrictEqual(b.started, ['prevent-app-suspension']);
+  // Both: on a laptop with Modern Standby the PC sleeps the moment its screen
+  // switches off, so "keep the PC awake" alone would not hold it.
+  assert.deepStrictEqual(b.started, ['prevent-app-suspension', 'prevent-display-sleep']);
   assert.deepStrictEqual(b.stopped, []);
   await r.clock.advance(12 * MIN);
   await tickImm();
-  assert.deepStrictEqual(b.stopped, [7], 'released when the reading is done');
+  assert.deepStrictEqual(b.stopped, [7, 8], 'both released when the reading is done');
+  // One of the two refused by this Electron: the other is still held, and released.
+  const c = { started: [], stopped: [], next: 3 };
+  const half = rig({ deps: { powerSaveBlocker: { start: (kind) => { if (kind === 'prevent-display-sleep') throw new Error('no'); c.started.push(kind); return c.next++; }, isStarted: () => true, stop: (id) => c.stopped.push(id) } } });
+  await read(half, 'before');
+  assert.deepStrictEqual([c.started, c.stopped], [['prevent-app-suspension'], [3]]);
   // Without it (an older Electron, or a test) a reading still runs.
   const plain = rig();
   await read(plain, 'before');
@@ -1058,15 +1066,15 @@ test('System Restore, where Windows will not say whether it is on: the tick box,
   await read(r, 'before');
   let list = (await r.call('lowspec:list')).data;
   assert.strictEqual(list.restorePoint.label, 'Create a System Restore point first (recommended)');
-  assert.strictEqual(list.restorePoint.note, 'Windows did not say whether System Restore is on: this switches it on, and it is left on afterwards.');
+  assert.strictEqual(list.restorePoint.note, 'TM Toolset could not be sure whether System Restore is on: this switches it on, and it is left on afterwards.');
   assert.strictEqual(list.restorePoint.ticked, true);
   // Apply: the log line does not claim it "was off", and the result card says it stays on.
   let res = await r.call('lowspec:apply', { ids: list.rows.filter((x) => x.ticked).map((x) => x.id), restorePoint: true });
   assert.strictEqual(res.ok, true, JSON.stringify(res));
   const lines = r.seen.events.filter((e) => e.payload && e.payload.type === 'apply').map((e) => e.payload.line.text);
-  assert.ok(lines.includes('Windows did not say whether System Restore was on: switched on, and it will be left on'), JSON.stringify(lines));
+  assert.ok(lines.includes('TM Toolset could not be sure whether System Restore was on: switched on, and it will be left on'), JSON.stringify(lines));
   assert.ok(!lines.includes('System Restore was off here: switched on'));
-  const KEPT = 'System Restore was switched on for the restore point and has been left on. Windows did not say whether it was on before, and switching it off would delete the customer\u2019s restore points. To switch it off by hand: Control Panel, System, System protection.';
+  const KEPT = 'System Restore was switched on for the restore point and has been left on. TM Toolset could not be sure it was off before, and switching it off would delete the customer\u2019s restore points. To switch it off by hand: Control Panel, System, System protection.';
   assert.ok(res.data.line.endsWith(' ' + KEPT), res.data.line);
   // Put back: the script says "kept", and the result says it in as many words.
   r.env.putback = (id, t) => ({ ok: true, id, at: Math.floor(t / 1000) - 60, rows: [{ kind: 'fixed', id: 'widgets', scope: 'machine', result: 'back', why: '', other: false }], restore: { freq: 'none', systemRestore: 'kept' }, saved: true, state: 'back' });
@@ -1085,4 +1093,215 @@ test('System Restore, where Windows will not say whether it is on: the tick box,
     res = await r.call('lowspec:putBack', { recordId: REC });
     assert.deepStrictEqual(res.data.extra, []);
   }
+});
+
+// ---- the second round of reviews -------------------------------------------------------
+
+// A clock whose date can be moved without any time passing (Windows correcting a wrong clock).
+function jumpClock() {
+  const base = fakeClock();
+  const c = Object.assign({}, base, { skew: 0 });
+  c.now = () => base.now() + c.skew;
+  return c;
+}
+const tickedIds = (list) => list.rows.filter((x) => x.ticked).map((x) => x.id);
+
+test('apply: the undo record could not be kept part way: nothing is counted as done, the message says it was put straight back, and the run does not move on', async () => {
+  const r = rig();
+  await read(r, 'before');
+  const list = (await r.call('lowspec:list')).data;
+  const ids = tickedIds(list);
+  r.env.applyRaw = (plan) => ({ ok: true, record: null, rows: plan.rows.map((x, i) => ({ id: x.id, result: 'refused', why: i < 2 ? 'lost-back' : 'lost' })), restore: { asked: false, made: false, switchedOn: false }, stopped: 'lost' });
+  const res = await r.call('lowspec:apply', { ids, restorePoint: false });
+  assert.strictEqual(res.ok, false);
+  assert.strictEqual(res.error, 'The undo record could not be kept on this PC part way through: the Windows drive may be full, or the folder C:\\ProgramData\\TM Toolset was removed. The 2 changes already made were put straight back, so nothing is changed now. Check the Windows drive has free space, press Refresh, then choose again.');
+  const s = (await r.call('lowspec:status')).data;
+  assert.strictEqual(s.stage, 'changes', 'not waiting for a restart: nothing was changed');
+  assert.strictEqual(s.applied, null);
+  assert.strictEqual(s.waiting.putBack, null);
+  assert.doesNotMatch(r.file(), /"applied":\{/);
+  // The log: counts only.
+  const line = r.seen.logs.map((a) => a.join(' ')).find((l) => /could not be kept/.test(l));
+  assert.match(line, /put straight back 2, not put back 0$/);
+  // The list must be read again before another try.
+  assert.strictEqual((await r.call('lowspec:apply', { ids, restorePoint: false })).error, 'The list of changes has not been read on this PC yet. Open Low-spec PC, wait for the list, then choose again.');
+});
+
+test('apply: the record could not be kept and Windows would not take a change back: it is named, and put back is offered where a record of it was kept', async () => {
+  let r = rig();
+  await read(r, 'before');
+  let list = (await r.call('lowspec:list')).data;
+  r.env.applyRaw = (plan, t) => {
+    r.env.records = [{ id: REC, at: Math.floor(t / 1000), state: 'open', rows: 1 }];
+    return { ok: true, record: REC, rows: plan.rows.map((x, i) => ({ id: x.id, result: 'refused', why: i === 0 ? 'lost-stuck' : 'lost-back' })), restore: { asked: true, made: true, switchedOn: true }, stopped: 'lost' };
+  };
+  let res = await r.call('lowspec:apply', { ids: tickedIds(list), restorePoint: true });
+  assert.strictEqual(res.ok, false);
+  const first = list.rows.find((x) => x.ticked).name.replace(/: staying on when closed$/, '');
+  assert.ok(res.error.includes('TM Toolset put the changes straight back, but Windows would not take this one back: ' + first + '. A record of it was kept: press Refresh, then \u201cPut everything back\u201d to try again. System Restore was switched on for the restore point and has been left on, which is safe.'), res.error);
+  list = (await r.call('lowspec:list')).data;
+  assert.strictEqual(list.putBack.id, REC, 'offered for put back');
+  // No record could be kept either: the only way left is by hand, and it says so.
+  r = rig();
+  await read(r, 'before');
+  list = (await r.call('lowspec:list')).data;
+  r.env.applyRaw = (plan) => ({ ok: true, record: null, rows: plan.rows.map((x) => ({ id: x.id, result: 'refused', why: 'lost-stuck' })), restore: { asked: false, made: false, switchedOn: false }, stopped: 'lost' });
+  res = await r.call('lowspec:apply', { ids: tickedIds(list).slice(0, 2), restorePoint: false });
+  assert.match(res.error, /No record of them could be kept, so switch them back on by hand in Windows\.$/);
+});
+
+test('apply: an undo folder that is somebody else\u2019s is never taken over: the message says which folder, that nothing was changed, and what to do', async () => {
+  const r = rig();
+  await read(r, 'before');
+  const list = (await r.call('lowspec:list')).data;
+  r.env.applyRaw = { ok: false, record: null, rows: [], restore: { asked: false, made: false, switchedOn: false }, stopped: 'record', why: 'folder' };
+  const res = await r.call('lowspec:apply', { ids: tickedIds(list), restorePoint: false });
+  assert.strictEqual(res.error, 'The folder C:\\ProgramData\\TM Toolset on this PC was not made by an administrator, or is a link to somewhere else, so TM Toolset will not keep undo records in it. Nothing was changed. Look at what is in that folder; if nothing in it is wanted, delete the folder, then try again.');
+});
+
+test('put back: a record that has already been put back is not sent to Windows a second time', async () => {
+  // In the run that put it back.
+  let r = await upToRestart(null, { uptimeSec: 3 * 3600 });
+  let res = await r.call('lowspec:putBack', { recordId: REC });
+  assert.strictEqual(res.ok, true, JSON.stringify(res));
+  let runs = r.seen.runs.filter((m) => m === 'putback').length;
+  res = await r.call('lowspec:putBack', { recordId: REC });
+  assert.strictEqual(res.error, 'That undo record was not found on this PC, or has already been put back. Open Low-spec PC again, then try once more.');
+  assert.strictEqual(r.seen.runs.filter((m) => m === 'putback').length, runs, 'the script was not run again');
+  // After a restart, with only the stick to go by (the PC's records not read yet).
+  const later = restarted(r, { uptimeSec: 3 * 3600 });
+  res = await later.call('lowspec:putBack', { recordId: REC });
+  assert.strictEqual(res.ok, false);
+  assert.strictEqual(later.seen.runs.includes('putback'), false, 'the stick says it was put back: the script is not run');
+  // And if the script itself says the record is closed, the words say what that means.
+  r = await upToRestart(null, { uptimeSec: 3 * 3600 });
+  r.env.putback = { ok: false, error: 'record', why: 'closed' };
+  res = await r.call('lowspec:putBack', { recordId: REC });
+  assert.strictEqual(res.error, 'That undo record has already been put back, so nothing was changed. Anything switched since then is the customer\u2019s own choice. Press Refresh to see how things are now.');
+});
+
+test('put back: no answer from Windows is never reported as "nothing was changed": the PC is read again, and what is said is what its records show', async () => {
+  // 1. The record is still open: some may have gone back.
+  let r = await upToRestart(null, { uptimeSec: 3 * 3600 });
+  await r.call('lowspec:list');
+  r.env.putback = () => { throw new Error('timed out'); };
+  let res = await r.call('lowspec:putBack', { recordId: REC });
+  assert.strictEqual(res.error, 'TM Toolset did not hear back from Windows, so some of the settings may have been put back and some not. The undo record is still on this PC: press \u201cPut everything back\u201d again to finish. Anything already back is left alone.');
+  assert.strictEqual((await r.call('lowspec:status')).data.waiting.putBack.id, REC, 'still offered');
+  // 2. The script stopped with an error after closing the record: it says so, claims no counts, and shows no before-and-after for a run that was put back.
+  r = await upToRestart(null, { uptimeSec: 3 * 3600 });
+  await r.call('lowspec:list');
+  r.env.putback = () => { r.env.records = r.env.records.map((x) => Object.assign({}, x, { state: 'back' })); return { ok: false, error: 'failed' }; };
+  res = await r.call('lowspec:putBack', { recordId: REC });
+  assert.strictEqual(res.error, 'Putting back stopped with an error part way, but the undo record on this PC now says it has been put back. TM Toolset did not get the list of what went back, so check it: restart the PC, then press Refresh to see what is switched off now.');
+  let s = (await r.call('lowspec:status')).data;
+  assert.strictEqual(s.waiting.putBack, null);
+  assert.strictEqual(s.stage, 'result');
+  assert.match(r.file(), /"back":\{[^}]*"unsure":true/);
+  // 3. Windows cannot be read at all: TM Toolset says it cannot tell.
+  r = await upToRestart(null, { uptimeSec: 3 * 3600 });
+  await r.call('lowspec:list');
+  r.env.putback = () => { r.env.listOk = false; return null; };
+  res = await r.call('lowspec:putBack', { recordId: REC });
+  assert.match(res.error, /^TM Toolset did not hear back from Windows, so it cannot tell whether the settings were put back\./);
+  for (const e of [res.error]) assert.doesNotMatch(e, /nothing was changed/);
+  // Refused before the script looked at the PC: that one is certain.
+  r = await upToRestart(null, { uptimeSec: 3 * 3600 });
+  r.env.putback = { ok: false, error: 'mode' };
+  res = await r.call('lowspec:putBack', { recordId: REC });
+  assert.strictEqual(res.error, 'Putting back could not be started, so nothing was changed. Close TM Toolset, open it again from the stick, then try once more.');
+});
+
+test('put back, value by value: a setting that went back in part says which part, still asks for the restart, and the side effects Windows refused are shown', async () => {
+  const r = await upToRestart(null, { uptimeSec: 3 * 3600 });
+  r.env.putback = (id, t) => ({ ok: true, id, at: Math.floor(t / 1000) - 3600, rows: [
+    { kind: 'fixed', id: 'effects', scope: 'user', result: 'left', why: 'part', parts: ['back', 'back', 'changed'] },
+    { kind: 'fixed', id: 'edge-bg', scope: 'machine', result: 'left', why: 'windows', parts: ['failed', 'back'] },
+  ], restore: { freq: 'failed', systemRestore: 'failed' }, saved: true, state: 'open' });
+  const res = await r.call('lowspec:putBack', { recordId: REC });
+  assert.strictEqual(res.ok, true, JSON.stringify(res));
+  const d = res.data;
+  assert.strictEqual(d.back.length, 0);
+  assert.strictEqual(d.left[0].text, 'See-through windows and window animations: back as they were. Taskbar animations: changed since we set it, by Windows or by someone else. That is not ours to undo, so it was left alone.');
+  assert.strictEqual(d.left[1].text, 'Staying on when closed: back as it was. Startup boost: Windows did not accept the change back. \u201cPut everything back\u201d tries again.');
+  assert.strictEqual(d.needsRestart, true, 'part of a setting went back: the restart is still needed');
+  assert.match(d.line, / Restart to finish\.$/);
+  assert.strictEqual(d.stillOpen, true);
+  assert.deepStrictEqual(d.extra, [
+    'System Restore was off before the changes, and Windows would not switch it off again. It is safe to leave on. The undo record stays on this PC: \u201cPut everything back\u201d tries again.',
+    'Windows\u2019 own setting for how often a restore point may be made could not be put back. The undo record stays on this PC: \u201cPut everything back\u201d tries again.',
+  ]);
+  // Off before, but somebody else's restore point exists now: left on, and it says why.
+  const r2 = await upToRestart(null, { uptimeSec: 3 * 3600 });
+  r2.env.putback = (id, t) => ({ ok: true, id, at: Math.floor(t / 1000) - 3600, rows: [{ kind: 'fixed', id: 'widgets', scope: 'machine', result: 'back', why: '', other: false }], restore: { freq: 'left', systemRestore: 'kept-points' }, saved: true, state: 'back' });
+  const res2 = await r2.call('lowspec:putBack', { recordId: REC });
+  assert.deepStrictEqual(res2.data.extra, [
+    'System Restore was off before the changes, but it has been left on: switching it off deletes every restore point on this PC, and there is now one that TM Toolset did not make. To switch it off by hand: Control Panel, System, System protection.',
+    'Windows\u2019 own setting for how often a restore point may be made has been changed since, by Windows or by someone else, so it was left as it is.',
+  ]);
+});
+
+test('"restarted since the changes" does not rest on the PC\u2019s clock alone: a corrected clock neither fakes a restart nor hides one', async () => {
+  // 1. Windows corrects its clock forward by two hours just after the changes; TM Toolset stays open. No restart has happened.
+  let clock = jumpClock();
+  let r = rig({ clock });
+  await read(r, 'before');
+  let list = (await r.call('lowspec:list')).data;
+  let res = await r.call('lowspec:apply', { ids: tickedIds(list), restorePoint: false });
+  assert.strictEqual(res.ok, true, JSON.stringify(res));
+  clock.skew += 2 * 60 * MIN;
+  let s = (await r.call('lowspec:status')).data;
+  assert.strictEqual(s.stage, 'restart', 'still waiting for the restart');
+  res = await r.call('lowspec:startReading', { which: 'after' });
+  assert.strictEqual(res.error, 'This PC has not been restarted since the changes were made. Restart it first, then take the after reading.');
+  assert.match(r.file(), /"applied":\{"at":\d+,"record":"[^"]*","up":\d+,/, 'how long Windows had been running is kept with the changes (a number, nothing else)');
+
+  // 2. The clock is put back by an hour, then the PC restarts: the restart is seen all the same.
+  clock = jumpClock();
+  r = rig({ clock });
+  await read(r, 'before');
+  list = (await r.call('lowspec:list')).data;
+  res = await r.call('lowspec:apply', { ids: tickedIds(list), restorePoint: false });
+  assert.strictEqual(res.ok, true, JSON.stringify(res));
+  clock.skew -= 60 * MIN;
+  const after = restarted(r, { uptimeSec: 4 * 60 });
+  s = (await after.call('lowspec:status')).data;
+  assert.strictEqual(s.stage, 'after', 'Windows has been running for less time than when the changes were made: it has restarted');
+
+  // 3. The ordinary run is as before: no restart, still "restart"; a restart, "after".
+  r = rig();
+  await read(r, 'before');
+  list = (await r.call('lowspec:list')).data;
+  await r.call('lowspec:apply', { ids: tickedIds(list), restorePoint: false });
+  await r.clock.advance(30 * MIN);
+  assert.strictEqual((await r.call('lowspec:status')).data.stage, 'restart');
+  assert.strictEqual((await restarted(r).call('lowspec:status')).data.stage, 'after');
+  // A stick written before this (no "up" kept): the clock decides, as it did.
+  const AT = Date.UTC(2026, 11, 29, 10, 0, 0);
+  assert.strictEqual(cleanEntry({ applied: { at: AT, record: REC, done: 1 } }).applied.up, null);
+  assert.strictEqual(cleanEntry({ applied: { at: AT, up: 'x' } }).applied.up, null);
+  assert.strictEqual(cleanEntry({ applied: { at: AT, up: -1 } }).applied.up, null);
+  assert.strictEqual(cleanEntry({ applied: { at: AT, up: 1234.6 } }).applied.up, 1235);
+});
+
+test('"Read again" on the result: the stage strip goes back to the reading being taken, and the minutes follow the timings in use', async () => {
+  let r = await upToRestart();
+  await read(r, 'after');
+  let s = (await r.call('lowspec:status')).data;
+  assert.strictEqual(s.stage, 'result');
+  const strip = (x) => x.stepper.filter((y) => y.state === 'now').map((y) => y.label);
+  assert.deepStrictEqual(strip(s), ['Result']);
+  // "Read again": a new after reading is under way, so that is the stage the strip marks.
+  const res = await r.call('lowspec:startReading', { which: 'after' });
+  assert.strictEqual(res.ok, true, JSON.stringify(res));
+  s = (await r.call('lowspec:status')).data;
+  assert.notStrictEqual(s.reading.stage, 'idle');
+  assert.deepStrictEqual(strip(s), ['After reading']);
+  // Stopped: back to the result.
+  await r.call('lowspec:stopReading');
+  s = (await r.call('lowspec:status')).data;
+  assert.deepStrictEqual(strip(s), ['Result']);
+  // Timings replaced (as the tests and a later tuning can): the page is told those minutes, not the usual ones.
+  const quick = rig({ deps: { T: { settleMs: 4 * MIN, windowMs: 2 * MIN, limitMs: 12 * MIN } } });
+  assert.deepStrictEqual((await quick.call('lowspec:status')).data.times, { settleMin: 4, readMin: 2, limitMin: 12 });
 });

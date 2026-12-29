@@ -451,7 +451,8 @@ function createReading(deps) {
         let now_ = '';
         if (X.isNum(S.live.busyDisk)) now_ = ' (disk ' + Math.round(S.live.busyDisk) + '% busy now)';
         else if (X.isNum(S.live.busyCpu)) now_ = ' (processor ' + Math.round(S.live.busyCpu) + '% busy now)';
-        add('quiet', 'wait', 'Quiet for 60 seconds' + now_);
+        // Once it has stopped trying it is not "waiting for" anything: the answer is no.
+        add('quiet', S.stage === 'stopped' ? 'bad' : 'wait', 'Quiet for 60 seconds' + (S.stage === 'stopped' ? '' : now_));
       }
     }
     if (S.live.mains === true) add('power', 'ok', 'On mains power');
@@ -521,6 +522,8 @@ function createReading(deps) {
     };
     if (S.stage === 'reading' && S.win.mem.length) liveFigures.memUsedGB = X.round1(median(S.win.mem) / GIB);
     v.leftMin = mins(S.signInAt + T.limitMs - t);
+    // How long it keeps trying, for the words on the page.
+    v.limitMin = Math.round(T.limitMs / 60000);
     const settleMin = Math.round(T.settleMs / 60000);
     const winMin = Math.round(T.windowMs / 60000);
     if (S.stage === 'settling') {

@@ -132,7 +132,7 @@ test('the stick keeps the yes or no, the three ticks and their notes, and nothin
   assert.ok(new Set(jobsStore.ADD_KEYS).has('tuneup:lowspec'));
   assert.deepEqual([...D.NOTE_WORDS].sort(), [...jobsStore.NOTE_WORDS].sort(), 'the page and main allow the same words');
   const now = Date.now();
-  const notes = ['Reading taken', '5 changes made', '1 change made', 'No changes made', 'Finished without figures'];
+  const notes = ['Reading taken', '5 changes made', '1 change made', 'No changes made', 'Finished without figures', '5 changes made, then put back', '1 change made, then put back'];
   for (const n of notes) { assert.equal(D.cleanNote(n), n); assert.equal(jobsStore.cleanNote(n), n); }
   const kept = jobsStore.sanitize({
     job: 'tuneup', startedAt: now - 1000, added: ['tuneup:lowspec', 'tuneup:made-up'],
@@ -394,4 +394,21 @@ test('the report screen asks main for the result and hands the builder only the 
   assert.doesNotMatch(src, /\.advice\.tech|yourCopyOnly|\.between|putBack/);
   const build = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'report-build.js'), 'utf8');
   assert.doesNotMatch(build, /\.advice\.tech|yourCopyOnly|\.between\b|record\b.*ls-/);
+});
+
+test('changes made on this job and put back since: nothing on the customer\u2019s copy, one honest line of counts on the technician\u2019s', () => {
+  const back = { at: T0 + 100 * MIN, back: 4, left: 1, open: true };
+  const r = report({ back });
+  // Nothing of the low-spec changes or readings is claimed to the customer.
+  assert.deepEqual([r.facts.did, r.facts.rows, r.facts.note], [[], [], '']);
+  assert.doesNotMatch(r.customer + r.pub, /low-spec|Low-spec|put back/);
+  // The technician's copy and the private Syncro note still say what happened: counts only.
+  const line = 'Low-spec PC: 5 changes made, 1 could not be made. Later put back: 4 put back, 1 left as it is. No before-and-after figures: the changes were put back after the readings.';
+  assert.equal(r.facts.syncroNote, line);
+  assert.ok(r.tech.includes('Low-spec PC') && r.tech.includes('Later put back: 4 put back, 1 left as it is.'), 'the technician\u2019s copy');
+  assert.ok(r.priv.includes('Later put back: 4 put back, 1 left as it is.'), 'the private Syncro note');
+  assert.doesNotMatch(line, /GB|%|Alex|Rowan|DESKTOP|Spotify|Steam/);
+  // Changes from an earlier visit: no line on today's report.
+  const res = H.engineResult({ back });
+  assert.equal(B.lowSpecFacts(H.runStatus({ back }), res, T0 + 40 * 86400000, T0 + 40 * 86400000 + MIN).syncroNote, '');
 });

@@ -188,9 +188,15 @@ test('the 30-minute limit: still busy 30 minutes after sign-in, it stops with no
   await r.start('before');
   await clock.advance(25 * MIN);
   assert.strictEqual(r.view().stage, 'quiet');
+  // While it is still trying, quiet is being waited for; the page is told how long it keeps trying.
+  const quietOf = (view) => view.checks.find((c) => c.id === 'quiet');
+  assert.strictEqual(quietOf(r.view()).state, 'wait');
+  assert.strictEqual(r.view().limitMin, 30);
   await clock.advance(MIN + 10000);                // 30 min 10 s after sign-in
   const v = r.view();
   assert.strictEqual(v.stage, 'stopped');
+  // It has stopped trying: quiet is a plain "no", not "waiting for", and no "busy now" figure hangs on.
+  assert.deepStrictEqual({ state: quietOf(v).state, text: quietOf(v).text }, { state: 'bad', text: 'Quiet for 60 seconds' });
   assert.strictEqual(v.badge, 'No figure');
   assert.strictEqual(v.line, 'No before reading: it would not be a fair one.');
   assert.match(v.sub, /still busy 30 minutes after sign-in/);
@@ -331,6 +337,7 @@ test('durations can be replaced, and the defaults are the ones in the Notes', as
   });
   clock.setInterval(() => { idle += 3; if (onSample) onSample({ disks: [{ letters: ['C:'], pct: 10 }], procCount: 90, rows: [] }); }, 3000);
   await r.start('before');
+  assert.strictEqual(r.view().limitMin, 30, 'the limit was not replaced');
   await clock.advance(45000);
   assert.strictEqual(done, 1);
 });
