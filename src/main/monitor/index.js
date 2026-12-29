@@ -171,6 +171,8 @@ function attachWindow(win) {
   win.on('minimize', safe(() => eng.setVisible(false)));
   win.on('hide', safe(() => eng.setVisible(false)));
   win.on('restore', safe(() => eng.setVisible(true)));
+  // Windows can bring a minimised, maximised window back with 'maximize' and no 'restore'.
+  win.on('maximize', safe(() => eng.setVisible(win.isVisible() && !win.isMinimized())));
   win.on('show', safe(() => eng.setVisible(!win.isMinimized())));
   win.on('closed', safe(() => eng.shutdown()));
   win.webContents.on('did-finish-load', safe(() => eng.setPanel(false)));

@@ -91,7 +91,9 @@ let isScamBusy = () => false;
 const askPages = require('./ask/pages').create();
 // PC monitor in the header (monitor:*). Registered with the other handlers, started once the
 // window is on screen. pcMonitor.askSnapshot() is main's own copy of its readings for Ask Claude.
-const pcMonitor = require('./monitor');
+// If a monitor file is ever missing, the app still starts, with no chip in the header.
+let pcMonitor = { register() {}, attachWindow() {}, shutdown() {}, askSnapshot() { return null; } };
+try { pcMonitor = require('./monitor'); } catch { /* the app starts without the monitor */ }
 let placeBootFixLauncher = async () => ({ ok: false });   // set with them: TM-BootFix.cmd next to the exe
 // A boot repair gives a customer drive's boot partition a temporary letter and
 // writes to it: a backup, an image, a partition change or a stick erase must not
@@ -846,7 +848,8 @@ async function applyUpdate() {
   }
   tmLog('update', 'applied', 'ok', info.current + ' -> ' + info.latest);
   sendUpdateProgress({ phase: 'done', pct: 100 });
-  setTimeout(() => { try { app.relaunch(); } catch { /* ignore */ } app.exit(0); }, 700);
+  // app.exit() skips before-quit, so the monitor's reader is stopped here first.
+  setTimeout(() => { try { pcMonitor.shutdown(); } catch { /* ignore */ } try { app.relaunch(); } catch { /* ignore */ } app.exit(0); }, 700);
   return { ok: true, info };
 }
 

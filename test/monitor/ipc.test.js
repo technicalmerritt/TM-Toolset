@@ -227,12 +227,14 @@ test('the window: start 1.5 seconds after it is shown, pause while minimised or 
   eng.log.length = 0;
   win.minimized = true; win.emit('minimize');
   win.minimized = false; win.emit('restore');
+  win.minimized = true; win.emit('minimize');
+  win.minimized = false; win.emit('maximize');   // a maximised window can come back this way
   win.visible = false; win.emit('hide');
   win.visible = true; win.emit('show');
   win.webContents.emit('did-finish-load');
   win.webContents.emit('render-process-gone');
   win.emit('closed');
-  assert.deepEqual(eng.log, [['visible', false], ['visible', true], ['visible', false], ['visible', true], ['panel', false], ['panel', false], 'shutdown']);
+  assert.deepEqual(eng.log, [['visible', false], ['visible', true], ['visible', false], ['visible', true], ['visible', false], ['visible', true], ['panel', false], ['panel', false], 'shutdown']);
   // An engine that throws never reaches the window's own events.
   const mon2 = fresh();
   mon2.register(fakeIpc(), { engine: fakeEngine({ setVisible: () => { throw new Error('x'); }, shutdown: () => { throw new Error('x'); } }), platform: 'linux' });
@@ -273,12 +275,20 @@ test('main: registered once, attached to the window, and shut down on quit', () 
   const main = fs.readFileSync(path.join(MAIN_DIR, 'main.js'), 'utf8');
   assert.equal((main.match(/pcMonitor\.register\(/g) || []).length, 1);
   assert.equal((main.match(/pcMonitor\.attachWindow\(mainWindow\)/g) || []).length, 1);
-  assert.equal((main.match(/pcMonitor\.shutdown\(\)/g) || []).length, 1);
-  assert.ok(main.indexOf('pcMonitor.shutdown()') > main.indexOf("app.on('before-quit'"));
-  for (const call of ['pcMonitor.register(', 'pcMonitor.attachWindow(', 'pcMonitor.shutdown(']) {
-    const at = main.indexOf(call);
-    assert.match(main.slice(Math.max(0, at - 40), at), /try\s*\{\s*$/, call + ' is wrapped, so the app starts without the monitor if it fails');
+  // Shut down in two places: on quit, and before app.exit() after an update (which skips before-quit).
+  assert.equal((main.match(/pcMonitor\.shutdown\(\)/g) || []).length, 2);
+  assert.ok(main.lastIndexOf('pcMonitor.shutdown()') > main.indexOf("app.on('before-quit'"));
+  const exitAt = main.indexOf('app.exit(0); }, 700);');
+  assert.ok(exitAt > 0 && main.slice(exitAt - 200, exitAt).includes('pcMonitor.shutdown()'), 'the reader is stopped before the app exits after an update');
+  for (const call of ['pcMonitor.register(', 'pcMonitor.attachWindow(', 'pcMonitor.shutdown(', "pcMonitor = require('./monitor')"]) {
+    let at = main.indexOf(call), n = 0;
+    for (; at >= 0; at = main.indexOf(call, at + 1), n++) {
+      assert.match(main.slice(Math.max(0, at - 40), at), /try\s*\{\s*$/, call + ' is wrapped, so the app starts without the monitor if it fails');
+    }
+    assert.ok(n >= 1, call + ' is in main.js');
   }
+  // A missing monitor file leaves a stand-in with the same four calls.
+  assert.match(main, /let pcMonitor = \{ register\(\) \{\}, attachWindow\(\) \{\}, shutdown\(\) \{\}, askSnapshot\(\) \{ return null; \} \};/);
   const pkg = JSON.parse(fs.readFileSync(path.join(H.ROOT, 'package.json'), 'utf8'));
   assert.ok(pkg.build.asarUnpack.includes('**/monitor/**'), 'PowerShell cannot read the script from inside app.asar');
 });

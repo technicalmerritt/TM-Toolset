@@ -5213,6 +5213,17 @@ does itself, on this Linux box (4 threads), panel shut, 60-second averages: main
   separate "Windows PowerShell" row for it), and the "TM Toolset is using ..." line with the
   panel shut should be close to the row's figure once it opens. Program names in the list
   should keep their capitals as Task Manager's Details tab shows them.
+- 50w. Maximise the window, minimise it, bring it back from the taskbar: the chip's figures
+  must start moving again within a few seconds (main resumes on `restore`, `show` and
+  `maximize`; which of these Windows sends for a maximised window was not testable on Linux).
+- 50x. Install an update with the monitor on (Settings, Install): after the app reopens,
+  Task Manager must show one `powershell.exe` for the reader, not two. The updater now stops
+  the reader itself before `app.exit()`, which skips the usual quit step.
+
+**Hardening added after the final check:** `main.js` loads the monitor inside a `try` with a
+do-nothing stand-in, so a missing monitor file can never stop the app starting (the chip is
+simply absent). The release zip must still hold all eight `src/main/monitor/` files and
+`src/renderer/monitor-ui.js`.
 
 **Known gaps and choices made in the build:** `DismHost.exe` runs from temporary folders, so a
 look-alike of that one name cannot be told from the real thing by its folder. The full-width
