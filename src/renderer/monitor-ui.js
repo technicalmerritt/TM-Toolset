@@ -246,6 +246,9 @@
     clearTimeout(tipTimer);
     tipTimer = null;
     if (tipOn || panelOpen || !state || !state.header || els.home.hidden) return;
+    // The ticket picker drops down beside the chip: the card would lie on top of its filter box.
+    const picker = $('ticketPicker');
+    if (picker && !picker.hidden) return;
     tipOn = true;
     drawTip(state);
     say(state);
@@ -279,6 +282,7 @@
   // It may go back up at once when the room itself changes (the window, the ticket box, the "running"
   // pill), but not for a while when only its own contents did, so it cannot flicker with the readings.
   const HOLD_MS = 20000;
+  const TICKET_MIN = 180;      // a loaded ticket is not squeezed below this (or below what it had without the chip)
   let hold = null;          // { until, room }: set when the chip had to go down a size
   let current = null;
   let fitQueued = false;
@@ -330,6 +334,8 @@
         if (bar.offsetHeight > h0) continue;
         if (bar.scrollWidth - bar.clientWidth > over0) continue;
         if ((!loaded && w(ticket) < ticket0 - 1) || (!c.tight && w(search) < search0 - 1)) continue;
+        // ...but not so much that the customer's name and the buttons no longer fit in it.
+        if (loaded && w(ticket) < Math.min(ticket0, TICKET_MIN) - 1) continue;
         if (hold && was > 0 && c.rank > was) continue;
         chosen = c;
         break;
@@ -690,7 +696,7 @@
     if ($('tmPromptModal')) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePanel(true); return; }
     if (e.key !== 'Tab') return;
-    const nodes = Array.from(els.panel.querySelectorAll('button, input, a[href], [tabindex]:not([tabindex="-1"])')).filter((n) => !n.disabled && n.offsetParent !== null);
+    const nodes = Array.from(els.panel.querySelectorAll('button, input, summary, a[href], [tabindex]:not([tabindex="-1"])')).filter((n) => !n.disabled && n.offsetParent !== null);
     if (!nodes.length) { e.preventDefault(); els.panel.focus(); return; }
     const a = nodes[0], z = nodes[nodes.length - 1];
     const at = document.activeElement;
@@ -847,6 +853,16 @@
       setSwitch: 'monSetSwitch', setState: 'monSetState', setMsg: 'monSetMsg',
     };
     for (const k of Object.keys(ids)) els[k] = $(ids[k]);
+    // What each label means, in words anyone can reach: the labels' own hints only show to a mouse.
+    const key = $('monKeyList');
+    if (key) {
+      for (const name of Object.keys(VERDICT)) {
+        const dt = el('dt');
+        dt.appendChild(el('span', 'mon-pill mon-pill--' + VERDICT[name][0], name));
+        key.appendChild(dt);
+        key.appendChild(el('dd', null, VERDICT[name][2]));
+      }
+    }
     els.bar = els.home.parentNode;
     els.brand = els.bar.querySelector('.brand');
     els.tipOwnRow = els.tipOwn.parentNode;
@@ -860,7 +876,8 @@
     els.home.addEventListener('mouseenter', () => { if (!tipOn && !tipTimer) tipTimer = setTimeout(showTip, 250); });
     els.home.addEventListener('mouseleave', hideTip);
     // The card shows when Tab lands on the chip, not when focus is handed back to it as a panel shuts.
-    els.chip.addEventListener('focus', () => { if (state) say(state); });
+    // The card is also the chip's description for a screen reader, so it is filled in here even though it stays shut.
+    els.chip.addEventListener('focus', () => { if (state) { drawTip(state); say(state); } });
     els.chip.addEventListener('keyup', (e) => { if (e.key === 'Tab' && document.activeElement === els.chip) showTip(); });
     els.chip.addEventListener('blur', () => { if (!fitting) hideTip(); });
     els.chip.addEventListener('keydown', (e) => { if (e.key === 'Escape' && tipOn) { e.stopPropagation(); hideTip(); } });

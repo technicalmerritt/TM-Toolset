@@ -62,6 +62,18 @@ test("TM Toolset's own use: the processes added up, memory in bytes, ids for mai
   assert.equal(ownUse([{ pid: 1, cpu: { percentCPUUsage: 900 }, memory: {} }]).cpuPct, 100);
 });
 
+test("the app's own memory: the smaller of what it asked for and what is in memory now", () => {
+  // Electron's "private" figure on Windows is memory asked for. Much of it can be paged out or never touched.
+  const m = (priv, ws) => ({ pid: 1, cpu: { percentCPUUsage: 0 }, memory: { privateBytes: priv, workingSetSize: ws } });
+  assert.equal(ownUse([m(300000, 90000)]).memBytes, 90000 * 1024, 'asked for 300 MB, 90 MB in memory: 90 MB');
+  assert.equal(ownUse([m(80000, 90000)]).memBytes, 80000 * 1024, 'the private part of a larger working set');
+  assert.equal(ownUse([m(undefined, 90000)]).memBytes, 90000 * 1024, 'no private figure (not Windows)');
+  assert.equal(ownUse([m(80000, undefined)]).memBytes, 80000 * 1024);
+  // Six processes that have each asked for more than they hold stay well under the 600 MB warning.
+  const six = Array.from({ length: 6 }, () => m(130000, 40000));
+  assert.equal(ownUse(six).memBytes, 6 * 40000 * 1024);
+});
+
 test('processor names: the full name tidied, the short name cut by rule', () => {
   const cases = [
     ['Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz', 'Intel Core i5-8250U', 'i5-8250U'],

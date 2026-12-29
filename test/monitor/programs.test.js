@@ -57,6 +57,22 @@ test('grouping: System, Memory Compression and TM Toolset are told apart', () =>
   assert.equal(by['svchost.exe'].busy.what, 'Windows Update');
 });
 
+test('Service Host is only excused as Windows Update when it was seen running from the Windows folder', () => {
+  const host = (w) => P.toRows(P.cleanSample({ procs: { rows: [Object.assign({ n: 'svchost', x: 'svchost.exe', c: 4, cpu: 62, ws: 300, cm: 500, top: 200 }, w ? { w } : {})], tot: { c: 4, cpu: 62 }, svc: ['wuauserv'] } }).procs)[0];
+  assert.equal(host('windows').busy.what, 'Windows Update');
+  // Its busiest member's folder could not be read: named, but not excused.
+  const unread = host(null);
+  assert.deepEqual([unread.name, unread.busy, unread.where], ['Service Host', null, null]);
+  // Its busiest member runs from a user folder: not Service Host at all.
+  const fake = host('user');
+  assert.deepEqual([fake.name, fake.known, fake.busy, fake.where], ['svchost.exe', null, null, 'a user folder']);
+  const hot = R.judgePc({ now: NOW, hold: {}, since: {}, latest: {}, series: { cpu: H.points(NOW, 200, 92), mem: H.points(NOW, 200, 49), avail: [], disk: [], irq: [], ownCpu: [] } });
+  const j = R.judgePrograms({ rows: [fake], pc: hot, facts, cpuPct: 92, tmJob: false, ready: true });
+  assert.equal(j.rows[0].verdictCpu, 'High');
+  assert.deepEqual(j.heldBusy, []);
+  assert.equal(P.askRows(j)[0].where, 'a user folder', 'and Ask Claude is told where it runs from');
+});
+
 test('the panel lists for a memory problem match view 5', () => {
   const j = judged(VIEW5(), short(), 58);
   const lists = P.panelLists(j, { memShort: true, memTotalBytes: GB8, memUsedBytes: 7.3 * H.GIB, commitBytes: 11000 * H.MIB, totalCpuPct: 59 });
@@ -187,7 +203,11 @@ test('a reader line that is not what was expected is dropped or tidied, never tr
 
 test('the one-off hardware read: cores, memory fitted, SSD or hard disk; nothing shown when Windows does not say', () => {
   assert.deepEqual(P.cleanHardware({ cores: 4, threads: 8, fitted: 8589934592, disks: [{ n: 0, k: 'ssd' }, { n: 1, k: 'hdd' }, { n: 2, k: '' }, { n: 3, k: 'tape', model: 'ROWAN-DATA' }], serial: 'ABC123', pc: 'DESKTOP-7Q2K' }),
-    { cores: 4, threads: 8, fittedBytes: 8589934592, disks: [{ n: 0, kind: 'SSD' }, { n: 1, kind: 'hard disk' }, { n: 2, kind: null }, { n: 3, kind: null }] });
-  assert.deepEqual(P.cleanHardware({ cores: 0, threads: -2, fitted: 'x' }), { cores: null, threads: null, fittedBytes: null, disks: [] });
+    { cores: 4, threads: 8, fittedBytes: 8589934592, disks: [{ n: 0, kind: 'SSD' }, { n: 1, kind: 'hard disk' }, { n: 2, kind: null }, { n: 3, kind: null }], signInSec: null });
+  assert.deepEqual(P.cleanHardware({ cores: 0, threads: -2, fitted: 'x' }), { cores: null, threads: null, fittedBytes: null, disks: [], signInSec: null });
+  // How long ago someone signed in: a whole number of seconds, or nothing.
+  assert.equal(P.cleanHardware({ signin: 95.4 }).signInSec, 95);
+  assert.equal(P.cleanHardware({ signin: 0 }).signInSec, 0);
+  for (const odd of [-5, '95', null, NaN, {}]) assert.equal(P.cleanHardware({ signin: odd }).signInSec, null);
   assert.equal(P.cleanHardware(null), null);
 });

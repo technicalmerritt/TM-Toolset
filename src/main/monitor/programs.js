@@ -124,7 +124,8 @@ function cleanHardware(raw) {
     disks.push({ n, kind: d.k === 'ssd' ? 'SSD' : d.k === 'hdd' ? 'hard disk' : null });
   }
   const pos = (v, max) => { const n = int(v, max); return n && n > 0 ? n : null; };
-  return { cores: pos(raw.cores, 4096), threads: pos(raw.threads, 8192), fittedBytes: pos(raw.fitted, 1e15), disks };
+  // signInSec: seconds since someone signed in to Windows, when the reader could tell.
+  return { cores: pos(raw.cores, 4096), threads: pos(raw.threads, 8192), fittedBytes: pos(raw.fitted, 1e15), disks, signInSec: int(raw.signin, 3e9) };
 }
 
 // One row per program. The same file name in any letter case is one program.
@@ -154,7 +155,8 @@ function toRows(procs) {
       name,
       short: (entry && entry.short) || name,
       known: entry,
-      busy: entry && entry.busy ? entry.busy : (r.key === 'svchost.exe' && entry ? known.serviceBusy(services) : null),
+      // Service Host is only excused when the app has seen it run from the Windows folder.
+      busy: entry && entry.busy ? entry.busy : (r.key === 'svchost.exe' && entry && r.where === 'Windows' ? known.serviceBusy(services) : null),
       services,
       sub: kind === 'system' ? 'Windows' : (kind === 'compression' || pseudo) ? 'Part of Windows' : r.exe + ' \u00b7 ' + r.count + (r.count === 1 ? ' process' : ' processes'),
       commitMB: kind === 'compression' ? null : r.commitMB,

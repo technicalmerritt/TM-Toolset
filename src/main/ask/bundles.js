@@ -9,7 +9,8 @@
 //   factsLines(facts, clean)        what the app knows about this PC
 //   eventsLines(eventsData, clean)  Recent Problems (diagnose/events.ps1)
 //   crashLines(crashData, clean)    Crash Analysis (crash/crash.ps1)
-//   performanceLines(snap, clean)   Performance (the header monitor's readings: monitor/engine.js askSnapshot)
+//   performanceLines(snap, clean, inside)   Performance (the header monitor's readings: monitor/engine.js askSnapshot).
+//                                   `inside` is the scrubber's inside(), for program and service names.
 //   performanceSummary(snap)        -> { at, ageSec, summary } for the Ask panel's tick, or null
 //   compose({ where, facts, other, question, pages, scrub, startAt, followUp })
 //     -> { ok: true, text, lines: [{ n, text }], question } or { ok: false, code }
@@ -210,6 +211,7 @@ const PROGRAM_RULES = {
 const WINDOWS_PARTS = { system: 'System', registry: 'Registry', 'secure system': 'Secure System', vmmem: 'Vmmem', vmmemwsl: 'VmmemWSL' };
 const SETTLING = {
   restart: 'Windows restarted less than 5 minutes ago',
+  signin: 'Someone signed in to this PC less than 5 minutes ago',
   wake: 'This PC woke from sleep less than 5 minutes ago',
   unlock: 'This PC was unlocked less than 5 minutes ago',
 };
@@ -233,17 +235,20 @@ function span(sec) {
 }
 // Words that came from the PC: scrubbed in full, then cut. A comma or a
 // semicolon would read as the next column or the next rule, so they go.
-function words(v, max, clean) {
+// `names` (the scrubber's inside()) is given for program and service names
+// only: it has the last look, after capitalised words have been set apart.
+function words(v, max, clean, names) {
   if (typeof v !== 'string') return '';
-  return one(one(v, 400, wordsApart(clean)).replace(/[,;]+/g, ' '), max, clean);
+  return one(one(v, 400, wordsApart(clean)).replace(/[,;]+/g, ' '), max, names || clean);
 }
 // A program can be named after a person or a business with the words run
 // together ("AlexRowanSync.exe"). The name-remover looks for whole words, so
 // it would not see that one. Here the text is also read with each capitalised
 // word set apart ("Alex Rowan Sync.exe"); if that finds something, the
 // set-apart, labelled form is what goes on ("[user] Sync.exe"). A name all in
-// small letters with nothing between the words is still not seen: the preview
-// is the last check, as for everything else.
+// small letters with nothing between the words ("alexrowansync.exe") has no
+// capitals to set apart: program and service names are therefore cleaned with
+// the scrubber's inside(), which looks for this PC's names inside a word.
 const apart = (s) => s.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2');
 function wordsApart(clean) {
   return (text) => {
@@ -256,10 +261,10 @@ function wordsApart(clean) {
 }
 // A file name only: if a path ever arrived, everything up to the last
 // separator is thrown away before anything else is done.
-function fileName(v, clean) {
+function fileName(v, clean, names) {
   if (typeof v !== 'string') return '';
   const s = tidy(v).replace(/\s+/g, ' ').slice(0, 400);
-  return words(s.slice(Math.max(s.lastIndexOf('\\'), s.lastIndexOf('/'), s.lastIndexOf(':')) + 1), MAX_FILE_NAME, clean);
+  return words(s.slice(Math.max(s.lastIndexOf('\\'), s.lastIndexOf('/'), s.lastIndexOf(':')) + 1), MAX_FILE_NAME, clean, names);
 }
 // What a file says it is. Dropped whole if it looks like a path.
 function described(v, max, clean) {
@@ -286,7 +291,9 @@ function performanceSummary(snap) {
   };
 }
 
-function programLine(r, clean) {
+// `names`: the cleaner for program and service names (the scrubber's inside()).
+function programLine(r, clean, names) {
+  const inName = names || clean;
   const count = whole(r.count, 100000) || 1;
   const cpu = whole(r.cpuPct, 100);
   const asked = whole(r.commitMB, 1e7);
@@ -299,16 +306,18 @@ function programLine(r, clean) {
   if (r.kind === 'system') return [(part || 'System') + ' (Windows)', ...figures('none')].join(', ');
   if (r.kind !== 'program') return '';
   if (part && !r.description && r.where == null) return [part + ' (Windows)', ...figures('none')].join(', ');
-  const exe = fileName(r.exe, clean);
+  const exe = fileName(r.exe, clean, inName);
   if (!exe) return '';
   const line = [exe, described(r.description, MAX_DESCRIPTION, clean) || 'no description', ...figures('not read'), RUNS_FROM.includes(r.where) ? r.where : 'not known'].join(', ');
   // Service Host only: the short names of its two busiest Windows services.
+  // A service can be named after a person or a business too, so its name is cleaned as a program's is.
   const services = /^svchost\.exe$/i.test(exe) ? listOf(r.services).filter((s) => typeof s === 'string' && /^[A-Za-z0-9_.$-]{1,60}$/.test(s)).slice(0, 2) : [];
-  return line + (services.length ? '. Busiest services: ' + services.map((s) => one(s, 60, clean)).join(', ') : '');
+  return line + (services.length ? '. Busiest services: ' + services.map((s) => words(s, 60, clean, inName)).join(', ') : '');
 }
 
-function performanceLines(snap, clean) {
+function performanceLines(snap, clean, inside) {
   if (!performanceUsable(snap)) return ['The performance readings could not be read.'];
+  const inName = typeof inside === 'function' ? inside : clean;
   const avg = perfAvg(snap);
   const out = [];
   const windowSec = whole(avg.windowSec, 3600) || 60;
@@ -343,20 +352,20 @@ function performanceLines(snap, clean) {
     } else if (has(PROGRAM_RULES, f.id)) {
       // The monitor writes the program's file name in brackets after its own words.
       const lead = PROGRAM_RULES[f.id] + ' (';
-      const exe = typeof f.text === 'string' && f.text.startsWith(lead) && f.text.endsWith(')') ? fileName(f.text.slice(lead.length, -1), clean) : '';
+      const exe = typeof f.text === 'string' && f.text.startsWith(lead) && f.text.endsWith(')') ? fileName(f.text.slice(lead.length, -1), clean, inName) : '';
       fired.push(PROGRAM_RULES[f.id] + (exe ? ' (' + exe + ')' : ''));
     }
   }
   out.push('Rules that fired: ' + (fired.length ? fired.slice(0, 12).join('; ') : 'none') + '.');
   const held = [];
   for (const b of arr(snap.heldBusy).slice(0, MAX_HELD)) {
-    const exe = fileName(b.exe, clean);
+    const exe = fileName(b.exe, clean, inName);
     const what = described(b.what, 60, clean);
     if (exe) held.push(exe + (what ? ' (' + what + ')' : ''));
   }
   if (held.length) out.push('Held back as busy for now: ' + held.join('; ') + '.');
 
-  const rows = isObj(snap.programs) ? arr(snap.programs.rows).slice(0, MAX_PROGRAMS).map((r) => programLine(r, clean)).filter(Boolean) : [];
+  const rows = isObj(snap.programs) ? arr(snap.programs.rows).slice(0, MAX_PROGRAMS).map((r) => programLine(r, clean, inName)).filter(Boolean) : [];
   if (rows.length) {
     out.push('Programs, most memory asked for first: name, what it is, processes, processor, memory asked for, memory in use now, where it runs from.');
     out.push(...rows);
@@ -415,7 +424,7 @@ function compose(input) {
     const pages = isObj(o.pages) ? o.pages : {};
     if (pages.events) sections.push([HEADINGS.events, eventsLines(pages.events, clean)]);
     if (pages.crash) sections.push([HEADINGS.crash, crashLines(pages.crash)]);
-    if (pages.performance) sections.push([HEADINGS.performance, performanceLines(pages.performance, clean)]);
+    if (pages.performance) sections.push([HEADINGS.performance, performanceLines(pages.performance, clean, typeof scrub.inside === 'function' ? (s) => scrub.inside(s) : clean)]);
   }
 
   const lines = [];

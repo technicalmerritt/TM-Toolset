@@ -5,7 +5,7 @@
 # Every tick (3 seconds) it writes one line to stdout:
 #   @@SAMPLE@@{"net":{..},"disks":[..],"mem":{..},"irq":1.2,"self":{..},"procs":{..}}
 # and once, a few seconds after it starts:
-#   @@HW@@{"cores":4,"threads":8,"fitted":8589934592,"disks":[{"n":0,"k":"ssd"}]}
+#   @@HW@@{"cores":4,"threads":8,"fitted":8589934592,"disks":[{"n":0,"k":"ssd"}],"signin":95}
 # Its first line says whether the control pipe could be used:
 #   @@HELLO@@{"v":1,"ctl":true}
 #
@@ -23,13 +23,22 @@
 #   - What a program is: its file's own description. The path is used to read
 #     that and to say "runs from Windows / Programs / ProgramData / a user
 #     folder / somewhere else", then thrown away. It is never written out.
+#     A group of processes is described by its busiest member, so one busy
+#     look-alike cannot hide behind the real ones that share its name.
+#   - WMI is asked three small things only (cores, memory fitted, SSD or hard
+#     disk), plus a program's path or service name when .NET cannot give it.
+#     Each question has a 5 second limit, and after two slow answers WMI is
+#     left alone for the rest of this reader's life.
 #
 # Never read: window titles, command lines, account names, volume labels, the
 # PC's name. Process ids are used inside this script only and are never written.
 #
 # Control: main sends "procs 1|0", "pause 1|0" and "own <ids>" down a named pipe
-# (not stdin: Windows PowerShell reads a redirected stdin itself). When the pipe
-# closes, or the app's process has gone, the reader ends by itself.
+# (not stdin: Windows PowerShell reads a redirected stdin itself). The reader
+# first writes the one-off word main put in its environment (TM_MON_TOKEN), so
+# main knows the connection is its own reader and not another program that
+# found the pipe. When the pipe closes, or the app's process has gone, the
+# reader ends by itself.
 param(
   [int]$IntervalMs = 3000,
   [int]$ParentPid = 0,
@@ -38,6 +47,7 @@ param(
   [int]$Top = 14,
   [switch]$Procs,
   [switch]$NoHardware,
+  [switch]$NoWmi,         # an earlier reader stuck: leave WMI alone
   [switch]$LoadOnly,      # tests: define the functions, then stop
   [switch]$TestSource,    # tests: made-up readings in place of Windows counters
   [int]$MaxTicks = 0      # tests: stop after this many ticks
@@ -158,6 +168,7 @@ function Set-CtlState { param([string]$Line, $State)
     foreach ($p in @($Matches[1] -split ',')) {
       if ($p -match '^\d{1,10}$') { $set[[int64]$p] = $true }
     }
+    $set[[int64]$PID] = $true      # this reader is part of TM Toolset too
     $State.own = $set
     return $false
   }
@@ -171,6 +182,8 @@ function Set-CtlState { param([string]$Line, $State)
 #   $Own:  ids of TM Toolset's own processes (added up apart, as "own").
 # Paired by process id, not by name: names such as chrome#3 move to another
 # process when one closes. A CPU time that went down means the id was reused.
+# Each group remembers its busiest member (topId: most processor, then most
+# memory): that is the one whose file is looked up.
 function Group-ProcRows { param($Rows, $Last, [int]$Logical, $Own)
   if ($Logical -lt 1) { $Logical = 1 }
   $cur = @{}
@@ -206,10 +219,11 @@ function Group-ProcRows { param($Rows, $Last, [int]$Logical, $Own)
       continue
     }
     if (-not $groups.ContainsKey($key)) {
-      $groups[$key] = @{ n = $name; c = 0; cpu = 0.0; ws = 0.0; cm = 0.0; top = 0.0; id1 = $id; k = 'p'; busy = (New-Object System.Collections.ArrayList) }
+      $groups[$key] = @{ n = $name; c = 0; cpu = 0.0; ws = 0.0; cm = 0.0; top = 0.0; topId = $id; topCpu = -1.0; topMem = -1.0; k = 'p'; busy = (New-Object System.Collections.ArrayList) }
     }
     $g = $groups[$key]
     $g.c++; $g.cpu += $pct; $g.ws += $mem; $g.cm += $commit
+    if ($pct -gt $g.topCpu -or ($pct -eq $g.topCpu -and $mem -gt $g.topMem)) { $g.topId = $id; $g.topCpu = $pct; $g.topMem = $mem }
     if ($commit -gt $g.top) { $g.top = $commit }
     if ($key -eq 'system' -and $id -eq 4) { $g.k = 's' }
     if ($isComp) { $g.k = 'c' }
@@ -237,8 +251,73 @@ function Get-BusiestIds { param($Group)
   return @($rows | ForEach-Object { [int64]$_[0] })
 }
 
-# The "procs" part of a sample. $Friendly: name (lower case) -> @{ x; d; w }.
-# No process id and no path is written.
+# The services behind Service Host's two busiest processes. $Names holds one
+# name for each of those processes, busiest first ('' when it runs no service).
+# When the busiest runs none it may not be Service Host at all, so nothing is
+# said: the next one's "Windows Update" must not be taken as the reason.
+function Select-Services { param($Names)
+  $list = @($Names)
+  if ($list.Count -lt 1 -or -not $list[0]) { return @() }
+  return @($list | Where-Object { $_ })
+}
+
+# What is known about a group's busiest member, or $null to look it up.
+# $Cache: "name|id" -> @{ x; d; w }. $Tries: the same key -> failed lookups so far.
+# A lookup that found no file is tried again on later ticks, three times in all,
+# before the empty answer is kept: the process may have closed mid-read.
+function Get-CachedFriendly { param($Cache, [string]$Key, [int64]$TopId)
+  $ck = $Key + '|' + $TopId
+  if ($Cache.ContainsKey($ck)) { return $Cache[$ck] }
+  return $null
+}
+function Set-CachedFriendly { param($Cache, $Tries, [string]$Key, [int64]$TopId, $Found)
+  $ck = $Key + '|' + $TopId
+  if ($Found -and $Found.x) { $Cache[$ck] = $Found; [void]$Tries.Remove($ck); return $true }
+  $n = 1
+  if ($Tries.ContainsKey($ck)) { $n = [int]$Tries[$ck] + 1 }
+  $Tries[$ck] = $n
+  if ($n -ge 3) { $Cache[$ck] = @{ x = ''; d = ''; w = '' }; [void]$Tries.Remove($ck); return $true }
+  return $false
+}
+
+# For each group in the list: what its busiest member is, and the services
+# behind Service Host. At most $Budget files are looked up a tick; after that a
+# member is remembered. A group whose busiest member has not been looked up yet
+# keeps the name it had, but is given no folder for this tick: main then does
+# not treat it as the real thing. $Last: name -> the last answer for that name.
+function Get-GroupFacts { param($Picked, $Cache, $Tries, $Last, [int]$Budget = 8)
+  $looked = 0
+  $services = @()
+  $now = @{}
+  foreach ($grp in @($Picked | Sort-Object { $_.ws + $_.cm } -Descending)) {     # the biggest first
+    $key = $grp.n.ToLower()
+    if ($grp.k -eq 'p') {
+      $f = Get-CachedFriendly $Cache $key $grp.topId
+      if ($null -eq $f -and $looked -lt $Budget) {
+        $looked++
+        $found = $null
+        try { $found = Get-Friendly $grp.topId } catch { $found = $null }
+        [void](Set-CachedFriendly $Cache $Tries $key $grp.topId $found)
+        if ($found) { $f = $found } else { $f = @{ x = ''; d = ''; w = '' } }
+      }
+      if ($f) {
+        if ($f.x) { $Last[$key] = $f }
+        $now[$key] = $f
+      } elseif ($Last.ContainsKey($key)) {
+        $now[$key] = @{ x = $Last[$key].x; d = $Last[$key].d; w = '' }
+      }
+    }
+    if ($key -eq 'svchost') {
+      $names = @()
+      foreach ($id in (Get-BusiestIds $grp)) { $n = ''; try { $n = [string](Get-ServiceName $id) } catch { $n = '' }; $names += $n }
+      $services = @(Select-Services $names)
+    }
+  }
+  return @{ now = $now; services = $services }
+}
+
+# The "procs" part of a sample. $Friendly: name (lower case) -> @{ x; d; w },
+# for this tick's busiest member of each group. No process id and no path is written.
 function ConvertTo-ProcsJson { param($Grouped, $Picked, $Friendly, $Services)
   $mb = 1048576.0
   $parts = New-Object System.Collections.ArrayList
@@ -290,7 +369,44 @@ function ConvertTo-HardwareJson { param($Hw)
     if (-not $d) { continue }
     [void]$dl.Add('{"n":' + (ConvertTo-JsonNum $d.n) + ',"k":' + (ConvertTo-JsonText ([string]$d.k)) + '}')
   }
-  return '{"cores":' + (ConvertTo-JsonNum $Hw.cores) + ',"threads":' + (ConvertTo-JsonNum $Hw.threads) + ',"fitted":' + (ConvertTo-JsonNum $Hw.fitted) + ',"disks":[' + ($dl -join ',') + ']}'
+  return '{"cores":' + (ConvertTo-JsonNum $Hw.cores) + ',"threads":' + (ConvertTo-JsonNum $Hw.threads) + ',"fitted":' + (ConvertTo-JsonNum $Hw.fitted) + ',"disks":[' + ($dl -join ',') + '],"signin":' + (ConvertTo-JsonNum $Hw.signin) + '}'
+}
+
+# Seconds since the oldest of the signed-in person's own programs started: how
+# long ago someone signed in. $Rows: one array per process in this session:
+# name (lower case, no ".exe"), start time. Windows' own parts of a session
+# start before anyone signs in, so they are left out.
+function Get-SignInSeconds { param($Rows, [DateTime]$Now)
+  $skip = @('winlogon', 'csrss', 'dwm', 'fontdrvhost', 'logonui', 'wininit', 'smss', 'services', 'lsass', 'svchost', 'idle', 'system')
+  $first = $null
+  foreach ($r in @($Rows)) {
+    if (-not $r -or $skip -contains [string]$r[0]) { continue }
+    $t = $r[1]
+    if ($t -isnot [DateTime] -or $t -gt $Now) { continue }
+    if ($null -eq $first -or $t -lt $first) { $first = $t }
+  }
+  if ($null -eq $first) { return $null }
+  return [math]::Floor(($Now - $first).TotalSeconds)
+}
+
+# One WMI question with a 5 second limit. After two slow answers WMI is not
+# asked again by this reader: on a PC whose WMI hangs, every question would
+# otherwise hold the readings up. Returns a list (empty when nothing came back).
+$script:cimSlow = 0
+if ($NoWmi) { $script:cimSlow = 2 }
+$script:cimSlowMs = 4000
+function Get-CimRows { param([string]$Class, [string[]]$Property, [string]$Filter = '', [string]$Namespace = '')
+  if ($script:cimSlow -ge 2) { return @() }
+  $rows = @()
+  $sw = [System.Diagnostics.Stopwatch]::StartNew()
+  try {
+    $a = @{ ClassName = $Class; Property = $Property; OperationTimeoutSec = 5; ErrorAction = 'Stop' }
+    if ($Filter) { $a.Filter = $Filter }
+    if ($Namespace) { $a.Namespace = $Namespace }
+    $rows = @(Get-CimInstance @a)
+  } catch { $rows = @() }
+  if ($sw.ElapsedMilliseconds -ge $script:cimSlowMs) { $script:cimSlow++ }
+  return $rows
 }
 
 # ---------------------------------------------------------------------------
@@ -418,7 +534,10 @@ function Get-RawProcRows {
   if (-not $ids -or -not $cpu) { return ,$rows }
   foreach ($key in @($ids.Keys)) {
     try {
-      $name = "$key" -replace '#\d+$', ''
+      # .NET keys this table in lower case; the entry itself keeps the name as Windows writes it.
+      $name = [string]$ids[$key].InstanceName
+      if (-not $name) { $name = "$key" }
+      $name = $name -replace '#\d+$', ''
       if ($name -eq '_Total' -or $name -eq 'Idle') { continue }
       $c = $cpu[$key]
       $v4 = -1.0; $v5 = -1.0; $v6 = -1.0
@@ -446,7 +565,7 @@ function Get-Friendly { param([int64]$ProcId)
   } catch { }
   if (-not $path) {
     # Protected processes (antivirus, parts of Windows) refuse the read above.
-    try { $path = [string]@(Get-CimInstance -ClassName Win32_Process -Filter ("ProcessId=" + $ProcId) -Property ExecutablePath -ErrorAction Stop)[0].ExecutablePath } catch { }
+    try { $path = [string]@(Get-CimRows 'Win32_Process' @('ExecutablePath') ("ProcessId=" + $ProcId))[0].ExecutablePath } catch { }
   }
   if (-not $path) { return @{ x = ''; d = ''; w = '' } }
   $r = Get-FriendlyFromPath $path ([string]$env:SystemRoot)
@@ -459,28 +578,43 @@ $script:svcCache = @{}
 function Get-ServiceName { param([int64]$ProcId)
   if ($script:svcCache.ContainsKey($ProcId)) { return $script:svcCache[$ProcId] }
   $name = ''
-  try { $name = [string]@(Get-CimInstance -ClassName Win32_Service -Filter ("ProcessId=" + $ProcId) -Property Name -ErrorAction Stop)[0].Name } catch { }
+  try { $name = [string]@(Get-CimRows 'Win32_Service' @('Name') ("ProcessId=" + $ProcId))[0].Name } catch { }
   if ($script:svcCache.Count -gt 400) { $script:svcCache = @{} }
   $script:svcCache[$ProcId] = $name
   return $name
 }
 
-# The one-off hardware read: cores, memory fitted, and SSD or hard disk.
+# The name and start time of each process in this reader's own Windows session
+# (the signed-in person's). Only the name is compared, and neither is written out.
+function Get-SessionStarts {
+  $rows = New-Object System.Collections.ArrayList
+  $mine = -1
+  try { $mine = [System.Diagnostics.Process]::GetCurrentProcess().SessionId } catch { return ,$rows }
+  foreach ($p in [System.Diagnostics.Process]::GetProcesses()) {
+    try { if ($p.SessionId -eq $mine) { [void]$rows.Add(@(("" + $p.ProcessName).ToLower(), $p.StartTime)) } } catch { }
+    try { $p.Dispose() } catch { }
+  }
+  return ,$rows
+}
+
+# The one-off hardware read: cores, memory fitted, SSD or hard disk, and how
+# long ago someone signed in.
 function Get-Hardware {
-  $h = @{ cores = $null; threads = $null; fitted = $null; disks = @() }
+  $h = @{ cores = $null; threads = $null; fitted = $null; disks = @(); signin = $null }
+  try { $h.signin = Get-SignInSeconds (Get-SessionStarts) ([DateTime]::Now) } catch { }
   try {
     $c = 0; $t = 0
-    foreach ($p in @(Get-CimInstance -ClassName Win32_Processor -Property NumberOfCores, NumberOfLogicalProcessors -ErrorAction Stop)) { $c += [int]$p.NumberOfCores; $t += [int]$p.NumberOfLogicalProcessors }
+    foreach ($p in @(Get-CimRows 'Win32_Processor' @('NumberOfCores', 'NumberOfLogicalProcessors'))) { $c += [int]$p.NumberOfCores; $t += [int]$p.NumberOfLogicalProcessors }
     if ($c -gt 0) { $h.cores = $c }
     if ($t -gt 0) { $h.threads = $t }
   } catch { }
   try {
     $sum = 0.0
-    foreach ($m in @(Get-CimInstance -ClassName Win32_PhysicalMemory -Property Capacity -ErrorAction Stop)) { $sum += [double]$m.Capacity }
+    foreach ($m in @(Get-CimRows 'Win32_PhysicalMemory' @('Capacity'))) { $sum += [double]$m.Capacity }
     if ($sum -gt 0) { $h.fitted = $sum }
   } catch { }
   try {
-    foreach ($d in @(Get-CimInstance -Namespace 'root\Microsoft\Windows\Storage' -ClassName MSFT_PhysicalDisk -Property DeviceId, MediaType -ErrorAction Stop)) {
+    foreach ($d in @(Get-CimRows 'MSFT_PhysicalDisk' @('DeviceId', 'MediaType') '' 'root\Microsoft\Windows\Storage')) {
       $k = ''
       if ([int]$d.MediaType -eq 4) { $k = 'ssd' } elseif ([int]$d.MediaType -eq 3) { $k = 'hdd' }
       if ("$($d.DeviceId)" -match '^\d+$') { $h.disks += @{ n = [int]$d.DeviceId; k = $k } }
@@ -509,7 +643,7 @@ if ($TestSource) {
   }
   function Get-Friendly { param([int64]$ProcId) return (Get-FriendlyFromPath 'C:\Users\Alex Rowan\AppData\Local\Made Up\tool.exe' 'C:\Windows') }
   function Get-ServiceName { param([int64]$ProcId) return 'wuauserv' }
-  function Get-Hardware { return @{ cores = 4; threads = 8; fitted = 8589934592.0; disks = @(@{ n = 0; k = 'ssd' }, @{ n = 1; k = 'hdd' }) } }
+  function Get-Hardware { return @{ cores = 4; threads = 8; fitted = 8589934592.0; disks = @(@{ n = 0; k = 'ssd' }, @{ n = 1; k = 'hdd' }); signin = 95 } }
 }
 
 if ($LoadOnly) { return }
@@ -529,6 +663,8 @@ $script:state = @{ procs = [bool]$Procs; paused = $false; primed = $false; own =
 $script:logical = [Environment]::ProcessorCount
 $script:procLast = $null
 $script:friendly = @{}
+$script:friendlyTries = @{}
+$script:friendlyLast = @{}
 $script:netLast = $null
 $script:netAt = $null
 
@@ -539,10 +675,19 @@ if ($Pipe) {
   try {
     $client = New-Object System.IO.Pipes.NamedPipeClientStream('.', $Pipe, [System.IO.Pipes.PipeDirection]::InOut, [System.IO.Pipes.PipeOptions]::Asynchronous)
     $client.Connect(3000)
+    # Who we are, first: main takes no connection that does not start with this.
+    $token = [string]$env:TM_MON_TOKEN
+    if ($token -match '^[0-9a-f]{16,128}$') {
+      $hello = [System.Text.Encoding]::ASCII.GetBytes($token + "`n")
+      $client.Write($hello, 0, $hello.Length)
+      $client.Flush()
+    }
+    $token = $null
     $script:ctlReader = New-Object System.IO.StreamReader($client)
     $script:ctlTask = $script:ctlReader.ReadLineAsync()
   } catch { $script:ctlReader = $null; $script:ctlTask = $null }
 }
+$env:TM_MON_TOKEN = $null      # used once; nothing this reader starts could inherit it
 $ctlOn = 'false'
 if ($script:ctlTask) { $ctlOn = 'true' }
 Write-Line ('@@HELLO@@{"v":1,"ctl":' + $ctlOn + '}')
@@ -576,20 +721,11 @@ function Read-Procs {
   $script:procLast = $g.cur
   if (-not $script:state.primed) { $script:state.primed = $true; return '' }     # rates need two reads
   $picked = Select-TopGroups $g.groups $Top
-  $looked = 0
-  $services = @()
-  foreach ($grp in @($picked | Sort-Object { $_.ws + $_.cm } -Descending)) {     # the biggest first
-    $key = $grp.n.ToLower()
-    if ($grp.k -eq 'p' -and -not $script:friendly.ContainsKey($key) -and $looked -lt 8) {
-      $looked++                              # a few new programs a tick, then remembered
-      try { $script:friendly[$key] = Get-Friendly $grp.id1 } catch { $script:friendly[$key] = @{ x = ''; d = ''; w = '' } }
-    }
-    if ($key -eq 'svchost') {
-      foreach ($id in (Get-BusiestIds $grp)) { try { $n = Get-ServiceName $id; if ($n) { $services += $n } } catch { } }
-    }
-  }
+  $facts = Get-GroupFacts $picked $script:friendly $script:friendlyTries $script:friendlyLast 8
   if ($script:friendly.Count -gt 600) { $script:friendly = @{} }
-  return (ConvertTo-ProcsJson $g $picked $script:friendly $services)
+  if ($script:friendlyTries.Count -gt 600) { $script:friendlyTries = @{} }
+  if ($script:friendlyLast.Count -gt 600) { $script:friendlyLast = @{} }
+  return (ConvertTo-ProcsJson $g $picked $facts.now $facts.services)
 }
 
 $tick = 0

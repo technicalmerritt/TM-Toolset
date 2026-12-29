@@ -263,7 +263,11 @@
     // it does not show a form and then take it away.
     if (q.view !== 'ask') draw(); else { heading('Ask Claude', 'Advice only. Claude cannot change anything on this PC.'); els.body.textContent = ''; say('One moment…'); }
     els.panel.focus();
-    refresh().then(() => { if (open && q.view === 'ask') { say(''); draw(); } });
+    refresh().then(() => {
+      if (open && q.view === 'ask') { say(''); draw(); }
+      // Opened from the PC monitor on a follow-up: the readings main has just kept are newer than the list drawn a moment ago.
+      else if (open && perfAsked && q.view === 'follow' && !q.follow) draw();
+    });
   }
 
   // Closes the panel. The question stays until "New question" or another ticket.
@@ -1113,15 +1117,28 @@
     if (window.tmPresent) window.tmPresent.onChange((on) => { if (on) closePanel(false); });
   }
   // "Ask Claude about this" on the PC monitor: the usual panel, with Performance
-  // ticked for this question (or for the follow-up, when an answer is on screen).
+  // ticked for this question. When an earlier answer is still there, it opens on
+  // that answer's follow-up, with Performance ticked there: opening on the old
+  // answer would show no sign of the readings. When no follow-up can take them
+  // (the earlier question was about a different PC, or none are left), the
+  // answer is shown with a line that says what to do.
   // The tick can still be taken off, and the preview shows what it adds.
   function openPerformance(from) {
     if (!els.wrap || !api.there() || customerView()) return false;
     perfAsked = true;
     if (!started()) q.where = 'this';
     if (open) { if (q.view === 'ask' || q.view === 'follow') draw(); return true; }
+    let cannot = '';
+    if (q.view === 'answer' && q.turns.length && !q.sending) {
+      const other = q.turns[0].where !== 'this';
+      if (!other && q.convId && q.left !== 0) { q.seq++; q.view = 'follow'; }
+      else cannot = other
+        ? 'This answer is about a different PC, so this PC’s performance readings cannot be added to it. Press New question to ask about this PC.'
+        : 'No more follow-ups can be added to this answer. Press New question to ask about this PC’s performance.';
+    }
     openPanel(from);
     perfAsked = true; // closePanel() is the only thing that clears it
+    if (open && cannot && q.view === 'answer') tell(cannot, false);
     return open;
   }
   window.TMAsk = Object.freeze({ openIds: Object.freeze(Object.keys(OPEN)), openPerformance });
