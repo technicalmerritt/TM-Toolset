@@ -5263,6 +5263,22 @@ Rules to keep:
   readings' figures. It never holds an account name, the PC's name, a customer, a ticket or a
   command line. A row Windows refuses is put back and taken out of the record; if it cannot
   all be put back the row stays in the record, so put back still covers it.
+- Apply writes only from the record as read back. After the first save the record is read
+  back from the PC through `Read-LsRecord`, the same check `list` and `putback` use (who
+  could have written the folder and the file, then `Test-LsRecord`), and `Start-LsRecord`
+  hands Apply that read-back copy to work from. No record that put back would accept means
+  nothing is changed (`stopped: 'record'`). Keep it that way: never add a write to
+  `Invoke-LsApply` above `Start-LsRecord`, and never write from the plan.
+- A setting already held in a way the record could not put back is refused, not changed
+  (`Test-LsBefore`: a fixed setting must be absent or of its own kind; a start-up switch
+  absent or Windows' 12 bytes; an app switch a number 0 to 4). `Test-LsRecord` asks the same
+  function, so the two can never disagree again. A new kind of row needs its rule there.
+- System Restore is switched off on put back only where Windows had said, before Apply, that
+  it was off. Where Windows did not say (`srWasOn: null` in the record), it is switched on
+  for the restore point and left on, because switching it off deletes every restore point;
+  the tick box, the log line, the result card and the put-back result all say so.
+- A script error during Apply is never reported as "nothing was changed" on trust: main
+  reads the list again, as for no answer, and says what it found.
 - The record's folder and its parent (`ProgramData\TM Toolset`) are owned by Administrators
   and writable only by Administrators and SYSTEM. A folder or record that is a link, or that
   anyone else owns or can write, is not used: nothing is applied and nothing is put back from
@@ -5291,11 +5307,36 @@ Rules to keep:
   points, processes 10, start time 15 seconds) are a first guess. See 51k.
 
 What was tested here (Linux container, PowerShell 7, no real Windows):
-- `test/lowspec`: bands 18, reading 30, catalogue 19, result 13, apply 33, ipc 30, script 13,
-  pivot 19, pivot-ui 18, ui 57, all passing. Apply, check and put back run the real
+- `test/lowspec`: bands 18, reading 30, catalogue 20, result 13, apply 33, ipc 34, script 13,
+  pivot 19, pivot-ui 18, ui 60, undo 26, all passing. Apply, check and put back run the real
   `lowspec.ps1` functions against a made-up registry (`test/lowspec/fake-windows.ps1`). The
   58 tests added or changed for the review's findings were run against the code as it was
   before the fixes, where they fail, and after, where they pass.
+- Round two (the final check's faults). `test/lowspec/undo.test.js` is new: each kind of row
+  found holding a value of the wrong kind (nine cases, each with a second ordinary row that
+  must still go back); a record that would not read back (the PC's date wrong, the file not
+  an administrator's, the check saying no, a different record coming back, the save
+  failing); and a walk of every row the script can offer (5 settings, 5 start-up lists, 4
+  apps) from 25 states of each value: not there, numbers, texts, byte strings of several
+  lengths, and kinds TM Toolset never writes. 835 cases: 184 changed and put back exactly,
+  634 refused with nothing changed, 17 already off. For each the test asserts "refused with
+  nothing written and no record left" or "recorded, listed, put back, and every value as it
+  was". "Exactly" means every value; an empty per-user key Windows keeps anyway (such as
+  `StartupApproved\Run`) may remain, and a policy key TM Toolset made is removed. Of the 34
+  new tests (26 undo, 4 ipc, 1 catalogue, 3 ui), 29 were run against the code as it was,
+  where they fail, and pass now; the other 5 are guards that pass on both (System Restore
+  known to be off, twice, and the three screen measurements of the tick-box note, which the
+  page already had room for).
+- Also closed on the way, each with a test: an app switch that is not there at all was
+  changed with a record that would not read back; a PC with a wrong date had its settings
+  changed under a record no stick would ever offer again; and when no row could be changed
+  but Windows' one-a-day restore point setting could not be put back, the record was thrown
+  away with that setting still altered (it is now kept, and put back finishes it).
+- The whole story was run once more in the real app against the pretend Windows (a copy of
+  the kit, with this branch's files): picker, before reading, Apply 6 (5 made, 1 refused),
+  restart, after reading, result, report, put back 4 and 1 left. No errors, no private
+  details in the record, and the pretend Windows log shows the record saved before the
+  first write.
 - The real app in real Electron with a pretend Windows (a stand-in `powershell.exe` that runs
   the real script's functions under PowerShell 7, a pretend reader, `shutdown.exe` and
   `reg.exe`), on a made-up HP Pavilion 15 with 4 GB and a hard disk. Timings were shortened:
@@ -5365,7 +5406,12 @@ Owed on a real Windows PC (none of this has run on Windows):
   slip a file in between. The record itself is checked again when read.
 - 51m. The restore point: made when System Restore is on; switched on, made and left on when
   it was off (and switched off again by put back); nothing changed when it cannot be made.
-  Windows' one-a-day limit is lifted for the one call and put back.
+  Windows' one-a-day limit is lifted for the one call and put back. Where Windows does not
+  say whether System Restore is on (`RPSessionInterval` missing or not a number: find a PC
+  like that, or delete the value on a scrap install), the tick box note says it will be
+  switched on and left on, the log says "Windows did not say", the result card says it was
+  left on, and put back leaves it on and says so. Check `Enable-ComputerRestore` on a PC
+  where it is already on does no harm and keeps the existing restore points.
 - 51n. Put back after a Windows feature update, and from a different stick.
 - 51o. A managed PC (domain, Entra or MDM): all-users rows are not offered; per-user rows
   still work.
@@ -5406,6 +5452,26 @@ Owed on a real Windows PC (none of this has run on Windows):
   the screen says so and offers put back again, and it finishes once they sign in.
 - 51ab. Swapping the record in (`File.Replace`) on NTFS, with antivirus watching the folder:
   no half-written record after pulling the power during Apply.
+- 51ac. FIRST THING TO TRY ON WINDOWS. Apply now refuses to change anything unless the record
+  it has just saved reads back through the same check put back uses, owner and permissions
+  included. On a real PC that read-back has never run: if the folder lock, the file's owner
+  or the JSON under Windows PowerShell 5.1 comes out even slightly differently from what the
+  check expects, every Apply will stop with "The undo record could not be saved safely on
+  this PC, so nothing was changed". That fails safe, but the feature would do nothing. Run
+  one ordinary Apply as the built-in Administrator, as an administrator account behind UAC,
+  and as a standard user who types an admin password, and see each one go through.
+- 51ad. A setting held the wrong way round, made by hand: `reg add
+  "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v BackgroundModeEnabled /d 1` (no `/t`, so it
+  is text), and `MinAnimate` set as a DWORD. Tick that row and one other, Apply: the odd row
+  must say "already set on this PC in an unusual way ... left alone", the value must be
+  untouched, the other row must be changed, and "Put everything back" must work afterwards.
+- 51ae. A PC with a flat clock battery (date before late 2020, or set the date back by hand):
+  Apply must refuse with "This PC's date is wrong ..." and change nothing; after the date is
+  set it must work. Also check a record made today is still accepted after the clock is
+  corrected forwards by a few hours.
+- 51af. Stop the script part way (end `powershell.exe` in Task Manager during a slow restore
+  point, and once more just after the first row): the screen must say changes may be
+  part-made and offer put back, never "nothing was changed".
 
 For the owner to decide:
 - With nothing ticked, or nothing to offer, the Apply button now reads "Go on without
@@ -5418,5 +5484,11 @@ For the owner to decide:
   new piece of screen and needs a sample first.
 - "Using now" is what each row holds when the list is read, and the note says so. The sample
   said "held in the before reading". The two are the same when the list follows the reading.
+- A row whose setting is held in an unusual way is still offered and ticked in the list, and
+  is only refused (with nothing changed) when Apply is pressed. Not offering it at all, with
+  a line under "not offered", would be kinder; it changes what the list shows, so it was
+  left for a say-so.
+- Where Windows will not say whether System Restore is on, the tick box stays ticked and
+  carries a note. Leaving it unticked there instead is a one-word change if preferred.
 - The scan card sits under Windows 11 readiness. Report lines appear only within 12 hours of
   the work. "Low-spec changes" also replaces "Startup items" in New PC setup.

@@ -480,10 +480,15 @@ function register(ipcMain, deps) {
     ];
   }
 
+  // System Restore was switched on where Windows would not say whether it was on
+  // already. Switching it off deletes every restore point, so it is left on.
+  const SR_KEPT_ON = 'System Restore was switched on for the restore point and has been left on. Windows did not say whether it was on before, and switching it off would delete the customer\u2019s restore points. To switch it off by hand: Control Panel, System, System protection.';
   const LOG_TEXT = {
     record: 'Undo record started on this PC, before anything is changed',
     'sr-already': 'System Restore is already on here: nothing to switch on',
     'sr-on': 'System Restore was off here: switched on',
+    // Windows would not say whether it was on. It is switched on to be sure, and never switched off again.
+    'sr-on-unknown': 'Windows did not say whether System Restore was on: switched on, and it will be left on',
     'rp-made': 'System Restore point made: \u201cTM Toolset: before low-spec changes\u201d',
     'rp-failed': 'The System Restore point could not be made. Nothing was changed.',
   };
@@ -529,8 +534,16 @@ function register(ipcMain, deps) {
       if (!isObj(raw) || raw.ok !== true || !Array.isArray(raw.rows)) {
         const why = isObj(raw) ? raw.error : '';
         if (why === 'user') return { ok: false, error: 'A different person is signed in from when the list was read. Press Refresh, then choose again.' };
-        if (isObj(raw) && raw.stopped === 'record') return { ok: false, error: 'The undo record could not be saved safely on this PC, so nothing was changed. Check the Windows drive is not full, then try again. If it still fails, look at the folder C:\\ProgramData\\TM Toolset on this PC: TM Toolset could not make it safe to keep undo records in.' };
-        return { ok: false, error: 'The changes could not be started, so nothing was changed. Close TM Toolset, open it again from the stick, then try once more.' };
+        if (isObj(raw) && raw.stopped === 'record') {
+          // The script writes nothing until the record is on the PC and has been read back whole, so this is certain.
+          if (raw.why === 'clock') return { ok: false, error: 'This PC\u2019s date is wrong, so an undo record made now could not be trusted later. Nothing was changed. Set the date and time in Windows (Settings, Time and language, Date and time), then try again.' };
+          return { ok: false, error: 'The undo record could not be saved safely on this PC, so nothing was changed. Check the Windows drive is not full, then try again. If it still fails, look at the folder C:\\ProgramData\\TM Toolset on this PC: TM Toolset could not make it safe to keep undo records in.' };
+        }
+        // Refused before the script looked at the PC at all: the plan was not understood, or this is not Windows.
+        if (why === 'plan' || why === 'mode' || why === 'windows') return { ok: false, error: 'The changes could not be started, so nothing was changed. Close TM Toolset, open it again from the stick, then try once more.' };
+        // Anything else is an error part way through. TM Toolset does not say
+        // "nothing was changed" on trust: it looks, the same way as for no answer.
+        return await noAnswer('error');
       }
       if (raw.stopped === 'restore') {
         // Where Windows would not say whether System Restore was on, it was switched on and is left on.
@@ -558,6 +571,8 @@ function register(ipcMain, deps) {
       }
       const record = typeof raw.record === 'string' && RECORD_ID.test(raw.record) ? raw.record : '';
       const made = !!(isObj(raw.restore) && raw.restore.made === true);
+      // Switched on where Windows would not say whether it was on already: it stays on, and the card says so.
+      const keptOn = !!(isObj(raw.restore) && raw.restore.switchedOn === true && raw.restore.wasOn !== false && raw.restore.wasOn !== true);
       const t = now();
       const saved = await store.update((s) => {
         if (changedRows.length || record) {
@@ -574,7 +589,7 @@ function register(ipcMain, deps) {
       lastApply = {
         headline: applyHeadline(changedRows.length, notChanged.length),
         mark: notChanged.length ? 'warn' : 'ok',
-        line: applyLine({ record, done: changedRows.length, restorePoint: made, restoreAt: made ? (restoreAt || t) : null }),
+        line: applyLine({ record, done: changedRows.length, restorePoint: made, restoreAt: made ? (restoreAt || t) : null }) + (keptOn ? ' ' + SR_KEPT_ON : ''),
         changedTitle: 'Changed', changedNote: 'each one read back to check Windows accepted it',
         changed: changedRows, notChanged, already,
         restart: changedRows.length ? restartCard(job) : null,
@@ -621,22 +636,26 @@ function register(ipcMain, deps) {
   // Windows did not answer (the script was stopped, or ran out of time). Some of
   // the changes may have been made: never say "nothing was changed". The PC is
   // read again, so an undo record that was started is found and offered.
-  async function noAnswer() {
+  // The same goes when the script answers with an error (kind 'error'): it may
+  // have stopped part way, so the PC is looked at before anything is claimed.
+  async function noAnswer(kind) {
+    const err = kind === 'error';
     const before = new Set((records || []).map((r) => r.id));
     catalogue = null;
     let fresh = null;
     try { fresh = C.cleanList(await ps.run('list')); } catch { fresh = null; }
-    log('apply', 'failed', 'no answer from Windows');
+    log('apply', 'failed', err ? 'the script stopped with an error' : 'no answer from Windows');
     if (!fresh) {
-      return { ok: false, error: 'TM Toolset did not hear back from Windows, so it cannot tell whether the changes were made. Close TM Toolset and open it again from the stick: if anything was changed, Low-spec PC offers \u201cPut everything back\u201d.' };
+      return { ok: false, error: (err ? 'The changes stopped with an error, and TM Toolset cannot tell whether any of them were made.' : 'TM Toolset did not hear back from Windows, so it cannot tell whether the changes were made.') + ' Close TM Toolset and open it again from the stick: if anything was changed, Low-spec PC offers \u201cPut everything back\u201d.' };
     }
     listRaw = fresh;
     records = fresh.records;
     changed();
     const made = records.find((r) => r.state === 'open' && !before.has(r.id));
     if (made) {
-      return { ok: false, error: 'TM Toolset did not hear back from Windows, so some of the changes may have been made. The undo record is on this PC. Press Refresh to see what is switched off now, or \u201cPut everything back\u201d to undo it.' };
+      return { ok: false, error: (err ? 'The changes stopped with an error part way, so some of them may have been made.' : 'TM Toolset did not hear back from Windows, so some of the changes may have been made.') + ' The undo record is on this PC. Press Refresh to see what is switched off now, or \u201cPut everything back\u201d to undo it.' };
     }
+    if (err) return { ok: false, error: 'The changes stopped with an error. TM Toolset looked again: no undo record was started on this PC, so nothing was changed. Press Refresh, then choose again.' };
     return { ok: false, error: 'TM Toolset did not hear back from Windows. No undo record was started, so nothing was changed. Press Refresh, then choose again.' };
   }
 
@@ -672,6 +691,8 @@ function register(ipcMain, deps) {
       const extra = [];
       if (rs.systemRestore === 'back') extra.push('System Restore was off before, so it has been switched off again.');
       if (rs.systemRestore === 'left') extra.push('System Restore was switched on for the restore point and could not be switched off again. It is safe to leave on.');
+      // Windows would not say whether it was on before: it is never switched off on a guess.
+      if (rs.systemRestore === 'kept') extra.push(SR_KEPT_ON);
       const t = now();
       const at = Number.isInteger(raw.at) ? raw.at * 1000 : null;
       // Rows left because their person is signed out, or because Windows refused,

@@ -22,6 +22,9 @@ function rig(over) {
   const env = Object.assign({
     uptimeSec: 5 * 60, idle: 100000, battery: false, jobs: false, job: null, machine: 'pc-one',
     refuse: [], rpFails: false, edgeBackground: true, listOk: true, record: REC, checkRows: null, sameUser: true, shutdownExit: 0, applyNoAnswer: '', records: [], putback: null, restoreLeftOn: false,
+    // refuseWhy: why a refused row was refused. applyRaw: the script's whole answer, in place of the usual one.
+    // restoreOn: what Windows says of System Restore (null = it does not say).
+    refuseWhy: 'windows', applyRaw: null, restoreOn: true,
   }, o.env || {});
   const seen = { events: [], runs: [], plans: [], logs: [], spawned: [], monitorOpen: 0, monitorClosed: 0 };
   let onSample = null;
@@ -40,7 +43,7 @@ function rig(over) {
       { place: 'urun', name: PLANTED.person + ' Backup', label: PLANTED.person + ' Backup', exe: 'backup.exe', company: 'Acme', on: true, known: true, running: false, procs: 0, wsMB: 0 },
     ],
     browsers: [{ exe: 'msedge', procs: 6, windows: 0, wsMB: 420 }],
-    onedrive: { desktop: true, documents: true, pictures: true }, restore: { on: true, freeGB: 200 }, pendingRestart: false, people: 1,
+    onedrive: { desktop: true, documents: true, pictures: true }, restore: { on: env.restoreOn, freeGB: 200 }, pendingRestart: false, people: 1,
     records: env.records, using: [{ id: 'widgets', procs: 2, mb: 150 }],
   });
 
@@ -62,20 +65,22 @@ function rig(over) {
       onProgress(JSON.stringify({ c: 'record' }));
       // Windows never answers: the script is stopped part way (with or without a record started).
       if (env.applyNoAnswer) { if (env.applyNoAnswer === 'record') env.records = [{ id: env.record, at: Math.floor(t / 1000), state: 'open', rows: 2 }]; if (env.applyNoAnswer === 'blind') env.listOk = false; throw new Error('timed out'); }
+      // The script answers, but with an error or a refusal of its own (and may have left a record behind).
+      if (env.applyRaw) return typeof env.applyRaw === 'function' ? env.applyRaw(plan, t) : env.applyRaw;
       if (plan.restorePoint) {
-        onProgress(JSON.stringify({ c: 'sr-already' }));
+        onProgress(JSON.stringify({ c: env.restoreOn === true ? 'sr-already' : env.restoreOn === false ? 'sr-on' : 'sr-on-unknown' }));
         if (env.rpFails) { onProgress(JSON.stringify({ c: 'rp-failed' })); return { ok: true, record: null, rows: [], restore: { asked: true, made: false, switchedOn: env.restoreLeftOn }, stopped: 'restore' }; }
         onProgress(JSON.stringify({ c: 'rp-made' }));
       }
       const rows = plan.rows.map((r) => {
         const result = env.refuse.includes(r.id) ? 'refused' : 'done';
         onProgress(JSON.stringify({ c: 'row', id: r.id, r: result }));
-        return { id: r.id, result, why: result === 'refused' ? 'windows' : '' };
+        return { id: r.id, result, why: result === 'refused' ? env.refuseWhy : '' };
       });
       const made = rows.some((r) => r.result === 'done');
       // As on a real PC: the record is then on the PC, and the next list reports it.
       if (made) env.records = [{ id: env.record, at: Math.floor(t / 1000), state: 'open', rows: rows.filter((r) => r.result === 'done').length }];
-      return { ok: true, record: made ? env.record : null, rows, restore: { asked: plan.restorePoint, made: plan.restorePoint }, stopped: '' };
+      return { ok: true, record: made ? env.record : null, rows, restore: { asked: plan.restorePoint, made: plan.restorePoint, switchedOn: plan.restorePoint && env.restoreOn !== true, wasOn: plan.restorePoint ? env.restoreOn : null, error: '' }, stopped: '' };
     }
     if (mode === 'check') {
       return { ok: true, id: arg('-RecordId'), rows: env.checkRows || [
@@ -960,4 +965,124 @@ test('"go on without changes": nothing is asked of Windows, the run moves on to 
   assert.deepStrictEqual(out.report.whatWeDid, [], 'nothing is claimed as switched off');
   assert.match(out.syncroNote, /^Low-spec PC: no changes made\./);
   assert.strictEqual(out.putBack, null);
+});
+
+// ---- the second round: what the final check found ----
+
+test('apply: a script error is never reported as "nothing was changed" without looking; the PC is read again, as for no answer', async () => {
+  const ticked = async (r) => (await r.call('lowspec:list')).data.rows.filter((x) => x.ticked).map((x) => x.id);
+  // 1. The script stopped with an error part way, and its undo record is on the PC.
+  let r = rig();
+  await read(r, 'before');
+  let ids = await ticked(r);
+  r.env.applyRaw = (plan, t) => { r.env.records = [{ id: REC, at: Math.floor(t / 1000), state: 'open', rows: 2 }]; return { ok: false, error: 'failed' }; };
+  let res = await r.call('lowspec:apply', { ids, restorePoint: true });
+  assert.strictEqual(res.ok, false);
+  assert.strictEqual(res.error, 'The changes stopped with an error part way, so some of them may have been made. The undo record is on this PC. Press Refresh to see what is switched off now, or \u201cPut everything back\u201d to undo it.');
+  assert.doesNotMatch(res.error, /nothing was changed/);
+  assert.deepStrictEqual(r.seen.runs.slice(-2), ['apply', 'list'], 'the PC was read again before anything was claimed');
+  let s = (await r.call('lowspec:status')).data;
+  assert.strictEqual(s.waiting.putBack.id, REC, 'the record that was started is offered for put back');
+  assert.strictEqual(s.busy, '');
+  assert.deepStrictEqual(r.seen.logs.filter((l) => l[1] === 'apply').pop().slice(2), ['failed', 'the script stopped with an error'], 'the log says what happened, with no detail from Windows');
+  // The old list cannot be applied again without a fresh read, and the record can be put back.
+  r.env.applyRaw = null;
+  res = await r.call('lowspec:apply', { ids, restorePoint: false });
+  assert.match(res.error, /has not been read on this PC yet/);
+  assert.strictEqual((await r.call('lowspec:putBack', { recordId: REC })).ok, true);
+
+  // 2. An error, and after looking there is no new record: only then "nothing was changed".
+  r = rig({ env: { applyRaw: { ok: false, error: 'failed' } } });
+  await read(r, 'before');
+  res = await r.call('lowspec:apply', { ids: await ticked(r), restorePoint: false });
+  assert.strictEqual(res.error, 'The changes stopped with an error. TM Toolset looked again: no undo record was started on this PC, so nothing was changed. Press Refresh, then choose again.');
+  assert.deepStrictEqual(r.seen.runs.slice(-2), ['apply', 'list']);
+
+  // 3. An error, and Windows cannot be read afterwards: it does not guess.
+  r = rig();
+  await read(r, 'before');
+  ids = await ticked(r);
+  r.env.applyRaw = () => { r.env.listOk = false; return { ok: false, error: 'failed' }; };
+  res = await r.call('lowspec:apply', { ids, restorePoint: false });
+  assert.match(res.error, /^The changes stopped with an error, and TM Toolset cannot tell whether any of them were made\./);
+  assert.match(res.error, /offers \u201cPut everything back\u201d\.$/);
+  assert.doesNotMatch(res.error, /nothing was changed/);
+
+  // 4. An answer of a shape nobody expected is looked into the same way.
+  for (const odd of [{ ok: true, rows: 'x' }, { ok: false }, { hello: 1 }, { ok: false, error: 'something-new' }]) {
+    r = rig({ env: { applyRaw: odd } });
+    await read(r, 'before');
+    res = await r.call('lowspec:apply', { ids: await ticked(r), restorePoint: false });
+    assert.strictEqual(res.ok, false);
+    assert.deepStrictEqual(r.seen.runs.slice(-2), ['apply', 'list'], JSON.stringify(odd));
+  }
+
+  // 5. Refusals made before the script looked at the PC at all keep their own plain message, with no second read.
+  for (const [raw, want] of [
+    [{ ok: false, error: 'plan' }, /^The changes could not be started, so nothing was changed\./],
+    [{ ok: false, error: 'user' }, /^A different person is signed in from when the list was read\./],
+    [{ ok: false, record: null, rows: [], restore: {}, stopped: 'record', why: 'save' }, /^The undo record could not be saved safely on this PC, so nothing was changed\./],
+  ]) {
+    r = rig({ env: { applyRaw: raw } });
+    await read(r, 'before');
+    res = await r.call('lowspec:apply', { ids: await ticked(r), restorePoint: false });
+    assert.match(res.error, want);
+    assert.strictEqual(r.seen.runs[r.seen.runs.length - 1], 'apply');
+  }
+});
+
+test('apply: a PC whose date is wrong is told so, with where to set it; nothing was changed', async () => {
+  const r = rig({ env: { applyRaw: { ok: false, record: null, rows: [], restore: {}, stopped: 'record', why: 'clock' } } });
+  await read(r, 'before');
+  const list = (await r.call('lowspec:list')).data;
+  const res = await r.call('lowspec:apply', { ids: list.rows.filter((x) => x.ticked).map((x) => x.id), restorePoint: false });
+  assert.strictEqual(res.error, 'This PC\u2019s date is wrong, so an undo record made now could not be trusted later. Nothing was changed. Set the date and time in Windows (Settings, Time and language, Date and time), then try again.');
+  assert.strictEqual((await r.call('lowspec:status')).data.applyResult, null);
+});
+
+test('apply: a row already set in an unusual way is reported as left alone, in plain words, with what to do', async () => {
+  const r = rig({ env: { refuse: ['edge-bg'], refuseWhy: 'unexpected' } });
+  await read(r, 'before');
+  const list = (await r.call('lowspec:list')).data;
+  const res = await r.call('lowspec:apply', { ids: list.rows.filter((x) => x.ticked).map((x) => x.id), restorePoint: false });
+  assert.strictEqual(res.ok, true, JSON.stringify(res));
+  const row = res.data.notChanged.find((x) => x.id === 'edge-bg');
+  assert.strictEqual(row.text, 'This is already set on this PC in an unusual way, which TM Toolset could not be sure of putting back exactly as it was, so it was left alone. Nothing was changed and nothing is recorded. To do it by hand: in Edge, open Settings, System and performance, then switch off Startup boost and \u201cContinue running background extensions and apps when Microsoft Edge is closed\u201d.');
+  assert.strictEqual(res.data.mark, 'warn');
+  assert.ok(!res.data.changed.some((x) => x.id === 'edge-bg'));
+});
+
+test('System Restore, where Windows will not say whether it is on: the tick box, the log line, the result and put back all say it is switched on and left on', async () => {
+  // The tick box says so before anything is pressed.
+  let r = rig({ env: { restoreOn: null } });
+  await read(r, 'before');
+  let list = (await r.call('lowspec:list')).data;
+  assert.strictEqual(list.restorePoint.label, 'Create a System Restore point first (recommended)');
+  assert.strictEqual(list.restorePoint.note, 'Windows did not say whether System Restore is on: this switches it on, and it is left on afterwards.');
+  assert.strictEqual(list.restorePoint.ticked, true);
+  // Apply: the log line does not claim it "was off", and the result card says it stays on.
+  let res = await r.call('lowspec:apply', { ids: list.rows.filter((x) => x.ticked).map((x) => x.id), restorePoint: true });
+  assert.strictEqual(res.ok, true, JSON.stringify(res));
+  const lines = r.seen.events.filter((e) => e.payload && e.payload.type === 'apply').map((e) => e.payload.line.text);
+  assert.ok(lines.includes('Windows did not say whether System Restore was on: switched on, and it will be left on'), JSON.stringify(lines));
+  assert.ok(!lines.includes('System Restore was off here: switched on'));
+  const KEPT = 'System Restore was switched on for the restore point and has been left on. Windows did not say whether it was on before, and switching it off would delete the customer\u2019s restore points. To switch it off by hand: Control Panel, System, System protection.';
+  assert.ok(res.data.line.endsWith(' ' + KEPT), res.data.line);
+  // Put back: the script says "kept", and the result says it in as many words.
+  r.env.putback = (id, t) => ({ ok: true, id, at: Math.floor(t / 1000) - 60, rows: [{ kind: 'fixed', id: 'widgets', scope: 'machine', result: 'back', why: '', other: false }], restore: { freq: 'none', systemRestore: 'kept' }, saved: true, state: 'back' });
+  res = await r.call('lowspec:putBack', { recordId: REC });
+  assert.strictEqual(res.ok, true, JSON.stringify(res));
+  assert.deepStrictEqual(res.data.extra, [KEPT]);
+
+  // Where Windows says it is on, or off, none of this is said.
+  for (const on of [true, false]) {
+    r = rig({ env: { restoreOn: on } });
+    await read(r, 'before');
+    list = (await r.call('lowspec:list')).data;
+    assert.strictEqual(list.restorePoint.note, '');
+    res = await r.call('lowspec:apply', { ids: list.rows.filter((x) => x.ticked).map((x) => x.id), restorePoint: true });
+    assert.doesNotMatch(res.data.line, /left on/);
+    res = await r.call('lowspec:putBack', { recordId: REC });
+    assert.deepStrictEqual(res.data.extra, []);
+  }
 });

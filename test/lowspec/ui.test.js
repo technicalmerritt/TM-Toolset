@@ -1151,3 +1151,37 @@ for (const [w, h] of [[820, 420], [820, 540], [1240, 940]]) {
     assert.ok(a.over <= 0, 'at the end the bar ends ' + a.over + ' px below the window');
   });
 }
+
+// Where Windows will not say whether System Restore is on, the tick box carries a
+// note that it will be switched on and left on. It is the longest thing the bar
+// ever holds, so it is measured at the smallest window too.
+for (const [w, h] of [[820, 420], [820, 540], [1240, 940]]) {
+  it('the tick box says System Restore will be switched on and left on, and the bar still ends inside the window at ' + w + ' by ' + h, async (t) => {
+    const NOTE = 'Windows did not say whether System Restore is on: this switches it on, and it is left on afterwards.';
+    const p = await boot(t, { status: S_CHANGES, list: over(P.v4_list, { restorePoint: { label: 'Create a System Restore point first (recommended)', ticked: true, note: NOTE } }), width: w, height: h });
+    await p.open();
+    await p.b('Apply 6 changes').waitFor();
+    if (h < 540) await p.set(() => { document.getElementById('licBanner').hidden = false; document.getElementById('licBannerText').textContent = 'Trial - 8 days left.'; });
+    assert.equal(await p.page.locator('#lsBody .ls-pin .ls-sum__hint').innerText(), NOTE);
+    assert.equal(await p.page.locator('#lsRestore').isChecked(), true);
+    if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await p.page.screenshot({ path: path.join(SHOTS, 'restore-note-' + w + 'x' + h + '.png') }); }
+    const at = () => p.set(() => {
+      const m = document.getElementById('appMain').getBoundingClientRect();
+      const b = document.querySelector('#lsBody .ls-pin').getBoundingClientRect();
+      const g = document.querySelector('#lsBody [data-ls-key="apply"]').getBoundingClientRect();
+      const n = document.querySelector('#lsBody .ls-pin .ls-sum__hint').getBoundingClientRect();
+      const end = Math.min(m.bottom, window.innerHeight);
+      return { over: Math.round(b.bottom - end), button: Math.round(g.bottom - end), right: Math.round(Math.max(g.right, n.right) - Math.min(m.right, window.innerWidth)), noteTop: Math.round(n.top - b.top), wide: document.documentElement.scrollWidth - window.innerWidth };
+    });
+    for (const where of ['top', 'end']) {
+      if (where === 'end') { await p.set(() => { const el = document.getElementById('appMain'); el.scrollTop = el.scrollHeight; }); await p.page.waitForTimeout(80); }
+      const a = await at();
+      assert.ok(a.over <= 0, 'at the ' + where + ' the bar ends ' + a.over + ' px below the window');
+      assert.ok(a.button <= 0, 'at the ' + where + ' the Apply button ends ' + a.button + ' px below the window');
+      assert.ok(a.right <= 0, 'at the ' + where + ' the note or the button runs ' + a.right + ' px past the right edge');
+      assert.ok(a.noteTop >= 0, 'the note is inside the bar');
+      assert.ok(a.wide <= 0, 'nothing makes the page scroll sideways');
+    }
+    assert.deepEqual(p.bad, []);
+  });
+}

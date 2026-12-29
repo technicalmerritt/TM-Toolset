@@ -295,6 +295,7 @@ function buildCatalogue(list, ctx) {
   }
 
   const srOff = list.restore.on === false;
+  const srUnknown = list.restore.on !== false && list.restore.on !== true;
   const short = list.restore.freeGB !== null && list.restore.freeGB < 10;
   const ready = [];
   ready.push(managed ? { id: 'managed', state: 'info', text: 'Managed by a workplace: changes for all users are left out' } : (list.managed.domain === null && list.managed.entra === null && list.managed.mdm === null)
@@ -325,8 +326,13 @@ function buildCatalogue(list, ctx) {
     leftAlone: { line: LEFT_ALONE_LINE, items: LEFT_ALONE.map((i) => Object.assign({}, i)) },
     restorePoint: {
       label: srOff ? 'Create a System Restore point first. System Restore is off: this switches it on' : 'Create a System Restore point first (recommended)',
-      ticked: !((srOff || list.restore.on === null) && short),
-      note: (srOff || list.restore.on === null) && short ? 'Left unticked: the Windows drive is short of space, and restore points use some.' : '',
+      ticked: !((srOff || srUnknown) && short),
+      // Where Windows will not say whether System Restore is on, ticking this
+      // switches it on and it is never switched off again (that would delete
+      // the customer's restore points). The note says so before it is pressed.
+      note: srUnknown
+        ? (short ? 'Left unticked: the Windows drive is short of space. If ticked, System Restore is switched on and left on.' : 'Windows did not say whether System Restore is on: this switches it on, and it is left on afterwards.')
+        : (srOff && short ? 'Left unticked: the Windows drive is short of space, and restore points use some.' : ''),
     },
     foot: 'An undo record is saved on this PC before anything is changed, so any TM Toolset stick can put everything back later. The changes take effect after a restart.',
     counts: { rows: rows.length, ticked },
@@ -379,7 +385,8 @@ function refusedText(ref, name, why) {
   const hand = byHand(ref, name);
   if (why === 'managed') return { text: 'This PC is managed by a workplace, so a change for all users was refused. Nothing was changed. Ask whoever manages the PC.', button: '', open: '' };
   if (why === 'missing') return { text: 'It is no longer in Windows\u2019 start-up list, so there was nothing to switch off. Nothing was changed.', button: '', open: '' };
-  if (why === 'unexpected') return { text: 'Windows holds a kind of setting here that TM Toolset does not recognise, so it was left alone. ' + hand.text, button: hand.button, open: hand.open };
+  // Already held in Windows in some way TM Toolset does not write and could not be sure of putting back exactly.
+  if (why === 'unexpected') return { text: 'This is already set on this PC in an unusual way, which TM Toolset could not be sure of putting back exactly as it was, so it was left alone. Nothing was changed and nothing is recorded. ' + hand.text, button: hand.button, open: hand.open };
   if (why === 'part') return { text: 'Windows took part of this change, refused the rest, and would not take the first part back, so it is part-changed. It is in the undo record on this PC: \u201cPut everything back\u201d tries again.', button: '', open: '' };
   if (why === 'invalid') return { text: 'This row no longer matches this PC, so nothing was changed. Press Refresh, then choose again.', button: '', open: '' };
   return { text: 'Windows did not accept this, so nothing was changed and nothing is recorded. ' + hand.text, button: hand.button, open: hand.open };

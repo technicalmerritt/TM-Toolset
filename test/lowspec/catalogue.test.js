@@ -176,6 +176,22 @@ test('the restore point is left unticked only when System Restore is off and the
   assert.strictEqual(off.ticked, true);
   assert.strictEqual(off.label, 'Create a System Restore point first. System Restore is off: this switches it on');
   assert.strictEqual(build().restorePoint.label, 'Create a System Restore point first (recommended)');
+  assert.strictEqual(build().restorePoint.note, '');
+  assert.strictEqual(off.note, '');
+});
+
+test('where Windows will not say whether System Restore is on, the tick box says it will be switched on and left on', () => {
+  const unknown = build({ restore: { on: null, freeGB: 200 } }).restorePoint;
+  assert.strictEqual(unknown.ticked, true);
+  assert.strictEqual(unknown.label, 'Create a System Restore point first (recommended)');
+  assert.strictEqual(unknown.note, 'Windows did not say whether System Restore is on: this switches it on, and it is left on afterwards.');
+  // Short of space as well: left unticked, and the note still says what ticking it would do.
+  const short = build({ restore: { on: null, freeGB: 6 } }).restorePoint;
+  assert.strictEqual(short.ticked, false);
+  assert.strictEqual(short.note, 'Left unticked: the Windows drive is short of space. If ticked, System Restore is switched on and left on.');
+  // Anything that is not a plain yes or no from the script counts as "did not say".
+  assert.strictEqual(build({ restore: { on: 'maybe', freeGB: 200 } }).restorePoint.note, unknown.note);
+  assert.strictEqual(build({ restore: { freeGB: 200 } }).restorePoint.note, unknown.note);
 });
 
 test('what the script says is cleaned: junk rows, odd places and over-long names are dropped', () => {

@@ -18,9 +18,16 @@
 #     Windows' own fixed start-up lists.
 #   - Per-user settings are written for the person signed in at the screen
 #     (HKEY_USERS\<their account number>), never the administrator's HKCU.
-#   - The undo record is written before anything is changed. Each change is
-#     written, then read back. One that Windows refuses is put back to how it
-#     was, reported, and taken out of the record. Nothing is forced.
+#   - The undo record is written before anything is changed, and then read back
+#     from the PC through the same check "list" and "put back" use. Apply works
+#     only from the record as it was read back: no record that put back would
+#     accept, no change. A setting already held in a way the record could not
+#     put back (Test-LsBefore) is refused and left exactly as it is.
+#   - Each change is written, then read back. One that Windows refuses is put
+#     back to how it was, reported, and taken out of the record. Nothing is forced.
+#   - System Restore is switched off again only where Windows had said it was
+#     off. Where Windows did not say, it is left on (switching it off deletes
+#     the customer's restore points) and the answer says so.
 #   - The undo record holds no account name, PC name, customer, ticket or
 #     command line. A user is recorded only by Windows account number (SID).
 #   - Every check can fail on its own: it then reports null ("not known").
@@ -266,6 +273,24 @@ function Test-LsSame($a, $b) {
   return ([string]$a.d -ceq [string]$b.d)
 }
 
+# Can the undo record hold this as "how the setting was before"? One test, asked
+# in two places: when a change is chosen (Invoke-LsApply, before anything is
+# written) and when a record is read (Test-LsRecord). Because both ask here, a
+# change is never made that the record would then refuse to put back.
+#   fixed:   not there at all, or a value of the setting's own kind
+#   startup: no entry at all, or Windows' own 12 bytes
+#   app:     Windows' own number, 0 to 4
+function Test-LsBefore($Kind, $Want, $Val) {
+  if ($null -eq $Val -or $Val.t -isnot [string]) { return $false }
+  if ($Kind -ceq 'fixed') {
+    if ($null -eq $Want) { return $false }
+    return ($Val.t -ceq 'none' -or $Val.t -ceq $Want.t)
+  }
+  if ($Kind -ceq 'startup') { return ($Val.t -ceq 'none' -or ($Val.t -ceq 'bin' -and ([string]$Val.d).Length -eq 24)) }
+  if ($Kind -ceq 'app') { return ($Val.t -ceq 'dword' -and $Val.d -ge 0 -and $Val.d -le 4) }
+  return $false
+}
+
 # A start-up entry's name: used only as a value name, so it cannot steer a path.
 function Test-LsName($n) {
   if ($n -isnot [string]) { return $false }
@@ -388,8 +413,7 @@ function Test-LsRecord($o) {
         if (-not (Test-LsSame (ConvertTo-LsVal @($r.vals)[$i].a) @{ t = $f.vals[$i].t; d = $f.vals[$i].d })) { return 'row' }
         # What it was before: not there at all, or a value of this setting's own
         # kind. An edited "b" cannot make put back write any other kind of value.
-        $bv = ConvertTo-LsVal @($r.vals)[$i].b
-        if ($bv.t -cne 'none' -and $bv.t -cne $f.vals[$i].t) { return 'row' }
+        if (-not (Test-LsBefore 'fixed' @{ t = $f.vals[$i].t; d = $f.vals[$i].d } (ConvertTo-LsVal @($r.vals)[$i].b))) { return 'row' }
       }
     } elseif ($kind -ceq 'startup') {
       if ($r.place -isnot [string]) { return 'row' }
@@ -398,15 +422,14 @@ function Test-LsRecord($o) {
       $v = @($r.vals)[0]
       if (-not (Test-LsSame (ConvertTo-LsVal $v.a) @{ t = 'bin'; d = $script:LsOffBytes })) { return 'row' }
       # Before: no entry at all, or Windows' own 12 bytes.
-      $b = ConvertTo-LsVal $v.b
-      if ($b.t -cne 'none' -and -not ($b.t -ceq 'bin' -and $b.d.Length -eq 24)) { return 'row' }
+      if (-not (Test-LsBefore 'startup' $null (ConvertTo-LsVal $v.b))) { return 'row' }
     } else {
       if ($r.app -isnot [string] -or $r.task -isnot [string]) { return 'row' }
       if ($null -eq (Find-LsApp $r.app) -or $r.task -cnotmatch $script:LsTaskRe -or $r.scope -cne 'user' -or @($r.vals).Count -ne 1) { return 'row' }
       $v = @($r.vals)[0]
       if (-not (Test-LsSame (ConvertTo-LsVal $v.a) @{ t = 'dword'; d = 1 })) { return 'row' }
-      $b = ConvertTo-LsVal $v.b
-      if ($b.t -cne 'dword' -or $b.d -gt 4) { return 'row' }
+      # Before: Windows' own number for a start-up switch.
+      if (-not (Test-LsBefore 'app' $null (ConvertTo-LsVal $v.b))) { return 'row' }
     }
   }
   return ''
@@ -770,6 +793,74 @@ function Read-LsRecord([string]$Id, [switch]$FolderChecked) {
   return $r
 }
 
+# Does the record read back from the PC describe the very changes about to be
+# made: the same person, the same rows in the same order, the same "before" and
+# "after" for every value, and the same restore-point notes?
+function Test-LsRecordHolds($Disk, $Rec) {
+  if ($null -eq $Disk -or $null -eq $Rec) { return $false }
+  if ($Disk.id -cne $Rec.id -or $Disk.sid -cne $Rec.sid -or $Disk.state -cne 'open') { return $false }
+  $a = @($Disk.rows); $b = @($Rec.rows)
+  if ($a.Count -ne $b.Count) { return $false }
+  for ($n = 0; $n -lt $a.Count; $n++) {
+    $x = $a[$n]; $y = $b[$n]
+    if ($x.kind -cne $y.kind -or $x.scope -cne $y.scope -or [bool]$x.madeKey -ne [bool]$y.madeKey) { return $false }
+    foreach ($k in @('id', 'place', 'name', 'app', 'task')) { if ([string]$x[$k] -cne [string]$y[$k]) { return $false } }
+    $xv = @($x.vals); $yv = @($y.vals)
+    if ($xv.Count -ne $yv.Count) { return $false }
+    for ($i = 0; $i -lt $xv.Count; $i++) {
+      if (-not (Test-LsSame $xv[$i].b $yv[$i].b) -or -not (Test-LsSame $xv[$i].a $yv[$i].a)) { return $false }
+    }
+  }
+  if (($null -eq $Disk.restore) -ne ($null -eq $Rec.restore)) { return $false }
+  if ($null -ne $Rec.restore) {
+    if (($null -eq $Disk.restore.srWasOn) -ne ($null -eq $Rec.restore.srWasOn)) { return $false }
+    if ($null -ne $Rec.restore.srWasOn -and [bool]$Disk.restore.srWasOn -ne [bool]$Rec.restore.srWasOn) { return $false }
+    foreach ($k in @('switchedOn', 'freqSet', 'made')) { if ([bool]$Disk.restore[$k] -ne [bool]$Rec.restore[$k]) { return $false } }
+    if (-not (Test-LsSame $Disk.restore.freqBefore $Rec.restore.freqBefore)) { return $false }
+  }
+  return $true
+}
+
+# The only door into the part of Apply that changes anything. The record is
+# saved, then read back from the PC through Read-LsRecord: the very same check
+# "list" and "Put everything back" use (who could have written the folder and
+# the file, then Test-LsRecord on every part). Apply carries on only with the
+# record this hands back, so a change can only ever be made from a record that
+# is on the PC and that put back will accept.
+# -> @{ record = the record as read back } or @{ error = a short reason }.
+# On an error nothing has been changed, and no half-made record is left behind.
+function Start-LsRecord($Rec) {
+  # Would it read back at all? Asked first, so a record that would not is never even written.
+  $pre = $null
+  try { $pre = Read-LsRecordText (ConvertTo-LsJson $Rec) } catch { $pre = @{ error = 'shape' } }
+  if ($null -eq $pre -or $pre.error -or -not $pre.record) {
+    $why = 'shape'
+    if ($null -ne $pre -and $pre.error) { $why = [string]$pre.error }
+    return @{ error = $why }
+  }
+  try { New-LsFolder | Out-Null } catch { return @{ error = 'folder' } }
+  $why = ''
+  $back = $null
+  try { Save-LsRecord $Rec } catch { $why = 'save' }
+  if ($why -eq '') {
+    try { $back = Read-LsRecord $Rec.id } catch { $back = $null }
+    if ($null -eq $back -or -not $back.record) {
+      $why = 'read'
+      if ($null -ne $back -and $back.error) { $why = [string]$back.error }
+    } elseif (-not (Test-LsRecordHolds $back.record $Rec)) { $why = 'differs' }
+  }
+  if ($why -ne '') {
+    # Only the two files this function itself has just written, by their exact names.
+    try { Remove-LsRecord $Rec } catch { }
+    try {
+      $spare = (Join-Path (Get-LsFolder) ($Rec.id + '.json')) + '.new'
+      if ([System.IO.File]::Exists($spare)) { [System.IO.File]::Delete($spare) }
+    } catch { }
+    return @{ error = $why }
+  }
+  return @{ record = $back.record }
+}
+
 # Every readable record, newest first: @(@{ id; at; state; rows })
 function Get-LsRecords {
   $out = @()
@@ -1041,6 +1132,10 @@ function Invoke-LsApply($Plan, $Ctx) {
       try { $cur = Reg-Get $i.root $i.sub $i.name } catch { $bad = $true; break }
       $clean = ConvertTo-LsVal $cur
       if ($null -eq $clean) { $bad = $true; break }
+      # What is there now must be something the undo record can hold and put
+      # back (Test-LsBefore, the same test the record is read with). A setting
+      # already held in some other way is left exactly as it is.
+      if (-not (Test-LsBefore $r.kind $i.want $clean)) { $bad = $true; break }
       if (Test-LsSame $clean $i.want) { $same++ }
       $vals += [ordered]@{ b = $clean; a = $i.want }
     }
@@ -1058,19 +1153,31 @@ function Invoke-LsApply($Plan, $Ctx) {
   if ($work.Count -eq 0) { return [ordered]@{ ok = $true; record = $null; rows = @($results); restore = $restore; stopped = '' } }
 
   # 2. The undo record, before anything is changed (the restore point included).
-  $rec = [ordered]@{ kind = 'tm-lowspec-undo'; v = $script:LsVersion; id = (New-LsId $Ctx.now); at = (Get-LsUnix $Ctx.now); app = $Plan.app; build = [int]$Ctx.build; sid = $Plan.sid; state = 'open'; backAt = $null; restore = $null; readings = [ordered]@{ before = $Plan.reading; after = $null }; rows = @($work | ForEach-Object { $_.row }) }
+  $draft = [ordered]@{ kind = 'tm-lowspec-undo'; v = $script:LsVersion; id = (New-LsId $Ctx.now); at = (Get-LsUnix $Ctx.now); app = $Plan.app; build = [int]$Ctx.build; sid = $Plan.sid; state = 'open'; backAt = $null; restore = $null; readings = [ordered]@{ before = $Plan.reading; after = $null }; rows = @($work | ForEach-Object { $_.row }) }
   $freqRoot = 'HKLM'; $freqSub = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'; $freqName = 'SystemRestorePointCreationFrequency'
   if ($Plan.restorePoint) {
     $srOn = Get-LsSystemRestoreOn
     $fb = @{ t = 'none' }
     try { $fb = ConvertTo-LsVal (Reg-Get $freqRoot $freqSub $freqName) } catch { $fb = $null }
     if ($null -eq $fb -or ($fb.t -cne 'none' -and $fb.t -cne 'dword')) { $fb = @{ t = 'none' } }
+    # $null here means Windows did not say: the record keeps "not known", never a guess.
     $restore.wasOn = $srOn
-    $rec.restore = [ordered]@{ srWasOn = $srOn; switchedOn = $false; freqBefore = $fb; freqSet = $false; made = $false }
+    $draft.restore = [ordered]@{ srWasOn = $srOn; switchedOn = $false; freqBefore = $fb; freqSet = $false; made = $false }
   }
-  try { New-LsFolder | Out-Null; Save-LsRecord $rec } catch {
-    return [ordered]@{ ok = $false; record = $null; rows = @($results); restore = $restore; stopped = 'record' }
+  # Saved, then read back from the PC through the same check list and put back
+  # use. From here on $rec is the record AS READ BACK, and it is the only thing
+  # steps 3 and 4 work from: where to write and what was there before both come
+  # out of it. No record that reads back means there is nothing to work from,
+  # so nothing can be written.
+  $started = Start-LsRecord $draft
+  if ($started.error -or -not $started.record) {
+    $why = 'save'
+    # The PC's clock: a date TM Toolset cannot believe would make a record that is never offered again.
+    if ($started.error -ceq 'at') { $why = 'clock' }
+    return [ordered]@{ ok = $false; record = $null; rows = @($results); restore = $restore; stopped = 'record'; why = $why }
   }
+  $rec = $started.record
+  $draft = $null
   Step @{ c = 'record' }
 
   # 3. The restore point, with its two side effects written into the record first.
@@ -1081,7 +1188,8 @@ function Invoke-LsApply($Plan, $Ctx) {
         $rec.restore.switchedOn = $true; Save-LsRecord $rec
         Set-LsSystemRestore $true
         $restore.switchedOn = $true
-        Step @{ c = 'sr-on' }
+        # Known to be off, or Windows did not say: two different lines on screen.
+        if ($restore.wasOn -eq $false) { Step @{ c = 'sr-on' } } else { Step @{ c = 'sr-on-unknown' } }
       } else { Step @{ c = 'sr-already' } }
       $rec.restore.freqSet = $true; Save-LsRecord $rec
       Reg-Set $freqRoot $freqSub $freqName @{ t = 'dword'; d = 0 }
@@ -1120,11 +1228,27 @@ function Invoke-LsApply($Plan, $Ctx) {
   }
 
   # 4. Each change: write, read back. One that Windows refuses goes back and out of the record.
-  foreach ($w in $work) {
+  # The rows walked here are the read-back record's own, in the order they were
+  # chosen ($work is used only for the id the page knows each row by).
+  $live = @($rec.rows)
+  for ($k = 0; $k -lt $live.Count; $k++) {
+    $row = $live[$k]
+    $id = $work[$k].id
+    $t = $null
+    try { $t = Get-LsTargets $row $rec.sid } catch { $t = $null }
+    if ($null -eq $t -or @($t.items).Count -ne @($row.vals).Count) {
+      # The row no longer matches this PC: nothing is written for it.
+      $rec.rows = @($rec.rows | Where-Object { -not [object]::ReferenceEquals($_, $row) })
+      try { Save-LsRecord $rec } catch { }
+      $results += [ordered]@{ id = $id; result = 'refused'; why = 'invalid' }
+      Step @{ c = 'row'; id = $id; r = 'refused' }
+      continue
+    }
+    $items = @($t.items)
     $written = @(); $okRow = $true
-    for ($n = 0; $n -lt @($w.items).Count; $n++) {
-      $i = $w.items[$n]
-      $before = @($w.row.vals)[$n].b
+    for ($n = 0; $n -lt $items.Count; $n++) {
+      $i = $items[$n]
+      $before = @($row.vals)[$n].b
       if (Test-LsSame $before $i.want) { continue }
       try {
         Reg-Set $i.root $i.sub $i.name $i.want
@@ -1134,16 +1258,16 @@ function Invoke-LsApply($Plan, $Ctx) {
       } catch { $okRow = $false; break }
     }
     if ($okRow) {
-      $w.row.ok = $true
+      $row.ok = $true
       try { Save-LsRecord $rec } catch { }
-      $results += [ordered]@{ id = $w.id; result = 'done'; why = '' }
-      Step @{ c = 'row'; id = $w.id; r = 'done' }
+      $results += [ordered]@{ id = $id; result = 'done'; why = '' }
+      Step @{ c = 'row'; id = $id; r = 'done' }
     } else {
       # Put back what was written, and read each one back: is it as it was before?
       $stuck = $false
       foreach ($n in $written) {
-        $i = $w.items[$n]
-        $was = @($w.row.vals)[$n].b
+        $i = $items[$n]
+        $was = @($row.vals)[$n].b
         try { Write-LsVal $i $was } catch { }
         $cur = $null
         try { $cur = ConvertTo-LsVal (Reg-Get $i.root $i.sub $i.name) } catch { $cur = $null }
@@ -1154,19 +1278,23 @@ function Invoke-LsApply($Plan, $Ctx) {
         # stays in the record, so "Put everything back" can try again, and it is
         # reported as part-changed, never as "nothing was changed".
         try { Save-LsRecord $rec } catch { }
-        $results += [ordered]@{ id = $w.id; result = 'refused'; why = 'part' }
-        Step @{ c = 'row'; id = $w.id; r = 'refused' }
+        $results += [ordered]@{ id = $id; result = 'refused'; why = 'part' }
+        Step @{ c = 'row'; id = $id; r = 'refused' }
       } else {
-        if ($w.row.madeKey) { try { Reg-DelKeyIfEmpty $w.items[0].root $w.items[0].sub } catch { } }
-        $rec.rows = @($rec.rows | Where-Object { -not [object]::ReferenceEquals($_, $w.row) })
+        if ($row.madeKey) { try { Reg-DelKeyIfEmpty $items[0].root $items[0].sub } catch { } }
+        $rec.rows = @($rec.rows | Where-Object { -not [object]::ReferenceEquals($_, $row) })
         try { Save-LsRecord $rec } catch { }
-        $results += [ordered]@{ id = $w.id; result = 'refused'; why = 'windows' }
-        Step @{ c = 'row'; id = $w.id; r = 'refused' }
+        $results += [ordered]@{ id = $id; result = 'refused'; why = 'windows' }
+        Step @{ c = 'row'; id = $id; r = 'refused' }
       }
     }
   }
   $kept = @($rec.rows).Count
-  if ($kept -eq 0 -and ($null -eq $rec.restore -or -not $rec.restore.switchedOn)) {
+  # No row was changed. The record is kept only if put back would have something
+  # to do: System Restore switched on here AND known to have been off before, or
+  # the "one a day" setting still not back as it was.
+  # (Where Windows did not say, it is left on for good, and the answer says so.)
+  if ($kept -eq 0 -and ($null -eq $rec.restore -or (-not ($rec.restore.switchedOn -and $rec.restore.srWasOn -eq $false) -and -not $rec.restore.freqSet))) {
     try { Remove-LsRecord $rec } catch { }
     return [ordered]@{ ok = $true; record = $null; rows = @($results); restore = $restore; stopped = '' }
   }
@@ -1238,6 +1366,12 @@ function Invoke-LsPutBack($Rec, $Ctx) {
         elseif ($on -eq $true) { Set-LsSystemRestore $false; $restore.systemRestore = 'back' }
         else { $restore.systemRestore = 'left' }
       } catch { $restore.systemRestore = 'left' }
+    } elseif ($Rec.restore.switchedOn -and $null -eq $Rec.restore.srWasOn) {
+      # Windows did not say whether System Restore was on before TM Toolset
+      # switched it on. It may well have been on already, and switching it off
+      # deletes every restore point the customer has: so it is never switched
+      # off here. It stays on, and the answer says so in as many words.
+      $restore.systemRestore = 'kept'
     }
   }
   # A row left because its person is signed out, or because Windows refused, can
