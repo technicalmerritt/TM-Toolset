@@ -837,7 +837,8 @@ contextBridge.exposeInMainWorld('askClaude', {
   preview: (o) => ipcRenderer.invoke('ask:preview', {
     where: akF(o || {}, 'where', 10), question: akF(o || {}, 'question', 4001), convId: akF(o || {}, 'convId', 40),
     other: { make: akF((o && o.other) || {}, 'make', 80), model: akF((o && o.other) || {}, 'model', 80) },
-    pages: (o && Array.isArray(o.pages) ? o.pages : []).slice(0, 2).map((p) => akS(p, 10)),
+    // Names only ("events", "crash", "performance"): main reads its own copy of each.
+    pages: (o && Array.isArray(o.pages) ? o.pages : []).slice(0, 3).map((p) => akS(p, 16)),
   }),
   send: (o) => ipcRenderer.invoke('ask:send', { previewId: akF(o, 'previewId', 40) }),
   cancel: () => ipcRenderer.invoke('ask:cancel'),

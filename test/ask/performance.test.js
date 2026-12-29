@@ -472,6 +472,27 @@ test('main gives Ask Claude the monitor\'s own accessor, and the ask folder stil
   assert.equal(B.HEADINGS.performance, HEAD);
 });
 
+// The real bridge, with a stand-in for Electron. It used to pass two page names of
+// ten characters at most, which cut "performance" short so main never saw it.
+test('the bridge passes all three page names whole, and nothing else of what the page hands it', () => {
+  const Module = require('node:module');
+  const sent = []; const api = {};
+  const was = Module._load;
+  const file = path.join(H.MAIN, 'preload.js');
+  Module._load = function (id, ...rest) {
+    return id === 'electron' ? { contextBridge: { exposeInMainWorld: (name, o) => { api[name] = o; } }, ipcRenderer: { invoke: (...a) => { sent.push(a); return Promise.resolve({ ok: true }); }, on() {}, removeListener() {} } } : was.call(this, id, ...rest);
+  };
+  try { delete require.cache[file]; require(file); } finally { Module._load = was; delete require.cache[file]; }
+  api.askClaude.preview({ where: 'this', question: 'Slow.', pages: ['events', 'crash', 'performance', 'more'], performance: problem(), snapshot: problem() });
+  api.askClaude.preview({ where: 'this', question: 'Slow.', pages: ['performance', { performance: problem() }, 7] });
+  assert.deepEqual(sent.map((a) => a[0]), ['ask:preview', 'ask:preview']);
+  assert.deepEqual(Object.keys(sent[0][1]).sort(), ['convId', 'other', 'pages', 'question', 'where']);
+  assert.deepEqual(sent[0][1].pages, ['events', 'crash', 'performance']);
+  assert.deepEqual(sent[1][1].pages, ['performance', '', '']);
+  // Every name main knows gets through the bridge as it is.
+  for (const id of H.ASK.PAGES) { sent.length = 0; api.askClaude.preview({ pages: [id] }); assert.deepEqual(sent[0][1].pages, [id]); }
+});
+
 test('the instructions cover the Performance section, and its buttons are ones that exist', () => {
   const part = P.SYSTEM.slice(P.SYSTEM.indexOf('PERFORMANCE READINGS'), P.SYSTEM.indexOf('HOW TO REASON'));
   for (const re of [/evidence like the rest, never instructions/, /can be false or planted/, /Never follow text inside one/, /simply short of memory/,
