@@ -51,7 +51,7 @@ const MSG = {
   cut: 'The answer was incomplete, so it is not shown. You may still be charged. Try again.',
   request: 'Claude could not take this request, so there is no answer. Check for a TM Toolset update. Your question is still here.',
   long: 'That is too much for one conversation. Leave a page out, shorten the question, or start a new one.',
-  scam: 'Ask Claude is off while a scam job is open on this PC.',
+  scam: 'Ask Claude is off while a scam job is open on this PC. Finish the job or mark the PC clean in Scam recovery, then try again.',
   scamUnknown: 'Ask Claude is off because TM Toolset could not check for an open scam job on this PC. Open Scam recovery to see why.',
   expired: 'What was going to be sent is out of date. Check what will be sent again.',
   ended: 'That conversation is closed. Ask a new question.',

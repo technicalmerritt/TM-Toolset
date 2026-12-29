@@ -118,7 +118,7 @@
     timeout: ['No answer arrived', 'You may still be charged. Your question is still here.', ['again', 'save']],
     declined: ['Claude would not answer this one', 'Reword the question, or carry on without it.', ['edit']],
     cut: ['The answer was incomplete', 'It is not shown. You may still be charged. Try again.', ['again', 'save']],
-    scam: ['A scam job is open on this PC', 'Ask Claude is off until the scam job is closed, the same as Send to Syncro.', []],
+    scam: ['A scam job is open on this PC', 'Ask Claude is off until that job is finished or the PC is marked clean, the same as Send to Syncro. Open Scam recovery to carry on with the job or close it.', []],
     'scam-unknown': ['Ask Claude is off', 'The app could not check whether a scam job is open on this PC. Open Scam recovery to check, then try again.', ['again']],
     expired: ['The preview is out of date', 'Nothing was sent. Check what will be sent again.', ['again', 'edit']],
     unsaved: ['It was not saved', 'The app could not write to the stick. Check that it is plugged in and not write-protected.', []],
@@ -250,7 +250,7 @@
     if (where === 'other' && !started()) q.where = 'other';
     if (where === 'saved' && !q.turns.length && !q.sending) { q.seq++; q.view = 'saved'; }
     // A message with nothing to press (a scam job was open) is looked at afresh.
-    if (q.view === 'fail' && q.fail && !q.fail.go.length) { q.fail = null; q.view = q.preview && q.preview.savedId ? 'preview' : q.turns.length ? 'answer' : 'ask'; }
+    if (q.view === 'fail' && q.fail && (!q.fail.go.length || q.fail.code === 'scam')) { q.fail = null; q.view = q.preview && q.preview.savedId ? 'preview' : q.turns.length ? 'answer' : 'ask'; }
     els.wrap.hidden = false;
     document.addEventListener('keydown', onKey, true);
     // Straight to what was there before; a new question waits for the status, so
@@ -369,12 +369,15 @@
     t.addEventListener('input', () => { t.removeAttribute('aria-invalid'); onInput(t.value); });
     return [lab, t];
   }
+  // The scam cards say to go there, so they take you there.
+  function goScam() { closePanel(false); if (window.TMJobs && window.TMJobs.openTab) window.TMJobs.openTab('scam'); }
+  const scamBtn = () => btn('Open Scam recovery', 'btn--sm', goScam);
   function goSettings() { closePanel(false); if (window.tmSettingsGo) window.tmSettingsGo('claude', status && status.hasKey ? '#askLimit' : '#askKey'); }
 
   // Why the panel cannot be used at all, or null.
   function blocked() {
     if (!status) return null;
-    if (status.blocked === 'scam' || status.blocked === 'scam-unknown') { const f = failure({ code: status.blocked, error: status.blockedWhy }); return card(f.title, f.text, true); }
+    if (status.blocked === 'scam' || status.blocked === 'scam-unknown') { const f = failure({ code: status.blocked, error: status.blockedWhy }); return card(f.title, f.text, true, scamBtn()); }
     if (!status.hasKey) return card('No Claude key is saved', 'Ask Claude needs an API key. Add one in Settings. You do this once per stick.', false, btn('Open Settings', 'btn--sm', goSettings));
     return null;
   }
@@ -917,6 +920,7 @@
     const fixedText = !!(p && p.savedId); // a saved question goes as it was saved
     const kids = f.go.filter((k) => k !== 'edit' || !fixedText).map((k) => make[k]());
     if (f.go.length && !f.go.includes('edit') && !fixedText) kids.push(btn('Edit the question', 'btn--ghost btn--sm', edit));
+    if (f.code === 'scam' || f.code === 'scam-unknown') kids.push(scamBtn());
     // Do not tell someone to save when it cannot be saved here.
     let text = f.text;
     if (f.go.includes('save') && (cantSave() || !p)) text = text.replace(/\s*Save the question to the stick[^.]*\./, '');

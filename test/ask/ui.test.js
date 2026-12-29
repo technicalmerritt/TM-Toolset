@@ -218,6 +218,11 @@ for (const [code, re] of [['scam', /A scam job is open on this PC/], ['scam-unkn
     await p.page.waitForFunction(() => document.querySelector('#askBody .ask-card'));
     has(await p.text(), re);
     assert.equal(await p.page.locator('#askText').count(), 0);
+    // The card says where to go, and takes you there.
+    if (code === 'scam') has(await p.text(), /Open Scam recovery to carry on with the job or close it/);
+    await p.b('Open Scam recovery').click();
+    await p.page.waitForFunction(() => !document.getElementById('panel-scam').hidden);
+    assert.equal(await p.page.locator('#askWrap').isVisible(), false);
   });
 }
 
@@ -598,8 +603,8 @@ const FAILS = {
   timeout: [/No answer arrived/, /You may still be charged\. Your question is still here/, ['Check and try again']],
   declined: [/Claude would not answer this one/, /Reword the question, or carry on without it/, ['Edit the question']],
   cut: [/The answer was incomplete/, /It is not shown\. You may still be charged/, ['Check and try again']],
-  scam: [/A scam job is open on this PC/, /until the scam job is closed/, []],
-  'scam-unknown': [/Ask Claude is off/, /could not check whether a scam job is open/, ['Check and try again']],
+  scam: [/A scam job is open on this PC/, /until that job is finished or the PC is marked clean/, ['Open Scam recovery']],
+  'scam-unknown': [/Ask Claude is off/, /could not check whether a scam job is open/, ['Check and try again', 'Open Scam recovery']],
   expired: [/The preview is out of date/, /Nothing was sent/, ['Check and try again']],
   'tls-off': [/could not be trusted/, /Nothing was sent/, ['Save to stick']],
 };

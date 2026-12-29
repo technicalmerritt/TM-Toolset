@@ -5076,3 +5076,10 @@ About $0.39 is set aside for each question. It stays counted if the question is 
 the app is closed while waiting, because Claude may still charge for it. So the app stops a
 little before the limit. A damaged `claude-usage.json` has to be deleted by hand; a button for
 that would need a sample.
+
+### 49i. 0.95.1: the scam-job card says what to do
+
+First real use (29 Dec, Windows, 0.95.0): Ask Claude was off because a scam job was still open
+on that PC. The card said so but not how to put it right. It now says to finish the job or mark
+the PC clean, and has an Open Scam recovery button (so does the "could not check" card).
+Recent Problems scanned on real Windows in that session and showed 22 events.
