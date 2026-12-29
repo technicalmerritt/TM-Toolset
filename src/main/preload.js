@@ -848,3 +848,18 @@ contextBridge.exposeInMainWorld('askClaude', {
   deleteSaved: (o) => ipcRenderer.invoke('ask:deleteSaved', { id: akF(o, 'id', 40) }),
   note: (o) => ipcRenderer.invoke('ask:note', { convId: akF(o || {}, 'convId', 40), whatFixed: akF(o || {}, 'whatFixed', 1000), ticketId: akText(o && o.ticketId, 20) }),
 });
+
+// PC monitor in the header (monitor:*). The page sends two booleans and nothing
+// else: main takes every reading, starts Task Manager itself from System32, and
+// keeps process ids, paths and its copy for Ask Claude to itself.
+contextBridge.exposeInMainWorld('pcMonitor', {
+  getState: () => ipcRenderer.invoke('monitor:getState'),
+  setEnabled: (on) => ipcRenderer.invoke('monitor:setEnabled', { enabled: on === true }),
+  setPanel: (open) => ipcRenderer.invoke('monitor:setPanel', { open: open === true }),
+  openTaskManager: () => ipcRenderer.invoke('monitor:openTaskManager'),
+  onSample: (cb) => {
+    const handler = (_e, sample) => cb(sample);
+    ipcRenderer.on('monitor:sample', handler);
+    return () => ipcRenderer.removeListener('monitor:sample', handler);
+  },
+});

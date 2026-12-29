@@ -89,6 +89,9 @@ let scamGate = async () => null;
 let isScamBusy = () => false;
 // The last Recent Problems and Crash Analysis results, for Ask Claude (memory only).
 const askPages = require('./ask/pages').create();
+// PC monitor in the header (monitor:*). Registered with the other handlers, started once the
+// window is on screen. pcMonitor.askSnapshot() is main's own copy of its readings for Ask Claude.
+const pcMonitor = require('./monitor');
 let placeBootFixLauncher = async () => ({ ok: false });   // set with them: TM-BootFix.cmd next to the exe
 // A boot repair gives a customer drive's boot partition a temporary letter and
 // writes to it: a backup, an image, a partition change or a stick erase must not
@@ -1294,6 +1297,8 @@ function createWindow() {
   mainWindow.removeMenu();
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   mainWindow.once('ready-to-show', () => mainWindow.show());
+  // PC monitor: starts after the window is shown, pauses while it is minimised. Never throws.
+  try { pcMonitor.attachWindow(mainWindow); } catch { /* the app starts without the monitor */ }
   // Apply the saved per-theme app icon (window + taskbar) once we have a window.
   readConfig().then((cfg) => { const icon = themeClean.cleanAppIcon(cfg.theme && cfg.theme.appIcon); if (icon) applyAppIcon(icon); }).catch(() => {});
   // Closing while a job runs (a backup, a format, a download) would leave it
@@ -6108,6 +6113,14 @@ function registerIpc() {
   }
   const scamGateDep = () => scamGate();
 
+  // ---- PC monitor in the header (monitor:*): readings only, nothing saved or logged ----
+  try {
+    pcMonitor.register(ipcMain, {
+      app, powerMonitor: require('electron').powerMonitor, readConfig, updateConfig, isWinPE: IS_WINPE,
+      jobsRunning: () => jobsRunning() || loadTestRunning(), getWindow: () => mainWindow,
+    });
+  } catch { /* the app starts without the monitor */ }
+
   // ---- Ask Claude (ask:*): questions about this PC, refused while a scam job is open ----
   require('./ask/ask-ipc').register(ipcMain, {
     settings, syncro, tmLog, runPowerShellScript, getDataDir, brandName, askDestructive, pages: askPages,
@@ -6765,6 +6778,7 @@ if (_elevating) {
   // Never leave the live GPU monitor's PowerShell running after the app exits.
   app.on('before-quit', () => {
     try { gpu.stopGpuLive(); } catch { /* ignore */ }
+    try { pcMonitor.shutdown(); } catch { /* ignore */ }
     try { require('./thermal/load').stopAll('closed'); } catch { /* ignore */ }
   });
 }
