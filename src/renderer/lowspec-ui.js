@@ -632,6 +632,8 @@
     const fresh = show('reading', shape, (f) => buildReading(f, s, v));
     if (!fresh) patchReading(v);
     // The main sentence changes about once a minute: that is how often it is said.
+    // Once "Restart now" is pressed the last thing said stays "Restarting this PC in 5 seconds."
+    if (st.restarting) return;
     say(v.stage === 'restart-first' && v.restart ? str(v.restart.title) + '. ' + str(v.restart.text) : [str(v.line), v.cause ? str(v.cause.text) : ''].filter(Boolean).join(' '));
   }
   function buildReading(f, s, v) {

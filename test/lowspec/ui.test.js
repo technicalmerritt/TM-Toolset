@@ -148,6 +148,9 @@ async function boot(t, cfg = {}) {
     status: (s) => page.evaluate((x) => { window.T.status = x; }, s),
     emit: async (payload) => { const n = await page.evaluate((x) => window.T.emit(x), payload); await page.waitForTimeout(60); return n; },
     reading: (v) => p.emit({ type: 'reading', reading: v }),
+    // The page asks main for the status again 60 ms after a reading starts: wait for that answer,
+    // so what the test sends next is not overtaken by it (main's own answer would never be older).
+    settled: () => page.waitForTimeout(160),
     // Open the tab the way a technician (or a job step's "Open") does.
     async open() { await page.locator('.tab[data-tab="lowspec"]').click(); await page.waitForFunction(() => document.getElementById('lsBody').childElementCount > 0); await page.waitForTimeout(80); },
     // A job is running: the three low-spec steps are 6, 16 and 17 of 17.
@@ -258,6 +261,7 @@ for (const [tone, theme] of TONES) {
     await p.on('startReading', { data: P.v3_restart_first.data, status: { reading: P.v3_restart_first.data } });
     await p.b('Take the before reading').click();
     await p.b('Restart now').waitFor();
+    await p.settled();
     assert.deepEqual(await p.calls('startReading'), ['before']);
     const text = await p.text();
     has(text, /Restart first This PC has been on for 6 days\. An idle reading is only fair on a freshly restarted PC/);
@@ -279,6 +283,7 @@ for (const [tone, theme] of TONES) {
     await p.on('startReading', { data: EV.settling.reading, status: { reading: EV.settling.reading } });
     await p.b('Take the before reading').click();
     await p.b('Stop').waitFor();
+    await p.settled();
     let text = await p.text();
     has(text, /Idle reading: before Restarted 5 minutes ago Settling Waiting for the PC to settle: 4 of 10 minutes since sign-in\./);
     has(text, /Restarted, not shut down .*10 minutes since sign-in .*On mains power/);

@@ -5235,3 +5235,128 @@ opened from the monitor. The dot is hollow grey while measuring or settling. The
 line always says "running a job" (main only has a count). Ask Claude's status line cannot tell
 "monitor off" from "still measuring". The chip waits one reading (2 seconds) at start-up so
 it never shows a blank processor figure.
+
+## 51. Low-spec PC mode (0.97.0)
+
+For PCs that are small for the Windows they run. TM Toolset says so before a job is picked,
+adds three steps to Tune-up, New PC setup and Maintenance visit (offers them on a borderline
+PC), reads the PC at idle before and after, lets the technician choose a short list of things
+to switch off, and shows both readings on the report. `src/main/lowspec/`: `bands.js` and
+`facts.js` (is it low-spec), `reading.js` and `thresholds.js` (the idle reading and what makes
+it fair), `catalogue.js` (what is offered and the words), `lowspec.ps1` (everything that
+touches Windows), `ps.js`, `store.js` (the run, per PC, in `lowspec.json` on the stick),
+`result.js`, `index.js` (ten `lowspec:*` channels and one event). Screen:
+`src/renderer/lowspec-ui.js`. Jobs, Issue Scanner card and report lines: the pivot files
+(`jobs-ui.js`, `scan-cards-ui.js`, `report-ui.js`).
+
+Rules to keep:
+- Nothing is changed until Apply is pressed. Opening the tab, the picker line, the scan card
+  and both readings change nothing.
+- The page sends only the ids of the ticked rows. Main works out what each id means from its
+  own list; a registry path, a file name or a command never comes from the page.
+- "This user" means the person at the screen, found from their Explorer, and written under
+  `HKU\<their account number>`. Never `HKCU`: TM Toolset runs as administrator, which may be
+  a different account. If that person cannot be found, per-user rows are not offered.
+- The undo record is saved on the PC (`ProgramData\TM Toolset\lowspec\ls-<date>-<time>-<4
+  hex>.json`) before the first write, restore point included, and saved again after every
+  row. It holds setting names, the values before and after, the account number and the two
+  readings' figures. It never holds an account name, the PC's name, a customer, a ticket or a
+  command line. A row Windows refuses is put back and taken out of the record.
+- Put back only touches a setting that is still exactly as we left it. Anything changed since
+  is left alone and listed. A policy key we made is removed only if it is empty.
+- A reading is only kept if it was fair: restarted (not shut down), the settle time since
+  sign-in, quiet first, mains power, one person, no browser window, no updates installing, no
+  antivirus scan, no TM Toolset job, keyboard and mouse untouched. An unfair reading shows no
+  figure and nothing is guessed. "About the same" hides a gap too small to trust.
+- Never offered: the page file, Windows Update, Defender and the other protections, lists of
+  services, memory compression and SysMain, Windows Search. Security, hardware and update
+  helpers in the start-up list are left on. Nothing is uninstalled here.
+- On a PC managed by a workplace, changes for all users are not offered.
+- The customer's copy never shows background processes, time to start, the undo record or
+  what could not be changed. Nothing about the PC is logged or synced; the log has counts.
+- Customer view hides the picker line, the chip, the steps, the scan card and the tab. TM
+  Rescue has none of it: every call but `status` is refused with a sentence.
+- The "about the same" sizes in `thresholds.js` (memory 0.2 GB, processor 3 points, disk 10
+  points, processes 10, start time 15 seconds) are a first guess. See 51k.
+
+What was tested here (Linux container, PowerShell 7, no real Windows):
+- `test/lowspec`: bands 18, reading 27, catalogue 14, result 12, apply 22, ipc 17, script 8,
+  pivot 19, pivot-ui 17, ui 38, all passing. Apply, check and put back run the real
+  `lowspec.ps1` functions against a made-up registry (`test/lowspec/fake-windows.ps1`).
+- The real app in real Electron with a pretend Windows (a stand-in `powershell.exe` that runs
+  the real script's functions under PowerShell 7, a pretend reader, `shutdown.exe` and
+  `reg.exe`), on a made-up HP Pavilion 15 with 4 GB and a hard disk. Timings were shortened:
+  settle 20 seconds for 10 minutes, quiet 4 seconds for 60, reading 9 seconds for 3 minutes,
+  limit 40 to 120 seconds for 30 minutes. Passed: the picker line; Tune-up with the three
+  steps and no Startup items step; step 6 asking for a restart; `shutdown.exe /r /t 5`; the
+  job found after closing and reopening against the same stick; settle, quiet, read; 6 of 9
+  ticked and 3 "check first"; Apply with Copilot refused (5 changed, 1 not, put back and not
+  recorded); the undo record on disk before the first write, with no private detail in it;
+  an after reading during updates showing no figure and stopping at the limit; a fair one
+  giving the result; the report lines on both copies; put back with one row changed since
+  (4 back, 1 left alone, our policy keys gone); a Fine PC; a Borderline PC (one click adds
+  the steps); Customer view; TM Rescue.
+- Not possible here: anything that asks Windows itself. `Get-LsFacts`, `Get-LsFair`, the real
+  registry, `Checkpoint-Computer`, the folder's permissions, the event logs and a real
+  restart were all stood in for.
+
+Owed on a real Windows PC (none of this has run on Windows):
+- 51a. Each registry setting, on Windows 10 and 11, Home and Pro: does it take, does the
+  check after the restart agree, and does put back restore it. Widgets
+  (`Policies\Microsoft\Dsh\AllowNewsAndInterests`), News and interests on Windows 10
+  (`Policies\Microsoft\Windows\Windows Feeds\EnableFeeds`), Edge
+  (`StartupBoostEnabled`, `BackgroundModeEnabled`), Chrome (`BackgroundModeEnabled`), and
+  the three look-and-feel values.
+- 51b. Does a Home edition obey the Widgets, Edge and Chrome settings at all? The row says
+  it may not. If Home ignores one, stop offering it there.
+- 51c. Edge and Chrome say "Managed by your organisation" after the change and stop saying
+  it after put back.
+- 51d. Start-up programs: the `StartupApproved` bytes (`03 00 ...`) switch an entry off in
+  Task Manager for `Run`, `Run32` and the Startup folder, for this user and for all users.
+- 51e. The Windows-app start-up switches (Copilot, Teams, Teams (free), Phone Link): the
+  `State` value under the person's `_Classes` hive. Does Windows accept the write from an
+  administrator, does the app stay off after a restart, and does state 4 (set by an
+  organisation) show as "not offered".
+- 51f. Finding the signed-in person when TM Toolset is run as a different administrator (a
+  standard user at the screen, an admin password typed at the prompt). The writes must land
+  in the standard user's hive, and the hive must be loaded.
+- 51g. Each fairness check, one at a time: on battery; a second person signed in; a browser
+  window open; Windows installing updates (`TiWorker`, `TrustedInstaller`); a Defender scan;
+  the search indexer busy; a TM Toolset scan running; touching the mouse during the three
+  minutes; a shut-down and power-on with Fast Startup instead of a restart; a restart
+  pending for updates.
+- 51h. Does Windows record a start time (Diagnostics-Performance event 100) on every start?
+  If it often does not, "Time to start" stays on the technician's copy only, or goes.
+- 51i. Does the restart-type event (Kernel-Boot 27) tell a restart from a Fast Startup
+  power-on on every PC? If it is missing the reading is not blocked; check that is right.
+- 51j. The real timings: 10 minutes to settle, 60 seconds quiet, 3 minutes reading, stop at
+  30 minutes after sign-in. Is 10 minutes enough on a hard-disk PC? Does the wording read
+  right with the real numbers?
+- 51k. Take two idle readings on one PC with nothing changed, on several PCs (hard disk and
+  SSD). How far apart are they? Set the "about the same" sizes from that.
+- 51l. The undo record folder's permissions: administrators and SYSTEM full, users read
+  only, nothing inherited. A standard user must not be able to change a record.
+- 51m. The restore point: made when System Restore is on; switched on, made and left on when
+  it was off (and switched off again by put back); nothing changed when it cannot be made.
+  Windows' one-a-day limit is lifted for the one call and put back.
+- 51n. Put back after a Windows feature update, and from a different stick.
+- 51o. A managed PC (domain, Entra or MDM): all-users rows are not offered; per-user rows
+  still work.
+- 51p. A PC with two people signed in: the reading waits, and the changes go to the person
+  at the screen only.
+- 51q. Antivirus (Defender, and one other) reaction to `lowspec.ps1` writing `Policies` keys
+  and another user's hive.
+- 51r. "Restart now" really restarts after 5 seconds, and reopening the stick finds the job.
+- 51s. The detection on real hardware: memory fitted and slots, hard disk or SSD and its
+  speed, cores and threads, on a few laptops. Laptops do not always report slots correctly.
+- 51t. OneDrive is only offered when Desktop, Documents and Pictures are not kept in it.
+  Check on a PC with folder backup on and one with it off.
+
+For the owner to decide:
+- After the restart the technician presses "Take the before reading" (or "Take the after
+  reading") once; the settle time still counts from sign-in. The sample says "It finds this
+  job and carries on here", which reads as if nothing needs pressing. Start by itself?
+- "Using now" is what each row holds when the list is read, and the note says so. The sample
+  said "held in the before reading". The two are the same when the list follows the reading.
+- The scan card sits under Windows 11 readiness. Report lines appear only within 12 hours of
+  the work. "Low-spec changes" also replaces "Startup items" in New PC setup.
