@@ -57,7 +57,8 @@ const SRCS = new Set(['launch', 'start', 'finish']);
 const MEDIA = new Set(['ssd', 'hdd', 'nvme', '']);
 const STEP_STATES = new Set(['done', 'skip']);
 const KINDS = new Set(['', 'ok', 'warn', 'bad']);
-const OPT_KEYS = ['laptop', 'managed', 'data', 'move', 'dest', 'swap', 'build'];
+// 'lowspec': the three Low-spec PC steps are in this job (yes or no, nothing else).
+const OPT_KEYS = ['laptop', 'managed', 'data', 'move', 'dest', 'swap', 'build', 'lowspec'];
 const FLAGS = ['agent', 'emsisoft', 'asset', 'quote', 'backup'];
 const REPORTED = ['saved', 'printed', 'posted'];
 const MAX_OPS = 50;

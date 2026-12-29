@@ -31,7 +31,8 @@ const STEP_IDS = new Set(['ticket', 'intake', 'asset', 'spec', 'updates', 'deblo
   'unbox', 'lookover', 'inside', 'dust', 'fans', 'paste', 'charger', 'screenkeys', 'drivenoise', 'basics', 'drain', 'reseat', 'cables',
   'newdrive', 'newbattery', 'bkcheck', 'filesopen',
   'malware', 'browser', 'winrepair', 'rescan', 'malware2', 'passwords', 'summary', 'bootstick', 'install', 'assetrefresh',
-  'partrec', 'retest', 'assetupd', 'buildcheck', 'bios', 'xmp', 'burnin', 'loadtemps', 'memtest']);
+  'partrec', 'retest', 'assetupd', 'buildcheck', 'bios', 'xmp', 'burnin', 'loadtemps', 'memtest',
+  'lowspec-before', 'lowspec-changes', 'lowspec-after']);
 // Every word a tool uses in a result ("3 problems found", "Worst drive 98%").
 const NOTE_WORDS = new Set(('all applied as at backup bloat check checks clean cleaned clear could crash crashes device disabled drive drivers estimate event events ' +
   'failed finished flagged found freed gb health install installed item items links look made major mb no not nothing of off ok on private problem problems ' +
@@ -39,15 +40,18 @@ const NOTE_WORDS = new Set(('all applied as at backup bloat check checks clean c
   'active antivirus chkdsk date defender dism emsisoft fix needs out repaired restart sfc up ' +
   'complete file files folder folders runs match matches restored there ' +
   'before now different mhz errors storage memory battery fan screen keyboard motherboard graphics power supply other ' +
-  'load after idle was').split(' '));
+  'load after idle was ' +
+  'change changes reading taken without figures low borderline processor').split(' '));
 // A small number, or a count with thousands commas ("48,213").
 const NOTE_NUM = /^(\d{1,4}(\.\d)?%?|\d{1,3}(,\d{3}){1,2})$/;
 const MACHINE_RE = /^[A-Z0-9-]{4,40}$/;
 const STATES = new Set(['done', 'skip']);
 const KINDS = new Set(['', 'ok', 'warn', 'bad']);
-const OPT_KEYS = ['laptop', 'managed', 'data', 'move', 'dest', 'swap', 'build'];
+// `lowspec` is the technician's own yes or no to the low-spec steps (the chip
+// at the top of the job); without it the app goes by what it read from the PC.
+const OPT_KEYS = ['laptop', 'managed', 'data', 'move', 'dest', 'swap', 'build', 'lowspec'];
 // Groups "Add steps from another job…" can add (renderer/jobs-data.js ADD_GROUPS).
-const ADD_KEYS = new Set(['repair:fix', 'tuneup:inside', 'repair:swap', 'data:copy', 'reinstall:install']);
+const ADD_KEYS = new Set(['repair:fix', 'tuneup:inside', 'repair:swap', 'data:copy', 'reinstall:install', 'tuneup:lowspec']);
 // The kinds of part "Which part did you fit?" offers. The part's name is never kept.
 const PART_KINDS = new Set(['storage', 'memory', 'battery', 'fan', 'screen', 'keyboard', 'motherboard', 'graphics', 'power', 'other']);
 // The Issue scan's areas, for the first scan's counts (numbers only).

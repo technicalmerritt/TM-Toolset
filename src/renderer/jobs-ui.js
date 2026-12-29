@@ -44,6 +44,13 @@
   const movedChecked = new Map();
   const movedHidden = new Set();
   let movedBusy = '';
+  // Low-spec PC: what its engine in main last said about this PC
+  // (window.lowSpec.status()): the band, the sentences that say why, and where
+  // its own run has got to. null until it has answered.
+  let ls = null;
+  let lsBusy = false;
+  let lsAgain = false;
+  const LS = D.LOWSPEC;
 
   function $(s) { return document.querySelector(s); }
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
@@ -84,8 +91,190 @@
       // "Custom build: Yes" only when PC Builder has a build saved against this ticket.
       if (job.asks.includes('build') && typeof a.build !== 'boolean') a.build = !!(buildFact && buildFact.has && ticket() && String(ticket().number) === buildFact.number);
     }
-    if (entry && Array.isArray(entry.added) && entry.added.length) a.added = entry.added.slice();
+    if (entry && Array.isArray(entry.added) && entry.added.length) a.added = entry.added.filter((k) => k !== LS.addKey || !lsOff());
+    // Always a definite yes or no, never the saved answer as it stands.
+    a.lowspec = lsWanted();
     return a;
+  }
+
+  // ---------- Low-spec PC ----------
+  // Nothing of it is shown in TM Rescue or on a PC that is not Windows (the
+  // engine answers available: false), nor in Customer view.
+  function lsOff() { return !!ls && !(ls.available === true && ls.detect) || document.body.classList.contains('tm-rescue'); }
+  function lsDetect() { return ls && !lsOff() ? ls.detect : null; }
+  function lsBand() { const d = lsDetect(); return d ? d.band : ''; }
+  function lsJob(id) { return LS.jobs.includes(id); }
+  // Are the three steps in this job? The technician's own answer (the chip)
+  // wins. Without one they are added on a low-spec PC and only offered on a
+  // borderline one.
+  function lsWanted() {
+    if (!entry || !entry.job || !lsJob(entry.job) || lsOff()) return false;
+    const own = entry.opts && entry.opts.lowspec;
+    if (typeof own === 'boolean') return own;
+    return lsBand() === 'low';
+  }
+  // Once the app has added the steps to a job they stay, whatever the PC reads
+  // as later: fitting the memory or the SSD this very job recommends must not
+  // take the after reading out of the list.
+  function lsPin() {
+    if (!entry || !entry.job || stale || !lsJob(entry.job) || lsBand() !== 'low') return false;
+    entry.opts = entry.opts || {};
+    if (typeof entry.opts.lowspec === 'boolean') return false;
+    entry.opts.lowspec = true;
+    return true;
+  }
+  async function lsRefresh() {
+    if (!(window.lowSpec && window.lowSpec.status)) return;
+    if (lsBusy) { lsAgain = true; return; }
+    lsBusy = true;
+    try {
+      do {
+        lsAgain = false;
+        let r = null;
+        try { r = await window.lowSpec.status(); } catch { r = null; }
+        if (r && r.ok && r.data && typeof r.data === 'object') { ls = r.data; lsSync(); }
+      } while (lsAgain);
+    } finally { lsBusy = false; }
+  }
+  // The three steps tick themselves from where the Low-spec PC run has got to.
+  // The run is kept on the stick, so the ticks come back after each restart.
+  function lsSync() {
+    if (!ready) return;
+    let dirty = lsPin();
+    replan();
+    const d = lsDetect();
+    // The finding, for "Diagnosis and quote" (which "Quote an upgrade" opens).
+    delete seen.lowspec;
+    if (d && (d.band === 'low' || d.band === 'borderline')) {
+      const names = { memory: 'memory', drive: 'drive', cpu: 'processor' };
+      const of = (level) => (Array.isArray(d.parts) ? d.parts : []).filter((x) => x && x.level === level && names[x.id]).map((x) => names[x.id]);
+      const list = of('low').length ? of('low') : of('borderline');
+      const text = list.join(', ');
+      if (text) seen.lowspec = { text: cleanNote(text.charAt(0).toUpperCase() + text.slice(1) + ' ' + (of('low').length ? 'low' : 'borderline')), kind: d.band === 'low' ? 'warn' : '', done: false };
+    }
+    if (d && planned && entry && entry.job && !stale) {
+      const made = ls.applied ? Math.max(0, Math.round(Number(ls.applied.done) || 0)) : 0;
+      const got = {
+        before: ls.before ? { note: 'Reading taken', kind: 'ok' } : null,
+        changes: ls.applied ? { note: made ? plural(made, 'change') + ' made' : 'No changes made', kind: 'ok' } : null,
+        after: ls.after ? { note: 'Reading taken', kind: 'ok' } : (ls.noAfter === true ? { note: 'Finished without figures', kind: 'warn' } : null),
+      };
+      for (const st of planned.steps) {
+        const g = st.lowspec ? got[st.lowspec] : null;
+        if (!g) continue;
+        entry.steps = entry.steps || {};
+        const cur = entry.steps[st.id] || {};
+        const note = cleanNote(g.note);
+        if (cur.st === 'done' && (cur.note || '') === note) continue;
+        const next = { st: 'done', at: cur.st === 'done' && cur.at ? cur.at : Date.now(), kind: g.kind };
+        if (note) next.note = note;
+        entry.steps[st.id] = next;
+        dirty = true;
+      }
+    }
+    if (dirty) scheduleSave();
+    render();
+  }
+  // The chip, and "Not low-spec: remove them" / "Add them".
+  function setLowSpec(want) {
+    if (!entry || !entry.job || !lsJob(entry.job) || lsOff()) return;
+    entry.opts = entry.opts || {};
+    // On a PC that is not low-spec, "no" is what the app does by itself, so no answer is kept.
+    if (!want && lsBand() !== 'low') delete entry.opts.lowspec; else entry.opts.lowspec = !!want;
+    replan(); scheduleSave(); render();
+    toast(want ? 'Added the three low-spec steps.' : 'Removed the three low-spec steps.');
+  }
+  // "See why": the Low-spec PC tab, at the readings and where the lines are.
+  function lowSpecWhy() {
+    openTab('lowspec');
+    try { window.dispatchEvent(new CustomEvent('tm-lowspec-why')); } catch { /* the tab is open all the same */ }
+  }
+  // "This PC is low-spec:" in bold, then the rest of the engine's sentence.
+  function lsLead(host, line) {
+    const t = String(line || '');
+    const i = t.indexOf(':');
+    if (i > 0) { host.appendChild(el('strong', null, t.slice(0, i + 1))); host.appendChild(document.createTextNode(t.slice(i + 1))); }
+    else if (t) host.appendChild(el('strong', null, t));
+  }
+  function lsJobNames() { return quoteless(LS.jobs.map((id) => (D.JOBS.find((j) => j.id === id) || {}).name).filter(Boolean)); }
+  function quoteless(list) { return list.length > 1 ? list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1] : list[0] || ''; }
+  function lsNote(id, label) {
+    const note = el('div', 'db-preset job-lowspec'); note.id = id; note.setAttribute('role', 'group'); note.setAttribute('aria-label', label || 'Low-spec PC');
+    const t = el('span', 'db-preset__text');
+    note.appendChild(t);
+    return { note, t };
+  }
+  function lsWhyBtn(key) {
+    const b = btn('btn btn--sm btn--ghost', 'See why'); b.dataset.fkey = key;
+    b.setAttribute('aria-label', 'See why: opens the Low-spec PC tab. Nothing is changed by opening it.');
+    b.addEventListener('click', lowSpecWhy);
+    return b;
+  }
+  // Under "What's the job?": one line, only on a PC that is low-spec or borderline.
+  function renderLowSpecPick(host) {
+    const d = lsDetect();
+    if (!d || customerView() || (d.steps !== 'added' && d.steps !== 'offered')) return;
+    const { note, t } = lsNote('jobLowSpecPick');
+    lsLead(t, d.pickerLine);
+    t.appendChild(document.createTextNode(' ' + lsJobNames() + (d.steps === 'added'
+      ? ' add the low-spec steps: two idle readings and a short list of things to switch off. Allow about ' + LS.extraMins + ' minutes more, most of it waiting.'
+      : ' offer the low-spec steps: two idle readings and a short list of things to switch off. One click adds them. They take about ' + LS.extraMins + ' minutes more, most of it waiting.')));
+    note.appendChild(lsWhyBtn('pick:lswhy'));
+    host.appendChild(note);
+  }
+  // Does this job's card count the low-spec steps? Only where the app adds them by itself.
+  function lsCard(job) { const d = lsDetect(); return d && !customerView() && lsJob(job.id) ? (d.steps === 'added' ? 'added' : d.steps === 'offered' ? 'offered' : '') : ''; }
+  // In the job: the chip beside "Type: Laptop".
+  function lowSpecChip() {
+    const d = lsDetect();
+    if (!d || !lsJob(planned.job.id) || customerView()) return null;
+    const on = planned.answers.lowspec === true;
+    const text = on ? (d.band === 'low' ? d.chip : 'Yes (added)') : (d.band === 'low' ? 'No (removed)' : d.chip);
+    const chip = btn('job-opt job-opt--btn' + (on || d.band === 'borderline' ? ' job-opt--on' : ''));
+    chip.id = 'jobLowSpecChip';
+    chip.appendChild(document.createTextNode(LS.tag + ': '));
+    chip.appendChild(el('strong', null, text));
+    chip.dataset.fkey = 'opt:lowspec';
+    chip.title = on ? 'Remove the low-spec steps' : 'Add the low-spec steps';
+    chip.setAttribute('aria-label', LS.tag + ': ' + text + '. Press to ' + (on ? 'remove' : 'add') + ' the three low-spec steps.');
+    chip.addEventListener('click', () => setLowSpec(!on));
+    return chip;
+  }
+  // In the job: one line that says why the steps are there, or offers them.
+  function renderLowSpecLine(host) {
+    const d = lsDetect();
+    if (!d || stale || customerView()) return;
+    const flagged = d.band === 'low' || d.band === 'borderline';
+    if (!lsJob(planned.job.id)) {
+      // Health check and Second-hand check: the finding only.
+      if (!LS.findingJobs.includes(planned.job.id) || !flagged) return;
+      const f = lsNote('jobLowSpec');
+      lsLead(f.t, d.pickerLine);
+      f.t.appendChild(document.createTextNode(' This job adds no steps for it. The customer report gives the upgrade advice.'));
+      f.note.appendChild(lsWhyBtn('ls:why'));
+      host.appendChild(f.note);
+      return;
+    }
+    const on = planned.answers.lowspec === true;
+    if (!on && !flagged) return;
+    const { note, t } = lsNote('jobLowSpec');
+    const add = () => { const b = btn('btn btn--sm', 'Add them'); b.dataset.fkey = 'ls:add'; b.setAttribute('aria-label', 'Add the three low-spec steps'); b.addEventListener('click', () => setLowSpec(true)); return b; };
+    if (on) {
+      lsLead(t, d.pickerLine);
+      t.appendChild(document.createTextNode(' Three steps marked “' + LS.tag + '” were added' + (d.band === 'low' ? '' : ' by you') + '. They need two restarts and about 15 minutes of waiting each time.'));
+      note.appendChild(lsWhyBtn('ls:why'));
+      const rm = btn('btn btn--sm btn--ghost', d.band === 'low' ? 'Not low-spec: remove them' : 'Remove them'); rm.dataset.fkey = 'ls:remove';
+      rm.addEventListener('click', () => setLowSpec(false));
+      note.appendChild(rm);
+    } else if (d.band === 'borderline') {
+      lsLead(t, d.offerLine || d.pickerLine);
+      note.append(add(), lsWhyBtn('ls:why'));
+    } else {
+      lsLead(t, d.pickerLine);
+      t.appendChild(document.createTextNode(' The low-spec steps were removed from this job.'));
+      note.append(add(), lsWhyBtn('ls:why'));
+    }
+    host.appendChild(note);
   }
   function replan() { planned = (entry && entry.job) ? D.plan(entry.job, answers()) : null; }
 
@@ -262,6 +451,7 @@
     partName = ''; lastScanTarget = '';
     if (!opts) carried = null;
     pickerOpen = false; stale = 0; target = '';
+    lsPin();
     replan();
     // Checks that already ran since the app opened here show their result
     // straight away. Only the Overview's quick checks count as done; every
@@ -273,6 +463,9 @@
     jobRecord('onStart', active());
     render();
     const h = document.getElementById('jobPlanTitle'); if (h) h.focus();
+    // Main now knows which job this is, so a reading already taken by hand
+    // today becomes this job's, and its step is ticked.
+    lsRefresh();
     return true;
   }
 
@@ -381,7 +574,8 @@
   function carryOn() {
     stale = 0;
     jobRecord('onResume', active());
-    render();
+    // The low-spec steps tick from where that run has got to (this also redraws).
+    if (ls) lsSync(); else render();
     const t = document.getElementById('jobPlanTitle'); if (t) t.focus();
   }
   // Steps other than the report and posting it: those are done after Finish.
@@ -449,9 +643,12 @@
   // ---------- rendering: picker ----------
   function cardMeta(job) {
     // The most the job can have; a desktop or a one-off customer gets fewer.
-    const n = D.maxSteps(job);
-    const nb = job.asks.includes('build') ? D.maxSteps(job, { build: true }) : n;
-    return 'Up to ' + n + ' steps' + (nb > n ? ' (' + nb + ' for a custom build)' : '') + (job.minsText ? ' · ' + job.minsText : job.mins ? ' · about ' + job.mins + ' min' : '');
+    // On a low-spec PC the three jobs that add the low-spec steps say so honestly.
+    const low = lsCard(job) === 'added';
+    const n = D.maxSteps(job, { lowspec: low });
+    const nb = job.asks.includes('build') ? D.maxSteps(job, { build: true, lowspec: low }) : n;
+    const mins = job.mins ? job.mins + (low ? LS.extraMins : 0) : 0;
+    return 'Up to ' + n + ' steps' + (nb > n ? ' (' + nb + ' for a custom build)' : '') + (job.minsText ? ' · ' + job.minsText : mins ? ' · about ' + mins + ' min' : '');
   }
 
   // ---------- carry on after a fresh Windows install ----------
@@ -567,6 +764,7 @@
     renderMoved(host);
     host.appendChild(head);
     host.appendChild(el('p', 'muted job-pick__sub', 'Pick one and the app lines up the right tools in the right order for this PC. You can skip any step.'));
+    renderLowSpecPick(host);
     const grid = el('div', 'job-cards');
     for (const job of D.JOBS) {
       const on = !!(entry && entry.job === job.id && !stale);
@@ -577,6 +775,8 @@
       c.appendChild(icon(job.ico, 'job-card__ico'));
       c.appendChild(el('span', 'job-card__name', job.name));
       c.appendChild(el('span', 'job-card__blurb', job.blurb));
+      const lsc = lsCard(job);
+      if (lsc) { c.classList.add('job-card--ls'); c.appendChild(el('span', 'job-tag job-tag--new job-card__ls', LS.tag + (lsc === 'added' ? ': steps added' : ': steps offered'))); }
       c.appendChild(el('span', 'job-card__meta', (on ? 'Current job · ' : '') + cardMeta(job)));
       c.addEventListener('click', () => start(job.id));
       grid.appendChild(c);
@@ -691,7 +891,9 @@
   async function addFromOther() {
     if (!entry || !entry.job || !window.tmConfirm) return;
     const have = new Set(planned ? planned.steps.map((x) => x.id) : []);
-    const offer = D.ADD_OFFER.filter((k) => !(entry.added || []).includes(k));
+    // The low-spec steps: the chip adds them in the three jobs that have them,
+    // and they are never offered where Low-spec PC cannot run (TM Rescue).
+    const offer = D.ADD_OFFER.filter((k) => !(entry.added || []).includes(k) && !(k === LS.addKey && (lsJob(entry.job) || !lsDetect())));
     if (!offer.length) { toast('Every group that can be added is already in this job.'); return; }
     const checks = offer.map((k) => {
       const g = D.ADD_GROUPS[k];
@@ -746,6 +948,8 @@
     for (const k of keys) {
       if (k !== 'dest' && D.ASKS[k] && whens.has(k)) opts.appendChild(answerChip(k));
     }
+    const lsChip = lowSpecChip();
+    if (lsChip) opts.appendChild(lsChip);
     if (planned.answers.dest === true && carried && carried.pc) {
       const from = el('span', 'job-opt');
       from.appendChild(document.createTextNode('Files from '));
@@ -773,6 +977,7 @@
     const bar = el('span', 'job-prog__bar'); const fill = el('i'); fill.style.width = (c.total ? Math.round((c.closed / c.total) * 100) : 0) + '%'; bar.appendChild(fill); bar.setAttribute('aria-hidden', 'true');
     prog.appendChild(bar);
     host.appendChild(prog);
+    renderLowSpecLine(host);
 
     let n = 0;
     for (const g of planned.groups) {
@@ -1054,7 +1259,7 @@
   // quote": [{ key, label, text, kind }]. Each text has already been through
   // cleanNote. A fresh copy every time, so a caller cannot change what is kept here.
   const RESULT_LABELS = { drives: 'Drive health', scan: 'Issue scan', battery: 'Battery', crash: 'Crash history', devices: 'Device problems', overview: 'Quick checks', startup: 'Startup items', debloat: 'Bloatware', privacy: 'Privacy settings', cleanup: 'Junk files', backup: 'Backup', av: 'Antivirus', repair: 'Windows repairs', bkcheck: 'Backup check', restore: 'Files restored',
-    partrec: 'Part fitted', memtest: 'Memory test', buildcheck: 'Build check', xmp: 'Memory speed', posted: 'Report sent', thermals: 'Temperatures', loadtemp: 'Temperatures under load' };
+    partrec: 'Part fitted', memtest: 'Memory test', buildcheck: 'Build check', xmp: 'Memory speed', posted: 'Report sent', thermals: 'Temperatures', loadtemp: 'Temperatures under load', lowspec: 'Low-spec PC' };
   function resultLabel(key) {
     if (Object.prototype.hasOwnProperty.call(RESULT_LABELS, key)) return RESULT_LABELS[key];
     const ids = Object.keys(D.STEPS || {});
@@ -1144,7 +1349,8 @@
     const s = planned.steps.find((x) => x.id === id);
     if (!s) return null;
     const st = stepState(s);
-    return { st: st.st || '', note: st.note || '', kind: st.kind || '', title: s.title };
+    // n and total: the step's number in the list ("The job waits at step 17.").
+    return { st: st.st || '', note: st.note || '', kind: st.kind || '', title: s.title, n: planned.steps.indexOf(s) + 1, total: planned.steps.length };
   }
 
   // What a tool recorded in this visit, for the customer report: the result it
@@ -1188,7 +1394,8 @@
     replan();
     ready = true;
     if (entry && entry.job && !stale) jobRecord('onResume', active());
-    render();
+    // Low-spec PC may have answered already; if not, its answer redraws the list.
+    if (ls) lsSync(); else render();
     // Tools that keep results for the job (Drive Health) can pick them up now.
     try { window.dispatchEvent(new CustomEvent('tm-job-ready')); } catch { /* ignore */ }
     // A PC the stick has not seen, or an old job to ask about: open on the
@@ -1209,6 +1416,13 @@
       new MutationObserver(() => { clearTimeout(t); t = setTimeout(renderBar, 30); }).observe(main, { attributes: true, attributeFilter: ['hidden'], subtree: true });
     }
     window.addEventListener('beforeunload', () => { if (saveTimer) saveNow(); });
+    // Low-spec PC: asked once as the app opens (it is safe in TM Rescue, where
+    // it answers "not available"), and again whenever its run moves on.
+    if (window.lowSpec && window.lowSpec.onEvent) {
+      try { window.lowSpec.onEvent((e) => { if (e && e.type === 'changed') lsRefresh(); }); } catch { /* the steps can still be ticked by hand */ }
+    }
+    if (window.tmPresent && window.tmPresent.onChange) window.tmPresent.onChange(() => { if (ready) render(); });
+    lsRefresh();
     load();
   });
 })();

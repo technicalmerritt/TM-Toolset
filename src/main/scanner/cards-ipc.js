@@ -73,6 +73,9 @@ function scanTime(result) {
   return Number.isFinite(t) && t <= n + 86400000 ? t : n;
 }
 
+// What board makers leave in the make and model when they fill nothing in.
+const PLACEHOLDER = /^(system manufacturer|system product name|system version|to be filled by o\.?e\.?m\.?|default string|not applicable|not specified|none|unknown|o\.?e\.?m\.?|all series)$/i;
+
 // Both cards from one stored scan. Pure: `now` only for tests.
 function buildCards(result, now) {
   const data = obj(obj(result).data);
@@ -90,6 +93,13 @@ function buildCards(result, now) {
   if (sup.end) support = Date.parse(sup.end) > at ? 'supported until ' + ukDay(Date.parse(sup.end)) : 'support has ended';
   else if (supRow && supRow.state === 'fail') support = 'support has ended';
   const osLine = [osName ? osName + (ver ? ' ' + ver : '') : '', support].filter(Boolean).join(' · ');
+  // The line under a card about the PC itself (Low-spec PC): "HP Pavilion 15 ·
+  // Windows 11 Home 24H2". A maker's placeholder is left out. Screen only.
+  const real = (v, max) => { const t = line(v, max); return PLACEHOLDER.test(t) ? '' : t; };
+  const maker = real(sys.manufacturer, 40);
+  const model = real(sys.model, 60);
+  const pc = [maker && !model.toLowerCase().startsWith(maker.toLowerCase()) ? maker : '', model].filter(Boolean).join(' ');
+  const pcLine = [pc, osName ? osName + (ver ? ' ' + ver : '') : ''].filter(Boolean).join(' · ');
 
   // Only https links reach the page (they open through sys.openUrl).
   const https = (u) => (typeof u === 'string' && /^https:\/\/[a-z0-9.-]+\//i.test(u) ? u : '');
@@ -97,7 +107,7 @@ function buildCards(result, now) {
     verdict: w.verdict, title: w.title, summary: w.summary, already: w.already === true, listUrl: https(w.listUrl),
     rows: w.rows.map((r) => ({ key: r.key, label: r.label, state: r.state, found: r.found, fix: r.fix, url: https(r.url) })),
   };
-  return { win11: win11Out, baseline: b, osLine, raw: { win11: w, baseline: b } };
+  return { win11: win11Out, baseline: b, osLine, pcLine, raw: { win11: w, baseline: b } };
 }
 
 // The ticket note: the card's own plain text, escaped, one line per row.
@@ -215,7 +225,7 @@ function register(ipcMain, deps) {
     try {
       const c = cardsNow();
       if (!c) return { ok: false, error: NO_SCAN };
-      return { ok: true, data: { win11: c.win11, baseline: c.baseline, osLine: c.osLine } };
+      return { ok: true, data: { win11: c.win11, baseline: c.baseline, osLine: c.osLine, pcLine: c.pcLine } };
     } catch (e) {
       log('scanner', 'cards', 'failed', (e && e.code) || '');
       return { ok: false, error: 'The Windows 11 and security cards could not be built. Run the scan again.' };

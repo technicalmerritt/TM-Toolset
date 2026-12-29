@@ -341,9 +341,71 @@
     return { tech, cust };
   }
 
+  // ---------- Low-spec PC (0.97) ----------
+  // report-ui.js passes on only what the Low-spec PC engine wrote for the
+  // customer (window.lowSpec.result().report): its "What we did" sentences, up
+  // to three before-and-after rows with the small print for them, the upgrade
+  // advice, and one counts-only line for the technician's copy. Nothing from
+  // the undo record, the technician-only readings (background processes, time
+  // to start) or the list of what else was done in between is ever given to
+  // this builder; and anything that is not one of the shapes below is dropped.
+  const LOW_ROWS = ['startup', 'memory', 'disk'];
+  const LOW_LEVELS = { 'Worth doing': { cls: 'warn', sev: 2 }, 'Worth knowing': { cls: 'info', sev: 1 } };
+  const LOW_STARTUP = /^Stopped \d+ programs? starting with Windows/;
+  const LOW_WORDS = ['', 'one', 'two', 'three', 'four', 'five', 'six'];
+  function lowSpecOf(raw) {
+    const o = isObj(raw) ? raw : {};
+    const rows = arr(o.rows).filter(isObj).filter((r) => LOW_ROWS.includes(r.id))
+      .map((r) => ({ id: r.id, label: text(r.label, 80), before: text(r.before, 40), after: text(r.after, 40) }))
+      .filter((r, i, l) => r.label && r.before && r.after && l.findIndex((x) => x.id === r.id) === i);
+    const n = (v) => (Number.isInteger(v) && v >= 0 && v <= 999 ? v : 0);
+    return {
+      did: arr(o.did).map((s) => text(s, 400)).filter(Boolean).slice(0, 8),
+      startup: n(o.startup),
+      rows,
+      note: rows.length ? text(o.note, 300) : '',
+      advisories: arr(o.advisories).filter(isObj)
+        .map((a) => ({ id: text(a.id, 20), level: LOW_LEVELS[a.level] ? a.level : 'Worth knowing', title: text(a.title, 120), text: text(a.text, 400) }))
+        .filter((a) => a.id && a.title && a.text).slice(0, 4),
+      syncroNote: text(o.syncroNote, 600),
+    };
+  }
+
+  // From the engine's own answers (window.lowSpec.status() and .result()) to
+  // the little the report may carry. The undo record, the technician-only
+  // readings and advice, and what else was done between the readings stop
+  // here. `since` is when this report's job started (0: no job). A reading or
+  // a change from an earlier visit to the same PC never goes on today's report.
+  const LOW_FRESH_MS = 12 * 3600 * 1000;
+  function lowSpecFacts(status, result, since, nowMs) {
+    const s = isObj(status) ? status : null, r = isObj(result) ? result : null;
+    const rep = r && isObj(r.report) ? r.report : null;
+    if (!s || s.available !== true || !rep) return null;
+    const at0 = isNum(nowMs) ? nowMs : Date.now();
+    const from = (isNum(since) && since > 0 ? since : at0) - LOW_FRESH_MS;
+    const fresh = (at) => isNum(at) && at >= from && at <= at0 + 300000;
+    const c = isObj(r.counts) ? r.counts : {};
+    const count = (v) => (Number.isInteger(v) && v >= 0 && v <= 999 ? v : 0);
+    const out = { did: [], startup: 0, rows: [], note: '', advisories: [], syncroNote: '' };
+    if (count(c.done) > 0 && isObj(s.applied) && fresh(s.applied.at)) {
+      out.did = arr(rep.whatWeDid).filter((x) => typeof x === 'string' && x);
+      out.startup = count(c.startup);
+    }
+    const afterAt = isObj(s.after) && isObj(s.after.figures) ? s.after.figures.at : null;
+    if (rep.include === true && r.fair === true && fresh(afterAt)) {
+      out.rows = arr(rep.rows).filter(isObj).map((x) => ({ id: x.id, label: x.label, before: x.before, after: x.after }));
+      out.note = typeof rep.note === 'string' ? rep.note : '';
+    }
+    // The upgrade advice stands on its own: it is about the PC as it is now.
+    out.advisories = arr(rep.advisories).filter(isObj).map((x) => ({ id: x.id, level: x.level, title: x.title, text: x.text }));
+    if ((out.did.length || out.rows.length) && typeof r.syncroNote === 'string') out.syncroNote = r.syncroNote;
+    return lowSpecOf(out);
+  }
+
   function model(input) {
     const d = isObj(input) ? input : {};
     const now = isNum(d.now) ? d.now : Date.now();
+    const low = lowSpecOf(d.lowspec);
     const rec = isObj(d.record) ? d.record : null;
     const live = isObj(d.live) ? d.live : {};
     const before = rec && isObj(rec.before) ? rec.before : null;
@@ -459,6 +521,23 @@
     if (freeC && ((isNum(freeC.pct) && freeC.pct < 10) || (isNum(freeC.gb) && freeC.gb < 20))) addAdvice('storage-full');
     if (scanNow && scanNow.critical > 0) addAdvice('scan-critical');
     if (updatesNow.reboot === true) techNotes.push(TECH_ONLY.reboot);
+    // Low-spec PC's upgrade advice, said once. Its memory advice takes the place
+    // of "is tight for Windows 11" (the same finding, without promising this
+    // model can take more), and gives way to "memory is holding this PC back".
+    // Its "the drive is nearly full" takes the place of "Storage nearly full".
+    // It leads the advice of its own weight: on a low-spec PC it is the point.
+    {
+      const drop = (key) => { const i = advice.findIndex((x) => x.key === key); return i < 0 ? null : advice.splice(i, 1)[0]; };
+      const lead = [];
+      for (const a of low.advisories) {
+        if (a.id === 'memory' && seen.has('ram-bottleneck')) continue;
+        // The technician's copy keeps what Information found, where it found it.
+        const was = a.id === 'memory' ? drop('ram-low') : a.id === 'bigger' ? drop('storage-full') : null;
+        const lv = LOW_LEVELS[a.level];
+        lead.push({ key: 'lowspec-' + a.id, tag: a.level, cls: lv.cls, sev: lv.sev, title: a.title, body: a.text, tech: was ? was.tech : a.title + (/[.!?]$/.test(a.title) ? ' ' : '. ') + a.text });
+      }
+      advice.unshift(...lead);
+    }
     advice.sort((a, b) => b.sev - a.sev);
     const anyBad = advice.some((a) => a.sev === 3);
 
@@ -475,7 +554,17 @@
     const privN = arr(priv.items).length;
     if (privN > 0) did.push(SENTENCES.privacy(privN));
     const offN = arr(sup.off).length;
-    if (offN > 0) did.push(SENTENCES.startup(offN));
+    // Low-spec PC's own lines go here. Programs it stopped starting with
+    // Windows and those stopped on the Startup tab are said once, added up.
+    {
+      const lines = low.did.slice();
+      const i = lines.findIndex((s) => LOW_STARTUP.test(s));
+      if (i >= 0 && offN > 0 && low.startup > 0) {
+        const all = offN + low.startup;
+        lines[i] = lines[i].replace(LOW_STARTUP, 'Stopped ' + all + ' program' + (all === 1 ? '' : 's') + ' starting with Windows');
+      } else if (offN > 0) did.push(SENTENCES.startup(offN));
+      did.push(...lines);
+    }
     if (done('newdrive')) did.push(SENTENCES.newdrive(bD && isNum(bD.health) ? driveWord(bD.health) || 'old' : 'old', bD ? (bD.media === 'hdd' ? 'hdd' : bD.media ? 'ssd' : '') : ''));
     if (done('newbattery')) did.push(SENTENCES.newbattery());
     // A part swap (the new-drive and new-battery steps are not in that job).
@@ -590,6 +679,19 @@
       const fc = (c) => (isObj(c) ? (isNum(c.recent) && c.recent ? c.recent : c.events || 0) + ' in 30 days' : '');
       allRows.push({ key: 'crash', label: 'Crashes', before: fc(B.crash), now: fc(cmp.crash), srcB: src('crash', 'before'), srcN: src('crash', 'now') });
     }
+    // Low-spec PC's idle readings, with the small print that says how they were
+    // taken. Its count of programs starting with Windows is the one shown: one
+    // row, in the place the app's own count would have had.
+    for (const r of low.rows) {
+      const row = { key: r.id === 'startup' ? 'startup' : 'lowspec-' + r.id, label: r.label, before: r.before, now: r.after };
+      if (r.id === 'startup') {
+        const i = rows.findIndex((x) => x.key === 'startup');
+        if (i >= 0) rows[i] = row;
+        else { const at = rows.findIndex((x) => x.key !== 'privacy' && x.key !== 'bloat'); rows.splice(at < 0 ? rows.length : at, 0, row); }
+      } else rows.push(row);
+      allRows.push({ key: 'lowspec-' + r.id, label: r.label + (r.id === 'startup' ? ' (idle readings)' : ''), before: r.before, now: r.after, srcB: 'idle reading', srcN: 'idle reading' });
+    }
+    const rowsNote = low.rows.length ? low.note : '';
 
     // ---- quality checks, and what was measured against them ----
     const contradiction = (id) => {
@@ -625,9 +727,10 @@
     else if (jid === 'repair') base = done('fix') || partKind ? 'We have finished the repair and checked your computer.' : 'We have checked your computer.';
     else if (jid === 'tuneup') {
       const parts = [];
-      if (deb.n > 0 || offN > 0 || cleanupMb >= 100 || done('debloat') || done('debloatask') || done('startup') || done('cleanup')) parts.push('cleaned up');
+      if (deb.n > 0 || offN > 0 || low.did.length > 0 || cleanupMb >= 100 || done('debloat') || done('debloatask') || done('startup') || done('cleanup')) parts.push('cleaned up');
       if (done('updates') || U > 0) parts.push('updated');
-      parts.push('checked');
+      // After the low-spec changes the sentence says what they were for.
+      parts.push(low.did.length > 0 ? 'set up to make the most of the parts it has' : 'checked');
       base = 'Your computer has been ' + listJoin(parts) + '.';
     } else if (jid === 'data') base = flags.backup || held ? 'We have backed up your files.' : 'We have checked your computer.';
     else if (jid === 'virus') {
@@ -645,6 +748,8 @@
     if (anyBad || critical) verdict += ' There is something that needs attention; see Advisories.';
     else if (qcIssue) verdict += ' There is something that needs attention; see Quality checks.';
     else if (custAdvice.length === 1) verdict += ' We found one thing worth doing in future; see Advisories.';
+    // The low-spec upgrades are things to do, not only to know: say so when that is all there is.
+    else if (custAdvice.length > 1 && custAdvice.length < LOW_WORDS.length && custAdvice.every((a) => a.tag === 'Worth doing') && custAdvice.some((a) => /^lowspec-/.test(a.key))) verdict += ' We found ' + LOW_WORDS[custAdvice.length] + ' things worth doing in future; see Advisories.';
     else if (custAdvice.length > 1) verdict += ' We found ' + custAdvice.length + ' things worth knowing about; see Advisories.';
 
     // ---- partial ----
@@ -842,6 +947,8 @@
     if (intakeNote) extra.push({ k: 'Intake note', v: intakeNote, screenOnly: true });
     if (temps) extra.push({ k: 'Temperatures', v: temps.tech });
     if (qc.note) extra.push({ k: 'QC note', v: qc.note });
+    // Low-spec PC: the engine's one line of counts and figures, as it wrote it.
+    if (low.syncroNote) extra.push({ k: 'Low-spec PC', v: low.syncroNote });
     if (partial.any) {
       const parts = [];
       if (partial.before.length) parts.push('before: ' + partial.before.join(', '));
@@ -862,7 +969,7 @@
       now, brand, job, title: titleFor(job), subtitle: job ? job.name : 'PC health summary',
       customer: text(d.customer, 80), ticketNumber: /^\d{1,12}$/.test(String(d.ticketNumber || '')) ? String(d.ticketNumber) : '',
       technician, dates: dateRange(startedAt, finishedAt || now),
-      verdict, warn, partial, did, note, rows, allRows, advice, custAdvice, techNotes, health, qc, techSteps, extra,
+      verdict, warn, partial, did, note, rows, rowsNote, allRows, advice, custAdvice, techNotes, health, qc, techSteps, extra,
       driveReplaced, batReplaced, temps: temps && temps.cust ? temps.cust : null,
     };
   }
@@ -916,7 +1023,8 @@
     }
     if (m.rows.length) {
       h += sec('Before and after', '<div class="rep-dtw"><table class="rep-dt"><thead><tr><th>Check</th><th>When it came in</th><th><span class="rep-sr">Change</span></th><th>Now</th></tr></thead><tbody>'
-        + m.rows.map((r) => '<tr><td>' + esc(r.label) + '</td><td>' + esc(r.before) + '</td><td class="rep-ar" aria-hidden="true">→</td><td>' + esc(r.now) + '</td></tr>').join('') + '</tbody></table></div>');
+        + m.rows.map((r) => '<tr><td>' + esc(r.label) + '</td><td>' + esc(r.before) + '</td><td class="rep-ar" aria-hidden="true">→</td><td>' + esc(r.now) + '</td></tr>').join('') + '</tbody></table></div>'
+        + (m.rowsNote ? '<p class="rep-note">' + esc(m.rowsNote) + '</p>' : ''));
     }
     if (m.custAdvice.length) {
       const anyBad = m.custAdvice.some((a) => a.sev === 3);
@@ -967,7 +1075,7 @@
     if (m.partial.any) h += '<p>' + esc(m.partial.text) + '</p>';
     if (m.did.length) h += '<p><strong>What we did</strong></p>' + ul(m.did.map(esc));
     if (m.note) h += '<p>Note from your technician: ' + esc(m.note) + '</p>';
-    if (m.rows.length) h += '<p><strong>Before and after</strong></p>' + ul(m.rows.map((r) => esc(r.label) + ': ' + esc(r.before) + ' → ' + esc(r.now)));
+    if (m.rows.length) h += '<p><strong>Before and after</strong></p>' + ul(m.rows.map((r) => esc(r.label) + ': ' + esc(r.before) + ' → ' + esc(r.now))) + (m.rowsNote ? '<p>' + esc(m.rowsNote) + '</p>' : '');
     if (m.custAdvice.length) h += '<p><strong>Advisories</strong></p>' + ul(m.custAdvice.map((a) => '<strong>' + esc(a.tag) + ': ' + esc(a.title) + '.</strong> ' + esc(a.body)));
     if (m.temps) h += '<p><strong>Temperatures</strong></p><p>' + esc(m.temps.text) + ' ' + esc(m.temps.note) + '</p>';
     if (m.qc.ticks.length) h += '<p><strong>Quality checks:</strong> ' + esc(m.qc.ticks.join(', ')) + '.</p>';
@@ -990,7 +1098,7 @@
   }
 
   const api = {
-    model, buildReport, customerHtml, technicianHtml, standalone, syncroCustomerHtml, syncroTechHtml,
+    model, buildReport, customerHtml, technicianHtml, standalone, syncroCustomerHtml, syncroTechHtml, lowSpecFacts,
     titleFor, REPORT_CSS, REPORT_CSP, PAGE_HEAD, LOGO_DATA_RE, ADVICE, SENTENCES, QC_CUSTOMER, privacyBand, esc, dateRange, isoDay,
   };
   if (typeof module === 'object' && module && module.exports) module.exports = api;

@@ -14,6 +14,10 @@
 //   move     - the customer's files are coming from another PC (New PC)
 //   dest     - set by "Carry on the data job here": this is the new PC the
 //              files are going to (never a question on screen)
+// `only` is the other way round: the step is listed only on a definite "yes".
+//   lowspec  - the low-spec steps are in this job: added by the app on a PC
+//              that is low-spec, or by the technician (the chip at the top)
+// `unless` leaves a step out on a definite "yes" to that answer.
 // `preset` is passed to the tool when it is opened from the job, so it can
 // pre-tick its safe choices (Debloat and Privacy on a new PC only).
 (function () {
@@ -104,10 +108,28 @@
     burnin: { title: 'Burn-in', why: '30 minutes under full load with OCCT (Tools tab), plus the short stress run on the Graphics tab. No crashes or restarts. Tick by hand.', go: { tab: 'tools' }, open: 'Open Tools' },
     loadtemps: { title: 'Temperatures under load', why: 'Read them during the burn-in. The board’s readings are approximate; the graphics card’s are exact on NVIDIA cards.', go: { tab: 'thermal' }, auto: 'loadtemp' },
     memtest: { title: 'Memory test', why: 'Windows Memory Diagnostic from Diagnose. Ticked when its result says no errors.', go: { tab: 'diagnose', sub: ['data-dgsub', 'mem'] }, auto: 'memtest' },
+    // Low-spec PC (0.97): two idle readings and the changes between them. All
+    // three open the Low-spec PC tab. They are ticked from where that tab's own
+    // run has got to (`lowspec`, see lowSpecSync in jobs-ui.js), which is kept
+    // on the stick, so the ticks come back after the restarts.
+    'lowspec-before': { title: 'Idle reading, before', why: 'What it uses with nothing open, before any change. About 15 minutes: restart, 10 to settle, 3 to read. Hands off.', go: { tab: 'lowspec' }, lowspec: 'before' },
+    'lowspec-changes': { title: 'Low-spec changes', why: 'Switch off what this PC can do without. You choose each one, and every change can be put back.', go: { tab: 'lowspec' }, lowspec: 'changes' },
+    'lowspec-after': { title: 'Restart and read again', why: 'The same idle reading after a restart, so the report shows before and after. About 15 minutes, hands off.', go: { tab: 'lowspec' }, lowspec: 'after' },
   };
 
   // Every job ends the same way. Health check has no final checks (decision 24).
   const HAND_OVER = ['Hand it over', ['qc', 'report', 'summary']];
+
+  // Low-spec PC. Tune-up, New PC setup and Maintenance visit take the three
+  // steps when the answer `lowspec` is yes: the before reading early, the
+  // changes and the after reading last, so the figures cover the whole job.
+  // "Low-spec changes" has the same start-up switches as "Startup items", plus
+  // the undo record, so that step is not listed beside it. Health check and
+  // Second-hand check (`findingJobs`) only say what was found.
+  const LOWSPEC = { jobs: ['tuneup', 'newpc', 'visit'], findingJobs: ['health', 'used'], steps: ['lowspec-before', 'lowspec-changes', 'lowspec-after'], addKey: 'tuneup:lowspec', tag: 'Low-spec PC', extraMins: 30 };
+  const LS_BEFORE = { id: 'lowspec-before', only: 'lowspec', tag: LOWSPEC.tag, tagKind: 'new' };
+  const LIGHTEN = ['Lighten the load', [{ id: 'lowspec-changes', only: 'lowspec' }, { id: 'lowspec-after', only: 'lowspec' }], { tag: LOWSPEC.tag }];
+  const STARTUP = { id: 'startup', unless: 'lowspec' };
 
   // Groups "Add steps from another job…" can add to a job (stored on the stick
   // by key only). Steps already in the job are not added twice.
@@ -117,9 +139,11 @@
     'repair:swap': { title: 'Part being swapped', label: 'Repair: Part being swapped', items: [{ id: 'copy', title: 'Back up or clone', why: 'Copy their files, or the whole drive, before the old part comes out.' }, 'partrec', 'retest', 'assetupd'] },
     'data:copy': { title: 'Copy', label: 'Back up or move data: Copy', items: ['copy', 'verify'] },
     'reinstall:install': { title: 'Reinstall', label: 'Windows reinstall: Reinstall', items: ['bootstick', 'install'] },
+    // The low-spec steps, for the jobs that do not add them by themselves.
+    'tuneup:lowspec': { title: 'Lighten the load', label: 'Tune-up: Lighten the load', items: LOWSPEC.steps.slice() },
   };
   // What "Add steps from another job…" offers, in this order.
-  const ADD_OFFER = ['tuneup:inside', 'repair:swap', 'data:copy', 'reinstall:install'];
+  const ADD_OFFER = ['tuneup:inside', 'tuneup:lowspec', 'repair:swap', 'data:copy', 'reinstall:install'];
 
   // Kinds of part for "Which part did you fit?". Only the kind is kept.
   const PART_KINDS = [
@@ -157,11 +181,12 @@
       id: 'newpc', name: 'New PC setup', blurb: 'Out of the box, or a custom build, to ready for the customer.', mins: 45, ico: 'newpc',
       asks: ['managed', 'build', 'move'],
       groups: [
-        ['Record it', ['ticket', 'unbox', 'asset', 'spec']],
+        ['Record it', ['ticket', 'unbox', 'asset', 'spec', LS_BEFORE]],
         ['Check and test the build', [{ id: 'buildcheck', when: 'build' }, { id: 'bios', when: 'build' }, { id: 'xmp', when: 'build' }, { id: 'burnin', when: 'build' }, { id: 'loadtemps', when: 'build' }, { id: 'memtest', when: 'build' }], { tag: 'Custom build' }],
-        ['Clean it up', ['updates', { id: 'debloat', preset: 'newpc' }, { id: 'privacy', preset: 'newpc' }, 'startup', 'drivers']],
+        ['Clean it up', ['updates', { id: 'debloat', preset: 'newpc' }, { id: 'privacy', preset: 'newpc' }, STARTUP, 'drivers']],
         ['Protect it', ['agent', 'emsisoft', 'av', 'drives', 'battery', 'scan']],
         ['Move their files', [{ id: 'restore', when: 'move' }, { id: 'filesopen', when: 'move' }]],
+        LIGHTEN,
         HAND_OVER,
       ],
     },
@@ -209,9 +234,10 @@
       id: 'tuneup', name: 'Tune-up', blurb: 'Slow or cluttered PC that otherwise works.', mins: 45, ico: 'tune',
       asks: [],
       groups: [
-        ['Look first', ['ticket', 'lookover', 'scan', 'drives', 'battery']],
+        ['Look first', ['ticket', 'lookover', 'scan', 'drives', 'battery', LS_BEFORE]],
         ['Clean it inside', ['dust', 'fans', 'thermals', 'paste']],
-        ['Speed it up', ['cleanup', 'startup', 'debloatask', 'updates', 'drivers', 'newdrive']],
+        ['Speed it up', ['cleanup', STARTUP, 'debloatask', 'updates', 'drivers', 'newdrive']],
+        LIGHTEN,
         ['Hand it over', ['av', 'qc', 'report', 'summary']],
       ],
     },
@@ -227,9 +253,10 @@
       id: 'visit', name: 'Maintenance visit', blurb: 'Regular check for a managed client.', mins: 30, ico: 'visit',
       asks: [], fixed: { managed: true },
       groups: [
-        ['Look', ['ticket', 'lookover', 'scan', 'updates', 'drives', 'battery']],
+        ['Look', ['ticket', 'lookover', 'scan', 'updates', 'drives', 'battery', LS_BEFORE]],
         ['Clean it', ['dust', 'fans']],
         ['Protection', ['agent', 'emsisoft', 'av', 'backups', 'cables']],
+        LIGHTEN,
         HAND_OVER,
       ],
     },
@@ -296,10 +323,10 @@
   };
 
   // Resolve a job into its ordered, filtered step list for a set of answers.
-  // answers: { laptop, managed, data, move, dest, swap, build: true|false|undefined,
+  // answers: { laptop, managed, data, move, dest, swap, build, lowspec: true|false|undefined,
   //            added: ['repair:fix', ...] }
   // A group is [title, items, { tag }?]. An item is a step id, or
-  // { id, preset?, title?, why?, when?, unless?, tag?, tagKind? } when a job
+  // { id, preset?, title?, why?, when?, only?, unless?, tag?, tagKind? } when a job
   // gives a step its own wording or condition (app text, never saved).
   // `added` groups (ADD_GROUPS keys) go in before the last group ("Hand it
   // over"), without the steps the job already has.
@@ -314,6 +341,8 @@
       // A step with a condition is left out only on a definite "no". If the
       // app could not tell (laptop unknown), keep it so nothing is missed.
       if (when && a[when] === false) continue;
+      // `only` is the opposite: nothing is added unless the answer is a definite "yes".
+      if (own.only && a[own.only] !== true) continue;
       if (own.unless && a[own.unless] === true) continue;
       const step = Object.assign({ id }, def, extra || {});
       for (const k of ['preset', 'title', 'why', 'tag', 'tagKind']) if (own[k]) step[k] = own[k];
@@ -355,19 +384,21 @@
         const w = (typeof it !== 'string' && it.when) || (STEPS[typeof it === 'string' ? it : it.id] || {}).when;
         if (w) out.add(w);
         if (typeof it !== 'string' && it.unless) out.add(it.unless);
+        if (typeof it !== 'string' && it.only) out.add(it.only);
       }
     }
     return out;
   }
 
-  function stepCount(job) { return job.groups.reduce((n, g) => n + g[1].length, 0); }
+  function stepCount(job) { return job.groups.reduce((n, g) => n + g[1].filter((it) => typeof it === 'string' || !it.only).length, 0); }
 
   // The most steps a job can have (the card says "Up to N steps"), and with a
-  // custom build when the job asks about one.
+  // custom build when the job asks about one. { lowspec: true } gives the count
+  // on a low-spec PC, where three steps are added and "Startup items" goes.
   function maxSteps(job, extra) {
     let n = 0;
     for (const swap of [false, true]) {
-      const p = plan(job.id, Object.assign({ laptop: true, managed: true, data: true, move: true, swap, build: false }, extra || {}));
+      const p = plan(job.id, Object.assign({ laptop: true, managed: true, data: true, move: true, swap, build: false, lowspec: false }, extra || {}));
       if (p) n = Math.max(n, p.steps.length);
     }
     return n;
@@ -383,7 +414,8 @@
     'active antivirus chkdsk date defender dism emsisoft fix needs out repaired restart sfc up ' +
     'complete file files folder folders runs match matches restored there ' +
     'before now different mhz errors storage memory battery fan screen keyboard motherboard graphics power supply other ' +
-    'load after idle was').split(' '));
+    'load after idle was ' +
+    'change changes reading taken without figures low borderline processor').split(' '));
   // A small number, or a count with thousands commas ("48,213").
   const NOTE_NUM = /^(\d{1,4}(\.\d)?%?|\d{1,3}(,\d{3}){1,2})$/;
   function cleanNote(v) {
@@ -396,6 +428,6 @@
     return t;
   }
 
-  window.TMJobsData = { STEPS, JOBS, ASKS, ICONS, ADD_GROUPS, ADD_OFFER, PART_KINDS, RETEST, guessKind, plan, stepCount, maxSteps, whensOf, cleanNote, NOTE_WORDS };
+  window.TMJobsData = { STEPS, JOBS, ASKS, ICONS, ADD_GROUPS, ADD_OFFER, LOWSPEC, PART_KINDS, RETEST, guessKind, plan, stepCount, maxSteps, whensOf, cleanNote, NOTE_WORDS };
   if (typeof module !== 'undefined' && module.exports) module.exports = window.TMJobsData;
 })();

@@ -179,6 +179,17 @@
     return (head + 'Report sent.').slice(0, 200);
   }
 
+  // ---------- Low-spec PC ----------
+  // Asks the Low-spec PC engine where its run has got to and what it wrote for
+  // the report. The builder (TMReportBuild.lowSpecFacts) keeps only what the
+  // customer report may carry. `since` is when this report's job started.
+  async function lowSpecFacts(since) {
+    const L = window.lowSpec, B = window.TMReportBuild;
+    if (!L || !B || !B.lowSpecFacts || typeof L.result !== 'function' || typeof L.status !== 'function') return null;
+    const [st, res] = await Promise.all([safe(L.status(), 15000), safe(L.result(), 15000)]);
+    return B.lowSpecFacts(okData(st), okData(res), since, Date.now());
+  }
+
   // ---------- build ----------
   function invalidate() {
     built = null; builtTicket = null; pdfSaved = false; sentOk = false; buildSeq++;
@@ -212,7 +223,8 @@
       const raw = (opts && opts.raw) || {};
       const read = (key, fn) => (raw[key] ? raw[key] : fn());
       const infP = read('informFast', () => (window.inform && window.inform.runFast ? window.inform.runFast() : null));
-      const [inf, dr, bat, cr, dev, priv, bios, net, brand, held, snap, scan] = await Promise.all([
+      const liveJob = window.TMJobs && window.TMJobs.forReport ? window.TMJobs.forReport() : null;
+      const [inf, dr, bat, cr, dev, priv, bios, net, brand, held, snap, scan, lowspec] = await Promise.all([
         safe(infP, 90000),
         safe(read('drives', () => window.drives && window.drives.list()), 90000),
         safe(read('battery', () => window.battery && window.battery.list()), 90000),
@@ -225,6 +237,7 @@
         safe(window.report && window.report.backupHeld && window.report.backupHeld({ ticketNumber: t ? t.number : '' }), 10000),
         safe(read('snapshot', () => window.report && window.report.snapshot && window.report.snapshot({ since, pending: false })), 35000),
         safe(window.report && window.report.scanFacts && window.report.scanFacts(), 10000),
+        safe(lowSpecFacts(since || (liveJob && liveJob.startedAt) || 0), 20000),
       ]);
       let infRes = inf;
       if (!okData(infRes) && window.TMPrefetch && window.TMPrefetch.peekFirst) {
@@ -255,7 +268,7 @@
         customer: (els.customer.value || '').trim() || (t && t.customerName) || '',
         ticketNumber, technician: (els.tech.value || '').trim() || (rec && rec.tech) || '',
         notes: (els.notes.value || '').trim(),
-        branding, live, nowSnap, qc, intake,
+        branding, live, nowSnap, qc, intake, lowspec: lowspec || null,
         backupHeld: okData(held), partial: opts && opts.partial ? opts.partial : null,
         startedAt: f && !rec && !t ? f.startedAt : 0,
         // This session's load test readings (numbers only), when the job

@@ -2,6 +2,11 @@
 // Two cards at the top of the Issue Scanner results (approved sample, section 7):
 //   "Windows 11 readiness": the verdict and one row per requirement.
 //   "Security check": the pass / fail sheet under the Cyber Essentials headings.
+// And a third on a PC that is low-spec or borderline (0.97, approved sample):
+//   "Low-spec PC": the same finding the job picker shows, and a button that
+//   opens the Low-spec PC tab. Its words come from the Low-spec PC engine in
+//   main (window.lowSpec.status()). It is not shown in Customer view, or in TM
+//   Rescue, where the engine answers "not available".
 //
 // scanner.js calls window.tmScanCards.clear() when a scan starts and
 // window.tmScanCards.load(job) when it finishes. The cards come from main
@@ -232,13 +237,69 @@
     }
   }
 
+  // ---- Low-spec PC ----
+  const LS_PILL = { low: 'bad', borderline: 'warn' };
+  let lowCard = null;   // the card on screen, so Customer view can take it away
+  function lowSpecCard(d, pcLine) {
+    const card = el('section', 'card scard scard--lowspec');
+    card.id = 'scanLowSpec';
+    const hd = head('Low-spec PC', pcLine);
+    card.setAttribute('aria-labelledby', hd.id);
+    card.appendChild(hd.h);
+
+    const verdict = el('div', 'scard__verdict');
+    verdict.appendChild(el('strong', 'scard__vtitle', str(d.title)));
+    const sum = str(d.summary).trim();
+    if (sum) verdict.appendChild(el('span', 'scard__vsum', sum + (/[.!?]$/.test(sum) ? '' : '.')));
+    card.appendChild(verdict);
+
+    const rows = (Array.isArray(d.scanRows) ? d.scanRows : []).filter((r) => r && LS_PILL[r.level]).slice(0, 6);
+    if (rows.length) {
+      const ul = el('ul', 'scard__rows');
+      for (const r of rows) {
+        const li = el('li', 'scard__row');
+        li.appendChild(el('span', 'scard__pill scard__pill--' + LS_PILL[r.level], str(r.tag) || (r.level === 'low' ? 'Low' : 'Borderline')));
+        li.appendChild(el('span', 'scard__label', str(r.label)));
+        li.appendChild(el('span', 'scard__found', str(r.text)));
+        ul.appendChild(li);
+      }
+      card.appendChild(ul);
+    }
+
+    const acts = el('div', 'scard__actions');
+    const open = el('button', 'btn btn--sm btn--primary', 'Open Low-spec PC');
+    open.type = 'button';
+    open.addEventListener('click', () => {
+      const tab = document.querySelector('.tab[data-tab="lowspec"]');
+      if (tab) tab.click(); else toast('The Low-spec PC tab could not be opened. Close TM Toolset and open it again.', 'error');
+    });
+    acts.appendChild(open);
+    acts.appendChild(el('span', 'scard__note', 'Nothing is changed by opening it.'));
+    card.appendChild(acts);
+    return card;
+  }
+  // What Low-spec PC says about this PC, or null. Never holds the other cards
+  // up for long: it has usually answered already, when the app opened.
+  async function lowSpecStatus() {
+    if (!window.lowSpec || typeof window.lowSpec.status !== 'function') return null;
+    try {
+      const res = await Promise.race([window.lowSpec.status(), new Promise((done) => setTimeout(() => done(null), 4000))]);
+      const s = res && res.ok === true ? res.data : null;
+      const d = s && s.available === true ? s.detect : null;
+      return d && (d.band === 'low' || d.band === 'borderline') ? d : null;
+    } catch { return null; }
+  }
+
   async function load(job) {
     const my = ++gen;
     const b = ensureBox();
     if (!b || !window.scanner || typeof window.scanner.cards !== 'function') return;
     let res;
+    const lowAsked = lowSpecStatus();
     try { res = await window.scanner.cards(); } catch (e) { res = { ok: false, error: '' }; }
+    const low = await lowAsked;
     if (my !== gen) return; // a new scan started meanwhile
+    lowCard = null;
     b.replaceChildren();
     if (!res || res.ok !== true || !res.data || !res.data.win11 || !res.data.baseline) {
       b.appendChild(el('p', 'scard__note scard__error', 'The Windows 11 and security cards could not be built. Run the scan again.'));
@@ -246,7 +307,15 @@
       return;
     }
     const d = res.data;
-    b.appendChild(win11Card(d.win11, str(d.osLine)));
+    const w11 = win11Card(d.win11, str(d.osLine));
+    if (low && !document.body.classList.contains('tm-rescue')) {
+      // Two short cards about the PC itself share a column, beside the long check sheet.
+      lowCard = lowSpecCard(low, str(d.pcLine));
+      lowCard.hidden = customerView();
+      const col = el('div', 'scards__col');
+      col.append(w11, lowCard);
+      b.appendChild(col);
+    } else b.appendChild(w11);
     b.appendChild(baselineCard(d.baseline));
     b.hidden = false;
 
@@ -262,5 +331,9 @@
   }
 
   window.tmScanCards = { clear, load };
-  window.addEventListener('DOMContentLoaded', ensureBox);
+  window.addEventListener('DOMContentLoaded', () => {
+    ensureBox();
+    // The customer never sees the Low-spec PC card.
+    if (window.tmPresent && window.tmPresent.onChange) window.tmPresent.onChange((on) => { if (lowCard && lowCard.isConnected) lowCard.hidden = !!on; });
+  });
 })();
