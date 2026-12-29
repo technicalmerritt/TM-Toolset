@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const { LS, ROOT, SID, fakeClock } = require('./helpers');
-const { createReading, cleanFair, median } = require(path.join(LS, 'reading'));
+const { createReading, cleanFair, median, ANTIVIRUS } = require(path.join(LS, 'reading'));
 const { READING } = require(path.join(LS, 'thresholds'));
 const { createShared } = require(path.join(ROOT, 'src', 'main', 'monitor', 'session'));
 
@@ -32,6 +32,7 @@ function rig(over) {
     fair: async () => { seen.fairAsks++; return typeof env.fair === 'function' ? env.fair() : env.fair; },
     psBusy: () => env.psBusy, jobsRunning: () => env.job, driveLetter: () => 'C:', uptimeMs: () => 5 * MIN, appStartAt: t0 - MIN,
     openMonitor: (o) => { if (!env.monitor) return null; seen.opened++; onSample = o.onSample; return { close() { seen.closed++; onSample = null; }, check() {} }; },
+    keepAwake: env.keepAwake === undefined ? undefined : env.keepAwake,
     emit: (v) => seen.views.push(v),
     onDone: (which, figures, extra) => seen.done.push({ which, figures, extra }),
   });
@@ -338,7 +339,9 @@ test('what Windows says is checked before it is used', () => {
   assert.strictEqual(cleanFair(null), null);
   assert.strictEqual(cleanFair({ ok: false }), null);
   const f = cleanFair({ ok: true, sid: 'S-1-5-21-1-2-3-1001; rm', signInAt: 'yesterday', bootAt: 5, bootType: 9, people: -1, browsers: [{ exe: 'notepad', procs: 1, windows: 1 }, { exe: 'chrome', procs: 'x', windows: 2 }], startupOn: 1e9, startSec: null, pendingRestart: 'yes' });
-  assert.deepStrictEqual(f, { hasUser: false, sid: null, signInAt: null, bootAt: null, bootType: null, people: null, browsers: [{ exe: 'chrome', procs: 0, windows: 2 }], startupOn: null, startSec: null, pendingRestart: null });
+  assert.deepStrictEqual(f, { hasUser: false, sid: null, signInAt: null, bootAt: null, bootType: null, people: null, browsers: [{ exe: 'chrome', procs: 0, windows: 2 }], startupOn: null, startSec: null, pendingRestart: null, updating: null });
+  assert.strictEqual(cleanFair({ ok: true, updating: false }).updating, false);
+  assert.strictEqual(cleanFair({ ok: true, updating: 'no' }).updating, null);
 });
 
 // ---- on top of the header monitor's reader ----
@@ -410,4 +413,80 @@ test('the monitor module offers openReading, and gives nothing in TM Rescue or o
   mon.register({ handle: (c, f) => { handlers[c] = f; } }, { isWinPE: true, platform: 'win32', getWindow: () => null, readConfig: () => ({}), updateConfig: () => {}, app: { getAppMetrics: () => [] } });
   assert.strictEqual(mon.openReading({ onSample() {} }), null);
   mon.shutdown();
+});
+
+// ---- from the three reviews ----
+
+test('unfair: a scan by another antivirus (McAfee, Avast, Norton, Kaspersky, ESET, Bitdefender, Malwarebytes) counts as an antivirus scan', async () => {
+  for (const exe of ['McShield.exe', 'AvastSvc.exe', 'AVGSvc.exe', 'NortonSecurity.exe', 'avp.exe', 'ekrn.exe', 'bdservicehost.exe', 'MBAMService.exe']) {
+    assert.ok(ANTIVIRUS.includes(exe.toLowerCase()), exe);
+    const { r, env, clock, seen } = rig();
+    env.rows = [{ exe, cpuPct: 18 }];
+    await r.start('before');
+    await clock.advance(14 * MIN);
+    const v = r.view();
+    assert.strictEqual(v.stage, 'quiet', exe + ': still waiting');
+    assert.strictEqual(v.cause.id, 'antivirus', exe);
+    assert.strictEqual(seen.done.length, 0, exe + ': no figure while it scans');
+    env.rows = [];
+    await clock.advance(6 * MIN);
+    assert.strictEqual(r.view().stage, 'done');
+  }
+});
+
+test('the PC is kept awake from the start of a reading to its end, however it ends', async () => {
+  const awake = { on: 0, off: 0 };
+  const keepAwake = () => { awake.on++; return () => { awake.off++; }; };
+  // It runs to the end.
+  let x = rig({ keepAwake });
+  await x.r.start('before');
+  assert.deepStrictEqual(awake, { on: 1, off: 0 }, 'asked to stay awake once the wait begins');
+  await x.clock.advance(5 * MIN);
+  assert.deepStrictEqual(awake, { on: 1, off: 0 }, 'still held during the wait');
+  await x.clock.advance(7 * MIN);
+  assert.strictEqual(x.r.view().stage, 'done');
+  assert.deepStrictEqual(awake, { on: 1, off: 1 }, 'let go when the reading is done');
+  // Stopped by hand.
+  x = rig({ keepAwake });
+  await x.r.start('after');
+  x.r.stop();
+  assert.deepStrictEqual(awake, { on: 2, off: 2 });
+  // The 30-minute limit.
+  x = rig({ keepAwake, rows: [{ exe: 'TiWorker.exe', cpuPct: 12 }] });
+  await x.r.start('before');
+  await x.clock.advance(31 * MIN);
+  assert.strictEqual(x.r.view().stage, 'stopped');
+  assert.deepStrictEqual(awake, { on: 3, off: 3 });
+  // Closing TM Toolset.
+  x = rig({ keepAwake });
+  await x.r.start('before');
+  x.r.shutdown();
+  assert.deepStrictEqual(awake, { on: 4, off: 4 });
+  // "Restart first" never begins waiting, so nothing is held.
+  x = rig({ keepAwake });
+  x.env.fair = Object.assign({}, x.env.fair, { bootType: 1 });
+  assert.strictEqual((await x.r.start('before')).stage, 'restart-first');
+  assert.deepStrictEqual(awake, { on: 4, off: 4 });
+  // A keep-awake that throws, or is missing, never stops a reading.
+  x = rig({ keepAwake: () => { throw new Error('no'); } });
+  await x.r.start('before');
+  await x.clock.advance(12 * MIN);
+  assert.strictEqual(x.r.view().stage, 'done');
+});
+
+test('"Restart first": the updates chip says only what was checked', async () => {
+  const chip = async (over) => {
+    const x = rig();
+    x.env.fair = Object.assign({}, x.env.fair, { bootType: 1 }, over);
+    const v = await x.r.start('before');
+    assert.strictEqual(v.stage, 'restart-first');
+    return v.checks.find((c) => c.id === 'updates') || null;
+  };
+  // None of Windows Update's installers is running, and no restart is waiting.
+  assert.deepStrictEqual(await chip({ pendingRestart: false, updating: false }), { id: 'updates', state: 'ok', text: 'Windows is not installing updates' });
+  // An installer is there (they sit idle too), or it is not known: only the restart is spoken of.
+  assert.strictEqual((await chip({ pendingRestart: false, updating: true })).text, 'No update restart waiting');
+  assert.strictEqual((await chip({ pendingRestart: false })).text, 'No update restart waiting');
+  assert.deepStrictEqual(await chip({ pendingRestart: true, updating: false }), { id: 'updates', state: 'bad', text: 'Windows needs a restart to finish an update' });
+  assert.strictEqual(await chip({ pendingRestart: null, updating: false }), null);
 });

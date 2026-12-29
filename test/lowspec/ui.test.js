@@ -270,7 +270,19 @@ for (const [tone, theme] of TONES) {
     assert.equal(await p.focus(), 'ls-sum__line');
     assert.equal(await p.page.locator('#lsBody .ls-tile').count(), 0);
     await p.shot('v3-restart-first-' + tone);
+    // Windows closes open programs without asking, so the restart is asked about first.
     await p.b('Restart now').click();
+    const modal = p.page.locator('#tmPromptModal');
+    await modal.waitFor();
+    const q = (await modal.innerText()).replace(/\s+/g, ' ');
+    has(q, /Restart this PC now\? Windows restarts in 5 seconds and closes every program that is open, without asking\. Save anything open on this PC first\. TM Toolset has already saved where this run has got to\./);
+    has(q, /Cancel Restart now$/);
+    await modal.getByRole('button', { name: 'Cancel' }).click();
+    await modal.waitFor({ state: 'detached' });
+    assert.deepEqual(await p.calls('restartNow'), [], 'Cancel restarts nothing');
+    await p.b('Restart now').click();
+    await modal.waitFor();
+    await modal.getByRole('button', { name: 'Restart now' }).click();
     await p.page.waitForFunction(() => document.querySelector('#lsBody [data-ls-key="restart-now"]').disabled);
     assert.deepEqual(await p.calls('restartNow'), [null]);
     has(await p.text(), /Restarting this PC in 5 seconds\./);
@@ -417,8 +429,9 @@ it('the count and the Apply button follow the ticks, and Apply is off at none', 
   assert.equal(await go.innerText(), 'Apply 6 changes');
   await p.b('Untick all').click();
   assert.equal(await n.innerText(), '0 chosen');
-  assert.equal(await go.innerText(), 'Apply 0 changes');
-  assert.equal(await go.isDisabled(), true);
+  // With a before reading and nothing ticked the button leads on instead (its own test is further down).
+  assert.equal(await go.innerText(), 'Go on without changes');
+  assert.equal(await go.isDisabled(), false);
   assert.equal(await p.page.locator('#lsBody input[data-ls-id]:checked').count(), 0);
   await p.page.locator('#lsRow5').check();
   assert.equal(await n.innerText(), '1 chosen');
@@ -935,3 +948,206 @@ it('narrow window: nothing runs off the side', async (t) => {
   assert.equal(await p.set(() => { const el = document.getElementById('appMain'); return el.scrollWidth - el.clientWidth; }), 0);
   await p.shot('v7-result-narrow-dark');
 });
+
+// ---------------------------------------------------------------------------
+// What the review found
+// ---------------------------------------------------------------------------
+it('a new reading on the result screen: the result is worked out again, not shown from the copy kept', async (t) => {
+  const p = await boot(t, { status: over(S_RESULT, { noAfter: true, after: null }), result: R_NONE });
+  await p.open();
+  await p.b('Take the after reading').waitFor();
+  has(await p.text(), /There is no fair after reading, so no before-and-after figures are shown\./);
+  const asked = (await p.calls('result')).length;
+  // The reading is taken again, and this time it is fair.
+  await p.on('startReading', { data: AFTER_SETTLING, status: { reading: AFTER_SETTLING } });
+  await p.b('Take the after reading').click();
+  await p.b('Stop').waitFor();
+  await p.settled();
+  await p.set((r) => { window.T.result = r; }, R_OK);
+  await p.status(over(S_RESULT, { reading: null }));
+  await p.reading(over(AFTER_SETTLING, { stage: 'done', badge: 'Fair reading', line: 'Read at 10:32' }));
+  await p.page.locator('#lsBody table.ls-ba').waitFor();
+  assert.equal((await p.calls('result')).length, asked + 1, 'main was asked for the result again');
+  const text = await p.text();
+  hasNot(text, /There is no fair after reading/);
+  has(text, /Before and after, at idle/);
+  // The table says what it is to a screen reader.
+  assert.equal(await p.page.locator('#lsBody table.ls-ba').getAttribute('aria-label'), 'Before and after, at idle: ' + R_OK.columns.before + ' and ' + R_OK.columns.after);
+});
+
+it('nothing ticked: the bar offers "Go on without changes", which asks main for no change and no restore point', async (t) => {
+  const p = await boot(t, { status: S_CHANGES });
+  await p.open();
+  await p.b('Apply 6 changes').waitFor();
+  await p.b('Untick all').click();
+  const go = p.page.locator('#lsBody [data-ls-key="apply"]');
+  assert.equal(await go.innerText(), 'Go on without changes');
+  assert.equal(await go.isEnabled(), true);
+  assert.equal(await go.getAttribute('aria-label'), 'Go on without changes: restart, then take the after reading');
+  const NONE = { headline: 'No changes made.', mark: 'ok', line: 'Nothing was changed. The after reading will show what the rest of the work did.', changedTitle: 'Changed', changedNote: '', changed: [], notChanged: [], already: [], restart: P.v5_apply.data.restart, saved: true, savedNote: '' };
+  await p.on('apply', { data: NONE, status: over(P.v5_status, { applyResult: NONE, applied: { done: 0, refused: 0, already: 0, headline: 'No changes made.', line: NONE.line }, waiting: over(P.v5_status.waiting, { putBack: null }) }) });
+  // It is asked first: one press must not close the list by mistake.
+  await go.click();
+  const modal = p.page.locator('#tmPromptModal');
+  await modal.waitFor();
+  has((await modal.innerText()).replace(/\s+/g, ' '), /Go on without changes\? Nothing is switched off on this PC\. Restart it next: the after reading then shows what the rest of the work did\. This list is not offered again in this run\. Cancel Go on without changes$/);
+  await modal.getByRole('button', { name: 'Cancel' }).click();
+  await modal.waitFor({ state: 'detached' });
+  assert.deepEqual(await p.calls('apply'), []);
+  await go.click();
+  await modal.waitFor();
+  await modal.getByRole('button', { name: 'Go on without changes' }).click();
+  await p.b('Restart now').waitFor();
+  assert.deepEqual(await p.calls('apply'), [{ ids: [], restorePoint: false }]);
+  const text = await p.text();
+  has(text, /No changes made\. Nothing was changed\. The after reading will show what the rest of the work did\./);
+  hasNot(text, /Put everything back|Could not be changed/);
+});
+
+it('nothing to offer: with a before reading the bar still leads on; without one there is no bar', async (t) => {
+  const none = over(P.v4_list, { groups: [], rows: [] });
+  let p = await boot(t, { status: S_CHANGES, list: none });
+  await p.open();
+  const go = p.page.locator('#lsBody [data-ls-key="apply"]');
+  await go.waitFor();
+  assert.equal(await go.innerText(), 'Go on without changes');
+  assert.equal(await go.isEnabled(), true);
+  has(await p.text(), /Nothing to switch off on this PC\. The after reading still shows what the rest of the work did\./);
+  assert.equal(await p.page.locator('#lsRestore').count(), 0, 'no restore point is offered for nothing');
+  // By hand with no before reading there is nothing to go on to: no bar, and with rows Apply is off at none.
+  p = await boot(t, { status: over(S_CHANGES, { before: null }), list: over(none, { before: null }) });
+  await p.open();
+  await p.page.waitForTimeout(200);
+  assert.equal(await p.page.locator('#lsBody [data-ls-key="apply"]').count(), 0);
+  p = await boot(t, { status: over(S_CHANGES, { before: null }), list: over(P.v4_list, { before: null }) });
+  await p.open();
+  await p.b('Apply 6 changes').waitFor();
+  await p.b('Untick all').click();
+  const off = p.page.locator('#lsBody [data-ls-key="apply"]');
+  assert.equal(await off.innerText(), 'Apply 0 changes');
+  assert.equal(await off.isDisabled(), true);
+});
+
+it('the after card with no before reading says so and offers only "Finish without figures"', async (t) => {
+  const p = await boot(t, { status: over(S_AFTER, { before: null }) });
+  await p.open();
+  await p.b('Finish without figures').waitFor();
+  const text = await p.text();
+  has(text, /No before reading was taken on this PC, so an after reading would have nothing to be compared with and would show no figures\. Finish here: the result lists what was changed\./);
+  assert.equal(await p.b('Take the after reading').count(), 0);
+  assert.equal(await p.page.locator('#lsBody [data-ls-key="finish"]').evaluate((n) => n.classList.contains('btn--primary')), true);
+  hasNot(text, /The same idle reading as before/);
+});
+
+it('the start and after cards say the reading starts by itself after the restart', async (t) => {
+  let p = await boot(t);
+  await p.open();
+  await p.b('Take the before reading').waitFor();
+  has(await p.text(), /If the PC has not just been restarted it asks for a restart first, and then starts by itself when TM Toolset is opened again\./);
+  p = await boot(t, { status: S_AFTER });
+  await p.open();
+  await p.b('Take the after reading').waitFor();
+  has(await p.text(), /It starts by itself when TM Toolset is opened within 30 minutes of the restart\. It has not started here: press the button, and if the PC has been on too long it asks for a restart first\./);
+});
+
+it('put back with rows left for later: the screen says the record is kept and offers it again', async (t) => {
+  const B = over(P.v10_putBack.data, { stillOpen: true, stillOpenNote: '2 settings belong to someone who is not signed in. The undo record stays on this PC: sign in as them, then put everything back again.', recordId: REC });
+  const pb = S_RESULT.waiting.putBack;
+  const p = await boot(t, { status: over(S_BACK, { backResult: B, waiting: over(S_BACK.waiting, { putBack: pb }) }) });
+  await p.open();
+  await p.b('Put everything back').waitFor();
+  has(await p.text(), /Not finished: 2 settings belong to someone who is not signed in\. The undo record stays on this PC: sign in as them, then put everything back again\. Put everything back/);
+  // Finished put back (the usual case): no such line and no button.
+  const q = await boot(t, { status: S_BACK });
+  await q.open();
+  await q.page.waitForTimeout(200);
+  hasNot(await q.text(), /Not finished:/);
+  assert.equal(await q.b('Put everything back').count(), 0);
+});
+
+it('opened from a job step, focus goes to the tab\'s heading and not to nothing', async (t) => {
+  const p = await boot(t);
+  await p.set(() => { if (document.activeElement) document.activeElement.blur(); window.tmSelectTab('lowspec'); });
+  await p.page.waitForFunction(() => document.getElementById('lsBody').childElementCount > 0);
+  await p.page.waitForTimeout(150);
+  assert.notEqual(await p.set(() => document.activeElement === document.body), true);
+  assert.equal(await p.set(() => document.getElementById('panel-lowspec').contains(document.activeElement)), true);
+});
+
+// Text against what is behind it, as WCAG works it out (4.5 to 1 for small text).
+const contrastOf = (page, sel) => page.evaluate((q) => {
+  // getComputedStyle gives rgb(), rgba() or, for color-mix(), color(srgb r g b / a).
+  const rgba = (css) => {
+    const n = (String(css).match(/-?[\d.]+(?:e-?\d+)?%?/g) || []).map((x) => (x.endsWith('%') ? parseFloat(x) / 100 : parseFloat(x)));
+    if (/^color\(srgb/.test(css)) return [n[0] * 255, n[1] * 255, n[2] * 255, n.length > 3 ? n[3] : 1];
+    if (/^rgba?\(/.test(css)) return [n[0], n[1], n[2], n.length > 3 ? n[3] : 1];
+    throw new Error('colour not understood: ' + css);
+  };
+  const over = (top, under) => [0, 1, 2].map((i) => top[i] * top[3] + under[i] * (1 - top[3])).concat(1);
+  const lum = (x) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(x[0]) + 0.7152 * f(x[1]) + 0.0722 * f(x[2]); };
+  const out = [];
+  for (const n of document.querySelectorAll(q)) {
+    if (!n.offsetParent || !n.textContent.trim()) continue;
+    const layers = [];
+    for (let e = n; e; e = e.parentElement) { const b = rgba(getComputedStyle(e).backgroundColor); if (b[3] > 0) layers.push(b); if (b[3] === 1) break; }
+    let bg = [255, 255, 255, 1];
+    for (const b of layers.reverse()) bg = over(b, bg);
+    const fg = over(rgba(getComputedStyle(n).color), bg);
+    const a = lum(fg), b = lum(bg);
+    out.push({ fg: fg.slice(0, 3).map(Math.round).join(','), bg: bg.slice(0, 3).map(Math.round).join(','), text: n.textContent.trim().slice(0, 30), ratio: Math.round(((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) * 100) / 100 });
+  }
+  return out;
+}, sel);
+// The colours as they ship, then each preset on the Settings tab as theme.js works it out
+// (a chosen preset has a dimmer quiet colour than the colours as they ship).
+const PRESETS = [['as shipped', null], ['TM Default', '#0e1b33', '#f26419'], ['Light', '#f4f6fa', '#f26419'], ['Graphite', '#1b1d22', '#4a9eff'], ['Slate', '#141a33', '#7b5cff'],
+  ['Emerald', '#0f2420', '#16c784'], ['Crimson', '#241014', '#ff4d4f'], ['Paper', '#faf9f6', '#2f6df6'], ['Oaklands', '#f5f7f4', '#0a7f39']]
+  .map(([name, bg, accent]) => [name, bg ? { brand: '', accent, bg } : null]);
+for (const [tone, theme] of PRESETS) {
+  it('contrast (' + tone + '): the quiet lines on tinted cards and the "Leave out" link are 4.5 to 1 or better', async (t) => {
+    // The wait strip's second line.
+    let p = await boot(t, { theme, status: over(S_BEFORE, { reading: EV.settling.reading }) });
+    await p.open();
+    await p.b('Stop').waitFor();
+    let got = await contrastOf(p.page, '#lsBody .ls-wait__sub');
+    assert.ok(got.length > 0, 'the line is on screen');
+    // The muted lines on the green and amber cards, and the link beside "Goes on the customer report".
+    p = await boot(t, { theme, status: S_RESTART });
+    await p.open();
+    await p.b('Restart now').waitFor();
+    got = got.concat(await contrastOf(p.page, '#lsBody .ls-sum .muted'));
+    p = await boot(t, { theme, status: S_RESULT });
+    await p.open();
+    await p.b('Leave out').waitFor();
+    const link = await contrastOf(p.page, '#lsBody .ls-onrep .job-link');
+    assert.equal(link.length, 1);
+    got = got.concat(link, await contrastOf(p.page, '#lsBody .ls-sum .muted'));
+    assert.ok(got.length >= 3, 'each kind was measured');
+    assert.deepEqual(got.filter((x) => x.ratio < 4.5), []);
+  });
+}
+
+// 820 by 420 with the trial banner showing stands for the smallest window the app allows (820 by 540)
+// with a job running: there the header wraps and the job bar sits under it, which leaves the tab about
+// 370 px, less than the page heading and the bar need between them.
+for (const [w, h] of [[820, 420], [820, 540], [1240, 940]]) {
+  it('the pinned Apply bar ends inside the window at ' + w + ' by ' + h, async (t) => {
+    const p = await boot(t, { status: S_CHANGES, width: w, height: h });
+    await p.open();
+    await p.b('Apply 6 changes').waitFor();
+    if (h < 540) await p.set(() => { document.getElementById('licBanner').hidden = false; document.getElementById('licBannerText').textContent = 'Trial - 8 days left.'; });
+    const at = () => p.set(() => {
+      const m = document.getElementById('appMain').getBoundingClientRect();
+      const b = document.querySelector('#lsBody .ls-pin').getBoundingClientRect();
+      const g = document.querySelector('#lsBody [data-ls-key="apply"]').getBoundingClientRect();
+      return { over: Math.round(b.bottom - Math.min(m.bottom, window.innerHeight)), button: Math.round(g.bottom - Math.min(m.bottom, window.innerHeight)) };
+    });
+    // With the list at the top, and scrolled to its end.
+    let a = await at();
+    assert.ok(a.over <= 0, 'at the top the bar ends ' + a.over + ' px below the window');
+    await p.set(() => { const el = document.getElementById('appMain'); el.scrollTop = el.scrollHeight; });
+    await p.page.waitForTimeout(80);
+    a = await at();
+    assert.ok(a.over <= 0, 'at the end the bar ends ' + a.over + ' px below the window');
+  });
+}

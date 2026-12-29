@@ -35,6 +35,10 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# TM Toolset reads this script's output as UTF-8. Without this line Windows
+# PowerShell writes it in the PC's own code page, and a start-up program's name
+# with an accent or a (R) sign in it would come back changed.
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
 
 # ---- the fixed lists ----------------------------------------------------------
 
@@ -46,6 +50,13 @@ $script:LsIdRe = '^ls-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$'
 $script:LsTaskRe = '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
 $script:LsOffBytes = '030000000000000000000000'
 $script:LsRestoreName = 'TM Toolset: before low-spec changes'
+# Who may own, and who may write to, the undo records and their folder:
+# Administrators and Windows itself (SYSTEM). Nobody else.
+$script:LsTrusted = @('S-1-5-32-544', 'S-1-5-18')
+# Any right that changes a file or folder, its contents, its permissions or its
+# owner: write data, append, write attributes (both kinds), delete, delete
+# children, change permissions, take ownership, and the two "generic" forms.
+$script:LsWriteMask = [long]1343029590
 
 # Settings TM Toolset may change. scope: machine = all users, user = the person at the screen.
 $script:LsFixed = @(
@@ -119,6 +130,23 @@ function Reg-Get([string]$Root, [string]$Sub, [string]$Name) {
         return @{ t = 'bin'; d = (([byte[]]$raw | ForEach-Object { $_.ToString('x2') }) -join '') }
       }
       return @{ t = 'other' }
+    } finally { $key.Close() }
+  } finally { $base.Close() }
+}
+
+# Text exactly as Windows holds it: plain text, or text with %NAMES% in it (not
+# filled in). $null when it is not there or is not text. Read only.
+function Reg-GetText([string]$Root, [string]$Sub, [string]$Name) {
+  $base = Open-LsBase $Root
+  try {
+    $key = $base.OpenSubKey($Sub, $false)
+    if ($null -eq $key) { return $null }
+    try {
+      $hit = @($key.GetValueNames() | Where-Object { $_ -ieq $Name })
+      if ($hit.Count -eq 0) { return $null }
+      $kind = $key.GetValueKind($Name)
+      if ($kind -ne [Microsoft.Win32.RegistryValueKind]::String -and $kind -ne [Microsoft.Win32.RegistryValueKind]::ExpandString) { return $null }
+      return [string]$key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
     } finally { $key.Close() }
   } finally { $base.Close() }
 }
@@ -358,6 +386,10 @@ function Test-LsRecord($o) {
       # What we set must be what this file sets: an edited "a" cannot make put back write something else.
       for ($i = 0; $i -lt @($f.vals).Count; $i++) {
         if (-not (Test-LsSame (ConvertTo-LsVal @($r.vals)[$i].a) @{ t = $f.vals[$i].t; d = $f.vals[$i].d })) { return 'row' }
+        # What it was before: not there at all, or a value of this setting's own
+        # kind. An edited "b" cannot make put back write any other kind of value.
+        $bv = ConvertTo-LsVal @($r.vals)[$i].b
+        if ($bv.t -cne 'none' -and $bv.t -cne $f.vals[$i].t) { return 'row' }
       }
     } elseif ($kind -ceq 'startup') {
       if ($r.place -isnot [string]) { return 'row' }
@@ -445,6 +477,54 @@ function Get-LsExePath([string]$Cmd) {
   $m = [regex]::Match($c, '^(.*?\.(exe|com|bat|cmd|scr))(\s|$)', 'IgnoreCase')
   if ($m.Success) { return $m.Groups[1].Value }
   return ''
+}
+
+# The program a start-up command really starts, for matching against what is
+# running. Discord, Slack and classic Teams start as
+#   Update.exe --processStart Discord.exe
+# so the name after --processStart is the one to look for. Name only, lower case.
+function Get-LsRunLeaf([string]$Cmd) {
+  if ([string]::IsNullOrWhiteSpace($Cmd)) { return '' }
+  $m = [regex]::Match($Cmd, '--processStart(?:AndWait)?[\s=]+"?([^"\s\\/:*?<>|]{1,64}\.exe)', 'IgnoreCase')
+  if ($m.Success) { return $m.Groups[1].Value.ToLowerInvariant() }
+  return (Get-LsExeLeaf $Cmd)
+}
+
+# Is one of Windows Update's own installers running? (The same names the idle
+# reading watches for.) $Procs: @(@{ n = name, lower case, no ".exe" })
+function Test-LsUpdating($Procs) {
+  $names = @('tiworker', 'trustedinstaller', 'mousocoreworker', 'usoclient', 'wuauclt', 'dismhost', 'musnotification', 'sihclient')
+  foreach ($p in @($Procs)) { if ($null -ne $p -and $names -contains [string]$p.n) { return $true } }
+  return $false
+}
+
+# How Windows last started, from its own record (Kernel-Boot event 27):
+# 0 a restart or a start from fully off, 1 a Fast Startup power-on, 2 woken from
+# hibernation. The record must be from this start or later: after a Fast Startup
+# power-on Windows goes on reporting the older start time, so "close to the
+# start time" would miss it. $null when there is no usable record.
+function Select-LsBootType($EventAt, $EventType, $BootAt) {
+  if ($null -eq $EventAt -or $null -eq $BootAt -or $null -eq $EventType) { return $null }
+  if ($EventAt -lt $BootAt.AddSeconds(-300)) { return $null }
+  $bt = -1
+  try { $bt = [int]$EventType } catch { return $null }
+  if ($bt -ge 0 -and $bt -le 2) { return $bt }
+  return $null
+}
+
+# Can only administrators and Windows itself change this file or folder?
+# $Sec: @{ owner = account number; link = is it a link to somewhere else;
+#          rules = @(@{ sid; allow; rights }) }  (from Get-LsSecurity)
+function Test-LsLocked($Sec) {
+  if ($null -eq $Sec) { return $false }
+  if ($Sec.link) { return $false }
+  if ($script:LsTrusted -cnotcontains [string]$Sec.owner) { return $false }
+  foreach ($r in @($Sec.rules)) {
+    if ($null -eq $r -or -not $r.allow) { continue }
+    if ($script:LsTrusted -ccontains [string]$r.sid) { continue }
+    if (([long]$r.rights -band $script:LsWriteMask) -ne 0) { return $false }
+  }
+  return $true
 }
 
 # Windows' on/off entry for a start-up item: no entry, or an even first byte, means on.
@@ -573,34 +653,97 @@ function New-LsRestorePoint {
   }
 }
 
-# The undo records' folder: only administrators and Windows itself can write to it.
+# The undo records' folder: only administrators and Windows itself can write to
+# it, and the same goes for the folder it is in. A standard user can make
+# folders in ProgramData, so neither folder is trusted just for being there:
+# who owns it and who may write to it are checked every time a record is read.
 function Get-LsFolder { return (Join-Path $env:ProgramData 'TM Toolset\lowspec') }
 
-function New-LsFolder {
-  $dir = Get-LsFolder
-  if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+# Windows only: who owns a file or folder, and who may do what to it.
+function Get-LsSecurity([string]$Path) {
+  $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+  $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+  $rules = @()
+  foreach ($r in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
+    $rules += @{ sid = [string]$r.IdentityReference.Value; allow = ("$($r.AccessControlType)" -eq 'Allow'); rights = [long][int]$r.FileSystemRights }
+  }
+  return @{
+    owner = [string]$acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    link = [bool]($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)
+    rules = $rules
+  }
+}
+
+# Windows only: is this path a link to somewhere else (a junction or a symbolic link)?
+function Test-LsIsLink([string]$Path) {
+  if (-not (Test-Path -LiteralPath $Path)) { return $false }
+  $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+  return [bool]($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)
+}
+
+# Windows only: administrators and Windows full control, users read only, nothing inherited.
+function Set-LsFolderLock([string]$Path) {
   $acl = New-Object System.Security.AccessControl.DirectorySecurity
   $acl.SetAccessRuleProtection($true, $false)
   $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
   $none = [System.Security.AccessControl.PropagationFlags]::None
-  foreach ($who in @('S-1-5-32-544', 'S-1-5-18')) {
+  foreach ($who in $script:LsTrusted) {
     $id = New-Object System.Security.Principal.SecurityIdentifier($who)
     $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($id, 'FullControl', $inherit, $none, 'Allow')))
   }
   $users = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-545')
   $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($users, 'ReadAndExecute', $inherit, $none, 'Allow')))
   $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')))
-  Set-Acl -LiteralPath $dir -AclObject $acl
+  Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
+# Windows only: a record is owned by the Administrators group, whoever ran TM Toolset.
+function Set-LsFileOwner([string]$Path) {
+  $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+  if ($script:LsTrusted -ccontains [string]$acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value) { return }
+  $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')))
+  Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
+# Both folders are real folders (not links to somewhere else), owned by
+# administrators or Windows, and nobody else can write to them.
+function Test-LsFolderSafe {
+  $dir = Get-LsFolder
+  foreach ($p in @((Split-Path -Parent $dir), $dir)) {
+    $sec = $null
+    try { $sec = Get-LsSecurity $p } catch { return $false }
+    if (-not (Test-LsLocked $sec)) { return $false }
+  }
+  return $true
+}
+
+# Makes and locks both folders. A link in place of either is refused before
+# anything is set on it, so the lock can never land on some other folder.
+function New-LsFolder {
+  $dir = Get-LsFolder
+  foreach ($p in @((Split-Path -Parent $dir), $dir)) {
+    if (Test-LsIsLink $p) { throw 'The undo folder is a link.' }
+    if (-not (Test-Path -LiteralPath $p -PathType Container)) { New-Item -ItemType Directory -Path $p | Out-Null }
+    Set-LsFolderLock $p
+    if (Test-LsIsLink $p) { throw 'The undo folder is a link.' }
+  }
+  if (-not (Test-LsFolderSafe)) { throw 'The undo folder could not be locked.' }
   return $dir
 }
 
+# The new copy is written out in full and flushed to the drive, then swapped in
+# for the old one in a single step: there is never a moment with no record.
 function Save-LsRecord($Rec) {
   $dir = Get-LsFolder
   $file = Join-Path $dir ($Rec.id + '.json')
   $tmp = $file + '.new'
-  [System.IO.File]::WriteAllText($tmp, (ConvertTo-LsJson $Rec), (New-Object System.Text.UTF8Encoding($false)))
-  if (Test-Path -LiteralPath $file) { [System.IO.File]::Delete($file) }
-  [System.IO.File]::Move($tmp, $file)
+  $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes((ConvertTo-LsJson $Rec))
+  $fs = New-Object System.IO.FileStream($tmp, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+  try { $fs.Write($bytes, 0, $bytes.Length); $fs.Flush($true) } finally { $fs.Dispose() }
+  Set-LsFileOwner $tmp
+  # [NullString]::Value, not $null: PowerShell would hand .NET an empty text for
+  # $null, and Replace refuses an empty name for the spare copy it is not asked to keep.
+  if ([System.IO.File]::Exists($file)) { [System.IO.File]::Replace($tmp, $file, [NullString]::Value) } else { [System.IO.File]::Move($tmp, $file) }
 }
 
 function Remove-LsRecord($Rec) {
@@ -608,14 +751,20 @@ function Remove-LsRecord($Rec) {
   if (Test-Path -LiteralPath $file) { [System.IO.File]::Delete($file) }
 }
 
-# One record by its id. The id is checked, and the file is always inside our folder.
-function Read-LsRecord([string]$Id) {
+# One record by its id. The id is checked, and the file is always inside our
+# folder. A record is only believed when the folder, the folder it is in and the
+# file itself could have been written by nobody but an administrator or Windows.
+function Read-LsRecord([string]$Id, [switch]$FolderChecked) {
   if ($Id -cnotmatch $script:LsIdRe) { return @{ error = 'id' } }
+  if (-not $FolderChecked -and -not (Test-LsFolderSafe)) { return @{ error = 'folder' } }
   $file = Join-Path (Get-LsFolder) ($Id + '.json')
   if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return @{ error = 'missing' } }
   $info = Get-Item -LiteralPath $file -Force
   if ($info.Length -gt $script:LsMaxFile) { return @{ error = 'size' } }
   if ($info.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { return @{ error = 'link' } }
+  $sec = $null
+  try { $sec = Get-LsSecurity $file } catch { return @{ error = 'owner' } }
+  if (-not (Test-LsLocked $sec)) { return @{ error = 'owner' } }
   $r = Read-LsRecordText ([System.IO.File]::ReadAllText($file))
   if ($r.record -and $r.record.id -cne $Id) { return @{ error = 'id' } }
   return $r
@@ -626,8 +775,10 @@ function Get-LsRecords {
   $out = @()
   $dir = Get-LsFolder
   if (-not (Test-Path -LiteralPath $dir)) { return $out }
+  # A folder somebody else could have written to holds nothing TM Toolset will act on.
+  if (-not (Test-LsFolderSafe)) { return $out }
   foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter 'ls-*.json' -File -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 50)) {
-    $r = Read-LsRecord ($f.BaseName)
+    $r = Read-LsRecord ($f.BaseName) -FolderChecked
     if ($r.record) { $out += @{ id = $r.record.id; at = $r.record.at; state = $r.record.state; rows = @($r.record.rows).Count } }
   }
   return $out
@@ -703,7 +854,7 @@ function Get-LsStartup([string]$Sid, $Procs) {
           foreach ($n in @($l.values)) {
             if (-not (Test-LsName $n)) { continue }
             $cmd = Get-LsCommand $root ($pre + $p.run) $n
-            $entries += @{ name = $n; exe = (Get-LsExeLeaf $cmd); path = (Get-LsExePath $cmd) }
+            $entries += @{ name = $n; exe = (Get-LsExeLeaf $cmd); path = (Get-LsExePath $cmd); proc = (Get-LsRunLeaf $cmd) }
           }
         }
       } else {
@@ -711,7 +862,7 @@ function Get-LsStartup([string]$Sid, $Procs) {
           if (-not (Test-LsName $f.name)) { continue }
           $leaf = ''
           if ($f.target) { $leaf = (($f.target -split '[\\/]')[-1]).ToLowerInvariant() }
-          $entries += @{ name = $f.name; exe = $leaf; path = $f.target }
+          $entries += @{ name = $f.name; exe = $leaf; path = $f.target; proc = $leaf }
         }
       }
     } catch { continue }
@@ -720,7 +871,9 @@ function Get-LsStartup([string]$Sid, $Procs) {
       try { $val = Reg-Get $root ($pre + $p.ok) $e.name } catch { }
       $info = Get-LsFileInfo ([Environment]::ExpandEnvironmentVariables([string]$e.path))
       $ws = 0; $running = $false; $count = 0
-      $pn = ($e.exe -replace '\.exe$', '')
+      # The program to look for among those running. Not known: it is not measured, and nothing is claimed.
+      $pn = ''
+      if ([string]$e.proc -match '\.exe$') { $pn = ([string]$e.proc -replace '\.exe$', '') }
       if ($pn -ne '') {
         foreach ($pr in @($Procs)) { if ($pr.n -eq $pn) { $running = $true; $count++; $ws += $pr.ws } }
       }
@@ -729,7 +882,7 @@ function Get-LsStartup([string]$Sid, $Procs) {
       $out += [ordered]@{
         place = $p.place; scope = $p.scope; name = $e.name; label = $label; exe = $e.exe
         company = (Limit-LsText $info.company 60); on = (Test-LsStartupOn $val); known = ($val.t -eq 'none' -or ($val.t -eq 'bin' -and ([string]$val.d).Length -eq 24))
-        running = $running; procs = $count; wsMB = [Math]::Round($ws / 1MB)
+        running = $running; procs = $count; wsMB = [Math]::Round($ws / 1MB); measured = ($pn -ne '')
       }
     }
   }
@@ -790,8 +943,9 @@ function Get-LsOneDrive([string]$Sid) {
   $map = @{ desktop = 'Desktop'; documents = 'Personal'; pictures = 'My Pictures' }
   foreach ($k in @('desktop', 'documents', 'pictures')) {
     try {
-      $v = Reg-Get 'HKU' $sub $map[$k]
-      if ($v.t -eq 'sz') { $r[$k] = [bool]($v.d -match '(?i)\\OneDrive( - [^\\]*)?(\\|$)') }
+      # Windows keeps these as text with %USERPROFILE% in it, so they are read as text of either kind.
+      $v = Reg-GetText 'HKU' $sub $map[$k]
+      if ($null -ne $v -and $v -ne '') { $r[$k] = [bool]($v -match '(?i)\\OneDrive( - [^\\]*)?(\\|$)') }
     } catch { }
   }
   return $r
@@ -819,7 +973,7 @@ $script:LsUsing = @(
   @{ id = 'chrome-bg'; names = @('chrome') },
   @{ id = 'app-copilot'; names = @('copilot') },
   @{ id = 'app-teams'; names = @('ms-teams') },
-  @{ id = 'app-teams-old'; names = @('teams') },
+  @{ id = 'app-teams-old'; names = @('msteams') },
   @{ id = 'app-phonelink'; names = @('phoneexperiencehost', 'yourphone') }
 )
 function Get-LsUsing($Procs) {
@@ -947,7 +1101,15 @@ function Invoke-LsApply($Plan, $Ctx) {
     } catch { }
     if ($failed -ne '') {
       # No restore point: stop here, with nothing changed.
-      try { if ($restore.switchedOn) { Set-LsSystemRestore $false; $restore.switchedOn = $false; $rec.restore.switchedOn = $false } } catch { }
+      # System Restore goes off again only where TM Toolset really switched it on
+      # AND Windows had said it was off. Where Windows did not say, it is left on:
+      # switching it off deletes every restore point the customer has.
+      if ($restore.switchedOn -and $restore.wasOn -eq $false) {
+        try { Set-LsSystemRestore $false; $restore.switchedOn = $false } catch { }
+      }
+      # The record says what is true now: "switched on" stays only when it was
+      # switched on, was known to be off before, and could not be switched off again.
+      $rec.restore.switchedOn = [bool]($restore.switchedOn -and $restore.wasOn -eq $false)
       $restore.error = 'failed'
       try { if (-not $rec.restore.switchedOn -and -not $rec.restore.freqSet) { Remove-LsRecord $rec } else { $rec.rows = @(); Save-LsRecord $rec } } catch { }
       Step @{ c = 'rp-failed' }
@@ -977,15 +1139,30 @@ function Invoke-LsApply($Plan, $Ctx) {
       $results += [ordered]@{ id = $w.id; result = 'done'; why = '' }
       Step @{ c = 'row'; id = $w.id; r = 'done' }
     } else {
+      # Put back what was written, and read each one back: is it as it was before?
+      $stuck = $false
       foreach ($n in $written) {
         $i = $w.items[$n]
-        try { Write-LsVal $i @($w.row.vals)[$n].b } catch { }
+        $was = @($w.row.vals)[$n].b
+        try { Write-LsVal $i $was } catch { }
+        $cur = $null
+        try { $cur = ConvertTo-LsVal (Reg-Get $i.root $i.sub $i.name) } catch { $cur = $null }
+        if (-not (Test-LsSame $cur $was)) { $stuck = $true }
       }
-      if ($w.row.madeKey) { try { Reg-DelKeyIfEmpty $w.items[0].root $w.items[0].sub } catch { } }
-      $rec.rows = @($rec.rows | Where-Object { -not [object]::ReferenceEquals($_, $w.row) })
-      try { Save-LsRecord $rec } catch { }
-      $results += [ordered]@{ id = $w.id; result = 'refused'; why = 'windows' }
-      Step @{ c = 'row'; id = $w.id; r = 'refused' }
+      if ($stuck) {
+        # Windows took part of the change and would not give it back. The row
+        # stays in the record, so "Put everything back" can try again, and it is
+        # reported as part-changed, never as "nothing was changed".
+        try { Save-LsRecord $rec } catch { }
+        $results += [ordered]@{ id = $w.id; result = 'refused'; why = 'part' }
+        Step @{ c = 'row'; id = $w.id; r = 'refused' }
+      } else {
+        if ($w.row.madeKey) { try { Reg-DelKeyIfEmpty $w.items[0].root $w.items[0].sub } catch { } }
+        $rec.rows = @($rec.rows | Where-Object { -not [object]::ReferenceEquals($_, $w.row) })
+        try { Save-LsRecord $rec } catch { }
+        $results += [ordered]@{ id = $w.id; result = 'refused'; why = 'windows' }
+        Step @{ c = 'row'; id = $w.id; r = 'refused' }
+      }
     }
   }
   $kept = @($rec.rows).Count
@@ -1063,11 +1240,16 @@ function Invoke-LsPutBack($Rec, $Ctx) {
       } catch { $restore.systemRestore = 'left' }
     }
   }
-  $Rec.state = 'back'
-  $Rec.backAt = (Get-LsUnix $Ctx.now)
+  # A row left because its person is signed out, or because Windows refused, can
+  # still go back another time: the record stays open, so it is offered again.
+  $again = @($out | Where-Object { $_.result -ceq 'left' -and ($_.why -ceq 'signed-out' -or $_.why -ceq 'windows') }).Count
   $saved = $true
-  try { Save-LsRecord $Rec } catch { $saved = $false }
-  return [ordered]@{ ok = $true; id = $Rec.id; at = $Rec.at; rows = @($out); restore = $restore; saved = $saved }
+  if ($again -eq 0) {
+    $Rec.state = 'back'
+    $Rec.backAt = (Get-LsUnix $Ctx.now)
+    try { Save-LsRecord $Rec } catch { $saved = $false }
+  }
+  return [ordered]@{ ok = $true; id = $Rec.id; at = $Rec.at; rows = @($out); restore = $restore; saved = $saved; state = $Rec.state }
 }
 
 # After the restart: is each change still set, and did the programs stay away?
@@ -1088,7 +1270,21 @@ function Invoke-LsCheck($Rec, $Procs) {
     }
     if ($r.kind -ceq 'startup') {
       if ($null -eq $startup) { try { $startup = @(Get-LsStartup $Rec.sid $Procs) } catch { $startup = @() } }
-      foreach ($e in $startup) { if ($e.place -ceq $r.place -and $e.name -ceq $r.name) { $ref.running = [bool]$e.running; $ref.label = $e.label } }
+      foreach ($e in $startup) {
+        if ($e.place -ceq $r.place -and $e.name -ceq $r.name) {
+          # Not measured (the program's file name is not known): nothing is claimed either way.
+          if ($e.measured) { $ref.running = [bool]$e.running }
+          $ref.label = $e.label
+        }
+      }
+    } elseif ($r.kind -ceq 'app') {
+      foreach ($u in $script:LsUsing) {
+        if ($u.id -ceq ('app-' + $r.app)) {
+          $n = 0
+          foreach ($p in @($Procs)) { if ($u.names -contains $p.n) { $n++ } }
+          $ref.running = ($n -gt 0)
+        }
+      }
     } elseif ($r.kind -ceq 'fixed') {
       $names = @()
       if ($r.id -ceq 'widgets') { $names = @('widgets', 'widgetservice') }
@@ -1174,7 +1370,7 @@ function Get-LsFacts {
 }
 
 function Get-LsFair {
-  $r = [ordered]@{ ok = $true; sid = $null; signInAt = $null; bootAt = $null; bootType = $null; people = $null; browsers = $null; startupOn = $null; startupTotal = $null; startSec = $null; pendingRestart = $null; nowAt = $null }
+  $r = [ordered]@{ ok = $true; sid = $null; signInAt = $null; bootAt = $null; bootType = $null; people = $null; browsers = $null; startupOn = $null; startupTotal = $null; startSec = $null; pendingRestart = $null; updating = $null; nowAt = $null }
   $epoch = [datetime]'1970-01-01T00:00:00Z'
   $epoch = $epoch.ToUniversalTime()
   $r.nowAt = [long]([datetime]::UtcNow - $epoch).TotalMilliseconds
@@ -1185,14 +1381,11 @@ function Get-LsFair {
   try { $boot = ([datetime](Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime).ToUniversalTime(); $r.bootAt = [long]($boot - $epoch).TotalMilliseconds } catch { }
   try {
     $ev = Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-Boot'; Id = 27 } -MaxEvents 1 -ErrorAction Stop
-    if ($null -ne $boot -and $ev -and [Math]::Abs(($ev.TimeCreated.ToUniversalTime() - $boot).TotalSeconds) -le 300) {
-      $bt = [int]$ev.Properties[0].Value
-      if ($bt -ge 0 -and $bt -le 2) { $r.bootType = $bt }
-    }
+    if ($ev) { $r.bootType = Select-LsBootType $ev.TimeCreated.ToUniversalTime() $ev.Properties[0].Value $boot }
   } catch { }
   $r.people = Get-LsPeople
   $procs = @()
-  try { $procs = @(Get-LsProcs); $r.browsers = @(Get-LsBrowsers $procs) } catch { }
+  try { $procs = @(Get-LsProcs); $r.browsers = @(Get-LsBrowsers $procs); $r.updating = (Test-LsUpdating $procs) } catch { }
   try {
     if ($r.sid) {
       $su = @(Get-LsStartup $r.sid @())

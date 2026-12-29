@@ -148,8 +148,9 @@ Fake-Put 'HKLM' 'SOFTWARE\\Policies\\Microsoft\\Dsh' 'AllowNewsAndInterests' @{ 
 Fake-Put 'HKLM' 'SOFTWARE\\Policies\\Microsoft\\Edge' 'StartupBoostEnabled' @{ t = 'dword'; d = 0 }
 Fake-Put 'HKLM' 'SOFTWARE\\Policies\\Microsoft\\Edge' 'HomepageLocation' @{ t = 'sz'; d = 'https://example.org' }
 $shell = $sid + '\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders'
-Fake-Put 'HKU' $shell 'Desktop' @{ t = 'sz'; d = 'C:\\Users\\${PLANTED.account}\\OneDrive\\Desktop' }
-Fake-Put 'HKU' $shell 'Personal' @{ t = 'sz'; d = '%USERPROFILE%\\Documents' }
+# As Windows keeps them: text with %USERPROFILE% in it (REG_EXPAND_SZ).
+Fake-Put 'HKU' $shell 'Desktop' @{ t = 'esz'; d = '%USERPROFILE%\\OneDrive\\Desktop' }
+Fake-Put 'HKU' $shell 'Personal' @{ t = 'esz'; d = '%USERPROFILE%\\Documents' }
 $procs = @(@{ n = 'spotify'; ws = 300MB; win = $false; sess = 1 }, @{ n = 'spotify'; ws = 10MB; win = $false; sess = 1 }, @{ n = 'msedge'; ws = 200MB; win = $false; sess = 1 }, @{ n = 'chrome'; ws = 500MB; win = $true; sess = 1 }, @{ n = 'widgets'; ws = 150MB; win = $false; sess = 1 })
 $r = [ordered]@{}
 $r.startup = @(Get-LsStartup $sid $procs)
@@ -179,4 +180,91 @@ Out-Test $r`);
   assert.deepStrictEqual(out.browsers.map((b) => [b.exe, b.procs, b.windows]), [['msedge', 1, 0], ['chrome', 1, 1]]);
   assert.deepStrictEqual(out.using, ['widgets:1:150', 'feeds:1:150', 'edge-bg:1:200', 'chrome-bg:1:500']);
   assert.strictEqual(out.noUser, 0);
+});
+
+// ---- from the three reviews ----
+
+test('OneDrive folders are read as Windows keeps them (text with %USERPROFILE% in it), so OneDrive can be offered', { skip }, () => {
+  const { out } = runPs(`
+$sid = $global:Sid
+Fake-MakeKey 'HKU' $sid
+$shell = $sid + '\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders'
+Fake-Put 'HKU' $shell 'Desktop' @{ t = 'esz'; d = '%USERPROFILE%\\Desktop' }
+Fake-Put 'HKU' $shell 'Personal' @{ t = 'esz'; d = '%USERPROFILE%\\Documents' }
+Fake-Put 'HKU' $shell 'My Pictures' @{ t = 'esz'; d = '%USERPROFILE%\\Pictures' }
+$r = [ordered]@{}
+$r.plain = Get-LsOneDrive $sid
+Fake-Put 'HKU' $shell 'Personal' @{ t = 'esz'; d = '%USERPROFILE%\\OneDrive - Rowan Ltd\\Documents' }
+Fake-Put 'HKU' $shell 'My Pictures' @{ t = 'sz'; d = 'D:\\OneDrive\\Pictures' }
+$r.kept = Get-LsOneDrive $sid
+Fake-Put 'HKU' $shell 'Desktop' @{ t = 'dword'; d = 1 }
+$r.odd = (Get-LsOneDrive $sid).desktop
+# Reg-Get, which the changes use, still hands back nothing usable for that kind of text.
+$r.regGet = (Reg-Get 'HKU' $shell 'Personal').t
+Out-Test $r`);
+  assert.deepStrictEqual(out.plain, { desktop: false, documents: false, pictures: false }, 'none kept in OneDrive: OneDrive may be offered');
+  assert.deepStrictEqual(out.kept, { desktop: false, documents: true, pictures: true });
+  assert.strictEqual(out.odd, null, 'not text: not known');
+  assert.strictEqual(out.regGet, 'other');
+});
+
+test('how Windows started: a Fast Startup power-on is told from a restart even though the start time does not move', { skip }, () => {
+  const { out } = runPs(`
+$boot = [datetime]::new(2026, 12, 29, 9, 0, 0, [DateTimeKind]::Utc)
+$r = [ordered]@{}
+$r.restart = Select-LsBootType $boot.AddSeconds(8) 0 $boot
+# Restarted at 09:00, shut down, switched on at 09:20: Windows still reports 09:00 as the start.
+$r.fast = Select-LsBootType $boot.AddMinutes(20) 1 $boot
+$r.hibernate = Select-LsBootType $boot.AddHours(3) 2 $boot
+$r.justBefore = Select-LsBootType $boot.AddSeconds(-40) 0 $boot
+$r.old = $null -eq (Select-LsBootType $boot.AddDays(-2) 1 $boot)
+$r.odd = $null -eq (Select-LsBootType $boot.AddSeconds(5) 9 $boot)
+$r.noEvent = $null -eq (Select-LsBootType $null 0 $boot)
+$r.noBoot = $null -eq (Select-LsBootType $boot 0 $null)
+Out-Test $r`);
+  assert.deepStrictEqual(out, { restart: 0, fast: 1, hibernate: 2, justBefore: 0, old: true, odd: true, noEvent: true, noBoot: true });
+});
+
+test('the program a start-up command really starts: the name after --processStart, else the file itself', { skip }, () => {
+  const { out } = runPs(`
+Out-Test @(
+  (Get-LsRunLeaf '"C:\\Users\\${PLANTED.account}\\AppData\\Local\\Discord\\Update.exe" --processStart Discord.exe'),
+  (Get-LsRunLeaf 'C:\\Users\\${PLANTED.account}\\AppData\\Local\\Microsoft\\Teams\\Update.exe --processStart "Teams.exe" --process-start-args "--system-initiated"'),
+  (Get-LsRunLeaf '"C:\\Users\\${PLANTED.account}\\AppData\\Local\\slack\\Update.exe" --processStart "..\\\\evil\\\\x.exe"'),
+  (Get-LsRunLeaf '"${PLANTED.path}" --autostart'),
+  (Get-LsRunLeaf '')
+)`);
+  assert.deepStrictEqual(out, ['discord.exe', 'teams.exe', 'update.exe', 'spotify.exe', '']);
+});
+
+test('who may write: only administrators and Windows; reading alone is fine for everyone else', { skip }, () => {
+  const { out } = runPs(`
+$full = 2032127; $read = 1179817
+$a = @{ sid = 'S-1-5-32-544'; allow = $true; rights = $full }
+$s = @{ sid = 'S-1-5-18'; allow = $true; rights = $full }
+function L($owner, $rules, $link) { return (Test-LsLocked @{ owner = $owner; link = [bool]$link; rules = @($rules) }) }
+$r = [ordered]@{}
+$r.ours = L 'S-1-5-32-544' @($a, $s, @{ sid = 'S-1-5-32-545'; allow = $true; rights = $read })
+$r.system = L 'S-1-5-18' @($a, $s)
+$r.userOwner = L '${SID}' @($a, $s)
+$r.link = L 'S-1-5-32-544' @($a, $s) $true
+$r.usersWrite = L 'S-1-5-32-544' @($a, @{ sid = 'S-1-5-32-545'; allow = $true; rights = 2 })
+$r.usersAppend = L 'S-1-5-32-544' @($a, @{ sid = 'S-1-5-11'; allow = $true; rights = 4 })
+$r.usersDelete = L 'S-1-5-32-544' @($a, @{ sid = 'S-1-5-32-545'; allow = $true; rights = 65536 })
+$r.usersPerms = L 'S-1-5-32-544' @($a, @{ sid = 'S-1-5-32-545'; allow = $true; rights = 262144 })
+$r.usersOwner = L 'S-1-5-32-544' @($a, @{ sid = 'S-1-5-32-545'; allow = $true; rights = 524288 })
+$r.creatorAll = L 'S-1-5-32-544' @($a, @{ sid = 'S-1-3-0'; allow = $true; rights = 268435456 })
+$r.everyoneFull = L 'S-1-5-32-544' @(@{ sid = 'S-1-1-0'; allow = $true; rights = $full })
+$r.denyOnly = L 'S-1-5-32-544' @($a, @{ sid = 'S-1-5-32-545'; allow = $false; rights = $full })
+$r.nothing = Test-LsLocked $null
+Out-Test $r`);
+  assert.deepStrictEqual(out, { ours: true, system: true, userOwner: false, link: false, usersWrite: false, usersAppend: false, usersDelete: false, usersPerms: false, usersOwner: false, creatorAll: false, everyoneFull: false, denyOnly: true, nothing: false });
+});
+
+test('the script tells Windows PowerShell to write UTF-8 before it writes anything, so a name with an accent comes back whole', () => {
+  const src = fs.readFileSync(SCRIPT, 'utf8');
+  const at = src.indexOf('[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false');
+  assert.ok(at > 0, 'the output encoding is set');
+  const first = Math.min(...['Out-Ls (', '[Console]::Error.WriteLine', 'ConvertTo-Json'].map((w) => src.indexOf(w)).filter((i) => i > 0));
+  assert.ok(at < first, 'and set before the first thing that writes');
 });

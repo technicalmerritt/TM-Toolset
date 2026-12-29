@@ -477,6 +477,51 @@ test('the three steps tick from the engine\u2019s stage, and are still ticked af
   await p.clean('#jobLowSpec, #jobLowSpecChip, #jobHost .job-group, #jobHost .job-step');
 });
 
+test('the job bar on a low-spec step: no "Done" for work not yet done, and the bar does not jump ahead to the next low-spec step', { skip }, async (t) => {
+  const p = await boot(t);
+  await p.start('tuneup');
+  const bar = () => p.set(() => {
+    const b = document.getElementById('jobBar');
+    return { n: (b.querySelector('.jobbar__n') || {}).textContent || '', step: (b.querySelector('.jobbar__step strong') || {}).textContent || '', next: (b.querySelector('.jobbar__next') || {}).textContent || '', buttons: [...b.querySelectorAll('button')].map((x) => x.textContent) };
+  });
+  const first = (await p.plan()).steps[0].title;
+  // "Open" on step 6 goes to the Low-spec PC tab; the bar is about that step.
+  await p.page.locator('#jobHost [data-fkey="lowspec-before:open"]').click();
+  await p.page.waitForTimeout(200);
+  assert.equal(await p.tab(), 'lowspec');
+  let b = await bar();
+  assert.equal(b.step, 'Idle reading, before.');
+  assert.match(b.n, /^Step 6 of 21$/);
+  // The step ticks itself when the reading exists: the bar offers Skip, never a "Done" for a reading not taken.
+  assert.equal(b.buttons.includes('Skip'), true);
+  assert.deepEqual(b.buttons.filter((x) => /^Done/.test(x)), []);
+  // While the reading is under way the step list says so.
+  await p.main({ reading: { which: 'before', stage: 'settling' } });
+  await p.set(() => window.tmSelectTab('overview'));
+  await p.page.waitForTimeout(200);
+  assert.deepEqual(state(await p.plan()), [[false, 'Reading under way'], [false, ''], [false, '']]);
+  await p.main({ reading: { which: 'before', stage: 'restart-first' } });
+  assert.deepEqual(state(await p.plan()), [[false, 'Waiting for a restart'], [false, ''], [false, '']]);
+  await p.set(() => window.tmSelectTab('lowspec'));
+  // The reading is taken. Still on the Low-spec PC tab, the bar goes back to the first step
+  // not yet done: it does not jump over the rest of the job to "Low-spec changes".
+  await p.main({ stage: 'changes', before: { which: 'before', figures: H.before() }, reading: null });
+  await p.page.waitForTimeout(200);
+  assert.equal(await p.tab(), 'lowspec');
+  b = await bar();
+  assert.notEqual(b.step, 'Low-spec changes.');
+  assert.equal(b.step, first + '.');
+  assert.deepEqual(state(await p.plan()), [[true, 'Reading taken'], [false, ''], [false, '']]);
+  // Opened from its own step, "Low-spec changes" is what the bar is about, again without "Done".
+  await p.set(() => window.tmSelectTab('overview'));
+  await p.page.waitForTimeout(150);
+  await p.page.locator('#jobHost [data-fkey="lowspec-changes:open"]').click();
+  await p.page.waitForTimeout(200);
+  b = await bar();
+  assert.equal(b.step, 'Low-spec changes.');
+  assert.deepEqual(b.buttons.filter((x) => /^Done/.test(x)), []);
+});
+
 test('finished without figures, no change made, and a part fitted half way: each is said plainly', { skip }, async (t) => {
   const p = await boot(t);
   await p.start('tuneup');

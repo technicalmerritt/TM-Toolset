@@ -21,7 +21,7 @@ function rig(over) {
   const dir = o.dir || tmpDir();
   const env = Object.assign({
     uptimeSec: 5 * 60, idle: 100000, battery: false, jobs: false, job: null, machine: 'pc-one',
-    refuse: [], rpFails: false, edgeBackground: true, listOk: true, record: REC, checkRows: null, sameUser: true,
+    refuse: [], rpFails: false, edgeBackground: true, listOk: true, record: REC, checkRows: null, sameUser: true, shutdownExit: 0, applyNoAnswer: '', records: [], putback: null, restoreLeftOn: false,
   }, o.env || {});
   const seen = { events: [], runs: [], plans: [], logs: [], spawned: [], monitorOpen: 0, monitorClosed: 0 };
   let onSample = null;
@@ -41,7 +41,7 @@ function rig(over) {
     ],
     browsers: [{ exe: 'msedge', procs: 6, windows: 0, wsMB: 420 }],
     onedrive: { desktop: true, documents: true, pictures: true }, restore: { on: true, freeGB: 200 }, pendingRestart: false, people: 1,
-    records: [], using: [{ id: 'widgets', procs: 2, mb: 150 }],
+    records: env.records, using: [{ id: 'widgets', procs: 2, mb: 150 }],
   });
 
   async function runScript({ scriptArgs, onProgress }) {
@@ -60,9 +60,11 @@ function rig(over) {
       const plan = JSON.parse(Buffer.from(arg('-PlanB64'), 'base64').toString('utf8'));
       seen.plans.push(plan);
       onProgress(JSON.stringify({ c: 'record' }));
+      // Windows never answers: the script is stopped part way (with or without a record started).
+      if (env.applyNoAnswer) { if (env.applyNoAnswer === 'record') env.records = [{ id: env.record, at: Math.floor(t / 1000), state: 'open', rows: 2 }]; if (env.applyNoAnswer === 'blind') env.listOk = false; throw new Error('timed out'); }
       if (plan.restorePoint) {
         onProgress(JSON.stringify({ c: 'sr-already' }));
-        if (env.rpFails) { onProgress(JSON.stringify({ c: 'rp-failed' })); return { ok: true, record: null, rows: [], restore: { asked: true, made: false }, stopped: 'restore' }; }
+        if (env.rpFails) { onProgress(JSON.stringify({ c: 'rp-failed' })); return { ok: true, record: null, rows: [], restore: { asked: true, made: false, switchedOn: env.restoreLeftOn }, stopped: 'restore' }; }
         onProgress(JSON.stringify({ c: 'rp-made' }));
       }
       const rows = plan.rows.map((r) => {
@@ -70,7 +72,10 @@ function rig(over) {
         onProgress(JSON.stringify({ c: 'row', id: r.id, r: result }));
         return { id: r.id, result, why: result === 'refused' ? 'windows' : '' };
       });
-      return { ok: true, record: rows.some((r) => r.result === 'done') ? env.record : null, rows, restore: { asked: plan.restorePoint, made: plan.restorePoint }, stopped: '' };
+      const made = rows.some((r) => r.result === 'done');
+      // As on a real PC: the record is then on the PC, and the next list reports it.
+      if (made) env.records = [{ id: env.record, at: Math.floor(t / 1000), state: 'open', rows: rows.filter((r) => r.result === 'done').length }];
+      return { ok: true, record: made ? env.record : null, rows, restore: { asked: plan.restorePoint, made: plan.restorePoint }, stopped: '' };
     }
     if (mode === 'check') {
       return { ok: true, id: arg('-RecordId'), rows: env.checkRows || [
@@ -82,6 +87,12 @@ function rig(over) {
     }
     if (mode === 'attach') { seen.attached = JSON.parse(Buffer.from(arg('-PlanB64'), 'base64').toString('utf8')); return { ok: true }; }
     if (mode === 'putback') {
+      if (env.putback) {
+        const out = typeof env.putback === 'function' ? env.putback(arg('-RecordId'), t) : env.putback;
+        if (out && out.ok && out.state !== 'open') env.records = env.records.map((x) => Object.assign({}, x, { state: 'back' }));
+        return out;
+      }
+      env.records = env.records.map((x) => Object.assign({}, x, { state: 'back' }));
       return { ok: true, id: arg('-RecordId'), at: Math.floor(t / 1000) - 3600, rows: [
         { kind: 'startup', place: 'urun', name: 'Spotify', scope: 'user', result: 'left', why: 'on-again' },
         { kind: 'startup', place: 'urun', name: 'Steam', scope: 'user', result: 'back', why: '' },
@@ -105,7 +116,8 @@ function rig(over) {
     // A processor that is 6% busy between any two looks.
     os: { uptime: () => env.uptimeSec, totalmem: () => 3.9 * GIB, freemem: () => (env.freeGB || 0.7) * GIB, cpus: () => { cpuT.user += 6; cpuT.idle += 94; return [{ model: 'x', times: Object.assign({}, cpuT) }]; } },
     systemFolder: () => 'C:\\Windows\\System32', existsSync: () => true,
-    spawn: (exe, args, opts) => { seen.spawned.push({ exe, args, opts, saved: fs.existsSync(path.join(dir, FILE)) ? fs.readFileSync(path.join(dir, FILE), 'utf8') : '' }); return { once(ev, fn) { if (ev === 'spawn') setImmediate(fn); }, unref() {} }; },
+    spawn: (exe, args, opts) => { seen.spawned.push({ exe, args, opts, saved: fs.existsSync(path.join(dir, FILE)) ? fs.readFileSync(path.join(dir, FILE), 'utf8') : '' }); return { once(ev, fn) { if (ev === 'spawn') setImmediate(fn); if (ev === 'exit' && env.shutdownExit !== null) setImmediate(() => fn(env.shutdownExit)); }, unref() {} }; },
+    restartWaitMs: 150,
   }, o.deps || {}));
   const feeder = clock.setInterval(() => { env.idle += 3; env.uptimeSec += 3; if (onSample) onSample({ disks: [{ letters: ['C:'], pct: env.disk || 38 }], procCount: env.procs || 151, rows: [{ exe: 'explorer.exe', cpuPct: 1 }] }); }, 3000);
   const call = (ch, args) => handlers[ch]({}, args);
@@ -424,7 +436,13 @@ test('the whole run: before, changes, restart, after, result, put back', async (
   s = (await r.call('lowspec:status')).data;
   assert.deepStrictEqual({ back: s.back.back, left: s.back.left }, { back: 3, left: 1 });
   assert.strictEqual(s.waiting.putBack, null);
-  assert.match((await r.call('lowspec:result')).data.syncroNote, /Later put back: 3 put back, 1 left as it is\./);
+  const afterBack = (await r.call('lowspec:result')).data;
+  assert.match(afterBack.syncroNote, /Later put back: 3 put back, 1 left as it is\./);
+  // The readings were taken with the changes in place: they are not shown as this PC's any more.
+  assert.strictEqual(afterBack.fair, false);
+  assert.deepStrictEqual(afterBack.rows, []);
+  assert.deepStrictEqual(afterBack.report.rows, []);
+  assert.match(afterBack.headline, /^The low-spec changes have been put back/);
 });
 
 test('privacy: the stick holds counts and figures only, and the log holds counts only', async () => {
@@ -446,7 +464,7 @@ test('privacy: the stick holds counts and figures only, and the log holds counts
     assert.strictEqual(text.includes(secret), false, 'lowspec.json holds ' + secret);
   }
   // Only these keys may ever be written.
-  const allowed = new Set(['v', 'pcs', 'pc-one', 'updatedAt', 'run', 'before', 'after', 'noAfter', 'parts', 'seen', 'applied', 'back', 'leaveOut', 'at', 'memUsedGB', 'memTotalGB', 'cpuPct', 'diskPct', 'procs', 'startup', 'startSec', 'afterRestartMin', 'mains', 'people', 'ownMemGB', 'touches', 'memGB', 'driveKind', 'driveGB', 'edge', 'chrome', 'record', 'done', 'refused', 'already', 'extras', 'restorePoint', 'restoreAt', 'left']);
+  const allowed = new Set(['open', 'wantBefore', 'v', 'pcs', 'pc-one', 'updatedAt', 'run', 'before', 'after', 'noAfter', 'parts', 'seen', 'applied', 'back', 'leaveOut', 'at', 'memUsedGB', 'memTotalGB', 'cpuPct', 'diskPct', 'procs', 'startup', 'startSec', 'afterRestartMin', 'mains', 'people', 'ownMemGB', 'touches', 'memGB', 'driveKind', 'driveGB', 'edge', 'chrome', 'record', 'done', 'refused', 'already', 'extras', 'restorePoint', 'restoreAt', 'left']);
   JSON.stringify(JSON.parse(text), (k, v) => { if (k && !/^\d+$/.test(k)) assert.ok(allowed.has(k), 'unexpected key on the stick: ' + k); return v; });
   // Every text value on the stick is one of a few fixed words.
   JSON.stringify(JSON.parse(text), (k, v) => { if (typeof v === 'string') assert.match(v, /^(tuneup:\d+|ls-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}|hdd|ssd|emmc|sd|widgets|feeds|edge-bg|chrome-bg|effects|)$/, k + '=' + v); return v; });
@@ -588,4 +606,358 @@ test('a PC whose parts cannot be read is not treated as low-spec', async () => {
   assert.strictEqual(s.band, 'unknown');
   assert.strictEqual(s.detect.steps, 'none');
   assert.strictEqual(s.detect.title, 'This PC could not be read');
+});
+
+// ---- from the three reviews ----
+
+const tickImm = async (n) => { for (let i = 0; i < (n || 4); i++) await new Promise((f) => setImmediate(f)); };
+// Long enough for a write to the stick (real file I/O) to finish and its 'changed' to be sent.
+const settled = () => new Promise((f) => setTimeout(f, 40));
+const changedCount = (r) => r.seen.events.filter((e) => e.payload.type === 'changed').length;
+
+// A run as far as "changes made, PC restarted, after reading not yet taken".
+async function upToRestart(envOver, restartOver, waitMin) {
+  let r = rig({ env: envOver || {} });
+  await read(r, 'before');
+  const list = (await r.call('lowspec:list')).data;
+  const res = await r.call('lowspec:apply', { ids: list.rows.filter((x) => x.ticked).map((x) => x.id), restorePoint: false });
+  assert.strictEqual(res.ok, true, JSON.stringify(res));
+  await r.clock.advance((waitMin || 10) * MIN);
+  r = restarted(r, restartOver);
+  return r;
+}
+
+test('the page is told every time what the stick holds changes: apply, put back, finishing without figures, the report switch', async () => {
+  let r = rig();
+  await read(r, 'before');
+  await settled();
+  const list = (await r.call('lowspec:list')).data;
+  let n = changedCount(r);
+  await r.call('lowspec:apply', { ids: list.rows.filter((x) => x.ticked).map((x) => x.id), restorePoint: false });
+  assert.ok(changedCount(r) > n, 'after apply');
+  await r.clock.advance(10 * MIN);
+  r = restarted(r, { uptimeSec: 3 * 3600 });      // long after the restart: nothing starts by itself
+  await r.call('lowspec:status');
+  await tickImm();
+  n = changedCount(r);
+  assert.strictEqual((await r.call('lowspec:finish', { withoutFigures: true })).ok, true);
+  assert.strictEqual(changedCount(r), n + 1, 'after finishing without figures');
+  await r.call('lowspec:setReport', { leaveOut: true });
+  assert.strictEqual(changedCount(r), n + 2, 'after the report switch');
+  await r.call('lowspec:putBack', { recordId: REC });
+  assert.strictEqual(changedCount(r), n + 3, 'after put back');
+  // A call that is refused changes nothing, so nothing is sent.
+  await r.call('lowspec:setReport', { leaveOut: 'yes' });
+  await r.call('lowspec:putBack', { recordId: 'ls-20200101-000000-0000' });
+  assert.strictEqual(changedCount(r), n + 3);
+});
+
+test('apply: no answer from Windows is never reported as "nothing was changed" when an undo record was started', async () => {
+  // 1. The script was stopped part way, and a record is on the PC.
+  let r = rig({ env: { applyNoAnswer: 'record' } });
+  await read(r, 'before');
+  let list = (await r.call('lowspec:list')).data;
+  let ids = list.rows.filter((x) => x.ticked).map((x) => x.id);
+  let res = await r.call('lowspec:apply', { ids, restorePoint: true });
+  assert.strictEqual(res.ok, false);
+  assert.strictEqual(res.error, 'TM Toolset did not hear back from Windows, so some of the changes may have been made. The undo record is on this PC. Press Refresh to see what is switched off now, or \u201cPut everything back\u201d to undo it.');
+  assert.doesNotMatch(res.error, /nothing was changed/);
+  assert.deepStrictEqual(r.seen.runs.slice(-2), ['apply', 'list'], 'the PC was read again');
+  let s = (await r.call('lowspec:status')).data;
+  assert.strictEqual(s.waiting.putBack.id, REC, 'the record that was started is offered for put back');
+  assert.strictEqual(s.busy, '');
+  // The old list cannot be applied again without a fresh read.
+  res = await r.call('lowspec:apply', { ids, restorePoint: false });
+  assert.match(res.error, /has not been read on this PC yet/);
+  // And the record can be put back.
+  assert.strictEqual((await r.call('lowspec:putBack', { recordId: REC })).ok, true);
+
+  // 2. Stopped before any record was started.
+  r = rig({ env: { applyNoAnswer: 'early' } });
+  await read(r, 'before');
+  list = (await r.call('lowspec:list')).data;
+  res = await r.call('lowspec:apply', { ids: list.rows.filter((x) => x.ticked).map((x) => x.id), restorePoint: false });
+  assert.strictEqual(res.error, 'TM Toolset did not hear back from Windows. No undo record was started, so nothing was changed. Press Refresh, then choose again.');
+
+  // 3. Windows cannot be read at all afterwards: it does not guess.
+  r = rig({ env: { applyNoAnswer: 'blind' } });
+  await read(r, 'before');
+  list = (await r.call('lowspec:list')).data;
+  res = await r.call('lowspec:apply', { ids: list.rows.filter((x) => x.ticked).map((x) => x.id), restorePoint: false });
+  assert.match(res.error, /^TM Toolset did not hear back from Windows, so it cannot tell whether the changes were made\./);
+  assert.match(res.error, /offers \u201cPut everything back\u201d\.$/);
+
+  // The script gets 20 minutes, not 5: a restore point on a slow disk takes time.
+  assert.strictEqual(require(path.join(LS, 'ps')).TIMEOUT.apply, 20 * 60 * 1000);
+});
+
+test('apply: a restore point that fails where System Restore was switched on and left on says so', async () => {
+  const r = rig({ env: { rpFails: true, restoreLeftOn: true } });
+  await read(r, 'before');
+  const list = (await r.call('lowspec:list')).data;
+  const res = await r.call('lowspec:apply', { ids: list.rows.filter((x) => x.ticked).map((x) => x.id), restorePoint: true });
+  assert.strictEqual(res.error, 'The System Restore point could not be made, so nothing was changed. System Restore was switched on for it and has been left on, which is safe. Untick \u201cCreate a System Restore point first\u201d to go on without one, or switch System Restore on in Windows and try again.');
+});
+
+test('put back that leaves rows for later keeps the record open: it is offered again until everything is back', async () => {
+  const rows = (first) => [
+    { kind: 'startup', place: 'urun', name: 'Spotify', scope: 'user', result: first ? 'left' : 'back', why: first ? 'signed-out' : '' },
+    { kind: 'fixed', id: 'widgets', scope: 'machine', result: first ? 'back' : 'already', why: '', other: false },
+  ];
+  const r = await upToRestart(null, { uptimeSec: 3 * 3600 });
+  r.env.putback = (id, t) => ({ ok: true, id, at: Math.floor(t / 1000) - 3600, rows: rows(true), restore: { freq: 'none', systemRestore: 'none' }, saved: true, state: 'open' });
+  await r.call('lowspec:list');
+  let res = await r.call('lowspec:putBack', { recordId: REC });
+  assert.strictEqual(res.ok, true, JSON.stringify(res));
+  assert.strictEqual(res.data.stillOpen, true);
+  assert.strictEqual(res.data.recordId, REC);
+  assert.match(res.data.stillOpenNote, /^The undo record stays on this PC, so what was left can be put back another time\./);
+  assert.match(res.data.left[0].text, /Sign in as that person, open TM Toolset and put it back again\.$/);
+  let s = (await r.call('lowspec:status')).data;
+  assert.strictEqual(s.back.open, true);
+  assert.strictEqual(s.waiting.putBack.id, REC, 'still offered');
+  assert.strictEqual((await r.call('lowspec:result')).data.putBack.id, REC, 'on the result too');
+  assert.match(r.file(), /"back":\{[^}]*"open":true/);
+  // A restart later, with only the stick to go by, it is still offered.
+  const again = restarted(r, { uptimeSec: 3 * 3600 });
+  s = (await again.call('lowspec:status')).data;
+  assert.strictEqual(s.waiting.putBack.id, REC);
+  // The person signs in: this time everything goes back, and the record is closed.
+  again.env.putback = (id, t) => ({ ok: true, id, at: Math.floor(t / 1000) - 3600, rows: rows(false), restore: { freq: 'none', systemRestore: 'none' }, saved: true, state: 'back' });
+  res = await again.call('lowspec:putBack', { recordId: REC });
+  assert.strictEqual(res.ok, true, JSON.stringify(res));
+  assert.strictEqual(res.data.stillOpen, false);
+  s = (await again.call('lowspec:status')).data;
+  assert.strictEqual(s.back.open, false);
+  assert.strictEqual(s.waiting.putBack, null);
+  assert.strictEqual((await again.call('lowspec:result')).data.putBack, null);
+});
+
+test('put back refuses a record somebody other than an administrator could have written, and says so', async () => {
+  for (const why of ['owner', 'folder', 'link']) {
+    const r = await upToRestart(null, { uptimeSec: 3 * 3600 });
+    r.env.putback = { ok: false, error: 'record', why };
+    const res = await r.call('lowspec:putBack', { recordId: REC });
+    assert.strictEqual(res.error, 'The undo record on this PC could have been written by someone other than an administrator, so TM Toolset will not act on it. Nothing was put back. The settings can be switched back by hand in Windows.');
+    assert.strictEqual((await r.call('lowspec:status')).data.back, null);
+  }
+});
+
+test('"Restart now" reads Windows\u2019 answer: a refusal is an error that says what to do instead', async () => {
+  let r = rig({ env: { shutdownExit: 1190 } });
+  let res = await r.call('lowspec:restartNow');
+  assert.deepStrictEqual(res, { ok: false, error: 'Windows did not start the restart: it may already be shutting down, or something is holding it up. Restart from the Start menu instead: Power, then Restart.' });
+  assert.ok(r.seen.logs.some((l) => l[1] === 'restart' && l[2] === 'failed'));
+  r = rig({ env: { shutdownExit: 0 } });
+  assert.deepStrictEqual(await r.call('lowspec:restartNow'), { ok: true, data: { restarting: true, inSeconds: 5 } });
+  // No answer at all in the time allowed: it was asked, and nothing says it failed.
+  r = rig({ env: { shutdownExit: null } });
+  const keep = setTimeout(() => {}, 5000);       // the wait itself never keeps TM Toolset open
+  try { assert.deepStrictEqual(await r.call('lowspec:restartNow'), { ok: true, data: { restarting: true, inSeconds: 5 } }); } finally { clearTimeout(keep); }
+});
+
+test('a reading keeps the PC awake through Electron, and lets it go at the end', async () => {
+  const b = { started: [], stopped: [], next: 7 };
+  const powerSaveBlocker = { start: (kind) => { b.started.push(kind); return b.next++; }, isStarted: (id) => !b.stopped.includes(id), stop: (id) => b.stopped.push(id) };
+  const r = rig({ deps: { powerSaveBlocker } });
+  await r.call('lowspec:startReading', { which: 'before' });
+  assert.deepStrictEqual(b.started, ['prevent-app-suspension']);
+  assert.deepStrictEqual(b.stopped, []);
+  await r.clock.advance(12 * MIN);
+  await tickImm();
+  assert.deepStrictEqual(b.stopped, [7], 'released when the reading is done');
+  // Without it (an older Electron, or a test) a reading still runs.
+  const plain = rig();
+  await read(plain, 'before');
+  assert.strictEqual((await plain.call('lowspec:status')).data.stage, 'changes');
+});
+
+test('after the restart the waiting after reading starts by itself, once: there is nothing to press', async () => {
+  const r = await upToRestart();
+  let s = (await r.call('lowspec:status')).data;
+  assert.strictEqual(s.stage, 'after');
+  await tickImm(8);
+  s = (await r.call('lowspec:status')).data;
+  assert.ok(s.reading, 'a reading is under way');
+  assert.strictEqual(s.reading.which, 'after');
+  assert.ok(['settling', 'quiet'].includes(s.reading.stage), s.reading.stage);
+  assert.ok(r.seen.logs.some((l) => l[1] === 'reading' && l[2] === 'started'));
+  assert.ok(r.seen.logs.every((l) => !/Spotify|Steam/.test(JSON.stringify(l))));
+  await r.clock.advance(12 * MIN);
+  await tickImm();
+  s = (await r.call('lowspec:status')).data;
+  assert.strictEqual(s.stage, 'result');
+  assert.strictEqual(s.after.figures.startup, 11);
+
+  // Stopped by hand: it does not start itself again in this run of the app.
+  const stop = await upToRestart();
+  await stop.call('lowspec:status');
+  await tickImm(8);
+  assert.strictEqual((await stop.call('lowspec:stopReading')).ok, true);
+  await stop.call('lowspec:status');
+  await tickImm(8);
+  assert.strictEqual((await stop.call('lowspec:status')).data.reading.stage, 'cancelled');
+  assert.strictEqual(stop.seen.runs.filter((m) => m === 'fair').length, 1);
+});
+
+test('nothing starts by itself for a different person, long after the restart, a day later, or when nothing was waiting', async () => {
+  // A different person is signed in.
+  let r = await upToRestart(null, { sameUser: false });
+  await r.call('lowspec:status');
+  await tickImm(8);
+  assert.strictEqual((await r.call('lowspec:status')).data.reading, null);
+  // Restarted three hours ago: the reading would only say "restart first".
+  r = await upToRestart(null, { uptimeSec: 3 * 3600 }, 4 * 60);
+  assert.strictEqual((await r.call('lowspec:status')).data.stage, 'after');
+  await tickImm(8);
+  assert.strictEqual((await r.call('lowspec:status')).data.reading, null);
+  // More than a day since the changes.
+  r = rig();
+  await read(r, 'before');
+  const list = (await r.call('lowspec:list')).data;
+  await r.call('lowspec:apply', { ids: list.rows.filter((x) => x.ticked).map((x) => x.id), restorePoint: false });
+  await r.clock.advance(25 * 60 * MIN);
+  r = restarted(r);
+  await r.call('lowspec:status');
+  await tickImm(8);
+  let s = (await r.call('lowspec:status')).data;
+  assert.strictEqual(s.stage, 'after');
+  assert.strictEqual(s.reading, null, 'the card and its button are still there');
+  // A PC nobody has started a reading on.
+  r = rig();
+  await r.call('lowspec:status');
+  await tickImm(8);
+  s = (await r.call('lowspec:status')).data;
+  assert.strictEqual(s.stage, 'before');
+  assert.strictEqual(s.reading, null);
+  assert.strictEqual(r.seen.runs.includes('fair'), false);
+});
+
+test('a before reading that said "restart first" starts by itself after that restart', async () => {
+  // On for six days: the reading asks for a restart, and the stick remembers that it did.
+  let r = rig({ env: { uptimeSec: 6 * 24 * 3600 } });
+  const res = await r.call('lowspec:startReading', { which: 'before' });
+  assert.strictEqual(res.data.stage, 'restart-first');
+  assert.match(r.file(), /"wantBefore":\d{13}/);
+  // Asking again in the same run of the app starts nothing by itself.
+  await r.call('lowspec:status');
+  await tickImm(8);
+  assert.strictEqual(r.seen.runs.filter((m) => m === 'fair').length, 1);
+  // Restart, sign in, open TM Toolset from the stick.
+  await r.clock.advance(10 * MIN);
+  r = restarted(r);
+  let s = (await r.call('lowspec:status')).data;
+  assert.strictEqual(s.stage, 'before');
+  await tickImm(8);
+  s = (await r.call('lowspec:status')).data;
+  assert.ok(s.reading && s.reading.which === 'before', 'the before reading is under way');
+  assert.ok(['settling', 'quiet'].includes(s.reading.stage));
+  await r.clock.advance(12 * MIN);
+  await tickImm();
+  s = (await r.call('lowspec:status')).data;
+  assert.strictEqual(s.stage, 'changes');
+  assert.doesNotMatch(r.file(), /"wantBefore":\d/, 'the reminder is cleared once the reading is taken');
+
+  // Stopped by hand instead: the reminder goes, so the next restart starts nothing.
+  let q = rig({ env: { uptimeSec: 6 * 24 * 3600 } });
+  await q.call('lowspec:startReading', { which: 'before' });
+  await q.clock.advance(10 * MIN);
+  q = restarted(q);
+  await q.call('lowspec:status');
+  await tickImm(8);
+  await q.call('lowspec:stopReading');
+  assert.doesNotMatch(q.file(), /"wantBefore":\d/);
+  q = restarted(q);
+  await q.call('lowspec:status');
+  await tickImm(8);
+  assert.strictEqual(q.seen.runs.includes('fair'), false);
+
+  // A reminder from before the PC last started is needed: without a restart nothing starts.
+  let n = rig({ env: { uptimeSec: 6 * 24 * 3600 } });
+  await n.call('lowspec:startReading', { which: 'before' });
+  n.clock.clearInterval(n.feeder);
+  n = rig({ clock: n.clock, dir: n.dir, env: Object.assign({}, n.env) });   // TM Toolset closed and opened, no restart
+  await n.call('lowspec:status');
+  await tickImm(8);
+  assert.strictEqual(n.seen.runs.includes('fair'), false);
+});
+
+test('after the restart: "did not start" is said only of a program that was looked for', async () => {
+  const r = await upToRestart(null, { checkRows: [
+    { kind: 'startup', place: 'urun', name: 'Spotify', scope: 'user', set: true, running: false, label: 'Spotify' },
+    { kind: 'startup', place: 'urun', name: 'Steam', scope: 'user', set: true, running: null, label: 'Steam' },
+    { kind: 'app', app: 'copilot', scope: 'user', set: true, running: true },
+  ] });
+  await r.call('lowspec:status');
+  await tickImm();
+  const s = (await r.call('lowspec:status')).data;
+  assert.deepStrictEqual(s.effects.checks, [
+    { state: 'ok', text: 'Spotify did not start' },
+    { state: 'ok', text: 'Steam: start-up is still switched off' },
+    { state: 'bad', text: 'Copilot is running, though its start-up is switched off' },
+  ]);
+});
+
+test('"Bigger wins": a second antivirus the job has already removed is shown as done, by the name the job recorded', async () => {
+  const job = { job: 'tuneup', startedAt: 1798539000000, part: '', changes: { debloat: { n: 2, names: ['McAfee LiveSafe', 'Candy Game'] }, cleanup: { mb: 10 }, startup: { off: [] } }, updates: null };
+  let r = rig({ env: { job } });
+  let list = (await r.call('lowspec:list')).data;
+  assert.deepStrictEqual(list.pointers.items.map((i) => [i.state, i.title]), [['done', 'Second antivirus removed'], ['todo', 'The maker\u2019s helper programs']]);
+  assert.strictEqual(list.pointers.items[0].text, 'McAfee LiveSafe was removed earlier in this job. A second antivirus is often the heaviest thing on a small PC.');
+  assert.strictEqual(list.pointers.items[1].tab, 'debloat');
+  // Nothing of the kind removed, or no job: one "to do" line, as before.
+  r = rig({ env: { job: Object.assign({}, job, { changes: { debloat: { n: 1, names: ['Candy Game'] }, cleanup: { mb: 0 }, startup: { off: [] } } }) } });
+  list = (await r.call('lowspec:list')).data;
+  assert.deepStrictEqual(list.pointers.items.map((i) => i.state), ['todo']);
+  r = rig();
+  list = (await r.call('lowspec:list')).data;
+  assert.deepStrictEqual(list.pointers.items.map((i) => i.state), ['todo']);
+});
+
+test('"go on without changes": nothing is asked of Windows, the run moves on to the restart, and the after reading gives the figures', async () => {
+  const job = { job: 'tuneup', startedAt: 1798539000000, part: '', changes: { debloat: { n: 1, names: ['McAfee LiveSafe'] }, cleanup: { mb: 10 }, startup: { off: [] } }, updates: null };
+  // Without a before reading there would be nothing to compare with.
+  let r = rig({ env: { job } });
+  let res = await r.call('lowspec:apply', { ids: [], restorePoint: false });
+  assert.match(res.error, /^There is no before reading, so an after reading would have nothing to be compared with\./);
+  // A restore point is never made for nothing.
+  assert.strictEqual((await r.call('lowspec:apply', { ids: [], restorePoint: true })).error, 'That was not understood. Close TM Toolset, open it again, then try once more.');
+
+  await read(r, 'before');
+  await settled();
+  const runs = r.seen.runs.length;
+  const n = changedCount(r);
+  res = await r.call('lowspec:apply', { ids: [], restorePoint: false });
+  assert.strictEqual(res.ok, true, JSON.stringify(res));
+  assert.strictEqual(res.data.headline, 'No changes made.');
+  assert.strictEqual(res.data.line, 'Nothing was changed. The after reading will show what the rest of the work did.');
+  assert.deepStrictEqual([res.data.changed, res.data.notChanged, res.data.already], [[], [], []]);
+  assert.strictEqual(res.data.restart.title, 'Restart needed');
+  assert.strictEqual(r.seen.runs.length, runs, 'no script was run');
+  assert.strictEqual(r.seen.plans.length, 0);
+  assert.strictEqual(changedCount(r), n + 1, 'the job is told');
+  let s = (await r.call('lowspec:status')).data;
+  assert.strictEqual(s.stage, 'restart');
+  assert.strictEqual(s.applied.headline, 'No changes made.');
+  assert.strictEqual(s.waiting.putBack, null, 'there is nothing to put back');
+  // A second press does not start the run again.
+  assert.match((await r.call('lowspec:apply', { ids: [], restorePoint: false })).error, /^Changes have already been made on this PC\./);
+
+  // After the restart the after reading starts by itself and gives the result.
+  await r.clock.advance(10 * MIN);
+  r = restarted(r, { startupOn: 9 });
+  s = (await r.call('lowspec:status')).data;
+  assert.strictEqual(s.stage, 'after');
+  assert.strictEqual(s.effects, null, 'no record, so nothing to check');
+  await tickImm(8);
+  await r.clock.advance(12 * MIN);
+  await tickImm();
+  s = (await r.call('lowspec:status')).data;
+  assert.strictEqual(s.stage, 'result');
+  const out = (await r.call('lowspec:result')).data;
+  assert.strictEqual(out.fair, true);
+  assert.match(out.headline, /2 fewer programs starting with Windows/);
+  assert.deepStrictEqual(out.report.whatWeDid, [], 'nothing is claimed as switched off');
+  assert.match(out.syncroNote, /^Low-spec PC: no changes made\./);
+  assert.strictEqual(out.putBack, null);
 });

@@ -30,7 +30,9 @@ const APPS = ['copilot', 'teams', 'teams-old', 'phonelink'];
 const FIXED = ['widgets', 'feeds', 'edge-bg', 'chrome-bg', 'effects'];
 const TASK = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
-const SECURITY = /(defender|securityhealth|security health|windows security|malwarebytes|bitdefender|kaspersky|\beset\b|sophos|norton|symantec|mcafee|avast|\bavg\b|webroot|trend ?micro|sentinel|crowdstrike|huntress|emsisoft|f-secure|panda)/i;
+// Anything that protects the PC is never offered: the makers by name, and any
+// entry that calls itself antivirus, security or a firewall.
+const SECURITY = /(defender|securityhealth|security health|windows security|malwarebytes|bitdefender|kaspersky|\beset\b|sophos|norton|symantec|mcafee|avast|\bavg\b|webroot|trend ?micro|sentinel|crowdstrike|huntress|emsisoft|f-secure|panda|avira|\bg ?data\b|totalav|zonealarm|check ?point|comodo|\bk7|bullguard|vipre|wolf security|sure ?click|sure ?sense|anti-?virus|anti-?malware|anti-?spyware|security|firewall)/i;
 const HARDWARE = /(realtek|rtk|waves|audio|sound|synaptics|\belan\b|alps|touchpad|smartaudio|nahimic|dolby|igfx|graphics|nvidia|radeon|\bamd\b|hotkey|bluetooth|fingerprint|thunderbolt|\bpen\b|wacom|display|keyboard|mouse|logitech|\blogi\b)/i;
 const UPDATER = /(update|updater|autoupdate)/i;
 const HIDE = /^(microsoftedgeautolaunch|desktop\.ini)/i;
@@ -40,7 +42,9 @@ const KNOWN = [
   { re: /spotify/i, name: 'Spotify', tick: true, loses: 'Nothing they will notice. Spotify opens when they click it.' },
   { re: /steam/i, name: 'Steam', tick: true, loses: 'Games update when Steam is opened, not before.' },
   { re: /epic ?games/i, name: 'Epic Games Launcher', tick: true, loses: 'Games update when the launcher is opened, not before.' },
-  { re: /(\bea ?app\b|eadesktop|origin\.exe|\borigin\b)/i, name: 'EA app', tick: true, loses: 'Games update when the EA app is opened, not before.' },
+  // "Origin" is matched on the program's own file name only: ORIGIN PC is a
+  // computer maker, and its control centre is not the EA games launcher.
+  { re: /(\bea ?app\b|eadesktop|electronic arts)/i, exe: /^(origin|eadesktop|ealauncher)\.exe$/i, name: 'EA app', tick: true, loses: 'Games update when the EA app is opened, not before.' },
   { re: /(ubisoft|uplay)/i, name: 'Ubisoft Connect', tick: true, loses: 'Games update when Ubisoft Connect is opened, not before.' },
   { re: /(gog ?galaxy)/i, name: 'GOG Galaxy', tick: true, loses: 'Games update when GOG Galaxy is opened, not before.' },
   { re: /battle\.net/i, name: 'Battle.net', tick: true, loses: 'Games update when Battle.net is opened, not before.' },
@@ -90,9 +94,11 @@ function classify(e) {
   // An update helper is never offered, whoever made it. (Judged by its name, not
   // its file: Discord and Teams start through a file called Update.exe.)
   if (UPDATER.test(e.label + ' ' + e.name)) return { kind: 'keep', why: 'update' };
-  for (const k of KNOWN) if (k.re.test(hay)) return { kind: 'known', known: k };
-  if (UPDATER.test(hay)) return { kind: 'keep', why: 'update' };
+  // Sound, touchpad, graphics and hotkey helpers come before the programs TM
+  // Toolset knows: a helper is left on even if its name also holds a known word.
   if (HARDWARE.test(hay)) return { kind: 'keep', why: 'hardware' };
+  for (const k of KNOWN) if (k.re.test(hay) || (k.exe && k.exe.test(e.exe || ''))) return { kind: 'known', known: k };
+  if (UPDATER.test(hay)) return { kind: 'keep', why: 'update' };
   if (/microsoft/i.test(e.company)) return { kind: 'keep', why: 'windows' };
   return { kind: 'unknown' };
 }
@@ -128,6 +134,8 @@ function cleanList(raw) {
       exe: typeof e.exe === 'string' && /^[^\\/:*?"<>|\u0000-\u001f]{1,64}$/.test(e.exe) ? e.exe.toLowerCase() : '',
       company: X.plain(e.company, 60), on: e.on === true, known: e.known !== false,
       running: e.running === true, procs: int(e.procs, 10000), wsMB: int(e.wsMB, 1e7),
+      // false: the script could not tell which program this starts, so it was not looked for.
+      measured: e.measured !== false,
     });
   }
   for (const b of Array.isArray(r.browsers) ? r.browsers : []) {
@@ -146,7 +154,8 @@ function cleanList(raw) {
   return out;
 }
 
-function usingOf(procs, mb) {
+function usingOf(procs, mb, measured) {
+  if (measured === false) return { using: 'Not measured', usingSub: 'its program is not known' };
   if (!procs) return { using: 'Not running now', usingSub: '' };
   return { using: X.mbText(mb), usingSub: procs + ' ' + X.plural(procs, 'process', 'processes') };
 }
@@ -175,7 +184,7 @@ function buildCatalogue(list, ctx) {
     if (e.scope === 'user' && !list.sid) continue;
     const id = stableId(e.place, e.name);
     if (targets.has(id)) continue;
-    const base = Object.assign({ id, group: 'startup', scope: scopeLabel(e.scope), feelOnly: false }, usingOf(e.procs, e.wsMB));
+    const base = Object.assign({ id, group: 'startup', scope: scopeLabel(e.scope), feelOnly: false }, usingOf(e.procs, e.wsMB, e.measured));
     if (cls.kind === 'onedrive') {
       const od = list.onedrive;
       if (od.desktop === false && od.documents === false && od.pictures === false) {
@@ -371,6 +380,7 @@ function refusedText(ref, name, why) {
   if (why === 'managed') return { text: 'This PC is managed by a workplace, so a change for all users was refused. Nothing was changed. Ask whoever manages the PC.', button: '', open: '' };
   if (why === 'missing') return { text: 'It is no longer in Windows\u2019 start-up list, so there was nothing to switch off. Nothing was changed.', button: '', open: '' };
   if (why === 'unexpected') return { text: 'Windows holds a kind of setting here that TM Toolset does not recognise, so it was left alone. ' + hand.text, button: hand.button, open: hand.open };
+  if (why === 'part') return { text: 'Windows took part of this change, refused the rest, and would not take the first part back, so it is part-changed. It is in the undo record on this PC: \u201cPut everything back\u201d tries again.', button: '', open: '' };
   if (why === 'invalid') return { text: 'This row no longer matches this PC, so nothing was changed. Press Refresh, then choose again.', button: '', open: '' };
   return { text: 'Windows did not accept this, so nothing was changed and nothing is recorded. ' + hand.text, button: hand.button, open: hand.open };
 }
@@ -400,6 +410,8 @@ function checkText(ref, name, row) {
   if (row.set === null) return { state: 'unknown', text: name + ': could not be checked' };
   if (ref.kind === 'startup' || ref.kind === 'app') {
     if (row.running === true) return { state: 'bad', text: name + ' is running, though its start-up is switched off' };
+    // Not looked for (its program is not known): say only what was checked.
+    if (row.running !== false) return { state: 'ok', text: name + ': start-up is still switched off' };
     return { state: 'ok', text: name + ' did not start' };
   }
   if (ref.id === 'widgets' || ref.id === 'feeds') return row.running === true ? { state: 'bad', text: name + ' is still running' } : { state: 'ok', text: name + ' is not running' };

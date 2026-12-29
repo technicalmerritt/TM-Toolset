@@ -23,7 +23,11 @@
 //   - In TM Rescue every channel refuses with a plain message.
 //   - The log gets counts only. Nothing about the customer's PC is logged.
 //   - "Restart now" starts Windows' own shutdown.exe from System32 with fixed
-//     arguments, and only after the run's state is on the stick.
+//     arguments, and only after the run's state is on the stick. Its answer is
+//     read: if Windows refuses, the page is told to restart from the Start menu.
+//   - After a restart the waiting reading starts by itself, once, when the app
+//     is first asked for its status (see autoStart below).
+//   - Every call that changes what the stick holds sends { type: 'changed' }.
 //
 // Main calls register() once and shutdown() on quit.
 
@@ -35,6 +39,7 @@ const { createPs, RECORD_ID } = require('./ps');
 const { cleanFacts } = require('./facts');
 const { bandOf } = require('./bands');
 const { createReading, tilesOf, footnote, readLine } = require('./reading');
+const { READING } = require('./thresholds');
 const { createStore, cleanFigures, EXTRAS } = require('./store');
 const { buildResult } = require('./result');
 const C = require('./catalogue');
@@ -46,6 +51,11 @@ const NOT_WINDOWS = 'Low-spec PC needs Windows, so it cannot be used here.';
 const BUSY = 'Low-spec PC is already doing something. Wait for it to finish, then try again.';
 const ID = /^[a-z0-9-]{1,40}$/;
 const JOBS_WITH_STEPS = ['tuneup', 'newpc', 'visit'];
+// A reading that was waiting for a restart starts by itself only on the day it
+// was asked for. Later than that, the card and its button are still there.
+const AUTO_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+// A second antivirus among the programs a job removed (Defender is Windows' own).
+const SECOND_AV = /(mcafee|norton|symantec|avast|\bavg\b|avira|kaspersky|bitdefender|\beset\b|sophos|webroot|trend ?micro|panda|totalav|bullguard|f-secure|comodo|zonealarm|\bk7|\bg ?data\b|anti-?virus)/i;
 
 const isObj = X.isObj;
 const fail = (err) => ({ ok: false, error: (err && err.message) || 'Low-spec PC could not do that. Try again.' });
@@ -55,6 +65,7 @@ let live = null;
 
 // deps: { app, powerMonitor, isWinPE, getDataDir, getMachineId, getWindow, jobsRunning(mine),
 //         jobFacts(), tmLog, monitor (the header monitor's module), systemFolder,
+//         powerSaveBlocker (Electron's: keeps the PC awake during a reading),
 //         platform, runScript, clock, T, spawn, os (tests) }
 function register(ipcMain, deps) {
   const d = deps || {};
@@ -136,6 +147,14 @@ function register(ipcMain, deps) {
     },
     fair: () => ps.run('fair'),
     psBusy: () => ps.active() > 0,
+    // Nobody touches the PC for a quarter of an hour: without this Windows may put it to sleep.
+    // The screen may still switch off; the PC itself stays awake until the reading ends.
+    keepAwake: () => {
+      const b = d.powerSaveBlocker;
+      if (!b || typeof b.start !== 'function') return null;
+      const id = b.start('prevent-app-suspension');
+      return () => { try { if (typeof b.isStarted !== 'function' || b.isStarted(id)) b.stop(id); } catch { /* already released */ } };
+    },
     // Our own questions to Windows are not "TM Toolset scanning or cleaning".
     jobsRunning: () => (typeof d.jobsRunning === 'function' ? !!d.jobsRunning(ps.active()) : false),
     driveLetter: () => (facts && facts.drive ? facts.drive.letter : 'C:'),
@@ -161,7 +180,7 @@ function register(ipcMain, deps) {
     const e = await store.update((s) => {
       if (which === 'before') {
         // A new before reading starts a new run: the old readings and counts go.
-        s.before = clean; s.after = null; s.noAfter = false; s.applied = null; s.back = null; s.leaveOut = false;
+        s.before = clean; s.after = null; s.noAfter = false; s.applied = null; s.back = null; s.leaveOut = false; s.wantBefore = null;
         s.parts = { before: partsNow(), after: null };
         s.seen = { edge: !!(extra && extra.seen && extra.seen.edge), chrome: !!(extra && extra.seen && extra.seen.chrome) };
         s.run = runOf(job);
@@ -193,7 +212,7 @@ function register(ipcMain, deps) {
     if (!run || s.run === run) return s;
     if (!s.run) { const kept = await store.update((e) => { e.run = run; }); return kept || s; }
     const fresh = await store.update((e) => {
-      e.before = null; e.after = null; e.noAfter = false; e.applied = null; e.back = null; e.leaveOut = false;
+      e.before = null; e.after = null; e.noAfter = false; e.applied = null; e.back = null; e.leaveOut = false; e.wantBefore = null;
       e.parts = { before: null, after: null }; e.seen = { edge: false, chrome: false }; e.run = run;
     });
     effects = null; lastApply = null; lastBack = null;
@@ -201,9 +220,51 @@ function register(ipcMain, deps) {
   }
 
   const bootAt = () => now() - osMod.uptime() * 1000;
+  // Changes made and not put back since (a put back that left rows for later still counts as open).
+  const backSince = (s) => !!(s.back && s.applied && s.back.at > s.applied.at);
+  const stillOpen = (s) => !!(s.applied && s.applied.record && (!backSince(s) || s.back.open === true));
+
+  // Start a reading, and remember on the stick when a before reading said
+  // "restart first": after that restart it starts by itself (autoStart).
+  async function startNow(which) {
+    const v = await reading.start(which);
+    if (which === 'before' && v && v.stage === 'restart-first') await store.update((s) => { s.wantBefore = now(); });
+    return v;
+  }
+
+  // "Restart, sign in, open TM Toolset from the stick again. There is nothing to
+  // press." The first time the app is asked for its status after a restart, the
+  // reading that was waiting for that restart starts by itself:
+  //   the after reading, when changes were made and the PC has started since;
+  //   the before reading, when the last try said "restart first" and it has.
+  // Once per run of the app, only while the PC is freshly started (later the
+  // reading would only say "restart first" again), and only within a day.
+  let autoTried = false;
+  function autoStart(s, stage) {
+    if (autoTried) return;
+    autoTried = true;
+    const t = now();
+    const up = osMod.uptime() * 1000;
+    const limit = d.T && X.isNum(d.T.limitMs) ? d.T.limitMs : READING.limitMs;
+    if (!(up >= 0 && up < limit)) return;
+    let which = '';
+    // (With no before reading an after reading has nothing to be compared with: it is never started unasked.)
+    if (stage === 'after' && s.applied && s.before && t - s.applied.at < AUTO_MAX_AGE_MS) which = 'after';
+    else if (stage === 'before' && Number.isInteger(s.wantBefore) && bootAt() > s.wantBefore && t - s.wantBefore < AUTO_MAX_AGE_MS) which = 'before';
+    if (!which) return;
+    (async () => {
+      // The after reading is only for the same person: wait for that check.
+      if (which === 'after' && effectsP) await effectsP;
+      if (which === 'after' && effects && effects.sameUser === false) return;
+      if (busy || reading.active()) return;
+      await startNow(which);
+      log('reading', 'started', which + ' by itself after the restart');
+      changed();
+    })().catch(() => { /* the card and its button are still there */ });
+  }
 
   function stageOf(s) {
-    if (s.back && s.applied && s.back.at > s.applied.at) return 'result';
+    if (backSince(s)) return 'result';
     if (!s.applied) return s.before ? 'changes' : 'before';
     // Changes were made: the PC must have started again since.
     if (!(bootAt() > s.applied.at)) return 'restart';
@@ -265,6 +326,7 @@ function register(ipcMain, deps) {
     const stage = stageOf(s);
     // After the restart: look once at whether the changes took.
     if ((stage === 'after' || stage === 'result') && s.applied && s.applied.record && !effects && !effectsP) startEffects(s.applied.record);
+    autoStart(s, stage);
     const open = records ? records.filter((r) => r.state === 'open') : null;
     const view = reading.view();
     const applied = s.applied ? {
@@ -292,7 +354,7 @@ function register(ipcMain, deps) {
         restart: stage === 'restart',
         afterReading: stage === 'after',
         // null: not looked yet (lowspec:list looks). Else the newest record not yet put back.
-        putBack: open === null ? (s.applied && s.applied.record && !(s.back && s.back.at > s.applied.at) ? { id: s.applied.record, at: s.applied.at, date: X.dateText(s.applied.at), count: s.applied.done, state: 'open' } : null) : recordInfo(open[0] || null),
+        putBack: open === null ? (stillOpen(s) ? { id: s.applied.record, at: s.applied.at, date: X.dateText(s.applied.at), count: s.applied.done, state: 'open' } : null) : recordInfo(open[0] || null),
         restartCard: stage === 'restart' ? restartCard(job) : null,
       },
       effects,
@@ -304,12 +366,13 @@ function register(ipcMain, deps) {
   }
 
   function applyHeadline(done, refused) {
+    if (!done && !refused) return 'No changes made.';
     let s = done + ' ' + X.plural(done, 'change') + ' made.';
     if (refused) s += ' ' + refused + ' could not be made.';
     return s;
   }
   function applyLine(a) {
-    if (!a.record) return a.done ? 'The changes were made.' : 'Nothing was changed.';
+    if (!a.record) return a.done ? 'The changes were made.' : 'Nothing was changed. The after reading will show what the rest of the work did.';
     return 'The undo record is saved on this PC' + (a.restorePoint && a.restoreAt ? ', and a System Restore point was made at ' + X.clock(a.restoreAt) + '.' : '.');
   }
   function restartCard(job) {
@@ -333,7 +396,8 @@ function register(ipcMain, deps) {
       for (const r of rows) {
         const name = C.rowName(r.ref, r.label);
         const c = C.checkText(r.ref, name, r);
-        if ((r.ref.kind === 'startup' || r.ref.kind === 'app') && c.state === 'ok') quiet.push(name);
+        // "Did not start" is only said of a program that was looked for and not found.
+        if ((r.ref.kind === 'startup' || r.ref.kind === 'app') && c.state === 'ok' && r.running === false) quiet.push(name);
         else checks.push(c);
       }
       if (quiet.length) checks.unshift({ state: 'ok', text: X.joinAnd(quiet) + ' did not start' });
@@ -389,7 +453,7 @@ function register(ipcMain, deps) {
       notOffered: c.notOffered.slice(),
       pointers: {
         title: 'Bigger wins, done in other tabs', note: 'Not counted above: a removed program cannot be put back from here',
-        items: [{ state: 'todo', title: 'A second antivirus, and the maker\u2019s helper programs', text: 'A second antivirus is often the heaviest thing on a small PC. Remove a trial antivirus and the maker\u2019s helper programs in Debloat if the customer agrees; keep the hotkey, touchpad and BIOS update tools.', button: 'Open Debloat', tab: 'debloat' }],
+        items: pointerItems(),
       },
       ready, blocked,
       leftAlone: c.leftAlone,
@@ -399,6 +463,21 @@ function register(ipcMain, deps) {
       putBack: recordInfo(open[0] || null),
       olderRecords: Math.max(0, open.length - 1),
     };
+  }
+
+  // "Bigger wins": a second antivirus this job has already removed is shown as
+  // done, by the name the job recorded; the rest is still to do in Debloat.
+  function pointerItems() {
+    const job = jobCache.v;
+    const d0 = job && isObj(job.changes) && isObj(job.changes.debloat) ? job.changes.debloat : null;
+    const names = (d0 && Array.isArray(d0.names) ? d0.names : []).filter((n) => typeof n === 'string').map((n) => X.plain(n, 60)).filter((n) => n && SECOND_AV.test(n) && !/defender/i.test(n)).slice(0, 3);
+    if (!names.length) {
+      return [{ state: 'todo', title: 'A second antivirus, and the maker\u2019s helper programs', text: 'A second antivirus is often the heaviest thing on a small PC. Remove a trial antivirus and the maker\u2019s helper programs in Debloat if the customer agrees; keep the hotkey, touchpad and BIOS update tools.', button: 'Open Debloat', tab: 'debloat' }];
+    }
+    return [
+      { state: 'done', title: 'Second antivirus removed', text: X.joinAnd(names) + ' ' + (names.length === 1 ? 'was' : 'were') + ' removed earlier in this job. A second antivirus is often the heaviest thing on a small PC.', button: '', tab: '' },
+      { state: 'todo', title: 'The maker\u2019s helper programs', text: 'Remove them in Debloat if the customer agrees; keep the hotkey, touchpad and BIOS update tools.', button: 'Open Debloat', tab: 'debloat' },
+    ];
   }
 
   const LOG_TEXT = {
@@ -413,8 +492,11 @@ function register(ipcMain, deps) {
   async function apply(args) {
     if (!onlyKeys(args, ['ids', 'restorePoint']) || !Array.isArray(args.ids) || typeof args.restorePoint !== 'boolean') return { ok: false, error: NOT_UNDERSTOOD };
     const ids = args.ids;
-    if (ids.length < 1 || ids.length > 64 || ids.some((i) => typeof i !== 'string' || !ID.test(i)) || new Set(ids).size !== ids.length) return { ok: false, error: NOT_UNDERSTOOD };
+    if (ids.length > 64 || ids.some((i) => typeof i !== 'string' || !ID.test(i)) || new Set(ids).size !== ids.length) return { ok: false, error: NOT_UNDERSTOOD };
+    // No ids: "go on without changes". No restore point goes with that.
+    if (ids.length === 0 && args.restorePoint !== false) return { ok: false, error: NOT_UNDERSTOOD };
     if (busy || reading.active()) return { ok: false, error: reading.active() ? 'An idle reading is under way. Wait for it to finish, or stop it, then apply the changes.' : BUSY };
+    if (ids.length === 0) return noChanges();
     if (!catalogue || !listRaw || !listRaw.sid) return { ok: false, error: 'The list of changes has not been read on this PC yet. Open Low-spec PC, wait for the list, then choose again.' };
     // Only ids from main's own list for this PC.
     if (ids.some((i) => !catalogue.targets.has(i))) return { ok: false, error: 'The list of changes is out of date. Press Refresh, then choose again.' };
@@ -443,14 +525,17 @@ function register(ipcMain, deps) {
           }
         },
       });
+      if (raw === null) return await noAnswer();
       if (!isObj(raw) || raw.ok !== true || !Array.isArray(raw.rows)) {
         const why = isObj(raw) ? raw.error : '';
         if (why === 'user') return { ok: false, error: 'A different person is signed in from when the list was read. Press Refresh, then choose again.' };
-        if (isObj(raw) && raw.stopped === 'record') return { ok: false, error: 'The undo record could not be saved on this PC, so nothing was changed. Check the Windows drive is not full, then try again.' };
+        if (isObj(raw) && raw.stopped === 'record') return { ok: false, error: 'The undo record could not be saved safely on this PC, so nothing was changed. Check the Windows drive is not full, then try again. If it still fails, look at the folder C:\\ProgramData\\TM Toolset on this PC: TM Toolset could not make it safe to keep undo records in.' };
         return { ok: false, error: 'The changes could not be started, so nothing was changed. Close TM Toolset, open it again from the stick, then try once more.' };
       }
       if (raw.stopped === 'restore') {
-        return { ok: false, error: 'The System Restore point could not be made, so nothing was changed. Untick \u201cCreate a System Restore point first\u201d to go on without one, or switch System Restore on in Windows and try again.' };
+        // Where Windows would not say whether System Restore was on, it was switched on and is left on.
+        const leftOn = isObj(raw.restore) && raw.restore.switchedOn === true;
+        return { ok: false, error: 'The System Restore point could not be made, so nothing was changed. ' + (leftOn ? 'System Restore was switched on for it and has been left on, which is safe. ' : '') + 'Untick \u201cCreate a System Restore point first\u201d to go on without one, or switch System Restore on in Windows and try again.' };
       }
       const changedRows = [];
       const notChanged = [];
@@ -482,6 +567,7 @@ function register(ipcMain, deps) {
         }
       });
       effects = null;
+      changed();
       log('apply', 'ok', 'done ' + changedRows.length + ', refused ' + notChanged.length + ', already off ' + already.length);
       const job = await jobFacts();
       lastBack = null;
@@ -504,6 +590,56 @@ function register(ipcMain, deps) {
     }
   }
 
+  // "Go on without changes": nothing to switch off here, but the after reading
+  // is still wanted, to show what the rest of the work did. Windows is not
+  // asked anything and nothing is changed: the run moves on to the restart.
+  async function noChanges() {
+    const job = await jobFacts();
+    const s0 = await entry(job);
+    if (!s0.before) return { ok: false, error: 'There is no before reading, so an after reading would have nothing to be compared with. Take the before reading first, or choose something to change.' };
+    if (s0.applied && !backSince(s0)) return { ok: false, error: 'Changes have already been made on this PC. Restart it, then take the after reading.' };
+    const t = now();
+    const saved = await store.update((s) => {
+      s.applied = { at: t, record: '', done: 0, refused: 0, already: 0, startup: 0, extras: [], restorePoint: false, restoreAt: null };
+      s.after = null; s.noAfter = false; s.back = null;
+      if (s.parts) s.parts.after = null;
+    });
+    if (!saved) return { ok: false, error: 'TM Toolset could not write to the USB stick, so it would not remember this run after the restart. Check the stick is plugged in and not full, then try again.' };
+    effects = null;
+    lastBack = null;
+    lastApply = {
+      headline: applyHeadline(0, 0), mark: 'ok',
+      line: 'Nothing was changed. The after reading will show what the rest of the work did.',
+      changedTitle: 'Changed', changedNote: '', changed: [], notChanged: [], already: [],
+      restart: restartCard(job), saved: true, savedNote: '',
+    };
+    log('apply', 'ok', 'no changes chosen');
+    changed();
+    return { ok: true, data: lastApply };
+  }
+
+  // Windows did not answer (the script was stopped, or ran out of time). Some of
+  // the changes may have been made: never say "nothing was changed". The PC is
+  // read again, so an undo record that was started is found and offered.
+  async function noAnswer() {
+    const before = new Set((records || []).map((r) => r.id));
+    catalogue = null;
+    let fresh = null;
+    try { fresh = C.cleanList(await ps.run('list')); } catch { fresh = null; }
+    log('apply', 'failed', 'no answer from Windows');
+    if (!fresh) {
+      return { ok: false, error: 'TM Toolset did not hear back from Windows, so it cannot tell whether the changes were made. Close TM Toolset and open it again from the stick: if anything was changed, Low-spec PC offers \u201cPut everything back\u201d.' };
+    }
+    listRaw = fresh;
+    records = fresh.records;
+    changed();
+    const made = records.find((r) => r.state === 'open' && !before.has(r.id));
+    if (made) {
+      return { ok: false, error: 'TM Toolset did not hear back from Windows, so some of the changes may have been made. The undo record is on this PC. Press Refresh to see what is switched off now, or \u201cPut everything back\u201d to undo it.' };
+    }
+    return { ok: false, error: 'TM Toolset did not hear back from Windows. No undo record was started, so nothing was changed. Press Refresh, then choose again.' };
+  }
+
   async function putBack(args) {
     if (!onlyKeys(args, ['recordId']) || typeof args.recordId !== 'string' || !RECORD_ID.test(args.recordId)) return { ok: false, error: NOT_UNDERSTOOD };
     if (busy || reading.active()) return { ok: false, error: reading.active() ? 'An idle reading is under way. Wait for it to finish, or stop it, then put the changes back.' : BUSY };
@@ -517,6 +653,7 @@ function register(ipcMain, deps) {
       if (!isObj(raw) || raw.ok !== true || !Array.isArray(raw.rows)) {
         const why = isObj(raw) && typeof raw.why === 'string' ? raw.why : '';
         if (why === 'missing') return { ok: false, error: 'The undo record is no longer on this PC, so there is nothing to put back.' };
+        if (why === 'folder' || why === 'owner' || why === 'link') return { ok: false, error: 'The undo record on this PC could have been written by someone other than an administrator, so TM Toolset will not act on it. Nothing was put back. The settings can be switched back by hand in Windows.' };
         if (isObj(raw) && raw.error === 'record') return { ok: false, error: 'The undo record on this PC has been changed and can no longer be trusted, so nothing was put back. The settings can be switched back by hand in Windows.' };
         return { ok: false, error: 'Putting back could not be started, so nothing was changed. Close TM Toolset, open it again from the stick, then try once more.' };
       }
@@ -537,10 +674,14 @@ function register(ipcMain, deps) {
       if (rs.systemRestore === 'left') extra.push('System Restore was switched on for the restore point and could not be switched off again. It is safe to leave on.');
       const t = now();
       const at = Number.isInteger(raw.at) ? raw.at * 1000 : null;
-      await store.update((s) => { if (s.applied && s.applied.record === args.recordId) s.back = { at: t, back: back.length, left: left.length }; });
-      if (records) records = records.map((r) => (r.id === args.recordId ? Object.assign({}, r, { state: 'back' }) : r));
+      // Rows left because their person is signed out, or because Windows refused,
+      // can still go back another time: the record on the PC stays open, and so does this one.
+      const again = raw.state === 'open';
+      await store.update((s) => { if (s.applied && s.applied.record === args.recordId) s.back = { at: t, back: back.length, left: left.length, open: again }; });
+      if (records && !again) records = records.map((r) => (r.id === args.recordId ? Object.assign({}, r, { state: 'back' }) : r));
       catalogue = null;
       effects = null;
+      changed();
       log('putback', 'ok', 'put back ' + back.length + ', left ' + left.length + ', nothing to do ' + nothing.length);
       const job = await jobFacts();
       lastApply = null;
@@ -553,6 +694,10 @@ function register(ipcMain, deps) {
         needsRestart: back.length > 0,
         restartLater: job && job.job ? 'The job carries on when you are ready.' : '',
         saved: raw.saved !== false,
+        // Some rows can still be put back another time: the undo record is kept and offered again.
+        stillOpen: again,
+        stillOpenNote: again ? 'The undo record stays on this PC, so what was left can be put back another time. Sort out what each row says, then press \u201cPut everything back\u201d again.' : '',
+        recordId: again ? args.recordId : '',
       };
       return { ok: true, data: lastBack };
     } finally {
@@ -568,18 +713,25 @@ function register(ipcMain, deps) {
     let there = false;
     try { there = !!exe && (d.existsSync || fs.existsSync)(exe); } catch { there = false; }
     if (!there) return Promise.resolve({ ok: false, error: 'Windows\u2019 restart tool was not found on this PC. Restart from the Start menu instead: Power, then Restart.' });
+    const REFUSED = 'Windows did not start the restart: it may already be shutting down, or something is holding it up. Restart from the Start menu instead: Power, then Restart.';
+    const FAILED = 'The restart could not be started. Restart from the Start menu instead: Power, then Restart.';
     return new Promise((resolve) => {
       let done = false;
       const end = (r) => { if (!done) { done = true; resolve(r); } };
       try {
         const child = (d.spawn || childProcess.spawn)(exe, ['/r', '/t', '5'], { detached: true, stdio: 'ignore', windowsHide: true, cwd: dir });
-        child.once('error', () => end({ ok: false, error: 'The restart could not be started. Restart from the Start menu instead: Power, then Restart.' }));
-        child.once('spawn', () => end({ ok: true, data: { restarting: true, inSeconds: 5 } }));
+        child.once('error', () => end({ ok: false, error: FAILED }));
+        // shutdown.exe answers at once: 0 means Windows has taken the request.
+        child.once('exit', (code) => {
+          if (code === 0) end({ ok: true, data: { restarting: true, inSeconds: 5 } });
+          else { log('restart', 'failed', 'Windows refused'); end({ ok: false, error: REFUSED }); }
+        });
         if (typeof child.unref === 'function') child.unref();
-        const tm = setTimeout(() => end({ ok: true, data: { restarting: true, inSeconds: 5 } }), 1500);
+        // No answer in 4 seconds: it has been asked, and nothing says it failed.
+        const tm = setTimeout(() => end({ ok: true, data: { restarting: true, inSeconds: 5 } }), d.restartWaitMs || 4000);
         if (tm && typeof tm.unref === 'function') tm.unref();
       } catch {
-        end({ ok: false, error: 'The restart could not be started. Restart from the Start menu instead: Power, then Restart.' });
+        end({ ok: false, error: FAILED });
       }
     });
   }
@@ -598,7 +750,7 @@ function register(ipcMain, deps) {
     r.reportToggle = inJobNow
       ? { on: !s.leaveOut, label: s.leaveOut ? 'Left out of the customer report' : 'Goes on the customer report', button: s.leaveOut ? 'Put it on the report' : 'Leave out' }
       : { on: !s.leaveOut, label: s.leaveOut ? 'Not on a report' : 'Ready for the report', button: s.leaveOut ? 'Add to the report' : 'Leave out' };
-    r.putBack = s.applied && s.applied.record && !(s.back && s.back.at > s.applied.at) ? { id: s.applied.record, at: s.applied.at, date: X.dateText(s.applied.at), count: s.applied.done, state: 'open' } : null;
+    r.putBack = stillOpen(s) ? { id: s.applied.record, at: s.applied.at, date: X.dateText(s.applied.at), count: s.applied.done, state: 'open' } : null;
     return r;
   }
 
@@ -625,7 +777,7 @@ function register(ipcMain, deps) {
     const job = await jobFacts();
     inJobNow = !!(job && job.job);
     const s = await entry(job);
-    if (args.which === 'before' && s.applied && !(s.back && s.back.at > s.applied.at)) {
+    if (args.which === 'before' && s.applied && !backSince(s)) {
       return { ok: false, error: 'Changes have already been made on this PC, so a new reading would not be a before reading. Take the after reading, or put the changes back first.' };
     }
     if (args.which === 'after') {
@@ -633,11 +785,19 @@ function register(ipcMain, deps) {
       if (s.applied && !(bootAt() > s.applied.at)) return { ok: false, error: 'This PC has not been restarted since the changes were made. Restart it first, then take the after reading.' };
       if (effects && effects.sameUser === false) return { ok: false, error: 'A different person is signed in from when the changes were made. Sign in as the same person, then take the after reading.' };
     }
-    return { ok: true, data: await reading.start(args.which) };
+    const started = await startNow(args.which);
+    // The job's step list shows that a reading is under way.
+    changed();
+    return { ok: true, data: started };
   }));
   ipcMain.handle('lowspec:stopReading', guard(async (args) => {
     if (!noArgs(args)) return { ok: false, error: NOT_UNDERSTOOD };
-    return { ok: true, data: reading.stop() };
+    // Stopped by hand: it is not started by itself again after the next restart.
+    const was = reading.view();
+    const out = reading.stop();
+    if (was && was.which === 'before') await store.update((s) => { s.wantBefore = null; });
+    changed();
+    return { ok: true, data: out };
   }));
   ipcMain.handle('lowspec:list', guard(async (args) => {
     if (!noArgs(args)) return { ok: false, error: NOT_UNDERSTOOD };
@@ -665,12 +825,14 @@ function register(ipcMain, deps) {
     if (reading.active()) reading.stop();
     const saved = await store.update((s) => { if (!s.after) s.noAfter = true; });
     if (!saved) return { ok: false, error: 'TM Toolset could not write to the USB stick. Check the stick is plugged in and not full, then try again.' };
+    changed();
     return { ok: true, data: await result() };
   }));
   ipcMain.handle('lowspec:setReport', guard(async (args) => {
     if (!onlyKeys(args, ['leaveOut']) || typeof args.leaveOut !== 'boolean') return { ok: false, error: NOT_UNDERSTOOD };
     const saved = await store.update((s) => { s.leaveOut = args.leaveOut; });
     if (!saved) return { ok: false, error: 'TM Toolset could not write to the USB stick. Check the stick is plugged in and not full, then try again.' };
+    changed();
     return { ok: true, data: { leaveOut: args.leaveOut } };
   }));
   ipcMain.handle('lowspec:result', guard(async (args) => {

@@ -159,7 +159,10 @@ function buildResult(input) {
   const between = betweenFacts(i.job);
   const inJob = !!between.job;
   const fitted = fittedBetween(i.parts, between);
-  const fair = !!(b && a);
+  // Put back since the changes were made: the readings were taken with the
+  // changes in place, so they no longer describe this PC and are not shown.
+  const backSince = !!(i.back && applied && i.back.at > applied.at);
+  const fair = !!(b && a) && !backSince;
   const done = applied ? applied.done : 0;
   const rows = [];
   const left = [];
@@ -214,10 +217,13 @@ function buildResult(input) {
   let sub = '';
   if (!fair) {
     mark = 'none';
-    if (!b && !a) headline = done ? done + ' ' + X.plural(done, 'change') + ' made. No idle readings were taken, so no figures are shown.' : 'No idle readings were taken, so there is nothing to compare.';
+    if (backSince) headline = 'The low-spec changes have been put back' + (i.back.left ? ' (' + i.back.left + ' left as ' + (i.back.left === 1 ? 'it is' : 'they are') + ')' : '') + ', so no before-and-after figures are shown.';
+    else if (!b && !a) headline = done ? done + ' ' + X.plural(done, 'change') + ' made. No idle readings were taken, so no figures are shown.' : 'No idle readings were taken, so there is nothing to compare.';
     else if (!a) headline = (done ? done + ' ' + X.plural(done, 'change') + ' made. ' : '') + 'There is no fair after reading, so no before-and-after figures are shown.';
     else headline = (done ? done + ' ' + X.plural(done, 'change') + ' made. ' : '') + 'There is no fair before reading, so no before-and-after figures are shown.';
-    sub = 'The report lists what was changed and shows no before-and-after figures. It never fills the gap with a guess.';
+    sub = backSince
+      ? 'The readings were taken while the changes were in place, so they no longer describe this PC. For new figures, start again with a new before reading.'
+      : 'The report lists what was changed and shows no before-and-after figures. It never fills the gap with a guess.';
   } else {
     const bits = [];
     const worse = [];
@@ -248,7 +254,7 @@ function buildResult(input) {
 
   // ---- what was done in between ----
   const did = [];
-  if (done) did.push(done + ' low-spec ' + X.plural(done, 'change'));
+  if (done) did.push(done + ' low-spec ' + X.plural(done, 'change') + (backSince ? ' made, then put back' : ''));
   if (between.removed) did.push(between.removedNames.length && between.removedNames.length <= 2 && between.removedNames.length === between.removed ? X.joinAnd(between.removedNames) + ' removed' : between.removed + ' ' + X.plural(between.removed, 'program') + ' removed');
   if (between.updates) did.push(between.updates + ' Windows ' + X.plural(between.updates, 'update') + ' installed');
   if (between.junkMb >= 100) did.push((between.junkMb >= 1024 ? X.trim1(between.junkMb / 1024) + ' GB' : Math.round(between.junkMb) + ' MB') + ' of junk files cleared');
@@ -305,7 +311,7 @@ function buildResult(input) {
   // ---- the Syncro note: counts and figures, never a name ----
   const note = [];
   if (applied) {
-    let s = 'Low-spec PC: ' + done + ' ' + X.plural(done, 'change') + ' made';
+    let s = 'Low-spec PC: ' + (done || applied.refused ? done + ' ' + X.plural(done, 'change') + ' made' : 'no changes made');
     if (applied.refused) s += ', ' + applied.refused + ' could not be made';
     s += '.';
     if (i.back && i.back.at > applied.at) s += ' Later put back: ' + i.back.back + ' put back, ' + i.back.left + ' left as ' + (i.back.left === 1 ? 'it is' : 'they are') + '.';
@@ -318,7 +324,8 @@ function buildResult(input) {
     if (rows.find((r) => r.id === 'startup')) figs.push('start-up programs ' + b.startup + ' to ' + a.startup);
     if (rows.find((r) => r.id === 'disk')) figs.push('disk busy ' + Math.round(b.diskPct) + '% to ' + Math.round(a.diskPct) + '%');
     if (figs.length) note.push('At idle, before and after: ' + figs.join('; ') + '.');
-  } else if (applied) note.push('No before-and-after figures: there was not a fair idle reading both times.');
+  } else if (backSince) note.push('No before-and-after figures: the changes were put back after the readings.');
+  else if (applied) note.push('No before-and-after figures: there was not a fair idle reading both times.');
 
   const clock = typeof i.clock === 'function' ? i.clock : X.clock;
   const mins = [b, a].filter((f) => f && X.isNum(f.afterRestartMin)).map((f) => f.afterRestartMin).sort((x, y) => x - y);

@@ -68,6 +68,8 @@ function cleanEntry(e) {
     parts: { before: cleanParts(X.isObj(e.parts) ? e.parts.before : null), after: cleanParts(X.isObj(e.parts) ? e.parts.after : null) },
     seen: { edge: !!(X.isObj(e.seen) && e.seen.edge === true), chrome: !!(X.isObj(e.seen) && e.seen.chrome === true) },
     applied: null, back: null, leaveOut: e.leaveOut === true,
+    // When a before reading last said "restart first" (a time, nothing else).
+    wantBefore: when(e.wantBefore),
   };
   if (X.isObj(e.applied) && when(e.applied.at) !== null) {
     const a = e.applied;
@@ -78,7 +80,7 @@ function cleanEntry(e) {
       restorePoint: a.restorePoint === true, restoreAt: when(a.restoreAt),
     };
   }
-  if (X.isObj(e.back) && when(e.back.at) !== null) out.back = { at: when(e.back.at), back: int(e.back.back, 64) || 0, left: int(e.back.left, 64) || 0 };
+  if (X.isObj(e.back) && when(e.back.at) !== null) out.back = { at: when(e.back.at), back: int(e.back.back, 64) || 0, left: int(e.back.left, 64) || 0, open: e.back.open === true };
   return out;
 }
 

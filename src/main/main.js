@@ -6130,7 +6130,7 @@ function registerIpc() {
   // ---- Low-spec PC (lowspec:*): idle readings, a short list of reversible changes, the result ----
   try {
     lowSpec.register(ipcMain, {
-      app, powerMonitor: require('electron').powerMonitor, isWinPE: IS_WINPE, getDataDir, getMachineId, tmLog,
+      app, powerMonitor: require('electron').powerMonitor, powerSaveBlocker: require('electron').powerSaveBlocker, isWinPE: IS_WINPE, getDataDir, getMachineId, tmLog,
       getWindow: () => mainWindow, monitor: pcMonitor,
       // Is another job running? `mine` is how many of Low-spec PC's own questions to Windows are in flight.
       jobsRunning: (mine) => {

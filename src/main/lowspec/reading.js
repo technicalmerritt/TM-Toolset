@@ -45,7 +45,10 @@ const { READING, GIB } = require('./thresholds');
 const X = require('./text');
 
 const UPDATES = ['tiworker.exe', 'trustedinstaller.exe', 'mousocoreworker.exe', 'usoclient.exe', 'wuauclt.exe', 'dismhost.exe', 'musnotification.exe', 'sihclient.exe'];
-const ANTIVIRUS = ['msmpeng.exe', 'mpcmdrun.exe', 'mpdefendercoreservice.exe'];
+// Defender, and the scanners of the other antivirus programs most often found
+// on a customer's PC: McAfee, Avast, AVG, Norton, Kaspersky, ESET, Bitdefender,
+// Malwarebytes, Avira, Sophos, Trend Micro. A scan by any of them is a busy PC.
+const ANTIVIRUS = ['msmpeng.exe', 'mpcmdrun.exe', 'mpdefendercoreservice.exe', 'mcshield.exe', 'avastsvc.exe', 'avgsvc.exe', 'nortonsecurity.exe', 'nsservice.exe', 'avp.exe', 'ekrn.exe', 'bdservicehost.exe', 'mbamservice.exe', 'avira.spotlight.service.exe', 'savservice.exe', 'coreserviceshell.exe'];
 const INDEXER = ['searchindexer.exe', 'searchprotocolhost.exe', 'searchfilterhost.exe'];
 const BROWSERS = ['msedge', 'chrome', 'firefox', 'brave', 'opera', 'vivaldi', 'iexplore'];
 const LIST_GRACE_MS = 90000;
@@ -75,6 +78,8 @@ function cleanFair(raw) {
     startupOn: int(raw.startupOn, 500),
     startSec: int(raw.startSec, 3600),
     pendingRestart: typeof raw.pendingRestart === 'boolean' ? raw.pendingRestart : null,
+    // Is any of Windows Update's own installers running now? false: none is.
+    updating: typeof raw.updating === 'boolean' ? raw.updating : null,
   };
   if (out.hasUser) out.sid = raw.sid;
   if (Array.isArray(raw.browsers)) {
@@ -279,9 +284,23 @@ function createReading(deps) {
     return out;
   }
 
+  // While a reading waits and measures nobody touches the PC, so Windows would
+  // put it to sleep part way through. It is asked to stay awake until the end.
+  let awake = null;
+  function stayAwake() {
+    if (awake || typeof d.keepAwake !== 'function') return;
+    try { const off = d.keepAwake(); awake = typeof off === 'function' ? off : null; } catch { awake = null; }
+  }
+  function letSleep() {
+    const off = awake;
+    awake = null;
+    if (off) { try { off(); } catch { /* Windows forgets it when TM Toolset closes */ } }
+  }
+
   function end(stage, error) {
     S.stage = stage;
     if (error) S.error = error;
+    letSleep();
     if (timer !== null) { clock.clearInterval(timer); timer = null; }
     if (monitor) { try { monitor.close(); } catch { /* already closed */ } monitor = null; }
   }
@@ -444,6 +463,9 @@ function createReading(deps) {
     if (S.restartWhy) {
       // No program list before the restart: say only what Windows itself reports.
       if (f.pendingRestart === true) add('updates', 'bad', 'Windows needs a restart to finish an update');
+      // None of Windows Update's installers is even running: it can be said outright.
+      // One being there proves nothing (they sit idle too), so then only the restart is spoken of.
+      else if (f.pendingRestart === false && f.updating === false) add('updates', 'ok', 'Windows is not installing updates');
       else if (f.pendingRestart === false) add('updates', 'ok', 'No update restart waiting');
     } else {
       add('updates', cs.includes('updates') ? 'bad' : cs.includes('list') ? 'unknown' : 'ok', cs.includes('updates') ? CAUSES.updates.chip : cs.includes('list') ? 'Windows updates not checked yet' : 'Windows is not installing updates');
@@ -605,6 +627,7 @@ function createReading(deps) {
       return view();
     }
     S.stage = t >= S.signInAt + T.settleMs ? 'quiet' : 'settling';
+    stayAwake();
     S.lastTick = t;
     timer = clock.setInterval(tick, T.tickMs);
     if (timer && typeof timer.unref === 'function') timer.unref();
@@ -625,4 +648,4 @@ function createReading(deps) {
   };
 }
 
-module.exports = { createReading, cleanFair, tilesOf, footnote, readLine, median, CAUSES };
+module.exports = { createReading, cleanFair, tilesOf, footnote, readLine, median, CAUSES, ANTIVIRUS };

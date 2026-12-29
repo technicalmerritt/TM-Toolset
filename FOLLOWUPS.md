@@ -5261,9 +5261,20 @@ Rules to keep:
   hex>.json`) before the first write, restore point included, and saved again after every
   row. It holds setting names, the values before and after, the account number and the two
   readings' figures. It never holds an account name, the PC's name, a customer, a ticket or a
-  command line. A row Windows refuses is put back and taken out of the record.
+  command line. A row Windows refuses is put back and taken out of the record; if it cannot
+  all be put back the row stays in the record, so put back still covers it.
+- The record's folder and its parent (`ProgramData\TM Toolset`) are owned by Administrators
+  and writable only by Administrators and SYSTEM. A folder or record that is a link, or that
+  anyone else owns or can write, is not used: nothing is applied and nothing is put back from
+  it. The record is written to a new file, flushed to disk and swapped in whole.
+- "Restart now" asks first (Windows closes open programs without asking), and the app says so
+  if Windows refuses the restart.
 - Put back only touches a setting that is still exactly as we left it. Anything changed since
   is left alone and listed. A policy key we made is removed only if it is empty.
+- After a restart the reading that was waiting for it starts by itself when TM Toolset is
+  opened (once per run of the app, only in the first 30 minutes after Windows started, only
+  within a day, and for the after reading only for the same person). The PC is kept awake
+  while a reading waits and reads.
 - A reading is only kept if it was fair: restarted (not shut down), the settle time since
   sign-in, quiet first, mains power, one person, no browser window, no updates installing, no
   antivirus scan, no TM Toolset job, keyboard and mouse untouched. An unfair reading shows no
@@ -5280,9 +5291,11 @@ Rules to keep:
   points, processes 10, start time 15 seconds) are a first guess. See 51k.
 
 What was tested here (Linux container, PowerShell 7, no real Windows):
-- `test/lowspec`: bands 18, reading 27, catalogue 14, result 12, apply 22, ipc 17, script 8,
-  pivot 19, pivot-ui 17, ui 38, all passing. Apply, check and put back run the real
-  `lowspec.ps1` functions against a made-up registry (`test/lowspec/fake-windows.ps1`).
+- `test/lowspec`: bands 18, reading 30, catalogue 19, result 13, apply 33, ipc 30, script 13,
+  pivot 19, pivot-ui 18, ui 57, all passing. Apply, check and put back run the real
+  `lowspec.ps1` functions against a made-up registry (`test/lowspec/fake-windows.ps1`). The
+  58 tests added or changed for the review's findings were run against the code as it was
+  before the fixes, where they fail, and after, where they pass.
 - The real app in real Electron with a pretend Windows (a stand-in `powershell.exe` that runs
   the real script's functions under PowerShell 7, a pretend reader, `shutdown.exe` and
   `reg.exe`), on a made-up HP Pavilion 15 with 4 GB and a hard disk. Timings were shortened:
@@ -5295,10 +5308,13 @@ What was tested here (Linux container, PowerShell 7, no real Windows):
   an after reading during updates showing no figure and stopping at the limit; a fair one
   giving the result; the report lines on both copies; put back with one row changed since
   (4 back, 1 left alone, our policy keys gone); a Fine PC; a Borderline PC (one click adds
-  the steps); Customer view; TM Rescue.
+  the steps); Customer view; TM Rescue. After the review's fixes the same story was run
+  again: "Restart now" asks first and `shutdown.exe` is not run until the answer; the before
+  reading and the after reading each start by themselves after the pretend restart.
 - Not possible here: anything that asks Windows itself. `Get-LsFacts`, `Get-LsFair`, the real
-  registry, `Checkpoint-Computer`, the folder's permissions, the event logs and a real
-  restart were all stood in for.
+  registry, `Checkpoint-Computer`, the folder's owner and permissions (`Get-LsSecurity`,
+  `Set-LsFolderLock`, `Set-LsFileOwner`, `Test-LsIsLink`), the event logs, keeping the PC
+  awake, what `shutdown.exe` answers and a real restart were all stood in for.
 
 Owed on a real Windows PC (none of this has run on Windows):
 - 51a. Each registry setting, on Windows 10 and 11, Home and Pro: does it take, does the
@@ -5329,13 +5345,24 @@ Owed on a real Windows PC (none of this has run on Windows):
   If it often does not, "Time to start" stays on the technician's copy only, or goes.
 - 51i. Does the restart-type event (Kernel-Boot 27) tell a restart from a Fast Startup
   power-on on every PC? If it is missing the reading is not blocked; check that is right.
+  The event is now only believed when it was written at or after this start (less five
+  minutes): check a real restart is not turned away by that, and that an old event left
+  from an earlier Fast Startup no longer blocks a reading after a real restart.
 - 51j. The real timings: 10 minutes to settle, 60 seconds quiet, 3 minutes reading, stop at
   30 minutes after sign-in. Is 10 minutes enough on a hard-disk PC? Does the wording read
   right with the real numbers?
 - 51k. Take two idle readings on one PC with nothing changed, on several PCs (hard disk and
   SSD). How far apart are they? Set the "about the same" sizes from that.
-- 51l. The undo record folder's permissions: administrators and SYSTEM full, users read
-  only, nothing inherited. A standard user must not be able to change a record.
+- 51l. The undo record folder's owner and permissions, now enforced: `TM Toolset` and
+  `lowspec` under ProgramData owned by Administrators, administrators and SYSTEM full, users
+  read only, nothing inherited; each record owned by Administrators. A standard user must not
+  be able to change a record, swap the folder for a link, or make the folder first. Try each:
+  make `C:\ProgramData\TM Toolset\lowspec` as a standard user before the first Apply (Apply
+  must take the folder over or refuse, and say so); put a junction there (refused); edit a
+  record as a standard user (must fail); give Users write on the folder by hand (the record
+  is then not offered for put back). One thing is not closed: the folder is checked and then
+  locked in two steps, so a program running as a standard user at that very moment could
+  slip a file in between. The record itself is checked again when read.
 - 51m. The restore point: made when System Restore is on; switched on, made and left on when
   it was off (and switched off again by put back); nothing changed when it cannot be made.
   Windows' one-a-day limit is lifted for the one call and put back.
@@ -5346,16 +5373,49 @@ Owed on a real Windows PC (none of this has run on Windows):
   at the screen only.
 - 51q. Antivirus (Defender, and one other) reaction to `lowspec.ps1` writing `Policies` keys
   and another user's hive.
-- 51r. "Restart now" really restarts after 5 seconds, and reopening the stick finds the job.
+- 51r. "Restart now" asks first, really restarts after 5 seconds, and reopening the stick
+  finds the job. With a restart already under way (or shutdown blocked by policy)
+  `shutdown.exe` answers with an error: the app must say "Windows did not start the
+  restart" and not "Restarting".
 - 51s. The detection on real hardware: memory fitted and slots, hard disk or SSD and its
   speed, cores and threads, on a few laptops. Laptops do not always report slots correctly.
 - 51t. OneDrive is only offered when Desktop, Documents and Pictures are not kept in it.
-  Check on a PC with folder backup on and one with it off.
+  Check on a PC with folder backup on and one with it off. The folder paths are usually
+  expand-string values (`%USERPROFILE%\...`): they are now read unexpanded, so check the
+  row is still offered on an ordinary PC and held back with folder backup on.
+- 51u. The reading starting by itself: restart from "Restart now", sign in, open TM Toolset
+  from the stick within 30 minutes and press nothing, for the before reading and for the
+  after reading. Then the cases where it must not start: opened 40 minutes after the start;
+  a different person signed in (after reading); the next day; a before reading stopped by
+  hand before the restart.
+- 51v. The PC stays awake through the 15 minutes on a laptop set to sleep after 5 or 10
+  minutes (mains power), and is allowed to sleep again once the reading ends or is stopped.
+- 51w. A restore point on a slow hard disk: Apply now waits up to 20 minutes. If Windows
+  never answers, the message must match what happened (nothing started; or a record was
+  started and put back is offered).
+- 51x. The script's output under Windows PowerShell 5.1 with a non-English code page: names
+  with accents or other scripts in the start-up list must arrive whole (the output is now
+  set to UTF-8).
+- 51y. Programs started through `Update.exe --processStart` (Teams classic, Slack, Discord):
+  "Using now" shows the real program's memory, the check after the restart says whether it
+  is still running, and a launcher with no program name says "Not measured".
+- 51z. Other antivirus products (McAfee, Norton, Avast, AVG, Kaspersky, ESET, Bitdefender,
+  Malwarebytes, Sophos, Trend Micro, Avira): is the scanner's process name the one in
+  `reading.js`, and is its helper in the start-up list left on and never offered?
+- 51aa. Put back with a row that belongs to someone who is not signed in: the record stays,
+  the screen says so and offers put back again, and it finishes once they sign in.
+- 51ab. Swapping the record in (`File.Replace`) on NTFS, with antivirus watching the folder:
+  no half-written record after pulling the power during Apply.
 
 For the owner to decide:
-- After the restart the technician presses "Take the before reading" (or "Take the after
-  reading") once; the settle time still counts from sign-in. The sample says "It finds this
-  job and carries on here", which reads as if nothing needs pressing. Start by itself?
+- With nothing ticked, or nothing to offer, the Apply button now reads "Go on without
+  changes" (it asks first, changes nothing, and leads to the restart and the after reading,
+  so the job still gets its figures). The review said the fault was real but the way out
+  was the owner's to choose. It is one button label and one question box; say if it should
+  go, or read differently.
+- A step whose reading is running shows "Reading under way" in the job's step list. The
+  review also asked for a sign on the Overview outside a job: not built, as that would be a
+  new piece of screen and needs a sample first.
 - "Using now" is what each row holds when the list is read, and the note says so. The sample
   said "held in the before reading". The two are the same when the list follows the reading.
 - The scan card sits under Windows 11 readiness. Report lines appear only within 12 hours of

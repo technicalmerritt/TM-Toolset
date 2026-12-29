@@ -136,6 +136,15 @@
       } while (lsAgain);
     } finally { lsBusy = false; }
   }
+  // An idle reading takes a quarter of an hour: the step list says when one is under way.
+  function lsUnderWay(step) {
+    const v = ls && ls.reading;
+    if (!step || !step.lowspec || !v || typeof v !== 'object') return '';
+    if ((step.lowspec === 'before') !== (v.which === 'before') || step.lowspec === 'changes') return '';
+    if (['checking', 'settling', 'quiet', 'reading'].includes(v.stage)) return 'Reading under way';
+    if (v.stage === 'restart-first') return 'Waiting for a restart';
+    return '';
+  }
   // The three steps tick themselves from where the Low-spec PC run has got to.
   // The run is kept on the stick, so the ticks come back after each restart.
   function lsSync() {
@@ -314,7 +323,10 @@
     // Two open steps can share a tool (Intake and Final checks): the one that
     // was opened wins, so the bar never ticks a different step.
     const asked = target && open.find((s) => s.id === target && on(s));
-    return asked || open.find(on) || open[0];
+    // The three low-spec steps share one tab and tick themselves. Being on that
+    // tab does not pull the bar forward to a later one of them (after the before
+    // reading the next step is still "Clean out the dust", not "Low-spec changes").
+    return asked || open.find((s) => on(s) && !s.lowspec) || open[0];
   }
   function nextAfter(step) {
     if (!planned || !step) return null;
@@ -839,7 +851,7 @@
 
     const res = el('div', 'job-step__res' + (st.kind ? ' job-step__res--' + st.kind : ''));
     const oldTick = st.st === 'done' && st.at && !sameDay(st.at, Date.now());
-    res.textContent = st.note ? st.note + (oldTick ? ' · ' + dayStr(st.at) : '') : (st.st === 'done' ? (st.at ? 'Done ' + whenStr(st.at) : 'Done') : st.st === 'skip' ? 'Skipped' : '');
+    res.textContent = st.note ? st.note + (oldTick ? ' · ' + dayStr(st.at) : '') : (st.st === 'done' ? (st.at ? 'Done ' + whenStr(st.at) : 'Done') : st.st === 'skip' ? 'Skipped' : lsUnderWay(step));
     li.appendChild(res);
 
     const acts = el('div', 'job-step__acts');
@@ -1061,7 +1073,9 @@
       sk.addEventListener('click', () => { const next = nextAfter(cur); setStep(cur, 'skip'); advance(next); });
       bar.appendChild(sk);
     }
-    if (!cur.live && !lockedBy(cur).length) {
+    // The low-spec steps tick themselves when their work exists: no "Done" that
+    // would tick a reading never taken (Skip stays).
+    if (!cur.live && !cur.lowspec && !lockedBy(cur).length) {
       const dn = btn('btn btn--sm btn--primary', nx ? 'Done, next step' : 'Done');
       // Starts with the words on the button, and only promises to open the
       // next step when that step is a tool the app can open.

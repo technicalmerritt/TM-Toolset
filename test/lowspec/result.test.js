@@ -209,3 +209,27 @@ test('the Syncro note holds counts and figures only', () => {
   assert.match(back.syncroNote, /Later put back: 4 put back, 1 left as it is\./);
   assert.deepStrictEqual(back.report.whatWeDid, [], 'changes that were put back are not claimed on the report');
 });
+
+// ---- from the three reviews ----
+
+test('put back after the readings: the old figures are not shown, on the technician\u2019s copy, the customer\u2019s or the Syncro note', () => {
+  const back = { at: T0 + 200 * 60000, back: 4, left: 1 };
+  const r = sample({ back });
+  assert.strictEqual(r.fair, false, 'the readings were taken with the changes in place');
+  assert.deepStrictEqual(r.rows, []);
+  assert.strictEqual(r.columns, null);
+  assert.strictEqual(r.mark, 'none');
+  assert.strictEqual(r.headline, 'The low-spec changes have been put back (1 left as it is), so no before-and-after figures are shown.');
+  assert.match(r.sub, /^The readings were taken while the changes were in place, so they no longer describe this PC\. For new figures, start again with a new before reading\.$/);
+  assert.match(r.between, /^Done on this PC: 5 low-spec changes made, then put back,/);
+  assert.deepStrictEqual(r.report.rows, [], 'no figures go to the customer');
+  assert.deepStrictEqual(r.report.whatWeDid, [], 'and nothing is claimed as done');
+  assert.strictEqual(r.report.note, '');
+  assert.doesNotMatch(r.syncroNote, /GB|%|start-up programs \d/);
+  assert.match(r.syncroNote, /Later put back: 4 put back, 1 left as it is\. No before-and-after figures: the changes were put back after the readings\.$/);
+  assert.strictEqual(sample({ back: { at: T0 + 200 * 60000, back: 5, left: 0 } }).headline, 'The low-spec changes have been put back, so no before-and-after figures are shown.');
+  // A put back from an earlier run (before these changes were made) changes nothing.
+  const old = sample({ back: { at: T0 - 5 * 60000, back: 3, left: 0 } });
+  assert.strictEqual(old.fair, true);
+  assert.strictEqual(old.rows.length, 6);
+});

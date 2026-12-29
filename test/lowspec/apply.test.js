@@ -506,7 +506,7 @@ Result @{ res = $res; check = $check; back = $back; list = $list }`);
   }
   const spotify = out.list.find((e) => e.name === 'Spotify');
   assert.strictEqual(spotify.exe.toLowerCase(), 'spotify.exe');
-  assert.deepStrictEqual(Object.keys(spotify).sort(), ['company', 'exe', 'known', 'label', 'name', 'on', 'place', 'procs', 'running', 'scope', 'wsMB']);
+  assert.deepStrictEqual(Object.keys(spotify).sort(), ['company', 'exe', 'known', 'label', 'measured', 'name', 'on', 'place', 'procs', 'running', 'scope', 'wsMB']);
 });
 
 test('a reading saved into a record is figures only: text, extra keys and odd numbers are refused', { skip }, () => {
@@ -533,4 +533,256 @@ Out-Test $c`);
   assert.deepStrictEqual(got['edge-bg'], [true, true], 'Edge is still running with no window: reported');
   assert.strictEqual(got.effects[0], true);
   assert.strictEqual(got.Steam[0], true);
+});
+
+// ---- from the three reviews ----
+
+test('apply: where Windows did not say whether System Restore was on, a failed restore point never switches it off', { skip }, () => {
+  const out = run(`
+$global:FakeSrOn = $null
+$global:FakeRpFails = $true
+function Get-LsSystemRestoreOn { return $null }
+$res = Invoke-LsApply (Plan @(@{ kind = 'fixed'; id = 'widgets' }) $true) $ctx
+Result @{ res = $res }`);
+  assert.strictEqual(out.res.stopped, 'restore');
+  assert.deepStrictEqual(out.log.filter((l) => l.startsWith('sr ')), ['sr True'], 'switched on for the restore point, and never off again');
+  assert.strictEqual(out.res.restore.switchedOn, true, 'main is told it was switched on and left on');
+  assert.deepStrictEqual(out.files, {}, 'and no record is left that a later put back could switch it off from');
+  assert.strictEqual(out.reg[KEYS.dsh], undefined, 'nothing was changed');
+});
+
+test('apply: when System Restore cannot be switched on, no record is left that says TM Toolset switched it on', { skip }, () => {
+  const out = run(`
+$global:FakeSrOn = $false
+$global:FakeSrThrows = $true
+$res = Invoke-LsApply (Plan @(@{ kind = 'fixed'; id = 'widgets' }) $true) $ctx
+Result @{ res = $res }`);
+  assert.strictEqual(out.res.stopped, 'restore');
+  assert.strictEqual(out.res.restore.switchedOn, false);
+  assert.deepStrictEqual(out.files, {}, 'the technician may switch System Restore on by hand: nothing here would ever switch it off');
+  assert.strictEqual(out.sr, false);
+});
+
+test('apply: a change Windows takes part of and will not give back stays in the record and is reported as part-changed', { skip }, () => {
+  const out = run(`
+# Window effects: the first value goes in, the second is refused, and the first cannot be written back.
+$global:FakeAllow['hku|' + $sid.ToLower() + '\\software\\microsoft\\windows\\currentversion\\themes\\personalize|enabletransparency'] = 1
+$global:FakeRefuse['hku|' + $sid.ToLower() + '\\control panel\\desktop\\windowmetrics|minanimate'] = 'throw'
+$res = Invoke-LsApply (Plan @(@{ kind = 'fixed'; id = 'effects' }, @{ kind = 'fixed'; id = 'widgets' }) $false) $ctx
+$rec = (Read-LsRecord $res.record).record
+$global:FakeAllow.Clear(); $global:FakeRefuse.Clear()
+$back = Invoke-LsPutBack $rec @{ now = [datetime]::UtcNow }
+Result @{ res = $res; back = $back; during = $rec }`);
+  assert.deepStrictEqual(by(out.res.rows), { effects: 'refused:part', widgets: 'done' });
+  assert.ok(out.res.record, 'there is a record');
+  const fx = out.during.rows.find((r) => r.id === 'effects');
+  assert.ok(fx, 'the part-changed row is still in the record');
+  assert.strictEqual(fx.ok, false);
+  assert.deepStrictEqual(fx.vals[0].b, { t: 'dword', d: 1 });
+  // Put back can then finish the job.
+  const got = Object.fromEntries(out.back.rows.map((r) => [r.id, r.result]));
+  assert.strictEqual(got.effects, 'back');
+  assert.deepStrictEqual(out.reg[KEYS.personalize].EnableTransparency, { t: 'dword', d: 1 });
+});
+
+test('put back: a row left because its person is signed out keeps the record open, so it is offered again', { skip }, () => {
+  const out = run(`
+${APPLIED}
+$saved = @{}
+foreach ($k in @($global:FakeReg.Keys)) { if ($k.StartsWith('hku|')) { $saved[$k] = $global:FakeReg[$k]; $global:FakeReg.Remove($k) } }
+$one = Invoke-LsPutBack $rec @{ now = [datetime]::UtcNow }
+$stateOne = (Read-LsRecord $res.record).record.state
+$listed = @(Get-LsRecords | ForEach-Object { $_.state })
+# The person signs in again.
+foreach ($k in $saved.Keys) { $global:FakeReg[$k] = $saved[$k] }
+$two = Invoke-LsPutBack (Read-LsRecord $res.record).record @{ now = [datetime]::UtcNow }
+$stateTwo = (Read-LsRecord $res.record).record
+Result @{ one = $one; two = $two; stateOne = $stateOne; listed = $listed; stateTwo = $stateTwo.state; backAt = $stateTwo.backAt }`);
+  assert.strictEqual(out.one.state, 'open');
+  assert.strictEqual(out.stateOne, 'open', 'the file still says open');
+  assert.deepStrictEqual(out.listed, ['open'], 'so every stick offers it again');
+  const two = Object.fromEntries(out.two.rows.map((r) => [r.id || r.name || r.app, r.result]));
+  assert.deepStrictEqual(two, { widgets: 'already', 'edge-bg': 'already', effects: 'back', Spotify: 'back', Steam: 'already', copilot: 'back' });
+  assert.strictEqual(out.two.state, 'back');
+  assert.strictEqual(out.stateTwo, 'back');
+  assert.ok(Number.isInteger(out.backAt));
+});
+
+test('put back: a row Windows will not take back keeps the record open too', { skip }, () => {
+  const out = run(`
+${APPLIED}
+$global:FakeRefuse['hku|' + $sid.ToLower() + '\\software\\microsoft\\windows\\currentversion\\themes\\personalize|enabletransparency'] = 'ignore'
+$one = Invoke-LsPutBack $rec @{ now = [datetime]::UtcNow }
+Result @{ one = $one; state = (Read-LsRecord $res.record).record.state }`);
+  const got = Object.fromEntries(out.one.rows.map((r) => [r.id || r.name || r.app, r.result + (r.why ? ':' + r.why : '')]));
+  assert.strictEqual(got.effects, 'left:windows');
+  assert.strictEqual(out.one.state, 'open');
+  assert.strictEqual(out.state, 'open');
+});
+
+test('put back: a row changed by someone else since does not keep the record open', { skip }, () => {
+  const out = run(`
+${APPLIED}
+Fake-Put 'HKLM' 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run' 'Steam' @{ t = 'bin'; d = '020000000000000000000000' }
+Fake-Put 'HKLM' 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run' 'Steam' @{ t = 'bin'; d = '060000000000000000000000' }
+$one = Invoke-LsPutBack $rec @{ now = [datetime]::UtcNow }
+Result @{ one = $one; state = (Read-LsRecord $res.record).record.state }`);
+  assert.strictEqual(out.one.state, 'back');
+  assert.strictEqual(out.state, 'back');
+});
+
+test('an undo record is only believed when nobody but an administrator or Windows could have written it', { skip }, () => {
+  const out = run(`
+${APPLIED}
+$id = $res.record
+$file = Join-Path $global:FakeDir ($id + '.json')
+$admin = @{ sid = 'S-1-5-32-544'; allow = $true; rights = 2032127 }
+$usersRead = @{ sid = 'S-1-5-32-545'; allow = $true; rights = 1179817 }
+$r = [ordered]@{}
+$r.ok = [bool](Read-LsRecord $id).record
+# 1. The file belongs to an ordinary user (planted, or swapped).
+$global:FakeSec[$file] = @{ owner = '${SID}'; link = $false; rules = @($admin, $usersRead) }
+$r.userOwned = (Read-LsRecord $id).error
+$r.userOwnedListed = @(Get-LsRecords).Count
+# 2. An administrator owns it, but ordinary users may write to it.
+$global:FakeSec[$file] = @{ owner = 'S-1-5-32-544'; link = $false; rules = @($admin, @{ sid = 'S-1-5-32-545'; allow = $true; rights = 1180063 }) }
+$r.userWritable = (Read-LsRecord $id).error
+# 3. "Everyone: full control".
+$global:FakeSec[$file] = @{ owner = 'S-1-5-18'; link = $false; rules = @(@{ sid = 'S-1-1-0'; allow = $true; rights = 2032127 }) }
+$r.everyone = (Read-LsRecord $id).error
+$global:FakeSec.Clear()
+# 4. The folder was made by an ordinary user before TM Toolset ever came.
+$global:FakeSec[$global:FakeDir] = @{ owner = '${SID}'; link = $false; rules = @($admin) }
+$r.folderOwned = (Read-LsRecord $id).error
+$r.folderOwnedListed = @(Get-LsRecords).Count
+$global:FakeSec.Clear()
+# 5. The folder it sits in ("TM Toolset") lets ordinary users add things.
+$global:FakeSec[(Split-Path -Parent $global:FakeDir)] = @{ owner = 'S-1-5-32-544'; link = $false; rules = @($admin, @{ sid = 'S-1-5-11'; allow = $true; rights = 4 }) }
+$r.parentWritable = (Read-LsRecord $id).error
+$global:FakeSec.Clear()
+# 6. The folder is a link to somewhere else.
+$global:FakeSec[$global:FakeDir] = @{ owner = 'S-1-5-32-544'; link = $true; rules = @($admin) }
+$r.folderLink = (Read-LsRecord $id).error
+$global:FakeSec.Clear()
+# Nothing was put back, switched off or written while it was refused.
+$global:FakeLog.Clear()
+$global:FakeSec[$file] = @{ owner = '${SID}'; link = $false; rules = @($admin) }
+$again = Read-LsRecord $id
+$r.log = @($global:FakeLog)
+$global:FakeSec.Clear()
+$r.okAgain = [bool](Read-LsRecord $id).record
+Out-Test $r`);
+  assert.strictEqual(out.ok, true);
+  assert.strictEqual(out.userOwned, 'owner');
+  assert.strictEqual(out.userOwnedListed, 0, 'a record an ordinary user owns is not listed, so it is never offered');
+  assert.strictEqual(out.userWritable, 'owner');
+  assert.strictEqual(out.everyone, 'owner');
+  assert.strictEqual(out.folderOwned, 'folder');
+  assert.strictEqual(out.folderOwnedListed, 0);
+  assert.strictEqual(out.parentWritable, 'folder');
+  assert.strictEqual(out.folderLink, 'folder');
+  assert.deepStrictEqual(out.log, []);
+  assert.strictEqual(out.okAgain, true);
+});
+
+test('the undo folder: a link in its place is refused before anything is set on it; otherwise both folders are locked', { skip }, () => {
+  const out = run(`
+$parent = Split-Path -Parent $global:FakeDir
+$r = [ordered]@{}
+# A link where "lowspec" should be: the folder it is in is locked, the link is never touched.
+New-Item -ItemType Directory -Path $global:FakeDir -Force | Out-Null
+$global:FakeLinkPaths[$global:FakeDir] = $true
+$r.link = 'made'
+try { & $script:RealNewFolder | Out-Null } catch { $r.link = 'refused' }
+$r.linkLog = @($global:FakeLog)
+$global:FakeLog.Clear(); $global:FakeLinkPaths.Clear()
+# A link where "TM Toolset" should be: nothing at all is set.
+$global:FakeLinkPaths[$parent] = $true
+$r.parentLink = 'made'
+try { & $script:RealNewFolder | Out-Null } catch { $r.parentLink = 'refused' }
+$r.parentLinkLog = @($global:FakeLog)
+$global:FakeLog.Clear(); $global:FakeLinkPaths.Clear()
+# An ordinary user made both folders first: TM Toolset takes them over.
+$global:FakeSec[$parent] = @{ owner = '${SID}'; link = $false; rules = @() }
+$global:FakeSec[$global:FakeDir] = @{ owner = '${SID}'; link = $false; rules = @() }
+$r.before = (Test-LsFolderSafe)
+$r.dir = (& $script:RealNewFolder)
+$r.after = (Test-LsFolderSafe)
+$r.log = @($global:FakeLog)
+# And with the real folder refused, apply stops before anything is changed.
+$global:FakeLog.Clear()
+function New-LsFolder { throw 'The undo folder is a link.' }
+$res = Invoke-LsApply (Plan @(@{ kind = 'fixed'; id = 'widgets' }) $false) $ctx
+$r.stopped = $res.stopped
+$r.applyLog = @($global:FakeLog)
+Out-Test $r`);
+  assert.strictEqual(out.link, 'refused');
+  assert.deepStrictEqual(out.linkLog.filter((l) => l.startsWith('lock ')).length, 1, 'only the folder above was locked');
+  assert.strictEqual(out.parentLink, 'refused');
+  assert.deepStrictEqual(out.parentLinkLog, []);
+  assert.strictEqual(out.before, false);
+  assert.strictEqual(out.after, true);
+  assert.strictEqual(out.log.filter((l) => l.startsWith('lock ')).length, 2, 'the folder above first, then the folder');
+  assert.strictEqual(out.stopped, 'record');
+  assert.deepStrictEqual(out.applyLog, [], 'nothing was written');
+});
+
+test('an edited record cannot make put back write another kind of value into a fixed setting', { skip }, () => {
+  const out = run(`
+${TAMPER}
+$r = [ordered]@{}
+$r.same = Edit { param($o) }
+# Widgets is a number: text or bytes as "before" is refused.
+$r.text = Edit { param($o) ($o.rows | Where-Object { $_.id -eq 'widgets' }).vals[0].b = [pscustomobject]@{ t = 'sz'; d = 'https://example.org/x' } }
+$r.bytes = Edit { param($o) ($o.rows | Where-Object { $_.id -eq 'edge-bg' }).vals[1].b = [pscustomobject]@{ t = 'bin'; d = 'ffff' } }
+# Window animation is text: a number as "before" is refused.
+$r.number = Edit { param($o) ($o.rows | Where-Object { $_.id -eq 'effects' }).vals[1].b = [pscustomobject]@{ t = 'dword'; d = 7 } }
+# The right kind, or "was not there", is still accepted.
+$r.right = Edit { param($o) ($o.rows | Where-Object { $_.id -eq 'widgets' }).vals[0].b = [pscustomobject]@{ t = 'dword'; d = 1 } }
+$r.none = Edit { param($o) ($o.rows | Where-Object { $_.id -eq 'effects' }).vals[1].b = [pscustomobject]@{ t = 'none' } }
+Out-Test $r`);
+  assert.deepStrictEqual(out, { same: 'accepted', text: 'row', bytes: 'row', number: 'row', right: 'accepted', none: 'accepted' });
+});
+
+test('saving a record swaps the new copy in for the old one: no spare file, and never a moment without the record', { skip }, () => {
+  const out = run(`
+${APPLIED}
+$rec.readings.after = ConvertTo-LsReading ([pscustomobject]@{ at = 1798547460000; memUsedGB = 2.5 })
+& $script:RealSave $rec
+& $script:RealSave $rec
+Result @{ id = $res.record }`);
+  assert.deepStrictEqual(Object.keys(out.files), [out.id + '.json']);
+  assert.strictEqual(JSON.parse(out.files[out.id + '.json']).readings.after.memUsedGB, 2.5);
+  const src = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main', 'lowspec', 'lowspec.ps1'), 'utf8');
+  const fn = src.slice(src.indexOf('function Save-LsRecord'), src.indexOf('function Remove-LsRecord'));
+  assert.match(fn, /\.Flush\(\$true\)/, 'written through to the drive');
+  assert.match(fn, /\[System\.IO\.File\]::Replace\(/);
+  assert.doesNotMatch(fn, /::Delete\(/, 'the old record is never deleted to make room for the new one');
+});
+
+test('after the restart: a program that starts through Update.exe is found by its real name, apps are looked for, and nothing is claimed when it cannot be told', { skip }, () => {
+  const out = run(`
+Fake-Run 'urun' 'Discord' '"C:\\Users\\${PLANTED.account}\\AppData\\Local\\Discord\\Update.exe" --processStart Discord.exe'
+Fake-Run 'urun' 'Mystery' 'rundll32 something,Start'
+$rows = $all + @(@{ kind = 'startup'; id = 'su-discord'; place = 'urun'; name = 'Discord' }, @{ kind = 'startup'; id = 'su-mystery'; place = 'urun'; name = 'Mystery' })
+$res = Invoke-LsApply (Plan $rows $false) $ctx
+$rec = (Read-LsRecord $res.record).record
+$procs = @(@{ n = 'discord'; ws = 200MB; win = $false }, @{ n = 'discord'; ws = 90MB; win = $false }, @{ n = 'update'; ws = 5MB; win = $false }, @{ n = 'copilot'; ws = 120MB; win = $false })
+$c = Invoke-LsCheck $rec $procs
+$quiet = Invoke-LsCheck $rec @()
+$list = @(Get-LsStartup $sid $procs)
+Result @{ c = $c; quiet = $quiet; list = $list }`);
+  const got = Object.fromEntries(out.c.rows.map((r) => [r.id || r.name || r.app, r.running]));
+  assert.strictEqual(got.Discord, true, 'Discord is running: found as discord.exe, not as Update.exe');
+  assert.strictEqual(got.Spotify, false);
+  assert.strictEqual(got.Mystery, null, 'no file name to look for: not claimed either way');
+  assert.strictEqual(got.copilot, true, 'a Windows app is looked for too');
+  const quiet = Object.fromEntries(out.quiet.rows.map((r) => [r.id || r.name || r.app, r.running]));
+  assert.strictEqual(quiet.Discord, false);
+  assert.strictEqual(quiet.copilot, false);
+  const d = out.list.find((e) => e.name === 'Discord');
+  assert.deepStrictEqual([d.running, d.procs, d.wsMB, d.measured], [true, 2, 290, true]);
+  const m = out.list.find((e) => e.name === 'Mystery');
+  assert.strictEqual(m.measured, false);
+  assert.doesNotMatch(JSON.stringify(out.list), /AppData|Users/);
 });

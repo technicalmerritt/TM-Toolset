@@ -14,7 +14,9 @@ const path = require('node:path');
 
 const MODES = ['facts', 'fair', 'list', 'apply', 'check', 'putback', 'attach'];
 const RECORD_ID = /^ls-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$/;
-const TIMEOUT = { facts: 60000, fair: 45000, list: 90000, apply: 300000, check: 90000, putback: 180000, attach: 45000 };
+// Apply may have to make a System Restore point first, which on a slow hard disk
+// can take many minutes: it gets 20. Stopping it half way is worse than waiting.
+const TIMEOUT = { facts: 60000, fair: 45000, list: 90000, apply: 20 * 60 * 1000, check: 90000, putback: 180000, attach: 45000 };
 
 function scriptFile() { return path.join(__dirname, 'lowspec.ps1'); }
 
@@ -56,4 +58,4 @@ function createPs(deps) {
   return { run, active: () => active };
 }
 
-module.exports = { createPs, scriptFile, RECORD_ID, MODES };
+module.exports = { createPs, scriptFile, RECORD_ID, MODES, TIMEOUT };

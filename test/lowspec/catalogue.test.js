@@ -229,3 +229,65 @@ test('the words for a refused row say what to do by hand, and never force it', (
   assert.match(C.backText({ kind: 'fixed', id: 'edge-bg' }, { other: false }), /\u201cManaged by your organisation\u201d goes\.$/);
   assert.match(C.backText({ kind: 'fixed', id: 'edge-bg' }, { other: true }), /still says \u201cManaged by your organisation\u201d/);
 });
+
+// ---- from the three reviews ----
+
+test('more security programs are never offered: named makers, and anything that calls itself antivirus, security or a firewall', () => {
+  const cls = (label, name, exe, company) => C.classify({ label, name: name || label, exe: exe || '', company: company || '' });
+  for (const c of [
+    ['Avira Security', 'Avira SystrayStartTrigger', 'avira.systray.exe', 'Avira Operations GmbH'],
+    ['G DATA Security Client', 'G DATA AntiVirus Tray', 'avktray.exe', 'G DATA CyberDefense AG'],
+    ['TotalAV', 'TotalAV', 'totalav.exe', 'TotalAV'],
+    ['ZoneAlarm', 'ZoneAlarm', 'zatray.exe', 'Check Point Software Technologies'],
+    ['COMODO Internet Security', 'COMODO Internet Security', 'cistray.exe', 'COMODO'],
+    ['K7 TotalSecurity', 'K7TSecurity', 'k7tsecurity.exe', 'K7 Computing'],
+    ['HP Wolf Security', 'HPWolf', 'hpwolf.exe', 'HP Inc.'],
+    ['Tray', 'tray', 'tray.exe', 'Acme Anti-Virus Ltd'],
+    ['Acme Firewall', 'fw', 'fw.exe', 'Acme'],
+  ]) assert.deepStrictEqual(cls(...c), { kind: 'keep', why: 'security' }, c[0]);
+  // And none of them reaches the list.
+  const c = build({ startup: [{ place: 'mrun', name: 'Avira SystrayStartTrigger', label: 'Avira Security', exe: 'avira.systray.exe', company: 'Avira Operations GmbH', on: true, known: true, running: true, procs: 1, wsMB: 80 }] });
+  assert.strictEqual(c.rows.some((r) => /avira/i.test(r.name)), false);
+});
+
+test('"Origin" means the EA launcher only by its own file: ORIGIN PC\u2019s control centre is not ticked as a games launcher', () => {
+  const cls = (label, name, exe, company) => C.classify({ label, name, exe, company });
+  const pc = cls('ORIGIN Control Center', 'OriginCC', 'controlcenter.exe', 'ORIGIN PC');
+  assert.strictEqual(pc.kind, 'unknown', 'not known, so it is offered unticked with "ask first"');
+  assert.strictEqual(cls('Origin', 'Origin', 'Origin.exe', 'Electronic Arts').known.name, 'EA app');
+  assert.strictEqual(cls('EA', 'EADM', 'EADesktop.exe', 'Electronic Arts').known.name, 'EA app');
+  assert.strictEqual(cls('EA app', 'EA app', 'launcher.exe', '').known.name, 'EA app');
+  const c = build({ startup: [{ place: 'mrun', name: 'OriginCC', label: 'ORIGIN Control Center', exe: 'controlcenter.exe', company: 'ORIGIN PC', on: true, known: true, running: true, procs: 1, wsMB: 30 }] });
+  assert.strictEqual(row(c, 'ORIGIN Control Center').ticked, false);
+});
+
+test('a sound, touchpad or graphics helper is left on even when its name also holds a known program\u2019s word', () => {
+  const kind = (label, name, exe, company) => C.classify({ label, name: name || label, exe: exe || '', company: company || '' });
+  assert.deepStrictEqual(kind('Steam Audio Driver Helper', 'SteamAudio', 'steamaudio.exe', 'Valve'), { kind: 'keep', why: 'hardware' });
+  assert.deepStrictEqual(kind('Zoom Touchpad Service', 'ZoomTP', 'zoomtp.exe', 'Acme'), { kind: 'keep', why: 'hardware' });
+  // The programs themselves are still known.
+  assert.strictEqual(kind('Steam', 'Steam', 'steam.exe', 'Valve Corporation').kind, 'known');
+  assert.strictEqual(kind('Zoom', 'Zoom', 'Zoom.exe', 'Zoom Video Communications').kind, 'known');
+  assert.strictEqual(kind('Discord', 'Discord', 'update.exe', 'Discord Inc.').kind, 'known');
+});
+
+test('a start-up program whose own file is not known is shown as "Not measured", never as "Not running now"', () => {
+  const c = build({ startup: [
+    { place: 'urun', name: 'Mystery', label: 'Mystery', exe: 'rundll32.exe', company: 'Acme', on: true, known: true, running: false, procs: 0, wsMB: 0, measured: false },
+    { place: 'urun', name: 'Quiet', label: 'Quiet', exe: 'quiet.exe', company: 'Acme', on: true, known: true, running: false, procs: 0, wsMB: 0, measured: true },
+    { place: 'urun', name: 'Old', label: 'Old script', exe: 'old.exe', company: 'Acme', on: true, known: true, running: false, procs: 0, wsMB: 0 },
+  ] });
+  assert.deepStrictEqual([row(c, 'Mystery').using, row(c, 'Mystery').usingSub], ['Not measured', 'its program is not known']);
+  assert.strictEqual(row(c, 'Quiet').using, 'Not running now');
+  assert.strictEqual(row(c, 'Old script').using, 'Not running now');
+});
+
+test('the words for a part-changed row, and for a start-up row that could not be looked for after the restart', () => {
+  const t = C.refusedText({ kind: 'fixed', id: 'effects' }, 'See-through windows and animations', 'part');
+  assert.match(t.text, /^Windows took part of this change, refused the rest, and would not take the first part back, so it is part-changed\. It is in the undo record on this PC: \u201cPut everything back\u201d tries again\.$/);
+  assert.doesNotMatch(t.text, /nothing was changed/);
+  const ref = { kind: 'startup', place: 'urun', name: 'Mystery' };
+  assert.deepStrictEqual(C.checkText(ref, 'Mystery', { set: true, running: null }), { state: 'ok', text: 'Mystery: start-up is still switched off' });
+  assert.deepStrictEqual(C.checkText(ref, 'Mystery', { set: true, running: false }), { state: 'ok', text: 'Mystery did not start' });
+  assert.deepStrictEqual(C.checkText(ref, 'Mystery', { set: true, running: true }), { state: 'bad', text: 'Mystery is running, though its start-up is switched off' });
+});
