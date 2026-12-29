@@ -787,7 +787,8 @@ for (const [name, [bg, accent]] of Object.entries(THEMES)) {
   it('text is readable (4.5 to 1) in the ' + name + ' theme', async (t) => {
     const p = await boot(t, { theme: { brand: '', bg, accent } });
     const low = [];
-    const look = async (what) => { for (const x of await p.page.evaluate(contrast)) low.push(what + ': ' + x); };
+    // The pointer is parked first: a button it happens to rest on is measured in its lighter hover colour.
+    const look = async (what) => { await p.page.mouse.move(2, 2); for (const x of await p.page.evaluate(contrast)) low.push(what + ': ' + x); };
     await p.set(() => { window.T.reply.steps[0].command = 'sfc /scannow'; window.T.reply.sure = 'possible'; });
     await p.open(); await look('question');
     await p.ask(); await look('preview');

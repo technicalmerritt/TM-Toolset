@@ -17,7 +17,10 @@
         <img class="brand__logo" src="logo-dark.svg" alt="Technical Merritt Computer Services" />
         <span id="appVersion" class="brand__ver" title="Build version"></span>
       </div>
-      <button id="quickFindBtn" class="qf-btn" type="button" title="Search / jump (Ctrl+K)"><span class="qf-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></span> Search<kbd>Ctrl K</kbd></button>
+      <!-- Search. The wrapper has no box of its own (display: contents) unless the PC monitor is tucked under it. -->
+      <div id="topbarMid" class="topbar__mid">
+        <button id="quickFindBtn" class="qf-btn" type="button" title="Search / jump (Ctrl+K)"><span class="qf-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></span> Search<kbd>Ctrl K</kbd></button>
+      </div>
       <div id="activity" class="activity" hidden>
         <button id="activityBtn" class="activity__btn" type="button" title="Background activity" aria-haspopup="menu" aria-expanded="false">
           <span class="activity__spin" aria-hidden="true"></span>
@@ -25,6 +28,27 @@
           <span id="activityLabel" class="activity__lbl">running</span>
         </button>
         <div id="activityMenu" class="activity__menu" role="menu" hidden></div>
+      </div>
+      <!-- PC monitor (monitor-ui.js): processor, memory, disk and network at a glance. Hidden, and nothing
+           is read, while the monitor is off. monitor-ui.js moves it under Search when a ticket leaves no room. -->
+      <div id="monHome" class="mon-wrap" hidden>
+        <button id="monChip" class="mon mon--full" type="button" aria-haspopup="dialog" aria-controls="monPanel" aria-expanded="false" aria-describedby="monTip">
+          <span class="mon__status" aria-hidden="true"><span id="monMark" class="mon__dot"></span></span>
+          <span id="monSegCpu" class="mon__seg" aria-hidden="true"><span class="mon__lab"><span id="monCpuLab">CPU</span> <span id="monCpuName" class="mon__name"></span></span><span id="monCpuVal" class="mon__val mon__val--pct"></span><svg class="mon__bar" viewBox="0 0 100 4" preserveAspectRatio="none" focusable="false"><rect id="monCpuBar" x="0" y="0" width="0" height="4"/></svg></span>
+          <span id="monSegMem" class="mon__seg" aria-hidden="true"><span id="monMemLab" class="mon__lab">RAM</span><span class="mon__val"><span id="monMemUsed"></span> <small>of</small> <span id="monMemTotal"></span></span><svg class="mon__bar" viewBox="0 0 100 4" preserveAspectRatio="none" focusable="false"><rect id="monMemBar" x="0" y="0" width="0" height="4"/></svg></span>
+          <span id="monSegDisk" class="mon__seg" aria-hidden="true"><span id="monDiskLab" class="mon__lab">Disk busy</span><span id="monDiskVal" class="mon__val mon__val--pct"></span><svg class="mon__bar" viewBox="0 0 100 4" preserveAspectRatio="none" focusable="false"><rect id="monDiskBar" x="0" y="0" width="0" height="4"/></svg></span>
+          <span id="monSegNet" class="mon__seg" aria-hidden="true"><span class="mon__lab">Network</span><span class="mon__val"><span class="mon__arrow">&darr;</span> <span id="monNetDown" class="mon__net"></span> <span class="mon__arrow">&uarr;</span> <span id="monNetUp" class="mon__net"></span> <small>Mbps</small></span></span>
+          <span id="monM1" class="mon__m" aria-hidden="true"><span class="mon__k"></span> <span class="mon__mv mon__mv--pct"></span><span class="mon__mv mon__mv--of"><span></span> <span class="mon__k">of</span> <span></span></span></span>
+          <span id="monM2" class="mon__m" aria-hidden="true"><span class="mon__k"></span> <span class="mon__mv mon__mv--pct"></span><span class="mon__mv mon__mv--of"><span></span> <span class="mon__k">of</span> <span></span></span></span>
+        </button>
+        <div id="monTip" class="mon__tip" role="tooltip" hidden>
+          <b id="monTipName"></b>
+          <span id="monTipHw"></span>
+          <span id="monTipUp"></span>
+          <span id="monTipFlag" class="mon__tipflag" hidden></span>
+          <span class="mon__tipown"><i aria-hidden="true">TM</i><span id="monTipOwn"></span></span>
+          <em>Click to see what is using the PC.</em>
+        </div>
       </div>
       <div class="ticket" id="ticketControl">
         <form id="ticketForm" class="ticket__form">
@@ -543,6 +567,17 @@
         </div>
         <p class="muted settings-hint">One licence is tied to your e-mail and works on all the machines you work on. Support reference (this machine): <span id="licSetMid" class="bk-mono"></span></p>
         <p id="licSetStatus" class="info-line" role="status" aria-live="polite"></p>
+      </section>
+
+      <!-- PC monitor in the header: the same switch as the one at the foot of its panel (monitor-ui.js) -->
+      <section class="info-card settings-card mon-set" id="monCard" data-sgroup="general" aria-labelledby="monSetTitle">
+        <h3 id="monSetTitle" class="info-card__title">PC monitor in the header</h3>
+        <div class="mon-set__row">
+          <span id="monSetLab">Show processor, memory, disk and network use in the header</span>
+          <label class="switch"><input id="monSetSwitch" type="checkbox" aria-labelledby="monSetLab" aria-describedby="monSetHint" /><span class="slider"></span></label>
+        </div>
+        <p id="monSetHint" class="muted settings-hint"><span id="monSetState"></span> When it is off, nothing is read and the small background reader is closed, so the monitor costs this PC nothing. The header goes back to how it was. The choice is remembered on this stick.</p>
+        <p id="monSetMsg" class="info-line" role="status" aria-live="polite"></p>
       </section>
 
       <section class="info-card settings-card" data-sgroup="connections" hidden>
@@ -3416,6 +3451,68 @@
       </aside>
     </div>
 
+    <!-- PC monitor: what is using this PC. Slides in from the right, like Ask Claude. Filled by monitor-ui.js. -->
+    <div id="monWrap" class="tkp-wrap" hidden>
+      <div id="monBackdrop" class="tkp-backdrop"></div>
+      <aside id="monPanel" class="tkp monp" role="dialog" aria-modal="true" aria-labelledby="monTitle" aria-describedby="monSub" tabindex="-1">
+        <div class="tkp__head">
+          <div class="tkp__headtext">
+            <h2 id="monTitle" class="tkp__title">This PC right now</h2>
+            <p id="monSub" class="tkp__note"></p>
+          </div>
+          <button id="monClose" class="tkp__x" type="button" aria-label="Close the PC monitor" title="Close (Esc)">&times;</button>
+        </div>
+        <p id="monSay" class="tm-sr-only" role="status" aria-live="polite"></p>
+        <div id="monSums" class="monp__sums"></div>
+        <div id="monActs" class="tkp__row" hidden>
+          <button id="monAsk" class="btn btn--primary" type="button">Ask Claude about this</button>
+          <button id="monTask" class="btn btn--sm btn--ghost" type="button">Open Task Manager</button>
+          <button id="monDrives" class="btn btn--sm btn--ghost" type="button">Open Drive Health</button>
+        </div>
+        <p id="monMsg" class="ask-msg ask-msg--bad" role="alert"></p>
+        <div class="tkp__block">
+          <h3 class="tkp__cap">This PC</h3>
+          <dl class="mon-facts">
+            <dt>Processor</dt><dd id="monFactCpu"></dd>
+            <dt id="monFactMemK">Memory fitted</dt><dd id="monFactMem"></dd>
+            <dt>Last restart</dt><dd id="monFactUp"></dd>
+          </dl>
+        </div>
+        <h3 class="tkp__cap">Last 60 seconds</h3>
+        <div class="mon-tiles">
+          <div id="monTileCpu" class="mon-tile"><span class="mon-tile__val"><span id="monTileCpuVal"></span><span class="u">%</span></span><span id="monTileCpuSub" class="mon-tile__sub"></span><svg class="mon-spark" viewBox="0 0 200 30" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line x1="0" y1="29.5" x2="200" y2="29.5"/><polygon id="monCpuArea" points=""/><polyline id="monCpuLine" points=""/></svg><span class="mon-tile__lbl">Processor</span></div>
+          <div id="monTileMem" class="mon-tile"><span class="mon-tile__val"><span id="monTileMemVal"></span><span class="u">%</span></span><span id="monTileMemSub" class="mon-tile__sub"></span><svg class="mon-spark" viewBox="0 0 200 30" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line x1="0" y1="29.5" x2="200" y2="29.5"/><polygon id="monMemArea" points=""/><polyline id="monMemLine" points=""/></svg><span class="mon-tile__lbl">Memory</span></div>
+          <div id="monTileDisk" class="mon-tile"><span class="mon-tile__val"><span id="monTileDiskVal"></span><span class="u">%</span></span><span id="monTileDiskSub" class="mon-tile__sub"></span><svg class="mon-spark" viewBox="0 0 200 30" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line x1="0" y1="29.5" x2="200" y2="29.5"/><polygon id="monDiskArea" points=""/><polyline id="monDiskLine" points=""/></svg><span class="mon-tile__lbl">Disk busy</span></div>
+          <div id="monTileNet" class="mon-tile"><span class="mon-tile__val">&darr; <span id="monTileNetVal"></span><span class="u">Mbps</span></span><span id="monTileNetSub" class="mon-tile__sub"></span><svg class="mon-spark" viewBox="0 0 200 30" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line x1="0" y1="29.5" x2="200" y2="29.5"/><polygon id="monNetArea" points=""/><polyline id="monNetLine" points=""/><polyline id="monNetLine2" class="mon-spark__2" points=""/></svg><span class="mon-tile__lbl">Network</span></div>
+        </div>
+        <p id="monBasic" class="mon-foot" hidden></p>
+        <div id="monOwn" class="mon-own">
+          <span class="mon-own__mark" aria-hidden="true">TM</span>
+          <div><p><b id="monOwnLine"></b></p><p id="monOwnNote" class="tkp__note">That includes the small background reader that takes these readings.</p></div>
+        </div>
+        <div id="monUse" class="monp__use">
+          <h3 class="tkp__cap">What is using it</h3>
+          <p id="monUseWait" class="mon-foot">Working out what is using it. The list appears within a few seconds.</p>
+          <p id="monUseSoon" class="mon-foot" hidden>The verdict beside each program appears once this panel has been open for 30 seconds.</p>
+          <div id="monCpuBlock" class="tkp__block" hidden>
+            <div class="mon-listhead"><b id="monCpuHead">Processor</b><span class="tkp__note">share of the whole processor</span></div>
+            <div id="monCpuList" class="mon-list" role="list" aria-labelledby="monCpuHead"></div>
+          </div>
+          <div id="monMemBlock" class="tkp__block" hidden>
+            <div class="mon-listhead"><b id="monMemHead">Memory</b><span id="monMemHow" class="tkp__note"></span></div>
+            <p id="monMemNote" class="mon-listnote" hidden>Memory is short, so Windows has moved parts of programs out to the page file. What each program has asked for shows who is responsible. &ldquo;In memory now&rdquo; is the figure Task Manager shows.</p>
+            <div id="monMemList" class="mon-list" role="list" aria-labelledby="monMemHead"></div>
+          </div>
+          <p class="mon-foot">Network use cannot be shown for each program, only for the whole PC.</p>
+        </div>
+        <div id="monSlowRow" class="tkp__row" hidden><button id="monSlow" class="btn btn--sm btn--ghost" type="button">Still seems slow? Ask Claude</button></div>
+        <div class="mon-off">
+          <div><b id="monOffLab">Show the monitor in the header</b><p id="monOffNote" class="tkp__note">Off stops every reading. Turn it back on in Settings.</p></div>
+          <label class="switch"><input id="monOffSwitch" type="checkbox" checked aria-labelledby="monOffLab" aria-describedby="monOffNote" /><span class="slider"></span></label>
+        </div>
+      </aside>
+    </div>
+
     <!-- Labour timer: "Stop the timer" dialog (ticket-timer-ui.js) -->
     <div id="timerModal" class="modal tmr-modal" hidden>
       <div class="modal__panel tmr" role="dialog" aria-modal="true" aria-labelledby="timerTitle" aria-describedby="timerSub">
@@ -3523,6 +3620,7 @@
     <script defer src="jobs-data.js"></script>
     <script defer src="jobs-ui.js"></script>
     <script defer src="ask-ui.js"></script>
+    <script defer src="monitor-ui.js"></script>
     <script defer src="build-check.js"></script>
     <script defer src="build-check-ui.js"></script>
     <script defer src="scan-compare-ui.js"></script>

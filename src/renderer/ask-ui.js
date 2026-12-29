@@ -31,7 +31,7 @@
       if (!r || r.ok !== true) return { ok: false, code: String((r && r.code) || ''), error: typeof (r && r.error) === 'string' ? r.error : '' };
       return { ok: true, data: r.data && typeof r.data === 'object' ? r.data : {} };
     },
-    // { hasKey, limitUsd, usedUsd, canSave, blocked, blockedWhy, pages: { events, crash }, savedCount, instructions }
+    // { hasKey, limitUsd, usedUsd, canSave, blocked, blockedWhy, pages: { events, crash, performance }, performanceWhy, savedCount, instructions }
     status: () => api.call('status'),
     saveKey: (key, ownPc) => api.call('saveKey', ownPc ? { key, ownPc: true } : { key }),
     // main's messages are written for a question, and there is none here.
@@ -99,9 +99,14 @@
   };
   const has = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
 
+  // Performance is the PC monitor's readings (monitor-ui.js). Main holds them and
+  // builds that part of the text itself; this file only ever says "include it".
+  // It is read all the time, not by something the technician pressed, so it
+  // starts unticked unless the panel was opened from the monitor (`ask: true`).
   const PAGES = [
     { key: 'events', open: 'recent', name: 'Recent Problems' },
     { key: 'crash', open: 'crash', name: 'Crash Analysis' },
+    { key: 'performance', name: 'Performance', ask: true },
   ];
   const MAX_QUESTION = 4000;
   const CONSOLE_URL = 'https://platform.claude.com/';
@@ -211,6 +216,7 @@
   let status = null;      // last answer from api.status()
   let statusSeq = 0;
   let latest = null;      // the newest status read, so a caller can wait for that one
+  let perfAsked = false;  // opened by "Ask Claude about this" on the PC monitor: Performance starts ticked
   let q = fresh();
 
   function fresh() {
@@ -264,6 +270,7 @@
   function closePanel(returnFocus) {
     if (!open) return;
     open = false;
+    perfAsked = false;
     document.removeEventListener('keydown', onKey, true);
     els.wrap.hidden = true;
     say('');
@@ -459,7 +466,7 @@
     add(set, el('legend', 'ask-lab', labelText));
     for (const p of list) {
       const read = pageRead(p.key);
-      if (!touched[p.key]) ticks[p.key] = !!read;
+      if (!touched[p.key]) ticks[p.key] = !!read && (!p.ask || perfAsked);
       const l = el('label', 'ask-tick' + (read ? '' : ' ask-tick--off'));
       const c = el('input');
       c.type = 'checkbox'; c.disabled = !read; c.checked = !!read && !!ticks[p.key];
@@ -467,6 +474,8 @@
       const t = el('span', null, p.name);
       const n = read ? Number(read.count) : NaN;
       let what = read ? ago(read.at) : 'Not read yet on this PC, so there is nothing to send';
+      // The monitor's readings: what they come to, in main's own few words, or why there are none.
+      if (p.key === 'performance') what = read ? ago(read.at) + (str(read.summary) ? ': ' + str(read.summary) : '') : str(status && status.performanceWhy) || 'There are no performance readings yet. Check the PC monitor is switched on in Settings.';
       if (read && p.key === 'crash' && Number.isFinite(n)) what = (n ? n + ' blue screen' + (n === 1 ? '' : 's') + ' found' : 'No blue screens found') + ' · ' + ago(read.at).toLowerCase();
       add(set, add(l, c, add(t, el('small', null, what))));
     }
@@ -786,7 +795,7 @@
     // Only pages read since they were last sent (or never sent) are worth adding.
     const list = where === 'this' ? PAGES.filter((p) => { const r = pageRead(p.key); return r && q.sentPages[p.key] !== String(r.at); }) : [];
     if (list.length) add(els.body, pageTicks(list, 'Also send', q.followPages, q.followSet));
-    else if (where === 'this') add(els.body, note('If you read Crash Analysis or Recent Problems again, you can add that here too.'));
+    if (where === 'this' && !list.some((p) => !p.ask)) add(els.body, note('If you read Crash Analysis or Recent Problems again, you can add that here too.'));
     add(els.body, row(btn('Check what will be sent', 'btn--primary', (b) => {
       if (!q.follow.trim()) return refuse(box, 'Type your follow-up first.');
       return check(b, { where: where === 'this' ? 'this' : 'other', other: where === 'other' ? { make: q.make.trim(), model: q.model.trim() } : null, question: q.follow.trim(), pages: chosen(list, q.followPages), convId: q.convId }, true);
@@ -1103,7 +1112,19 @@
     }
     if (window.tmPresent) window.tmPresent.onChange((on) => { if (on) closePanel(false); });
   }
-  window.TMAsk = Object.freeze({ openIds: Object.freeze(Object.keys(OPEN)) });
+  // "Ask Claude about this" on the PC monitor: the usual panel, with Performance
+  // ticked for this question (or for the follow-up, when an answer is on screen).
+  // The tick can still be taken off, and the preview shows what it adds.
+  function openPerformance(from) {
+    if (!els.wrap || !api.there() || customerView()) return false;
+    perfAsked = true;
+    if (!started()) q.where = 'this';
+    if (open) { if (q.view === 'ask' || q.view === 'follow') draw(); return true; }
+    openPanel(from);
+    perfAsked = true; // closePanel() is the only thing that clears it
+    return open;
+  }
+  window.TMAsk = Object.freeze({ openIds: Object.freeze(Object.keys(OPEN)), openPerformance });
 
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', init);
   else init();
