@@ -1,9 +1,11 @@
 'use strict';
 // Ask Claude: the ask:* channels (window.askClaude in preload.js).
 //
-// How a question goes: the page sends what was typed and which results to add.
-// Main reads this PC, builds and scrubs the text (bundles.js, scrub.js) and
-// keeps it under an id. The page shows it. Only that id comes back to send it,
+// How a question goes: the page sends what was typed and which results to add
+// (their names only: "events", "crash", "performance"). Main reads this PC,
+// takes its own copy of those results (pages.js, and the header monitor's
+// readings for Performance), builds and scrubs the text (bundles.js, scrub.js)
+// and keeps it under an id. The page shows it. Only that id comes back to send it,
 // so what is sent is what was shown. One request at a time, never repeated by
 // itself, and refused while a scam job is open.
 //
@@ -29,6 +31,8 @@ const MAX_CONV_BYTES = 40 * 1024;
 const MAX_FOLLOW_UPS = 5;
 const MAX_CONVS = 5;          // kept in memory; the oldest goes first
 const MAX_FIXED = 1000;
+// What the page may ask to add. It sends these names and nothing else.
+const PAGES = ['events', 'crash', 'performance'];
 
 const MSG = {
   offline: 'No internet on this PC. Nothing was sent. Save the question to the stick and open it on the bench PC.',
@@ -59,6 +63,8 @@ const MSG = {
   facts: 'This PC\'s details could not be read, so people\'s names could not be taken out. Nothing was sent. Try again, or choose "A different PC" and type what you know.',
   winpe: 'This is TM Rescue, so the customer\'s Windows is not running and cannot be read. Choose "A different PC" and type its make and model.',
   page: 'That page has not been read yet. Open it, let it finish, then ask again.',
+  performance: 'There are no performance readings to send yet. Check the PC monitor is switched on in Settings, keep TM Toolset on screen for 30 seconds, then ask again.',
+  performanceRescue: 'This is TM Rescue, so the customer\'s Windows is not running and there are no performance readings for it.',
   savedPage: 'Results from this PC cannot be added to a question opened from the stick, because it may be about another PC. Start a new question to add them.',
   question: 'Type what the PC is doing and what you have tried.',
   questionLong: 'The question is too long. Keep it under 4,000 characters.',
@@ -172,6 +178,15 @@ function register(ipcMain, d) {
     return ownPc;
   }
   const month = async () => { const m = await usage.month(); return m.ok ? m.usd : null; };
+  // The header monitor's readings: main's own copy, asked for afresh each time.
+  // null when the monitor is off, has under 30 seconds of readings, or this is
+  // TM Rescue. Nothing from it is logged or kept, except inside a preview.
+  function performanceNow() {
+    if (d.isWinPE === true || typeof d.performance !== 'function') return null;
+    let snap = null;
+    try { snap = d.performance(); } catch { snap = null; }
+    return bundles.performanceUsable(snap) ? snap : null;
+  }
 
   // ---- Settings -------------------------------------------------------------
   ipcMain.handle('ask:status', safe(async () => {
@@ -179,10 +194,14 @@ function register(ipcMain, d) {
     const blocked = await scamRefusal();
     let savedCount = null;
     try { savedCount = (await saved.list()).length; } catch { /* damaged: the list says so */ }
+    // Performance: when it was read and a few words on it, or null with the reason beside it.
+    const performance = bundles.performanceSummary(performanceNow());
     return good({
       hasKey: pub.hasKey === true, limitUsd: pub.limitUsd, limitNote: MSG.limitNote, usedUsd: await month(), canSave: !storageProblem(),
       blocked: blocked ? blocked.code : null, blockedWhy: blocked ? blocked.error : '', isRescue: d.isWinPE === true,
-      sending: !!current, pages: pages.summary(), savedCount, instructions: prompt.SYSTEM,
+      sending: !!current, pages: Object.assign({}, pages.summary(), { performance }),
+      performanceWhy: performance ? '' : d.isWinPE === true ? MSG.performanceRescue : MSG.performance,
+      savedCount, instructions: prompt.SYSTEM,
     });
   }));
 
@@ -283,7 +302,7 @@ function register(ipcMain, d) {
 
   ipcMain.handle('ask:preview', safe(async (a) => {
     const refused = await scamRefusal(); if (refused) return refused;
-    const wanted = Array.isArray(a.pages) ? ['events', 'crash'].filter((p) => a.pages.includes(p)) : [];
+    const wanted = Array.isArray(a.pages) ? PAGES.filter((p) => a.pages.includes(p)) : [];
     const conv = a.convId ? convs.get(String(a.convId)) : null;
     if (a.convId && !conv) return bad('expired', MSG.ended);
     if (conv && conv.followUps >= MAX_FOLLOW_UPS) return bad('follow-ups', MSG.followUps);
@@ -293,7 +312,15 @@ function register(ipcMain, d) {
 
     const results = {};
     if (where === 'this') {
-      for (const p of wanted) { const k = pages.get(p); if (!k) return bad('page', MSG.page); results[p] = k.data; }
+      for (const p of wanted) {
+        if (p === 'performance') {
+          const snap = performanceNow();
+          if (!snap || !bundles.performanceSummary(snap)) return bad('page', d.isWinPE === true ? MSG.performanceRescue : MSG.performance);
+          results[p] = snap;
+          continue;
+        }
+        const k = pages.get(p); if (!k) return bad('page', MSG.page); results[p] = k.data;
+      }
     }
     let facts = null; let scrub; let bitlocker; let notice = '';
     if (conv) { scrub = conv.scrub; bitlocker = conv.bitlocker; notice = conv.notice || ''; } else {
@@ -474,4 +501,4 @@ function register(ipcMain, d) {
   }));
 }
 
-module.exports = { register, MSG, MAX_CONV_BYTES, MAX_FOLLOW_UPS, sectionsOf, linesOf };
+module.exports = { register, MSG, PAGES, MAX_CONV_BYTES, MAX_FOLLOW_UPS, sectionsOf, linesOf };

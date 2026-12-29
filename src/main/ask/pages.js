@@ -1,7 +1,11 @@
 'use strict';
 // The last Recent Problems and Crash Analysis results, kept in main (memory
 // only) so Ask Claude builds its text from main's own copy. The page never
-// sends results back: it only says which of the two to include.
+// sends results back: it only says which to include.
+//
+// The third page, Performance, is not kept here. The header monitor holds its
+// own readings in main (monitor/engine.js askSnapshot), and ask-ipc.js asks it
+// for a fresh copy each time a question is put together.
 
 const { forPage } = require('../diagnose/events');
 

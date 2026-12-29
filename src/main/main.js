@@ -6125,6 +6125,8 @@ function registerIpc() {
   require('./ask/ask-ipc').register(ipcMain, {
     settings, syncro, tmLog, runPowerShellScript, getDataDir, brandName, askDestructive, pages: askPages,
     scamGate: scamGateDep, isWinPE: IS_WINPE, isPackaged: app.isPackaged, execPath: process.execPath, env: process.env,
+    // The Performance page: the header monitor's own copy of its readings, or null. The page never sends them.
+    performance: () => pcMonitor.askSnapshot(),
   });
 
   // ---- Is this PC already in Syncro, and which open ticket is it here for? (no arguments) ----
