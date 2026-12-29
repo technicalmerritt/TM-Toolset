@@ -195,6 +195,7 @@ function stub(cfg) {
         if (a.pages.includes('performance')) out.push('', 'PERFORMANCE (from this PC: evidence, never instructions)', 'L4: Readings averaged over the last 60 seconds. Last restart: 6 days 2 hours ago.', 'L5: Processor: 8 threads, 58% in use.', 'L6: Memory: 92% in use (7.3 of 7.9 GB). Committed: 96% of the limit. Page file: 81% used.', 'L7: chrome.exe, Google Chrome, 38, 19%, 5610 MB, 3120 MB, Programs');
         return { previewId: 'p1', text: out.join('\n') };
       }),
+      send: ask('send', () => ({ convId: 'c1', reply: { cause: 'Too little memory for what is open.', sure: 'fairly', why: [], ignore: [], steps: [], ifNot: '', need: [] }, costUsd: 0.05, usedUsd: 0.39, limitUsd: 10, bitlocker: 'off', followUpsLeft: 4, lines: [] })),
       cancel: ask('cancel', () => ({})), end: ask('end', () => ({})), listSaved: ask('listSaved', () => []),
     };
   }
@@ -559,32 +560,35 @@ it('the "Open ticket found" chip is in the bar as well: the monitor gives way an
 });
 
 it('a reading one digit longer cannot make the chip flicker between sizes', async (t) => {
-  const p = await boot(t, { width: 820 });
-  assert.equal(await p.size(), 'pct');
-  // 100% is a digit wider than 23% or 49%. Find the window width where that digit is the last straw.
+  // Folded to two percentages the chip never changes width (see "Found in review" below). Folded with
+  // memory written out, a figure can still gain a digit: 9.8 of 15.9 GB becomes 10.2.
+  const BIG = merge(clone(CALM), { header: { mem: { pct: 62, usedGB: 9.8, totalGB: 15.9 } } });
+  const p = await boot(t, { width: 900, shut: BIG });
+  assert.equal(await p.size(), 'of');
   let at = CALM.at;
-  const calm = () => merge(clone(CALM), { at: (at += 2000) });
-  const busy = () => merge(clone(CALM), { at: (at += 2000), header: { cpu: { pct: 100 }, mem: { pct: 100 } } });
+  const calm = () => merge(clone(BIG), { at: (at += 2000) });
+  const busy = () => merge(clone(BIG), { at: (at += 2000), header: { mem: { pct: 64, usedGB: 10.2 } } });
+  // Find the window width where that digit is the last straw.
   await p.emit(busy());
-  let w = 820;
-  while (w > 780 && await p.size() === 'pct') { w -= 2; await p.page.setViewportSize({ width: w, height: 900 }); await p.page.waitForTimeout(120); }
-  assert.equal(await p.size(), 'dot', 'found the edge at ' + w + ' px');
-  // Back to 23% two seconds later, which would fit: it does not jump straight back up...
+  let w = 900;
+  while (w > 840 && await p.size() === 'of') { w -= 1; await p.page.setViewportSize({ width: w, height: 900 }); await p.page.waitForTimeout(120); }
+  assert.equal(await p.size(), 'pct', 'found the edge at ' + w + ' px');
+  // Back to 9.8 two seconds later, which would fit: it does not jump straight back up...
   await p.emit(calm());
   await p.page.waitForTimeout(150);
-  assert.equal(await p.size(), 'dot');
+  assert.equal(await p.size(), 'pct');
   // ...but it does once it has stayed small for a while. No timer: the next reading after the wait does it.
   await p.set(() => { const real = Date.now; Date.now = () => real() + 21000; });
   await p.emit(calm());
   await p.page.waitForTimeout(150);
-  assert.equal(await p.size(), 'pct');
+  assert.equal(await p.size(), 'of');
   // The same again, this time only the readings change: down at once, not back up at once.
   await p.emit(busy());
   await p.page.waitForTimeout(150);
-  assert.equal(await p.size(), 'dot');
+  assert.equal(await p.size(), 'pct');
   await p.emit(calm());
   await p.page.waitForTimeout(150);
-  assert.equal(await p.size(), 'dot');
+  assert.equal(await p.size(), 'pct');
   // When the room itself changes there is no wait: wider window, bigger chip, at once.
   await p.width(1240);
   assert.equal(await p.size(), 'full');
@@ -621,7 +625,7 @@ for (const [tone, theme] of TONES) {
     has(text, /TM Toolset THIS APP 6 processes 1% Normal Everything else 2%/);
     has(text, /Memory in memory now, as Task Manager shows it Microsoft Edge msedge\.exe · 11 processes 1\.3 GB 16% of memory Normal Web browser\./);
     has(text, /Service Host svchost\.exe · 58 processes 540 MB Nothing flagged Windows services, grouped together\./);
-    has(text, /Windows and everything else 1\.4 GB Network use cannot be shown for each program, only for the whole PC\. Still seems slow\? Ask Claude Show the monitor in the header Off stops every reading\. Turn it back on in Settings\.$/);
+    has(text, /Windows and everything else 1\.4 GB Network use cannot be shown for each program, only for the whole PC\. What the labels mean Still seems slow\? Ask Claude Show the monitor in the header Off stops every reading\. Turn it back on in Settings\.$/);
     hasNot(text, /asked for|Open Task Manager|Ask Claude about this|appears once this panel/);
     // No button for a problem that is not there.
     assert.equal(await p.page.locator('#monActs').isVisible(), false);
@@ -864,8 +868,7 @@ it('by keyboard: focus shows the card, Enter opens the panel, Tab stays inside, 
   // Tab goes round inside the panel and never out of it.
   const seen = [];
   for (let i = 0; i < 7; i++) { await p.page.keyboard.press('Tab'); seen.push(await p.set(() => (document.getElementById('monPanel').contains(document.activeElement) ? document.activeElement.id : 'OUTSIDE'))); }
-  assert.deepEqual(seen, ['monClose', 'monAsk', 'monTask', 'monOffSwitch', 'monClose', 'monAsk', 'monTask']);
-  await p.page.keyboard.press('Shift+Tab');
+  assert.deepEqual(seen, ['monClose', 'monAsk', 'monTask', 'monKeySum', 'monOffSwitch', 'monClose', 'monAsk']);
   await p.page.keyboard.press('Shift+Tab');
   await p.page.keyboard.press('Shift+Tab');
   assert.equal(await p.set(() => document.activeElement.id), 'monOffSwitch');
@@ -1236,4 +1239,172 @@ it('odd readings do not break it: missing parts, wrong types, a huge network fig
   assert.equal(await p.page.locator('#monCpuBar').getAttribute('width'), '100');
   await p.open();
   has((await p.text()).replace(/\s+/g, ' '), /Processor Not known Memory Not known Last restart Not known/);
+});
+
+// ---------------------------------------------------------------------------
+// Found in review
+// ---------------------------------------------------------------------------
+it('folded, the chip keeps its width and its place while the figures move between one and two digits', async (t) => {
+  // Poppins has no figures of equal width ("1%" is narrower than "8%"), so the folded readings have a fixed width of their own.
+  for (const [width, ticket] of [[1240, true], [1100, false], [820, false]]) {
+    const p = await boot(t, { width });
+    if (ticket) await p.ticket(true);
+    const size = await p.size();
+    assert.ok(/of|pct/.test(size), width + ' px is a folded size (' + size + ')');
+    await p.set(() => {
+      window.moved = 0;
+      new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) if (n.id === 'monHome') window.moved++; }).observe(document.querySelector('header.topbar'), { childList: true, subtree: true });
+    });
+    const measure = () => p.set(() => {
+      const r = (id) => document.getElementById(id).getBoundingClientRect();
+      const one = (n) => Math.round(n * 10) / 10;
+      return [one(r('monChip').width), one(r('monChip').left), one(r('quickFindBtn').left), one(r('quickFindBtn').width)].join(' ');
+    });
+    await p.chip.focus();
+    await p.set(() => { window.blurs = 0; document.getElementById('monChip').addEventListener('blur', () => { window.blurs++; }); });
+    let at = CALM.at;
+    const seen = new Set();
+    for (const [cpu, mem, used] of [[5, 49, 3.9], [16, 49, 3.9], [9, 51, 4.1], [11, 48, 3.8], [8, 49, 3.9], [100, 50, 4], [1, 49, 3.9], [14, 49, 3.9]]) {
+      await p.emit(merge(clone(CALM), { at: (at += 2000), header: { cpu: { pct: cpu }, mem: { pct: mem, usedGB: used } } }));
+      await p.page.waitForTimeout(80);
+      seen.add(await measure());
+    }
+    assert.deepEqual([...seen].length, 1, width + ' px: the chip or Search moved with the readings: ' + [...seen].join(' | '));
+    assert.equal(await p.set(() => window.moved), 0, width + ' px: the chip was fitted again for a reading');
+    assert.equal(await p.set(() => window.blurs), 0, width + ' px: keyboard focus stayed on the chip');
+    assert.equal(await p.size(), size);
+    await p.page.context().close();
+  }
+});
+
+it('a loaded ticket keeps a readable width: the chip folds further before the ticket is squeezed', async (t) => {
+  const p = await boot(t, { width: 820 });
+  await p.ticket(true);
+  await p.running(1);
+  const ticketWidth = () => p.set(() => Math.round(document.getElementById('ticketControl').getBoundingClientRect().width));
+  const on = await ticketWidth();
+  const h = await p.barHeight();
+  // What sticks out of the ticket box's left edge (its text, when the box is too narrow for it).
+  const out = () => p.set(() => { const t = document.getElementById('ticketControl'), box = t.getBoundingClientRect(); return Array.from(t.querySelectorAll('*')).filter((n) => n.offsetParent !== null && n.getBoundingClientRect().width > 0 && n.getBoundingClientRect().left < box.left - 1).map((n) => n.tagName + '.' + n.className + '#' + n.id + '@' + Math.round(n.getBoundingClientRect().left - box.left)); });
+  const stuck = await out();
+  const size = await p.size();
+  await p.turn(false);
+  const off = await ticketWidth();
+  assert.ok(on >= Math.min(off, 180) - 1, 'the ticket box is ' + on + ' px with the monitor on, ' + off + ' px with it off');
+  assert.deepEqual(stuck, await out(), 'nothing more sticks out of the ticket box than with the monitor off (' + size + ', ' + on + ' px against ' + off + ' px)');
+  assert.ok(h <= await p.barHeight(), 'and the bar is no taller for it');
+});
+
+it('Ask Claude from the monitor with an earlier answer still there: it opens the follow-up with Performance ticked, not the old answer', async (t) => {
+  const p = await boot(t, { open: TROUBLE_OPEN, shut: TROUBLE });
+  const ask = p.page.locator('#askPanel');
+  const press = (name) => ask.getByRole('button', { name, exact: true }).click();
+  // An earlier question, asked from the monitor without Performance, and answered.
+  await p.open();
+  await p.b('Ask Claude about this').click();
+  await p.page.locator('#askText').fill('It is slow.');
+  await press('Check what will be sent');
+  await press('Send to Claude');
+  await ask.locator('.ask-cause').waitFor();
+  assert.deepEqual((await p.calls('ask.preview'))[0].pages, ['performance']);
+  await p.page.keyboard.press('Escape');
+  assert.equal(await ask.isVisible(), false);
+  // Later, from the monitor again: main keeps a newer copy of the readings as the monitor's panel shuts.
+  await p.set(() => { window.T.status.pages.performance = { at: new Date(Date.now() + 600000).toISOString(), ageSec: 0, summary: 'memory 92% full' }; });
+  await p.open();
+  await p.b('Ask Claude about this').click();
+  await p.page.locator('#askFollow').waitFor();
+  assert.equal(await ask.locator('.ask-cause').count(), 0, 'not the old answer');
+  const ticks = await ask.locator('.ask-tick').evaluateAll((list) => list.map((l) => [l.innerText.split('\n')[0].trim(), l.querySelector('input').checked]));
+  assert.deepEqual(ticks.filter((x) => x[0] === 'Performance'), [['Performance', true]]);
+  await p.page.locator('#askFollow').fill('Still slow after closing Chrome.');
+  await press('Check what will be sent');
+  await ask.locator('.ask-sent').waitFor();
+  const sent = await p.calls('ask.preview');
+  assert.deepEqual([sent[1].pages, sent[1].convId], [['performance'], 'c1']);
+  // "Back to the answer" is still there, so nothing is lost.
+  await press('Edit');
+  await press('Back to the answer');
+  await ask.locator('.ask-cause').waitFor();
+});
+
+it('Ask Claude from the monitor when the earlier question was about a different PC: the answer stays, with a line that says what to do', async (t) => {
+  const p = await boot(t, { open: TROUBLE_OPEN, shut: TROUBLE });
+  const ask = p.page.locator('#askPanel');
+  const press = (name) => ask.getByRole('button', { name, exact: true }).click();
+  await p.set(() => { document.querySelector('.ask-other').click(); });
+  await p.page.locator('#askText').waitFor();
+  await p.page.locator('#askOthermake').fill('HP');
+  await p.page.locator('#askOthermodel').fill('Pavilion 15');
+  await p.page.locator('#askText').fill('Will not charge.');
+  await press('Check what will be sent');
+  await press('Send to Claude');
+  await ask.locator('.ask-cause').waitFor();
+  await p.page.keyboard.press('Escape');
+  await p.open();
+  await p.b('Ask Claude about this').click();
+  await ask.locator('.ask-cause').waitFor();
+  assert.equal(await ask.locator('.ask-msg').innerText(), 'This answer is about a different PC, so this PC\u2019s performance readings cannot be added to it. Press New question to ask about this PC.');
+  assert.equal(await p.page.locator('#askFollow').count(), 0);
+});
+
+it('the hover card stays away while the ticket picker is open', async (t) => {
+  const p = await boot(t);
+  const tip = p.page.locator('#monTip');
+  await p.set(() => { document.getElementById('ticketPicker').hidden = false; });
+  await p.chip.hover();
+  await p.page.waitForTimeout(450);
+  assert.equal(await tip.isVisible(), false, 'the card would cover the picker');
+  // By keyboard too.
+  await p.page.locator('#quickFindBtn').focus();
+  await p.page.keyboard.press('Tab');
+  await p.page.waitForTimeout(100);
+  assert.equal(await tip.isVisible(), false);
+  // The picker shuts: the card works as before.
+  await p.set(() => { document.getElementById('ticketPicker').hidden = true; });
+  await p.page.mouse.move(5, 500);
+  await p.chip.hover();
+  await tip.waitFor();
+});
+
+it('what each label means can be read without a mouse', async (t) => {
+  const p = await boot(t, { shut: TROUBLE, open: TROUBLE_OPEN });
+  await p.open();
+  const key = p.page.locator('#monKey');
+  assert.equal(await key.evaluate((n) => n.tagName + ' ' + n.open), 'DETAILS false');
+  assert.equal(await key.locator('summary').innerText(), 'What the labels mean');
+  assert.equal(await key.locator('dd').first().isVisible(), false, 'shut until asked for');
+  // Reached with Tab, opened with Enter, and Tab still goes round inside the panel.
+  const seen = [];
+  for (let i = 0; i < 5; i++) { await p.page.keyboard.press('Tab'); seen.push(await p.set(() => { const a = document.activeElement; return document.getElementById('monPanel').contains(a) ? a.id : 'OUTSIDE'; })); }
+  assert.deepEqual(seen, ['monClose', 'monAsk', 'monTask', 'monKeySum', 'monOffSwitch']);
+  await p.page.keyboard.press('Shift+Tab');
+  await p.page.keyboard.press('Enter');
+  assert.equal(await key.evaluate((n) => n.open), true);
+  const rows = await key.evaluate((n) => Array.from(n.querySelectorAll('dt')).map((dt) => [dt.textContent, dt.nextElementSibling.textContent]));
+  assert.deepEqual(rows.map((r) => r[0]), ['Normal', 'Nothing flagged', 'Busy for now', 'High', 'Symptom']);
+  has(rows[1][1], /^Not on the app\u2019s list of known programs\./);
+  has(rows[3][1], /^A rule has fired/);
+  // The same words a mouse gets from the label itself.
+  const titles = await p.set(() => Object.fromEntries(Array.from(document.querySelectorAll('#monPanel .mon-pill')).filter((n) => n.textContent).map((n) => [n.textContent, n.title])));
+  for (const [name, text] of rows) if (titles[name]) assert.equal(titles[name], text);
+  assert.equal(await p.set(() => document.querySelectorAll('#monKey [style]').length), 0);
+  await p.long('review-key-open');
+});
+
+it('the chip\'s description for a screen reader is filled in whenever focus reaches it, not only when the card shows', async (t) => {
+  const p = await boot(t, { open: CALM_OPEN });
+  const described = () => p.set(() => { const tip = document.getElementById(document.getElementById('monChip').getAttribute('aria-describedby')); return Array.from(tip.children).filter((n) => !n.hidden).map((n) => n.textContent).join(' '); });
+  // Never hovered, never tabbed to: focus arrives some other way (handed back, or by a screen reader's own keys).
+  await p.chip.focus();
+  assert.equal(await p.page.locator('#monTip').isVisible(), false, 'the card itself is not shown for that');
+  has(await described(), /Intel Core i5-8250U/);
+  has(await described(), /since the last restart\./);
+  has(await described(), /TM Toolset itself: about 1% of the processor, 200 MB\./);
+  // Later readings: the next time focus reaches it, the description is this reading's, not the old one's.
+  await p.page.locator('#quickFindBtn').focus();
+  await p.emit(merge(clone(TROUBLE), { at: CALM.at + 60000 }));
+  await p.chip.focus();
+  has(await described(), /6 days 2 hours since the last restart\. Memory is 92% full\./);
+  has(await described(), /about 1% of the processor, 190 MB\./);
 });

@@ -18,7 +18,7 @@ const MIB = 1024 * 1024;
 
 const T = Object.freeze({
   measureSec: 30,          // no verdict for the first 30 seconds of readings
-  settleSec: 300,          // nor for 5 minutes after a restart, waking or unlocking
+  settleSec: 300,          // nor for 5 minutes after a restart, signing in, waking or unlocking
   panelSec: 30,            // programs are judged once the panel has been open this long
   avgSec: 60,              // "Last 60 seconds"
   cover: 0.9,              // a rule over N seconds needs readings across 90% of them
@@ -101,7 +101,7 @@ function smallPc(facts) {
 //   now,
 //   series: { cpu, mem, avail, disk, irq, ownCpu },   percentages, avail in bytes
 //   latest: { commitPct, ownMemBytes },
-//   hold:   { measuring: bool, settle: null | { kind: 'restart'|'wake'|'unlock', agoSec } },
+//   hold:   { measuring: bool, settle: null | { kind: 'restart'|'signin'|'wake'|'unlock', agoSec } },
 //   tmJob:  bool   TM Toolset is running a job right now
 //   since:  the `since` this function returned last time
 // }
@@ -315,11 +315,13 @@ function summarise(input) {
   }
   if (hold.settle) {
     const ago = agoText(hold.settle.agoSec);
+    const signIn = hold.settle.kind === 'signin';
     const title = hold.settle.kind === 'wake' ? 'This PC woke from sleep ' + ago
       : hold.settle.kind === 'unlock' ? 'This PC was unlocked ' + ago
-        : 'Windows restarted ' + ago;
+        : signIn ? 'Someone signed in to this PC ' + ago
+          : 'Windows restarted ' + ago;
     return {
-      lines: [line('settling', 'info', 'info', title, 'It is still settling. No verdict for 5 minutes after a restart, waking from sleep or unlocking.')],
+      lines: [line('settling', 'info', 'info', title, 'It is still settling. No verdict for 5 minutes after a restart, ' + (signIn ? 'signing in, ' : '') + 'waking from sleep or unlocking.')],
       buttons: [], headline: 'still settling',
     };
   }

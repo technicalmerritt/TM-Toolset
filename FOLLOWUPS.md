@@ -5109,14 +5109,27 @@ Rules to keep:
 - One reader at most. If it dies it is restarted after 5, 20 and 60 seconds, then left off
   until the monitor is switched off and on. No pop-up: the chip falls back to processor and
   memory. The reader ends by itself when the app goes (parent id and the closed pipe).
-- No verdict in the first 30 seconds, nor for 5 minutes after a restart, wake or unlock. A
-  program is only called High when the PC itself is in trouble. A PC with 2 cores or 4 GB or
-  less blames no program.
+- The control pipe takes one connection, and only one that first writes the one-off word main
+  put in that reader's environment (`TM_MON_TOKEN`; never on the command line, which other
+  programs can read). Anything else that finds the pipe is sent nothing and closed.
+- A reader gets 2 minutes for its first reading, then 30 seconds between readings. Time the PC
+  spent asleep is not silence. WMI is asked through one function with a 5 second limit; a
+  reader that sent readings and then stuck is replaced by one that leaves WMI alone (`-NoWmi`).
+- No verdict in the first 30 seconds, nor for 5 minutes after a restart, someone signing in,
+  wake or unlock. (Signing in is there because Fast Startup does not reset Windows' up-time
+  when the PC is switched off and on.) A program is only called High when the PC itself is in
+  trouble. A PC with 2 cores or 4 GB or less blames no program.
+- A known name is only believed from the right folder: Windows' own parts from the Windows
+  folder, `MsMpEng.exe` from ProgramData or Program Files. A group of processes is described by
+  its busiest member, so a busy look-alike cannot borrow the real one's folder. A job whose
+  folder could not be read is named but never excused as "Busy for now".
 - Ask Claude: main builds the Performance text from its own snapshot, listed fields only; the
   preview is exactly what is sent; refused while a scam job is open. Program names and
   descriptions go through the name-remover, read a second time with run-together words set
-  apart ("AlexRowanSync.exe" becomes "[user] Sync.exe"). A name all in small letters with
-  nothing between the words is still not seen, so the preview stays the last check.
+  apart ("AlexRowanSync.exe" becomes "[user] Sync.exe"). Program and service names are then
+  searched for this PC's account, PC and domain names inside a word ("alexrowansync.exe"
+  becomes "[user]sync.exe"): an account name of 4 letters or more, each word of 5 or more in a
+  longer one. Shorter names are only found as whole words, so the preview stays the last check.
 
 Tests: `NODE_PATH=$(npm root -g) TM_TEST_PWSH=<pwsh> node --test test/monitor/*.test.js`, and
 `test/ask/*.test.js` as in section 49.
@@ -5148,9 +5161,11 @@ does itself, on this Linux box (4 threads), panel shut, 60-second averages: main
   panel shut and panel open, on an ordinary PC. The app's line "TM Toolset is using ..."
   should agree. The figure has never been taken.
 - 50f. TM Toolset's own memory figure. On Linux the stand-in figure read 480 to 600 MB and
-  tripped the "TM Toolset itself is using over 600 MB" amber warning now and then. Windows
-  uses a different figure (private memory). If a healthy app on Windows sits near 600 MB,
-  raise the limit in `rules.js` (`own.memBytes`).
+  tripped the "TM Toolset itself is using over 600 MB" amber warning now and then. On Windows
+  the app's rough count (panel shut) is the smaller of Electron's "private" and "working set"
+  figures for each of its processes, and with the panel open the warning goes by the list's
+  own row. If a healthy app on Windows sits near 600 MB, raise the limit in `rules.js`
+  (`own.memBytes`).
 - 50g. Windows in another language (German or French): the reader asks .NET for counters by
   their English names, which is meant to work in every language. Do disk, committed memory
   and the program list still appear?
@@ -5167,13 +5182,44 @@ does itself, on this Linux box (4 threads), panel shut, 60-second averages: main
   panel open in reasonable time? It should blame no single program there.
 - 50n. The packed build: the reader script is found and starts (it runs from the unpacked
   folder), and the named pipe works under Windows PowerShell 5.1 (list arrives when the panel
-  opens, stops when it shuts).
+  opens, stops when it shuts). The reader now writes a word to the pipe before main will use
+  it: if that write fails on Windows, the first reader ends after about 3 seconds and the
+  next runs without the pipe (the list then appears a few seconds later than it should, and
+  powershell.exe is seen to restart each time the panel opens or shuts). Say if you see that.
 - 50o. Open Task Manager button. Sleep, wake and unlock: "still settling" for 5 minutes. A
   job running in TM Toolset (a Defender scan): the top line says the load is expected.
 - 50p. Chip sizes in the real window with a ticket loaded at 1240 px and full screen: nothing
   overlaps, the bar is no taller.
+- 50q. Fast Startup: shut the PC down (not restart), switch it on, sign in and open TM Toolset
+  straight away. The top line should read "Someone signed in to this PC N minutes ago" for 5
+  minutes from the sign-in, while the hover card still gives Windows' own (longer) time since
+  the last restart. Lock and unlock later: it must say "unlocked", not "signed in". The
+  sign-in time is taken from the oldest program in the signed-in session, leaving out
+  winlogon, csrss, dwm, fontdrvhost and LogonUI: check N against the real sign-in time.
+- 50r. Sleep the PC for ten minutes with the monitor on, then wake it: powershell.exe must be
+  the same process as before (same PID in Task Manager), not a new one. Do it four times.
+- 50s. A slow start: on a hard-disk PC just after sign-in, does the chip get its disk and
+  network figures within 2 minutes without powershell.exe being restarted?
+- 50t. WMI: the 5 second limit (`-OperationTimeoutSec 5`) has never met a WMI that really
+  hangs. On a PC with a broken WMI (winmgmt stopped, or a corrupt repository) the chip should
+  still show disk and network, with cores and "memory fitted" left out.
+- 50u. Look-alikes: copy any small program to the Desktop as `MsMpEng.exe` and as
+  `svchost.exe`, run it with the panel open: the row must show the bare file name, never
+  "Microsoft Defender Antivirus" or "Service Host", and never "Busy for now". The real
+  MsMpEng.exe during a scan must still read "Busy for now" (its folder is read through WMI,
+  because Windows protects that process). With several chrome.exe running, the folder shown
+  is the busiest one's.
+- 50v. TM Toolset's own row with the panel open should include the reader's PowerShell (no
+  separate "Windows PowerShell" row for it), and the "TM Toolset is using ..." line with the
+  panel shut should be close to the row's figure once it opens. Program names in the list
+  should keep their capitals as Task Manager's Details tab shows them.
 
-**Known gaps and choices made in the build:** Performance is ticked only when Ask Claude is
+**Known gaps and choices made in the build:** `DismHost.exe` runs from temporary folders, so a
+look-alike of that one name cannot be told from the real thing by its folder. The full-width
+chip can still change width when memory in use passes 10 GB or the network passes 100 Mbps
+(one re-fit, not a flicker). The panel has a shut "What the labels mean" line that was not in
+the approved sample (the sample drew it as a caption): added so the meanings can be read
+without a mouse; say if it should go. Performance is ticked only when Ask Claude is
 opened from the monitor. The dot is hollow grey while measuring or settling. The "TM job"
 line always says "running a job" (main only has a count). Ask Claude's status line cannot tell
 "monitor off" from "still measuring". The chip waits one reading (2 seconds) at start-up so

@@ -5374,6 +5374,11 @@ body[data-present="customer"] .ask-off { display: none !important; }
 .mon--mini .mon__m { display: inline; }
 .mon--mini .mon__k { font-size: 9.5px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-dim); }
 .mon__mv--of { display: none; }
+/* The font's figures are not all one width ("1%" is narrower than "8%"), so each folded
+   reading has a width of its own: the chip, and Search beside it, stay put as the figures move. */
+.mon--mini .mon__mv--pct { display: inline-block; min-width: 4.1ch; text-align: right; }
+.mon--mini .mon__mv--of > span:first-child { display: inline-block; min-width: 2.6ch; text-align: right; }
+.mon--mini.mon--pct { gap: 3px; padding: 0 6px; }
 .mon--of .mon__m--of .mon__mv--pct { display: none; }
 .mon--of .mon__m--of .mon__mv--of { display: inline; }
 .mon--mini .is-bad, .mon--mini .is-bad .mon__k { color: var(--bad-text, #ff9aa5); }
@@ -5478,6 +5483,14 @@ body[data-present="customer"] .ask-off { display: none !important; }
 .mon-pill--bad { background: color-mix(in srgb, var(--mon-bad) 22%, var(--mon-base)); color: var(--bad-text, #ff9aa5); }
 .mon-pill--busy { background: color-mix(in srgb, var(--mon-busy) 22%, var(--mon-base)); color: var(--info-text, #9fc6ff); }
 .mon-foot, .mon-listnote { font-size: 12px; color: var(--text-dim); }
+/* What each label means: shut until asked for, and reachable by keyboard. */
+.mon-key { font-size: 12px; color: var(--text-dim); }
+.mon-key summary { width: fit-content; cursor: pointer; border-radius: 4px; }
+.mon-key summary:hover { color: var(--text); }
+.mon-key summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mon-key dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 10px; align-items: start; margin: 8px 0 0; }
+.mon-key dt, .mon-key dd { margin: 0; }
+.mon-key dd { padding-top: 2px; }
 .mon-off { display: flex; align-items: center; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 13px; }
 .mon-off > div { flex: 1; min-width: 0; }
 .mon-off b { font-weight: 600; }

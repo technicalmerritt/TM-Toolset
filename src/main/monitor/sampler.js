@@ -75,8 +75,11 @@ function createHostSampler(deps) {
 // The app's own use, from Electron's app.getAppMetrics(): one entry for each
 // of its processes. Electron already divides the processor figure by the
 // number of threads, so adding the entries up gives a share of the whole
-// processor. Memory: the private figure where Windows gives one, else the
-// working set (both arrive in KB). A rough count: the panel's list is exact.
+// processor. Memory (both figures arrive in KB): Electron's "private" figure on
+// Windows is memory asked for, which can be well above what is in memory now,
+// so the smaller of that and the working set is used. That is the nearest this
+// can get to the "in memory now" figure the panel's list and Task Manager show.
+// A rough count: the panel's list is exact.
 function ownUse(metrics) {
   let cpu = 0;
   let kb = 0;
@@ -90,8 +93,11 @@ function ownUse(metrics) {
     const mem = m.memory || {};
     const priv = Number(mem.privateBytes);
     const ws = Number(mem.workingSetSize);
-    if (Number.isFinite(priv) && priv > 0) kb += priv;
-    else if (Number.isFinite(ws) && ws > 0) kb += ws;
+    const hasPriv = Number.isFinite(priv) && priv > 0;
+    const hasWs = Number.isFinite(ws) && ws > 0;
+    if (hasPriv && hasWs) kb += Math.min(priv, ws);
+    else if (hasPriv) kb += priv;
+    else if (hasWs) kb += ws;
     const pid = Number(m.pid);
     if (Number.isInteger(pid) && pid > 0 && pid < 4294967296 && pids.length < 64) pids.push(pid);
   }

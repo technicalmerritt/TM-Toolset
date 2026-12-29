@@ -246,7 +246,7 @@ test('one program, memory: High only when memory is amber or red and it has aske
 
 test('"Busy for now": a known Windows job at a tenth of the processor is the reason, not a fault', () => {
   const hot = pc({ cpu: pts(200, 86) });
-  let j = judge([row('TiWorker.exe', { where: 'Windows', cpuPct: 60 }), row('MsMpEng.exe', { cpuPct: 9.9 }), row('SearchIndexer.exe', { where: 'Windows', cpuPct: 10 })], hot, { cpuPct: 86 });
+  let j = judge([row('TiWorker.exe', { where: 'Windows', cpuPct: 60 }), row('MsMpEng.exe', { where: 'ProgramData', cpuPct: 9.9 }), row('SearchIndexer.exe', { where: 'Windows', cpuPct: 10 })], hot, { cpuPct: 86 });
   assert.deepEqual(verdicts(j), {
     'tiworker.exe': ['Busy for now', 'Normal'],
     'msmpeng.exe': ['Normal', 'Normal'],
@@ -255,7 +255,7 @@ test('"Busy for now": a known Windows job at a tenth of the processor is the rea
   assert.deepEqual(j.fired, [], 'a known Windows job is never High for the processor');
   assert.deepEqual(j.heldBusy.map((b) => [b.exe, b.what]), [['TiWorker.exe', 'Windows updates or repairs'], ['SearchIndexer.exe', 'Windows Search indexing']]);
   // On a quiet PC too: it is a description, not a blame.
-  j = judge([row('MsMpEng.exe', { cpuPct: 27 })], pc());
+  j = judge([row('MsMpEng.exe', { where: 'ProgramData', cpuPct: 27 })], pc());
   assert.equal(j.rows[0].verdictCpu, 'Busy for now');
   // Service Host only when its busiest services are Windows Update's.
   assert.deepEqual(known.serviceBusy(['SysMain', 'wuauserv']).what, 'Windows Update');
@@ -271,6 +271,42 @@ test('a look-alike is not recognised: a Windows name running from somewhere else
   assert.equal(known.lookup('toString', null), null);
   const j = judge([row('TiWorker.exe', { where: 'a user folder', cpuPct: 60 })], pc({ cpu: pts(200, 86) }), { cpuPct: 86 });
   assert.equal(j.rows[0].verdictCpu, 'High', 'not excused as a Windows job');
+});
+
+test('a look-alike Defender is not excused: MsMpEng.exe is only itself in ProgramData or Program Files', () => {
+  const hot = pc({ cpu: pts(200, 92) });
+  assert.equal(known.lookup('MsMpEng.exe', 'ProgramData').busy.what, 'a Microsoft Defender scan');
+  assert.equal(known.lookup('MsMpEng.exe', 'Programs').name, 'Microsoft Defender Antivirus');
+  for (const where of ['a user folder', 'somewhere else', 'Windows']) {
+    assert.equal(known.lookup('MsMpEng.exe', where), null, where);
+    const fake = row('MsMpEng.exe', { where, cpuPct: 85 });
+    assert.equal(fake.name, 'MsMpEng.exe', 'shown under its file name, not as Microsoft Defender');
+    const j = judge([fake], hot, { cpuPct: 92 });
+    assert.equal(j.rows[0].verdictCpu, 'High', where);
+    assert.deepEqual(j.heldBusy, [], 'not held back as a Defender scan');
+    assert.deepEqual(j.fired.map((f) => f.id), ['program-cpu']);
+    const s = top({ pc: hot, programs: j });
+    assert.equal(s.lines[0].kind, 'cpu-program');
+    assert.equal(s.lines[0].title, 'MsMpEng.exe is using 85% of the processor');
+  }
+});
+
+test('a Windows job whose folder could not be read is named, but not excused as busy', () => {
+  for (const exe of ['MsMpEng.exe', 'TiWorker.exe', 'SearchIndexer.exe', 'MoUsoCoreWorker.exe', 'CompatTelRunner.exe', 'MRT.exe', 'defrag.exe', 'dism.exe']) {
+    const e = known.lookup(exe, null);
+    assert.ok(e && e.name, exe + ' is still named');
+    assert.equal(e.busy, undefined, exe + ' is not excused without its folder');
+    assert.equal(e.cpuNote, known.TABLE[exe.toLowerCase()].cpuNote);
+  }
+  const hot = pc({ cpu: pts(200, 92) });
+  const j = judge([row('TiWorker.exe', { cpuPct: 60 })], hot, { cpuPct: 92 });
+  assert.equal(j.rows[0].name, 'Windows Modules Installer');
+  assert.equal(j.rows[0].verdictCpu, 'High');
+  assert.equal(judge([row('TiWorker.exe', { cpuPct: 60 })], pc()).rows[0].verdictCpu, 'Normal', 'and on a quiet PC it is simply Normal');
+  // Every job the app excuses says where the real one lives, bar DISM's helper,
+  // which Windows copies to a temporary folder (the signed-in person's, for Disk Clean-up).
+  const open = Object.keys(known.TABLE).filter((k) => known.TABLE[k].busy && !known.TABLE[k].from);
+  assert.deepEqual(open, ['dismhost.exe']);
 });
 
 test('Memory Compression is a Symptom, never High', () => {
@@ -388,7 +424,7 @@ test('top line: the processor, which the sample describes but does not draw', ()
   assert.equal(s.lines[0].detail, 'The processor has averaged 86% for a minute, so the PC is likely to feel slow.');
   assert.deepEqual(s.buttons, ['ask', 'taskmgr']);
   // A known Windows job is the reason: it takes the top line, as "Busy for now".
-  s = top({ pc: hot, programs: judge([row('MsMpEng.exe', { cpuPct: 70 })], hot, { cpuPct: 86 }) });
+  s = top({ pc: hot, programs: judge([row('MsMpEng.exe', { where: 'Programs', cpuPct: 70 })], hot, { cpuPct: 86 }) });
   assert.equal(s.lines[0].title, 'Busy for now: Microsoft Defender Antivirus is scanning');
   assert.equal(s.lines.length, 1, 'not said twice');
   // Nothing stands out, on a 2-core PC.

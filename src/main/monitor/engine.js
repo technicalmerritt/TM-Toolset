@@ -64,6 +64,7 @@ function createEngine(deps) {
   let series = null;
   let info = null;
   let hw = null;
+  let hwAt = 0;                // when the reader's one-off read arrived
   let host = null;
   let ownNow = null;
   let t2 = null;               // { at, c }: the reader's latest sample, cleaned
@@ -74,7 +75,7 @@ function createEngine(deps) {
   let runStart = 0;
   let lastTick = 0;
   let afterPause = false;
-  let settleEvent = null;      // { kind: 'wake' | 'unlock', at }
+  let settleEvent = null;      // { kind: 'wake' | 'unlock', at }; a restart or a sign-in is worked out in settleOf
   let since = {};
   let panelOpen = false;
   let panelOpenAt = 0;
@@ -85,7 +86,7 @@ function createEngine(deps) {
   const emptySeries = () => ({ cpu: [], mem: [], avail: [], disk: [], irq: [], ownCpu: [], rx: [], tx: [] });
   function forget() {
     series = emptySeries();
-    info = null; hw = null; host = null; ownNow = null; t2 = null; diskNow = null; readerSelf = null; procs = null;
+    info = null; hw = null; hwAt = 0; host = null; ownNow = null; t2 = null; diskNow = null; readerSelf = null; procs = null;
     history = new Map();
     runStart = 0; lastTick = 0; afterPause = false; settleEvent = null; since = {};
     lastPayload = null; lastAsk = null; frozenAsk = null;
@@ -188,14 +189,25 @@ function createEngine(deps) {
 
   function onHardware(raw) {
     if (!engaged) return;
-    try { hw = programs.cleanHardware(raw) || hw; } catch { /* keep what we had */ }
+    try {
+      const next = programs.cleanHardware(raw);
+      if (next) { hw = next; hwAt = now(); }
+    } catch { /* keep what we had */ }
   }
 
   // ---- the verdict, the payload for the page, the copy for Ask Claude ----------
 
+  // With Fast Startup (Windows' default) shutting down and switching on again
+  // does not start Windows' up-time from nothing, so a PC that has just been
+  // switched on can look as if it has been up for days. Someone has always just
+  // signed in, though, and the reader says how long ago that was.
   function settleOf(t, uptimeSec) {
     let best = null;
     if (Number.isFinite(uptimeSec) && uptimeSec >= 0 && uptimeSec < T.settleSec) best = { kind: 'restart', agoSec: uptimeSec };
+    else if (hw && hwAt && typeof hw.signInSec === 'number') {
+      const ago = hw.signInSec + (t - hwAt) / 1000;
+      if (ago >= 0 && ago < T.settleSec) best = { kind: 'signin', agoSec: ago };
+    }
     if (settleEvent) {
       const ago = (t - settleEvent.at) / 1000;
       if (ago >= 0 && ago < T.settleSec) { if (!best || ago < best.agoSec) best = { kind: settleEvent.kind, agoSec: ago }; }
@@ -239,10 +251,14 @@ function createEngine(deps) {
     const hold = { measuring: !runStart || t - runStart < T.measureSec * 1000, settle: settleOf(t, uptimeSec) };
     const total = info ? info.memTotalBytes : 0;
     const facts = { memTotalBytes: total, threads: info ? info.threads : 0, cores: hw && hw.cores ? hw.cores : null, fittedBytes: hw ? hw.fittedBytes : null };
+    // While the panel's list is up, TM Toolset's memory is judged on its row
+    // there, so a warning and the row beneath it always give the same figure.
+    const haveList = panelOpen && procs && t - procs.at < FRESH_MS;
+    const listOwn = haveList ? procs.rows.find((r) => r.kind === 'own') : null;
     const pc = rules.judgePc({
       now: t,
       series: { cpu: series.cpu, mem: series.mem, avail: series.avail, disk: fresh ? series.disk : [], irq: fresh ? series.irq : [], ownCpu: series.ownCpu },
-      latest: { commitPct: fresh ? t2.c.mem.commitPct : null, ownMemBytes: ownNow ? ownNow.memBytes : null },
+      latest: { commitPct: fresh ? t2.c.mem.commitPct : null, ownMemBytes: listOwn ? listOwn.memMB * MIB : (ownNow ? ownNow.memBytes : null) },
       hold, tmJob, since,
     });
     since = pc.since;
@@ -271,7 +287,6 @@ function createEngine(deps) {
 
     // The programs: only while the panel is open, judged once it has been open 30 seconds.
     const canList = !!reader && !rescue && reader.status() !== 'dead';
-    const haveList = panelOpen && procs && t - procs.at < FRESH_MS;
     const judged = haveList
       ? rules.judgePrograms({ rows: procs.rows, pc, facts, cpuPct: cpuAvg, tmJob, ready: t - panelOpenAt >= T.panelSec * 1000 })
       : null;

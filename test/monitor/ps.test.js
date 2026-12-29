@@ -47,6 +47,18 @@ test('the script never reads what it must not: titles, command lines, account, P
   }
 });
 
+test('WMI is only asked through the one function that sets a time limit, and names keep the case Windows gives them', () => {
+  const code = source.split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).join('\n');
+  assert.equal((code.match(/Get-CimInstance/g) || []).length, 1, 'Get-CimInstance is called in one place only');
+  assert.match(code, /OperationTimeoutSec = 5/);
+  assert.ok(!/Get-WmiObject|gwmi|\[wmi/i.test(code));
+  // The Process counter table is keyed in lower case; the name shown comes from the entry itself.
+  assert.match(code, /\$name = \[string\]\$ids\[\$key\]\.InstanceName/);
+  // The pipe word is read from the environment, written once, and cleared.
+  assert.match(code, /\$env:TM_MON_TOKEN = \$null/);
+  assert.ok(!/param\([^)]*Token/i.test(code), 'the word is never a command-line argument');
+});
+
 function runHelpers() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tmmon-ps-'));
   const file = path.join(dir, 'helpers-check.ps1');
@@ -72,11 +84,14 @@ function runHelpers() {
     "$ctl = New-Object System.Collections.ArrayList",
     "foreach ($line in @('procs 1', 'procs 1', 'pause 1', 'pause 0', 'own 12,34', 'procs 2', 'exit', 'procs 0; pause 1', 'PROCS 0', '', 'own 12,x', '  procs 0  ')) {",
     "  $r = Set-CtlState $line $st",
-    "  [void]$ctl.Add(@($r, $st.procs, $st.paused, $st.primed, (@($st.own.Keys | Sort-Object) -join ',')))",
+    "  [void]$ctl.Add(@($r, $st.procs, $st.paused, $st.primed, (@($st.own.Keys | Where-Object { $_ -ne $PID } | Sort-Object) -join ',')))",
     "  $st.primed = $true",
     "}",
     "$o.ctl = $ctl",
-    "[void](Set-CtlState 'own ' $st); $o.ownEmpty = $st.own.Count",
+    "[void](Set-CtlState 'own 12,34' $st); $o.ownHasReader = @($st.own.ContainsKey([int64]$PID), $st.own.Count)",
+    "$me = Group-ProcRows @(,@('powershell', [int64]$PID, 0.0, 30000000.0, (60 * 1048576.0), (80 * 1048576.0), (70 * 1048576.0))) $null 8 $st.own",
+    "$o.readerIsOwn = @($me.groups.Count, $me.own.c, ($me.own.ws / 1048576.0))",
+    "[void](Set-CtlState 'own ' $st); $o.ownEmpty = @($st.own.Keys | Where-Object { $_ -ne $PID }).Count",
     // name, id, CPU time, time stamp (100 ns), private working set, private bytes, working set
     "$mb = 1048576.0",
     "$last = @{ [int64]100 = @(10000000.0, 0.0); [int64]101 = @(0.0, 0.0); [int64]4 = @(0.0, 0.0); [int64]900 = @(50000000.0, 0.0); [int64]4100 = @(0.0, 0.0); [int64]700 = @(0.0, 0.0); [int64]701 = @(0.0, 0.0); [int64]702 = @(0.0, 0.0) }",
@@ -111,6 +126,74 @@ function runHelpers() {
     "  (ConvertTo-SampleJson @{ rx = 1500000.4; tx = 12500; n = 2 } @() @{ cp = $null; pf = $null; cb = $null; cl = $null } $null @{ cpu = $null; ws = $null } '{\"rows\":[]}'))",
     "$o.hwJson = @((ConvertTo-HardwareJson @{ cores = 4; threads = 8; fitted = 8589934592.0; disks = @(@{ n = 0; k = 'ssd' }, @{ n = 1; k = '' }) }), (ConvertTo-HardwareJson @{ cores = $null; threads = $null; fitted = $null; disks = @() }))",
     "$o.friendly = Get-FriendlyFromPath 'C:\\Users\\Alex Rowan\\AppData\\Local\\Made Up\\tool.exe' 'C:\\Windows'",
+    // The busiest member of a group is the one looked up. 555 is a look-alike in a user folder.
+    "$script:asked = New-Object System.Collections.ArrayList",
+    "$script:fails = @{ [int64]777 = 2; [int64]888 = 99 }",
+    "function Get-Friendly { param([int64]$ProcId)",
+    "  [void]$script:asked.Add($ProcId)",
+    "  if ($script:fails.ContainsKey($ProcId) -and $script:fails[$ProcId] -gt 0) { $script:fails[$ProcId]--; return @{ x = ''; d = ''; w = '' } }",
+    "  if ($ProcId -eq 555) { return (Get-FriendlyFromPath 'C:\\Users\\Alex Rowan\\AppData\\Roaming\\chrome.exe' 'C:\\Windows') }",
+    "  if ($ProcId -eq 701 -or $ProcId -eq 702) { return (Get-FriendlyFromPath 'C:\\Windows\\System32\\svchost.exe' 'C:\\Windows') }",
+    "  return (Get-FriendlyFromPath 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' 'C:\\Windows')",
+    "}",
+    "$script:svcOf = @{ [int64]701 = ''; [int64]702 = 'wuauserv' }",
+    "function Get-ServiceName { param([int64]$ProcId) return $script:svcOf[$ProcId] }",
+    "function Row { param($n, $id, $cpu, $m) return ,@($n, [int64]$id, [double]$cpu, 30000000.0, ($m * 1048576.0), ($m * 1048576.0), ($m * 1048576.0)) }",
+    "$zero = @{}; foreach ($id in 100, 101, 555, 701, 702, 777, 888) { $zero[[int64]$id] = @(0.0, 0.0) }",
+    "$cache = @{}; $tries = @{}; $lastF = @{}",
+    "$tickA = Group-ProcRows @((Row 'chrome' 100 2400000 300), (Row 'chrome' 101 1200000 200), (Row 'chrome' 555 96000000 90), (Row 'svchost' 701 12000000 40), (Row 'svchost' 702 4800000 90)) $zero 8 @{}",
+    "$o.topIds = @($tickA.groups['chrome'].topId, $tickA.groups['svchost'].topId)",
+    "$fa = Get-GroupFacts (Select-TopGroups $tickA.groups 20) $cache $tries $lastF 8",
+    "$o.factsA = @($fa.now['chrome'].x, $fa.now['chrome'].w, $fa.now['svchost'].w, (@($fa.services) -join ','), (@($script:asked) -join ','))",
+    "$o.jsonA = ConvertTo-ProcsJson $tickA (Select-TopGroups $tickA.groups 20) $fa.now $fa.services",
+    // The real one is the busiest now: it is looked up by itself, and the look-alike is remembered apart from it.
+    "$script:asked.Clear(); $script:svcOf = @{ [int64]701 = 'wuauserv'; [int64]702 = '' }",
+    "$tickB = Group-ProcRows @((Row 'chrome' 100 96000000 300), (Row 'chrome' 101 1200000 200), (Row 'chrome' 555 2400000 90), (Row 'svchost' 701 12000000 40), (Row 'svchost' 702 4800000 90)) $zero 8 @{}",
+    "$fb = Get-GroupFacts (Select-TopGroups $tickB.groups 20) $cache $tries $lastF 8",
+    "$o.factsB = @($fb.now['chrome'].w, (@($fb.services) -join ','), (@($script:asked) -join ','))",
+    "$script:asked.Clear()",
+    "$fc = Get-GroupFacts (Select-TopGroups $tickA.groups 20) $cache $tries $lastF 8",
+    "$o.factsC = @($fc.now['chrome'].w, $script:asked.Count)",
+    // No look-ups left this tick: a new busiest member keeps the name, with no folder.
+    "$tickD = Group-ProcRows @((Row 'chrome' 100 2400000 300), (Row 'chrome' 101 96000000 200)) $zero 8 @{}",
+    "$fd = Get-GroupFacts (Select-TopGroups $tickD.groups 20) $cache $tries $lastF 0",
+    "$o.factsD = @($fd.now['chrome'].x, $fd.now['chrome'].d, $fd.now['chrome'].w, $script:asked.Count)",
+    "$o.jsonD = ConvertTo-ProcsJson $tickD (Select-TopGroups $tickD.groups 20) $fd.now $fd.services",
+    // A look-up that found nothing is tried again; three empty answers and it is left alone.
+    "$slow = Group-ProcRows @((Row 'madeup' 777 2400000 50), (Row 'other' 888 2400000 40)) $zero 8 @{}",
+    "$seen = New-Object System.Collections.ArrayList",
+    "foreach ($i in 1..5) { $script:asked.Clear(); $fs = Get-GroupFacts (Select-TopGroups $slow.groups 20) $cache $tries $lastF 8; [void]$seen.Add(@([string]$fs.now['madeup'].x, [string]$fs.now['other'].x, (@($script:asked | Sort-Object) -join ','))) }",
+    "$o.retries = $seen",
+    "$o.services = @((@(Select-Services @('', 'wuauserv')) -join ','), (@(Select-Services @('wuauserv', '')) -join ','), (@(Select-Services @('SysMain', 'wuauserv')) -join ','), (@(Select-Services @()) -join ','))",
+    // How long ago someone signed in: the oldest of their own programs, not Windows' parts of the session.
+    "$t0 = [DateTime]'2026-12-29T09:00:00'",
+    "$o.signin = @(",
+    "  (Get-SignInSeconds @(@('winlogon', $t0.AddDays(-6)), @('csrss', $t0.AddDays(-6)), @('dwm', $t0.AddDays(-6)), @('fontdrvhost', $t0.AddDays(-6)), @('svchost', $t0.AddMinutes(-9)), @('explorer', $t0.AddSeconds(-95.6)), @('sihost', $t0.AddSeconds(-97)), @('powershell', $t0.AddSeconds(-5))) $t0),",
+    "  (Get-SignInSeconds @(@('winlogon', $t0.AddDays(-6)), @('dwm', $t0.AddDays(-6))) $t0),",
+    "  (Get-SignInSeconds @() $t0),",
+    "  (Get-SignInSeconds @(@('explorer', $t0.AddSeconds(30)), @('sihost', 'not a time'), $null) $t0),",
+    "  (Get-SignInSeconds @(,@('explorer', $t0.AddDays(-3))) $t0))",
+    "$o.hwSignin = ConvertTo-HardwareJson @{ cores = 2; threads = 4; fitted = $null; disks = @(); signin = 95 }",
+    // WMI: one way in, with a time limit; after two slow answers it is left alone.
+    "$script:cimCalls = New-Object System.Collections.ArrayList",
+    "$script:cimDelay = 0; $script:cimThrow = $false",
+    "function Get-CimInstance { param($ClassName, $Property, $Filter, $Namespace, $OperationTimeoutSec, $ErrorAction)",
+    "  [void]$script:cimCalls.Add(@([string]$ClassName, (@($Property) -join '+'), [string]$Filter, [string]$Namespace, [string]$OperationTimeoutSec, [string]$ErrorAction))",
+    "  if ($script:cimDelay) { Start-Sleep -Milliseconds $script:cimDelay }",
+    "  if ($script:cimThrow) { throw 'WMI is broken' }",
+    "  return @(@{ NumberOfCores = 4 }, @{ NumberOfCores = 2 })",
+    "}",
+    "$script:cimSlow = 0; $script:cimSlowMs = 60",
+    "$c1 = @(Get-CimRows 'Win32_Processor' @('NumberOfCores', 'NumberOfLogicalProcessors'))",
+    "$c2 = @(Get-CimRows 'MSFT_PhysicalDisk' @('DeviceId') '' 'root\\Microsoft\\Windows\\Storage')",
+    "$c3 = @(Get-CimRows 'Win32_Service' @('Name') 'ProcessId=701')",
+    "$script:cimThrow = $true; $c4 = @(Get-CimRows 'Win32_PhysicalMemory' @('Capacity')); $script:cimThrow = $false",
+    "$o.cim = @{ rows = @($c1.Count, $c2.Count, $c3.Count, $c4.Count); calls = $script:cimCalls.ToArray(); slowAfterFast = $script:cimSlow }",
+    "$script:cimDelay = 90",
+    "$s1 = @(Get-CimRows 'Win32_Processor' @('NumberOfCores')).Count; $s2 = @(Get-CimRows 'Win32_Processor' @('NumberOfCores')).Count",
+    "$before = $script:cimCalls.Count",
+    "$s3 = @(Get-CimRows 'Win32_Processor' @('NumberOfCores')).Count; $s4 = @(Get-CimRows 'Win32_Service' @('Name') 'ProcessId=701').Count",
+    "$o.cimSlow = @($s1, $s2, $s3, $s4, ($script:cimCalls.Count - $before), $script:cimSlow)",
     "'@@OUT@@' + ($o | ConvertTo-Json -Depth 6 -Compress)",
   ].join('\n'));
   const r = spawnSync(PWSH, ['-NoProfile', '-NonInteractive', '-File', file, '-Script', SCRIPT], { env: ENV, encoding: 'utf8', timeout: 50000 });
@@ -159,6 +242,54 @@ test('pure helpers under PowerShell 7 with made-up inputs', { skip }, async (t) 
     assert.deepEqual(rows[11], { changed: true, procs: false, paused: false, primed: false, own: '12,34' });
     assert.equal(o.ownEmpty, 0);
   });
+  await t.test("the reader counts itself as part of TM Toolset, whatever main's list says", () => {
+    // Main cannot know the reader's process id for certain, so the reader adds its own.
+    assert.deepEqual(o.ownHasReader, [true, 3]);
+    assert.deepEqual(o.readerIsOwn, [0, 1, 60], 'its PowerShell is in the TM Toolset row, not a row of its own');
+  });
+  await t.test('a group is described by its busiest member, so a busy look-alike cannot borrow the real one\'s folder', () => {
+    assert.deepEqual(o.topIds, [555, 701]);
+    // chrome.exe: three processes, the busy one runs from a user folder.
+    assert.deepEqual(o.factsA.slice(0, 3), ['chrome.exe', 'user', 'windows']);
+    assert.deepEqual(o.factsA[4].split(',').sort(), ['555', '701'], 'only the busiest member of each group was looked up');
+    const row = JSON.parse(o.jsonA).rows.find((r) => r.n === 'chrome');
+    assert.deepEqual([row.x, row.w, row.c], ['chrome.exe', 'user', 3]);
+    // The real one is busiest: looked up by itself. Then the look-alike again: remembered, apart from the real one.
+    assert.deepEqual([o.factsB[0], o.factsB[2]], ['programs', '100']);
+    assert.deepEqual(o.factsC, ['user', 0]);
+    assert.ok(!/Alex|Rowan|AppData|Roaming|\b555\b/.test(o.jsonA));
+  });
+  await t.test('Service Host: no service is named unless its busiest process runs one', () => {
+    assert.equal(o.factsA[3], '', 'the busiest runs no service, so the next one\'s Windows Update is not given as the reason');
+    assert.equal(o.factsB[1], 'wuauserv');
+    assert.deepEqual(o.services, ['', 'wuauserv', 'SysMain,wuauserv', '']);
+    assert.deepEqual(JSON.parse(o.jsonA).svc, []);
+  });
+  await t.test('no look-ups left this tick: the name is kept, but no folder is given', () => {
+    assert.deepEqual([o.factsD[0], o.factsD[2], o.factsD[3]], ['chrome.exe', '', 0]);
+    const row = JSON.parse(o.jsonD).rows[0];
+    assert.equal(row.x, 'chrome.exe');
+    assert.ok(!('w' in row));
+  });
+  await t.test('a look-up that found nothing is tried again on later ticks, three times in all', () => {
+    // 777 answers on its third try; 888 never does and is left alone after three.
+    assert.deepEqual(o.retries, [['', '', '777,888'], ['', '', '777,888'], ['chrome.exe', '', '777,888'], ['chrome.exe', '', ''], ['chrome.exe', '', '']]);
+  });
+  await t.test('how long ago someone signed in: their oldest program, not the parts of Windows that were there before', () => {
+    assert.deepEqual(o.signin, [97, null, null, null, 259200]);
+    assert.deepEqual(JSON.parse(o.hwSignin), { cores: 2, threads: 4, fitted: null, disks: [], signin: 95 });
+  });
+  await t.test('WMI is asked through one function: a 5 second limit, errors swallowed, and left alone after two slow answers', () => {
+    assert.deepEqual(o.cim.rows, [2, 2, 2, 0]);
+    assert.deepEqual(o.cim.calls.slice(0, 4), [
+      ['Win32_Processor', 'NumberOfCores+NumberOfLogicalProcessors', '', '', '5', 'Stop'],
+      ['MSFT_PhysicalDisk', 'DeviceId', '', 'root\\Microsoft\\Windows\\Storage', '5', 'Stop'],
+      ['Win32_Service', 'Name', 'ProcessId=701', '', '5', 'Stop'],
+      ['Win32_PhysicalMemory', 'Capacity', '', '', '5', 'Stop'],
+    ]);
+    assert.equal(o.cim.slowAfterFast, 0);
+    assert.deepEqual(o.cimSlow, [2, 2, 0, 0, 0, 2], 'two slow answers, then WMI is not asked again');
+  });
   await t.test('grouping: by name in any case, paired by process id, own processes apart', () => {
     // 30,000,000 ticks = 3 seconds on 8 threads: 12,000,000 ticks of processor time is 5%.
     assert.deepEqual(o.groups.chrome, ['chrome', 3, 15, 600, 1500, 900, 'p']);
@@ -193,8 +324,8 @@ test('pure helpers under PowerShell 7 with made-up inputs', { skip }, async (t) 
   await t.test('a sample line and the hardware line read back as JSON', () => {
     assert.deepEqual(JSON.parse(o.sampleJson[0]), { net: null, disks: [{ n: 0, l: ['C:', 'd:'], a: 4 }], mem: { cp: 41.3, pf: null, cb: 3500000000, cl: 8500000000 }, irq: 1.6, self: { cpu: 120, ws: 61 } });
     assert.deepEqual(JSON.parse(o.sampleJson[1]), { net: { rx: 1500000, tx: 12500, n: 2 }, disks: [], mem: { cp: null, pf: null, cb: null, cl: null }, irq: null, self: { cpu: null, ws: null }, procs: { rows: [] } });
-    assert.deepEqual(JSON.parse(o.hwJson[0]), { cores: 4, threads: 8, fitted: 8589934592, disks: [{ n: 0, k: 'ssd' }, { n: 1, k: '' }] });
-    assert.deepEqual(JSON.parse(o.hwJson[1]), { cores: null, threads: null, fitted: null, disks: [] });
+    assert.deepEqual(JSON.parse(o.hwJson[0]), { cores: 4, threads: 8, fitted: 8589934592, disks: [{ n: 0, k: 'ssd' }, { n: 1, k: '' }], signin: null });
+    assert.deepEqual(JSON.parse(o.hwJson[1]), { cores: null, threads: null, fitted: null, disks: [], signin: null });
   });
   await t.test('what a program is, from its path: the file name and where it runs from; the path is not kept', () => {
     assert.deepEqual(Object.keys(o.friendly).sort(), ['d', 'w', 'x']);
@@ -234,7 +365,7 @@ test('the loop with made-up readings: hello, samples, the hardware once, then it
   assert.ok(samples[1].procs.rows.length > 0);
   assert.ok(samples[1].procs.own.c >= 1, 'this test run is counted apart, as the app would be');
   assert.deepEqual(samples[1].procs.svc, []);
-  assert.deepEqual(JSON.parse(r.lines.find((l) => l.startsWith('@@HW@@')).slice(6)), { cores: 4, threads: 8, fitted: 8589934592, disks: [{ n: 0, k: 'ssd' }, { n: 1, k: 'hdd' }] });
+  assert.deepEqual(JSON.parse(r.lines.find((l) => l.startsWith('@@HW@@')).slice(6)), { cores: 4, threads: 8, fitted: 8589934592, disks: [{ n: 0, k: 'ssd' }, { n: 1, k: 'hdd' }], signin: 95 });
   // The made-up path the stub looks programs up by never leaves the script.
   assert.ok(!/Alex|Rowan|AppData|Made Up|Users\\\\/.test(r.out));
   for (const row of samples[1].procs.rows) {
@@ -295,7 +426,7 @@ test('end to end with the real reader: the list on and off, pause and resume, an
   let spawned = 0;
   let child = null;
   const reader = createReader({
-    spawn: (cmd, args, opts) => { spawned++; child = spawn(cmd, args, Object.assign({}, opts, { env: ENV })); return child; },
+    spawn: (cmd, args, opts) => { spawned++; child = spawn(cmd, args, Object.assign({}, opts, { env: Object.assign({}, ENV, { TM_MON_TOKEN: opts.env.TM_MON_TOKEN }) })); return child; },
     psPath: PWSH, scriptPath: SCRIPT, parentPid: process.pid, platform: 'linux', tmpdir: os.tmpdir, intervalMs: 300, extraArgs: ['-TestSource'],
     onSample: (s) => samples.push(s), onHardware: (h) => hw.push(h),
   });

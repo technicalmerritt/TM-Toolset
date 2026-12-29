@@ -121,7 +121,7 @@ test('the other states: processor and memory only, settling, a TM job, old readi
     'TM Toolset was not running a job.',
     'Rules that fired: none.',
   ]);
-  for (const [kind, words] of [['restart', 'Windows restarted'], ['wake', 'This PC woke from sleep'], ['unlock', 'This PC was unlocked']]) {
+  for (const [kind, words] of [['restart', 'Windows restarted'], ['signin', 'Someone signed in to this PC'], ['wake', 'This PC woke from sleep'], ['unlock', 'This PC was unlocked']]) {
     assert.equal(bare(compose(normal({ settling: kind, overall: 'settling', headline: 'still settling' })).text)[1], words + ' less than 5 minutes ago, so the app is not judging these readings yet.');
   }
   assert.ok(bare(compose(normal({ tmJob: true })).text).includes('TM Toolset was running a job of its own, so processor and disk warnings were held back.'));
@@ -273,6 +273,42 @@ test('a person\'s name run together with other words in a program\'s name is sti
     'MsMpEng.exe, Antimalware Service Executable, 1, 0%, 7 MB, 7 MB, ProgramData',
     'OneDrive.exe, Microsoft OneDrive, 1, 0%, 6 MB, 6 MB, a user folder',
   ]);
+});
+
+test('a name run into a program or service name in small letters, with no capitals to go by, is taken out too', () => {
+  const s = problem();
+  s.programs.rows = [
+    row('alexrowansync.exe', 'Sync tool', 1, 0, 10, 10, 'a user folder'),
+    row('rowanplumbingagent.exe', 'no', 1, 0, 9, 9, 'Programs'),
+    row('MYALEXRTOOL.EXE', 'Tool', 1, 0, 8, 8, 'somewhere else'),
+    row('desktop7q2khelper.exe', 'Helper', 1, 0, 7, 7, 'a user folder'),
+    Object.assign(row('svchost.exe', 'Host Process for Windows Services', 9, 1, 6, 6, 'Windows'), { services: ['AlexRowanSvc', 'alexrowanbackup'] }),
+    // Names with nothing private in them are written exactly as they are.
+    row('chrome.exe', 'Google Chrome', 1, 0, 5, 5, 'Programs'),
+    row('rowing-coach.exe', 'Rowing coach', 1, 0, 4, 4, 'Programs'),
+  ];
+  s.heldBusy = [{ exe: 'alexrowanupdater.exe', what: 'Windows updates or repairs' }];
+  s.fired = [{ id: 'program-cpu', text: 'one program holding a third or more of the processor in use (alexrowansync.exe)' }];
+  const lines = bare(compose(s).text);
+  assert.doesNotMatch(lines.join('\n'), /alex|rowan(?!\w*coach)|7q2k/i);
+  assert.deepEqual(lines.slice(6), [
+    'Rules that fired: one program holding a third or more of the processor in use ([user]sync.exe).',
+    'Held back as busy for now: [user]updater.exe (Windows updates or repairs).',
+    VIEW_6[8],
+    '[user]sync.exe, Sync tool, 1, 0%, 10 MB, 10 MB, a user folder',
+    '[work domain]agent.exe, no, 1, 0%, 9 MB, 9 MB, Programs',
+    'MY[user]TOOL.EXE, Tool, 1, 0%, 8 MB, 8 MB, somewhere else',
+    '[PC name]helper.exe, Helper, 1, 0%, 7 MB, 7 MB, a user folder',
+    'svchost.exe, Host Process for Windows Services, 9, 1%, 6 MB, 6 MB, Windows. Busiest services: [user] Svc, [user]backup',
+    'chrome.exe, Google Chrome, 1, 0%, 5 MB, 5 MB, Programs',
+    'rowing-coach.exe, Rowing coach, 1, 0%, 4 MB, 4 MB, Programs',
+  ]);
+  // The scrubber's own function: only this PC's names, never ordinary ones, and never inside a label.
+  assert.equal(scrub.inside('alexrowansync.exe on DESKTOP-7Q2K'), '[user]sync.exe on [PC name]');
+  const ordinary = makeScrubber({ pcName: 'LAPTOP', accounts: ['User', 'Sam', 'Owner'], domains: ['WORKGROUP'] });
+  for (const name of ['useroobebroker.exe', 'samsungmagician.exe', 'laptopsetup.exe', 'workgroupsvc']) assert.equal(ordinary.inside(name), name);
+  assert.equal(makeScrubber({}).inside('alexrowansync.exe'), 'alexrowansync.exe');
+  assert.equal(makeScrubber({ accounts: ['user1'] }).inside('[user] and user1svc'), '[user] and [user]svc');
 });
 
 test('an instruction planted in a program\'s description stays one cut-short row of evidence', () => {

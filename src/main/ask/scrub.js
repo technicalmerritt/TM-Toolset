@@ -2,9 +2,13 @@
 // Ask Claude: takes private details out of text before it can be shown in the
 // preview or sent. Pure: no files, no network, no Electron.
 //
-//   makeScrubber({ pcName, accounts, domains, serials, macs, extra }) -> { clean, left }
+//   makeScrubber({ pcName, accounts, domains, serials, macs, extra }) -> { clean, left, inside }
 //     clean(text)  the text with every private detail replaced by a label such
 //                  as [user] or [IP address]
+//     inside(text) clean(), and then this PC's account, PC and domain names are
+//                  also taken out where they sit inside a longer word
+//                  ("alexrowansync.exe"). For program and service names only:
+//                  in ordinary writing it would cut into innocent words.
 //     left(text)   the kinds of private detail still in the text ([] = none).
 //                  A caller refuses to send when this is not empty.
 //
@@ -266,8 +270,41 @@ const RULES = [
   { kind: 'guid', re: /(?:\{|(?<![0-9a-f]))[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\}?(?![0-9a-f])/gi, fn: guid },
 ];
 
+// Program and service names are often one word with a person's or a business's
+// name run into it, all in small letters ("alexrowansync.exe"), where the
+// whole-word patterns above do not look. This finds the names this PC is known
+// by anywhere in the text: an account name of 4 letters or more, each word of
+// 5 or more in a longer one ("Alex Rowan": alexrowan, rowan), the PC name and
+// the domain. Shorter names are left to the whole-word patterns: "Sam" would
+// cut "samsung" in two. Ordinary names (GENERIC) are never looked for.
+const INSIDE_WHOLE = 4;
+const INSIDE_PART = 5;
+function insideRule(known) {
+  const k = known && typeof known === 'object' ? known : {};
+  const found = new Map();
+  const glue = (v) => tidy(v).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const add = (kind, raw, min) => {
+    const v = glue(raw);
+    const n = [...v].length;
+    if (n < min || n > 64 || /^\d+$/.test(v) || GENERIC.has(v) || GENERIC_DOMAIN.has(v) || GENERIC.has(tidy(raw).toLowerCase().trim())) return;
+    if (!found.has(v)) found.set(v, kind);
+  };
+  for (const v of list(k.pcName)) add('pc', v, INSIDE_WHOLE);
+  for (const v of list(k.accounts).slice(0, MAX_VALUES)) {
+    const name = v.split('\\').pop().split('@')[0];
+    add('account', name, INSIDE_WHOLE);
+    const parts = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    if (parts.length > 1) for (const part of parts) add('account', part, INSIDE_PART);
+  }
+  for (const v of list(k.domains).slice(0, MAX_VALUES)) add('domain', v.trim().split('.')[0], INSIDE_WHOLE);
+  if (!found.size) return null;
+  const values = [...found.keys()].sort((a, b) => b.length - a.length);
+  return { re: new RegExp(values.map(escRe).join('|'), 'giu'), kind: (m) => found.get(glue(m)) };
+}
+
 function makeScrubber(known) {
   const knownValues = knownRule(known);
+  const insideValues = insideRule(known);
   const rules = [...RULES_FIRST, ...(knownValues ? [knownValues] : []), ...RULES];
   // Labels already in the text (it was scrubbed before) are taken as done.
   const labelRe = new RegExp(KINDS.map((k) => escRe(LABELS[k])).join('|'), 'g');
@@ -290,8 +327,13 @@ function makeScrubber(known) {
     for (let i = 0; i < MAX_PASSES; i++) { const next = pass(s, null); if (next === s) break; s = next; }
     return s;
   }
+  const labelled = (s) => s.replace(/[\ue000-\ue0ff]/g, (c) => LABELS[kindAt[c]] || ' ');
   return {
-    clean: (text) => settle(start(text)).replace(/[\ue000-\ue0ff]/g, (c) => LABELS[kindAt[c]] || ' '),
+    clean: (text) => labelled(settle(start(text))),
+    inside: (text) => {
+      const s = settle(start(text));
+      return labelled(insideValues ? s.replace(insideValues.re, (m) => MARK[insideValues.kind(m)] || m) : s);
+    },
     left: (text) => { const hits = new Set(); pass(start(text), hits); return [...hits]; },
   };
 }

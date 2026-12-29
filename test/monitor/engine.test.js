@@ -271,6 +271,44 @@ test('just restarted: no verdict for 5 minutes', async () => {
   assert.equal(s.last().header.overall, 'amber');
 });
 
+test('Fast Startup: Windows says it has been up for days, but someone signed in 2 minutes ago, so no verdict yet', async () => {
+  // Shut down and switched on again: Windows' up-time carries on from before. The reader says when someone signed in.
+  const s = await setUp({ os: { uptime: 6 * 86400, cpu: 99 } });
+  s.run(40);
+  s.engine.onHardware({ cores: 4, threads: 8, fitted: 8589934592, disks: [], signin: 120 });
+  s.run(60);
+  let p = s.last();
+  assert.equal(p.header.overall, 'settling', 'a busy processor just after signing in is not flagged');
+  assert.equal(p.header.cpu.state, 'ok');
+  assert.deepEqual(p.summary.lines, [{ kind: 'settling', tone: 'info', icon: 'info', title: 'Someone signed in to this PC 3 minutes ago',
+    detail: 'It is still settling. No verdict for 5 minutes after a restart, signing in, waking from sleep or unlocking.' }]);
+  assert.equal(p.hardware.uptimeText, '6 days', "the time since the last restart is still Windows' own figure");
+  assert.equal(s.engine.askSnapshot().settling, 'signin');
+  // Five minutes after the sign-in the hold ends by itself.
+  s.run(125);
+  p = s.last();
+  assert.equal(p.header.overall, 'red');
+  // A real restart is called a restart, even though a sign-in followed it.
+  const r = await setUp({ os: { uptime: 100, cpu: 99 } });
+  r.run(40);
+  r.engine.onHardware({ signin: 20 });
+  r.run(20);
+  assert.equal(r.last().summary.lines[0].title, 'Windows restarted 1 minute ago');
+  // Signed in long ago, or the reader could not tell: no hold.
+  for (const hw of [{ signin: 7200 }, { cores: 4 }]) {
+    const q = await setUp({ os: { uptime: 6 * 86400, cpu: 99 } });
+    q.run(40);
+    q.engine.onHardware(hw);
+    q.run(40);
+    assert.equal(q.last().header.overall, 'amber');
+  }
+  // Switched off: the sign-in time is forgotten with everything else.
+  await s.engine.setEnabled(false);
+  await s.engine.setEnabled(true);
+  s.run(40);
+  assert.notEqual(s.last().header.overall, 'settling');
+});
+
 test('waking and unlocking: no verdict for 5 minutes, and a silence we did not cause counts as a wake', async () => {
   const s = await setUp({ os: { cpu: 99 } });
   s.run(70);
@@ -432,4 +470,28 @@ test('a failing reading or a broken reader line never throws out of the engine',
   assert.doesNotThrow(() => s.run(10));
   assert.doesNotThrow(() => { s.engine.onSample(null); s.engine.onSample('x'); s.engine.onSample({ procs: 'x', disks: 5 }); s.engine.onHardware(7); });
   assert.equal(s.clock.intervals(), 1);
+});
+
+test("TM Toolset's own memory is judged on its row in the list while the list is up, so the warning and the row agree", async () => {
+  const s = await setUp();
+  // The app's own rough count says 700 MB; the list (as Task Manager would show it) says 190 MB.
+  s.app.metrics = [{ pid: 4100, type: 'Browser', cpu: { percentCPUUsage: 0.4 }, memory: { workingSetSize: 716800, privateBytes: 716800 } }];
+  s.run(40);
+  assert.equal(s.last().own.state, 'amber', 'panel shut: the rough count is all there is');
+  assert.equal(s.last().summary.lines[0].kind, 'own');
+  const list = (ws) => () => H.readerSample({ procs: H.readerProcs([{ n: 'chrome', x: 'chrome.exe', c: 3, cpu: 2, ws: 300, cm: 500, top: 200, w: 'programs' }], { own: { c: 6, cpu: 1, ws, cm: ws + 70 } }) });
+  s.engine.setPanel(true);
+  s.run(36, list(190));
+  let p = s.last();
+  assert.deepEqual(p.own, { cpuPct: 1, memMB: 190, processes: 6, state: 'ok', source: 'list' });
+  assert.equal(p.summary.lines[0].kind, 'ok', 'the list says 190 MB, so nothing is flagged');
+  assert.equal(p.programs.mem.rows.find((r) => r.kind === 'own').verdict, 'Normal');
+  // The list itself over the line: flagged, with the row's own figure.
+  s.run(12, list(700));
+  p = s.last();
+  assert.equal(p.own.state, 'amber');
+  assert.equal(p.own.memMB, 700);
+  assert.equal(p.summary.lines[0].title, 'TM Toolset itself is using 700 MB of memory');
+  assert.equal(p.programs.mem.rows.find((r) => r.kind === 'own').memText, '700 MB');
+  assert.equal(p.programs.mem.rows.find((r) => r.kind === 'own').verdict, 'High');
 });

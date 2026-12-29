@@ -6,34 +6,42 @@
 //
 //   name     shown in the panel (the file's own description is used when a program is not here)
 //   short    used in the top line ("Chrome has asked for ...")
-//   from     'windows' when the real file lives in the Windows folder
+//   from     the folders the real file runs from, in main's own words
+//            ('Windows', 'Programs', 'ProgramData'). Seen anywhere else, the
+//            name is not recognised. Left out when it can run from anywhere.
 //   normal   false for a bag of unrelated things (Service Host): named, but not called Normal
 //   grouped  true when the group is many unrelated processes: judged on its largest one
 //   cpuNote  shown under the row in the Processor list
 //   memNote  shown under the row in the Memory list
 //   busy     a known Windows job: { line, what }. At a tenth of the processor or
 //            more it is "Busy for now", named as the reason and not as a fault.
+//            Only when the app has seen that it runs from one of its own
+//            folders: a job whose folder could not be read is named, not excused.
 //   freeTip  what frees memory quickest (browsers)
 
+const WINDOWS = Object.freeze(['Windows']);
 const BROWSER_NOTE = 'Web browser. Each tab and add-on is its own process, so memory grows with the number of tabs.';
 const UPDATES = {
   name: 'Windows Modules Installer',
-  from: 'windows',
+  from: WINDOWS,
   cpuNote: 'Windows is installing updates or repairing its own files. It usually settles when that is done. A restart may be waiting.',
   busy: { line: 'Windows is working on updates or repairs', what: 'Windows updates or repairs' },
 };
 const SEARCH = {
   name: 'Windows Search',
-  from: 'windows',
+  from: WINDOWS,
   cpuNote: 'Windows Search is indexing files. It usually settles once the index is built.',
   busy: { line: 'Windows Search is indexing files', what: 'Windows Search indexing' },
 };
 const WINDOWS_UPDATE = {
   name: 'Windows Update',
-  from: 'windows',
+  from: WINDOWS,
   cpuNote: 'Windows Update is checking for or installing updates. It usually settles when that is done.',
   busy: { line: 'Windows Update is checking for or installing updates', what: 'Windows Update' },
 };
+// DISM's helper is copied to a temporary folder each time it runs: the Windows
+// one for Windows' own work, the signed-in person's for Disk Clean-up and the
+// like. So the folder cannot tell the real one from a look-alike.
 const DISM = {
   name: 'Windows servicing (DISM)',
   cpuNote: 'Windows is repairing or servicing its own files. It usually settles when that is done.',
@@ -54,8 +62,9 @@ const TABLE = Object.freeze({
     memNote: 'Web pages shown inside other apps, such as Teams, Outlook and Widgets. Grouped together here.',
   },
   // Known Windows jobs
+  // Defender runs from ProgramData (its updated copies) or Program Files, never from a user folder.
   'msmpeng.exe': {
-    name: 'Microsoft Defender Antivirus', short: 'Microsoft Defender',
+    name: 'Microsoft Defender Antivirus', short: 'Microsoft Defender', from: Object.freeze(['ProgramData', 'Programs']),
     cpuNote: 'Microsoft Defender Antivirus. Busy during scans and after updates.',
     busy: { line: 'Microsoft Defender Antivirus is scanning', what: 'a Microsoft Defender scan' },
   },
@@ -68,49 +77,49 @@ const TABLE = Object.freeze({
   'usoclient.exe': WINDOWS_UPDATE,
   'wuauclt.exe': WINDOWS_UPDATE,
   'dismhost.exe': DISM,
-  'dism.exe': Object.assign({ from: 'windows' }, DISM),
+  'dism.exe': Object.assign({ from: WINDOWS }, DISM),
   'compattelrunner.exe': {
-    name: 'Windows Compatibility Telemetry', from: 'windows',
+    name: 'Windows Compatibility Telemetry', from: WINDOWS,
     cpuNote: 'A scheduled Windows compatibility check. It usually finishes by itself.',
     busy: { line: 'Windows is running a scheduled compatibility check', what: 'a Windows compatibility check' },
   },
   'mrt.exe': {
-    name: 'Windows Malicious Software Removal Tool', from: 'windows',
+    name: 'Windows Malicious Software Removal Tool', from: WINDOWS,
     cpuNote: 'The monthly malware check that comes with Windows updates. It usually finishes by itself.',
     busy: { line: 'Windows is running its monthly malware check', what: 'the Windows malware check' },
   },
   'defrag.exe': {
-    name: 'Drive optimiser', from: 'windows',
+    name: 'Drive optimiser', from: WINDOWS,
     cpuNote: 'Windows is optimising a drive. It usually finishes by itself.',
     busy: { line: 'Windows is optimising a drive', what: 'drive optimising' },
   },
   // Parts of Windows
-  'system': { name: 'System', from: 'windows', cpuNote: 'Windows itself and its drivers.', memNote: 'Windows itself and its drivers.' },
+  'system': { name: 'System', from: WINDOWS, cpuNote: 'Windows itself and its drivers.', memNote: 'Windows itself and its drivers.' },
   'memory compression': {
-    name: 'Memory Compression', from: 'windows',
+    name: 'Memory Compression', from: WINDOWS,
     memNote: 'Windows squeezing memory so it can avoid using the disk. A large figure is a sign the PC is short of memory, not a fault of its own.',
   },
-  'registry': { name: 'Registry', from: 'windows', memNote: 'The Windows registry, held in memory.' },
-  'secure system': { name: 'Secure System', from: 'windows' },
-  'dwm.exe': { name: 'Desktop Window Manager', from: 'windows', cpuNote: 'Draws the Windows desktop.' },
+  'registry': { name: 'Registry', from: WINDOWS, memNote: 'The Windows registry, held in memory.' },
+  'secure system': { name: 'Secure System', from: WINDOWS },
+  'dwm.exe': { name: 'Desktop Window Manager', from: WINDOWS, cpuNote: 'Draws the Windows desktop.' },
   'svchost.exe': {
-    name: 'Service Host', from: 'windows', normal: false, grouped: true,
+    name: 'Service Host', from: WINDOWS, normal: false, grouped: true,
     cpuNote: 'Windows services, grouped together.', memNote: 'Windows services, grouped together.',
   },
   'wmiprvse.exe': {
-    name: 'WMI Provider Host', from: 'windows',
+    name: 'WMI Provider Host', from: WINDOWS,
     cpuNote: "Windows answering another program's questions about the PC. Another program is making it busy, sometimes TM Toolset's own scans.",
   },
-  'csrss.exe': { name: 'Client Server Runtime', from: 'windows' },
-  'lsass.exe': { name: 'Local Security Authority', from: 'windows' },
-  'audiodg.exe': { name: 'Windows Audio', from: 'windows' },
-  'spoolsv.exe': { name: 'Print Spooler', from: 'windows' },
-  'taskmgr.exe': { name: 'Task Manager', from: 'windows' },
+  'csrss.exe': { name: 'Client Server Runtime', from: WINDOWS },
+  'lsass.exe': { name: 'Local Security Authority', from: WINDOWS },
+  'audiodg.exe': { name: 'Windows Audio', from: WINDOWS },
+  'spoolsv.exe': { name: 'Print Spooler', from: WINDOWS },
+  'taskmgr.exe': { name: 'Task Manager', from: WINDOWS },
   // Other
   'onedrive.exe': { name: 'Microsoft OneDrive', short: 'OneDrive', cpuNote: 'OneDrive is syncing files.' },
   'vmmem': VM,
   'vmmemwsl': VM,
-  'vmwp.exe': Object.assign({ from: 'windows' }, VM),
+  'vmwp.exe': Object.assign({ from: WINDOWS }, VM),
 });
 
 // Service Host is only "busy for now" when its busiest services are Windows Update's.
@@ -122,12 +131,27 @@ const PSEUDO = Object.freeze(['system', 'memory compression', 'registry', 'secur
 
 // The entry for a file name, or null. `where` is main's own word for where the
 // program runs from ('Windows', 'Programs', ...) or null when it is not known.
+// A name seen running from a folder that is not one of its own is a look-alike:
+// null. When the folder could not be read the entry is still returned, so the
+// program is named, but without `busy`: only a job the app has placed is
+// excused as "Busy for now".
 function lookup(exe, where) {
   const key = String(exe || '').toLowerCase();
   if (!Object.prototype.hasOwnProperty.call(TABLE, key)) return null;
   const e = TABLE[key];
-  if (e.from === 'windows' && where && where !== 'Windows') return null;   // a look-alike somewhere else
+  if (!e.from) return e;
+  if (where && !e.from.includes(where)) return null;   // a look-alike somewhere else
+  if (!where && e.busy) return unplaced(key, e);
   return e;
+}
+const UNPLACED = new Map();
+function unplaced(key, e) {
+  if (!UNPLACED.has(key)) {
+    const copy = Object.assign({}, e);
+    delete copy.busy;
+    UNPLACED.set(key, Object.freeze(copy));
+  }
+  return UNPLACED.get(key);
 }
 
 function serviceBusy(services) {
