@@ -1,0 +1,2207 @@
+{
+ "v1_status": {
+  "available": true,
+  "reason": "",
+  "band": "low",
+  "detect": {
+   "band": "low",
+   "title": "This PC is low-spec",
+   "chip": "Yes (detected)",
+   "summary": "4 GB of memory, 2 cores, a hard disk",
+   "pickerLine": "This PC is low-spec: 4 GB of memory, 2 cores, a hard disk.",
+   "whyLine": "Low: 4 GB of memory, Windows on a hard disk. Borderline: 2 cores.",
+   "countLine": "One “Low” reading is enough. This PC has two, and one “Borderline”.",
+   "parts": [
+    {
+     "id": "memory",
+     "label": "Memory",
+     "level": "low",
+     "tag": "Low",
+     "head": "4 GB fitted",
+     "detail": ", 3.9 GB usable. One 4 GB stick; Windows reports two slots.",
+     "lines": "Low: 4 GB or less. Borderline: up to 8 GB."
+    },
+    {
+     "id": "drive",
+     "label": "Windows drive",
+     "level": "low",
+     "tag": "Low",
+     "head": "A hard disk",
+     "detail": ", 1 TB, 5,400 rpm. 23% full.",
+     "lines": "Low: a hard disk, or nearly full. Borderline: under 128 GB, or filling up."
+    },
+    {
+     "id": "cpu",
+     "label": "Processor",
+     "level": "borderline",
+     "tag": "Borderline",
+     "head": "2 cores",
+     "detail": ", 4 threads. Intel Core i3-8130U, 2.2 GHz.",
+     "lines": "Low: 2 threads or fewer. Borderline: 2 cores, or a low-power chip."
+    }
+   ],
+   "windows": 11,
+   "steps": "added",
+   "stepsApply": true,
+   "offerLine": "This PC is low-spec: 4 GB of memory, 2 cores, a hard disk. Three low-spec steps are added to Tune-up, New PC setup and Maintenance visit.",
+   "scanRows": [
+    {
+     "id": "memory",
+     "level": "low",
+     "tag": "Low",
+     "label": "Memory",
+     "text": "4 GB fitted. 4 GB is Microsoft’s minimum for Windows 11."
+    },
+    {
+     "id": "drive",
+     "level": "low",
+     "tag": "Low",
+     "label": "Windows drive",
+     "text": "A hard disk (1 TB, 5,400 rpm), not an SSD."
+    },
+    {
+     "id": "cpu",
+     "level": "borderline",
+     "tag": "Borderline",
+     "label": "Processor",
+     "text": "2 cores, 4 threads (Intel Core i3-8130U)."
+    }
+   ]
+  },
+  "stage": "before",
+  "stepper": [
+   {
+    "id": "before",
+    "label": "Before reading",
+    "state": "now"
+   },
+   {
+    "id": "changes",
+    "label": "Choose changes",
+    "state": "todo"
+   },
+   {
+    "id": "restart",
+    "label": "Restart",
+    "state": "todo"
+   },
+   {
+    "id": "after",
+    "label": "After reading",
+    "state": "todo"
+   },
+   {
+    "id": "result",
+    "label": "Result",
+    "state": "todo"
+   }
+  ],
+  "reading": null,
+  "before": null,
+  "after": null,
+  "noAfter": false,
+  "applied": null,
+  "applyResult": null,
+  "backResult": null,
+  "back": null,
+  "waiting": {
+   "restart": false,
+   "afterReading": false,
+   "putBack": null,
+   "restartCard": null
+  },
+  "effects": null,
+  "run": {
+   "inJob": true,
+   "job": "tuneup"
+  },
+  "leaveOut": false,
+  "busy": "",
+  "intro": "For PCs that are small for the Windows they run. It reads the PC with nothing open, you choose what to switch off, and it reads again after a restart. The report shows both readings. In a job they cover everything done between them, not only these switches. You choose every change, and every change can be put back."
+ },
+ "v3_events": {
+  "settling": {
+   "type": "reading",
+   "reading": {
+    "which": "before",
+    "stage": "settling",
+    "head": "Idle reading: before",
+    "badge": "Settling",
+    "since": "Restarted 5 minutes ago",
+    "line": "Waiting for the PC to settle: 4 of 10 minutes since sign-in.",
+    "sub": "The reading starts by itself once 10 minutes have passed and the PC has been quiet for 60 seconds. There is nothing to press. Leave it alone.",
+    "progress": {
+     "minute": 4,
+     "of": 10,
+     "pct": 40
+    },
+    "leftMin": 25,
+    "tiles": [
+     {
+      "id": "memory",
+      "label": "Memory in use",
+      "value": "3.2",
+      "unit": "of 3.9 GB",
+      "sub": "82% in use"
+     },
+     {
+      "id": "cpu",
+      "label": "Processor",
+      "value": "Not read",
+      "unit": "",
+      "sub": ""
+     },
+     {
+      "id": "disk",
+      "label": "Disk busy",
+      "value": "Not read",
+      "unit": "",
+      "sub": ""
+     },
+     {
+      "id": "procs",
+      "label": "Background processes",
+      "value": "Not read",
+      "unit": "",
+      "sub": ""
+     },
+     {
+      "id": "startup",
+      "label": "Start-up programs",
+      "value": "11",
+      "unit": "",
+      "sub": "switched on"
+     },
+     {
+      "id": "start",
+      "label": "Time to start",
+      "value": "2m 41s",
+      "unit": "",
+      "sub": "Windows’ record"
+     }
+    ],
+    "checks": [
+     {
+      "id": "restart",
+      "state": "ok",
+      "text": "Restarted, not shut down"
+     },
+     {
+      "id": "settle",
+      "state": "wait",
+      "text": "10 minutes since sign-in"
+     },
+     {
+      "id": "quiet",
+      "state": "wait",
+      "text": "Quiet for 60 seconds"
+     },
+     {
+      "id": "power",
+      "state": "ok",
+      "text": "On mains power"
+     },
+     {
+      "id": "people",
+      "state": "ok",
+      "text": "One person signed in"
+     },
+     {
+      "id": "updates",
+      "state": "unknown",
+      "text": "Windows updates not checked yet"
+     },
+     {
+      "id": "antivirus",
+      "state": "unknown",
+      "text": "No antivirus scan running"
+     },
+     {
+      "id": "browser",
+      "state": "ok",
+      "text": "No browser window open"
+     },
+     {
+      "id": "job",
+      "state": "ok",
+      "text": "TM Toolset is not scanning or cleaning"
+     }
+    ],
+    "cause": null,
+    "restart": null,
+    "figures": null,
+    "footnote": "",
+    "error": "",
+    "canStop": true
+   }
+  },
+  "quiet": {
+   "type": "reading",
+   "reading": {
+    "which": "before",
+    "stage": "quiet",
+    "head": "Idle reading: before",
+    "badge": "Waiting",
+    "since": "Restarted 11 minutes ago",
+    "line": "Waiting for the PC to be quiet for 60 seconds.",
+    "sub": "The reading starts by itself. There is nothing to press. Leave it alone.",
+    "progress": null,
+    "leftMin": 20,
+    "tiles": [
+     {
+      "id": "memory",
+      "label": "Memory in use",
+      "value": "3.2",
+      "unit": "of 3.9 GB",
+      "sub": "82% in use"
+     },
+     {
+      "id": "cpu",
+      "label": "Processor",
+      "value": "6",
+      "unit": "%",
+      "sub": "busy"
+     },
+     {
+      "id": "disk",
+      "label": "Disk busy",
+      "value": "38",
+      "unit": "%",
+      "sub": "Windows drive"
+     },
+     {
+      "id": "procs",
+      "label": "Background processes",
+      "value": "151",
+      "unit": "",
+      "sub": "running"
+     },
+     {
+      "id": "startup",
+      "label": "Start-up programs",
+      "value": "11",
+      "unit": "",
+      "sub": "switched on"
+     },
+     {
+      "id": "start",
+      "label": "Time to start",
+      "value": "2m 41s",
+      "unit": "",
+      "sub": "Windows’ record"
+     }
+    ],
+    "checks": [
+     {
+      "id": "restart",
+      "state": "ok",
+      "text": "Restarted, not shut down"
+     },
+     {
+      "id": "settle",
+      "state": "ok",
+      "text": "10 minutes since sign-in"
+     },
+     {
+      "id": "quiet",
+      "state": "wait",
+      "text": "Quiet for 60 seconds"
+     },
+     {
+      "id": "power",
+      "state": "ok",
+      "text": "On mains power"
+     },
+     {
+      "id": "people",
+      "state": "ok",
+      "text": "One person signed in"
+     },
+     {
+      "id": "updates",
+      "state": "ok",
+      "text": "Windows is not installing updates"
+     },
+     {
+      "id": "antivirus",
+      "state": "ok",
+      "text": "No antivirus scan running"
+     },
+     {
+      "id": "browser",
+      "state": "ok",
+      "text": "No browser window open"
+     },
+     {
+      "id": "job",
+      "state": "ok",
+      "text": "TM Toolset is not scanning or cleaning"
+     }
+    ],
+    "cause": null,
+    "restart": null,
+    "figures": null,
+    "footnote": "",
+    "error": "",
+    "canStop": true
+   }
+  },
+  "reading": {
+   "type": "reading",
+   "reading": {
+    "which": "before",
+    "stage": "reading",
+    "head": "Idle reading: before",
+    "badge": "Reading",
+    "since": "Restarted 12 minutes ago",
+    "line": "Reading the PC at idle: 1 of 3 minutes. Leave the keyboard and mouse alone.",
+    "sub": "If you touch them, the three minutes start again. The figures below are the readings so far.",
+    "progress": {
+     "minute": 1,
+     "of": 3,
+     "pct": 0
+    },
+    "leftMin": 19,
+    "tiles": [
+     {
+      "id": "memory",
+      "label": "Memory in use",
+      "value": "3.2",
+      "unit": "of 3.9 GB",
+      "sub": "82% in use"
+     },
+     {
+      "id": "cpu",
+      "label": "Processor",
+      "value": "Not read",
+      "unit": "",
+      "sub": ""
+     },
+     {
+      "id": "disk",
+      "label": "Disk busy",
+      "value": "Not read",
+      "unit": "",
+      "sub": ""
+     },
+     {
+      "id": "procs",
+      "label": "Background processes",
+      "value": "151",
+      "unit": "",
+      "sub": "running"
+     },
+     {
+      "id": "startup",
+      "label": "Start-up programs",
+      "value": "11",
+      "unit": "",
+      "sub": "switched on"
+     },
+     {
+      "id": "start",
+      "label": "Time to start",
+      "value": "2m 41s",
+      "unit": "",
+      "sub": "Windows’ record"
+     }
+    ],
+    "checks": [
+     {
+      "id": "restart",
+      "state": "ok",
+      "text": "Restarted, not shut down"
+     },
+     {
+      "id": "settle",
+      "state": "ok",
+      "text": "Signed in 11 minutes ago"
+     },
+     {
+      "id": "quiet",
+      "state": "ok",
+      "text": "Quiet for 60 seconds before starting"
+     },
+     {
+      "id": "power",
+      "state": "ok",
+      "text": "On mains power"
+     },
+     {
+      "id": "people",
+      "state": "ok",
+      "text": "One person signed in"
+     },
+     {
+      "id": "updates",
+      "state": "ok",
+      "text": "Windows is not installing updates"
+     },
+     {
+      "id": "antivirus",
+      "state": "ok",
+      "text": "No antivirus scan running"
+     },
+     {
+      "id": "browser",
+      "state": "ok",
+      "text": "No browser window open"
+     },
+     {
+      "id": "job",
+      "state": "ok",
+      "text": "TM Toolset is not scanning or cleaning"
+     }
+    ],
+    "cause": null,
+    "restart": null,
+    "figures": null,
+    "footnote": "",
+    "error": "",
+    "canStop": true
+   }
+  },
+  "done": {
+   "type": "reading",
+   "reading": {
+    "which": "before",
+    "stage": "done",
+    "head": "Idle reading: before",
+    "badge": "Fair reading",
+    "since": "Restarted 15 minutes ago",
+    "line": "When it came in · read at 10:10, 12 minutes after a restart",
+    "sub": "",
+    "progress": null,
+    "leftMin": null,
+    "tiles": [
+     {
+      "id": "memory",
+      "label": "Memory in use",
+      "value": "3.2",
+      "unit": "of 3.9 GB",
+      "sub": "82% in use"
+     },
+     {
+      "id": "cpu",
+      "label": "Processor",
+      "value": "6",
+      "unit": "%",
+      "sub": "busy"
+     },
+     {
+      "id": "disk",
+      "label": "Disk busy",
+      "value": "38",
+      "unit": "%",
+      "sub": "Windows drive"
+     },
+     {
+      "id": "procs",
+      "label": "Background processes",
+      "value": "151",
+      "unit": "",
+      "sub": "running"
+     },
+     {
+      "id": "startup",
+      "label": "Start-up programs",
+      "value": "11",
+      "unit": "",
+      "sub": "switched on"
+     },
+     {
+      "id": "start",
+      "label": "Time to start",
+      "value": "2m 41s",
+      "unit": "",
+      "sub": "Windows’ record"
+     }
+    ],
+    "checks": [
+     {
+      "id": "restart",
+      "state": "ok",
+      "text": "Restarted, not shut down"
+     },
+     {
+      "id": "settle",
+      "state": "ok",
+      "text": "Signed in 14 minutes ago"
+     },
+     {
+      "id": "quiet",
+      "state": "ok",
+      "text": "Quiet for 60 seconds before starting"
+     },
+     {
+      "id": "power",
+      "state": "ok",
+      "text": "On mains power"
+     },
+     {
+      "id": "people",
+      "state": "ok",
+      "text": "One person signed in"
+     },
+     {
+      "id": "updates",
+      "state": "ok",
+      "text": "Windows is not installing updates"
+     },
+     {
+      "id": "antivirus",
+      "state": "ok",
+      "text": "No antivirus scan running"
+     },
+     {
+      "id": "browser",
+      "state": "ok",
+      "text": "No browser window open"
+     },
+     {
+      "id": "job",
+      "state": "ok",
+      "text": "TM Toolset is not scanning or cleaning"
+     }
+    ],
+    "cause": null,
+    "restart": null,
+    "figures": {
+     "at": 1798539002000,
+     "memUsedGB": 3.2,
+     "memTotalGB": 3.9,
+     "cpuPct": 6,
+     "diskPct": 38,
+     "procs": 151,
+     "startup": 11,
+     "startSec": 161,
+     "afterRestartMin": 12,
+     "mains": true,
+     "people": 1,
+     "ownMemGB": 0.3,
+     "touches": 0
+    },
+    "footnote": "Each figure is the middle value from three minutes with nothing open and the keyboard and mouse untouched. On mains power, one person signed in. TM Toolset itself is included (about 0.3 GB of memory), the same in both readings.",
+    "error": "",
+    "canStop": false
+   }
+  }
+ },
+ "v3_status_after": {
+  "stage": "changes",
+  "stepper": [
+   {
+    "id": "before",
+    "label": "Before reading",
+    "state": "done"
+   },
+   {
+    "id": "changes",
+    "label": "Choose changes",
+    "state": "now"
+   },
+   {
+    "id": "restart",
+    "label": "Restart",
+    "state": "todo"
+   },
+   {
+    "id": "after",
+    "label": "After reading",
+    "state": "todo"
+   },
+   {
+    "id": "result",
+    "label": "Result",
+    "state": "todo"
+   }
+  ],
+  "before": {
+   "which": "before",
+   "figures": {
+    "at": 1798539002000,
+    "memUsedGB": 3.2,
+    "memTotalGB": 3.9,
+    "cpuPct": 6,
+    "diskPct": 38,
+    "procs": 151,
+    "startup": 11,
+    "startSec": 161,
+    "afterRestartMin": 12,
+    "mains": true,
+    "people": 1,
+    "ownMemGB": 0.3,
+    "touches": 0
+   },
+   "badge": "Fair reading",
+   "head": "Idle reading: before",
+   "line": "When it came in · read at 10:10, 12 minutes after a restart",
+   "tiles": [
+    {
+     "id": "memory",
+     "label": "Memory in use",
+     "value": "3.2",
+     "unit": "of 3.9 GB",
+     "sub": "82% in use"
+    },
+    {
+     "id": "cpu",
+     "label": "Processor",
+     "value": "6",
+     "unit": "%",
+     "sub": "busy"
+    },
+    {
+     "id": "disk",
+     "label": "Disk busy",
+     "value": "38",
+     "unit": "%",
+     "sub": "Windows drive"
+    },
+    {
+     "id": "procs",
+     "label": "Background processes",
+     "value": "151",
+     "unit": "",
+     "sub": "running"
+    },
+    {
+     "id": "startup",
+     "label": "Start-up programs",
+     "value": "11",
+     "unit": "",
+     "sub": "switched on"
+    },
+    {
+     "id": "start",
+     "label": "Time to start",
+     "value": "2m 41s",
+     "unit": "",
+     "sub": "Windows’ record"
+    }
+   ],
+   "footnote": "Each figure is the middle value from three minutes with nothing open and the keyboard and mouse untouched. On mains power, one person signed in. TM Toolset itself is included (about 0.3 GB of memory), the same in both readings."
+  }
+ },
+ "v4_list": {
+  "band": {
+   "title": "This PC is low-spec",
+   "whyLine": "Low: 4 GB of memory, Windows on a hard disk. Borderline: 2 cores."
+  },
+  "before": {
+   "which": "before",
+   "figures": {
+    "at": 1798539002000,
+    "memUsedGB": 3.2,
+    "memTotalGB": 3.9,
+    "cpuPct": 6,
+    "diskPct": 38,
+    "procs": 151,
+    "startup": 11,
+    "startSec": 161,
+    "afterRestartMin": 12,
+    "mains": true,
+    "people": 1,
+    "ownMemGB": 0.3,
+    "touches": 0
+   },
+   "badge": "Fair reading",
+   "head": "Idle reading: before",
+   "line": "When it came in · read at 10:10, 12 minutes after a restart",
+   "tiles": [
+    {
+     "id": "memory",
+     "label": "Memory in use",
+     "value": "3.2",
+     "unit": "of 3.9 GB",
+     "sub": "82% in use"
+    },
+    {
+     "id": "cpu",
+     "label": "Processor",
+     "value": "6",
+     "unit": "%",
+     "sub": "busy"
+    },
+    {
+     "id": "disk",
+     "label": "Disk busy",
+     "value": "38",
+     "unit": "%",
+     "sub": "Windows drive"
+    },
+    {
+     "id": "procs",
+     "label": "Background processes",
+     "value": "151",
+     "unit": "",
+     "sub": "running"
+    },
+    {
+     "id": "startup",
+     "label": "Start-up programs",
+     "value": "11",
+     "unit": "",
+     "sub": "switched on"
+    },
+    {
+     "id": "start",
+     "label": "Time to start",
+     "value": "2m 41s",
+     "unit": "",
+     "sub": "Windows’ record"
+    }
+   ],
+   "footnote": "Each figure is the middle value from three minutes with nothing open and the keyboard and mouse untouched. On mains power, one person signed in. TM Toolset itself is included (about 0.3 GB of memory), the same in both readings."
+  },
+  "title": "Changes to choose",
+  "titleNote": "Nothing is changed until you press Apply.",
+  "summary": "6 of 7 are ticked for you: low risk, nothing the customer relies on, and each can be put back. The other 1 needs the customer’s say-so first.",
+  "note": "No row promises a saving. Using now is what each one holds at the moment. What is really gained shows in the after reading.",
+  "groups": [
+   {
+    "id": "startup",
+    "title": "Programs that start with Windows",
+    "note": "Usually the biggest win on a small PC",
+    "using": true
+   },
+   {
+    "id": "windows",
+    "title": "Windows and browser extras",
+    "note": "They run even when nothing is open",
+    "using": true
+   },
+   {
+    "id": "feel",
+    "title": "Look and feel",
+    "note": "Makes a small PC feel quicker",
+    "using": false
+   }
+  ],
+  "rows": [
+   {
+    "id": "su-dba0117a7c68",
+    "group": "startup",
+    "scope": "This user",
+    "feelOnly": false,
+    "using": "310 MB",
+    "usingSub": "5 processes",
+    "name": "Spotify",
+    "ticked": true,
+    "what": "Starts at sign-in and stays running in the background.",
+    "loses": "Nothing they will notice. Spotify opens when they click it.",
+    "check": ""
+   },
+   {
+    "id": "su-449da8d4d96b",
+    "group": "startup",
+    "scope": "This user",
+    "feelOnly": false,
+    "using": "180 MB",
+    "usingSub": "3 processes",
+    "name": "Steam",
+    "ticked": true,
+    "what": "Starts at sign-in and stays running in the background.",
+    "loses": "Games update when Steam is opened, not before.",
+    "check": ""
+   },
+   {
+    "id": "su-b178647930cc",
+    "group": "startup",
+    "scope": "This user",
+    "feelOnly": false,
+    "using": "96 MB",
+    "usingSub": "2 processes",
+    "name": "Zoom",
+    "ticked": false,
+    "what": "Starts at sign-in and stays running in the background.",
+    "loses": "Zoom does not start until they open it or click a meeting link.",
+    "check": "Only if the customer does not rely on Zoom being ready. Ask first."
+   },
+   {
+    "id": "app-copilot",
+    "group": "startup",
+    "scope": "This user",
+    "feelOnly": false,
+    "name": "Copilot",
+    "ticked": true,
+    "what": "A Windows app that starts itself at sign-in.",
+    "loses": "A moment’s wait the first time they open Copilot.",
+    "check": "",
+    "using": "Not running now",
+    "usingSub": ""
+   },
+   {
+    "id": "widgets",
+    "feelOnly": false,
+    "check": "",
+    "using": "150 MB",
+    "usingSub": "2 processes",
+    "group": "windows",
+    "name": "Widgets",
+    "scope": "All users",
+    "ticked": true,
+    "what": "The news and weather panel. It keeps a hidden web page running. On a Home edition Windows may ignore this setting; the check after the restart shows whether it took.",
+    "loses": "The Widgets button and panel on the taskbar."
+   },
+   {
+    "id": "edge-bg",
+    "feelOnly": false,
+    "check": "",
+    "using": "Not running now",
+    "usingSub": "",
+    "group": "windows",
+    "name": "Microsoft Edge: staying on when closed",
+    "scope": "All users",
+    "ticked": true,
+    "what": "Offered because Edge was running with no window open in the before reading. Stops it loading at sign-in and running after its last window is closed. On a Home edition Windows may ignore this setting; the check after the restart shows whether it took.",
+    "loses": "Edge opens more slowly the first time, and websites cannot notify them while it is closed. Edge will then say “Managed by your organisation”; the customer report explains that."
+   },
+   {
+    "id": "effects",
+    "feelOnly": true,
+    "check": "",
+    "using": "Feel only",
+    "usingSub": "not in the figures",
+    "group": "feel",
+    "name": "See-through windows and animations",
+    "scope": "This user",
+    "ticked": true,
+    "what": "Plain backgrounds, and windows open without sliding or fading. Smooth text and picture previews stay.",
+    "loses": "A slightly plainer look."
+   }
+  ],
+  "leftOn": "",
+  "notOffered": [],
+  "pointers": {
+   "title": "Bigger wins, done in other tabs",
+   "note": "Not counted above: a removed program cannot be put back from here",
+   "items": [
+    {
+     "state": "todo",
+     "title": "A second antivirus, and the maker’s helper programs",
+     "text": "A second antivirus is often the heaviest thing on a small PC. Remove a trial antivirus and the maker’s helper programs in Debloat if the customer agrees; keep the hotkey, touchpad and BIOS update tools.",
+     "button": "Open Debloat",
+     "tab": "debloat"
+    }
+   ]
+  },
+  "ready": [
+   {
+    "id": "power",
+    "state": "ok",
+    "text": "On mains power"
+   },
+   {
+    "id": "managed",
+    "state": "ok",
+    "text": "Not managed by a workplace"
+   },
+   {
+    "id": "restart",
+    "state": "ok",
+    "text": "No update restart waiting"
+   },
+   {
+    "id": "people",
+    "state": "ok",
+    "text": "One person signed in"
+   }
+  ],
+  "blocked": "",
+  "leftAlone": {
+   "line": "Left alone, and why (6): the page file, Windows Update, Defender and the other protections, Windows services, memory compression, Windows Search.",
+   "items": [
+    {
+     "tag": "Left on",
+     "title": "Page file",
+     "text": "Memory plus the page file is all Windows has. Without it a small PC freezes or crashes when memory runs out."
+    },
+    {
+     "tag": "Left on",
+     "title": "Windows Update",
+     "text": "Security fixes matter more than what it uses. An unfinished update is a reason to wait, not to switch it off."
+    },
+    {
+     "tag": "Left on",
+     "title": "Defender, firewall, SmartScreen, User Account Control, memory integrity",
+     "text": "Protection is never traded for speed."
+    },
+    {
+     "tag": "Left alone",
+     "title": "Long lists of Windows services",
+     "text": "Most are not running until something needs them. Switching them off breaks printing, Bluetooth, the Store, sign-in or search. We expect the saving to be small; it has not been measured."
+    },
+    {
+     "tag": "Left on",
+     "title": "Memory compression and SysMain (Windows’ program pre-loader)",
+     "text": "Compression is how a small PC copes. Without it Windows leans on the drive more."
+    },
+    {
+     "tag": "Left on",
+     "title": "Windows Search",
+     "text": "The Start menu and Outlook need it to find things."
+    }
+   ]
+  },
+  "restorePoint": {
+   "label": "Create a System Restore point first (recommended)",
+   "ticked": true,
+   "note": ""
+  },
+  "foot": "An undo record is saved on this PC before anything is changed, so any TM Toolset stick can put everything back later. The changes take effect after a restart.",
+  "counts": {
+   "rows": 7,
+   "ticked": 6
+  },
+  "putBack": null,
+  "olderRecords": 0
+ },
+ "v5_apply_args": {
+  "ids": [
+   "su-dba0117a7c68",
+   "su-449da8d4d96b",
+   "app-copilot",
+   "widgets",
+   "edge-bg",
+   "effects"
+  ],
+  "restorePoint": true
+ },
+ "v5_apply": {
+  "ok": true,
+  "data": {
+   "headline": "5 changes made. 1 could not be made.",
+   "mark": "warn",
+   "line": "The undo record is saved on this PC, and a System Restore point was made at 10:12.",
+   "changedTitle": "Changed",
+   "changedNote": "each one read back to check Windows accepted it",
+   "changed": [
+    {
+     "id": "su-dba0117a7c68",
+     "name": "Spotify",
+     "text": "No longer starts with Windows. From the next sign-in."
+    },
+    {
+     "id": "su-449da8d4d96b",
+     "name": "Steam",
+     "text": "No longer starts with Windows. From the next sign-in."
+    },
+    {
+     "id": "widgets",
+     "name": "Widgets",
+     "text": "Switched off for all users. After the restart."
+    },
+    {
+     "id": "edge-bg",
+     "name": "Microsoft Edge",
+     "text": "No longer loads early or stays on. Next time Edge starts."
+    },
+    {
+     "id": "effects",
+     "name": "See-through windows and animations",
+     "text": "Switched off for this user. From the next sign-in."
+    }
+   ],
+   "notChanged": [
+    {
+     "id": "app-copilot",
+     "name": "Copilot",
+     "text": "Windows did not accept this, so nothing was changed and nothing is recorded. To do it by hand: Settings, Apps, Startup, then switch off Copilot.",
+     "button": "Open Startup settings",
+     "open": "startup-apps"
+    }
+   ],
+   "already": [],
+   "restart": {
+    "title": "Restart needed",
+    "text": "Restart this PC, sign in as the same person, then open TM Toolset from the stick again. It finds this job and carries on at “Restart and read again”. Allow about 15 minutes: 10 for the PC to settle, 3 to read.",
+    "sub": "Use Restart, not Shut down. After a shut-down Windows does not start completely fresh, so the reading would not be a fair one.",
+    "later": "The job waits at “Restart and read again”."
+   },
+   "saved": true,
+   "savedNote": ""
+  }
+ },
+ "v5_events": [
+  {
+   "type": "apply",
+   "line": {
+    "time": "10:12:00",
+    "text": "Undo record started on this PC, before anything is changed",
+    "state": "ok"
+   },
+   "progress": {
+    "done": 0,
+    "of": 6
+   }
+  },
+  {
+   "type": "apply",
+   "line": {
+    "time": "10:12:00",
+    "text": "System Restore is already on here: nothing to switch on",
+    "state": "ok"
+   },
+   "progress": {
+    "done": 0,
+    "of": 6
+   }
+  },
+  {
+   "type": "apply",
+   "line": {
+    "time": "10:12:00",
+    "text": "System Restore point made: “TM Toolset: before low-spec changes”",
+    "state": "ok"
+   },
+   "progress": {
+    "done": 0,
+    "of": 6
+   }
+  },
+  {
+   "type": "apply",
+   "line": {
+    "time": "10:12:00",
+    "text": "Spotify: start-up switched off. Read back: off",
+    "state": "ok"
+   },
+   "progress": {
+    "done": 1,
+    "of": 6
+   }
+  },
+  {
+   "type": "apply",
+   "line": {
+    "time": "10:12:00",
+    "text": "Steam: start-up switched off. Read back: off",
+    "state": "ok"
+   },
+   "progress": {
+    "done": 2,
+    "of": 6
+   }
+  },
+  {
+   "type": "apply",
+   "line": {
+    "time": "10:12:00",
+    "text": "Copilot: Windows did not accept this. Nothing changed.",
+    "state": "bad"
+   },
+   "progress": {
+    "done": 3,
+    "of": 6
+   }
+  },
+  {
+   "type": "apply",
+   "line": {
+    "time": "10:12:00",
+    "text": "Widgets: switched off for all users. Read back: off",
+    "state": "ok"
+   },
+   "progress": {
+    "done": 4,
+    "of": 6
+   }
+  },
+  {
+   "type": "apply",
+   "line": {
+    "time": "10:12:00",
+    "text": "Microsoft Edge: staying on when closed switched off. Read back: off",
+    "state": "ok"
+   },
+   "progress": {
+    "done": 5,
+    "of": 6
+   }
+  },
+  {
+   "type": "apply",
+   "line": {
+    "time": "10:12:00",
+    "text": "See-through windows and animations: switched off for this user. Read back: off",
+    "state": "ok"
+   },
+   "progress": {
+    "done": 6,
+    "of": 6
+   }
+  }
+ ],
+ "v5_status": {
+  "stage": "restart",
+  "stepper": [
+   {
+    "id": "before",
+    "label": "Before reading",
+    "state": "done"
+   },
+   {
+    "id": "changes",
+    "label": "Choose changes",
+    "state": "done"
+   },
+   {
+    "id": "restart",
+    "label": "Restart",
+    "state": "now"
+   },
+   {
+    "id": "after",
+    "label": "After reading",
+    "state": "todo"
+   },
+   {
+    "id": "result",
+    "label": "Result",
+    "state": "todo"
+   }
+  ],
+  "applied": {
+   "at": 1798539120000,
+   "record": "ls-20261229-104500-0a1b",
+   "done": 5,
+   "refused": 1,
+   "already": 0,
+   "restorePoint": true,
+   "headline": "5 changes made. 1 could not be made.",
+   "line": "The undo record is saved on this PC, and a System Restore point was made at 10:12."
+  },
+  "waiting": {
+   "restart": true,
+   "afterReading": false,
+   "putBack": {
+    "id": "ls-20261229-104500-0a1b",
+    "at": 1798539120000,
+    "date": "29 Dec 2026",
+    "count": 5,
+    "state": "open"
+   },
+   "restartCard": {
+    "title": "Restart needed",
+    "text": "Restart this PC, sign in as the same person, then open TM Toolset from the stick again. It finds this job and carries on at “Restart and read again”. Allow about 15 minutes: 10 for the PC to settle, 3 to read.",
+    "sub": "Use Restart, not Shut down. After a shut-down Windows does not start completely fresh, so the reading would not be a fair one.",
+    "later": "The job waits at “Restart and read again”."
+   }
+  }
+ },
+ "v5_restart": {
+  "ok": true,
+  "data": {
+   "restarting": true,
+   "inSeconds": 5
+  }
+ },
+ "v6_status": {
+  "stage": "after",
+  "stepper": [
+   {
+    "id": "before",
+    "label": "Before reading",
+    "state": "done"
+   },
+   {
+    "id": "changes",
+    "label": "Choose changes",
+    "state": "done"
+   },
+   {
+    "id": "restart",
+    "label": "Restart",
+    "state": "done"
+   },
+   {
+    "id": "after",
+    "label": "After reading",
+    "state": "now"
+   },
+   {
+    "id": "result",
+    "label": "Result",
+    "state": "todo"
+   }
+  ],
+  "waiting": {
+   "restart": false,
+   "afterReading": true,
+   "putBack": {
+    "id": "ls-20261229-104500-0a1b",
+    "at": 1798539120000,
+    "date": "29 Dec 2026",
+    "count": 5,
+    "state": "open"
+   },
+   "restartCard": null
+  },
+  "effects": {
+   "title": "Did the changes take effect?",
+   "note": "Checked after the restart",
+   "checks": [
+    {
+     "state": "ok",
+     "text": "Spotify and Steam did not start"
+    },
+    {
+     "state": "ok",
+     "text": "Widgets is not running"
+    },
+    {
+     "state": "bad",
+     "text": "Edge is still running in the background"
+    }
+   ],
+   "sameUser": true
+  },
+  "applied": {
+   "at": 1798539120000,
+   "record": "ls-20261229-104500-0a1b",
+   "done": 5,
+   "refused": 1,
+   "already": 0,
+   "restorePoint": true,
+   "headline": "5 changes made. 1 could not be made.",
+   "line": "The undo record is saved on this PC, and a System Restore point was made at 10:12."
+  },
+  "applyResult": null
+ },
+ "v7_result": {
+  "fair": true,
+  "mark": "ok",
+  "headline": "Since it came in (the whole tune-up): 0.7 GB less memory in use with nothing open, and 3 fewer programs starting with Windows.",
+  "sub": "Memory free with nothing open: 0.7 GB when it came in, 1.4 GB now. These figures cover everything done in this job, not only the low-spec changes.",
+  "columns": {
+   "before": "When it came in, 10:10",
+   "after": "Now, 10:32"
+  },
+  "rows": [
+   {
+    "id": "memory",
+    "label": "Memory in use",
+    "sub": "of 3.9 GB usable",
+    "before": "3.2 GB",
+    "beforeSub": "82%",
+    "after": "2.5 GB",
+    "afterSub": "64%",
+    "diff": "0.7 GB less",
+    "same": false,
+    "better": true,
+    "yourCopyOnly": false
+   },
+   {
+    "id": "startup",
+    "label": "Programs starting with Windows",
+    "sub": "",
+    "before": "11",
+    "beforeSub": "",
+    "after": "8",
+    "afterSub": "",
+    "diff": "3 fewer",
+    "same": false,
+    "better": true,
+    "yourCopyOnly": false
+   },
+   {
+    "id": "procs",
+    "label": "Background processes",
+    "sub": "Your copy only",
+    "before": "151",
+    "beforeSub": "",
+    "after": "121",
+    "afterSub": "",
+    "diff": "30 fewer",
+    "same": false,
+    "better": true,
+    "yourCopyOnly": true
+   },
+   {
+    "id": "cpu",
+    "label": "Processor",
+    "sub": "",
+    "before": "6%",
+    "beforeSub": "",
+    "after": "6%",
+    "afterSub": "",
+    "diff": "About the same",
+    "same": true,
+    "better": null,
+    "yourCopyOnly": false
+   },
+   {
+    "id": "disk",
+    "label": "Disk busy",
+    "sub": "the Windows drive",
+    "before": "38%",
+    "beforeSub": "",
+    "after": "14%",
+    "afterSub": "",
+    "diff": "Much less busy",
+    "same": false,
+    "better": true,
+    "yourCopyOnly": false
+   },
+   {
+    "id": "start",
+    "label": "Time to start",
+    "sub": "Your copy only",
+    "note": "Windows’ own record. Not yet proven dependable.",
+    "before": "2 min 41 s",
+    "beforeSub": "",
+    "after": "2 min 41 s",
+    "afterSub": "",
+    "diff": "About the same",
+    "same": true,
+    "better": null,
+    "yourCopyOnly": true
+   }
+  ],
+  "leftOut": [],
+  "method": "Both readings are the middle value from three minutes with nothing open, 12 minutes after a restart, on mains power, with one person signed in. TM Toolset itself is included, the same both times. A gap smaller than these is shown as “about the same”: memory 0.2 GB, processor 3 points, disk 10 points, background processes 10, time to start 15 seconds. These sizes are a first guess, not yet proven; they will be set from real PCs.",
+  "between": "Done between the two readings: 5 low-spec changes, McAfee LiveSafe removed, 6 Windows updates installed, 4.3 GB of junk files cleared. Of the 3 start-up programs that no longer start, 2 were switched off here; the other 1 went with a removed program or was switched off elsewhere. No drive or memory was fitted in between; if one had been, the disk and time-to-start rows would be left out.",
+  "advice": {
+   "tech": [
+    {
+     "id": "ssd",
+     "title": "An SSD in place of the hard disk",
+     "text": "Windows is on a 1 TB hard disk (5,400 rpm). Even now the disk is 14% busy with nothing open. Starting Windows, opening programs and installing updates all wait on it. This is the upgrade that makes the biggest difference.",
+     "quote": true
+    },
+    {
+     "id": "memory",
+     "title": "More memory, if this model takes it",
+     "text": "4 GB is fitted and Windows uses 2.5 GB of it with nothing open. Windows reports one of two memory slots free (one 4 GB stick fitted). Look inside before quoting: laptops do not always report their slots correctly.",
+     "quote": true
+    },
+    {
+     "id": "cpu",
+     "title": "",
+     "text": "The processor has 2 cores. Laptop processors can rarely be changed, so no processor upgrade is suggested.",
+     "quote": false
+    }
+   ],
+   "customer": [
+    {
+     "id": "ssd",
+     "level": "Worth doing",
+     "title": "Storage: a hard disk is holding this computer back",
+     "text": "Windows is kept on a hard disk, the slowest kind of drive. Swapping it for a solid-state drive (SSD) is the single biggest improvement we could make to this computer. Ask us for a price."
+    },
+    {
+     "id": "memory",
+     "level": "Worth doing",
+     "title": "Memory: 4 GB is tight for Windows 11",
+     "text": "With a web browser and a few programs open, this PC will slow down. More memory would make everyday use smoother, if this model can take it. Ask us for a price."
+    }
+   ],
+   "title": "What would help this PC more",
+   "note": "Read from this PC. These are the upgrades to quote."
+  },
+  "report": {
+   "whatWeDid": [
+    "Stopped 2 programs starting with Windows, so it has less to load when it starts.",
+    "Switched off 3 background extras this computer can do without: the news panel, Microsoft Edge running when it is closed, and window effects. All of them can be switched back on; just ask.",
+    "Microsoft Edge now says “Managed by your organisation” in its settings. That is the setting we made, not a fault."
+   ],
+   "rows": [
+    {
+     "id": "startup",
+     "label": "Programs starting with Windows",
+     "before": "11",
+     "after": "8"
+    },
+    {
+     "id": "memory",
+     "label": "Memory free with nothing open",
+     "before": "0.7 GB of 3.9 GB",
+     "after": "1.4 GB of 3.9 GB"
+    },
+    {
+     "id": "disk",
+     "label": "How busy the hard disk is with nothing open",
+     "before": "38%",
+     "after": "14%"
+    }
+   ],
+   "note": "Measured with nothing open except our own tool, a few minutes after a restart, when it came in and again after all our work. The figures will vary from day to day.",
+   "advisories": [
+    {
+     "id": "ssd",
+     "level": "Worth doing",
+     "title": "Storage: a hard disk is holding this computer back",
+     "text": "Windows is kept on a hard disk, the slowest kind of drive. Swapping it for a solid-state drive (SSD) is the single biggest improvement we could make to this computer. Ask us for a price."
+    },
+    {
+     "id": "memory",
+     "level": "Worth doing",
+     "title": "Memory: 4 GB is tight for Windows 11",
+     "text": "With a web browser and a few programs open, this PC will slow down. More memory would make everyday use smoother, if this model can take it. Ask us for a price."
+    }
+   ],
+   "include": true
+  },
+  "syncroNote": "Low-spec PC: 5 changes made, 1 could not be made. Undo record saved on the PC. At idle, before and after: memory in use 3.2 GB to 2.5 GB; start-up programs 11 to 8; disk busy 38% to 14%.",
+  "counts": {
+   "done": 5,
+   "refused": 1,
+   "startup": 2,
+   "extras": 3
+  },
+  "same": {
+   "provisional": true,
+   "memGB": 0.2,
+   "cpuPoints": 3,
+   "diskPoints": 10,
+   "processes": 10,
+   "startSec": 15,
+   "muchDiskPoints": 20,
+   "memChangedGB": 0.5
+  },
+  "stage": "result",
+  "leaveOut": false,
+  "band": "low",
+  "reportToggle": {
+   "on": true,
+   "label": "Goes on the customer report",
+   "button": "Leave out"
+  },
+  "putBack": {
+   "id": "ls-20261229-104500-0a1b",
+   "at": 1798539120000,
+   "date": "29 Dec 2026",
+   "count": 5,
+   "state": "open"
+  }
+ },
+ "v10_putBack": {
+  "ok": true,
+  "data": {
+   "mark": "warn",
+   "headline": "3 settings put back. 1 left as it is.",
+   "line": "From the undo record on this PC, made on 29 Dec 2026. Restart to finish.",
+   "backTitle": "Put back",
+   "backNote": "each one read back to check",
+   "back": [
+    {
+     "name": "Steam",
+     "text": "Starts with Windows again."
+    },
+    {
+     "name": "Widgets",
+     "text": "Back on for all users."
+    },
+    {
+     "name": "Microsoft Edge",
+     "text": "Our setting is removed. Edge’s own setting applies again, and “Managed by your organisation” goes."
+    }
+   ],
+   "left": [
+    {
+     "name": "Spotify",
+     "text": "Changed since we set it: someone has switched it back on in Task Manager. That is their choice, not ours to undo, so it was left alone."
+    }
+   ],
+   "nothing": [
+    {
+     "name": "See-through windows and animations",
+     "text": "Already back as it was, so there was nothing to do."
+    }
+   ],
+   "extra": [],
+   "needsRestart": true,
+   "restartLater": "The job carries on when you are ready.",
+   "saved": true
+  }
+ },
+ "v10_status": {
+  "back": {
+   "at": 1798540440000,
+   "back": 3,
+   "left": 1
+  },
+  "waiting": {
+   "restart": false,
+   "afterReading": false,
+   "putBack": null,
+   "restartCard": null
+  }
+ },
+ "v8_result": {
+  "fair": true,
+  "mark": "same",
+  "headline": "Since the before reading: about the same.",
+  "sub": "Both readings were fair, and no gap was bigger than you get from reading the same PC twice. No saving is claimed.",
+  "rows": [
+   {
+    "id": "memory",
+    "label": "Memory in use",
+    "sub": "of 3.9 GB usable",
+    "before": "3.2 GB",
+    "beforeSub": "82%",
+    "after": "3.2 GB",
+    "afterSub": "82%",
+    "diff": "About the same",
+    "same": true,
+    "better": null,
+    "yourCopyOnly": false
+   },
+   {
+    "id": "startup",
+    "label": "Programs starting with Windows",
+    "sub": "",
+    "before": "11",
+    "beforeSub": "",
+    "after": "11",
+    "afterSub": "",
+    "diff": "The same",
+    "same": true,
+    "better": null,
+    "yourCopyOnly": false
+   },
+   {
+    "id": "procs",
+    "label": "Background processes",
+    "sub": "Your copy only",
+    "before": "151",
+    "beforeSub": "",
+    "after": "151",
+    "afterSub": "",
+    "diff": "About the same",
+    "same": true,
+    "better": null,
+    "yourCopyOnly": true
+   },
+   {
+    "id": "cpu",
+    "label": "Processor",
+    "sub": "",
+    "before": "6%",
+    "beforeSub": "",
+    "after": "6%",
+    "afterSub": "",
+    "diff": "About the same",
+    "same": true,
+    "better": null,
+    "yourCopyOnly": false
+   },
+   {
+    "id": "disk",
+    "label": "Disk busy",
+    "sub": "the Windows drive",
+    "before": "38%",
+    "beforeSub": "",
+    "after": "38%",
+    "afterSub": "",
+    "diff": "About the same",
+    "same": true,
+    "better": null,
+    "yourCopyOnly": false
+   },
+   {
+    "id": "start",
+    "label": "Time to start",
+    "sub": "Your copy only",
+    "note": "Windows’ own record. Not yet proven dependable.",
+    "before": "2 min 41 s",
+    "beforeSub": "",
+    "after": "2 min 41 s",
+    "afterSub": "",
+    "diff": "About the same",
+    "same": true,
+    "better": null,
+    "yourCopyOnly": true
+   }
+  ],
+  "between": "Done between the two readings: 1 low-spec change. What else was done in between is not recorded, because no guided job was running. No drive or memory was fitted in between; if one had been, the disk and time-to-start rows would be left out.",
+  "report": {
+   "whatWeDid": [
+    "Switched off 1 background extra this computer can do without: the news panel. It can be switched back on; just ask."
+   ],
+   "rows": [],
+   "note": "",
+   "advisories": [
+    {
+     "id": "ssd",
+     "level": "Worth doing",
+     "title": "Storage: a hard disk is holding this computer back",
+     "text": "Windows is kept on a hard disk, the slowest kind of drive. Swapping it for a solid-state drive (SSD) is the single biggest improvement we could make to this computer. Ask us for a price."
+    },
+    {
+     "id": "memory",
+     "level": "Worth doing",
+     "title": "Memory: 4 GB is tight for Windows 11",
+     "text": "With a web browser and a few programs open, this PC will slow down. More memory would make everyday use smoother, if this model can take it. Ask us for a price."
+    }
+   ],
+   "include": true
+  },
+  "syncroNote": "Low-spec PC: 1 change made. Undo record saved on the PC. At idle, before and after: memory in use 3.2 GB to 3.2 GB; start-up programs 11 to 11; disk busy 38% to 38%."
+ },
+ "v9_note": "see v9_event",
+ "v9_event": {
+  "type": "reading",
+  "reading": {
+   "which": "after",
+   "stage": "quiet",
+   "head": "Idle reading: after",
+   "badge": "Waiting",
+   "since": "Restarted 18 minutes ago",
+   "line": "No after reading yet: it would not be a fair one.",
+   "sub": "TM Toolset tries again by itself once the PC has been quiet for 60 seconds. It stops trying 30 minutes after sign-in.",
+   "progress": null,
+   "leftMin": 13,
+   "tiles": [
+    {
+     "id": "memory",
+     "label": "Memory in use",
+     "value": "3.2",
+     "unit": "of 3.9 GB",
+     "sub": "82% in use"
+    },
+    {
+     "id": "cpu",
+     "label": "Processor",
+     "value": "6",
+     "unit": "%",
+     "sub": "busy"
+    },
+    {
+     "id": "disk",
+     "label": "Disk busy",
+     "value": "38",
+     "unit": "%",
+     "sub": "Windows drive"
+    },
+    {
+     "id": "procs",
+     "label": "Background processes",
+     "value": "151",
+     "unit": "",
+     "sub": "running"
+    },
+    {
+     "id": "startup",
+     "label": "Start-up programs",
+     "value": "11",
+     "unit": "",
+     "sub": "switched on"
+    },
+    {
+     "id": "start",
+     "label": "Time to start",
+     "value": "2m 41s",
+     "unit": "",
+     "sub": "Windows’ record"
+    }
+   ],
+   "checks": [
+    {
+     "id": "restart",
+     "state": "ok",
+     "text": "Restarted, not shut down"
+    },
+    {
+     "id": "settle",
+     "state": "ok",
+     "text": "10 minutes since sign-in"
+    },
+    {
+     "id": "quiet",
+     "state": "wait",
+     "text": "Quiet for 60 seconds"
+    },
+    {
+     "id": "power",
+     "state": "ok",
+     "text": "On mains power"
+    },
+    {
+     "id": "people",
+     "state": "ok",
+     "text": "Same person signed in"
+    },
+    {
+     "id": "updates",
+     "state": "bad",
+     "text": "Windows is installing updates"
+    },
+    {
+     "id": "antivirus",
+     "state": "ok",
+     "text": "No antivirus scan running"
+    },
+    {
+     "id": "browser",
+     "state": "ok",
+     "text": "No browser window open"
+    },
+    {
+     "id": "job",
+     "state": "ok",
+     "text": "TM Toolset is not scanning or cleaning"
+    }
+   ],
+   "cause": {
+    "id": "updates",
+    "text": "Windows is installing updates. While it does, the processor and the disk are busy with the update, so the figures would say more about the update than about this PC.",
+    "fix": {
+     "title": "Finish the updates first",
+     "text": "Let Windows Update finish and restart. The 10-minute wait and the reading then start again.",
+     "button": "Open Windows Update",
+     "open": "windows-update"
+    },
+    "trying": "Trying again: up to 13 minutes left"
+   },
+   "restart": null,
+   "figures": null,
+   "footnote": "",
+   "error": "",
+   "canStop": true
+  }
+ },
+ "v9_finish": {
+  "ok": true,
+  "data": {
+   "fair": false,
+   "mark": "none",
+   "headline": "6 changes made. There is no fair after reading, so no before-and-after figures are shown.",
+   "sub": "The report lists what was changed and shows no before-and-after figures. It never fills the gap with a guess.",
+   "columns": null,
+   "rows": [],
+   "leftOut": [],
+   "method": "",
+   "between": "Done on this PC: 6 low-spec changes, McAfee LiveSafe removed, 6 Windows updates installed, 4.3 GB of junk files cleared.",
+   "advice": {
+    "tech": [
+     {
+      "id": "ssd",
+      "title": "An SSD in place of the hard disk",
+      "text": "Windows is on a 1 TB hard disk (5,400 rpm). Even now the disk is 38% busy with nothing open. Starting Windows, opening programs and installing updates all wait on it. This is the upgrade that makes the biggest difference.",
+      "quote": true
+     },
+     {
+      "id": "memory",
+      "title": "More memory, if this model takes it",
+      "text": "4 GB is fitted and Windows uses 3.2 GB of it with nothing open. Windows reports one of two memory slots free (one 4 GB stick fitted). Look inside before quoting: laptops do not always report their slots correctly.",
+      "quote": true
+     },
+     {
+      "id": "cpu",
+      "title": "",
+      "text": "The processor has 2 cores. Laptop processors can rarely be changed, so no processor upgrade is suggested.",
+      "quote": false
+     }
+    ],
+    "customer": [
+     {
+      "id": "ssd",
+      "level": "Worth doing",
+      "title": "Storage: a hard disk is holding this computer back",
+      "text": "Windows is kept on a hard disk, the slowest kind of drive. Swapping it for a solid-state drive (SSD) is the single biggest improvement we could make to this computer. Ask us for a price."
+     },
+     {
+      "id": "memory",
+      "level": "Worth doing",
+      "title": "Memory: 4 GB is tight for Windows 11",
+      "text": "With a web browser and a few programs open, this PC will slow down. More memory would make everyday use smoother, if this model can take it. Ask us for a price."
+     }
+    ],
+    "title": "What would help this PC more",
+    "note": "Read from this PC. These are the upgrades to quote."
+   },
+   "report": {
+    "whatWeDid": [
+     "We switched off 6 things this computer does not need.",
+     "Microsoft Edge now says “Managed by your organisation” in its settings. That is the setting we made, not a fault."
+    ],
+    "rows": [],
+    "note": "",
+    "advisories": [
+     {
+      "id": "ssd",
+      "level": "Worth doing",
+      "title": "Storage: a hard disk is holding this computer back",
+      "text": "Windows is kept on a hard disk, the slowest kind of drive. Swapping it for a solid-state drive (SSD) is the single biggest improvement we could make to this computer. Ask us for a price."
+     },
+     {
+      "id": "memory",
+      "level": "Worth doing",
+      "title": "Memory: 4 GB is tight for Windows 11",
+      "text": "With a web browser and a few programs open, this PC will slow down. More memory would make everyday use smoother, if this model can take it. Ask us for a price."
+     }
+    ],
+    "include": true
+   },
+   "syncroNote": "Low-spec PC: 6 changes made. Undo record saved on the PC. No before-and-after figures: there was not a fair idle reading both times.",
+   "counts": {
+    "done": 6,
+    "refused": 0,
+    "startup": 3,
+    "extras": 3
+   },
+   "same": {
+    "provisional": true,
+    "memGB": 0.2,
+    "cpuPoints": 3,
+    "diskPoints": 10,
+    "processes": 10,
+    "startSec": 15,
+    "muchDiskPoints": 20,
+    "memChangedGB": 0.5
+   },
+   "stage": "result",
+   "leaveOut": false,
+   "band": "low",
+   "reportToggle": {
+    "on": true,
+    "label": "Goes on the customer report",
+    "button": "Leave out"
+   },
+   "putBack": {
+    "id": "ls-20261229-104500-0a1b",
+    "at": 1798539120000,
+    "date": "29 Dec 2026",
+    "count": 6,
+    "state": "open"
+   }
+  }
+ },
+ "v12_fine": {
+  "available": true,
+  "band": "fine",
+  "detect": {
+   "band": "fine",
+   "title": "This PC is not low-spec",
+   "chip": "No",
+   "summary": "",
+   "pickerLine": "This PC is not low-spec.",
+   "whyLine": "",
+   "countLine": "No reading is “Low” or “Borderline”.",
+   "parts": [
+    {
+     "id": "memory",
+     "label": "Memory",
+     "level": "fine",
+     "tag": "Fine",
+     "head": "16 GB fitted",
+     "detail": ", 15.8 GB usable. Two 8 GB sticks; Windows reports two slots.",
+     "lines": "Low: 4 GB or less. Borderline: up to 8 GB."
+    },
+    {
+     "id": "drive",
+     "label": "Windows drive",
+     "level": "fine",
+     "tag": "Fine",
+     "head": "An SSD",
+     "detail": ", 500 GB. 37% full.",
+     "lines": "Low: a hard disk, or nearly full. Borderline: under 128 GB, or filling up."
+    },
+    {
+     "id": "cpu",
+     "label": "Processor",
+     "level": "fine",
+     "tag": "Fine",
+     "head": "10 cores",
+     "detail": ", 12 threads. Intel Core i5-1235U, 1.3 GHz.",
+     "lines": "Low: 2 threads or fewer. Borderline: 2 cores, or a low-power chip."
+    }
+   ],
+   "windows": 11,
+   "steps": "none",
+   "stepsApply": false,
+   "offerLine": "",
+   "scanRows": []
+  },
+  "stage": "before"
+ },
+ "v12_borderline": {
+  "available": true,
+  "band": "borderline",
+  "detect": {
+   "band": "borderline",
+   "title": "This PC is borderline",
+   "chip": "Borderline (offered)",
+   "summary": "8 GB of memory",
+   "pickerLine": "This PC is borderline: 8 GB of memory.",
+   "whyLine": "Borderline: 8 GB of memory.",
+   "countLine": "No reading is “Low”. This PC has one “Borderline”, so the low-spec steps are offered, not added.",
+   "parts": [
+    {
+     "id": "memory",
+     "label": "Memory",
+     "level": "borderline",
+     "tag": "Borderline",
+     "head": "8 GB fitted",
+     "detail": ", 7.8 GB usable. One 8 GB stick; Windows reports two slots.",
+     "lines": "Low: 4 GB or less. Borderline: up to 8 GB."
+    },
+    {
+     "id": "drive",
+     "label": "Windows drive",
+     "level": "fine",
+     "tag": "Fine",
+     "head": "An SSD",
+     "detail": ", 250 GB. 49% full.",
+     "lines": "Low: a hard disk, or nearly full. Borderline: under 128 GB, or filling up."
+    },
+    {
+     "id": "cpu",
+     "label": "Processor",
+     "level": "fine",
+     "tag": "Fine",
+     "head": "6 cores",
+     "detail": ", 12 threads. AMD Ryzen 5 5500U, 2.1 GHz.",
+     "lines": "Low: 2 threads or fewer. Borderline: 2 cores, or a low-power chip."
+    }
+   ],
+   "windows": 11,
+   "steps": "offered",
+   "stepsApply": false,
+   "offerLine": "This PC is borderline: 8 GB of memory. The low-spec steps are offered, not added. They need two restarts and about 30 minutes of waiting.",
+   "scanRows": [
+    {
+     "id": "memory",
+     "level": "borderline",
+     "tag": "Borderline",
+     "label": "Memory",
+     "text": "8 GB fitted."
+    }
+   ]
+  },
+  "stage": "before"
+ },
+ "v3_restart_first": {
+  "ok": true,
+  "data": {
+   "which": "before",
+   "stage": "restart-first",
+   "head": "Idle reading: before",
+   "badge": "Restart first",
+   "since": "",
+   "line": "",
+   "sub": "",
+   "progress": null,
+   "leftMin": null,
+   "tiles": [],
+   "checks": [
+    {
+     "id": "restart",
+     "state": "bad",
+     "text": "Not restarted: on for 6 days"
+    },
+    {
+     "id": "power",
+     "state": "ok",
+     "text": "On mains power"
+    },
+    {
+     "id": "people",
+     "state": "ok",
+     "text": "One person signed in"
+    },
+    {
+     "id": "updates",
+     "state": "ok",
+     "text": "No update restart waiting"
+    }
+   ],
+   "cause": null,
+   "restart": {
+    "title": "Restart first",
+    "text": "This PC has been on for 6 days. An idle reading is only fair on a freshly restarted PC, so restart it, sign in as the same person and open TM Toolset from the stick again. It finds this job and carries on here.",
+    "sub": "About 15 minutes in all: the restart, 10 minutes for the PC to settle, 3 minutes to read. Use Restart, not Shut down: after a shut-down Windows does not start completely fresh."
+   },
+   "figures": null,
+   "footnote": "",
+   "error": "",
+   "canStop": false
+  }
+ },
+ "v3_restart_first_event": {
+  "type": "reading",
+  "reading": {
+   "which": "before",
+   "stage": "restart-first",
+   "head": "Idle reading: before",
+   "badge": "Restart first",
+   "since": "",
+   "line": "",
+   "sub": "",
+   "progress": null,
+   "leftMin": null,
+   "tiles": [],
+   "checks": [
+    {
+     "id": "restart",
+     "state": "bad",
+     "text": "Not restarted: on for 6 days"
+    },
+    {
+     "id": "power",
+     "state": "ok",
+     "text": "On mains power"
+    },
+    {
+     "id": "people",
+     "state": "ok",
+     "text": "One person signed in"
+    },
+    {
+     "id": "updates",
+     "state": "ok",
+     "text": "No update restart waiting"
+    }
+   ],
+   "cause": null,
+   "restart": {
+    "title": "Restart first",
+    "text": "This PC has been on for 6 days. An idle reading is only fair on a freshly restarted PC, so restart it, sign in as the same person and open TM Toolset from the stick again. It finds this job and carries on here.",
+    "sub": "About 15 minutes in all: the restart, 10 minutes for the PC to settle, 3 minutes to read. Use Restart, not Shut down: after a shut-down Windows does not start completely fresh."
+   },
+   "figures": null,
+   "footnote": "",
+   "error": "",
+   "canStop": false
+  }
+ },
+ "v3_stopped": {
+  "ok": true,
+  "data": {
+   "which": "before",
+   "stage": "cancelled",
+   "head": "Idle reading: before",
+   "badge": "Stopped",
+   "since": "",
+   "line": "The reading was stopped. No figure was taken.",
+   "sub": "",
+   "progress": null,
+   "leftMin": null,
+   "tiles": [],
+   "checks": [],
+   "cause": null,
+   "restart": null,
+   "figures": null,
+   "footnote": "",
+   "error": "",
+   "canStop": false
+  }
+ },
+ "v9_gave_up": {
+  "type": "reading",
+  "reading": {
+   "which": "before",
+   "stage": "stopped",
+   "head": "Idle reading: before",
+   "badge": "No figure",
+   "since": "Restarted 31 minutes ago",
+   "line": "No before reading: it would not be a fair one.",
+   "sub": "This PC was still busy 30 minutes after sign-in, so TM Toolset stopped trying. To try again, restart the PC. No figure is shown, and none is guessed.",
+   "progress": null,
+   "leftMin": 0,
+   "tiles": [],
+   "checks": [
+    {
+     "id": "restart",
+     "state": "ok",
+     "text": "Restarted, not shut down"
+    },
+    {
+     "id": "settle",
+     "state": "ok",
+     "text": "Signed in 30 minutes ago"
+    },
+    {
+     "id": "quiet",
+     "state": "wait",
+     "text": "Quiet for 60 seconds"
+    },
+    {
+     "id": "power",
+     "state": "ok",
+     "text": "On mains power"
+    },
+    {
+     "id": "people",
+     "state": "ok",
+     "text": "One person signed in"
+    },
+    {
+     "id": "updates",
+     "state": "bad",
+     "text": "Windows is installing updates"
+    },
+    {
+     "id": "antivirus",
+     "state": "ok",
+     "text": "No antivirus scan running"
+    },
+    {
+     "id": "browser",
+     "state": "ok",
+     "text": "No browser window open"
+    },
+    {
+     "id": "job",
+     "state": "ok",
+     "text": "TM Toolset is not scanning or cleaning"
+    }
+   ],
+   "cause": {
+    "id": "updates",
+    "text": "Windows is installing updates. While it does, the processor and the disk are busy with the update, so the figures would say more about the update than about this PC.",
+    "fix": {
+     "title": "Finish the updates first",
+     "text": "Let Windows Update finish and restart. The 10-minute wait and the reading then start again.",
+     "button": "Open Windows Update",
+     "open": "windows-update"
+    },
+    "trying": ""
+   },
+   "restart": null,
+   "figures": null,
+   "footnote": "",
+   "error": "",
+   "canStop": false
+  }
+ },
+ "rescue_status": {
+  "ok": true,
+  "data": {
+   "available": false,
+   "reason": "Low-spec PC is not part of TM Rescue. Start Windows on this PC and open TM Toolset there.",
+   "band": "unknown",
+   "detect": null,
+   "stage": "before",
+   "stepper": [],
+   "reading": null,
+   "before": null,
+   "after": null,
+   "noAfter": false,
+   "applied": null,
+   "applyResult": null,
+   "backResult": null,
+   "back": null,
+   "waiting": {
+    "restart": false,
+    "afterReading": false,
+    "putBack": null,
+    "restartCard": null
+   },
+   "effects": null,
+   "run": {
+    "inJob": false,
+    "job": ""
+   },
+   "leaveOut": false,
+   "busy": "",
+   "intro": null
+  }
+ },
+ "rescue_other": {
+  "ok": false,
+  "error": "Low-spec PC is not part of TM Rescue. Start Windows on this PC and open TM Toolset there."
+ }
+}

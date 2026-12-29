@@ -1,0 +1,932 @@
+'use strict';
+
+// The Low-spec PC tab, run in Chromium on the real index.html, styles.css and
+// scripts, with the page's strict CSP in force. window.lowSpec is a stand-in
+// fed with the payloads in ui-payloads.json, which were made by running the
+// real engine (src/main/lowspec) against a made-up PC: an HP Pavilion 15 with
+// 4 GB, two cores and a hard disk, in a Tune-up for ticket 48213 (Alex Rowan).
+// Nothing here reads a PC, changes one or reaches main.
+//
+//   NODE_PATH=$(npm root -g) node --test test/lowspec/ui.test.js
+//   LS_SHOTS=<folder>  also saves a picture of each view, dark and light.
+//
+// Needs Playwright with Chromium. Without it every test is skipped, and says so.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const ROOT = path.join(__dirname, '..', '..');
+const PAGE = pathToFileURL(path.join(ROOT, 'src', 'renderer', 'index.html')).href;
+const SHOTS = process.env.LS_SHOTS || '';
+let chromium = null;
+try { ({ chromium } = require('playwright')); } catch { /* skipped below */ }
+const skip = chromium ? false : 'Playwright is not installed here';
+
+const P = JSON.parse(fs.readFileSync(path.join(__dirname, 'ui-payloads.json'), 'utf8'));
+const EVIL = '<img src=x onerror="window.pwned=1"><b>Bold</b> Helper';
+const LIGHT = { brand: '', accent: '#f26419', bg: '#f4f6fa' };
+const TONES = [['dark', null], ['light', LIGHT]];
+const TICKET = { id: 777, number: 48213, customerName: 'Alex Rowan', subject: 'Laptop very slow' };
+const REC = 'ls-20261229-104500-0a1b';
+
+// ---------------------------------------------------------------------------
+// What main would say at each stage, put together from the engine's payloads
+// ---------------------------------------------------------------------------
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const over = (base, ...more) => Object.assign(clone(base), ...more.map(clone));
+const steps = (at) => ['before', 'changes', 'restart', 'after', 'result'].map((id, i) => ({ id, label: P.v1_status.stepper[i].label, state: i < at ? 'done' : i === at ? 'now' : 'todo' }));
+const S_BEFORE = clone(P.v1_status);
+const S_CHANGES = over(S_BEFORE, P.v3_status_after);
+const S_RESTART = over(S_CHANGES, P.v5_status, { applyResult: P.v5_apply.data });
+const S_AFTER = over(S_RESTART, P.v6_status);
+const AFTER_READING = over(S_CHANGES.before, { which: 'after', head: 'Idle reading: after', line: 'Now \u00b7 read at 10:32, 12 minutes after a restart' });
+const S_RESULT = over(S_AFTER, { stage: 'result', stepper: steps(4), after: AFTER_READING, effects: null, waiting: over(S_AFTER.waiting, { afterReading: false }) });
+const S_BACK = over(S_RESULT, P.v10_status, { backResult: P.v10_putBack.data });
+const S_FINE = over(S_BEFORE, P.v12_fine, { run: { inJob: false, job: '' } });
+const S_BORDER = over(S_BEFORE, P.v12_borderline, { run: { inJob: false, job: '' } });
+const S_RESCUE = clone(P.rescue_status.data);
+const R_OK = clone(P.v7_result);
+const R_SAME = over(R_OK, P.v8_result, { columns: { before: 'Before, 10:10', after: 'Now, 10:32' }, reportToggle: { on: true, label: 'Ready for the report', button: 'Leave out' }, advice: { title: '', note: '', tech: [], customer: [] } });
+const R_NONE = clone(P.v9_finish.data);
+const EV = P.v3_events;
+const AFTER_SETTLING = over(EV.settling.reading, { which: 'after', head: 'Idle reading: after', since: 'Restarted 4 minutes ago' });
+const UNFAIR = clone(P.v9_event.reading);
+
+// ---- the stand-in for the preload, run in the page before its scripts ----
+function stub(cfg) {
+  const calls = [];
+  const copy = (v) => JSON.parse(JSON.stringify(v));
+  const T = { calls, other: [], subs: [], status: copy(cfg.status), list: copy(cfg.list), result: copy(cfg.result), on: {}, gate: {} };
+  window.T = T;
+  // Which file asked: the job list asks for the status too, and only this tab's own calls are counted.
+  const mine = () => /lowspec-ui\.js/.test(new Error().stack || '');
+  // What main sends by itself. Only reaches the page while it is listening.
+  T.emit = (payload) => { for (const cb of T.subs.slice()) cb(copy(payload)); return T.subs.length; };
+  // T.on[name] = { data, error, status, events }: what the next call of that name answers,
+  // the events main sends while it works, and what the status says afterwards.
+  const run = (name, normal) => async (arg) => {
+    const own = mine();
+    calls.push([name, arg === undefined ? null : copy(arg), own]);
+    const how = T.on[name] || {};
+    if (!own) return { ok: true, data: normal(arg) };
+    if (T.gate[name]) await new Promise((go) => { T.gate[name] = () => { T.gate[name] = null; go(); }; });
+    for (const e of how.events || []) T.emit(e);
+    if (how.error) return { ok: false, error: how.error };
+    if (how.status) T.status = Object.assign(T.status, copy(how.status));
+    return { ok: true, data: how.data !== undefined ? copy(how.data) : normal(arg) };
+  };
+  if (!cfg.missing) {
+    window.lowSpec = {
+      status: run('status', () => copy(T.status)),
+      startReading: run('startReading', () => copy(T.status.reading)),
+      stopReading: run('stopReading', () => copy(T.status.reading)),
+      list: run('list', () => copy(T.list)),
+      apply: run('apply', () => ({})),
+      putBack: run('putBack', () => ({})),
+      restartNow: run('restartNow', () => ({ restarting: true, inSeconds: 5 })),
+      finishWithoutFigures: run('finishWithoutFigures', () => copy(T.result)),
+      setReport: run('setReport', () => ({ leaveOut: false })),
+      result: run('result', () => copy(T.result)),
+      onEvent: (cb) => { const own = mine(); calls.push(['onEvent', null, own]); if (own) T.subs.push(cb); return () => { T.subs = T.subs.filter((x) => x !== cb); }; },
+    };
+  }
+  // Everything else the page's own scripts expect: quiet answers, so they load.
+  const quiet = (name) => new Proxy({}, { get: (_t, k) => (k === 'then' ? undefined : (...a) => {
+    T.other.push([name + '.' + String(k), a.length ? a[0] : null]);
+    if (name === 'syncro' && k === 'lookup') { const n = Number(a[0] && a[0].number); return Promise.resolve({ ok: true, ticket: cfg.tickets.find((x) => x.number === n) }); }
+    if (name === 'appInfo' && k === 'version') return Promise.resolve(cfg.version);
+    if (name === 'rescue' && k === 'context' && cfg.rescue) return Promise.resolve({ ok: true, data: { winpe: true, network: false, from: 'the TM stick', drives: [], jobs: [] } });
+    if (name === 'sys' && k === 'open') return Promise.resolve(true);
+    return /^on[A-Z]/.test(String(k)) ? () => {} : Promise.resolve({ ok: false, error: 'stand-in' });
+  }) });
+  for (const n of cfg.names) if (n !== 'lowSpec') window[n] = quiet(n);
+  try {
+    if (cfg.theme) localStorage.setItem('tmTheme', JSON.stringify(cfg.theme));
+    if (cfg.seen) localStorage.setItem('tmLowSpecSeen', '1');
+  } catch { /* ignore */ }
+}
+const NAMES = [...fs.readFileSync(path.join(ROOT, 'src', 'main', 'preload.js'), 'utf8').matchAll(/exposeInMainWorld\('(\w+)'/g)].map((m) => m[1]);
+const VERSION = require(path.join(ROOT, 'package.json')).version;
+
+let browser = null;
+test.before(async () => { if (chromium) browser = await chromium.launch(); });
+test.after(async () => { if (browser) await browser.close(); });
+
+async function boot(t, cfg = {}) {
+  const ctx = await browser.newContext({ viewport: { width: cfg.width || 1284, height: cfg.height || 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+  t.after(() => ctx.close());
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(4000);
+  const bad = [];
+  // The stand-ins answer other tabs' start-up calls with nothing, which some of them trip on: only this file counts.
+  page.on('pageerror', (e) => { if (/lowspec-ui\.js/.test(e.stack || '')) bad.push(e.message); });
+  page.on('console', (m) => { if (/Content Security Policy|Refused to/i.test(m.text())) bad.push(m.text()); });
+  const net = [];
+  page.on('request', (r) => { if (!/^(file|data):/.test(r.url())) net.push(r.url()); });
+  await page.addInitScript(stub, {
+    names: NAMES, version: VERSION, tickets: [TICKET], theme: cfg.theme, seen: cfg.seen, missing: cfg.missing, rescue: cfg.rescue,
+    status: cfg.status || S_BEFORE, list: cfg.list || P.v4_list, result: cfg.result || R_OK,
+  });
+  await page.goto(PAGE);
+  await page.waitForFunction(() => window.TMJobs && window.tmSelectTab && window.tmConfirm);
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(150);
+  const body = page.locator('#lsBody');
+  const p = {
+    page, bad, net, body,
+    panel: page.locator('#panel-lowspec'),
+    // This tab's own calls of one name, in order.
+    calls: (name) => page.evaluate((n) => window.T.calls.filter((c) => c[0] === n && c[2]).map((c) => c[1]), name),
+    all: () => page.evaluate(() => window.T.calls.filter((c) => c[2]).map((c) => c[0])),
+    other: (name) => page.evaluate((n) => window.T.other.filter((c) => c[0] === n).map((c) => c[1]), name),
+    set: (fn, arg) => page.evaluate(fn, arg),
+    // What main will answer next, and say afterwards.
+    on: (name, how) => page.evaluate(([n, h]) => { window.T.on[n] = h; }, [name, how]),
+    status: (s) => page.evaluate((x) => { window.T.status = x; }, s),
+    emit: async (payload) => { const n = await page.evaluate((x) => window.T.emit(x), payload); await page.waitForTimeout(60); return n; },
+    reading: (v) => p.emit({ type: 'reading', reading: v }),
+    // Open the tab the way a technician (or a job step's "Open") does.
+    async open() { await page.locator('.tab[data-tab="lowspec"]').click(); await page.waitForFunction(() => document.getElementById('lsBody').childElementCount > 0); await page.waitForTimeout(80); },
+    // A job is running: the three low-spec steps are 6, 16 and 17 of 17.
+    async job() {
+      await page.evaluate((num) => {
+        const n = { 'lowspec-before': 6, 'lowspec-changes': 16, 'lowspec-after': 17 };
+        window.TMJobs.active = () => ({ id: 'tuneup', name: 'Tune-up', run: 'tuneup:1' });
+        window.TMJobs.stepInfo = (id) => (n[id] ? { st: '', note: '', kind: '', title: id, n: n[id], total: 17 } : null);
+        return window.activeTicket.load(String(num));
+      }, TICKET.number);
+      await page.waitForTimeout(250);
+    },
+    // What the tab shows. The line kept for screen readers is not on screen, so it is left out.
+    text: () => page.evaluate(() => { const say = document.getElementById('lsSay'); say.hidden = true; const t = document.getElementById('panel-lowspec').innerText.replace(/\s+/g, ' ').trim(); say.hidden = false; return t; }),
+    said: () => page.evaluate(() => document.getElementById('lsSay').textContent),
+    b: (name) => body.getByRole('button', { name, exact: true }),
+    stepper: () => page.evaluate(() => [...document.querySelectorAll('#lsSteps li')].map((li) => li.className + ':' + li.textContent)),
+    focus: () => page.evaluate(() => { const a = document.activeElement; return a ? (a.id || a.dataset.lsKey || a.className || a.tagName) : ''; }),
+    // Nothing in the tab may carry an inline style or an inline handler, and nothing from the PC may have become markup.
+    async clean() {
+      const found = await page.evaluate(() => {
+        const out = [];
+        for (const n of document.querySelectorAll('#panel-lowspec *')) {
+          if (n.hasAttribute('style')) out.push('style on ' + n.className);
+          for (const a of n.getAttributeNames()) if (/^on/i.test(a)) out.push(a + ' on ' + n.tagName);
+        }
+        if (document.querySelector('#panel-lowspec img, #panel-lowspec script, #panel-lowspec iframe')) out.push('markup from data');
+        if (window.pwned) out.push('script ran');
+        return out;
+      });
+      assert.deepEqual(found, []);
+    },
+    // The whole tab at its full length, as the sample draws it.
+    async shot(name) {
+      await p.clean();
+      if (!SHOTS) return;
+      fs.mkdirSync(SHOTS, { recursive: true });
+      const extra = await page.evaluate(() => { const el = document.getElementById('appMain'); el.scrollTop = 0; return Math.max(0, el.scrollHeight - el.clientHeight); });
+      const was = page.viewportSize();
+      if (extra) { await page.setViewportSize({ width: was.width, height: was.height + extra + 2 }); await page.waitForTimeout(120); }
+      await page.screenshot({ path: path.join(SHOTS, name + '.png') });
+      if (extra) { await page.setViewportSize(was); await page.waitForTimeout(120); }
+    },
+  };
+  t.after(() => { assert.deepEqual(bad, [], 'no page errors or CSP refusals'); assert.deepEqual(net, [], 'the page made no network request'); });
+  return p;
+}
+
+const it = (name, fn) => test(name, { skip }, fn);
+const has = (s, re) => assert.match(s, re);
+const hasNot = (s, re) => assert.doesNotMatch(s, re);
+
+// ---------------------------------------------------------------------------
+// The tab itself
+// ---------------------------------------------------------------------------
+it('the tab sits under Optimise after Privacy with a NEW mark, and costs nothing until it is opened', async (t) => {
+  const p = await boot(t);
+  const nav = await p.set(() => {
+    const tab = document.querySelector('.tab[data-tab="lowspec"]');
+    let label = tab.previousElementSibling;
+    while (label && !label.classList.contains('nav-label')) label = label.previousElementSibling;
+    return { before: tab.previousElementSibling.dataset.tab, group: label.textContent, text: tab.textContent, newShown: !document.getElementById('lsNavNew').hidden, body: document.getElementById('lsBody').childElementCount };
+  });
+  assert.deepEqual(nav, { before: 'privacy', group: 'Optimise', text: 'Low-spec PCNEW', newShown: true, body: 0 });
+  // Not one call from this tab's file, and nothing drawn, until it is opened.
+  assert.deepEqual(await p.all(), []);
+  await p.open();
+  assert.deepEqual(await p.all(), ['onEvent', 'status']);
+  assert.equal(await p.set(() => document.getElementById('lsNavNew').hidden), true);
+  assert.equal(await p.set(() => localStorage.getItem('tmLowSpecSeen')), '1');
+  assert.equal(await p.page.locator('#panel-lowspec h1').innerText(), 'Low-spec PC');
+  // Search finds it.
+  assert.equal(await p.set(() => !!document.querySelector('script[src="lowspec-ui.js"]')), true);
+});
+
+it('once seen, the NEW mark stays away', async (t) => {
+  const p = await boot(t, { seen: true });
+  assert.equal(await p.set(() => document.getElementById('lsNavNew').hidden), true);
+});
+
+// ---------------------------------------------------------------------------
+// View 3: the before reading
+// ---------------------------------------------------------------------------
+for (const [tone, theme] of TONES) {
+  it('view 3 (' + tone + '): the stage strip, why this PC counts, and "Restart first"', async (t) => {
+    const p = await boot(t, { theme });
+    await p.job();
+    await p.open();
+    // Five stages, ticks and dots, no digits; the state is in words too.
+    const strip = await p.stepper();
+    assert.deepEqual(strip, ['is-now:Before reading, this stage', ':Choose changes, to come', ':Restart, to come', ':After reading, to come', ':Result, to come']);
+    assert.equal(await p.page.locator('#lsSteps li[aria-current="step"]').count(), 1);
+    has(await p.text(), /This PC is low-spec Low: 4 GB of memory, Windows on a hard disk\. Borderline: 2 cores\. See why/);
+    // "See why" opens the readings and where the lines are.
+    const why = p.b('See why');
+    assert.equal(await why.getAttribute('aria-expanded'), 'false');
+    assert.equal(await p.page.locator('#lsWhy').isVisible(), false);
+    await why.click();
+    assert.equal(await why.getAttribute('aria-expanded'), 'true');
+    const box = (await p.page.locator('#lsWhy').innerText()).replace(/\s+/g, ' ');
+    has(box, /One “Low” reading is enough\. This PC has two, and one “Borderline”\./);
+    has(box, /Low Memory 4 GB fitted, 3\.9 GB usable\. One 4 GB stick; Windows reports two slots\. Low: 4 GB or less\. Borderline: up to 8 GB\./);
+    has(box, /Borderline Processor 2 cores, 4 threads\./);
+    await p.shot('v3-start-why-' + tone);
+    await why.click();
+    // The reading is the technician's own press. This PC has been on for days.
+    assert.deepEqual(await p.calls('startReading'), []);
+    await p.on('startReading', { data: P.v3_restart_first.data, status: { reading: P.v3_restart_first.data } });
+    await p.b('Take the before reading').click();
+    await p.b('Restart now').waitFor();
+    assert.deepEqual(await p.calls('startReading'), ['before']);
+    const text = await p.text();
+    has(text, /Restart first This PC has been on for 6 days\. An idle reading is only fair on a freshly restarted PC/);
+    has(text, /Restart now Restart later The job waits at step 6\./);
+    // Focus has moved to the new card's heading.
+    assert.equal(await p.focus(), 'ls-sum__line');
+    assert.equal(await p.page.locator('#lsBody .ls-tile').count(), 0);
+    await p.shot('v3-restart-first-' + tone);
+    await p.b('Restart now').click();
+    await p.page.waitForFunction(() => document.querySelector('#lsBody [data-ls-key="restart-now"]').disabled);
+    assert.deepEqual(await p.calls('restartNow'), [null]);
+    has(await p.text(), /Restarting this PC in 5 seconds\./);
+    assert.equal(await p.said(), 'Restarting this PC in 5 seconds.');
+  });
+
+  it('view 3 (' + tone + '): settling, then reading with the tiles filling, then the reading is kept', async (t) => {
+    const p = await boot(t, { theme });
+    await p.open();
+    await p.on('startReading', { data: EV.settling.reading, status: { reading: EV.settling.reading } });
+    await p.b('Take the before reading').click();
+    await p.b('Stop').waitFor();
+    let text = await p.text();
+    has(text, /Idle reading: before Restarted 5 minutes ago Settling Waiting for the PC to settle: 4 of 10 minutes since sign-in\./);
+    has(text, /Restarted, not shut down .*10 minutes since sign-in .*On mains power/);
+    // No figure while it settles: the tiles come with the reading itself.
+    assert.equal(await p.page.locator('#lsBody .ls-tile').count(), 0);
+    assert.equal(await p.page.locator('#lsBody progress').getAttribute('value'), '40');
+    assert.equal(await p.page.locator('#lsBody progress').getAttribute('aria-label'), '4 of 10 minutes since sign-in');
+    // A fairness chip says its state in words, not only by its mark.
+    assert.equal(await p.page.locator('#lsBody .ls-checks li.is-wait').first().textContent(), 'Waiting for: 10 minutes since sign-in');
+    assert.equal(await p.said(), 'Waiting for the PC to settle: 4 of 10 minutes since sign-in.');
+    await p.shot('v3-settling-' + tone);
+
+    // The same words two seconds later are not said again, and the Stop button keeps the focus.
+    await p.b('Stop').focus();
+    await p.set(() => { document.getElementById('lsSay').dataset.mark = 'kept'; document.querySelector('#lsBody [data-ls-key="stop"]').dataset.mark = 'kept'; });
+    await p.reading(over(EV.settling.reading, { since: 'Restarted 6 minutes ago' }));
+    has(await p.text(), /Restarted 6 minutes ago/);
+    assert.equal(await p.focus(), 'stop');
+    assert.equal(await p.set(() => document.querySelector('#lsBody [data-ls-key="stop"]').dataset.mark), 'kept');
+    assert.equal(await p.said(), 'Waiting for the PC to settle: 4 of 10 minutes since sign-in.');
+
+    // Three minutes of reading: the figures so far, marked as not final.
+    await p.reading(EV.reading.reading);
+    text = await p.text();
+    has(text, /Reading Reading the PC at idle: 1 of 3 minutes\. Leave the keyboard and mouse alone\./);
+    has(text, /MEMORY IN USE 3\.2 of 3\.9 GB 82% in use PROCESSOR Not read/i);
+    assert.equal(await p.page.locator('#lsBody .ls-tile').count(), 6);
+    assert.equal(await p.page.locator('#lsBody .ls-tile--wait').count(), 4);
+    assert.equal(await p.page.locator('#lsBody .ls-tile--none').count(), 2);
+    assert.equal(await p.page.locator('#lsBody .ls-meter rect').getAttribute('width'), '82');
+    assert.equal(await p.focus(), 'stop');
+    await p.shot('v3-reading-' + tone);
+
+    // Done: main keeps the reading and the stage moves on to the changes.
+    await p.status(S_CHANGES);
+    await p.reading(EV.done.reading);
+    await p.b('Read again').waitFor();
+    text = await p.text();
+    has(text, /Idle reading: before When it came in · read at 10:10, 12 minutes after a restart Fair reading Read again/);
+    has(text, /Each figure is the middle value from three minutes with nothing open/);
+    assert.equal((await p.stepper())[0], 'is-done:\u2713Before reading, done');
+    has(await p.said(), /^Fair reading\./);
+  });
+}
+
+it('Stop ends the reading with no figure, and says so', async (t) => {
+  const p = await boot(t);
+  await p.open();
+  await p.on('startReading', { data: EV.quiet.reading, status: { reading: EV.quiet.reading } });
+  await p.b('Take the before reading').click();
+  await p.b('Stop').waitFor();
+  has(await p.text(), /Waiting for the PC to be quiet for 60 seconds\./);
+  await p.on('stopReading', { data: P.v3_stopped.data, status: { reading: P.v3_stopped.data } });
+  await p.b('Stop').click();
+  await p.b('Take the before reading').waitFor();
+  assert.deepEqual(await p.calls('stopReading'), [null]);
+  has(await p.text(), /The reading was stopped\. No figure was taken\./);
+  assert.equal(await p.page.locator('#lsBody .ls-tile').count(), 0);
+});
+
+it('a before reading that could not be fair gives no figure, and the changes can still be chosen', async (t) => {
+  const p = await boot(t, { status: over(S_BEFORE, { reading: P.v9_gave_up.reading }), list: over(P.v4_list, { before: null }) });
+  await p.open();
+  const text = await p.text();
+  has(text, /No before reading: it would not be a fair one\. Windows is installing updates\./);
+  has(text, /What you can do Finish the updates first .* Open Windows Update Restart and try again .* Go on without a before reading/);
+  hasNot(text, /Trying again|Nothing to press/);
+  assert.equal(await p.page.locator('#lsBody .ls-tile, #lsBody table').count(), 0);
+  await p.shot('v9-gave-up-before-dark');
+  await p.b('Choose changes without a reading').click();
+  await p.b('Refresh').waitFor();
+  has(await p.text(), /No before reading\. The result will list what was changed and show no before-and-after figures\./);
+});
+
+// ---------------------------------------------------------------------------
+// View 4: choose the changes
+// ---------------------------------------------------------------------------
+for (const [tone, theme] of TONES) {
+  it('view 4 (' + tone + '): the reason, the before reading, the rows, what is left alone and the pinned bar', async (t) => {
+    const p = await boot(t, { theme, status: S_CHANGES });
+    await p.open();
+    await p.b('Apply 6 changes').waitFor();
+    assert.deepEqual(await p.calls('list'), [null]);
+    const text = await p.text();
+    has(text, /This PC is low-spec Low: 4 GB of memory, Windows on a hard disk\. Borderline: 2 cores\. See why/);
+    has(text, /Idle reading: before .* Fair reading Read again/);
+    has(text, /Changes to choose Nothing is changed until you press Apply\. Refresh/);
+    has(text, /6 of 7 are ticked for you: low risk, nothing the customer relies on, and each can be put back\. The other 1 needs the customer’s say-so first\. Untick all/);
+    has(text, /PROGRAMS THAT START WITH WINDOWS Usually the biggest win on a small PC USING NOW/i);
+    has(text, /Spotify ?THIS USER Starts at sign-in and stays running in the background\. Customer loses: Nothing they will notice\. Spotify opens when they click it\. 310 MB ?5 processes/i);
+    has(text, /Zoom ?THIS USER ?⚠ CHECK FIRST .* ⚠ Only if the customer does not rely on Zoom being ready\. Ask first\. 96 MB ?2 processes/i);
+    has(text, /Widgets ?ALL USERS/i);
+    has(text, /See-through windows and animations ?THIS USER .* Feel only: ?not in the figures/i);
+    has(text, /BIGGER WINS, DONE IN OTHER TABS .* To do A second antivirus, and the maker’s helper programs .* Open Debloat/i);
+    has(text, /Ready to apply: Yes: On mains power Yes: Not managed by a workplace Yes: No update restart waiting Yes: One person signed in/);
+    has(text, /Left alone, and why \(6\): the page file, Windows Update, .* Show/);
+    has(text, /Create a System Restore point first \(recommended\) 6 chosen Apply 6 changes An undo record is saved on this PC before anything is changed/);
+    // Real checkboxes, each with its own label and its details read out with it.
+    const rows = await p.set(() => [...document.querySelectorAll('#lsBody input[data-ls-id]')].map((b) => ({
+      id: b.dataset.lsId, on: b.checked, type: b.type, label: document.querySelector('label[for="' + b.id + '"]').textContent,
+      says: b.getAttribute('aria-describedby').split(' ').map((d) => document.getElementById(d).textContent).join(' | '),
+    })));
+    assert.deepEqual(rows.map((r) => [r.id, r.on, r.type]), P.v4_list.rows.map((r) => [r.id, r.ticked, 'checkbox']));
+    assert.equal(rows[2].label, 'Zoom');
+    has(rows[2].says, /Customer loses: Zoom does not start until .* \| ⚠ Only if the customer does not rely on Zoom being ready\. Ask first\. \| 96 MB2 processes/);
+    assert.equal(await p.page.locator('#lsRestore').isChecked(), true);
+    // "Left alone, and why" is closed until asked for.
+    const show = p.body.getByRole('button', { name: 'Show what is left alone, and why' });
+    assert.equal(await p.page.locator('#lsAlone').isVisible(), false);
+    assert.equal(await show.getAttribute('aria-expanded'), 'false');
+    await show.click();
+    assert.equal(await p.page.locator('#lsAlone').isVisible(), true);
+    assert.equal(await p.body.getByRole('button', { name: 'Hide what is left alone, and why' }).getAttribute('aria-expanded'), 'true');
+    has(await p.page.locator('#lsAlone').innerText(), /LEFT ON\s*Page file\s*Memory plus the page file is all Windows has\./i);
+    await p.shot('v4-choose-' + tone);
+    // Nothing has been sent but the questions.
+    assert.deepEqual(await p.all(), ['onEvent', 'status', 'list']);
+  });
+}
+
+it('the count and the Apply button follow the ticks, and Apply is off at none', async (t) => {
+  const p = await boot(t, { status: S_CHANGES });
+  await p.open();
+  const go = p.page.locator('#lsApply');
+  const n = p.page.locator('#lsChosen');
+  await p.b('Apply 6 changes').waitFor();
+  await p.page.locator('label[for="lsRow1"]').click();            // Spotify off, by its label
+  assert.equal(await n.innerText(), '5 chosen');
+  assert.equal(await go.innerText(), 'Apply 5 changes');
+  await p.page.locator('#lsRow3').check();                       // Zoom on
+  assert.equal(await go.innerText(), 'Apply 6 changes');
+  await p.b('Untick all').click();
+  assert.equal(await n.innerText(), '0 chosen');
+  assert.equal(await go.innerText(), 'Apply 0 changes');
+  assert.equal(await go.isDisabled(), true);
+  assert.equal(await p.page.locator('#lsBody input[data-ls-id]:checked').count(), 0);
+  await p.page.locator('#lsRow5').check();
+  assert.equal(await n.innerText(), '1 chosen');
+  assert.equal(await go.innerText(), 'Apply 1 change');
+  assert.equal(await go.isDisabled(), false);
+  // Refresh reads the list again and keeps the technician's ticks.
+  await p.b('Refresh').click();
+  await p.page.waitForFunction(() => window.T.calls.filter((c) => c[0] === 'list' && c[2]).length === 2 && document.getElementById('lsApply'));
+  await p.page.waitForTimeout(80);
+  assert.equal(await p.page.locator('#lsApply').innerText(), 'Apply 1 change');
+  assert.deepEqual(await p.set(() => [...document.querySelectorAll('#lsBody input[data-ls-id]:checked')].map((b) => b.dataset.lsId)), ['widgets']);
+  assert.deepEqual(await p.calls('apply'), []);
+});
+
+it('not-offered and left-switched-on lines, a blocked list, and "Open Debloat"', async (t) => {
+  const list = over(P.v4_list, {
+    leftOn: 'Left switched on: Realtek HD Audio, Synaptics touchpad and Windows Security. The full list is in Startup Items.',
+    notOffered: ['OneDrive: not offered. Desktop, Documents or Pictures on this PC are kept in OneDrive, so switching it off would stop the customer’s files syncing.', 'Google Chrome: not offered. It was not running in the background when it came in, so there is nothing to gain, and no reason to make Chrome say “Managed by your organisation”.'],
+    blocked: 'A second person is signed in. Sign the other account out first, so the changes are made for the right person.',
+    putBack: { id: REC, at: 1798539120000, date: '12 Nov 2026', count: 4, state: 'open' }, olderRecords: 1,
+  });
+  const p = await boot(t, { status: S_CHANGES, list });
+  await p.open();
+  await p.b('Apply 6 changes').waitFor();
+  const text = await p.text();
+  has(text, /Left switched on: Realtek HD Audio, Synaptics touchpad and Windows Security\. The full list is in Startup Items\./);
+  has(text, /OneDrive: not offered\. Desktop, Documents or Pictures on this PC are kept in OneDrive/);
+  has(text, /Google Chrome: not offered\. It was not running in the background when it came in/);
+  has(text, /Changed here before: TM Toolset changed 4 settings on this PC on 12 Nov 2026, and the undo record is still here\. 1 older record is here too; the newest goes back first\. Put everything back/);
+  has(text, /⚠ A second person is signed in\. Sign the other account out first/);
+  assert.equal(await p.page.locator('#lsApply').isDisabled(), true);
+  await p.shot('v4-lines-blocked-dark');
+  await p.b('Open Debloat').click();
+  assert.equal(await p.page.locator('#panel-debloat').isVisible(), true);
+  assert.equal(await p.panel.isVisible(), false);
+});
+
+// ---------------------------------------------------------------------------
+// View 5: applying, and what was changed
+// ---------------------------------------------------------------------------
+for (const [tone, theme] of TONES) {
+  it('view 5 (' + tone + '): Apply sends only ids, the log fills, a refused row has its by-hand route, then "Restart needed"', async (t) => {
+    const p = await boot(t, { theme, status: S_CHANGES });
+    await p.job();
+    await p.open();
+    await p.b('Apply 6 changes').waitFor();
+    await p.set(() => { window.T.gate.apply = true; });
+    await p.on('apply', { data: P.v5_apply.data, status: over(P.v5_status, { applyResult: P.v5_apply.data }) });
+    await p.b('Apply 6 changes').click();
+    await p.page.locator('#lsBody .repairs-runner').waitFor();
+    // Exactly the ids from main's own list, and one true or false. Nothing else leaves the page.
+    assert.deepEqual(await p.calls('apply'), [P.v5_apply_args]);
+    assert.deepEqual(await p.calls('apply'), [{ ids: P.v4_list.rows.filter((r) => r.ticked).map((r) => r.id), restorePoint: true }]);
+    for (const e of P.v5_events.slice(0, 6)) await p.emit(e);
+    let text = await p.text();
+    has(text, /Applying 6 changes Working: 3 of 6/);
+    has(text, /10:12:00 Undo record started on this PC, before anything is changed/);
+    has(text, /10:12:00 Copilot: Windows did not accept this\. Nothing changed\./);
+    assert.equal(await p.page.locator('#lsBody .repairs-state[role="status"]').innerText(), 'Working: 3 of 6');
+    assert.equal(await p.focus(), 'H3');
+    await p.shot('v5-applying-' + tone);
+    for (const e of P.v5_events.slice(6)) await p.emit(e);
+    await p.set(() => window.T.gate.apply());
+    await p.b('Restart now').waitFor();
+    text = await p.text();
+    has(text, /5 changes made\. 1 could not be made\. The undo record is saved on this PC, and a System Restore point was made at 10:12\./);
+    has(text, /Changed 5, each one read back to check Windows accepted it Changed Spotify No longer starts with Windows\. From the next sign-in\./);
+    has(text, /Could not be changed 1 Not changed Copilot Windows did not accept this, so nothing was changed and nothing is recorded\. To do it by hand: Settings, Apps, Startup, then switch off Copilot\. Open Startup settings/);
+    has(text, /Restart needed Restart this PC, sign in as the same person, then open TM Toolset from the stick again\. It finds this job and carries on at step 17, “Restart and read again”\. Allow about 15 minutes/);
+    has(text, /Use Restart, not Shut down\./);
+    has(text, /Restart now Restart later The job waits at step 17\. Put everything back/);
+    assert.equal((await p.stepper())[2], 'is-now:Restart, this stage');
+    // Focus is on the outcome, and it was said once.
+    assert.equal(await p.focus(), 'ls-sum__line');
+    assert.equal(await p.said(), '5 changes made. 1 could not be made.');
+    await p.shot('v5-finished-' + tone);
+    await p.b('Open Startup settings').click();
+    assert.deepEqual(await p.other('sys.open'), ['startup-apps']);
+    // "Restart later" changes nothing.
+    await p.b('Restart later').click();
+    assert.deepEqual(await p.calls('restartNow'), []);
+    assert.deepEqual(await p.calls('apply'), [P.v5_apply_args]);
+  });
+}
+
+it('by hand, and after the app is opened again, the restart card is still there', async (t) => {
+  // No job, and main no longer holds what the apply said: only the counts and the card.
+  const p = await boot(t, { status: over(S_RESTART, { applyResult: null, run: { inJob: false, job: '' } }) });
+  await p.open();
+  await p.b('Restart now').waitFor();
+  const text = await p.text();
+  has(text, /5 changes made\. 1 could not be made\./);
+  has(text, /Restart needed .* carries on at “Restart and read again”\./);
+  has(text, /Restart now Restart later The job waits at “Restart and read again”\. Put everything back/);
+  hasNot(text, /step \d/);
+});
+
+it('an apply that main refuses changes nothing on the page and says what to do', async (t) => {
+  const p = await boot(t, { status: S_CHANGES });
+  await p.open();
+  await p.b('Apply 6 changes').waitFor();
+  await p.page.locator('#lsRow1').uncheck();
+  await p.on('apply', { error: 'The list has changed since it was read, so nothing was changed. Press Refresh, then choose again.' });
+  await p.b('Apply 5 changes').click();
+  await p.page.locator('#lsErr:not([hidden])').waitFor();
+  assert.equal(await p.page.locator('#lsErr').getAttribute('role'), 'alert');
+  assert.equal(await p.page.locator('#lsErr').innerText(), 'That did not work. The list has changed since it was read, so nothing was changed. Press Refresh, then choose again.');
+  // The list and the technician's ticks are still there.
+  assert.equal(await p.page.locator('#lsApply').innerText(), 'Apply 5 changes');
+  assert.equal(await p.page.locator('#lsRow1').isChecked(), false);
+});
+
+it('an apply where Windows accepted nothing stays on the list and keeps the by-hand route', async (t) => {
+  const p = await boot(t, { status: S_CHANGES });
+  await p.open();
+  await p.b('Apply 6 changes').waitFor();
+  await p.b('Untick all').click();
+  await p.page.locator('#lsRow4').check();
+  const none = over(P.v5_apply.data, { headline: 'No change was made. 1 could not be made.', line: 'Nothing was changed.', changed: [], restart: null });
+  await p.on('apply', { data: none, status: { applyResult: none } });
+  await p.b('Apply 1 change').click();
+  await p.b('Open Startup settings').waitFor();
+  assert.deepEqual(await p.calls('apply'), [{ ids: ['app-copilot'], restorePoint: true }]);
+  const text = await p.text();
+  has(text, /! No change was made\. 1 could not be made\. Nothing was changed\. Could not be changed 1 Not changed Copilot Windows did not accept this/);
+  // Still choosing: the list is read again, and nothing asks for a restart.
+  assert.equal((await p.stepper())[1], 'is-now:Choose changes, this stage');
+  hasNot(text, /Restart needed/);
+  await p.page.locator('#lsApply').waitFor();
+  assert.equal((await p.calls('list')).length, 2);
+  await p.shot('v5-nothing-changed-dark');
+});
+
+it('the keyboard alone: through the rows, a tick with Space, Apply with Enter', async (t) => {
+  const p = await boot(t, { status: S_CHANGES });
+  await p.open();
+  await p.b('Apply 6 changes').waitFor();
+  const key = (k) => p.page.keyboard.press(k);
+  await p.b('Untick all').focus();
+  await key('Tab');
+  assert.equal(await p.focus(), 'lsRow1');
+  await key('Space');
+  assert.equal(await p.page.locator('#lsRow1').isChecked(), false);
+  assert.equal(await p.page.locator('#lsApply').innerText(), 'Apply 5 changes');
+  await key('Tab'); await key('Tab');
+  assert.equal(await p.focus(), 'lsRow3');
+  // Every stop on the way to Apply is a control with a name.
+  const seen = [];
+  for (let i = 0; i < 30 && (await p.focus()) !== 'lsApply'; i++) {
+    seen.push(await p.set(() => { const a = document.activeElement; return (a.getAttribute('aria-label') || (a.labels && a.labels[0] && a.labels[0].textContent) || a.textContent || '').trim(); }));
+    await key('Tab');
+  }
+  assert.equal(await p.focus(), 'lsApply');
+  assert.deepEqual(seen, ['Zoom', 'Copilot', 'Widgets', 'Microsoft Edge: staying on when closed', 'See-through windows and animations', 'Open Debloat', 'Show what is left alone, and why', 'Create a System Restore point first (recommended)']);
+  await p.on('apply', { data: P.v5_apply.data, status: over(P.v5_status, { applyResult: P.v5_apply.data }) });
+  await key('Enter');
+  await p.b('Restart now').waitFor();
+  assert.deepEqual(await p.calls('apply'), [{ ids: P.v4_list.rows.filter((r) => r.ticked && r.name !== 'Spotify').map((r) => r.id), restorePoint: true }]);
+  // The outcome has the focus, and the next stop is the first thing to do.
+  assert.equal(await p.focus(), 'ls-sum__line');
+  await key('Tab');
+  assert.equal(await p.focus(), 'hand-app-copilot');
+  await key('Tab');
+  assert.equal(await p.focus(), 'restart-now');
+});
+
+// ---------------------------------------------------------------------------
+// View 6: after the restart
+// ---------------------------------------------------------------------------
+for (const [tone, theme] of TONES) {
+  it('view 6 (' + tone + '): picked up after the restart, did the changes take, and the after reading', async (t) => {
+    const p = await boot(t, { theme, status: S_AFTER });
+    await p.job();
+    await p.open();
+    await p.b('Take the after reading').waitFor();
+    let text = await p.text();
+    has(text, /Tune-up for ticket 48213 was picked up where it left off: step 17 of 17\./);
+    has(text, /Did the changes take effect\? Checked after the restart Yes: Spotify and Steam did not start Yes: Widgets is not running No: Edge is still running in the background/);
+    assert.equal(await p.page.locator('#lsBody .ls-checks li.is-no').count(), 1);
+    assert.equal((await p.stepper())[3], 'is-now:After reading, this stage');
+    assert.deepEqual(await p.calls('startReading'), []);
+    await p.on('startReading', { data: AFTER_SETTLING, status: { reading: AFTER_SETTLING } });
+    await p.b('Take the after reading').click();
+    await p.b('Stop').waitFor();
+    assert.deepEqual(await p.calls('startReading'), ['after']);
+    text = await p.text();
+    has(text, /Tune-up for ticket 48213 was picked up where it left off: step 17 of 17\. Idle reading: after Restarted 4 minutes ago Settling Waiting for the PC to settle: 4 of 10 minutes since sign-in\./);
+    has(text, /Did the changes take effect\?/);
+    assert.equal(await p.page.locator('#lsBody .ls-tile').count(), 0);
+    await p.shot('v6-settling-' + tone);
+    // The after reading is taken: straight to the result.
+    await p.status(S_RESULT);
+    await p.reading(over(EV.done.reading, { which: 'after', head: 'Idle reading: after' }));
+    await p.page.locator('#lsBody table.ls-ba').waitFor();
+    assert.deepEqual(await p.calls('result'), [null]);
+    assert.equal((await p.stepper())[4], 'is-now:Result, this stage');
+  });
+}
+
+// ---------------------------------------------------------------------------
+// View 7: the result
+// ---------------------------------------------------------------------------
+for (const [tone, theme] of TONES) {
+  it('view 7 (' + tone + '): the headline, the table, the small print, what would help more, and the buttons', async (t) => {
+    const p = await boot(t, { theme, status: S_RESULT });
+    await p.job();
+    await p.open();
+    await p.page.locator('#lsBody table.ls-ba').waitFor();
+    const text = await p.text();
+    has(text, /Since it came in \(the whole tune-up\): 0\.7 GB less memory in use with nothing open, and 3 fewer programs starting with Windows\./);
+    has(text, /Memory free with nothing open: 0\.7 GB when it came in, 1\.4 GB now\./);
+    has(text, /Before and after, at idle/);
+    const table = await p.set(() => [...document.querySelectorAll('#lsBody table.ls-ba tr')].map((tr) => [...tr.children].map((c) => c.innerText.replace(/\s+/g, ' ').trim())));
+    assert.deepEqual(table[0], ['READING', 'BEFORE When it came in, 10:10', '', 'AFTER Now, 10:32', 'DIFFERENCE']);
+    assert.deepEqual(table[1], ['Memory in use of 3.9 GB usable', '3.2 GB 82%', '→', '2.5 GB 64%', '0.7 GB less']);
+    assert.deepEqual(table[3], ['Background processes Your copy only', '151', '→', '121', '30 fewer']);
+    assert.deepEqual(table[4], ['Processor', '6%', '→', '6%', 'About the same']);
+    assert.deepEqual(table[6], ['Time to start Your copy only Windows’ own record. Not yet proven dependable.', '2 min 41 s', '→', '2 min 41 s', 'About the same']);
+    assert.equal(table.length, 7);
+    assert.equal(await p.page.locator('#lsBody .ls-mine').count(), 2);
+    assert.equal(await p.page.locator('#lsBody .diff--same').count(), 2);
+    assert.equal(await p.page.locator('#lsBody table.ls-ba th[scope="row"]').count(), 6);
+    has(text, /Both readings are the middle value from three minutes with nothing open, 12 minutes after a restart/);
+    has(text, /Done between the two readings: 5 low-spec changes, McAfee LiveSafe removed, 6 Windows updates installed, 4\.3 GB of junk files cleared\./);
+    assert.equal(await p.page.locator('#lsBody .ls-foot b').first().innerText(), 'Done between the two readings:');
+    has(text, /What would help this PC more Read from this PC\. These are the upgrades to quote\. An SSD in place of the hard disk .* More memory, if this model takes it .* The processor has 2 cores\. Laptop processors can rarely be changed/);
+    assert.equal(await p.page.locator('#lsBody .ls-up').count(), 2);
+    has(text, /Goes on the customer report Leave out Quote an upgrade Read again Put everything back$/);
+    // Opening the tab leaves the focus where the technician put it: on the tab.
+    assert.equal(await p.focus(), 'tab tab--active');
+    await p.shot('v7-result-' + tone);
+
+    // "Quote an upgrade" opens Diagnosis and quote, from the button.
+    await p.set(() => { window.tmDiagnosis = { open: (from) => { window.T.quoted = from.textContent; } }; });
+    await p.b('Quote an upgrade').click();
+    assert.equal(await p.set(() => window.T.quoted), 'Quote an upgrade');
+    // "Leave out" tells main, and the page shows what main then says.
+    const out = over(R_OK, { leaveOut: true, reportToggle: { on: false, label: 'Left out of the customer report', button: 'Put it on the report' } });
+    await p.on('setReport', { data: { leaveOut: true }, status: { leaveOut: true } });
+    await p.set((r) => { window.T.result = r; }, out);
+    await p.b('Leave out').click();
+    await p.b('Put it on the report').waitFor();
+    assert.deepEqual(await p.calls('setReport'), [{ leaveOut: true }]);
+    has(await p.text(), /Left out of the customer report Put it on the report/);
+    assert.equal(await p.focus(), 'report');
+    // "Read again" takes the after reading again.
+    await p.on('startReading', { data: AFTER_SETTLING, status: { reading: AFTER_SETTLING } });
+    await p.b('Read again').click();
+    await p.b('Stop').waitFor();
+    assert.deepEqual(await p.calls('startReading'), ['after']);
+  });
+}
+
+it('by hand the result offers "Add to the report" in main\'s own words', async (t) => {
+  const byHand = over(R_OK, { leaveOut: true, reportToggle: { on: false, label: 'Not on a report', button: 'Add to the report' } });
+  const p = await boot(t, { status: over(S_RESULT, { run: { inJob: false, job: '' }, leaveOut: true }), result: byHand });
+  await p.open();
+  await p.b('Add to the report').waitFor();
+  has(await p.text(), /Not on a report Add to the report Quote an upgrade Read again Put everything back$/);
+  await p.on('setReport', { data: { leaveOut: false }, status: { leaveOut: false } });
+  await p.set((r) => { window.T.result = r; }, over(R_OK, { reportToggle: { on: true, label: 'Ready for the report', button: 'Leave out' } }));
+  await p.b('Add to the report').click();
+  await p.b('Leave out').waitFor();
+  assert.deepEqual(await p.calls('setReport'), [{ leaveOut: false }]);
+  has(await p.text(), /Ready for the report Leave out/);
+});
+
+// ---------------------------------------------------------------------------
+// View 8: two fair readings that are about the same
+// ---------------------------------------------------------------------------
+for (const [tone, theme] of TONES) {
+  it('view 8 (' + tone + '): about the same is said plainly, and no saving is claimed', async (t) => {
+    const p = await boot(t, { theme, status: over(S_RESULT, { run: { inJob: false, job: '' } }), result: R_SAME });
+    await p.open();
+    await p.page.locator('#lsBody table.ls-ba').waitFor();
+    const text = await p.text();
+    has(text, /= Since the before reading: about the same\. Both readings were fair, and no gap was bigger than you get from reading the same PC twice\. No saving is claimed\./);
+    assert.equal(await p.page.locator('#lsBody .ls-sum--ok').count(), 0);
+    assert.equal(await p.page.locator('#lsBody .ls-sum--flat').count(), 1);
+    assert.equal(await p.page.locator('#lsBody .diff').count(), 6);
+    assert.equal(await p.page.locator('#lsBody .diff--same').count(), 6);
+    hasNot(text, /GB less|fewer|What would help this PC more|Quote an upgrade/);
+    has(text, /What else was done in between is not recorded, because no guided job was running\./);
+    has(text, /On the customer’s report then: “Switched off 1 background extra this computer can do without: the news panel\. It can be switched back on; just ask\.” No memory or disk rows\. The upgrade advice still appears\./);
+    await p.shot('v8-same-' + tone);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// View 9: an after reading that would not be fair
+// ---------------------------------------------------------------------------
+for (const [tone, theme] of TONES) {
+  it('view 9 (' + tone + '): no figure anywhere, and three ways on', async (t) => {
+    const p = await boot(t, { theme, status: over(S_AFTER, { reading: UNFAIR }), result: R_NONE });
+    await p.open();
+    await p.b('Finish without figures').waitFor();
+    let text = await p.text();
+    has(text, /No after reading yet: it would not be a fair one\. Windows is installing updates\. While it does, the processor and the disk are busy with the update/);
+    has(text, /No: Windows is installing updates/);
+    has(text, /What you can do Wait Nothing to press\. It takes the reading by itself as soon as the PC is quiet\. .* Trying again: up to 13 minutes left Finish the updates first Let Windows Update finish and restart\. .* Open Windows Update Finish without an after reading The report lists what was changed and shows no before-and-after figures\. It never fills the gap with a guess\. Finish without figures/);
+    // Main sent the readings so far with the event. None of them is on the page.
+    const noFigure = async () => {
+      const now = await p.text();
+      for (const tile of UNFAIR.tiles) for (const part of [tile.value + ' ' + tile.unit, tile.sub]) if (/\d/.test(part)) assert.equal(now.includes(part.trim()), false, part + ' is not shown');
+      hasNot(now, /in use|% busy|GB less|fewer|\d ?%/);
+      assert.equal(await p.page.locator('#lsBody .ls-tile, #lsBody table, #lsBody .num2, #lsBody .ls-meter, #lsBody progress').count(), 0);
+    };
+    // What the customer's report will say then, in main's words.
+    has(text, /Finish without figures On the customer’s report then: “We switched off 6 things this computer does not need\.” The before-and-after rows for memory and the disk are left out\. The upgrade advice still appears\. Did the changes take effect\?/);
+    assert.equal(await p.page.locator('#lsBody button').count(), 2);
+    await noFigure();
+    assert.equal(await p.said(), 'No after reading yet: it would not be a fair one. Windows is installing updates. While it does, the processor and the disk are busy with the update, so the figures would say more about the update than about this PC.');
+    await p.shot('v9-unfair-' + tone);
+    // Still trying two seconds later: nothing is redrawn but the time left.
+    await p.b('Finish without figures').focus();
+    await p.reading(over(UNFAIR, { cause: over(UNFAIR.cause, { trying: 'Trying again: up to 12 minutes left' }) }));
+    has(await p.text(), /Trying again: up to 12 minutes left/);
+    assert.equal(await p.focus(), 'finish');
+    await noFigure();
+    await p.b('Open Windows Update').click();
+    assert.deepEqual(await p.other('sys.open'), ['windows-update']);
+    // Finish without figures: the result lists what was changed and nothing else.
+    await p.on('finishWithoutFigures', { data: R_NONE, status: { stage: 'result', stepper: steps(4), noAfter: true, reading: null, effects: null } });
+    await p.b('Finish without figures').click();
+    await p.b('Put everything back').waitFor();
+    assert.deepEqual(await p.calls('finishWithoutFigures'), [null]);
+    text = await p.text();
+    has(text, /6 changes made\. There is no fair after reading, so no before-and-after figures are shown\./);
+    has(text, /Done on this PC: 6 low-spec changes/);
+    hasNot(text, /Before and after, at idle/);
+    assert.equal(await p.page.locator('#lsBody .ls-tile, #lsBody table, #lsBody .num2, #lsBody .ls-sum--ok').count(), 0);
+    has(text, /Goes on the customer report Leave out .*Take the after reading Put everything back$/);
+    await p.shot('v9-finished-' + tone);
+  });
+}
+
+it('"Read again" that cannot be fair: the reading already taken can be kept', async (t) => {
+  const p = await boot(t, { status: S_CHANGES });
+  await p.open();
+  await p.b('Apply 6 changes').waitFor();
+  const busy = over(UNFAIR, { which: 'before', head: 'Idle reading: before', line: 'No before reading yet: it would not be a fair one.' });
+  await p.on('startReading', { data: busy, status: { reading: busy } });
+  await p.b('Read again').click();
+  await p.b('Stop').waitFor();
+  const text = await p.text();
+  has(text, /No before reading yet: it would not be a fair one\./);
+  has(text, /Keep the reading already taken Stop this try\. The before reading taken earlier stays as it is\. Stop$/);
+  hasNot(text, /Finish without|Go on without|On the customer’s report/);
+  assert.equal(await p.page.locator('#lsBody .ls-tile').count(), 0);
+  await p.on('stopReading', { data: P.v3_stopped.data, status: { reading: P.v3_stopped.data } });
+  await p.b('Stop').click();
+  await p.b('Apply 6 changes').waitFor();
+  has(await p.text(), /The reading was stopped\. No figure was taken\. .*Idle reading: before When it came in · read at 10:10, 12 minutes after a restart Fair reading/);
+});
+
+// ---------------------------------------------------------------------------
+// View 10: put everything back
+// ---------------------------------------------------------------------------
+for (const [tone, theme] of TONES) {
+  it('view 10 (' + tone + '): the question, then what went back and what was left alone', async (t) => {
+    const p = await boot(t, { theme, status: S_RESULT });
+    await p.open();
+    await p.b('Put everything back').waitFor();
+    await p.b('Put everything back').click();
+    const modal = p.page.locator('#tmPromptModal');
+    await modal.waitFor();
+    const q = (await modal.innerText()).replace(/\s+/g, ' ');
+    has(q, /Put everything back\? TM Toolset changed 5 settings on this PC on 29 Dec 2026\. Each one that is still as we left it goes back to how it was before\. Anything Windows or the customer has changed since is left alone and listed\. Removed programs are not part of this\. A restart is needed afterwards\./);
+    has(q, /Cancel Put back 5 settings$/);
+    await p.shot('v10-question-' + tone);
+    // Cancel changes nothing.
+    await modal.getByRole('button', { name: 'Cancel' }).click();
+    await modal.waitFor({ state: 'detached' });
+    assert.deepEqual(await p.calls('putBack'), []);
+    // Yes: main is given the one record id it handed out, and nothing else.
+    await p.on('putBack', { data: P.v10_putBack.data, status: over(P.v10_status, { backResult: P.v10_putBack.data }) });
+    await p.b('Put everything back').click();
+    await modal.waitFor();
+    await modal.getByRole('button', { name: 'Put back 5 settings' }).click();
+    await p.b('Restart now').waitFor();
+    assert.deepEqual(await p.calls('putBack'), [REC]);
+    const text = await p.text();
+    has(text, /3 settings put back\. 1 left as it is\. From the undo record on this PC, made on 29 Dec 2026\. Restart to finish\./);
+    has(text, /Put back 3, each one read back to check Put back Steam Starts with Windows again\. Put back Widgets Back on for all users\./);
+    has(text, /Left as it is 1 Not touched Spotify Changed since we set it: someone has switched it back on in Task Manager\. That is their choice, not ours to undo, so it was left alone\./);
+    has(text, /Already back 1 No change See-through windows and animations Already back as it was, so there was nothing to do\./);
+    has(text, /Restart now Restart later The job carries on when you are ready\.$/);
+    // Drawn as a later visit: no stage strip above it.
+    assert.equal(await p.page.locator('#lsSteps').isVisible(), false);
+    assert.equal(await p.focus(), 'ls-sum__line');
+    assert.equal(await p.said(), '3 settings put back. 1 left as it is.');
+    await p.shot('v10-back-' + tone);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// View 12: a PC that is not low-spec, and a borderline one
+// ---------------------------------------------------------------------------
+for (const [tone, theme] of TONES) {
+  it('view 12 (' + tone + '): not low-spec and borderline both say so, and still offer the reading', async (t) => {
+    const p = await boot(t, { theme, status: S_FINE });
+    await p.open();
+    await p.b('Take the before reading').waitFor();
+    let text = await p.text();
+    has(text, /This PC is not low-spec No reading is “Low” or “Borderline”\. The tab still lets you take a reading\. See why/);
+    assert.equal(await p.page.locator('#lsBody .ls-whyline--fine').count(), 1);
+    await p.b('See why').click();
+    has((await p.page.locator('#lsWhy').innerText()).replace(/\s+/g, ' '), /Fine Memory 16 GB fitted, 15\.8 GB usable\./);
+    await p.shot('v12-fine-' + tone);
+    await p.status(S_BORDER);
+    await p.page.locator('.tab[data-tab="privacy"]').click();
+    await p.open();
+    await p.page.waitForFunction(() => /borderline/.test(document.getElementById('lsBody').innerText));
+    text = await p.text();
+    has(text, /This PC is borderline Borderline: 8 GB of memory\. See why/);
+    assert.equal(await p.page.locator('#lsBody .ls-whyline--fine').count(), 0);
+    await p.b('See why').click();
+    has((await p.page.locator('#lsWhy').innerText()).replace(/\s+/g, ' '), /No reading is “Low”\. This PC has one “Borderline”, so the low-spec steps are offered, not added\./);
+    await p.shot('v12-borderline-' + tone);
+  });
+}
+
+it('"See why" from the job list opens the readings in this tab', async (t) => {
+  const p = await boot(t);
+  await p.open();
+  assert.equal(await p.page.locator('#lsWhy').isVisible(), false);
+  await p.set(() => window.dispatchEvent(new CustomEvent('tm-lowspec-why')));
+  assert.equal(await p.page.locator('#lsWhy').isVisible(), true);
+  assert.equal(await p.b('See why').getAttribute('aria-expanded'), 'true');
+});
+
+// ---------------------------------------------------------------------------
+// Text from the PC, Customer view, TM Rescue
+// ---------------------------------------------------------------------------
+it('a program name full of markup is shown as text on every screen it reaches', async (t) => {
+  const list = clone(P.v4_list);
+  list.rows[0].name = EVIL; list.rows[0].what = EVIL; list.rows[0].loses = EVIL; list.rows[2].check = EVIL;
+  list.notOffered = [EVIL + ': not offered. ' + EVIL]; list.leftOn = 'Left switched on: ' + EVIL + '.';
+  const applied = clone(P.v5_apply.data);
+  applied.changed[0].name = EVIL; applied.changed[0].text = EVIL; applied.notChanged[0].name = EVIL; applied.notChanged[0].text = EVIL;
+  const back = clone(P.v10_putBack.data);
+  back.back[0].name = EVIL; back.left[0].name = EVIL; back.left[0].text = EVIL;
+  const p = await boot(t, { status: S_CHANGES, list });
+  await p.open();
+  await p.b('Apply 6 changes').waitFor();
+  assert.equal(await p.page.locator('label[for="lsRow1"]').innerText(), EVIL);
+  has(await p.text(), /<img src=x onerror="window\.pwned=1"><b>Bold<\/b> Helper: not offered\./);
+  await p.clean();
+  await p.on('apply', { data: applied, events: [{ type: 'apply', line: { time: '10:12:00', text: EVIL + ': start-up switched off. Read back: off', state: 'ok' }, progress: { done: 1, of: 6 } }], status: over(P.v5_status, { applyResult: applied }) });
+  await p.b('Apply 6 changes').click();
+  await p.b('Restart now').waitFor();
+  assert.equal(await p.page.locator('#lsBody .scard__label').first().innerText(), EVIL);
+  await p.clean();
+  await p.on('putBack', { data: back, status: over(P.v10_status, { stage: 'result', backResult: back, applied: S_RESULT.applied }) });
+  await p.b('Put everything back').click();
+  await p.page.locator('#tmPromptModal').getByRole('button', { name: 'Put back 5 settings' }).click();
+  await p.page.waitForFunction(() => /settings put back/.test(document.getElementById('lsBody').innerText));
+  assert.equal(await p.page.locator('#lsBody .scard__label').first().innerText(), EVIL);
+  await p.clean();
+  assert.equal(await p.set(() => window.pwned), undefined);
+});
+
+it('Customer view: the tab is not shown and this file asks main nothing', async (t) => {
+  const p = await boot(t, { status: S_CHANGES });
+  await p.open();
+  await p.b('Apply 6 changes').waitFor();
+  const before = (await p.all()).length;
+  await p.page.locator('.tab[data-tab="overview"]').click();
+  assert.equal(await p.set(() => window.tmPresent.set(true, 'overview')), true);
+  assert.equal(await p.page.locator('.tab[data-tab="lowspec"]').isVisible(), false);
+  assert.equal(await p.panel.isVisible(), false);
+  // Even if the panel were un-hidden while the customer is looking, it stays off screen and silent.
+  await p.set(() => { document.getElementById('panel-lowspec').hidden = false; });
+  await p.emit({ type: 'changed' });
+  await p.page.waitForTimeout(150);
+  assert.equal(await p.panel.isVisible(), false);
+  assert.equal((await p.all()).length, before);
+  await p.set(() => { document.getElementById('panel-lowspec').hidden = true; window.tmPresent.leave(); });
+  assert.equal(await p.page.locator('.tab[data-tab="lowspec"]').isVisible(), true);
+});
+
+it('TM Rescue: the tab is hidden, and the panel only says why if it is reached', async (t) => {
+  const p = await boot(t, { status: S_RESCUE, rescue: true });
+  await p.page.waitForFunction(() => document.body.classList.contains('tm-rescue'));
+  assert.equal(await p.page.locator('.tab[data-tab="lowspec"]').isVisible(), false);
+  assert.deepEqual(await p.all(), []);
+  await p.set(() => window.tmSelectTab('lowspec'));
+  await p.page.waitForFunction(() => document.getElementById('lsBody').childElementCount > 0);
+  const text = await p.text();
+  has(text, /Low-spec PC cannot be used here Low-spec PC is not part of TM Rescue\. Start Windows on this PC and open TM Toolset there\.$/);
+  assert.equal(await p.page.locator('#lsBody button, #lsBody input').count(), 0);
+  assert.equal(await p.page.locator('#lsSteps').isVisible(), false);
+  assert.deepEqual(await p.all(), ['onEvent', 'status']);
+  await p.shot('rescue-dark');
+});
+
+it('if this part of the app did not load, the tab says so and what to do', async (t) => {
+  const p = await boot(t, { missing: true });
+  await p.page.locator('.tab[data-tab="lowspec"]').click();
+  await p.page.locator('#lsErr:not([hidden])').waitFor();
+  assert.equal(await p.page.locator('#lsErr').innerText(), 'That did not work. This part of TM Toolset did not load. Close TM Toolset, open it again from the stick, then try once more.');
+});
+
+it('narrow window: nothing runs off the side', async (t) => {
+  const p = await boot(t, { status: S_CHANGES, width: 900 });
+  await p.open();
+  await p.b('Apply 6 changes').waitFor();
+  assert.equal(await p.set(() => { const el = document.getElementById('appMain'); return el.scrollWidth - el.clientWidth; }), 0);
+  await p.shot('v4-choose-narrow-dark');
+  await p.status(S_RESULT);
+  await p.page.locator('.tab[data-tab="privacy"]').click();
+  await p.open();
+  await p.page.locator('#lsBody table.ls-ba').waitFor();
+  assert.equal(await p.set(() => { const el = document.getElementById('appMain'); return el.scrollWidth - el.clientWidth; }), 0);
+  await p.shot('v7-result-narrow-dark');
+});

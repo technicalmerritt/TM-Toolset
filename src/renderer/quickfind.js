@@ -29,6 +29,7 @@
     ['Repairs', 'repairs', null, 'sfc dism chkdsk repair fix windows update network reset'],
     ['Disk Tools', 'disktools', null, 'cleanup junk disk usage space'],
     ['Debloat', 'debloat', null, 'bloatware uninstall remove apps crapware'],
+    ['Low-spec PC', 'lowspec', null, 'low spec slow old small pc 4gb 8gb memory hard disk idle reading before after widgets startup lighten put back'],
     ['Board Repair', 'board', null, 'soldering micro board schematic repair'],
     ['Boot drive', 'bootdrive', null, 'windows iso installer bootable usb stick install media bypassnro local account'],
     ['Boot repair', 'bootrepair', null, 'boot repair bcdboot bcd efi esp boot files bootrec startup repair no bootable device won\'t start medicat'],

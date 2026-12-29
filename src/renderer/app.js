@@ -29,6 +29,7 @@ window.addEventListener('DOMContentLoaded', () => {
     disktools: document.getElementById('panel-disktools'),
     debloat: document.getElementById('panel-debloat'),
     privacy: document.getElementById('panel-privacy'),
+    lowspec: document.getElementById('panel-lowspec'),
     parts: document.getElementById('panel-parts'),
     pcbuilder: document.getElementById('panel-pcbuilder'),
     board: document.getElementById('panel-board'),
