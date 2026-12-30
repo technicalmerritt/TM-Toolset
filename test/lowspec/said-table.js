@@ -32,6 +32,22 @@ const afterOn = (f) => {
   const e = f.ev.slice(i + 1).find((x) => x.startsWith('say:') || x.startsWith('sw:'));
   return e && e.startsWith('say:') ? e.slice(4) : 'none';
 };
+// ---- one undo record, in the record-state sweep (f.rec) --------------------------------
+// f.T: the truth of the record's own file at this moment (file, spare, same, trusted, closed).
+// f.E: every question the script asked Windows about the folder and its files, with the answers:
+//   there:<parent|folder|file|spare>:<name>:<yes|no|null>, safe:<yes|no>, ls:ok:<names> | ls:fail, open:<name>:<ok|why>
+const recEv = (f, re) => f.E.some((e) => re.test(e));
+const fileRe = (f, tail) => new RegExp('^open:' + f.id + '\\.json(?:\\.new|\\.old)?:' + tail + '$');
+const listed = (f) => { const e = f.E.filter((x) => x.startsWith('ls:ok:')).pop(); return e === undefined ? null : e.slice(6).split(',').filter(Boolean); };
+// Windows SAID the record is not there: its folder (or the folder that is in) does not exist; or the
+// folder was listed and holds no file of the record's; or the file was looked for by name and Windows
+// said there is none, nor a spare copy.
+const absentRead = (f) => recEv(f, /^there:(?:parent|folder):[^:]*:no$/)
+  || (listed(f) !== null && !listed(f).some((n) => n.startsWith(f.id + '.json')))
+  || (f.E.includes('there:file:' + f.id + '.json:no') && !recEv(f, new RegExp('^there:spare:' + f.id + '\\.json\\.(?:new|old):(?:yes|null)$')));
+// The record's file (or a spare copy) was SEEN on the PC: named when the folder was listed, found when looked for, or opened.
+const presentRead = (f) => (listed(f) !== null && listed(f).some((n) => n.startsWith(f.id + '.json')))
+  || recEv(f, new RegExp('^there:(?:file|spare):' + f.id + '\\.json(?:\\.new|\\.old)?:yes$')) || recEv(f, fileRe(f, '[a-z]+'));
 const FACTS = {
   'nothing': { text: 'an instruction, or a statement about TM Toolset itself: nothing need be read', test: () => true },
   // System Restore
@@ -60,9 +76,23 @@ const FACTS = {
   'freq.unread': { text: 'Windows would not let the one-a-day setting be read the last time it was tried', test: (f) => f.fqLast === 'unread' },
   // the undo record
   'record.open': { text: 'an undo record of this Apply is open on the PC', test: (f) => f.loose || f.recordOpen },
+  'record.saved': { text: 'the undo record of the Apply the stick has noted was read whole from the PC (open, or put back)', test: (f) => f.loose || f.recordOpen || (f.rec === true && f.recordSaved === true) },
   'record.none': { text: 'no undo record of this Apply is open on the PC', test: (f) => f.loose || !f.recordOpen },
   'earlier.there': { text: 'the PC\u2019s records were read and an earlier run\u2019s undo record is open among them', test: (f) => f.earlierThere === true },
-  'earlier.gone': { text: 'the stick says an earlier Apply was not put back, the PC\u2019s records were read, and that record is not among them', test: (f) => f.earlierGone === true },
+  'earlier.unreadable': { text: 'the stick says an earlier Apply was not put back, the PC\u2019s records were read, and that record is not among those that read', test: (f) => f.earlierGone === true },
+  // "Gone" is never concluded from a record that merely did not read: the PC must have SAID it is not there.
+  'earlier.gone': { text: 'the stick says an Apply was not put back; neither its record\u2019s file nor a spare copy is on the PC; and Windows said so (the folder does not exist, or was listed without it, or the file was looked for and is not there)', test: (f) => (f.rec ? !f.T.file && !f.T.spare && absentRead(f) : f.earlierGone === true) },
+  'earlier.damaged': { text: 'the record\u2019s file is on the PC, no longer holds what was saved, and was opened and did not read as a record', test: (f) => f.rec === true && f.T.file && !f.T.same && recEv(f, fileRe(f, '(?!ok$|busy$|owner$|link$)[a-z]+')) },
+  'earlier.unsafe': { text: 'the record is on the PC and was seen there (listed, found by name, or opened), and its folder (or its file) was read as not confirmed administrators-only', test: (f) => f.rec === true && (f.T.file || f.T.spare) && presentRead(f) && (f.E.includes('safe:no') || recEv(f, fileRe(f, '(?:owner|link)'))) },
+  'earlier.open': { text: 'the record was read whole from the PC and is not put back', test: (f) => f.rec === true && f.aOpen === true },
+  'record.busy': { text: 'the record\u2019s file (or a spare copy) is on the PC, and Windows would not open it, or would not say whether it (or its folder) is there, or only the spare copy is there and it did not read', test: (f) => f.rec === true && (f.T.file || f.T.spare) && (recEv(f, fileRe(f, 'busy')) || recEv(f, /^there:(?:parent|folder|file|spare):[^:]*:null$/) || (recEv(f, new RegExp('^there:file:' + f.id + '\\.json:no$')) && recEv(f, new RegExp('^there:spare:' + f.id + '\\.json\\.(?:new|old):yes$')))) },
+  'record.unlooked': { text: 'the record\u2019s file was not opened, and Windows did not say it is not there (the folder would not list, Windows would not say, or the record is past those that are opened)', test: (f) => f.rec === true && !absentRead(f) && !recEv(f, fileRe(f, '[a-z]+')) },
+  'record.notRead': { text: 'the record was not read whole, and Windows did not say it is not there', test: (f) => f.rec === true && !f.aRead && !absentRead(f) },
+  'record.back': { text: 'the record was read whole from the PC, and says it has been put back', test: (f) => f.rec === true && f.T.closed === true && f.aRead === true },
+  'record.goneOrBack': { text: 'Windows said the record is not there, or it was read whole and says it has been put back', test: (f) => f.rec === true && ((!f.T.file && !f.T.spare && absentRead(f)) || (f.T.closed === true && f.aRead === true)) },
+  'store.noNew': { text: 'nothing was written, and the folder was read both times: it does not exist, or its files were listed', test: (f) => f.rec === true && f.noNew === true && (recEv(f, /^there:(?:parent|folder):[^:]*:no$/) || listed(f) !== null) },
+  'store.notWhole': { text: 'the folder was not read whole: it is not confirmed administrators-only, Windows would not list it, or a record file in it was not read', test: (f) => f.rec === true && !recEv(f, /^there:(?:parent|folder):[^:]*:no$/) && (f.E.includes('safe:no') || listed(f) === null || listed(f).some((n) => !f.E.includes('open:' + n + ':ok'))) },
+  'folder.theirs': { text: 'the undo folder, or the folder it is in, is on the PC and was read as not an administrator\u2019s own', test: (f) => f.rec === true && f.T.trusted === false && f.E.includes('safe:no') },
   // settings and keys
   'chosen.same': { text: 'every chosen setting holds what it held before this Apply (each value was read back)', test: (f) => f.loose || f.chosenSame },
   'chosen.changed': { text: 'a chosen setting does not hold what it held before this Apply', test: (f) => f.loose || !f.chosenSame },
@@ -182,8 +212,8 @@ say(/\b0 changes made\./, ['chosen.same'], '0 changes made.');
 say(/\b[1-9]\d* changes? made\./, ['chosen.changed'], '{n} change(s) made.');
 say(/\b\d+ could not be made\./, ['nothing'], '{n} could not be made. (a count; each such row has its own line)');
 say('None of the chosen changes were made.', ['chosen.same']);
-say('The undo record is saved on this PC, and a System Restore point was made at {time}.', ['record.open', 'rp.made']);
-say('The undo record is saved on this PC.', ['record.open']);
+say('The undo record is saved on this PC, and a System Restore point was made at {time}.', ['record.saved', 'rp.made']);
+say('The undo record is saved on this PC.', ['record.saved']);
 say(/The undo record was saved on this PC when the changes were made(?:, and a System Restore point was made at \d\d:\d\d)?\./, ['nothing'], 'The undo record was saved on this PC when the changes were made[, and a System Restore point was made at {time}]. (the stick\u2019s own note of the Apply, where the PC\u2019s records have not been read)');
 say('A System Restore point was made at {time}.', ['rp.made']);
 
@@ -196,16 +226,48 @@ say('Nothing had been changed yet, so every setting you chose is as it was.', ['
 say(/An empty registry key that TM Toolset made for (?:one setting|\d+ settings|it) could not be removed\. It holds nothing and changes nothing\./, ['keys.left'], 'An empty registry key that TM Toolset made for one setting / {n} settings / it could not be removed. It holds nothing and changes nothing.');
 say('A record of it was kept: \u201cPut everything back\u201d tries again.', ['record.open']);
 say('The System Restore point had already been made.', ['rp.made']);
-say(/(?:One setting|\d+ settings) switched off by an earlier run (?:was|were) put back as well, because the undo record for (?:it|them) is no longer on this PC\./, ['earlier.gone'], 'One setting / {n} settings switched off by an earlier run was/were put back as well, because the undo record for it/them is no longer on this PC.');
+say(/(?:One setting|\d+ settings) switched off by an earlier run (?:was|were) put back as well, because TM Toolset could no longer read the undo record for (?:it|them) on this PC\./, ['earlier.unreadable'], 'One setting / {n} settings switched off by an earlier run was/were put back as well, because TM Toolset could no longer read the undo record for it/them on this PC.');
 say('An undo record from an earlier run is still on this PC: \u201cPut everything back\u201d undoes what that run changed.', ['earlier.there']);
 say('Check the Windows drive has free space, press Refresh, then choose again.', ['nothing']);
 say(/TM Toolset put the changes straight back, but Windows would not take (?:this one|these) back: [^.]+\./, ['chosen.changed'], 'TM Toolset put the changes straight back, but Windows would not take this one / these back: <names>.');
 say(/A record of (?:it|them) was kept: press Refresh, then \u201cPut everything back\u201d to try again\./, ['record.open'], 'A record of it/them was kept: press Refresh, then \u201cPut everything back\u201d to try again.');
 say(/No record of (?:it|them) could be kept, so switch (?:it|them) back on by hand in Windows\./, ['record.none'], 'No record of it/them could be kept, so switch it/them back on by hand in Windows.');
 
-// -- an earlier Apply whose undo record has gone (index.js goneText)
-say(/The undo record for (?:the change|the \d+ changes|what) TM Toolset (?:made|changed) on this PC at \d\d:\d\d on \d{1,2} [A-Z][a-z]{2} \d{4} can no longer be found on this PC, so \u201cPut everything back\u201d cannot undo (?:it|them), and TM Toolset cannot tell what is still switched off\. To undo (?:it|them), switch each setting back on by hand in Windows(?:, or use the System Restore point made (?:at \d\d:\d\d|before the changes))?\./,
+// -- changes the stick notes as not put back, whose undo record this PC no longer offers (index.js lostText)
+const NOTED = 'The undo record for (?:the change|the \\d+ changes|what) TM Toolset (?:made|changed) on this PC at \\d\\d:\\d\\d on \\d{1,2} [A-Z][a-z]{2} \\d{4}';
+const BY_HAND = ' To undo (?:it|them), switch each setting back on by hand in Windows(?:, or use the System Restore point made (?:at \\d\\d:\\d\\d|before the changes))?\\.';
+say(new RegExp(NOTED + ' can no longer be found on this PC, so \u201cPut everything back\u201d cannot undo (?:it|them), and TM Toolset cannot tell what is still switched off\\.' + BY_HAND),
   ['earlier.gone'], 'The undo record for the {n} changes TM Toolset made on this PC at {time} on {date} can no longer be found on this PC, so \u201cPut everything back\u201d cannot undo them, and TM Toolset cannot tell what is still switched off. To undo them, switch each setting back on by hand in Windows[, or use the System Restore point made at {time}].');
+say(new RegExp(NOTED + ' is still on this PC, but it has been changed and can no longer be trusted, so \u201cPut everything back\u201d will not use it\\.' + BY_HAND),
+  ['earlier.damaged'], 'The undo record for the {n} changes TM Toolset made on this PC at {time} on {date} is still on this PC, but it has been changed and can no longer be trusted, so \u201cPut everything back\u201d will not use it. To undo them, switch each setting back on by hand in Windows[, or use the System Restore point made at {time}].');
+say(new RegExp(NOTED + ' is still on this PC, but it could have been written by someone other than an administrator, so \u201cPut everything back\u201d will not use it\\.' + BY_HAND),
+  ['earlier.unsafe'], 'The undo record for the {n} changes TM Toolset made on this PC at {time} on {date} is still on this PC, but it could have been written by someone other than an administrator, so \u201cPut everything back\u201d will not use it. To undo them, switch each setting back on by hand in Windows[, or use the System Restore point made at {time}].');
+// -- the status line, where the record is there and did not read, or could not be looked for (index.js applyLine)
+say('TM Toolset could not read it just now (another program may have it open). Press Refresh in a moment.', ['record.busy']);
+say('TM Toolset could not check that it is still there just now. Press Refresh to try again.', ['record.unlooked']);
+
+// -- put back refused before anything is written (index.js putBack: lowspec.ps1 checks the record first)
+say('The undo record can no longer be found on this PC, so TM Toolset cannot put these changes back, and cannot tell what is still switched off. Nothing was put back. To undo them, switch each setting back on by hand in Windows, or use a System Restore point if one was made.', ['earlier.gone']);
+say('TM Toolset could not read the undo record on this PC just now (another program may have it open), so nothing was put back. Wait a moment, then press \u201cPut everything back\u201d again.', ['record.busy']);
+say('The undo record on this PC could have been written by someone other than an administrator, so TM Toolset will not act on it. Nothing was put back. The settings can be switched back by hand in Windows.', ['earlier.unsafe']);
+say('The undo record on this PC has been changed and can no longer be trusted, so nothing was put back. The settings can be switched back by hand in Windows.', ['earlier.damaged']);
+say('That undo record has already been put back, so nothing was changed. Anything switched since then is the customer\u2019s own choice. Press Refresh to see how things are now.', ['record.back']);
+say('That undo record was not found on this PC, or has already been put back. Open Low-spec PC again, then try once more.', ['record.goneOrBack']);
+// -- put back that never answered, or stopped part way (index.js backNoAnswer): what the list read afterwards showed
+const HEARD = '(?:TM Toolset did not hear back from Windows|Putting back stopped with an error part way)';
+say(new RegExp(HEARD + ', so some of the settings may have been put back and some not\\. The undo record is still on this PC: press \u201cPut everything back\u201d again to finish\\. Anything already back is left alone\\.'), ['earlier.open'], '<no answer / an error>, so some of the settings may have been put back and some not. The undo record is still on this PC: press \u201cPut everything back\u201d again to finish. Anything already back is left alone.');
+say(new RegExp(HEARD + ', but the undo record on this PC now says it has been put back\\. TM Toolset did not get the list of what went back, so check it: restart the PC, then press Refresh to see what is switched off now\\.'), ['record.back'], '<no answer / an error>, but the undo record on this PC now says it has been put back. TM Toolset did not get the list of what went back, so check it: restart the PC, then press Refresh to see what is switched off now.');
+say(new RegExp(HEARD + ', and the undo record is no longer on this PC, so TM Toolset cannot tell what was put back\\. Press Refresh to see what is switched off now; anything still off can be switched on by hand in Windows\\.'), ['earlier.gone'], '<no answer / an error>, and the undo record is no longer on this PC, so TM Toolset cannot tell what was put back. Press Refresh to see what is switched off now; anything still off can be switched on by hand in Windows.');
+say(new RegExp(HEARD + ', and TM Toolset could not read the undo record on this PC just now, so it cannot tell what was put back\\. Press Refresh to look again; anything still off can be switched on by hand in Windows\\.'), ['record.notRead'], '<no answer / an error>, and TM Toolset could not read the undo record on this PC just now, so it cannot tell what was put back. Press Refresh to look again; anything still off can be switched on by hand in Windows.');
+// -- the check after a restart (index.js startEffects)
+say('The undo record can no longer be found on this PC, so this was not checked, and who is signed in was not checked either. The changes cannot be put back from here: to undo them, switch each setting back on by hand in Windows, or use a System Restore point if one was made.', ['earlier.gone']);
+say('The undo record on this PC could not be read, so this was not checked, and who is signed in was not checked either.', ['record.notRead']);
+// -- an Apply that never answered, or stopped with an error (index.js noAnswer): what the list read afterwards showed
+say(/(?:TM Toolset did not hear back from Windows\. It|The changes stopped with an error\. TM Toolset) looked again: there is no new undo record on this PC, and TM Toolset changes no setting before that record is saved\./, ['store.noNew'], '<no answer / an error>. It looked again: there is no new undo record on this PC, and TM Toolset changes no setting before that record is saved.');
+say(/(?:TM Toolset did not hear back from Windows|The changes stopped with an error), and TM Toolset could not read the undo records on this PC just now, so it cannot tell whether any of the changes were made\. Press Refresh to look again: if an undo record was started and can be read, Low-spec PC offers \u201cPut everything back\u201d\./, ['store.notWhole'], '<no answer / an error>, and TM Toolset could not read the undo records on this PC just now, so it cannot tell whether any of the changes were made. Press Refresh to look again: if an undo record was started and can be read, Low-spec PC offers \u201cPut everything back\u201d.');
+say('Press Refresh to see how each setting is now, then choose again.', ['nothing']);
+// -- an Apply refused at its first save because of whose the folder is (nothing is ever written before the record)
+say('The folder C:\\ProgramData\\TM Toolset on this PC was not made by an administrator, or is a link to somewhere else, so TM Toolset will not keep undo records in it. Nothing was changed. Look at what is in that folder; if nothing in it is wanted, delete the folder, then try again.', ['folder.theirs', 'apply.nothing']);
 
 // -- put back (index.js putBack)
 say(/\b\d+ settings? put back\.(?: \d+ left as (?:it is|they are)\.)?/, ['nothing'], '{n} setting(s) put back. [{n} left as it is / they are.] (counts; each row has its own line)');
@@ -217,7 +279,7 @@ say('The undo record stays on this PC, so what was left can be put back another 
 // ---- no sentence on these subjects outside the table ----------------------------------
 // What is left of a message once every sentence above is taken out must not
 // speak of any of this.
-const CLAIM = /System Restore|restore point|undo record|\brecord\b|registry key|\bnothing\b|put (?:straight )?back|switched|as it was|left on|still on|\bis on\b|\bis off\b|how often|by hand|changed|Windows (?:would|will|did)/i;
+const CLAIM = /System Restore|restore point|undo record|\brecord\b|registry key|\bnothing\b|put (?:straight )?back|switched|as it was|left on|still on|\bis on\b|\bis off\b|how often|by hand|changed|Windows (?:would|will|did)|no longer|trusted|administrator|could not (?:read|check)|just now/i;
 
 // ---- what MUST be said -----------------------------------------------------------------
 // when(f, w): the case this must be said in. re: what must then be found, in the
@@ -231,6 +293,12 @@ const MUST = [
   { name: 'an undo record of this Apply is open on the PC: \u201cPut everything back\u201d is offered', when: (f, w) => !f.loose && f.recordOpen && w.offered === false },
   { name: 'a chosen setting is still changed and no undo record holds it: the reply says to switch it back by hand', where: 'reply', re: /by hand in Windows/, when: (f) => !f.loose && !f.chosenSame && !f.recordOpen && !f.earlierThere },
   { name: 'an earlier Apply\u2019s undo record has gone and something it changed is still changed: the reply or the status line says the record can no longer be found', re: /can no longer be found on this PC/, when: (f) => f.earlierGone === true && f.earlierLeft === true },
+  // ---- the record-state sweep: one undo record, as the stick's note of changes not put back
+  { name: 'the record is whole on the PC and not put back: \u201cPut everything back\u201d is offered', when: (f, w) => f.rec === true && w.offered === false && (f.T.file || f.T.spare) && f.T.same && f.T.trusted && !f.T.held && !f.T.closed },
+  { name: 'the record\u2019s file (or a spare copy) is on the PC and not put back: pressing \u201cPut everything back\u201d asks the script, which checks it again', when: (f, w) => f.rec === true && w.asked === false && (f.T.file || f.T.spare) && !f.T.closed },
+  { name: 'Windows said the record is not there: the line the status keeps says it can no longer be found, and put back is not offered for it', re: /can no longer be found on this PC/, when: (f, w) => f.rec === true && !w.noteIsB && w.status.length > 0 && !f.T.file && !f.T.spare && absentRead(f) },
+  { name: 'the record is there and does not read as a record: the line the status keeps says it can no longer be trusted', re: /can no longer be trusted/, when: (f, w) => f.rec === true && !w.noteIsB && w.status.length > 0 && FACTS['earlier.damaged'].test(f) },
+  { name: 'the record is there and its folder or file is not confirmed administrators-only: the line the status keeps says so', re: /other than an administrator/, when: (f, w) => f.rec === true && !w.noteIsB && w.status.length > 0 && !f.aRead && FACTS['earlier.unsafe'].test(f) },
 ];
 
 module.exports = { SAID, FACTS, MUST, CLAIM };

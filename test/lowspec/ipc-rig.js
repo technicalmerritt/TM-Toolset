@@ -23,6 +23,9 @@ function rig(over) {
     // refuseWhy: why a refused row was refused. applyRaw: the script's whole answer, in place of the usual one.
     // restoreOn: what Windows says of System Restore (null = it does not say).
     refuseWhy: 'windows', applyRaw: null, restoreOn: true,
+    // store: what the script read of the undo folder (lowspec.ps1 Get-LsRecordStore). The usual
+    // made-up PC: the folder is there, administrators-only, and every file in it is in "records".
+    store: { folder: 'ok', unread: [], more: false },
   }, o.env || {});
   const seen = { events: [], runs: [], plans: [], logs: [], spawned: [], monitorOpen: 0, monitorClosed: 0 };
   let onSample = null;
@@ -42,7 +45,7 @@ function rig(over) {
     ],
     browsers: [{ exe: 'msedge', procs: 6, windows: 0, wsMB: 420 }],
     onedrive: { desktop: true, documents: true, pictures: true }, restore: { on: env.restoreOn, freeGB: 200 }, pendingRestart: false, people: 1,
-    records: env.records, using: [{ id: 'widgets', procs: 2, mb: 150 }],
+    records: env.records, store: env.store, using: [{ id: 'widgets', procs: 2, mb: 150 }],
   });
 
   async function runScript({ scriptArgs, onProgress }) {

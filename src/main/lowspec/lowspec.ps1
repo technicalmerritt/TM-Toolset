@@ -883,16 +883,63 @@ function Repair-LsRecordFile([string]$Id) {
   }
 }
 
+# Is this file or folder there? -> $true, $false, or $null.
+# $false only when Windows itself says there is no such thing. Any other
+# trouble (it will not say, or will not let TM Toolset look) is $null: not
+# known, which is never treated as "not there".
+function Test-LsThere([string]$Path) {
+  try {
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    return [bool]($null -ne $item)
+  } catch {
+    if ($_.Exception -is [System.Management.Automation.ItemNotFoundException]) { return $false }
+    return $null
+  }
+}
+
 # One record by its id. The id is checked, and the file is always inside our
 # folder. A record is only believed when the folder, the folder it is in and the
 # file itself could have been written by nobody but an administrator or Windows.
+# The error says what was READ, because the words on screen go by it:
+#   'missing' Windows says the folder, the folder it is in, or the record's
+#             file is not there (and no spare copy of it is there either)
+#   'folder'  the folders are there, but not confirmed administrators-only
+#   'busy'    the file is there and Windows would not open it, or would not say
+#   'spare'   only a spare copy from a save cut short is there, and it did not read
+#   anything else: the file was opened and is not a record TM Toolset will act on
 function Read-LsRecord([string]$Id, [switch]$FolderChecked) {
   if ($Id -cnotmatch $script:LsIdRe) { return @{ error = 'id' } }
-  if (-not $FolderChecked -and -not (Test-LsFolderSafe)) { return @{ error = 'folder' } }
+  if (-not $FolderChecked -and -not (Test-LsFolderSafe)) {
+    # Not confirmed administrators-only. Is the folder there at all?
+    $dir = Get-LsFolder
+    foreach ($p in @((Split-Path -Parent $dir), $dir)) {
+      $there = Test-LsThere $p
+      if ($null -eq $there) { return @{ error = 'busy' } }
+      if (-not $there) { return @{ error = 'missing' } }
+    }
+    # The folder is there. Is a file of this record in it? Looked for by name
+    # only (nothing in the folder is opened), so that 'folder' always means
+    # "the record is there, in a folder that is not trusted".
+    $known = $true
+    foreach ($tail in @('.json', '.json.new', '.json.old')) {
+      $there = Test-LsThere (Join-Path $dir ($Id + $tail))
+      if ($null -eq $there) { $known = $false } elseif ($there) { return @{ error = 'folder' } }
+    }
+    if ($known) { return @{ error = 'missing' } }
+    return @{ error = 'busy' }
+  }
   $file = Join-Path (Get-LsFolder) ($Id + '.json')
   try { Repair-LsRecordFile $Id } catch { }
-  if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return @{ error = 'missing' } }
-  return (Read-LsRecordFile $file $Id)
+  if (Test-Path -LiteralPath $file -PathType Leaf) { return (Read-LsRecordFile $file $Id) }
+  # No such file, as far as that look went. "Missing" is said only when Windows
+  # says so itself, and when no spare copy of the record is there either.
+  $there = Test-LsThere $file
+  if ($null -eq $there) { return @{ error = 'busy' } }
+  foreach ($spare in @(($file + '.new'), ($file + '.old'))) {
+    $left = Test-LsThere $spare
+    if ($null -eq $left -or $left) { return @{ error = 'spare' } }
+  }
+  return @{ error = 'missing' }
 }
 
 # Does the record read back from the PC describe the very changes about to be
@@ -964,29 +1011,91 @@ function Start-LsRecord($Rec) {
   return @{ record = $back.record }
 }
 
+# Windows only: the record files in our folder (a test stands in for this).
+# -Sure: an error is thrown when Windows will not list the folder, so that
+# "no such file" is never concluded from a list that could not be read.
+function Get-LsRecordFiles([switch]$Sure) {
+  if ($Sure) { return @(Get-ChildItem -LiteralPath (Get-LsFolder) -Filter 'ls-*.json*' -File -Force -ErrorAction Stop) }
+  return @(Get-ChildItem -LiteralPath (Get-LsFolder) -Filter 'ls-*.json*' -File -ErrorAction SilentlyContinue)
+}
+
 # The ids of the records in our folder, newest first (a record left under a
-# spare name by a save that was cut short counts too).
-function Get-LsRecordIds {
+# spare name by a save that was cut short counts too). The 50 newest; with
+# -All, every one, and an error if Windows will not list the folder.
+function Get-LsRecordIds([switch]$All) {
   $ids = @{}
-  foreach ($f in @(Get-ChildItem -LiteralPath (Get-LsFolder) -Filter 'ls-*.json*' -File -ErrorAction SilentlyContinue)) {
+  $files = @()
+  if ($All) { $files = @(Get-LsRecordFiles -Sure) } else { $files = @(Get-LsRecordFiles) }
+  foreach ($f in $files) {
     $m = [regex]::Match([string]$f.Name, '^(ls-[0-9]{8}-[0-9]{6}-[0-9a-f]{4})\.json(\.new|\.old)?$')
     if ($m.Success) { $ids[$m.Groups[1].Value] = $true }
   }
+  if ($All) { return @($ids.Keys | Sort-Object -Descending) }
   return @($ids.Keys | Sort-Object -Descending | Select-Object -First 50)
+}
+
+# What is in the undo folder, as far as it could be READ from this PC. The
+# words on screen go by this, so nothing here is a guess: a record is "not on
+# this PC" only where Windows said its folder is not there, or listed the
+# folder without it.
+#   folder   'none'    Windows says the folder, or the folder it is in, is not there
+#            'ok'      both are there, administrators-only, and the files were listed
+#            'unsafe'  both are there, but not confirmed administrators-only: no
+#                      file in the folder is opened or believed; `unread` names
+#                      (why 'folder') the records that have a file in it
+#            'unread'  Windows would not say whether they are there, or would not list the files
+#   records  every record that read whole, newest first: @(@{ id; at; state; rows })
+#   unread   @(@{ id; why }): a record whose file is there and did not read
+#            (why is Read-LsRecord's word; 'more' = beyond the 50 newest, not opened)
+#   more     there are more files than are named here
+function Get-LsRecordStore {
+  $r = @{ folder = 'unread'; records = @(); unread = @(); more = $false }
+  # A folder somebody else could have written to holds nothing TM Toolset will act on.
+  if (-not (Test-LsFolderSafe)) {
+    # Not confirmed administrators-only. Is it there at all?
+    $dir = Get-LsFolder
+    foreach ($p in @((Split-Path -Parent $dir), $dir)) {
+      $there = Test-LsThere $p
+      if ($null -eq $there) { return $r }
+      if (-not $there) { $r.folder = 'none'; return $r }
+    }
+    $r.folder = 'unsafe'
+    # Which records have a file in it is looked at by NAME only, so that what is
+    # said of a record ("still on this PC" or "not there") was read. Nothing
+    # in the folder is opened, and nothing in it is believed.
+    $names = $null
+    try { $names = @(Get-LsRecordIds -All) } catch { $r.more = $true; return $r }
+    $n = 0
+    foreach ($id in $names) {
+      $n++
+      if ($n -gt 200) { $r.more = $true; break }
+      $r.unread += @{ id = $id; why = 'folder' }
+    }
+    return $r
+  }
+  $ids = $null
+  try { $ids = @(Get-LsRecordIds -All) } catch { return $r }
+  $r.folder = 'ok'
+  $n = 0
+  foreach ($id in $ids) {
+    $n++
+    if ($n -gt 200) { $r.more = $true; break }
+    if ($n -gt 50) { $r.unread += @{ id = $id; why = 'more' }; continue }
+    $x = $null
+    try { $x = Read-LsRecord $id -FolderChecked } catch { $x = @{ error = 'busy' } }
+    if ($null -ne $x -and $x.record) { $r.records += @{ id = $x.record.id; at = $x.record.at; state = $x.record.state; rows = @($x.record.rows).Count } }
+    elseif ($null -eq $x -or [string]$x.error -cne 'missing') {
+      $why = 'busy'
+      if ($null -ne $x -and $x.error) { $why = [string]$x.error }
+      $r.unread += @{ id = $id; why = $why }
+    }
+  }
+  return $r
 }
 
 # Every readable record, newest first: @(@{ id; at; state; rows })
 function Get-LsRecords {
-  $out = @()
-  $dir = Get-LsFolder
-  if (-not (Test-Path -LiteralPath $dir)) { return $out }
-  # A folder somebody else could have written to holds nothing TM Toolset will act on.
-  if (-not (Test-LsFolderSafe)) { return $out }
-  foreach ($id in @(Get-LsRecordIds)) {
-    $r = Read-LsRecord $id -FolderChecked
-    if ($r.record) { $out += @{ id = $r.record.id; at = $r.record.at; state = $r.record.state; rows = @($r.record.rows).Count } }
-  }
-  return $out
+  return @((Get-LsRecordStore).records)
 }
 
 # Every record on this PC that has not been put back, whole, newest first.
@@ -2163,7 +2272,7 @@ function Get-LsList {
   $sid = $u.sid
   $procs = @()
   try { $procs = @(Get-LsProcs) } catch { }
-  $r = [ordered]@{ ok = $true; sid = $sid; build = (Get-LsBuild); managed = (Get-LsManaged); fixed = @(); apps = @(); startup = @(); browsers = @(); onedrive = $null; restore = $null; pendingRestart = (Get-LsPendingRestart); people = (Get-LsPeople); records = @(); using = @() }
+  $r = [ordered]@{ ok = $true; sid = $sid; build = (Get-LsBuild); managed = (Get-LsManaged); fixed = @(); apps = @(); startup = @(); browsers = @(); onedrive = $null; restore = $null; pendingRestart = (Get-LsPendingRestart); people = (Get-LsPeople); records = @(); store = [ordered]@{ folder = 'unread'; unread = @(); more = $false }; using = @() }
   foreach ($f in $script:LsFixed) {
     $state = 'unknown'
     if ($f.scope -eq 'machine' -or $sid) { $state = Get-LsFixedState $f ([string]$sid + '') }
@@ -2184,7 +2293,12 @@ function Get-LsList {
   try { $free = [Math]::Round((Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='" + $env:SystemDrive + "'") -ErrorAction Stop).FreeSpace / 1GB, 1) } catch { }
   # The same judgement Apply uses: "off" only when Windows says off and no restore point exists.
   $r.restore = [ordered]@{ on = (Get-LsRestoreState); freeGB = $free }
-  try { $r.records = @(Get-LsRecords) } catch { }
+  # The undo records, and what was read of their folder (see Get-LsRecordStore).
+  try {
+    $store = Get-LsRecordStore
+    $r.records = @($store.records)
+    $r.store = [ordered]@{ folder = [string]$store.folder; unread = @($store.unread | ForEach-Object { [ordered]@{ id = [string]$_.id; why = [string]$_.why } }); more = [bool]$store.more }
+  } catch { }
   return $r
 }
 

@@ -13,11 +13,12 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { SCRIPT, FAKE, PWSH } = require('./helpers');
-const { rig, REC } = require('./ipc-rig');
+const { rig, restarted, REC, MIN } = require('./ipc-rig');
 const TABLE = require('./said-table');
 
 const DRIVER = path.join(__dirname, 'sweep.ps1');
 const REC_A = 'ls-20261228-090000-00aa';   // an earlier Apply's record (the two-Apply sweep)
+const REC_B = 'ls-20261229-113000-0b0b';   // a second Apply's record (the record-state sweep)
 const tick = async (n) => { for (let i = 0; i < (n || 6); i++) await new Promise((f) => setImmediate(f)); };
 
 // The undo records are written with a flush to the disk each time (as on a real
@@ -228,9 +229,168 @@ function judge(words, f, where) {
   return out;
 }
 
+// ---- the record-state sweep (kind 'rec') ---------------------------------------------
+// One Apply's undo record, in one state (o.state). The REAL script said what it
+// read of the record in that state (o.list: what "list" hands main; o.read:
+// what a put back or the check after a restart is told), made a second Apply
+// in that state (o.a, o.list2), and read the record again once the state had
+// passed (o.list3). Here main is walked through every moment at which it
+// speaks of the record, with exactly those answers, and each sentence is held
+// to the table. v: { rp, n }: the first Apply made a restore point; it made n changes.
+function mapId(o, id) { return id === o.aId ? REC : id === o.bId ? REC_B : id; }
+function mapList(o, L) {
+  const out = { records: (L.records || []).map((x) => Object.assign({}, x, { id: mapId(o, x.id) })) };
+  // (an older lowspec.ps1 hands over no "store" at all)
+  if (L.store) out.store = { folder: L.store.folder, unread: (L.store.unread || []).map((u) => ({ id: mapId(o, u.id), why: u.why })), more: L.store.more };
+  return out;
+}
+const mapEv = (o, ev) => (ev || []).map((e) => e.split(o.aId).join(REC).split(o.bId || '\u0000').join(REC_B));
+function setList(r, o, L) { const m = mapList(o, L); r.env.records = m.records; r.env.store = m.store; }
+// A stand-in PC on which the first Apply has been made (as the stand-in script answers it).
+async function recRig(v) {
+  const r = rig();
+  await r.call('lowspec:list');
+  const first = await r.call('lowspec:apply', { ids: v.n === 1 ? ['edge-bg'] : ['edge-bg', 'app-copilot'], restorePoint: v.rp });
+  if (!first.ok) throw new Error('the first Apply was refused: ' + first.error);
+  return r;
+}
+const runsOf = (r, mode) => r.seen.runs.filter((m) => m === mode).length;
+// What a put back (or the check) is told of the record in this state; null where the record reads.
+const readAnswer = (o) => (o.read ? { ok: false, error: 'record', why: o.read } : o.truth.closed ? { ok: false, error: 'record', why: 'closed' } : null);
+async function seen(r) {
+  await tick();
+  const st = (await r.call('lowspec:status')).data;
+  return { st, line: st.applied && typeof st.applied.line === 'string' ? [st.applied.line] : [], offered: !!(st.waiting && st.waiting.putBack) };
+}
+// -> [{ where, words, ev, truth, x }]: every moment main speaks at, for this case and this variant.
+async function recMoments(o, v) {
+  const out = [];
+  const A = (truth, ev, extra) => Object.assign({ truth, ev: mapEv(o, ev) }, extra || {});
+  const ans = readAnswer(o);
+  // 1. Refresh, in the state: the status line, and whether put back is offered (on the waiting card or in the list).
+  let r = await recRig(v);
+  setList(r, o, o.list);
+  let lst = (await r.call('lowspec:list')).data;
+  let s1 = await seen(r);
+  out.push(A(o.truth, o.listEv, { where: 'after Refresh', words: { ok: true, reply: [], log: [], status: s1.line, offered: s1.offered || !!(lst && lst.putBack) } }));
+  // 2. "Put everything back" pressed (the page still has the record's id, offered or not).
+  if (ans) {
+    r.env.putback = () => ans;
+    const n0 = runsOf(r, 'putback');
+    const res = await r.call('lowspec:putBack', { recordId: REC });
+    const asked = runsOf(r, 'putback') > n0;
+    s1 = await seen(r);
+    out.push(A(o.truth, o.listEv.concat(asked ? o.readEv : []), { where: 'put back pressed after Refresh', words: { ok: res.ok, reply: replyTexts(res), log: [], status: s1.line, offered: s1.offered, asked } }));
+  }
+  // 3. Put back pressed, and Windows never answers: main reads the list again (the same state).
+  if (!o.truth.closed) {
+    r = await recRig(v);
+    setList(r, o, o.list);
+    await r.call('lowspec:list');
+    r.env.putback = () => { throw new Error('timed out'); };
+    const n0 = runsOf(r, 'putback');
+    const res = await r.call('lowspec:putBack', { recordId: REC });
+    if (runsOf(r, 'putback') > n0) out.push(A(o.truth, o.listEv, { where: 'put back never answered', words: { ok: res.ok, reply: replyTexts(res), log: [], status: [], offered: true } }));
+  }
+  // 4. After a restart, before any list is read: the check, the status line, and put back pressed from the stick's note.
+  let r0 = await recRig(v);
+  await r0.clock.advance(60 * MIN);
+  r = restarted(r0, Object.assign({ putback: ans ? () => ans : null }, ans && !o.truth.closed ? { checkRaw: () => ans } : {}));
+  await r.call('lowspec:status');
+  s1 = await seen(r);
+  const note = s1.st.effects && typeof s1.st.effects.note === 'string' ? [s1.st.effects.note] : [];
+  out.push(A(o.truth, o.readEv, { where: 'after a restart (no list read yet)', words: { ok: true, reply: note, log: [], status: s1.line, offered: s1.offered } }));
+  if (ans) {
+    const n0 = runsOf(r, 'putback');
+    const res = await r.call('lowspec:putBack', { recordId: REC });
+    const asked = runsOf(r, 'putback') > n0;
+    s1 = await seen(r);
+    out.push(A(o.truth, o.readEv, { where: 'put back pressed after a restart', words: { ok: res.ok, reply: replyTexts(res), log: [], status: s1.line, offered: s1.offered, asked } }));
+  }
+  // 5. A second Apply in the state, as the real script answered it; main reads the list again afterwards.
+  r = await recRig(v);
+  setList(r, o, o.list);
+  await r.call('lowspec:list');
+  r.env.record = REC_B;
+  r.env.applySteps = (o.steps || []).filter((x) => x.c !== 'record');
+  r.env.applyRaw = () => { setList(r, o, o.list2); return withRecord(o.a, REC_B); };
+  let before = r.seen.events.length;
+  let res = await r.call('lowspec:apply', { ids: ['widgets', 'effects'], restorePoint: false });
+  s1 = await seen(r);
+  lst = (await r.call('lowspec:list')).data;
+  // The stick's note is of this Apply when it went through with a record, of the first one otherwise.
+  const noteIsB = res.ok && !!o.bId;
+  out.push(A(o.truth2, o.list2Ev, { where: 'after a second Apply', second: true, words: { ok: res.ok, reply: replyTexts(res), log: logLines(r, before), status: s1.line, offered: s1.offered || !!(lst && lst.putBack), statusOpen: noteIsB ? o.bOpen : undefined, noteIsB } }));
+  // 6. A second Apply that never answers, and one that stops with an error: main reads the list (nothing was written: the same state).
+  for (const kind of ['silent', 'error']) {
+    r = await recRig(v);
+    setList(r, o, o.list);
+    await r.call('lowspec:list');
+    if (kind === 'silent') r.env.applyNoAnswer = 'nothing'; else r.env.applyRaw = { ok: false, error: 'failed' };
+    res = await r.call('lowspec:apply', { ids: ['widgets', 'effects'], restorePoint: false });
+    out.push(A(o.truth, o.listEv, { where: 'a second Apply that ' + (kind === 'silent' ? 'never answered' : 'stopped with an error'), noNew: true, words: { ok: res.ok, reply: replyTexts(res), log: [], status: [], offered: true } }));
+  }
+  // 7. The state has passed (the other program let go, the folder was put right): Refresh.
+  r = await recRig(v);
+  setList(r, o, o.list);
+  await r.call('lowspec:list');
+  setList(r, o, o.list3);
+  lst = (await r.call('lowspec:list')).data;
+  s1 = await seen(r);
+  out.push(A(o.truth3, o.list3Ev, { where: 'after Refresh, once the state had passed', words: { ok: true, reply: [], log: [], status: s1.line, offered: s1.offered || !!(lst && lst.putBack) } }));
+  return out;
+}
+// The facts of one such moment (on top of the usual ones, which are about the second Apply's rows).
+function recFacts(o, m, v) {
+  const second = m.second === true;
+  const t = second ? Object.assign({}, o.t1, { snap: o.v2, keys: o.keys2 }) : Object.assign({}, o.t1, { snap: o.v1, keys: true, sr: o.t0.sr, freq: o.t0.freq, other: o.t0.other, mine: 0 });
+  // The status line speaks of the Apply the stick has noted: after a second Apply that went through, that one.
+  const aRead = m.ev.some((e) => new RegExp('^open:' + REC + '\\.json(?:\\.new|\\.old)?:ok$').test(e));
+  const aOpen = (m.truth.file || m.truth.spare) && m.truth.same && !m.truth.closed && aRead;
+  const f = facts(o, [], [], t, { base: o.v1, original: o.v0, end: o.v0, recordOpen: second && m.words.noteIsB ? o.bOpen : aOpen });
+  f.rec = true; f.E = m.ev; f.T = m.truth; f.id = REC; f.aRead = aRead; f.aOpen = aOpen;
+  f.recordSaved = second && m.words.noteIsB ? o.bOpen : ((m.truth.file || m.truth.spare) && m.truth.same && aRead);
+  f.recordLost = false;
+  f.noNew = m.noNew === true;
+  // The stand-in first Apply made a restore point when it was asked to; the second Apply was not asked.
+  f.rpMade = !!(v && v.rp) && !(second && m.words.noteIsB);
+  return f;
+}
+function recTruthFaults(o) {
+  const out = [];
+  if (o.threw) out.push('the second Apply threw: ' + o.threw);
+  if (!o.unchanged) out.push('READ: reading the list or the record changed a setting');
+  if (o.a && o.a.stopped === 'record' && o.v2 !== o.v1) out.push('RECORD: the second Apply was refused at its first save but something changed');
+  if (o.a && !o.a.stopped && !o.bOpen) out.push('RECORD: the second Apply went through and its record is not open on the PC');
+  // A record that was only out of reach for a while is whole again when the state has passed: everything goes back.
+  const whole = (o.truth3.file || o.truth3.spare) && o.truth3.same;
+  if (whole && !o.endOk) out.push('LATER: the record is whole on the PC, and after every put back the settings are not as they were');
+  if (whole && !o.keysOk) out.push('LATER: the record is whole on the PC, and after every put back the keys are not as they were');
+  if (o.openEnd !== 0) out.push('END: a record is still open after every put back');
+  return out;
+}
+async function checkRec(part, parts, only) {
+  const { cases, total } = runSweep('rec', part, parts, only);
+  const faults = [];
+  let moments = 0;
+  for (const o of cases) {
+    for (const t of recTruthFaults(o)) faults.push('[' + o.key + '] ' + t);
+    if (!o.a) continue;
+    for (const v of [{ rp: false, n: 2 }, { rp: true, n: 1 }]) {
+      for (const m of await recMoments(o, v)) {
+        moments++;
+        const w = m.words;
+        for (const t of judge(w, recFacts(o, m, v), m.where)) faults.push('[' + o.key + (v.rp ? '/rp' : '') + '] ' + t);
+      }
+    }
+  }
+  return { cases: cases.length, total, moments, answers: moments, faults };
+}
+
 // ---- one slice of a sweep, from the made-up PCs to the list of what is wrong -----------
 // -> { cases, total, moments, answers, faults: [text] }
 async function checkSlice(kind, part, parts, only) {
+  if (kind === 'rec') return checkRec(part, parts, only);
   const { cases, total } = runSweep(kind, part, parts, only);
   const aw = cached(applyWords);
   const bw = cached(backWords);
@@ -358,11 +518,12 @@ function truthFaults(o) {
 
 // ---- a test file's one test ---------------------------------------------------------
 // How many cases each sweep holds: a sweep that quietly shrank would prove less.
-const TOTAL = { sr: 7392, lost: 2484, two: 336 };
+const TOTAL = { sr: 7392, lost: 2484, two: 336, rec: 21 };
 const NAMES = {
   sr: 'System Restore sweep (how it was, what the switches do, what Windows says afterwards, the restore points, the one-a-day setting)',
   lost: 'lost-record sweep (the undo record lost at each save, by a full drive or a removed folder, on top of the System Restore cases)',
   two: 'two-Apply sweep (a second Apply on top of a first; the record lost, the folder gone, or the folder removed in between)',
+  rec: 'record-state sweep (an undo record in every state it can be in on the PC: whole, held open, damaged, removed, its folder gone or not administrators-only or not listable, a spare copy only, crowded out, put back; after Refresh, at put back, after a restart, at a second Apply, and when the state has passed)',
 };
 function sliceTest(kind, part, parts) {
   const test = require('node:test');
@@ -386,4 +547,4 @@ function sliceTest(kind, part, parts) {
   });
 }
 
-module.exports = { sliceTest, runSweep, applyWords, backWords, cached, sig, facts, judge, checkSlice, truthFaults, REC_A, TABLE };
+module.exports = { sliceTest, runSweep, applyWords, backWords, cached, sig, facts, judge, checkSlice, checkRec, recMoments, recFacts, mapList, mapEv, truthFaults, REC_A, REC_B, TABLE };

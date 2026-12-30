@@ -118,6 +118,9 @@ function cleanList(raw) {
     pendingRestart: tri(r.pendingRestart),
     people: Number.isInteger(r.people) && r.people >= 0 && r.people < 100 ? r.people : null,
     records: [],
+    // What was READ of the undo folder (lowspec.ps1 Get-LsRecordStore). Anything
+    // the script does not say stays 'unread': not known, never "not there".
+    store: { folder: 'unread', unread: [], more: false },
   };
   if (X.isObj(r.managed)) for (const k of ['domain', 'entra', 'mdm']) out.managed[k] = tri(r.managed[k]);
   for (const f of Array.isArray(r.fixed) ? r.fixed : []) {
@@ -150,6 +153,18 @@ function cleanList(raw) {
     if (X.isObj(rec) && typeof rec.id === 'string' && /^ls-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$/.test(rec.id) && Number.isInteger(rec.at) && ['open', 'back'].includes(rec.state)) {
       out.records.push({ id: rec.id, at: rec.at * 1000, state: rec.state, rows: int(rec.rows, 64) });
     }
+  }
+  if (X.isObj(r.store) && Array.isArray(r.store.unread) && typeof r.store.more === 'boolean' && ['none', 'ok', 'unsafe', 'unread'].includes(r.store.folder)) {
+    // More than fits here, or an entry that is not understood: the list is not whole, and is not treated as whole.
+    let whole = r.store.unread.length <= 200;
+    for (const u of r.store.unread.slice(0, 200)) {
+      if (X.isObj(u) && typeof u.id === 'string' && /^ls-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$/.test(u.id) && typeof u.why === 'string' && /^[a-z]{1,16}$/.test(u.why)) out.store.unread.push({ id: u.id, why: u.why });
+      else whole = false;
+    }
+    // More records than the script hands over (50) is not a whole list either.
+    if (!Array.isArray(r.records) || r.records.length !== out.records.length) whole = false;
+    out.store.folder = r.store.folder;
+    out.store.more = r.store.more === true || !whole;
   }
   return out;
 }

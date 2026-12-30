@@ -40,7 +40,9 @@ function runPs(body, opts) {
   const r = spawnSync(PWSH, ['-NoProfile', '-NonInteractive', '-File', file], {
     encoding: 'utf8',
     env: Object.assign({}, process.env, { TM_LS_TEST_DIR: recDir, DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: '1' }),
-    timeout: 60000,
+    // The longest case (every setting from every state, in undo.test.js) takes 50 to 65 seconds
+    // on the build machine when it is busy: the limit is there to stop a hung script, not to time one.
+    timeout: 110000,
   });
   const line = String(r.stdout || '').split(/\r?\n/).filter((l) => l.startsWith('@@OUT@@')).pop();
   if (!line) throw new Error('PowerShell gave no result.\nstdout: ' + r.stdout + '\nstderr: ' + r.stderr);

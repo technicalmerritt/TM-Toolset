@@ -91,7 +91,47 @@ function register(ipcMain, deps) {
   let band = null;
   let catalogue = null;       // the latest list, with its private id -> target map
   let listRaw = null;
-  let records = null;         // undo records on this PC (null until the list has been read)
+  let records = null;         // undo records on this PC that read whole (null until the list has been read)
+  let folderSeen = null;      // what was read of their folder at the same time (lowspec.ps1 Get-LsRecordStore)
+  // What lowspec.ps1 itself last said of one record when it was asked for it by
+  // name (the check after a restart, or a put back), since that list: { id, why }.
+  let toldOf = null;
+  // The PC's list has been read: everything said of a record from here on goes by it.
+  const tookList = (clean) => { listRaw = clean; records = clean.records; folderSeen = clean.store; toldOf = null; };
+  // lowspec.ps1 looked for this record by name and would not use it: why (its own word).
+  const told = (id, why) => {
+    toldOf = { id, why };
+    // It is not there, or is put back: the list main holds is out of date for it.
+    if (records && why === 'missing') records = records.filter((r) => r.id !== id);
+    if (records && why === 'closed') records = records.map((r) => (r.id === id ? Object.assign({}, r, { state: 'back' }) : r));
+  };
+  // lowspec.ps1's word for a record it would not read -> the state it stands for.
+  const stateOf = (why) => (why === 'missing' ? 'gone' : why === 'closed' ? 'back' : why === 'busy' || why === 'spare' ? 'busy' : why === 'more' ? 'unknown' : why === 'owner' || why === 'link' || why === 'folder' ? 'unsafe' : 'damaged');
+  // What this PC has SAID of one undo record. Nothing here is a guess: 'gone'
+  // only where Windows said the folder is not there, or listed the folder
+  // without the record, or lowspec.ps1 looked for the file and Windows said
+  // there is none. A record that is there and did not read is never 'gone'.
+  //   'open' | 'back'  it read whole, and says this of itself
+  //   'gone'           as above
+  //   'busy'           its file is there and Windows would not open it just now (or only a spare copy of it is there)
+  //   'unsafe'         it is there, in a folder or a file not confirmed administrators-only
+  //   'damaged'        its file is there and does not read as a record
+  //   'unknown'        the PC has not been asked, or would not say
+  function onPc(id) {
+    // Asked for by name since the list was read: that answer is the newest.
+    if (toldOf && toldOf.id === id) return stateOf(toldOf.why);
+    const r = records ? records.find((x) => x.id === id) : null;
+    if (r) return r.state === 'back' ? 'back' : 'open';
+    if (!records || !folderSeen) return 'unknown';
+    if (folderSeen.folder === 'none') return 'gone';
+    // 'unsafe': the folder was listed by name only; a record with a file in it is named, why 'folder'.
+    if (folderSeen.folder !== 'ok' && folderSeen.folder !== 'unsafe') return 'unknown';
+    const u = folderSeen.unread.find((x) => x.id === id);
+    if (!u) return folderSeen.more ? 'unknown' : 'gone';
+    return stateOf(u.why);
+  }
+  // Was the folder read whole, so that "no such record" is something the PC said?
+  const folderWhole = (f) => !!f && (f.folder === 'none' || (f.folder === 'ok' && !f.more));
   let effects = null;         // "Did the changes take effect?" for this start of Windows
   let effectsP = null;
   // Counts up every time the run moves on to other changes (a new apply, a put
@@ -369,16 +409,15 @@ function register(ipcMain, deps) {
     // After the restart: look once at whether the changes took.
     if ((stage === 'after' || stage === 'result') && s.applied && s.applied.record && !effects && !effectsP) startEffects(s.applied.record);
     autoStart(s, stage);
-    const open = records ? records.filter((r) => r.state === 'open') : null;
     const view = reading.view();
     // The stick says changes were made and not put back; the PC, when it has
-    // been read, says whether their undo record is still there.
-    const gone = goneRecord(s);
+    // been read, says what has become of their undo record.
+    const note = noted(s);
     const applied = s.applied ? {
       at: s.applied.at, record: s.applied.record, done: s.applied.done, refused: s.applied.refused, already: s.applied.already,
       restorePoint: s.applied.restorePoint,
       headline: applyHeadline(s.applied.done, s.applied.refused),
-      line: gone ? goneText(gone) : applyLine(s.applied, records !== null),
+      line: note && LOST.includes(note.state) ? lostText(note) : applyLine(s.applied, s.applied.record ? onPc(s.applied.record) : '', note ? note.state : ''),
     } : null;
     return {
       available: true, reason: '',
@@ -402,8 +441,8 @@ function register(ipcMain, deps) {
       waiting: {
         restart: stage === 'restart',
         afterReading: stage === 'after',
-        // null: not looked yet (lowspec:list looks). Else the newest record not yet put back.
-        putBack: open === null ? (stillOpen(s) && !gone ? { id: s.applied.record, at: s.applied.at, date: X.dateText(s.applied.at), count: s.applied.done, state: 'open' } : null) : recordInfo(open[0] || null),
+        // The newest record not yet put back (see offered).
+        putBack: offered(s),
         restartCard: stage === 'restart' ? restartCard(job) : null,
       },
       effects,
@@ -421,12 +460,32 @@ function register(ipcMain, deps) {
     if (refused) s += ' ' + refused + ' could not be made.';
     return s;
   }
-  // seen: the record was seen on this PC (this Apply just saved it, or the PC's
-  // records have been read since). Otherwise only the stick's note says so, and
-  // the line says what the stick knows: that it WAS saved.
-  function applyLine(a, seen) {
+  // seen: what this PC said of the record (onPc). "Is saved on this PC" only
+  // where the record read whole from the PC (this Apply just saved it and read
+  // it back, or the PC's records have been read since and it is among them).
+  // Otherwise only the stick's note says so, and the line says what the stick
+  // knows: that it WAS saved.
+  // waiting: the same word, where the stick notes the changes as not put back
+  // and the PC's records have been read: what was read of the record is added.
+  const RECORD_BUSY = ' TM Toolset could not read it just now (another program may have it open). Press Refresh in a moment.';
+  const RECORD_UNLOOKED = ' TM Toolset could not check that it is still there just now. Press Refresh to try again.';
+  function applyLine(a, seen, waiting) {
     if (!a.record) return a.done ? 'The changes were made.' : 'Nothing was changed. The after reading will show what the rest of the work did.';
-    return (seen === false ? 'The undo record was saved on this PC when the changes were made' : 'The undo record is saved on this PC') + (a.restorePoint && a.restoreAt ? ', and a System Restore point was made at ' + X.clock(a.restoreAt) + '.' : '.');
+    const there = seen === 'open' || seen === 'back';
+    return (there ? 'The undo record is saved on this PC' : 'The undo record was saved on this PC when the changes were made') + (a.restorePoint && a.restoreAt ? ', and a System Restore point was made at ' + X.clock(a.restoreAt) + '.' : '.')
+      + (waiting === 'busy' ? RECORD_BUSY : waiting === 'unknown' && records ? RECORD_UNLOOKED : '');
+  }
+  // What "Put everything back" is offered for: the newest record the PC's list
+  // holds as not put back; failing that, the changes the stick notes as not put
+  // back, unless the PC has said that their record is gone, or is put back.
+  // (A record that is there and did not read is still offered: lowspec.ps1 checks
+  // it again when the button is pressed, and says what it finds.)
+  function offered(s0) {
+    const open = records ? records.filter((r) => r.state === 'open') : [];
+    if (open.length) return recordInfo(open[0]);
+    if (!s0 || !stillOpen(s0)) return null;
+    const st = onPc(s0.applied.record);
+    return st === 'gone' || st === 'back' ? null : { id: s0.applied.record, at: s0.applied.at, date: X.dateText(s0.applied.at), count: s0.applied.done, state: 'open' };
   }
   function restartCard(job) {
     const inJob = !!(job && job.job);
@@ -467,7 +526,7 @@ function register(ipcMain, deps) {
       if (!isObj(raw) || raw.ok !== true || !Array.isArray(raw.rows)) {
         // The script looked for the record and it is not there: said as that, with what to do.
         const missing = isObj(raw) && raw.error === 'record' && raw.why === 'missing';
-        if (missing) missingSeen = recordId;
+        if (isObj(raw) && raw.error === 'record' && typeof raw.why === 'string' && /^[a-z]{1,16}$/.test(raw.why)) told(recordId, raw.why);
         effects = { title: 'Did the changes take effect?', note: missing ? 'The undo record can no longer be found on this PC, so this was not checked, and who is signed in was not checked either. The changes cannot be put back from here: to undo them, switch each setting back on by hand in Windows, or use a System Restore point if one was made.' : 'The undo record on this PC could not be read, so this was not checked, and who is signed in was not checked either.', checks: [], sameUser: null };
         changed();
         return;
@@ -505,8 +564,7 @@ function register(ipcMain, deps) {
     const raw = await ps.run('list');
     const clean = C.cleanList(raw);
     if (!clean) return { ok: false, error: 'TM Toolset could not read this PC\u2019s start-up programs and settings. Close TM Toolset, open it again from the stick, then try once more.' };
-    listRaw = clean;
-    records = clean.records;
+    tookList(clean);
     await readFacts(false);
     const s = await entry(await jobFacts());
     catalogue = C.buildCatalogue(clean, { windows: facts ? facts.windows : (clean.build >= 22000 ? 11 : clean.build >= 10240 ? 10 : null), home: facts ? facts.home : null, managed: facts ? facts.managed.any : false, seen: s.seen, hasBefore: !!s.before });
@@ -545,7 +603,7 @@ function register(ipcMain, deps) {
       restorePoint: c.restorePoint,
       foot: c.foot,
       counts: c.counts,
-      putBack: recordInfo(open[0] || null),
+      putBack: offered(s),
       olderRecords: Math.max(0, open.length - 1),
     };
   }
@@ -636,25 +694,33 @@ function register(ipcMain, deps) {
   // A setting is back as it was, but an empty key TM Toolset made for it would not go.
   const KEY_LEFT = 'An empty registry key that TM Toolset made for it could not be removed. It holds nothing and changes nothing.';
   const KEY_AGAIN = RECORD_STAYS;
-  // An earlier Apply of this run whose undo record can no longer be found on this
-  // PC (the folder was removed, say). Main knows of it only what it already
-  // keeps: the stick's own note that changes were made (when, how many, which
-  // record), and the PC's list of records, read from the PC. It does not know
-  // what the record held or what is still switched off, and does not say.
+  // Changes the stick notes as made and not put back, whose undo record this PC
+  // no longer offers: it can no longer be found (the folder was removed, say),
+  // or it is there and TM Toolset will not act on it. Main knows of them only
+  // what it already keeps: the stick's own note (when, how many, which record),
+  // and what the PC said of that record (onPc). It does not know what the
+  // record held or what is still switched off, and does not say.
   const RECORD_GONE = 'The undo record can no longer be found on this PC, so TM Toolset cannot put these changes back, and cannot tell what is still switched off. Nothing was put back. To undo them, switch each setting back on by hand in Windows, or use a System Restore point if one was made.';
-  let missingSeen = '';       // a record id lowspec.ps1 itself reported as not on this PC
-  function goneRecord(s0) {
+  // The states in which "Put everything back" cannot work as things stand.
+  const LOST = ['gone', 'damaged', 'unsafe'];
+  // -> the stick's note of changes not put back, with what the PC said of their record; or null.
+  function noted(s0) {
     if (!s0 || !stillOpen(s0)) return null;
-    const id = s0.applied.record;
-    const listed = records ? records.some((r) => r.id === id) : null;
-    if (listed === true) return null;
-    if (listed === null && missingSeen !== id) return null;
-    return { at: s0.applied.at, done: s0.applied.done, restorePoint: s0.applied.restorePoint === true, restoreAt: s0.applied.restoreAt };
+    return { state: onPc(s0.applied.record), at: s0.applied.at, done: s0.applied.done, restorePoint: s0.applied.restorePoint === true, restoreAt: s0.applied.restoreAt };
   }
-  function goneText(g) {
+  function goneRecord(s0) {
+    const g = noted(s0);
+    return g && g.state === 'gone' ? g : null;
+  }
+  // g.state: 'gone' | 'damaged' | 'unsafe'.
+  function lostText(g) {
     const n = g.done > 1;
+    const them = n ? 'them' : 'it';
+    const what = g.state === 'gone' ? ' can no longer be found on this PC, so \u201cPut everything back\u201d cannot undo ' + them + ', and TM Toolset cannot tell what is still switched off.'
+      : g.state === 'damaged' ? ' is still on this PC, but it has been changed and can no longer be trusted, so \u201cPut everything back\u201d will not use it.'
+        : ' is still on this PC, but it could have been written by someone other than an administrator, so \u201cPut everything back\u201d will not use it.';
     return 'The undo record for ' + (g.done === 1 ? 'the change' : n ? 'the ' + g.done + ' changes' : 'what') + ' TM Toolset ' + (g.done ? 'made' : 'changed') + ' on this PC at ' + X.clock(g.at) + ' on ' + X.dateText(g.at)
-      + ' can no longer be found on this PC, so \u201cPut everything back\u201d cannot undo ' + (n ? 'them' : 'it') + ', and TM Toolset cannot tell what is still switched off. To undo ' + (n ? 'them' : 'it') + ', switch each setting back on by hand in Windows'
+      + what + ' To undo ' + them + ', switch each setting back on by hand in Windows'
       + (g.restorePoint ? ', or use the System Restore point made ' + (X.isNum(g.restoreAt) ? 'at ' + X.clock(g.restoreAt) : 'before the changes') : '') + '.';
   }
   // The lines of the apply log. Each says only what lowspec.ps1 had read from
@@ -800,7 +866,7 @@ function register(ipcMain, deps) {
         // or System Restore was switched on: that is not "nothing was changed".
         line: (!record && !changedRows.length && (made || keptOn || freqLeft)
           ? 'None of the chosen changes were made.' + (made ? ' A System Restore point was made at ' + X.clock(restoreAt || t) + '.' : '')
-          : applyLine({ record, done: changedRows.length, restorePoint: made, restoreAt: made ? (restoreAt || t) : null })) + (keptOn ? ' ' + srSaid('kept', !!record, false) : '') + (freqLeft ? ' ' + freqSaid(rs, !!record) : '') + (gone ? ' ' + gone : ''),
+          : applyLine({ record, done: changedRows.length, restorePoint: made, restoreAt: made ? (restoreAt || t) : null }, 'open', '')) + (keptOn ? ' ' + srSaid('kept', !!record, false) : '') + (freqLeft ? ' ' + freqSaid(rs, !!record) : '') + (gone ? ' ' + gone : ''),
         changedTitle: 'Changed', changedNote: 'each one read back to check Windows accepted it',
         changed: changedRows, notChanged, already,
         restart: changedRows.length ? restartCard(job) : null,
@@ -850,16 +916,17 @@ function register(ipcMain, deps) {
   }
 
   // The changes an earlier Apply of this run made are noted on the stick as not
-  // put back. Is their undo record still on this PC? The PC is asked (the list
+  // put back. What has become of their undo record? The PC is asked (the list
   // is read again); if it cannot be, the last list read stands. -> the
-  // sentence to add, or ''.
+  // sentence to add where "Put everything back" cannot undo them as things
+  // stand (the record is gone, or will not be acted on), or ''.
   async function earlierGone(s0) {
     if (!s0 || !stillOpen(s0)) return '';
     let fresh = null;
     try { fresh = C.cleanList(await ps.run('list')); } catch { fresh = null; }
-    if (fresh) { listRaw = fresh; records = fresh.records; }
-    const g = goneRecord(s0);
-    return g ? goneText(g) : '';
+    if (fresh) tookList(fresh);
+    const g = noted(s0);
+    return g && LOST.includes(g.state) ? lostText(g) : '';
   }
 
   // The undo record could not be kept part way through (the folder went, or the
@@ -880,7 +947,7 @@ function register(ipcMain, deps) {
     // What is on the PC now is read again, so a record that was kept is offered.
     let fresh = null;
     try { fresh = C.cleanList(await ps.run('list')); } catch { fresh = null; }
-    if (fresh) { listRaw = fresh; records = fresh.records; } else if (record && records) records = [{ id: record, at: now(), state: 'open', rows: stuck.length }].concat(records.filter((r) => r.id !== record));
+    if (fresh) tookList(fresh); else if (record && records) records = [{ id: record, at: now(), state: 'open', rows: stuck.length }].concat(records.filter((r) => r.id !== record));
     changed();
     log('apply', 'failed', 'the undo record could not be kept: put straight back ' + back + ', not put back ' + stuck.length);
     const WHY = 'The undo record could not be kept on this PC part way through: the Windows drive may be full, or the folder C:\\ProgramData\\TM Toolset was removed. ';
@@ -892,11 +959,13 @@ function register(ipcMain, deps) {
     const made = rs.made === true;
     if (made) more.push('The System Restore point had already been made.');
     if (word) more.push(srSaid(word, !!record, false));
-    // A setting an earlier run had switched off, whose own undo record is no
-    // longer on this PC, was put back with the rest (it would otherwise have
-    // been left switched off with no record at all). Said, with the count only.
+    // A setting an earlier run had switched off, whose own undo record
+    // lowspec.ps1 could not read at that moment (it had gone with the folder,
+    // or would not open), was put back with the rest: it would otherwise have
+    // been left switched off with no record TM Toolset could use. Said as what
+    // was read ("could no longer read"), with the count only.
     const also = Number.isInteger(raw.also) && raw.also > 0 ? Math.min(raw.also, 512) : 0;
-    if (also) more.push((also === 1 ? 'One setting' : also + ' settings') + ' switched off by an earlier run ' + (also === 1 ? 'was' : 'were') + ' put back as well, because the undo record for ' + (also === 1 ? 'it' : 'them') + ' is no longer on this PC.');
+    if (also) more.push((also === 1 ? 'One setting' : also + ' settings') + ' switched off by an earlier run ' + (also === 1 ? 'was' : 'were') + ' put back as well, because TM Toolset could no longer read the undo record for ' + (also === 1 ? 'it' : 'them') + ' on this PC.');
     // An earlier run's own record is still on the PC (read just now): what it holds was left exactly as it was.
     const earlier = !!(fresh && records && records.some((r) => r.state === 'open' && r.id !== record));
     if (earlier) more.push('An undo record from an earlier run is still on this PC: \u201cPut everything back\u201d undoes what that run changed.');
@@ -958,7 +1027,9 @@ function register(ipcMain, deps) {
   // have stopped part way, so the PC is looked at before anything is claimed.
   async function noAnswer(kind, s0, restorePoint) {
     const err = kind === 'error';
-    const before = new Set((records || []).map((r) => r.id));
+    // Every record file this PC was known to hold before (read whole or not).
+    const before = new Set((records || []).map((r) => r.id).concat(folderSeen ? folderSeen.unread.map((u) => u.id) : []));
+    const wholeBefore = folderWhole(folderSeen);
     catalogue = null;
     let fresh = null;
     try { fresh = C.cleanList(await ps.run('list')); } catch { fresh = null; }
@@ -966,12 +1037,18 @@ function register(ipcMain, deps) {
     if (!fresh) {
       return { ok: false, error: (err ? 'The changes stopped with an error, and TM Toolset cannot tell whether any of them were made.' : 'TM Toolset did not hear back from Windows, so it cannot tell whether the changes were made.') + ' Close TM Toolset and open it again from the stick: if anything was changed, Low-spec PC offers \u201cPut everything back\u201d.' };
     }
-    listRaw = fresh;
-    records = fresh.records;
+    tookList(fresh);
     changed();
-    // An earlier Apply of this run whose record is not in the list just read.
-    const g = goneRecord(s0);
-    const GONE = g ? ' ' + goneText(g) : '';
+    // An earlier Apply of this run whose record the list just read does not offer.
+    const g = noted(s0);
+    const GONE = g && LOST.includes(g.state) ? ' ' + lostText(g) : '';
+    // "New" and "no new record" are only said where the folder was read whole
+    // both times: a record that is there and would not open, or a folder
+    // Windows would not list, is not "no record".
+    const unreadNew = folderSeen.unread.some((u) => !before.has(u.id));
+    if (!wholeBefore || !folderWhole(folderSeen) || unreadNew) {
+      return { ok: false, error: (err ? 'The changes stopped with an error' : 'TM Toolset did not hear back from Windows') + ', and TM Toolset could not read the undo records on this PC just now, so it cannot tell whether any of the changes were made. Press Refresh to look again: if an undo record was started and can be read, Low-spec PC offers \u201cPut everything back\u201d.' + GONE };
+    }
     const made = records.find((r) => r.state === 'open' && !before.has(r.id));
     if (made) {
       return { ok: false, error: (err ? 'The changes stopped with an error part way, so some of them may have been made.' : 'TM Toolset did not hear back from Windows, so some of the changes may have been made.') + ' The undo record is on this PC. Press Refresh to see what is switched off now, or \u201cPut everything back\u201d to undo it.' + GONE };
@@ -989,15 +1066,18 @@ function register(ipcMain, deps) {
     if (!onlyKeys(args, ['recordId']) || typeof args.recordId !== 'string' || !RECORD_ID.test(args.recordId)) return { ok: false, error: NOT_UNDERSTOOD };
     if (busy || reading.active()) return { ok: false, error: reading.active() ? 'An idle reading is under way. Wait for it to finish, or stop it, then put the changes back.' : BUSY };
     // Only a record main itself has seen on this PC, and only one that is still
-    // open. Where the PC's records have been read, they decide; before that, the
-    // stick's own note of the last changes does (and not once they are put back).
+    // open: one the PC's list holds as not put back, or the one the stick notes
+    // as not put back, unless the PC has said that it is gone or is put back.
+    // (The stick's own record is still tried where it is there and did not read
+    // when the list was taken, or where the PC has not been asked: lowspec.ps1
+    // checks it again, and says what it finds.)
     const s0 = await store.get();
-    const known = records
-      ? records.some((r) => r.id === args.recordId && r.state === 'open')
-      : !!(s0.applied && s0.applied.record === args.recordId && stillOpen(s0));
+    const mine = !!(s0.applied && s0.applied.record === args.recordId && stillOpen(s0));
+    const st = onPc(args.recordId);
+    const known = st === 'open' || (mine && st !== 'gone' && st !== 'back');
     if (!known) {
-      // The record the stick notes as not put back, and it is not among the PC's records: gone, said as that.
-      if (s0.applied && s0.applied.record === args.recordId && goneRecord(s0)) return { ok: false, error: RECORD_GONE };
+      // The record the stick notes as not put back, and the PC says it is not there: gone, said as that.
+      if (mine && st === 'gone') return { ok: false, error: RECORD_GONE };
       return { ok: false, error: 'That undo record was not found on this PC, or has already been put back. Open Low-spec PC again, then try once more.' };
     }
     busy = 'putback';
@@ -1009,19 +1089,13 @@ function register(ipcMain, deps) {
         const why = isObj(raw) && typeof raw.why === 'string' ? raw.why : '';
         const err = isObj(raw) && typeof raw.error === 'string' ? raw.error : '';
         // Refused before anything was written: the script checks the record first.
-        if (err === 'record' && why === 'missing') {
-          // The record has gone: what it held, and what is still switched off, is not known.
-          missingSeen = args.recordId;
-          if (records) records = records.filter((r) => r.id !== args.recordId);
-          changed();
-          return { ok: false, error: RECORD_GONE };
-        }
-        if (err === 'record' && why === 'closed') {
-          if (records) records = records.map((r) => (r.id === args.recordId ? Object.assign({}, r, { state: 'back' }) : r));
-          changed();
-          return { ok: false, error: 'That undo record has already been put back, so nothing was changed. Anything switched since then is the customer\u2019s own choice. Press Refresh to see how things are now.' };
-        }
-        if (err === 'record' && why === 'busy') return { ok: false, error: 'The undo record on this PC is in use by another program, so nothing was put back. Wait a moment, then press \u201cPut everything back\u201d again.' };
+        // What it said of the record is kept, so the status line says the same from here on.
+        if (err === 'record' && /^[a-z]{1,16}$/.test(why)) { told(args.recordId, why); changed(); }
+        // The record has gone: what it held, and what is still switched off, is not known.
+        if (err === 'record' && why === 'missing') return { ok: false, error: RECORD_GONE };
+        if (err === 'record' && why === 'closed') return { ok: false, error: 'That undo record has already been put back, so nothing was changed. Anything switched since then is the customer\u2019s own choice. Press Refresh to see how things are now.' };
+        // The file is there and Windows would not open it (or only a spare copy of it is there, and that did not read).
+        if (err === 'record' && (why === 'busy' || why === 'spare')) return { ok: false, error: 'TM Toolset could not read the undo record on this PC just now (another program may have it open), so nothing was put back. Wait a moment, then press \u201cPut everything back\u201d again.' };
         if (err === 'record' && (why === 'folder' || why === 'owner' || why === 'link')) return { ok: false, error: 'The undo record on this PC could have been written by someone other than an administrator, so TM Toolset will not act on it. Nothing was put back. The settings can be switched back by hand in Windows.' };
         if (err === 'record') return { ok: false, error: 'The undo record on this PC has been changed and can no longer be trusted, so nothing was put back. The settings can be switched back by hand in Windows.' };
         // Refused before the script looked at the PC at all.
@@ -1067,6 +1141,8 @@ function register(ipcMain, deps) {
       const t = now();
       const at = Number.isInteger(raw.at) ? raw.at * 1000 : null;
       await store.update((s) => { if (s.applied && s.applied.record === args.recordId) s.back = { at: t, back: back.length, left: left.length, open: again }; });
+      // The script read the record and worked from it: anything it said of it before is out of date.
+      if (toldOf && toldOf.id === args.recordId) toldOf = null;
       if (records && !again) records = records.map((r) => (r.id === args.recordId ? Object.assign({}, r, { state: 'back' }) : r));
       catalogue = null;
       dropEffects();
@@ -1108,8 +1184,7 @@ function register(ipcMain, deps) {
       changed();
       return { ok: false, error: HEARD + ', so it cannot tell whether the settings were put back. Close TM Toolset and open it again from the stick: if anything is still to put back, Low-spec PC offers \u201cPut everything back\u201d again.' };
     }
-    listRaw = fresh;
-    records = fresh.records;
+    tookList(fresh);
     const rec = records.find((r) => r.id === recordId) || null;
     if (rec && rec.state === 'open') {
       changed();
@@ -1124,6 +1199,8 @@ function register(ipcMain, deps) {
       return { ok: false, error: HEARD + ', but the undo record on this PC now says it has been put back. TM Toolset did not get the list of what went back, so check it: restart the PC, then press Refresh to see what is switched off now.' };
     }
     changed();
+    // "No longer on this PC" only where the PC said so; a record that is there and did not read is said as that.
+    if (onPc(recordId) !== 'gone') return { ok: false, error: HEARD + ', and TM Toolset could not read the undo record on this PC just now, so it cannot tell what was put back. Press Refresh to look again; anything still off can be switched on by hand in Windows.' };
     return { ok: false, error: HEARD + ', and the undo record is no longer on this PC, so TM Toolset cannot tell what was put back. Press Refresh to see what is switched off now; anything still off can be switched on by hand in Windows.' };
   }
 

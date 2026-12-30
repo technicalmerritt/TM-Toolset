@@ -158,7 +158,7 @@ test('4. the folder goes during the second Apply, taking both records: the reply
   const { o, w } = await oneCase('two', 'h2/False/gone+full/False/2');
   assert.strictEqual(o.a.stopped, 'lost');
   assert.strictEqual(o.aThere, false);
-  assert.match(w.reply[0], /so every setting you chose is as it was\. One setting switched off by an earlier run was put back as well, because the undo record for it is no longer on this PC\./);
+  assert.match(w.reply[0], /so every setting you chose is as it was\. One setting switched off by an earlier run was put back as well, because TM Toolset could no longer read the undo record for it on this PC\./);
   assert.match(w.reply[0], GONE);
   assert.doesNotMatch(w.reply[0], /nothing is changed now/);
   assert.match(w.status.join('\n'), GONE, 'and the line the status keeps says it too');
@@ -196,4 +196,95 @@ test('4. the record is found to be gone before a second Apply: the status says s
   s = (await r.call('lowspec:status')).data;
   assert.match(s.applied.line, LINE, 'and from then on the status says so');
   assert.ok(!(s.waiting && s.waiting.putBack));
+});
+
+// ---- 5. "can no longer be found" is said only where the PC said the record is not there ----
+// The record is put in each state on the made-up Windows, the REAL lowspec.ps1 reads it
+// (sweep.ps1 -Kind rec), and the real message code is walked through with those answers.
+let recCases = null;
+const recCase = (state) => {
+  if (!recCases) recCases = L.runSweep('rec', 0, 1, '').cases;
+  const o = recCases.find((c) => c.state === state);
+  assert.ok(o, 'the record-state sweep has the state ' + state);
+  return o;
+};
+const momentsOf = async (state) => {
+  const o = recCase(state);
+  const m = await L.recMoments(o, { rp: false, n: 2 });
+  return { o, at: (where) => { const x = m.find((y) => y.where === where); assert.ok(x, 'no moment: ' + where); return x.words; } };
+};
+const NOT_FOUND = /can no longer be found|no longer on this PC|was not found on this PC/;
+const all = (w) => w.reply.concat(w.status).join(' ');
+
+test('5. the undo record is held open by another program: nothing says it cannot be found, put back stays offered and asks the script, and says to wait', { skip }, async () => {
+  const { o, at } = await momentsOf('held');
+  assert.strictEqual(o.read, 'busy');
+  assert.deepStrictEqual(o.list.store, { folder: 'ok', unread: [{ id: o.aId, why: 'busy' }], more: false }, 'the list names the record as there and not read');
+  let w = at('after Refresh');
+  assert.strictEqual(w.status[0], 'The undo record was saved on this PC when the changes were made. TM Toolset could not read it just now (another program may have it open). Press Refresh in a moment.');
+  assert.strictEqual(w.offered, true);
+  w = at('put back pressed after Refresh');
+  assert.strictEqual(w.asked, true, 'the script is asked: it checks the record again');
+  assert.deepStrictEqual(w.reply, ['TM Toolset could not read the undo record on this PC just now (another program may have it open), so nothing was put back. Wait a moment, then press \u201cPut everything back\u201d again.']);
+  assert.strictEqual(w.offered, true);
+  for (const where of ['after Refresh', 'put back pressed after Refresh', 'put back never answered', 'after a restart (no list read yet)', 'put back pressed after a restart', 'after a second Apply', 'a second Apply that never answered', 'a second Apply that stopped with an error']) assert.doesNotMatch(all(at(where)), NOT_FOUND, where);
+  // The other program lets go: the record reads, and everything goes back.
+  w = at('after Refresh, once the state had passed');
+  assert.deepStrictEqual([w.status[0], w.offered], ['The undo record is saved on this PC.', true]);
+  assert.deepStrictEqual([o.pb.map((p) => p.who + ':' + p.a.ok), o.endOk], [['B:true', 'A:true'], true]);
+});
+
+test('5. the undo record is damaged (overwritten, or cut short): it is said to be still on the PC and no longer trusted, never "cannot be found"', { skip }, async () => {
+  for (const state of ['garbage', 'cut']) {
+    const { o, at } = await momentsOf(state);
+    assert.strictEqual(o.read, 'json');
+    const LINE = /^The undo record for the 2 changes TM Toolset made on this PC at \d\d:\d\d on \d{1,2} [A-Z][a-z]{2} \d{4} is still on this PC, but it has been changed and can no longer be trusted, so \u201cPut everything back\u201d will not use it\. To undo them, switch each setting back on by hand in Windows\.$/;
+    assert.match(at('after Refresh').status[0], LINE);
+    let w = at('put back pressed after Refresh');
+    assert.strictEqual(w.asked, true);
+    assert.deepStrictEqual(w.reply, ['The undo record on this PC has been changed and can no longer be trusted, so nothing was put back. The settings can be switched back by hand in Windows.']);
+    w = at('after a second Apply');
+    assert.strictEqual(w.ok, true);
+    assert.match(w.reply[1], /^The undo record is saved on this PC\. The undo record for the 2 changes TM Toolset made on this PC at .* is still on this PC, but it has been changed and can no longer be trusted/);
+    for (const where of ['after Refresh', 'put back pressed after Refresh', 'after a restart (no list read yet)', 'put back pressed after a restart', 'after a second Apply', 'a second Apply that never answered']) assert.doesNotMatch(all(at(where)), NOT_FOUND, state + ': ' + where);
+  }
+});
+
+test('5. the folder of undo records is no longer administrators-only: it is said as that, never "cannot be found", and the record is used again once the folder is put right', { skip }, async () => {
+  const { o, at } = await momentsOf('folder-theirs');
+  assert.strictEqual(o.read, 'folder');
+  // The folder is listed by name only (nothing in it is opened): the record is named as there.
+  assert.deepStrictEqual(o.list.store, { folder: 'unsafe', unread: [{ id: o.aId, why: 'folder' }], more: false });
+  const LINE = /^The undo record for the 2 changes TM Toolset made on this PC at \d\d:\d\d on \d{1,2} [A-Z][a-z]{2} \d{4} is still on this PC, but it could have been written by someone other than an administrator, so \u201cPut everything back\u201d will not use it\. To undo them, switch each setting back on by hand in Windows\.$/;
+  assert.match(at('after Refresh').status[0], LINE);
+  let w = at('put back pressed after Refresh');
+  assert.strictEqual(w.asked, true);
+  assert.deepStrictEqual(w.reply, ['The undo record on this PC could have been written by someone other than an administrator, so TM Toolset will not act on it. Nothing was put back. The settings can be switched back by hand in Windows.']);
+  // A second Apply is refused at its first save (nothing is changed), and says whose the folder is.
+  w = at('after a second Apply');
+  assert.strictEqual(w.ok, false);
+  assert.match(w.reply[0], /^The folder C:\\ProgramData\\TM Toolset on this PC was not made by an administrator.* Nothing was changed\./);
+  assert.strictEqual(o.v2, o.v1, 'and nothing was changed');
+  for (const where of ['after Refresh', 'put back pressed after Refresh', 'after a restart (no list read yet)', 'put back pressed after a restart', 'after a second Apply', 'a second Apply that never answered']) assert.doesNotMatch(all(at(where)), NOT_FOUND, where);
+  w = at('after Refresh, once the state had passed');
+  assert.deepStrictEqual([w.status[0], w.offered, o.endOk], ['The undo record is saved on this PC.', true, true]);
+});
+
+test('5. the record really is gone (its file, its folder, or the folder that is in; or its file from a folder that is no longer administrators-only): Windows said so, and only then is "can no longer be found" said', { skip }, async () => {
+  for (const state of ['file-removed', 'folder-removed', 'parent-removed', 'folder-theirs-gone']) {
+    const { o, at } = await momentsOf(state);
+    // Asked for by name, the script says "missing" for all of them (a removed folder used to be answered as "not administrators-only").
+    assert.strictEqual(o.read, 'missing', state);
+    assert.strictEqual(o.list.store.folder, state === 'file-removed' ? 'ok' : state === 'folder-theirs-gone' ? 'unsafe' : 'none');
+    assert.deepStrictEqual(o.list.store.unread, []);
+    let w = at('after Refresh');
+    assert.match(w.status[0], /can no longer be found on this PC, so \u201cPut everything back\u201d cannot undo them/);
+    assert.strictEqual(w.offered, false);
+    w = at('put back pressed after Refresh');
+    assert.strictEqual(w.asked, false, 'the PC has said it is not there: the script is not asked again');
+    // Before any list is read (after a restart), the script is asked, and says the same.
+    w = at('after a restart (no list read yet)');
+    assert.match(w.reply[0], /^The undo record can no longer be found on this PC, so this was not checked/);
+    assert.match(w.status[0], /can no longer be found on this PC/);
+  }
 });

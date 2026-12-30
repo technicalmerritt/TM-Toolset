@@ -214,6 +214,25 @@ test('what the script says is cleaned: junk rows, odd places and over-long names
   assert.strictEqual(C.cleanList({ ok: false, error: 'windows' }), null);
 });
 
+test('what was read of the undo folder: taken only as the script says it, and anything not understood makes the list "not whole" (never "not there")', () => {
+  const A = 'ls-20261229-104500-0a1b';
+  const B = 'ls-20261229-104500-0a1c';
+  const store = (over, records) => C.cleanList(raw(Object.assign({ records: records || [] }, over))).store;
+  // An older script, or an answer that says nothing of the folder: not read.
+  assert.deepStrictEqual(store({}), { folder: 'unread', unread: [], more: false });
+  assert.deepStrictEqual(store({ store: { folder: 'gone', unread: [], more: false } }), { folder: 'unread', unread: [], more: false });
+  assert.deepStrictEqual(store({ store: { folder: 'ok', unread: 'none', more: false } }), { folder: 'unread', unread: [], more: false });
+  // As the script says it.
+  assert.deepStrictEqual(store({ store: { folder: 'none', unread: [], more: false } }), { folder: 'none', unread: [], more: false });
+  assert.deepStrictEqual(store({ store: { folder: 'ok', unread: [{ id: A, why: 'busy' }, { id: B, why: 'json', extra: 'C:\\Users\\Alex Rowan' }], more: false } }),
+    { folder: 'ok', unread: [{ id: A, why: 'busy' }, { id: B, why: 'json' }], more: false });
+  // An entry that is not a record id and a plain word, or a record that was not taken: the list is not whole.
+  assert.deepStrictEqual(store({ store: { folder: 'ok', unread: [{ id: '..\\x', why: 'busy' }, { id: A, why: 'Not A Word' }, { id: B, why: 'busy' }], more: false } }),
+    { folder: 'ok', unread: [{ id: B, why: 'busy' }], more: true });
+  assert.strictEqual(store({ store: { folder: 'ok', unread: [], more: false } }, [{ id: A, at: 1798541100, state: 'open', rows: 2 }, { id: 'bad', at: 1, state: 'open' }]).more, true);
+  assert.strictEqual(store({ store: { folder: 'ok', unread: Array.from({ length: 201 }, () => ({ id: A, why: 'more' })), more: false } }).more, true);
+});
+
 test('security, update helpers and hardware helpers are recognised whoever made them', () => {
   const kind = (label, name, exe, company) => C.classify({ label, name: name || label, exe: exe || '', company: company || '' }).kind;
   for (const l of ['McAfee LiveSafe', 'Malwarebytes Tray', 'Windows Defender', 'ESET Security', 'Norton 360']) assert.strictEqual(kind(l), 'keep', l);

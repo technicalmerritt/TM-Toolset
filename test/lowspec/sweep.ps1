@@ -17,6 +17,12 @@
 #   -Kind lost  the same with the undo record lost part way (drive full, folder gone)
 #   -Kind two   a second Apply on top of a first, with the record lost, the
 #               folder gone, or the folder removed between the two
+#   -Kind rec   one Apply's undo record in every state a record can be in on the
+#               PC (there and whole, held open, damaged, removed, its folder
+#               removed or not administrators-only or not listable, only a spare
+#               copy left, crowded out by others, already put back): what the
+#               script reads of it, a second Apply made in that state, and what
+#               becomes of it when the state has passed
 param([string]$Script, [string]$Fake, [string]$OutFile, [string]$Kind = 'sr', [int]$Part = 0, [int]$Parts = 1, [string]$Only = '')
 $ErrorActionPreference = 'Stop'
 . $Script -LoadOnly
@@ -308,6 +314,177 @@ if ($Kind -eq 'two') {
         if (Test-Path -LiteralPath $global:FakeDir) { Remove-Item -LiteralPath $global:FakeDir -Recurse -Force }
       }
     } } }
+  }
+}
+if ($Kind -eq 'rec') {
+  # Who owns the folders matters here: the real folder-making code, not the short stand-in.
+  function New-LsFolder { & $script:RealNewFolder }
+  # ---- every question about the folder and its files is written down (ev) --------
+  #   there:<parent|folder|file|spare>:<name>:<yes|no|null>   "is it there?", and what Windows said
+  #   safe:<yes|no>                                          both folders confirmed administrators-only?
+  #   ls:ok:<names> | ls:fail                                the folder's record files, listed (or not)
+  #   open:<name>:<ok|why>                                   one record file opened and read
+  # (Run against an older lowspec.ps1, which has no Get-LsRecordStore, the list is
+  # what that script handed over: the records that read, and nothing else.)
+  $global:RecNoSay = ''; $global:RecNoList = $false
+  $hasStore = [bool](Get-Command Get-LsRecordStore -ErrorAction SilentlyContinue)
+  $script:RealThere = ${function:Test-LsThere}
+  function Test-LsThere([string]$Path) {
+    $dir = Get-LsFolder
+    $which = 'file'
+    if ($Path -ceq $dir) { $which = 'folder' } elseif ($Path -ceq (Split-Path -Parent $dir)) { $which = 'parent' } elseif ($Path -like '*.new' -or $Path -like '*.old') { $which = 'spare' }
+    $v = $null
+    if ($global:RecNoSay -cne $which) { $v = & $script:RealThere $Path }
+    $word = 'null'
+    if ($null -ne $v) { if ($v) { $word = 'yes' } else { $word = 'no' } }
+    [void]$global:Ev.Add('there:' + $which + ':' + (Split-Path -Leaf $Path) + ':' + $word)
+    return $v
+  }
+  $script:RealSafe = ${function:Test-LsFolderSafe}
+  function Test-LsFolderSafe {
+    $v = & $script:RealSafe
+    if ($v) { [void]$global:Ev.Add('safe:yes') } else { [void]$global:Ev.Add('safe:no') }
+    return $v
+  }
+  $script:RealFiles = ${function:Get-LsRecordFiles}
+  function Get-LsRecordFiles([switch]$Sure) {
+    if ($global:RecNoList) {
+      if ($Sure) { [void]$global:Ev.Add('ls:fail'); throw 'Access is denied.' }
+      return @()
+    }
+    $f = @(& $script:RealFiles -Sure:$Sure)
+    if ($Sure) { [void]$global:Ev.Add('ls:ok:' + (@($f | ForEach-Object { $_.Name }) -join ',')) }
+    return $f
+  }
+  $script:RealReadFile = ${function:Read-LsRecordFile}
+  function Read-LsRecordFile([string]$File, [string]$Id) {
+    $r = & $script:RealReadFile $File $Id
+    $w = 'ok'
+    if ($r.error) { $w = [string]$r.error }
+    [void]$global:Ev.Add('open:' + (Split-Path -Leaf $File) + ':' + $w)
+    return $r
+  }
+  # What the script's "list" hands main about the records (as Get-LsList writes it).
+  function Store-Out {
+    if (-not $hasStore) { return [ordered]@{ records = @(Get-LsRecords | ForEach-Object { [ordered]@{ id = [string]$_.id; at = $_.at; state = [string]$_.state; rows = [int]$_.rows } }); store = $null } }
+    $st = Get-LsRecordStore
+    return [ordered]@{ records = @($st.records | ForEach-Object { [ordered]@{ id = [string]$_.id; at = $_.at; state = [string]$_.state; rows = [int]$_.rows } }); store = [ordered]@{ folder = [string]$st.folder; unread = @($st.unread | ForEach-Object { [ordered]@{ id = [string]$_.id; why = [string]$_.why } }); more = [bool]$st.more } }
+  }
+  $userSid = 'S-1-5-21-1-2-3-1001'
+  $theirs = @{ owner = $userSid; link = $false; rules = @(@{ sid = $userSid; allow = $true; rights = 2032127 }) }
+  # An administrator's own folder that a standard user has been let write to.
+  $loose = @{ owner = 'S-1-5-32-544'; link = $false; rules = @(@{ sid = 'S-1-5-32-544'; allow = $true; rights = 2032127 }, @{ sid = 'S-1-5-32-545'; allow = $true; rights = 2032127 }) }
+  $states = @('intact', 'held', 'garbage', 'cut', 'edited', 'file-removed', 'folder-removed', 'parent-removed', 'folder-theirs', 'folder-theirs-gone', 'parent-theirs', 'folder-loose', 'file-theirs', 'folder-nolist', 'folder-nosay', 'spare-good', 'spare-bad', 'spare-held', 'many', 'crowd', 'closed')
+  foreach ($state in $states) {
+    $n++
+    $key = $state
+    if (Skip-Case $key) { continue }
+    New-Pc
+    $global:FakeSec = @{}; $global:RecNoSay = ''; $global:RecNoList = $false
+    $global:FakeDir = Join-Path (Join-Path $baseDir ('p' + $n)) 'lowspec'
+    $global:FakePoints = @{ ok = $true; mine = 0; other = 2 }
+    Fake-MakeKey 'HKU' $sid
+    Fake-MakeKey 'HKU' ($sid + '\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced')
+    Fake-Put 'HKU' ($sid + '\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize') 'EnableTransparency' @{ t = 'dword'; d = 1 }
+    Fake-Put 'HKU' ($sid + '\Control Panel\Desktop\WindowMetrics') 'MinAnimate' @{ t = 'sz'; d = '1' }
+    Fake-Put 'HKU' ($sid + '\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced') 'TaskbarAnimations' @{ t = 'dword'; d = 1 }
+    $v0 = Snap; $keys0 = Fake-KeyList
+    # ---- the first Apply: two changes, their record on the PC
+    $a = Invoke-LsApply (Plan @($edge, $chrome) $false) (Ctx -100)
+    $dir = $global:FakeDir; $parent = Split-Path -Parent $dir
+    $file = Join-Path $dir ($a.record + '.json')
+    $text0 = [System.IO.File]::ReadAllText($file)
+    $closed = $false
+    if ($state -eq 'closed') { [void](PutBack $a.record); $closed = $true; $text0 = [System.IO.File]::ReadAllText($file) }
+    $v1 = Snap; $keys1 = Fake-KeyList
+    # ---- the state
+    $hold = $null; $copies = @(); $heldFile = ''
+    switch ($state) {
+      'held' { $hold = [System.IO.File]::Open($file, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None); $heldFile = $file }
+      'garbage' { [System.IO.File]::WriteAllText($file, '{ not a record') }
+      'cut' { [System.IO.File]::WriteAllText($file, $text0.Substring(0, [int]($text0.Length / 2))) }
+      'edited' { [System.IO.File]::WriteAllText($file, $text0.Replace('"tm-lowspec-undo"', '"tm-lowspec-und0"')) }
+      'file-removed' { [System.IO.File]::Delete($file) }
+      'folder-removed' { Remove-Item -LiteralPath $dir -Recurse -Force }
+      'parent-removed' { Remove-Item -LiteralPath $parent -Recurse -Force }
+      'folder-theirs' { $global:FakeSec[$dir] = $theirs }
+      'folder-theirs-gone' { [System.IO.File]::Delete($file); $global:FakeSec[$dir] = $theirs }
+      'parent-theirs' { $global:FakeSec[$parent] = $theirs }
+      'folder-loose' { $global:FakeSec[$dir] = $loose }
+      'file-theirs' { $global:FakeSec[$file] = $theirs }
+      'folder-nolist' { $global:RecNoList = $true }
+      'folder-nosay' { $global:FakeSec[$dir] = $theirs; $global:RecNoSay = 'folder' }
+      'spare-good' { [System.IO.File]::Move($file, $file + '.new') }
+      'spare-bad' { [System.IO.File]::Delete($file); [System.IO.File]::WriteAllText($file + '.new', $text0.Substring(0, [int]($text0.Length / 2))) }
+      'spare-held' { [System.IO.File]::Move($file, $file + '.old'); $heldFile = $file + '.old'; $hold = [System.IO.File]::Open($heldFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None) }
+      { $_ -eq 'many' -or $_ -eq 'crowd' } {
+        # Newer records than ours, all put back long ago: 60 (ours is past the 50 that are opened), or 210 (ours is not even named).
+        $count = 60; if ($state -eq 'crowd') { $count = 210 }
+        $back = $text0.Replace('"state":"open"', '"state":"back"')
+        for ($i = 0; $i -lt $count; $i++) {
+          $id2 = 'ls-20991231-' + ('{0:d6}' -f $i) + '-00cc'
+          $f2 = Join-Path $dir ($id2 + '.json')
+          [System.IO.File]::WriteAllText($f2, $back.Replace($a.record, $id2))
+          $copies += $f2
+        }
+      }
+    }
+    # The truth of the record's own file, whatever is said of it.
+    function Rec-Truth {
+      $t = [ordered]@{ parent = [bool](Test-Path -LiteralPath $parent); folder = [bool](Test-Path -LiteralPath $dir); file = [bool]([System.IO.File]::Exists($file)); spare = [bool]([System.IO.File]::Exists($file + '.new') -or [System.IO.File]::Exists($file + '.old')); same = $false; held = [bool]($null -ne $hold); trusted = [bool]($global:FakeSec.Count -eq 0); closed = $closed }
+      # Does a copy of the record hold exactly what was saved? (A held file is not ours to open: it was not touched.)
+      foreach ($f in @($file, ($file + '.new'), ($file + '.old'))) {
+        if (-not [System.IO.File]::Exists($f)) { continue }
+        if ($f -ceq $heldFile -and $null -ne $hold) { $t.same = $true; continue }
+        try { if ([System.IO.File]::ReadAllText($f) -ceq $text0) { $t.same = $true } } catch { }
+      }
+      return $t
+    }
+    $o = [ordered]@{ kind = 'rec'; key = $key; state = $state; threw = ''; aId = [string]$a.record; ids = @('widgets', 'effects'); v0 = $v0; v1 = $v1
+      t0 = [ordered]@{ sr = $true; freq = (FreqText); other = 2; snap = $v1 } }
+    $o.truth = (Rec-Truth)
+    $global:Ev.Clear()
+    # ---- what the list reads, and what a put back (or the check after a restart) would be told
+    $o.list = (Store-Out); $o.listEv = (Take-Ev)
+    $rd = Read-LsRecord $a.record
+    $o.read = [string]$rd.error; $o.readEv = (Take-Ev)
+    $o.unchanged = ((Snap) -ceq $v1)
+    # ---- a second Apply, made while the first record is in this state
+    $global:Steps.Clear()
+    $b = $null
+    try { $b = Invoke-LsApply (Plan @($widgets, $effects) $false) (Ctx 0) } catch { $o.threw = [string]$_ }
+    $o.a = $b; $o.steps = (Take-Steps); [void](Take-Ev)
+    $o.bId = ''
+    if ($null -ne $b -and $b.record) { $o.bId = [string]$b.record }
+    $o.v2 = Snap; $o.keys2 = ((Fake-KeyList) -ceq $keys1)
+    $o.t1 = (Truth $v1 $keys1)
+    $o.truth2 = (Rec-Truth)
+    $o.list2 = (Store-Out); $o.list2Ev = (Take-Ev)
+    $o.bOpen = $false
+    if ($o.bId -ne '') { $rb = Read-LsRecord $o.bId; $o.bOpen = [bool]($null -ne $rb.record -and $rb.record.state -ceq 'open') }
+    [void](Take-Ev)
+    # ---- the state passes: the other program lets go, the folder is put right, the crowd is cleared away
+    if ($null -ne $hold) { $hold.Dispose(); $hold = $null }
+    $global:FakeSec = @{}; $global:RecNoSay = ''; $global:RecNoList = $false
+    foreach ($f2 in $copies) { if ([System.IO.File]::Exists($f2)) { [System.IO.File]::Delete($f2) } }
+    [void](Take-Ev)
+    $o.truth3 = (Rec-Truth)
+    $o.list3 = (Store-Out); $o.list3Ev = (Take-Ev)
+    $rd3 = Read-LsRecord $a.record
+    $o.read3 = [string]$rd3.error; $o.read3Ev = (Take-Ev)
+    # Put back whatever is offered, newest first, until nothing is.
+    $o.pb = @()
+    for ($try = 0; $try -lt 6; $try++) {
+      $ids = @(Open-Ids)
+      if ($ids.Count -eq 0) { break }
+      $pb = PutBack $ids[0]
+      $who = 'B'; if ($ids[0] -ceq $a.record) { $who = 'A' }
+      $o.pb += [ordered]@{ who = $who; a = $pb; snap = (Snap) }
+      [void](Take-Ev)
+    }
+    $o.endOk = ((Snap) -ceq $v0); $o.keysOk = ((Fake-KeyList) -ceq $keys0); $o.openEnd = @(Open-Ids).Count
+    $sw.WriteLine((ConvertTo-Json -InputObject $o -Depth 9 -Compress))
+    if (Test-Path -LiteralPath (Split-Path -Parent $global:FakeDir)) { Remove-Item -LiteralPath (Split-Path -Parent $global:FakeDir) -Recurse -Force }
   }
 }
 $sw.Close()

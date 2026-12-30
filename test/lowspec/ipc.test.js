@@ -1378,7 +1378,7 @@ test('apply: the record could not be kept on a PC with an earlier undo record: t
     return { ok: true, record: null, rows: plan.rows.map((x, i) => ({ id: x.id, result: 'refused', why: i < 1 ? 'lost-back' : 'lost' })), restore: { asked: false, made: false, switchedOn: false }, stopped: 'lost', also: 1 };
   };
   res = await r.call('lowspec:apply', { ids: tickedIds(list), restorePoint: false });
-  assert.strictEqual(res.error, 'The undo record could not be kept on this PC part way through: the Windows drive may be full, or the folder C:\\ProgramData\\TM Toolset was removed. The change already made was put straight back, so every setting you chose is as it was. One setting switched off by an earlier run was put back as well, because the undo record for it is no longer on this PC. Check the Windows drive has free space, press Refresh, then choose again.');
+  assert.strictEqual(res.error, 'The undo record could not be kept on this PC part way through: the Windows drive may be full, or the folder C:\\ProgramData\\TM Toolset was removed. The change already made was put straight back, so every setting you chose is as it was. One setting switched off by an earlier run was put back as well, because TM Toolset could no longer read the undo record for it on this PC. Check the Windows drive has free space, press Refresh, then choose again.');
   assert.strictEqual((await r.call('lowspec:status')).data.waiting.putBack, null);
 });
 

@@ -533,7 +533,8 @@ Out-Test $r`);
   assert.strictEqual(out.readOld, true);
   assert.deepStrictEqual(out.namesOld.map((n) => n.replace(/^ls-[0-9a-f-]+/, 'ID')), ['ID.json']);
   assert.strictEqual(out.readHalf, true, 'the whole old copy is used when the new one is not a whole record');
-  assert.strictEqual(out.readTheirs, 'missing');
+  // Not believed, and not "missing" either: a copy of the record is there, and it did not read.
+  assert.strictEqual(out.readTheirs, 'spare');
   assert.strictEqual(out.readBack, true);
   assert.deepStrictEqual(out.back, { widgets: 'back', Spotify: 'back' });
   assert.deepStrictEqual(out.namesEnd.map((n) => n.replace(/^ls-[0-9a-f-]+/, 'ID')).filter((n) => n === 'ID.json'), ['ID.json']);

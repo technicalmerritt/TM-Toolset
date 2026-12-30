@@ -5847,3 +5847,103 @@ Still to do on the bench, a real Windows 11 PC:
   be saved, tick "Create a System Restore point first" and Apply: the message must begin
   "The undo record could not be kept on this PC, so no System Restore point was made" and
   System protection must show what the message says about it.
+
+### 51 round four, second set of fixes (a fresh check of 4f7046a)
+
+The fresh check found one blocking fault: "The undo record ... can no longer be found on
+this PC" was said while the record was still on the PC (its file held open by another
+program, or damaged, or its folder no longer administrators-only). Main took "not in the
+list of records that read" to mean "gone": the button was removed, a put back was refused
+without asking the script, and a second Apply repeated the sentence.
+
+- The script now says what it READ of the undo folder, not only which records read.
+  `lowspec.ps1` `Get-LsRecordStore` (used by `list`): `store.folder` is `none` (Windows said
+  the folder, or the folder it is in, does not exist), `ok` (administrators-only and
+  listed), `unsafe` (there, not confirmed administrators-only) or `unread` (Windows would
+  not say, or would not list it); `store.unread` names each record file that is there and
+  did not read, with why (`busy`, `json`, `owner`, `link`, `spare`, `more` ...; in an
+  `unsafe` folder the files are looked at by name only, never opened, and each record
+  with a file there is named with why `folder`, so "still on this PC" is read too);
+  `store.more` is true when there are more files than are named (over 200). `Test-LsThere`
+  answers "is it there?" as yes, no (only on Windows' own item-not-found error) or not known.
+- `Read-LsRecord` (put back, and the check after a restart): a folder that does not exist
+  now answers `missing` (it used to answer `folder`, which was worded as "could have been
+  written by someone other than an administrator"); in a folder that is there and not
+  administrators-only, the record's file is looked for by name: `folder` only when it is
+  there, `missing` when Windows says it is not; a record whose only copy is a spare
+  (`.new` / `.old`) that does not read answers `spare`; a file or folder Windows will not
+  say anything about answers `busy`.
+- Main (`index.js` `onPc`) gives each record one state from those answers: open, back,
+  gone, busy, unsafe, damaged or unknown. "Gone" needs Windows to have said so (no folder;
+  or the folder listed whole without the record; or the script looked for the file by name
+  and it is not there). What follows from each:
+  - gone: as before ("can no longer be found", by-hand advice, no button).
+  - busy: the button stays, put back asks the script (which checks again and says to wait),
+    the status line says TM Toolset could not read it just now.
+  - damaged / unsafe: said as that ("is still on this PC, but ..."); the button stays and a
+    put back asks the script, which refuses with the matching sentence; an unsafe folder
+    that is put right makes the record usable again.
+  - unknown (folder would not list, or the record is past the 50 newest): the button stays,
+    and the status line says it could not be checked.
+  What the script says of a record at put back or at the check after a restart is kept
+  (`told`), so the status line agrees with the reply from then on.
+- The same mistake in three other places: an Apply or a put back that never answered used
+  to conclude from a list that was not whole ("there is no new undo record", "the undo
+  record is no longer on this PC"); both now say the records could not be read when that
+  is so. "... put back as well, because the undo record for it is no longer on this PC" now
+  says "because TM Toolset could no longer read the undo record for it on this PC" (the
+  script only knows it did not read).
+- Tests. `sweep.ps1 -Kind rec` and `sweep-rec-1.test.js` (about 8 seconds): one Apply's
+  record put in 21 states on the made-up Windows (whole; held open; overwritten; cut
+  short; edited; file, folder or ProgramData folder removed; folder, parent or file owned
+  by a standard user; folder owned by a standard user with the record deleted from it;
+  folder writable by users; folder that will not list; Windows will
+  not say; only a good, bad or held spare copy; 60 and 210 newer records; already put
+  back). The real script reads each, makes a second Apply in that state, and reads again
+  when the state has passed; the real message code is walked through nine moments (after
+  Refresh; put back pressed; put back unanswered; after a restart before any list; put
+  back pressed then; a second Apply; a second Apply unanswered or failed; after the state
+  passed), twice (with and without a restore point): 348 moments, each sentence held to
+  the table, with rules that the button is offered whenever the record is whole, that a
+  put back asks the script whenever the file is there, and that each state is named as
+  itself. `said.test.js` has four direct tests (held open, damaged, not
+  administrators-only, really gone) and `catalogue.test.js` one for `store`. With the new
+  tests laid over 4f7046a and over f20f4d4, all of them fail there.
+- Not done (was marked non-blocking): after a second Apply has worked, the warning about
+  the first Apply's record is on that Apply's result card only and is not kept past a
+  restart. And "System Restore is on" resting on a restore point made after the switch
+  when the read-back gives nothing still needs a real PC (51bc).
+- Known limit: a record whose only copy is a spare that does not read (`spare`) is worded
+  like a held file ("could not read it just now ... Press Refresh in a moment") and keeps
+  saying so; put back keeps refusing with "wait a moment". It never says "cannot be found".
+- Test harness only: the limit on one stand-in script run in `test/lowspec/helpers.js` went
+  from 60 to 110 seconds. The longest case in `undo.test.js` (every setting from every
+  state) took 52 to 58 seconds here and timed out once the build machine slowed late in
+  the session; with the limit lifted it took 58 seconds on this code and 66 on 4f7046a,
+  so it is the machine, not this change. No assertion changed.
+- No look-and-feel change: no CSS or HTML touched, no channel added (418 and 418).
+
+Nothing here ran on Windows. On the bench, a real Windows 11 PC:
+- 51bg. Make changes, then hold the undo record open with no sharing (PowerShell:
+  `$f = [IO.File]::Open('C:\ProgramData\TM Toolset\lowspec\<id>.json','Open','ReadWrite','None')`)
+  and press Refresh: the line must say "TM Toolset could not read it just now (another
+  program may have it open)", "Put everything back" must still be there, and pressing it
+  must say to wait. `$f.Dispose()`, Refresh, put back: everything goes back. Does antivirus
+  or the search indexer ever hold the file like this by itself?
+- 51bh. Make changes, overwrite the record file with a few letters (as an administrator),
+  Refresh: "is still on this PC, but it has been changed and can no longer be trusted".
+  Never "can no longer be found".
+- 51bi. Make changes, give a standard user ownership of `C:\ProgramData\TM Toolset\lowspec`
+  (or add Users: Modify), Refresh: "is still on this PC, but it could have been written by
+  someone other than an administrator". Put the owner and permissions back, Refresh: "The
+  undo record is saved on this PC" and put back works.
+- 51bj. `Test-LsThere` under Windows PowerShell 5.1: `Get-Item -LiteralPath <a path that
+  does not exist> -Force -ErrorAction Stop` must throw an `ItemNotFoundException` (so a
+  removed file or folder reads as "not there"), and a path that exists but may not be read
+  must NOT (so it reads as "not known"). If 5.1 wraps the error differently, a removed
+  folder would be worded as "could not check" instead of "can no longer be found": safe,
+  but check it. Also `Get-ChildItem -Force -ErrorAction Stop` on the folder with an entry
+  that cannot be read.
+- 51bk. With 51be (folder deleted): after a restart, before opening the Low-spec PC tab's
+  list, the note must already say "can no longer be found" (it used to say "could have
+  been written by someone other than an administrator" if put back was pressed first).
