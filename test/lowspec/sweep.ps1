@@ -25,7 +25,10 @@
 #               becomes of it when the state has passed
 #   -Kind seq   whole runs, step by step: an Apply, a put back with the person
 #               signed out, the undo folder removed, damaged or made somebody
-#               else's, a second Apply, restarts, Refresh, and put back again.
+#               else's, a second Apply, restarts, Refresh, and put back again;
+#               a put back that left a row followed by a second Apply or a new
+#               before reading; System Restore switched off, or our restore
+#               point deleted, by somebody else.
 #               After EVERY step: what the script answered, what Windows said,
 #               and the PC's true state at that moment (settings, System
 #               Restore, our restore points, each record's own file)
@@ -565,6 +568,27 @@ if ($Kind -eq 'seq') {
   $scenarios += @{ name = 'two-removed-unread'; ops = @('applyA', 'list', 'folder:removed', 'applyB', 'restart', 'pb:B', 'list', 'restart') }
   # An Apply that Windows never answers, though its undo record was started and its changes made.
   $scenarios += @{ name = 'silent'; ops = @('applyA-silent', 'list', 'pb:A', 'list') }
+  # ---- round five, second set: a put back that left a row, and what is counted afterwards
+  # A put back with the person signed out leaves one of the two changes; then a
+  # second Apply (the first becomes "earlier", with ONE change still in place),
+  # with and without Refresh in between; both put back in the end.
+  $scenarios += @{ name = 'part-two'; ops = @('applyA', 'list', 'signout', 'pb:A', 'signin', 'list', 'applyB', 'status', 'restart', 'list', 'pb:B', 'list', 'pb:A', 'list') }
+  $scenarios += @{ name = 'part-two-unread'; ops = @('applyA', 'signout', 'pb:A', 'signin', 'list', 'applyB', 'restart', 'status', 'pb:B', 'list') }
+  # The same, and then the undo folder goes: the one change left can no longer be put back.
+  $scenarios += @{ name = 'part-two-gone'; ops = @('applyA', 'list', 'signout', 'pb:A', 'signin', 'list', 'applyB', 'restart', 'list', 'folder:removed', 'list', 'pb:B', 'list', 'restart') }
+  # The other order: a put back that left a row, a restart, then a NEW BEFORE READING
+  # (the stick's note of the Apply goes; the one change left is still in place).
+  $scenarios += @{ name = 'part-before'; ops = @('applyA', 'signout', 'pb:A', 'signin', 'restart', 'before', 'status', 'list', 'restart', 'list', 'pb:A', 'list') }
+  # Two Applies, then the FIRST is put back with the person signed out (one left), and its folder goes.
+  $scenarios += @{ name = 'two-part'; ops = @('applyA', 'list', 'applyB', 'list', 'signout', 'pb:A', 'signin', 'list', 'restart', 'list', 'folder:removed', 'list', 'restart') }
+  # The first Apply's record is gone; the second Apply is put back; then a new before reading.
+  $scenarios += @{ name = 'two-gone-before'; ops = @('applyA', 'folder:removed', 'list', 'applyB', 'list', 'pb:B', 'restart', 'before', 'status', 'list', 'restart', 'list') }
+  # One Apply; the undo folder is removed; Refresh; a restart (what is said of the LAST Apply's record, once the PC has said it is gone).
+  $scenarios += @{ name = 'gone'; ops = @('applyA', 'list', 'folder:removed', 'status', 'list', 'restart', 'status', 'list', 'pb:A') }
+  # Somebody else switches System Restore off (every restore point goes with it), or Windows
+  # deletes ours: nothing TM Toolset is told. What is on screen must still be true.
+  $scenarios += @{ name = 'sr-off-outside'; ops = @('applyA', 'list', 'sr:offout', 'status', 'list', 'restart', 'list', 'folder:removed', 'list') }
+  $scenarios += @{ name = 'point-gone'; ops = @('applyA', 'list', 'pts:gone', 'status', 'restart', 'list', 'folder:garbage', 'list') }
   foreach ($sc in $scenarios) { foreach ($sr0 in @('off', 'on')) { foreach ($rp in @($true, $false)) {
     $n++
     $key = $sc.name + '/' + $sr0 + '/' + $rp
@@ -601,6 +625,10 @@ if ($Kind -eq 'seq') {
       elseif ($op -eq 'folder:garbage') { [System.IO.File]::WriteAllText((Join-Path $global:FakeDir ($script:IdA + '.json')), '{ not a record') }
       elseif ($op -eq 'folder:theirs') { $global:FakeSec[$global:FakeDir] = $theirs }
       elseif ($op -eq 'folder:right') { $global:FakeSec = @{} }
+      # (not TM Toolset's doing: somebody switches System Restore off, and Windows drops every restore point; or Windows deletes ours)
+      elseif ($op -eq 'sr:offout') { $global:FakeSrOn = $false; $global:FakePoints.mine = 0; $global:FakePoints.other = 0 }
+      elseif ($op -eq 'pts:gone') { $global:FakePoints.mine = 0 }
+      # ('before': a new before reading is taken in TM Toolset; nothing happens on the PC)
       if ($skip) { continue }
       $s1 = Seq-Step $op $a $stp
       $s1.pre = $pre; $s1.keysPre = $keysPre

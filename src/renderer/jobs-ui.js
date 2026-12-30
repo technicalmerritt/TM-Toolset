@@ -166,11 +166,18 @@
       // Changes an earlier Apply of this run made, which TM Toolset has no note of putting back (a count).
       const early = ls.earlier && typeof ls.earlier === 'object' ? Math.max(0, Math.round(Number(ls.earlier.changes) || 0)) : 0;
       const earlyNote = early ? ', ' + early + ' earlier not put back' : '';
+      // A put back that left some of the last Apply's changes as they were (a count).
+      const backLeft = ls.back && typeof ls.back === 'object' ? Math.max(0, Math.round(Number(ls.back.left) || 0)) : 0;
+      const backDone = ls.back && typeof ls.back === 'object' ? Math.max(0, Math.round(Number(ls.back.back) || 0)) : 0;
       const got = {
         before: ls.before ? { note: 'Reading taken', kind: 'ok' } : null,
         // Put back since: the step stays done (the work was done), and says what became of it.
         // (With an earlier Apply still in place the step never reads as plainly "put back".)
-        changes: ls.applied ? (made && ls.back && Number(ls.back.at) > Number(ls.applied.at) ? { note: early ? plural(made, 'change') + ' put back' + earlyNote : plural(made, 'change') + ' made, then put back', kind: 'warn' } : { note: (made ? plural(made, 'change') + ' made' : 'No changes made') + earlyNote, kind: early ? 'warn' : 'ok' }) : null,
+        // (A put back that left some as they were says how many: "2 changes made, 1 not put back";
+        // with an earlier Apply in place as well, "1 put back, 1 not, 2 earlier not put back". A step note is short.)
+        changes: ls.applied ? (made && ls.back && Number(ls.back.at) > Number(ls.applied.at)
+          ? { note: backLeft ? (early ? backDone + ' put back, ' + backLeft + ' not' + earlyNote : plural(made, 'change') + ' made, ' + backLeft + ' not put back') : early ? plural(made, 'change') + ' put back' + earlyNote : plural(made, 'change') + ' made, then put back', kind: 'warn' }
+          : { note: (made ? plural(made, 'change') + ' made' : 'No changes made') + earlyNote, kind: early ? 'warn' : 'ok' }) : null,
         // Changes were made and the check after the restart did not say "the same person is signed in" (figures.who).
         after: ls.after ? { note: ls.after.figures && ls.after.figures.who === 'unchecked' ? 'Reading taken, person not checked' : 'Reading taken', kind: 'ok' } : (ls.noAfter === true ? { note: 'Finished without figures', kind: 'warn' } : null),
       };

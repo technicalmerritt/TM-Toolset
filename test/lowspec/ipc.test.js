@@ -338,7 +338,7 @@ test('privacy: the stick holds counts and figures only, and the log holds counts
     assert.strictEqual(text.includes(secret), false, 'lowspec.json holds ' + secret);
   }
   // Only these keys may ever be written.
-  const allowed = new Set(['open', 'unsure', 'up', 'wantBefore', 'v', 'pcs', 'pc-one', 'updatedAt', 'run', 'before', 'after', 'noAfter', 'parts', 'seen', 'applied', 'back', 'leaveOut', 'at', 'memUsedGB', 'memTotalGB', 'cpuPct', 'diskPct', 'procs', 'startup', 'startSec', 'afterRestartMin', 'mains', 'people', 'ownMemGB', 'touches', 'memGB', 'driveKind', 'driveGB', 'edge', 'chrome', 'record', 'done', 'refused', 'already', 'extras', 'restorePoint', 'restoreAt', 'left', 'who', 'earlier', 'lost']);
+  const allowed = new Set(['open', 'unsure', 'up', 'wantBefore', 'v', 'pcs', 'pc-one', 'updatedAt', 'run', 'before', 'after', 'noAfter', 'parts', 'seen', 'applied', 'back', 'leaveOut', 'at', 'memUsedGB', 'memTotalGB', 'cpuPct', 'diskPct', 'procs', 'startup', 'startSec', 'afterRestartMin', 'mains', 'people', 'ownMemGB', 'touches', 'memGB', 'driveKind', 'driveGB', 'edge', 'chrome', 'record', 'done', 'refused', 'already', 'extras', 'restorePoint', 'restoreAt', 'left', 'who', 'earlier', 'lost', 'still', 'of']);
   JSON.stringify(JSON.parse(text), (k, v) => { if (k && !/^\d+$/.test(k)) assert.ok(allowed.has(k), 'unexpected key on the stick: ' + k); return v; });
   // Every text value on the stick is one of a few fixed words.
   JSON.stringify(JSON.parse(text), (k, v) => { if (typeof v === 'string') assert.match(v, /^(tuneup:\d+|ls-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}|hdd|ssd|emmc|sd|widgets|feeds|edge-bg|chrome-bg|effects|same|unchecked|)$/, k + '=' + v); return v; });

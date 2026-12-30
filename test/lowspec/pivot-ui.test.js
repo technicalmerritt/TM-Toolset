@@ -476,6 +476,8 @@ test('the three steps tick from the engine\u2019s stage, and are still ticked af
   assert.deepEqual(state(await p.plan()), [[true, 'Reading taken'], [true, '5 changes made'], [true, 'Reading taken']]);
   // The changes are put back from the result: the step stays done, and says what became of them.
   await p.main({ back: { at: a.at + 90 * H.MIN, back: 4, left: 1, open: true } });
+  assert.deepEqual(state(await p.plan()), [[true, 'Reading taken'], [true, '5 changes made, 1 not put back'], [true, 'Reading taken']]);
+  await p.main({ back: { at: a.at + 90 * H.MIN, back: 5, left: 0, open: false } });
   assert.deepEqual(state(await p.plan()), [[true, 'Reading taken'], [true, '5 changes made, then put back'], [true, 'Reading taken']]);
   // A put back from before these changes were made says nothing here.
   await p.main({ back: { at: a.at - 5 * H.MIN, back: 3, left: 0, open: false } });
@@ -487,6 +489,9 @@ test('the three steps tick from the engine\u2019s stage, and are still ticked af
   assert.deepEqual(state(await p.plan()), [[true, 'Reading taken'], [true, '5 changes put back, 2 earlier not put back'], [true, 'Reading taken']]);
   await p.page.waitForTimeout(700);
   assert.deepEqual((await p.saved()).steps['lowspec-changes'].note, '5 changes put back, 2 earlier not put back', 'and the saved job record keeps it (a count)');
+  // A put back that left one, with the earlier Apply still in place: all three counts, in a note short enough to keep.
+  await p.main({ back: { at: a.at + 90 * H.MIN, back: 4, left: 1, open: true } });
+  assert.deepEqual(state(await p.plan()), [[true, 'Reading taken'], [true, '4 put back, 1 not, 2 earlier not put back'], [true, 'Reading taken']]);
   await p.main({ earlier: { changes: 0, lost: 0 }, back: { at: a.at - 5 * H.MIN, back: 3, left: 0, open: false } });
   assert.deepEqual(state(await p.plan()), [[true, 'Reading taken'], [true, '5 changes made'], [true, 'Reading taken']]);
   await p.clean('#jobLowSpec, #jobLowSpecChip, #jobHost .job-group, #jobHost .job-step');
@@ -747,7 +752,7 @@ test('the Report tab: the low-spec lines, rows, small print and advice are on th
   assert.match(r.customer, /Worth doing Storage: a hard disk is holding this computer back .*Worth doing Memory: 4 GB is tight for Windows 11 .*if this model can take it\. Ask us for a price\./);
   assert.doesNotMatch(r.customer, /background process|Background processes|time to start|2 min 41|undo record|ls-20261229|could not be made|Your copy only|5 changes made/i);
   // The technician's copy has the one line of counts and figures.
-  assert.match(r.tech, /Low-spec PC:? ?5 changes made, 1 could not be made\. Undo record saved on the PC\. At idle, before and after: memory in use 3\.2 GB to 2\.5 GB; start-up programs 11 to 8; disk busy 38% to 14%\./);
+  assert.match(r.tech, /Low-spec PC:? ?5 changes made, 1 could not be made\. Undo record was saved on the PC when the changes were made\. At idle, before and after: memory in use 3\.2 GB to 2\.5 GB; start-up programs 11 to 8; disk busy 38% to 14%\./);
   await p.shot('report', '#reportPreview', 1800);
   await p.clean('#reportPreview');
 });

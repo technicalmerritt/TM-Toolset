@@ -1170,7 +1170,7 @@
    "already": 0,
    "restorePoint": true,
    "headline": "5 changes made. 1 could not be made.",
-   "line": "The undo record is saved on this PC, and a System Restore point was made at 10:12."
+   "line": "The undo record is saved on this PC. A System Restore point was made at 10:12. It can be used only if Windows still has it."
   },
   "waiting": {
    "restart": true,
@@ -1265,7 +1265,7 @@
    "already": 0,
    "restorePoint": true,
    "headline": "5 changes made. 1 could not be made.",
-   "line": "The undo record is saved on this PC, and a System Restore point was made at 10:12."
+   "line": "The undo record is saved on this PC. A System Restore point was made at 10:12. It can be used only if Windows still has it."
   },
   "applyResult": null
  },
@@ -1443,7 +1443,7 @@
    ],
    "include": true
   },
-  "syncroNote": "Low-spec PC: 5 changes made, 1 could not be made. Undo record saved on the PC. At idle, before and after: memory in use 3.2 GB to 2.5 GB; start-up programs 11 to 8; disk busy 38% to 14%.",
+  "syncroNote": "Low-spec PC: 5 changes made, 1 could not be made. Undo record was saved on the PC when the changes were made. At idle, before and after: memory in use 3.2 GB to 2.5 GB; start-up programs 11 to 8; disk busy 38% to 14%.",
   "counts": {
    "done": 5,
    "refused": 1,
@@ -1638,7 +1638,7 @@
    ],
    "include": true
   },
-  "syncroNote": "Low-spec PC: 1 change made. Undo record saved on the PC. At idle, before and after: memory in use 3.2 GB to 3.2 GB; start-up programs 11 to 11; disk busy 38% to 38%."
+  "syncroNote": "Low-spec PC: 1 change made. Undo record was saved on the PC when the changes were made. At idle, before and after: memory in use 3.2 GB to 3.2 GB; start-up programs 11 to 11; disk busy 38% to 38%."
  },
  "v9_note": "see v9_event",
  "v9_event": {
@@ -1835,7 +1835,7 @@
     ],
     "include": true
    },
-   "syncroNote": "Low-spec PC: 6 changes made. Undo record saved on the PC. No before-and-after figures: there was not a fair idle reading both times.",
+   "syncroNote": "Low-spec PC: 6 changes made. Undo record was saved on the PC when the changes were made. No before-and-after figures: there was not a fair idle reading both times.",
    "counts": {
     "done": 6,
     "refused": 0,

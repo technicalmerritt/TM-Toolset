@@ -201,7 +201,7 @@ test('upgrade advice is read from the PC: an SSD for a hard disk, memory with sl
 
 test('the Syncro note holds counts and figures only', () => {
   const r = sample({ job: job({ changes: { debloat: { n: 1, names: [PLANTED.person + ' Toolbar'] }, cleanup: { mb: 0 }, startup: { off: [] } } }) });
-  assert.strictEqual(r.syncroNote, 'Low-spec PC: 5 changes made, 1 could not be made. Undo record saved on the PC. At idle, before and after: memory in use 3.2 GB to 2.5 GB; start-up programs 11 to 8; disk busy 38% to 14%.');
+  assert.strictEqual(r.syncroNote, 'Low-spec PC: 5 changes made, 1 could not be made. Undo record was saved on the PC when the changes were made. At idle, before and after: memory in use 3.2 GB to 2.5 GB; start-up programs 11 to 8; disk busy 38% to 14%.');
   assert.doesNotMatch(r.syncroNote, /Rowan|Spotify|Edge|Widgets/);
   // The name of a removed program is shown to the technician on screen only.
   assert.doesNotMatch(JSON.stringify(r.report), /Rowan/);
@@ -221,7 +221,7 @@ test('put back after the readings: the old figures are not shown, on the technic
   assert.strictEqual(r.mark, 'none');
   assert.strictEqual(r.headline, 'The low-spec changes have been put back (1 left as it is), so no before-and-after figures are shown.');
   assert.match(r.sub, /^The readings were taken while the changes were in place, so they no longer describe this PC\. For new figures, start again with a new before reading\.$/);
-  assert.match(r.between, /^Done on this PC: 5 low-spec changes made, then put back,/);
+  assert.match(r.between, /^Done on this PC: 5 low-spec changes made, then put back \(1 left as it is\),/);
   assert.deepStrictEqual(r.report.rows, [], 'no figures go to the customer');
   assert.deepStrictEqual(r.report.whatWeDid, [], 'and nothing is claimed as done');
   assert.strictEqual(r.report.note, '');
@@ -290,7 +290,7 @@ test('an earlier Apply still in place, nothing put back: the figures stand, and 
   assert.strictEqual(r.fair, true);
   assert.match(r.between, /^Done between the two readings: 5 low-spec changes, 2 earlier changes not put back,/);
   assert.match(r.between, / The undo record for the 2 earlier changes was on this PC when TM Toolset last looked: open Low-spec PC, press Refresh, then \u201cPut everything back\u201d to undo them\.$/);
-  assert.match(r.syncroNote, /Undo record saved on the PC\. 2 earlier changes not put back: the undo record was on the PC when TM Toolset last looked\. /);
+  assert.match(r.syncroNote, /Undo record was saved on the PC when the changes were made\. 2 earlier changes not put back: the undo record was on the PC when TM Toolset last looked\. /);
   assert.strictEqual(r.report.whatWeDid[r.report.whatWeDid.length - 1], 'Earlier in this visit we switched off 2 other things this computer does not need.');
   // Made BEFORE the before reading (a new before reading was taken with them in place): not listed as done
   // between the two readings, but what to do about them, the Syncro note and the customer's line still stand.
@@ -305,4 +305,52 @@ test('an earlier Apply still in place, nothing put back: the figures stand, and 
     assert.deepStrictEqual([plain.counts.earlier, plain.counts.earlierLost], [0, 0]);
     assert.doesNotMatch([plain.headline, plain.sub, plain.between, plain.syncroNote].concat(plain.report.whatWeDid).join('\n'), /earlier change|Earlier in this visit/);
   }
+});
+
+// ---- round five, second set: the last Apply's own record, and what a put back left ------------
+test('the PC last said the last Apply\u2019s undo record cannot be used: the Syncro note says so, with "by hand", and never "was saved"; the technician is told \u201cPut everything back\u201d does not undo the changes', () => {
+  // Fair figures on show: the help goes on the "done between" line, and the note keeps its figures.
+  let r = sample({ lastLost: true });
+  assert.strictEqual(r.fair, true);
+  assert.strictEqual(r.syncroNote, 'Low-spec PC: 5 changes made, 1 could not be made. The undo record for them could not be used when TM Toolset last looked. Switch them back by hand in Windows if they are not wanted. At idle, before and after: memory in use 3.2 GB to 2.5 GB; start-up programs 11 to 8; disk busy 38% to 14%.');
+  assert.match(r.between, / TM Toolset could not use the undo record for the 5 changes when it last looked, so \u201cPut everything back\u201d does not undo them\. To undo them, switch each setting back on by hand in Windows\.$/);
+  // No figures: it leads the sub-line, before any earlier Apply's.
+  r = sample({ after: null, lastLost: true, earlier: [{ at: T0 - 600000, done: 2, lost: true }] });
+  assert.match(r.sub, /^TM Toolset could not use the undo record for the 5 changes when it last looked, so \u201cPut everything back\u201d does not undo them\. To undo them, switch each setting back on by hand in Windows\. TM Toolset could not use the undo record for the 2 earlier changes when it last looked, /);
+  assert.doesNotMatch(r.syncroNote, /saved/);
+  // One change: "it".
+  r = sample({ after: null, applied: applied({ done: 1, refused: 0 }), lastLost: true });
+  assert.match(r.syncroNote, /^Low-spec PC: 1 change made\. The undo record for it could not be used when TM Toolset last looked\. Switch it back by hand in Windows if it is not wanted\. /);
+  assert.match(r.sub, /^TM Toolset could not use the undo record for the change when it last looked, so \u201cPut everything back\u201d does not undo it\. To undo it, switch each setting back on by hand in Windows\. /);
+  // No record was ever kept for that Apply: there is none to speak of.
+  r = sample({ applied: applied({ record: null }), lastLost: true });
+  assert.doesNotMatch(r.syncroNote + r.between, /undo record|Undo record/);
+  // Not lost: the stick's memory, in the past tense.
+  assert.match(sample().syncroNote, /^Low-spec PC: 5 changes made, 1 could not be made\. Undo record was saved on the PC when the changes were made\. /);
+});
+
+test('a put back that left some: "then put back" always says how many were left; the customer is told of those still switched off; a lost record is said of what was left', () => {
+  const at = T0 + 200 * 60000;
+  let r = sample({ back: { at, back: 3, left: 2, still: 2, open: true } });
+  assert.match(r.between, /^Done on this PC: 5 low-spec changes made, then put back \(2 left as they are\),/);
+  assert.deepStrictEqual(r.report.whatWeDid, ['We switched off 2 things this computer does not need.']);
+  assert.match(r.syncroNote, /Later put back: 3 put back, 2 left as they are\. No before-and-after figures: the changes were put back after the readings\.$/);
+  // Of the two left, one is somebody else's change now (not TM Toolset's to undo): one is still to put back.
+  r = sample({ back: { at, back: 3, left: 2, still: 1, open: true }, lastLost: true });
+  assert.deepStrictEqual(r.report.whatWeDid, ['We switched off 1 thing this computer does not need.']);
+  assert.match(r.sub, /^TM Toolset could not use the undo record for the change that was left when it last looked, so \u201cPut everything back\u201d does not undo it\. /);
+  assert.match(r.syncroNote, /Later put back: 3 put back, 2 left as they are\. The undo record for what was left could not be used when TM Toolset last looked\. Switch it back by hand in Windows if it is not wanted\. /);
+  // Nothing left that is TM Toolset's to put back (the record is open for System Restore only): nothing more is claimed or asked.
+  r = sample({ back: { at, back: 4, left: 1, still: 0, open: true }, lastLost: true });
+  assert.deepStrictEqual(r.report.whatWeDid, []);
+  assert.doesNotMatch(r.sub + r.syncroNote, /could not use the undo record|could not be used/);
+  // Put back whole.
+  r = sample({ back: { at, back: 5, left: 0, still: 0, open: false }, lastLost: true });
+  assert.match(r.between, /^Done on this PC: 5 low-spec changes made, then put back,/);
+  assert.deepStrictEqual(r.report.whatWeDid, []);
+  assert.doesNotMatch(r.sub + r.syncroNote, /could not use the undo record|could not be used/);
+  // A put back that never said what went back: no count is made up.
+  r = sample({ back: { at, back: 0, left: 0, open: true, unsure: true } });
+  assert.match(r.between, /^Done on this PC: 5 low-spec changes made, then put back,/);
+  assert.deepStrictEqual(r.report.whatWeDid, []);
 });

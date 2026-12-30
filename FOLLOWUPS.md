@@ -6078,3 +6078,111 @@ Nothing here ran on Windows. On the bench, a real Windows 11 PC:
 - 51bo. Make 2 changes, then 1 more (both records on the PC). "Put everything back" once:
   the card says the 2 earlier changes are not put back and to press again; press again:
   everything is back and the result says "The low-spec changes have been put back".
+
+### 51 round five, second set of fixes (a fresh check of c51d529: counts, and "was saved")
+
+The check of c51d529 found two more blocking faults of the same family: something the stick
+remembered was said as if it were still true of the PC.
+
+- **A wrong count of earlier changes "not put back".** Apply two changes (Edge; see-through
+  windows for one person); that person signs out; "Put everything back" says "1 setting put
+  back. 1 left as it is."; they sign in, Refresh, a second Apply (Widgets). One of the first
+  Apply's settings was still changed, but the result, the Syncro note, the customer's line,
+  the status, the put back card and the stick all said 2 (also past a restart, and the same
+  after: put back in part, restart, new before reading). Fixed:
+  - `src/main/lowspec/index.js` `putBack()`: the stick's note of a put back keeps `still`:
+    how many of the rows it left are still as TM Toolset set them (left because that person
+    was signed out, or Windows refused). A row left because somebody has changed it since is
+    not TM Toolset's to undo and is not counted.
+  - `keepEarlier()` (at a second Apply and at a new before reading), `noted()`, `notes()`,
+    `leftOf()`: an Apply that was put back in part is noted with `done` = what is still not
+    put back and `of` = how many it made; with none left, no note is kept.
+  - `noteWhat()`: the record sentences say "the 1 change left of the 2 TM Toolset made on
+    this PC at HH:MM on D Mon YYYY" for such an Apply.
+  - `offered()`: "Put everything back" is offered with the number of settings the record
+    holds (`of`), which is what the page's "TM Toolset changed N settings" says.
+  - `saveReading('before')`: a new before reading starts a new run, so the cards of the last
+    Apply and the last put back are dropped (they were of the run before).
+  - `src/main/lowspec/result.js`: "N low-spec changes made, then put back (1 left as it
+    is)" in the list of what was done; after a put back that left some, the customer's line
+    is "We switched off N things this computer does not need." for those still switched off
+    (it used to say nothing).
+  - `src/renderer/jobs-ui.js` `lsSync`: the job step note after a put back that left some is
+    "N changes made, L not put back", or with earlier changes "B put back, L not, K earlier
+    not put back" (never plainly "put back").
+  - `src/renderer/report-build.js` `lowSpecFacts`: with no Apply noted for the new run, the
+    earlier changes still count as work of this job while main says when they were made
+    (`status.earlier.at`).
+- **The Syncro note said "Undo record saved on the PC." after TM Toolset itself had read
+  that record as gone.** Apply; the undo folder removed; Refresh. Fixed in `result.js` and
+  `index.js` `result()` (`lastLost`):
+  - while nothing says otherwise the note reads "Undo record was saved on the PC when the
+    changes were made." (the stick's memory, in the past tense);
+  - once the PC has said the record is gone, damaged or not administrators-only: "The undo
+    record for them could not be used when TM Toolset last looked. Switch them back by hand
+    in Windows if they are not wanted.", and the result page tells the technician "TM
+    Toolset could not use the undo record for the 2 changes when it last looked, so “Put
+    everything back” does not undo them. To undo them, switch each setting back on by hand
+    in Windows.";
+  - the stick keeps one word of that (`applied.lost`: gone, damaged or unsafe), so it is
+    still said after a restart, before the PC has been read again (`syncEarlier`,
+    `lastLookedText`), and "Put everything back" is not held out for that record until a
+    read finds it whole again.
+- **The Apply's own card and the restore point** (the check's non-blocking note). The card
+  kept "a System Restore point was made at HH:MM" after somebody else switched System
+  Restore off, or Windows deleted the point. Now only the Apply's own reply says it that
+  way; the card kept on the page (`applyResultNow()`) says it as the status line does: "The
+  undo record is saved on this PC. A System Restore point was made at HH:MM. It can be used
+  only if Windows still has it."
+- **The table** (`test/lowspec/said-table.js`): a COUNT is now a claim. Every sentence that
+  counts changes not put back, things switched off, or settings left needs the fact that
+  that many settings of that Apply are still changed on the made-up PC at that moment
+  (`earlier.inPlace`, `earlier.lastLost`, `earlier.lastThere`, `note.count`, `last.left`,
+  `report.count`); "the undo record was saved" needs `record.wasSaved`, which fails once the
+  PC has said the record is lost. New must-say and never-say rules: the Syncro note and the
+  result must say "could not be used ... by hand" once the last Apply's record was read as
+  lost; nothing may say "saved" of it then; the customer's lines must count what is still
+  switched off; "put back" is never said of an Apply without "(N left ...)" when its put
+  back left a setting. The customer's report lines are now held to the table too.
+  Tightening the table turned up, beyond the two faults above: the customer's report said
+  nothing after a put back that left settings switched off; "N changes made, then put
+  back" in the technician's list and the job step note with nothing about what was left;
+  after a restart, "Put everything back" was offered again for a record the stick had been
+  told was gone, until the first read; after a new before reading main still handed the
+  page the cards of the Apply and put back of the run before.
+- **Tests.** The whole-run sweep (`sweep.ps1 -Kind seq`, `sweep-seq-1.test.js`, about 20
+  seconds) now has 19 scenarios, 76 runs: added a put back that left a row followed by a
+  second Apply (with and without Refresh), then the folder gone; the other order (put back in
+  part, restart, new before reading); two Applies with the first put back in part; the first
+  record gone, the second put back, a new before reading; one Apply with the folder removed;
+  System Restore switched off by somebody else; our restore point deleted. `said.test.js` has
+  10 new direct tests (10, 11 and 12), `result.test.js` two, `pivot.test.js` two, and
+  `pivot-ui.test.js` checks the new step note. With the new test files laid over f927380 all
+  14 new direct tests fail and the whole-run sweep finds 2,594 faults in 76 cases (many are
+  the old sentence "Undo record saved on the PC." itself); over c51d529 the same 14 fail and
+  the sweep finds 2,004.
+- No look-and-feel change: no CSS or HTML touched, no channel added (418 and 418).
+
+Known limits (said, not fixed):
+- The "Put everything back" strip says "TM Toolset changed N settings" with the number the
+  record holds. After a put back in part, fewer than N are still to put back; the card of
+  that put back, and the status line, say how many.
+- "Later put back: 1 put back, 0 left as they are." in the Syncro note is clumsy (not new).
+- A stick written before this change has no `still` or `of`: `left` and `done` stand in.
+
+Nothing here ran on Windows. On the bench, a real Windows 11 PC:
+- 51bp. Make two changes (Edge, and see-through windows). Sign that person out (use a second
+  administrator), "Put everything back": "1 setting put back. 1 left as it is." Sign back in,
+  Refresh, make one more change. The result must read "1 low-spec change, 1 earlier change
+  not put back", the Syncro note "1 earlier change not put back", and the customer report
+  must count 1 and 1 other thing. Nothing may say 2. Restart TM Toolset: the same.
+- 51bq. As 51bp up to the first put back, then restart Windows and take a new before
+  reading: the result must read "Done on this PC: 1 earlier change not put back." and "Put
+  everything back" must still be offered and must undo it.
+- 51br. Make two changes, delete `C:\ProgramData\TM Toolset\lowspec`, press Refresh, and
+  post the note to Syncro: it must say "The undo record for them could not be used when TM
+  Toolset last looked. Switch them back by hand in Windows if they are not wanted." and must
+  not say the record was saved. Close and reopen TM Toolset: the same before Refresh.
+- 51bs. Apply with the restore point ticked. Leave the page open, switch System Protection
+  off in Windows, come back: the card must read "A System Restore point was made at HH:MM.
+  It can be used only if Windows still has it."

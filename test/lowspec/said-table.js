@@ -34,7 +34,18 @@
 //   - what the stick remembers of an earlier Apply (that it was not put back,
 //     that its undo record could not be used) is said as a memory, with those
 //     words, and is checked against what really happened ('note.notBack',
-//     'lastLooked.lost', 'lastLooked.there').
+//     'lastLooked.lost', 'lastLooked.there');
+//   - a COUNT is a claim like any other. "The 2 changes TM Toolset made at
+//     10:19", "2 earlier changes not put back", "(1 left as it is)", "We
+//     switched off 2 things": each is held to how many of that Apply's settings
+//     are still changed on the PC at that moment ('note.count', 'earlier.inPlace',
+//     'earlier.lastLost', 'earlier.lastThere', 'last.left', 'report.count'). A put
+//     back that left one of two leaves ONE not put back, whatever came after it
+//     (a second Apply, a restart, a new before reading);
+//   - "the undo record was saved" is the stick's memory of the Apply. It is said
+//     in the past tense, and not at all once the PC has said that record is
+//     gone, damaged or not administrators-only: then what the PC said is said,
+//     with what to do by hand ('record.wasSaved').
 // A fact marked now: true must hold of the PC now even where the sentence
 // stands on the card of an earlier action (the whole-run sweep, 'seq'); the
 // other facts of such a card are what was read when the action was made.
@@ -71,6 +82,15 @@ const absentRead = (f) => recEv(f, /^there:(?:parent|folder):[^:]*:no$/)
 // The record's file (or a spare copy) was SEEN on the PC: named when the folder was listed, found when looked for, or opened.
 const presentRead = (f) => (listed(f) !== null && listed(f).some((n) => n.startsWith(f.id + '.json')))
   || recEv(f, new RegExp('^there:(?:file|spare):' + f.id + '\\.json(?:\\.new|\\.old)?:yes$')) || recEv(f, fileRe(f, '[a-z]+'));
+// ---- counts, as a sentence says them ----------------------------------------------------
+// "the 2 changes" / "the change" (one) / "the 1 change left of the 2": how many are spoken of (null: none said).
+const noteN = (m) => { const a = /the (\d+) changes?/.exec(m); return a ? Number(a[1]) : /the change\b/.test(m) ? 1 : null; };
+const noteOf = (m) => { const a = /left of the (\d+)/.exec(m); return a ? Number(a[1]) : null; };
+// "2 earlier changes" / "the earlier change" / "the other earlier change" (one).
+const earlyN = (m) => { const a = /(\d+) earlier changes?/.exec(m) || /(\d+) other things?/.exec(m); return a ? Number(a[1]) : /earlier change\b/.test(m) ? 1 : -1; };
+// "(1 left as it is)" / "1 left as it is." (none said: none left).
+const leftN = (m) => Number((/(\d+) left as/.exec(m) || [0, 0])[1]);
+const LOST_SEEN = ['gone', 'damaged', 'unsafe'];
 const FACTS = {
   'nothing': { text: 'an instruction, or a statement about TM Toolset itself: nothing need be read', test: () => true },
   // System Restore
@@ -104,7 +124,7 @@ const FACTS = {
   // the undo record
   'record.open': { now: true, text: 'an undo record of this Apply is open on the PC', test: (f) => f.loose || f.recordOpen },
   'record.saved': { now: true, text: 'the undo record of the Apply the stick has noted was read whole from the PC (open, or put back)', test: (f) => f.loose || f.recordOpen || (f.rec === true && f.recordSaved === true) },
-  'record.wasSaved': { text: 'the Apply the stick has noted answered that its undo record was saved (said in the past tense: the PC has not been asked since)', test: (f) => f.recordWas !== false },
+  'record.wasSaved': { now: true, text: 'the Apply the stick has noted answered that its undo record was saved, and the PC has not since said that record is gone, damaged or not administrators-only (said in the past tense, as the memory it is)', test: (f) => f.recordWas !== false && !(f.seq === true && LOST_SEEN.includes(f.hist.seen)) },
   'record.started': { text: 'the script said the undo record was started; by then it had been saved on the PC, and nothing had been written to Windows', test: (f) => f.loose || (Array.isArray(f.steps) && f.steps.some((x) => x.c === 'record' && x.pure === true && x.saves >= 1)) },
   'record.readNow': { text: 'the undo record was opened and read whole in this put back', test: (f) => f.seq !== true || f.aReadNow === true },
   'new.open': { now: true, text: 'the PC\u2019s records were read after the Apply, and its new undo record is open among them', test: (f) => f.seq !== true || f.aOpen === true },
@@ -121,9 +141,13 @@ const FACTS = {
   // the run as a whole (the result, the report, the Syncro note)
   'run.back': { now: true, text: 'every setting any Apply of this run changed holds what it held before TM Toolset changed anything, but for as many as the sentence says were left', test: (f, w, m) => f.seq !== true || f.inPlace.all <= Number((/\((\d+) left/.exec(m) || [0, 0])[1]) },
   'last.back': { now: true, text: 'every setting the last Apply changed holds what it held before it, but for as many as the sentence says were left', test: (f, w, m) => f.seq !== true || f.inPlace.noted <= Number((/\((\d+) left/.exec(m) || [0, 0])[1]) },
-  'earlier.inPlace': { now: true, text: 'that many settings an earlier Apply of this run changed are still changed', test: (f, w, m) => f.seq !== true || f.inPlace.earlier === Number((/(\d+) earlier/.exec(m) || [0, -1])[1]) },
-  'earlier.lastLost': { now: true, text: 'the last time the PC said anything definite of the earlier Apply\u2019s record, it was gone, damaged or not administrators-only', test: (f) => f.seq !== true || (f.other && ['gone', 'damaged', 'unsafe'].includes(f.other.seen)) },
-  'earlier.lastThere': { now: true, text: 'the last time the PC said anything definite of the earlier Apply\u2019s record, it read whole and was not put back', test: (f) => f.seq !== true || (f.other && f.other.seen === 'open') },
+  'earlier.inPlace': { now: true, text: 'that many settings the earlier Applies of this run changed are still changed', test: (f, w, m) => f.seq !== true || f.early.n === earlyN(m) },
+  'earlier.lastLost': { now: true, text: 'that many settings are still changed that belong to an earlier Apply whose record, the last time the PC said anything definite of it, was gone, damaged or not administrators-only', test: (f, w, m) => f.seq !== true || (f.early.lost > 0 && f.early.lost === earlyN(m)) },
+  'earlier.lastThere': { now: true, text: 'that many settings are still changed that belong to an earlier Apply whose record, the last time the PC said anything definite of it, read whole and was not put back', test: (f, w, m) => f.seq !== true || (f.early.there > 0 && f.early.there === earlyN(m)) },
+  // counts of the Apply a sentence speaks of (by the time it names; failing that, the one the stick has noted)
+  'note.count': { now: true, text: 'the sentence\u2019s count is how many of that Apply\u2019s settings are still changed (and "of the N", how many it changed)', test: (f, w, m) => f.seq !== true || ((noteN(m) === null || noteN(m) === f.inPlace.own) && (noteOf(m) === null || noteOf(m) === f.madeN)) },
+  'last.left': { now: true, text: 'as many settings of the last Apply are still changed as the sentence says were left (none said: none)', test: (f, w, m) => f.seq !== true || f.inPlace.noted === leftN(m) },
+  'report.count': { now: true, text: 'the count is how many settings of the last Apply are still changed; or, where none of its are, how many of the earlier Applies\u2019', test: (f, w, m) => f.seq !== true || Number((/switched off (\d+)/.exec(m) || [0, -1])[1]) === (f.inPlace.noted > 0 ? f.inPlace.noted : f.early.n) },
   'stick.noApply': { text: 'the stick holds no note of an Apply for this run', test: (f) => f.seq !== true || f.notedNone === true },
   'noted.changed': { now: true, text: 'a setting the last Apply changed is still changed', test: (f) => f.seq !== true || f.inPlace.noted > 0 },
   'noted.backSome': { text: 'a put back of the last Apply answered (the counts are its own)', test: (f) => f.seq !== true || f.notedPb === true },
@@ -275,17 +299,26 @@ say(/The low-spec changes have been put back(?: \(\d+ left as (?:it is|they are)
 say(/The low-spec changes made last have been put back(?: \(\d+ left as (?:it is|they are)\))?, but \d+ earlier changes? could not be put back, so no before-and-after figures are shown\./, ['last.back', 'earlier.inPlace', 'earlier.lastLost'], 'The low-spec changes made last have been put back[ ({n} left as it is / they are)], but {n} earlier change(s) could not be put back, so no before-and-after figures are shown.');
 say(/The low-spec changes made last have been put back(?: \(\d+ left as (?:it is|they are)\))?, but \d+ earlier changes? ha(?:s|ve) not been put back, so no before-and-after figures are shown\./, ['last.back', 'earlier.inPlace'], 'The low-spec changes made last have been put back[ ({n} left as it is / they are)], but {n} earlier change(s) has / have not been put back, so no before-and-after figures are shown.');
 say(/TM Toolset could not use the undo record for the (?:earlier change|\d+ earlier changes) when it last looked, so \u201cPut everything back\u201d does not undo (?:it|them)\. To undo (?:it|them), switch each setting back on by hand in Windows\./, ['earlier.lastLost'], 'TM Toolset could not use the undo record for the {n} earlier changes when it last looked, so \u201cPut everything back\u201d does not undo them. To undo them, switch each setting back on by hand in Windows.');
+// (the same of the LAST Apply's own record, once the PC has said it cannot be used; after a put back, of what that put back left)
+say(/TM Toolset could not use the undo record for (?:the change|the \d+ changes|the change that was left|the \d+ changes that were left|what was changed) when it last looked, so \u201cPut everything back\u201d does not undo (?:it|them)\. To undo (?:it|them), switch each setting back on by hand in Windows\./, ['lastLooked.lost', 'note.count', 'noted.changed', 'button.notThis'], 'TM Toolset could not use the undo record for the {n} changes [that were left] when it last looked, so \u201cPut everything back\u201d does not undo them. To undo them, switch each setting back on by hand in Windows.');
 say(/The undo record for the (?:(?:other )?earlier change|(?:other )?\d+ earlier changes) was on this PC when TM Toolset last looked: open Low-spec PC, press Refresh, then \u201cPut everything back\u201d to undo (?:it|them)\./, ['earlier.lastThere'], 'The undo record for the {n} earlier changes was on this PC when TM Toolset last looked: open Low-spec PC, press Refresh, then \u201cPut everything back\u201d to undo them.');
 say('The readings were taken while the changes were in place, so they no longer describe this PC. For new figures, start again with a new before reading.', ['noted.backSome']);
 say('The report lists what was changed and shows no before-and-after figures. It never fills the gap with a guess.', ['nothing']);
-say(/\d+ low-spec changes? made, then put back/, ['noted.backSome'], '{n} low-spec change(s) made, then put back (the list of what was done)');
+say(/\d+ low-spec changes? made, then put back(?: \(\d+ left as (?:it is|they are)\))?/, ['noted.backSome', 'last.left'], '{n} low-spec change(s) made, then put back[ ({n} left as it is / they are)] (the list of what was done)');
 say(/\d+ earlier changes? that could not be put back/, ['earlier.inPlace', 'earlier.lastLost'], '{n} earlier change(s) that could not be put back (the list of what was done)');
 say(/\d+ earlier changes? could not be put back: the undo record could not be used when TM Toolset last looked\. Switch (?:it|them) back by hand in Windows if (?:it is|they are) not wanted\./, ['earlier.inPlace', 'earlier.lastLost'], '{n} earlier change(s) could not be put back: the undo record could not be used when TM Toolset last looked. Switch them back by hand in Windows if they are not wanted. (the Syncro note)');
 say(/\d+ earlier changes? not put back: the undo record was on the PC when TM Toolset last looked\./, ['earlier.inPlace', 'earlier.lastThere'], '{n} earlier change(s) not put back: the undo record was on the PC when TM Toolset last looked. (the Syncro note)');
 say(/\d+ earlier changes? not put back/, ['earlier.inPlace'], '{n} earlier change(s) not put back (the list of what was done)');
-say(/Later put back: \d+ put back, \d+ left as (?:it is|they are)\./, ['noted.backSome'], 'Later put back: {n} put back, {n} left as it is / they are. (the Syncro note; the counts are the put back\u2019s own)');
+say(/Later put back: \d+ put back, \d+ left as (?:it is|they are)\./, ['noted.backSome', 'last.left'], 'Later put back: {n} put back, {n} left as it is / they are. (the Syncro note; the counts are the put back\u2019s own)');
 say('No before-and-after figures: the changes were put back after the readings.', ['noted.backSome']);
-say('Undo record saved on the PC.', ['record.wasSaved']);
+// (the stick's memory of the Apply, in the past tense; never once the PC has said the record cannot be used)
+say('Undo record was saved on the PC when the changes were made.', ['record.wasSaved']);
+// (what the PC last said of the last Apply's record, as a memory, with what to do)
+say(/The undo record for (?:it|them|what was left|what was changed) could not be used when TM Toolset last looked\. Switch (?:it|them) back by hand in Windows if (?:it is|they are) not wanted\./, ['lastLooked.lost', 'noted.changed'], 'The undo record for them / what was left could not be used when TM Toolset last looked. Switch them back by hand in Windows if they are not wanted. (the Syncro note, of the last Apply)');
+// -- the lines the customer's report takes (result.js report.whatWeDid): counts of what is still switched off
+say(/We switched off \d+ things? this computer does not need\./, ['report.count'], 'We switched off {n} thing(s) this computer does not need.');
+say(/Earlier in this visit we switched off \d+ other things? this computer does not need\./, ['earlier.inPlace'], 'Earlier in this visit we switched off {n} other thing(s) this computer does not need.');
+say('Microsoft Edge now says \u201cManaged by your organisation\u201d in its settings. That is the setting we made, not a fault.', ['edge-bg.changed']);
 say('System Restore point made first.', ['rp.wasMade']);
 say(/Low-spec PC: \d+ changes? made(?:, \d+ could not be made)?\./, ['nothing'], 'Low-spec PC: {n} change(s) made[, {n} could not be made]. (the Syncro note; counts from the stick)');
 say(/Done on this PC: (?:\d+ low-spec changes?)?/, ['nothing'], 'Done on this PC: [{n} low-spec change(s)] (the list of what was done; counts from the stick)');
@@ -329,9 +362,11 @@ say(/No record of (?:it|them) could be kept, so switch (?:it|them) back on by ha
 // changes, which is offered only "if Windows still has it" and never once a put back has answered
 // that System Restore is off. "Put everything back cannot / will not" is said only while the button
 // is not offered for that record.
-const WHAT = '(?:the change|the \\d+ changes|what)';
+// Which changes: all that Apply made ("the 2 changes TM Toolset made"), or, after a put back that
+// left some, only those ("the 1 change left of the 2 TM Toolset made"). The count is a claim ('note.count').
+const WHAT = (who) => '(?:the change ' + who + ' made|the \\d+ changes ' + who + ' made|the \\d+ changes? left of the \\d+ ' + who + ' made|what ' + who + ' changed)';
 const WHEN = ' on this PC at \\d\\d:\\d\\d on \\d{1,2} [A-Z][a-z]{2} \\d{4}';
-const NOTED = 'The undo record for ' + WHAT + ' TM Toolset (?:made|changed)' + WHEN;
+const NOTED = 'The undo record for ' + WHAT('TM Toolset') + WHEN;
 const BY_HAND = ' To undo (?:it|them), switch each setting back on by hand in Windows';
 const RP_NOTED = ', or use the System Restore point made (?:at \\d\\d:\\d\\d|before the changes), if Windows still has it';
 for (const [mid, fact, name] of [
@@ -340,19 +375,19 @@ for (const [mid, fact, name] of [
   [' is still on this PC, but it could have been written by someone other than an administrator, so \u201cPut everything back\u201d will not use it\\.', 'earlier.unsafe', 'is still on this PC, but it could have been written by someone other than an administrator, so \u201cPut everything back\u201d will not use it.'],
 ]) {
   const full = 'The undo record for the {n} changes TM Toolset made on this PC at {time} on {date} ' + name + ' To undo them, switch each setting back on by hand in Windows';
-  say(new RegExp(NOTED + mid + BY_HAND + RP_NOTED + '\\.'), [fact, 'button.notThis', 'rp.wasMade'], full + ', or use the System Restore point made at {time}, if Windows still has it.');
-  say(new RegExp(NOTED + mid + BY_HAND + '\\.'), [fact, 'button.notThis'], full + '.');
+  say(new RegExp(NOTED + mid + BY_HAND + RP_NOTED + '\\.'), [fact, 'note.count', 'button.notThis', 'rp.wasMade'], full + ', or use the System Restore point made at {time}, if Windows still has it.');
+  say(new RegExp(NOTED + mid + BY_HAND + '\\.'), [fact, 'note.count', 'button.notThis'], full + '.');
 }
 // -- an earlier Apply of the same run that TM Toolset has no note of putting back (index.js earlierSaid)
 say(new RegExp(NOTED + ' is on this PC, and (?:they have|it has) not been put back: press \u201cPut everything back\u201d again to undo (?:it|them)\\.'),
-  ['earlier.open', 'note.notBack', 'button.this'], 'The undo record for the {n} changes TM Toolset made on this PC at {time} on {date} is on this PC, and they have not been put back: press \u201cPut everything back\u201d again to undo them.');
-const NO_NOTE = 'TM Toolset has no note of putting back ' + WHAT + ' it (?:made|changed)' + WHEN;
+  ['earlier.open', 'note.notBack', 'note.count', 'button.this'], 'The undo record for the {n} changes TM Toolset made on this PC at {time} on {date} is on this PC, and they have not been put back: press \u201cPut everything back\u201d again to undo them.');
+const NO_NOTE = 'TM Toolset has no note of putting back ' + WHAT('it') + WHEN;
 const LAST_LOOK = ', and when it last looked the undo record for (?:it|them) could not be used\\. Press Refresh to look again\\.';
-say(new RegExp(NO_NOTE + LAST_LOOK + BY_HAND + RP_NOTED + '\\.'), ['note.notBack', 'lastLooked.lost', 'rp.wasMade'],
+say(new RegExp(NO_NOTE + LAST_LOOK + BY_HAND + RP_NOTED + '\\.'), ['note.notBack', 'note.count', 'lastLooked.lost', 'rp.wasMade'],
   'TM Toolset has no note of putting back the {n} changes it made on this PC at {time} on {date}, and when it last looked the undo record for them could not be used. Press Refresh to look again. To undo them, switch each setting back on by hand in Windows, or use the System Restore point made at {time}, if Windows still has it.');
-say(new RegExp(NO_NOTE + LAST_LOOK + BY_HAND + '\\.'), ['note.notBack', 'lastLooked.lost'],
+say(new RegExp(NO_NOTE + LAST_LOOK + BY_HAND + '\\.'), ['note.notBack', 'note.count', 'lastLooked.lost'],
   'TM Toolset has no note of putting back the {n} changes it made on this PC at {time} on {date}, and when it last looked the undo record for them could not be used. Press Refresh to look again. To undo them, switch each setting back on by hand in Windows.');
-say(new RegExp(NO_NOTE + '\\. Press Refresh: if the undo record for (?:it|them) can be read, \u201cPut everything back\u201d undoes (?:it|them)\\.'), ['note.notBack'],
+say(new RegExp(NO_NOTE + '\\. Press Refresh: if the undo record for (?:it|them) can be read, \u201cPut everything back\u201d undoes (?:it|them)\\.'), ['note.notBack', 'note.count'],
   'TM Toolset has no note of putting back the {n} changes it made on this PC at {time} on {date}. Press Refresh: if the undo record for them can be read, \u201cPut everything back\u201d undoes them.');
 // -- the status line, where the record is there and did not read, or could not be looked for (index.js applyLine)
 say('TM Toolset could not read it just now (another program may have it open). Press Refresh in a moment.', ['record.busy']);
@@ -420,7 +455,14 @@ const MUST = [
   { name: 'no restore point of TM Toolset\u2019s is on the PC: none is named without \u201cif Windows still has it\u201d', never: /System Restore point made (?:at \d\d:\d\d|before the changes)(?!, if Windows still has it)|and a System Restore point was made at/, when: (f) => f.seq === true && f.t.mine === 0 },
   { name: 'a setting an earlier Apply of this run changed is still changed: \u201cThe low-spec changes have been put back\u201d is not said of the run', never: /The low-spec changes have been put back/, when: (f) => f.seq === true && f.inPlace.earlier > 0 },
   { name: 'a setting an earlier Apply of this run changed is still changed: the result (headline, list of what was done, Syncro note) says how many earlier changes are not put back', where: 'result', re: /\d+ earlier changes? (?:that could not be put back|could not be put back|not put back|ha(?:s|ve) not been put back)/, when: (f, w) => f.seq === true && f.inPlace.earlier > 0 && !!(w.extra && w.extra.result && w.extra.result.length) },
-  { name: 'a setting an earlier Apply of this run changed is still changed, and the last Apply is put back or the earlier record cannot be used: the status line (or the card) speaks of the earlier changes', where: 'screen', re: /(?:TM Toolset|it) (?:made|changed) on this PC at \d\d:\d\d/, when: (f, w) => f.seq === true && f.inPlace.earlier > 0 && w.status.length > 0 && (f.notedWhole === true || (f.other && ['gone', 'damaged', 'unsafe'].includes(f.other.seen))) },
+  { name: 'a setting an earlier Apply of this run changed is still changed, and the last Apply is put back or the earlier record cannot be used: the status line (or the card) speaks of the earlier changes', where: 'screen', re: /(?:TM Toolset|it) (?:made|changed) on this PC at \d\d:\d\d/, when: (f, w) => f.seq === true && f.inPlace.earlier > 0 && w.status.length > 0 && (f.notedWhole === true || f.early.lost > 0) },
+  // ---- the last Apply's own record, once the PC has said it cannot be used
+  { name: 'the PC last said the last Apply\u2019s undo record is gone, damaged or not administrators-only: nothing on screen says that record was saved', never: /Undo record (?:was )?saved on the PC|The undo record (?:is|was) saved on this PC/, when: (f) => f.seq === true && LOST_SEEN.includes(f.notedSeen) },
+  { name: 'the PC last said the last Apply\u2019s undo record is gone, damaged or not administrators-only, and a setting it changed is still changed: the Syncro note says so, and to switch it back by hand', where: 'result', re: /could not be used when TM Toolset last looked\. Switch (?:it|them) back by hand in Windows/, when: (f, w) => f.seq === true && LOST_SEEN.includes(f.notedSeen) && f.inPlace.noted > 0 && !!(w.extra && w.extra.result && w.extra.result.length) },
+  { name: 'the PC last said the last Apply\u2019s undo record is gone, damaged or not administrators-only, and a setting it changed is still changed: the result tells the technician \u201cPut everything back\u201d does not undo it, and what to do', where: 'result', re: /so \u201cPut everything back\u201d does not undo (?:it|them)\. To undo (?:it|them), switch each setting back on by hand in Windows/, when: (f, w) => f.seq === true && LOST_SEEN.includes(f.notedSeen) && f.inPlace.noted > 0 && !!(w.extra && w.extra.result && w.extra.result.length) },
+  // ---- counts: what is still switched off is counted wherever the run is summed up
+  { name: 'a setting TM Toolset changed in this run is still changed: the lines for the customer\u2019s report say how many things were switched off', where: 'report', re: /switched off \d+ (?:other )?things? this computer does not need/, when: (f, w) => f.seq === true && f.inPlace.noted + f.early.n > 0 && !!(w.extra && w.extra.result && w.extra.result.length) },
+  { name: 'a put back of the last Apply left a setting changed: nothing says its changes were put back without saying how many were left', never: /low-spec changes? made, then put back(?! \()|The low-spec changes(?: made last)? have been put back(?! \()/, when: (f) => f.seq === true && f.notedPb === true && f.inPlace.noted > 0 },
 ];
 
 module.exports = { SAID, FACTS, MUST, CLAIM };

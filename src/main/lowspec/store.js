@@ -17,11 +17,13 @@
 //       parts:    { before: {memGB, driveKind, driveGB} | null, after: ... | null }
 //       seen:     { edge, chrome }              seen running with no window open
 //       applied:  { at, up (ms Windows had been running), record, done, refused, already, startup, extras: [setting ids],
-//                   restorePoint, restoreAt } | null
-//       back:     { at, back, left } | null     put back
-//       earlier:  [{ at, done, record, lost: '' | 'gone' | 'damaged' | 'unsafe', restorePoint, restoreAt }]
+//                   restorePoint, restoreAt, lost: '' | 'gone' | 'damaged' | 'unsafe' } | null
+//                   (lost: what this PC last said of the undo record, where "Put everything back" could not use it)
+//       back:     { at, back, left, still, open } | null     put back (still: how many of the rows left are
+//                   still as TM Toolset set them, and can be put back another time)
+//       earlier:  [{ at, done, of, record, lost: '' | 'gone' | 'damaged' | 'unsafe', restorePoint, restoreAt }]
 //                 earlier Applies of this run that TM Toolset has no note of putting back
-//                 (when, how many, which undo record, and what the PC last said of that record)
+//                 (when, how many are not put back, of how many made, which undo record, and what the PC last said of that record)
 //       leaveOut: true when the technician left it off the customer report
 //   } } }
 
@@ -90,15 +92,23 @@ function cleanEntry(e) {
       done: int(a.done, 64) || 0, refused: int(a.refused, 64) || 0, already: int(a.already, 64) || 0, startup: int(a.startup, 64) || 0,
       extras: (Array.isArray(a.extras) ? a.extras : []).filter((x, i, l) => EXTRAS.includes(x) && l.indexOf(x) === i),
       restorePoint: a.restorePoint === true, restoreAt: when(a.restoreAt),
+      lost: typeof a.record === 'string' && RECORD.test(a.record) && LOST_WORDS.includes(a.lost) ? a.lost : '',
     };
   }
-  if (X.isObj(e.back) && when(e.back.at) !== null) out.back = { at: when(e.back.at), back: int(e.back.back, 64) || 0, left: int(e.back.left, 64) || 0, open: e.back.open === true, unsure: e.back.unsure === true };
+  if (X.isObj(e.back) && when(e.back.at) !== null) {
+    const left = int(e.back.left, 64) || 0;
+    // (still: never more than were left; a stick written before it was kept has none, and "left" stands in)
+    const still = int(e.back.still, 64);
+    out.back = { at: when(e.back.at), back: int(e.back.back, 64) || 0, left, still: still === null ? left : Math.min(still, left), open: e.back.open === true, unsure: e.back.unsure === true };
+  }
   // Earlier Applies not put back: counts, times, the record's id and one of three words. Nothing else.
   out.earlier = [];
   for (const x of Array.isArray(e.earlier) ? e.earlier.slice(0, MAX_EARLIER * 2) : []) {
     if (!X.isObj(x) || when(x.at) === null || typeof x.record !== 'string' || !RECORD.test(x.record)) continue;
     if (out.earlier.some((y) => y.record === x.record) || (out.applied && out.applied.record === x.record)) continue;
-    out.earlier.push({ at: when(x.at), done: int(x.done, 64) || 0, record: x.record, lost: LOST_WORDS.includes(x.lost) ? x.lost : '', restorePoint: x.restorePoint === true, restoreAt: when(x.restoreAt) });
+    const done = int(x.done, 64) || 0;
+    // (of: how many that Apply made; never fewer than are still not put back)
+    out.earlier.push({ at: when(x.at), done, of: Math.max(int(x.of, 64) || 0, done), record: x.record, lost: LOST_WORDS.includes(x.lost) ? x.lost : '', restorePoint: x.restorePoint === true, restoreAt: when(x.restoreAt) });
     if (out.earlier.length >= MAX_EARLIER) break;
   }
   return out;

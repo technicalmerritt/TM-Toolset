@@ -40,7 +40,10 @@ const over = (base, ...more) => Object.assign(clone(base), ...more.map(clone));
 const steps = (at) => ['before', 'changes', 'restart', 'after', 'result'].map((id, i) => ({ id, label: P.v1_status.stepper[i].label, state: i < at ? 'done' : i === at ? 'now' : 'todo' }));
 const S_BEFORE = clone(P.v1_status);
 const S_CHANGES = over(S_BEFORE, P.v3_status_after);
-const S_RESTART = over(S_CHANGES, P.v5_status, { applyResult: P.v5_apply.data });
+// (The card main keeps of the Apply words the restore point as its status line does: there to use only "if Windows
+// still has it". Only the Apply's own reply says it as just made.)
+const APPLY_CARD = over(P.v5_apply.data, { line: P.v5_status.applied.line });
+const S_RESTART = over(S_CHANGES, P.v5_status, { applyResult: APPLY_CARD });
 const S_AFTER = over(S_RESTART, P.v6_status);
 const AFTER_READING = over(S_CHANGES.before, { which: 'after', head: 'Idle reading: after', line: 'Now \u00b7 read at 10:32, 12 minutes after a restart' });
 const S_RESULT = over(S_AFTER, { stage: 'result', stepper: steps(4), after: AFTER_READING, effects: null, waiting: over(S_AFTER.waiting, { afterReading: false }) });
@@ -479,7 +482,7 @@ for (const [tone, theme] of TONES) {
     await p.open();
     await p.b('Apply 6 changes').waitFor();
     await p.set(() => { window.T.gate.apply = true; });
-    await p.on('apply', { data: P.v5_apply.data, status: over(P.v5_status, { applyResult: P.v5_apply.data }) });
+    await p.on('apply', { data: P.v5_apply.data, status: over(P.v5_status, { applyResult: APPLY_CARD }) });
     await p.b('Apply 6 changes').click();
     await p.page.locator('#lsBody .repairs-runner').waitFor();
     // Exactly the ids from main's own list, and one true or false. Nothing else leaves the page.
@@ -497,7 +500,8 @@ for (const [tone, theme] of TONES) {
     await p.set(() => window.T.gate.apply());
     await p.b('Restart now').waitFor();
     text = await p.text();
-    has(text, /5 changes made\. 1 could not be made\. The undo record is saved on this PC, and a System Restore point was made at 10:12\./);
+    has(text, /5 changes made\. 1 could not be made\. The undo record is saved on this PC\. A System Restore point was made at 10:12\. It can be used only if Windows still has it\./);
+    assert.doesNotMatch(text, /and a System Restore point was made at/);
     has(text, /Changed 5, each one read back to check Windows accepted it Changed Spotify No longer starts with Windows\. From the next sign-in\./);
     has(text, /Could not be changed 1 Not changed Copilot Windows did not accept this, so nothing was changed and nothing is recorded\. To do it by hand: Settings, Apps, Startup, then switch off Copilot\. Open Startup settings/);
     has(text, /Restart needed Restart this PC, sign in as the same person, then open TM Toolset from the stick again\. It finds this job and carries on at step 17, “Restart and read again”\. Allow about 15 minutes/);
@@ -586,7 +590,7 @@ it('the keyboard alone: through the rows, a tick with Space, Apply with Enter', 
   }
   assert.equal(await p.focus(), 'lsApply');
   assert.deepEqual(seen, ['Zoom', 'Copilot', 'Widgets', 'Microsoft Edge: staying on when closed', 'See-through windows and animations', 'Open Debloat', 'Show what is left alone, and why', 'Create a System Restore point first (recommended)']);
-  await p.on('apply', { data: P.v5_apply.data, status: over(P.v5_status, { applyResult: P.v5_apply.data }) });
+  await p.on('apply', { data: P.v5_apply.data, status: over(P.v5_status, { applyResult: APPLY_CARD }) });
   await key('Enter');
   await p.b('Restart now').waitFor();
   assert.deepEqual(await p.calls('apply'), [{ ids: P.v4_list.rows.filter((r) => r.ticked && r.name !== 'Spotify').map((r) => r.id), restorePoint: true }]);

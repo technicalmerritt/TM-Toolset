@@ -132,7 +132,7 @@ test('the stick keeps the yes or no, the three ticks and their notes, and nothin
   assert.ok(new Set(jobsStore.ADD_KEYS).has('tuneup:lowspec'));
   assert.deepEqual([...D.NOTE_WORDS].sort(), [...jobsStore.NOTE_WORDS].sort(), 'the page and main allow the same words');
   const now = Date.now();
-  const notes = ['Reading taken', 'Reading taken, person not checked', '5 changes made', '1 change made', 'No changes made', 'Finished without figures', '5 changes made, then put back', '1 change made, then put back'];
+  const notes = ['Reading taken', 'Reading taken, person not checked', '5 changes made', '1 change made', 'No changes made', 'Finished without figures', '5 changes made, then put back', '1 change made, then put back', '5 changes made, 1 not put back', '1 put back, 1 not, 2 earlier not put back', '14 put back, 11 not, 12 earlier not put back'];
   for (const n of notes) { assert.equal(D.cleanNote(n), n); assert.equal(jobsStore.cleanNote(n), n); }
   const kept = jobsStore.sanitize({
     job: 'tuneup', startedAt: now - 1000, added: ['tuneup:lowspec', 'tuneup:made-up'],
@@ -342,7 +342,7 @@ test('an old run is not today\u2019s work: readings and changes from an earlier 
 
 test('Syncro and the technician\u2019s copy get one line of counts and figures; the customer\u2019s copy does not', () => {
   const r = report();
-  const line = 'Low-spec PC: 5 changes made, 1 could not be made. Undo record saved on the PC. At idle, before and after: memory in use 3.2 GB to 2.5 GB; start-up programs 11 to 8; disk busy 38% to 14%.';
+  const line = 'Low-spec PC: 5 changes made, 1 could not be made. Undo record was saved on the PC when the changes were made. At idle, before and after: memory in use 3.2 GB to 2.5 GB; start-up programs 11 to 8; disk busy 38% to 14%.';
   assert.deepEqual(r.m.extra.filter((x) => x.k === 'Low-spec PC'), [{ k: 'Low-spec PC', v: line }]);
   assert.ok(text(r.tech).includes(line));
   assert.ok(text(r.priv).includes(line));
@@ -399,9 +399,14 @@ test('the report screen asks main for the result and hands the builder only the 
 test('changes made on this job and put back since: nothing on the customer\u2019s copy, one honest line of counts on the technician\u2019s', () => {
   const back = { at: T0 + 100 * MIN, back: 4, left: 1, open: true };
   const r = report({ back });
-  // Nothing of the low-spec changes or readings is claimed to the customer.
-  assert.deepEqual([r.facts.did, r.facts.rows, r.facts.note], [[], [], '']);
-  assert.doesNotMatch(r.customer + r.pub, /low-spec|Low-spec|put back/);
+  // No reading goes to the customer, and nothing says "put back". The one change the put back could
+  // not put back (the record stays open for it) is still switched off on their computer: a count says so.
+  assert.deepEqual([r.facts.did, r.facts.rows, r.facts.note], [['We switched off 1 thing this computer does not need.'], [], '']);
+  assert.doesNotMatch(r.customer + r.pub, /low-spec|Low-spec|put back|switched off [2-9]/);
+  // Put back whole: nothing of the low-spec changes is claimed to the customer.
+  const whole = report({ back: { at: T0 + 100 * MIN, back: 5, left: 0, open: false } });
+  assert.deepEqual([whole.facts.did, whole.facts.rows, whole.facts.note], [[], [], '']);
+  assert.doesNotMatch(whole.customer + whole.pub, /low-spec|Low-spec|put back|switched off/);
   // The technician's copy and the private Syncro note still say what happened: counts only.
   const line = 'Low-spec PC: 5 changes made, 1 could not be made. Later put back: 4 put back, 1 left as it is. No before-and-after figures: the changes were put back after the readings.';
   assert.equal(r.facts.syncroNote, line);
@@ -432,4 +437,28 @@ test('an earlier Apply still in place after the last one was put back: the job s
   assert.deepEqual([none.counts.done, none.counts.earlier], [0, 2]);
   const f2 = B.lowSpecFacts(H.runStatus(), none, SINCE, NOW);
   assert.deepEqual(f2.did, ['We switched off 2 things this computer does not need.']);
+});
+
+// ---- round five, second set -------------------------------------------------------------
+test('a new before reading was taken with earlier changes still in place (no Apply noted for the new run): the report still tells the customer, and the technician\u2019s copy still counts them, while they are this job\u2019s', () => {
+  const R = require('../../src/main/lowspec/result');
+  const part = { memGB: 3.9, driveKind: 'hdd', driveGB: 1000 };
+  const res = R.buildResult({ before: H.before(), after: null, applied: null, back: null, job: H.job(), parts: { before: part, after: null }, earlier: [{ at: T0 - 10 * MIN, done: 1, lost: false }] });
+  res.report.include = res.report.whatWeDid.length > 0;
+  assert.deepEqual([res.counts.done, res.counts.earlier], [0, 1]);
+  const status = (at) => Object.assign(H.runStatus({ applied: null, after: null }), { earlier: { changes: 1, lost: 0, at } });
+  const f = B.lowSpecFacts(status(T0 - 10 * MIN), res, SINCE, NOW);
+  assert.deepEqual(f.did, ['We switched off 1 thing this computer does not need.']);
+  assert.equal(f.syncroNote, 'Low-spec PC: 1 earlier change not put back: the undo record was on the PC when TM Toolset last looked.');
+  // Main says when the earlier changes were made; without that, or from an earlier visit, nothing is claimed.
+  assert.deepEqual(B.lowSpecFacts(Object.assign(H.runStatus({ applied: null, after: null }), { earlier: { changes: 1, lost: 0 } }), res, SINCE, NOW).did, []);
+  const old = B.lowSpecFacts(status(T0 - 40 * 86400000), res, SINCE, NOW);
+  assert.deepEqual([old.did, old.syncroNote], [[], '']);
+});
+
+test('the step note after a put back that left some: how many are not put back, in words the page and main both keep', () => {
+  for (const n of ['5 changes made, 1 not put back', '2 changes made, 2 not put back', '4 put back, 1 not, 2 earlier not put back']) { assert.equal(D.cleanNote(n), n); assert.equal(jobsStore.cleanNote(n), n); assert.ok(n.length <= 48); }
+  const src = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'jobs-ui.js'), 'utf8');
+  assert.match(src, /' made, ' \+ backLeft \+ ' not put back'/);
+  assert.match(src, /backDone \+ ' put back, ' \+ backLeft \+ ' not' \+ earlyNote/);
 });

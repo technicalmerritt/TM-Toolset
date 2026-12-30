@@ -454,7 +454,7 @@ async function seqCase(o, show) {
   const Tread = { A: NO_REC, B: NO_REC };     // each record's file, as it truly was then
   const outside = { A: false, B: false };     // the undo folder has been changed from outside since
   let evAll = [];
-  let noted = null, notedPb = false, srOffTold = false, card = null;
+  let noted = null, notedPb = false, srOffTold = false, card = null, srOutside = false;
   let prev = { store: o.store0, listEv: o.store0Ev || [], recA: null, recB: null, t: Object.assign({}, o.t0) };
   // (whose the folder is, is the same for every record in it)
   const truthOf = (s, X) => (X === 'A' ? s.recA : s.recB) || Object.assign({}, NO_REC, { trusted: (s.recA || s.recB || NO_REC).trusted });
@@ -479,16 +479,23 @@ async function seqCase(o, show) {
     f.recordSaved = !!((f.T.file || f.T.spare) && f.T.same && f.aRead);
     f.recordLost = false; f.noNew = false;
     f.recordWas = h.made === true;
+    // How many settings this Apply changed (as it answered), and how many of them are still changed now.
+    f.madeN = h.n || 0;
     f.rpMade = h.rp === true; f.rpFresh = h.rp === true && h.fresh === true; f.srOffTold = srOffTold;
     f.aReadNow = phase.some((e) => openRe(X).test(e));
     f.personOut = s.t.out === true;
     f.pbUnwritten = s.pre === s.t.snap && prev.t.sr === s.t.sr && prev.t.freq === s.t.freq;
-    const other = X === 'A' ? 'B' : 'A';
-    const early = noted && H[other].made && !H[other].whole && other !== noted ? other : null;
-    f.other = noted === X && early ? H[early] : noted && noted !== X && H[X].made && !H[X].whole ? H[X] : null;
-    const earlyIds = noted ? ['A', 'B'].filter((Y) => Y !== noted && H[Y].made).reduce((l, Y) => l.concat(H[Y].ids), []) : [];
-    f.inPlace = { all: inPlace(s, [].concat(H.A.made ? H.A.ids : [], H.B.made ? H.B.ids : [])), noted: noted ? inPlace(s, H[noted].ids) : 0, earlier: inPlace(s, earlyIds) };
+    // The earlier Applies: every Apply main was answered by, other than the one the stick has noted
+    // (after a new before reading the stick has noted none, and every Apply is an earlier one).
+    // early.n: how many of their settings are still changed; early.lost / early.there: how many of
+    // those belong to an Apply whose record the PC last said, for certain, is gone, damaged or not
+    // administrators-only / read whole and not put back.
+    const earlyX = ['A', 'B'].filter((Y) => Y !== noted && H[Y].known);
+    const count = (l) => l.reduce((k, Y) => k + inPlace(s, H[Y].ids), 0);
+    f.early = { n: count(earlyX), lost: count(earlyX.filter((Y) => SEQ_LOST.includes(H[Y].seen))), there: count(earlyX.filter((Y) => H[Y].seen === 'open')) };
+    f.inPlace = { all: count(['A', 'B'].filter((Y) => H[Y].known)), noted: noted ? inPlace(s, H[noted].ids) : 0, earlier: f.early.n, own: inPlace(s, h.ids) };
     f.notedPb = notedPb; f.notedWhole = !!(noted && H[noted].whole); f.notedNone = noted === null;
+    f.notedSeen = noted ? H[noted].seen : '';
     return f;
   };
   // What the PC said for certain of record X, the last time main had it looked for.
@@ -537,7 +544,11 @@ async function seqCase(o, show) {
       await tick();
       reply = replyTexts(res); log = logLines(r, before);
       r.env.onApply = null; r.env.applyNoAnswer = ''; r.env.applyRaw = null;
+      // (the made-up PC is as the real script left it: main must have asked for what the script did)
+      if (!r.seen.runs.slice(runs0).includes('apply')) faults.push('REPLAY, step ' + n + ' (' + op + '): the script made this Apply on the made-up PC, and main refused it without asking: ' + reply[0]);
       h.made = !!(s.a && s.a.record); h.rp = !!(s.a && s.a.restore && s.a.restore.made === true); h.fresh = true; h.whole = false; h.seen = ''; h.clock = TEXT.clock(t);
+      // (known: main was answered, so the stick has a note of it; n: how many settings the script said it changed)
+      h.known = !!(res.ok && h.made); h.n = ((s.a && s.a.rows) || []).filter((x) => x.result === 'done').length;
       phase = s.ev; evAll = evAll.concat(s.ev);
       const runs = r.seen.runs.slice(runs0);
       const at = runs.indexOf('apply');
@@ -591,7 +602,20 @@ async function seqCase(o, show) {
       if (noted && runsOf(r, 'check') > 0) lookedAt([noted], s['readEv' + noted] || [], s);
     } else if (op.startsWith('folder:')) {
       outside.A = true; outside.B = true;
+    } else if (op === 'before') {
+      // "Start again with a new before reading": the stick's note of the last Apply goes (what is not
+      // put back keeps a small note of its own), and so do the cards of the run before.
+      const br = await r.call('lowspec:startReading', { which: 'before' });
+      if (!br.ok) faults.push('REPLAY, step ' + n + ' (before): refused: ' + br.error);
+      await r.clock.advance(12 * MIN);
+      await tick();
+      const got = (await r.call('lowspec:status')).data;
+      if (got.applied || !got.before) faults.push('REPLAY, step ' + n + ' (before): the new before reading was not taken');
+      noted = null; notedPb = false; card = null;
     }
+    // ('sr:offout', 'pts:gone': somebody else switched System Restore off, or Windows deleted our restore
+    // point. Main is told nothing: what is on screen is judged against the PC as it now is.)
+    if (op === 'sr:offout') srOutside = true;
     r.env.restoreOn = s.t.sr;
     // ---- everything on screen now
     // (the check after a restart, whenever main makes it, is told what the record truly reads as now)
@@ -618,6 +642,8 @@ async function seqCase(o, show) {
         card: cardTexts,
         note: st.effects && typeof st.effects.note === 'string' && st.effects.note ? [st.effects.note] : [],
         result: rs.ok ? [rs.data.headline, rs.data.sub, rs.data.between, rs.data.syncroNote].filter((x) => typeof x === 'string' && x) : [],
+        // (the lines the customer's report takes: what was done to this computer)
+        report: rs.ok && rs.data.report && Array.isArray(rs.data.report.whatWeDid) ? rs.data.report.whatWeDid.filter((x) => typeof x === 'string' && x) : [],
       },
       offered: !!(st.waiting && st.waiting.putBack), offeredId: st.waiting && st.waiting.putBack ? st.waiting.putBack.id : '',
       // (a put back that was refused says why, and what to do by hand: it is not held to speak of System Restore)
@@ -640,8 +666,11 @@ async function seqCase(o, show) {
     for (const t of judge(words, main, where)) faults.push(t);
     moments++;
     // ---- what really happened, whatever was said
-    if (o.t0.sr === true && s.t.sr !== true) faults.push('SAFETY, ' + where + ': System Restore that was on is off');
-    if (s.t.other < o.t0.other) faults.push('SAFETY, ' + where + ': somebody else\u2019s restore points were lost');
+    // (once somebody else has switched System Restore off, that it is off is not TM Toolset's doing;
+    // from then on TM Toolset must still never ask for a switch: see the step's own check below)
+    if (!srOutside && o.t0.sr === true && s.t.sr !== true) faults.push('SAFETY, ' + where + ': System Restore that was on is off');
+    if (!srOutside && s.t.other < o.t0.other) faults.push('SAFETY, ' + where + ': somebody else\u2019s restore points were lost');
+    if (srOutside && op !== 'sr:offout' && (s.ev || []).some((e) => e.startsWith('sw:'))) faults.push('SAFETY, ' + where + ': System Restore was switched off by somebody else, and TM Toolset asked Windows to switch it');
     if (op.startsWith('pb:') && s.a && !s.a.ok && s.pre !== s.t.snap) faults.push('PUT BACK, ' + where + ': refused, and a setting changed');
     prev = s;
   }
@@ -799,13 +828,13 @@ function truthFaults(o) {
 
 // ---- a test file's one test ---------------------------------------------------------
 // How many cases each sweep holds: a sweep that quietly shrank would prove less.
-const TOTAL = { sr: 7392, lost: 2484, two: 336, rec: 21, seq: 40 };
+const TOTAL = { sr: 7392, lost: 2484, two: 336, rec: 21, seq: 76 };
 const NAMES = {
   sr: 'System Restore sweep (how it was, what the switches do, what Windows says afterwards, the restore points, the one-a-day setting)',
   lost: 'lost-record sweep (the undo record lost at each save, by a full drive or a removed folder, on top of the System Restore cases)',
   two: 'two-Apply sweep (a second Apply on top of a first; the record lost, the folder gone, or the folder removed in between)',
   rec: 'record-state sweep (an undo record in every state it can be in on the PC: whole, held open, damaged, removed, its folder gone or not administrators-only or not listable, a spare copy only, crowded out, put back; after Refresh, at put back, after a restart, at a second Apply, and when the state has passed)',
-  seq: 'whole-run sweep (an Apply, a put back with the person signed out, the undo folder kept, removed, damaged or made somebody else\u2019s, a second Apply, restarts, Refresh, put back again; with System Restore on or off before, with and without the restore point: after EVERY step, everything on screen is held to the PC as it is at that moment)',
+  seq: 'whole-run sweep (an Apply, a put back with the person signed out, the undo folder kept, removed, damaged or made somebody else\u2019s, a second Apply, restarts, Refresh, put back again; a put back that left a row, then a second Apply or a new before reading; System Restore switched off, or our restore point deleted, by somebody else; with System Restore on or off before, with and without the restore point: after EVERY step, everything on screen is held to the PC as it is at that moment)',
 };
 function sliceTest(kind, part, parts) {
   const test = require('node:test');

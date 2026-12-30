@@ -156,7 +156,10 @@ function upgradeAdvice(facts, band, now) {
 //          rows: [{ ref, name }] the changed rows by name when the PC's record could be read,
 //          facts, band, clock: (ms) => 'HH:MM',
 //          earlier: [{ at, done, lost }] earlier Applies of this run that TM Toolset has no note of
-//                   putting back (lost: the PC last said their undo record cannot be used) }
+//                   putting back (done: how many of their changes are not put back; lost: the PC
+//                   last said their undo record cannot be used),
+//          lastLost: the last Apply's changes (or what a put back left of them) are not put back,
+//                   and the PC last said their undo record cannot be used }
 function buildResult(input) {
   const i = input || {};
   const b = i.before || null;
@@ -170,6 +173,20 @@ function buildResult(input) {
   const backSince = !!(i.back && applied && i.back.at > applied.at);
   const fair = !!(b && a) && !backSince;
   const done = applied ? applied.done : 0;
+  // A put back since: how many rows it left as they were, and how many of those are still as
+  // TM Toolset set them (it could not put them back that time; the others are somebody else's
+  // change now). Where the put back never said what went back (unsure), neither is known.
+  const backKnown = backSince && i.back.unsure !== true;
+  const backLeft = backKnown ? i.back.left : 0;
+  const backStill = backKnown ? (Number.isInteger(i.back.still) ? Math.min(i.back.still, backLeft) : backLeft) : 0;
+  // The last Apply's own undo record, where the PC last said "Put everything back" cannot use it.
+  // What is said of it is what was read then: a memory, worded as one ("when TM Toolset last looked").
+  const lastN = backSince ? backStill : done;
+  const lastLost = i.lastLost === true && !!(applied && applied.record) && (backSince ? i.back.open === true && backStill > 0 : true);
+  const lastThem = lastN > 1 ? 'them' : 'it';
+  const lastHelp = !lastLost ? ''
+    : 'TM Toolset could not use the undo record for ' + (backSince ? (lastN === 1 ? 'the change that was left' : 'the ' + lastN + ' changes that were left') : done === 1 ? 'the change' : done > 1 ? 'the ' + done + ' changes' : 'what was changed')
+      + ' when it last looked, so \u201cPut everything back\u201d does not undo ' + lastThem + '. To undo ' + lastThem + ', switch each setting back on by hand in Windows.';
   // Earlier Applies of this run, not put back. What is said of them is the
   // stick's note and what the PC last said of their undo record: a memory, and
   // worded as one ("when TM Toolset last looked"). Counts only.
@@ -182,6 +199,8 @@ function buildResult(input) {
   const earlyHelp = [];
   if (earlyLost) earlyHelp.push('TM Toolset could not use the undo record for ' + (earlyLost === 1 ? 'the earlier change' : 'the ' + ec(earlyLost)) + ' when it last looked, so \u201cPut everything back\u201d does not undo ' + (earlyLost === 1 ? 'it' : 'them') + '. To undo ' + (earlyLost === 1 ? 'it' : 'them') + ', switch each setting back on by hand in Windows.');
   if (earlyThere) earlyHelp.push('The undo record for ' + (earlyThere === 1 ? 'the' + (earlyLost ? ' other' : '') + ' earlier change' : 'the ' + (earlyLost ? 'other ' : '') + ec(earlyThere)) + ' was on this PC when TM Toolset last looked: open Low-spec PC, press Refresh, then \u201cPut everything back\u201d to undo ' + (earlyThere === 1 ? 'it' : 'them') + '.');
+  // What to do about the changes not put back, the last Apply's first.
+  const help = (lastHelp ? [lastHelp] : []).concat(earlyHelp);
   const rows = [];
   const left = [];
   const diffs = {};
@@ -243,7 +262,7 @@ function buildResult(input) {
     sub = backSince
       ? 'The readings were taken while the changes were in place, so they no longer describe this PC. For new figures, start again with a new before reading.'
       : 'The report lists what was changed and shows no before-and-after figures. It never fills the gap with a guess.';
-    if (earlyHelp.length) sub = earlyHelp.join(' ') + ' ' + sub;
+    if (help.length) sub = help.join(' ') + ' ' + sub;
   } else {
     const bits = [];
     const worse = [];
@@ -274,7 +293,8 @@ function buildResult(input) {
 
   // ---- what was done in between ----
   const did = [];
-  if (done) did.push(done + ' low-spec ' + X.plural(done, 'change') + (backSince ? ' made, then put back' : ''));
+  // "Then put back" is said with what the put back left as it was, as the headline says it.
+  if (done) did.push(done + ' low-spec ' + X.plural(done, 'change') + (backSince ? ' made, then put back' + (backLeft ? ' (' + backLeft + ' left as ' + (backLeft === 1 ? 'it is' : 'they are') + ')' : '') : ''));
   // Under "Done between the two readings" only what was made after the first reading
   // is listed: an earlier change made before it (a new before reading was taken with
   // the change in place) was not done in between. What to do about it is still said below.
@@ -298,7 +318,7 @@ function buildResult(input) {
     ? ''
     : ' No drive or memory was fitted in between; if one had been, the disk and time-to-start rows would be left out.';
   // With figures on show the headline is about them: what to do about earlier changes is said here.
-  if (fair && earlyHelp.length) betweenLine += ' ' + earlyHelp.join(' ');
+  if (fair && help.length) betweenLine += ' ' + help.join(' ');
 
   // ---- the customer's report ----
   const whatWeDid = [];
@@ -320,6 +340,10 @@ function buildResult(input) {
       if (id === 'edge-bg') whatWeDid.push('Microsoft Edge now says \u201cManaged by your organisation\u201d in its settings. That is the setting we made, not a fault.');
       if (id === 'chrome-bg') whatWeDid.push('Google Chrome now says \u201cManaged by your organisation\u201d in its settings. That is the setting we made, not a fault.');
     }
+  } else if (applied && backStill > 0 && i.back.open === true) {
+    // Put back since, but for what that put back could not put back: those are still switched off on this
+    // computer, and the customer is told so (a count; which they are is on the technician's put back card).
+    whatWeDid.push('We switched off ' + backStill + ' ' + X.plural(backStill, 'thing') + ' this computer does not need.');
   }
   // Changes from an earlier Apply that were not put back are still part of what was done to this computer.
   if (earlyN) whatWeDid.push(whatWeDid.length ? 'Earlier in this visit we switched off ' + earlyN + ' other ' + X.plural(earlyN, 'thing') + ' this computer does not need.' : 'We switched off ' + earlyN + ' ' + X.plural(earlyN, 'thing') + ' this computer does not need.');
@@ -350,7 +374,10 @@ function buildResult(input) {
     if (applied.refused) s += ', ' + applied.refused + ' could not be made';
     s += '.';
     if (i.back && i.back.at > applied.at) s += i.back.unsure === true ? ' Later put back (how many went back was not recorded).' : ' Later put back: ' + i.back.back + ' put back, ' + i.back.left + ' left as ' + (i.back.left === 1 ? 'it is' : 'they are') + '.';
-    else if (applied.record) s += ' Undo record saved on the PC.';
+    // The stick's note that the record was saved is a memory of the Apply, and is said as one. Where
+    // the PC has since said the record cannot be used, that is said instead, with what to do.
+    else if (applied.record && !lastLost) s += ' Undo record was saved on the PC when the changes were made.';
+    if (lastLost) s += ' The undo record for ' + (backSince ? 'what was left' : done === 1 ? 'it' : done > 1 ? 'them' : 'what was changed') + ' could not be used when TM Toolset last looked. Switch ' + lastThem + ' back by hand in Windows if ' + (lastN > 1 ? 'they are' : 'it is') + ' not wanted.';
     note.push(s);
   }
   // Earlier Applies of this run that were not put back (counts only; "when TM Toolset last looked": a memory).

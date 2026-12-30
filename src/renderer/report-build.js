@@ -388,7 +388,11 @@
     const count = (v) => (Number.isInteger(v) && v >= 0 && v <= 999 ? v : 0);
     const out = { did: [], startup: 0, rows: [], note: '', advisories: [], syncroNote: '' };
     // (c.earlier: changes an earlier Apply of the same run made, which were not put back)
-    if (count(c.done) + count(c.earlier) > 0 && isObj(s.applied) && fresh(s.applied.at)) {
+    // When the changes were made: the last Apply; or, where a new before reading has been taken
+    // since and only earlier changes are noted (still in place on this computer), the newest of those.
+    const madeAt = isObj(s.applied) ? s.applied.at : (count(c.earlier) > 0 && isObj(s.earlier) ? s.earlier.at : null);
+    const made = count(c.done) + count(c.earlier) > 0 && fresh(madeAt);
+    if (made) {
       out.did = arr(rep.whatWeDid).filter((x) => typeof x === 'string' && x);
       out.startup = count(c.startup);
     }
@@ -401,8 +405,9 @@
     out.advisories = arr(rep.advisories).filter(isObj).map((x) => ({ id: x.id, level: x.level, title: x.title, text: x.text }));
     // Changes made on this job and put back since: nothing of them goes on the
     // customer's copy, but the technician's copy still says so (counts only).
-    const putBack = count(c.done) + count(c.earlier) > 0 && isObj(s.applied) && fresh(s.applied.at) && isObj(s.back) && isNum(s.back.at) && s.back.at > s.applied.at;
-    if ((out.did.length || out.rows.length || putBack) && typeof r.syncroNote === 'string') out.syncroNote = r.syncroNote;
+    const putBack = made && isObj(s.applied) && isObj(s.back) && isNum(s.back.at) && s.back.at > s.applied.at;
+    // (and earlier changes not put back are on the technician's copy whether or not the customer's copy lists anything)
+    if ((out.did.length || out.rows.length || putBack || (made && count(c.earlier) > 0)) && typeof r.syncroNote === 'string') out.syncroNote = r.syncroNote;
     return lowSpecOf(out);
   }
 
