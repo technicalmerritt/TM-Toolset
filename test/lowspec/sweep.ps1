@@ -1,0 +1,314 @@
+# Low-spec PC: the driver of the standing sweep tests (sweep-*.test.js, through
+# sweep-lib.js). It runs the REAL functions of lowspec.ps1 against the made-up
+# Windows of fake-windows.ps1, with that Windows made to misbehave case by case,
+# and writes one line of JSON per case holding three things:
+#   what the script answered          (a, steps, backs[].a)
+#   what the made-up PC truly held    (t0, t1, backs[].t: System Restore, the
+#                                      one-a-day setting, settings, keys, records)
+#   what Windows said and was asked   (ev: every answer about System Restore, the
+#                                      restore points and the one-a-day setting,
+#                                      and every switch asked for, in order)
+# sweep-lib.js then hands the script's answers to the real message code in
+# src/main/lowspec/index.js and holds every sentence to said-table.js.
+# Windows PowerShell 5.1 syntax. ASCII only. A test file: never shipped.
+#
+#   -Kind sr    System Restore: how it was, what the switches do, what Windows
+#               says afterwards, the restore points, the one-a-day setting
+#   -Kind lost  the same with the undo record lost part way (drive full, folder gone)
+#   -Kind two   a second Apply on top of a first, with the record lost, the
+#               folder gone, or the folder removed between the two
+param([string]$Script, [string]$Fake, [string]$OutFile, [string]$Kind = 'sr', [int]$Part = 0, [int]$Parts = 1, [string]$Only = '')
+$ErrorActionPreference = 'Stop'
+. $Script -LoadOnly
+. $Fake
+
+# ---- this case's faults, and the note of everything Windows said -----------------
+#   sayBefore  real | null            what Windows says of System Restore before anything is asked of it
+#   sayAfter   real | null | nullAfterOff | nullOnce   and afterwards (nullOnce: only the first time)
+#   swOn/swOff ok | throw (refused) | throwtake (an error, but it took) | silent (no error, nothing done)
+#   ptsAfter   ok | other (a point that is not ours appears) | fail (Windows will not list them)
+#   rp         ok | fail
+#   freqBack   ok | ignore (no error, nothing done) | throw | noread (it cannot be read once written)
+$global:P = @{}
+$global:Ev = New-Object System.Collections.ArrayList
+$global:Steps = New-Object System.Collections.ArrayList
+$global:Touched = $false; $global:OffAsked = $false; $global:OtherAdded = $false; $global:SaidOnce = $false; $global:FreqWrites = 0
+function Step($o) {
+  $s = [ordered]@{ c = [string]$o.c }
+  foreach ($k in @('id', 'r', 'w', 'e')) { if ($o.Contains($k)) { $s[$k] = [string]$o[$k] } }
+  [void]$global:Steps.Add($s)
+}
+function Get-LsSystemRestoreOn {
+  $m = $global:P.sayAfter
+  if (-not $global:Touched) { $m = $global:P.sayBefore }
+  $v = $global:FakeSrOn
+  if ($m -eq 'null') { $v = $null }
+  if ($m -eq 'nullAfterOff' -and $global:OffAsked) { $v = $null }
+  if ($m -eq 'nullOnce' -and -not $global:SaidOnce) { $global:SaidOnce = $true; $v = $null }
+  if ($null -eq $v) { [void]$global:Ev.Add('say:null') } elseif ($v) { [void]$global:Ev.Add('say:on') } else { [void]$global:Ev.Add('say:off') }
+  return $v
+}
+function Set-LsSystemRestore([bool]$On) {
+  [void]$global:FakeLog.Add('sr ' + $On)
+  $global:Touched = $true
+  $m = $global:P.swOff
+  if ($On) { $m = $global:P.swOn; [void]$global:Ev.Add('sw:on') } else { $global:OffAsked = $true; [void]$global:Ev.Add('sw:off') }
+  if ($m -eq 'silent') { return }
+  if ($m -eq 'throw') { throw 'System Restore could not be changed.' }
+  $global:FakeSrOn = $On
+  if (-not $On) { $global:FakePoints.mine = 0; $global:FakePoints.other = 0 }
+  if ($m -eq 'throwtake') { throw 'System Restore reported an error.' }
+}
+function Get-LsRestorePoints {
+  if ($global:Touched -and $global:P.ptsAfter -eq 'fail') { [void]$global:Ev.Add('pts:fail'); return @{ ok = $false; mine = 0; other = 0 } }
+  if ($global:Touched -and $global:P.ptsAfter -eq 'other' -and $global:FakeSrOn -and -not $global:OtherAdded) { $global:FakePoints.other = [int]$global:FakePoints.other + 1; $global:OtherAdded = $true }
+  [void]$global:Ev.Add('pts:' + [int]$global:FakePoints.mine + ':' + [int]$global:FakePoints.other)
+  return @{ ok = [bool]$global:FakePoints.ok; mine = [int]$global:FakePoints.mine; other = [int]$global:FakePoints.other }
+}
+function New-LsRestorePoint {
+  [void]$global:FakeLog.Add('rp'); $global:Touched = $true
+  if ($global:P.rp -eq 'fail' -or -not $global:FakeSrOn) { [void]$global:Ev.Add('rp:fail'); throw 'no restore point' }
+  $global:FakePoints.mine = [int]$global:FakePoints.mine + 1
+  [void]$global:Ev.Add('rp:ok')
+}
+$script:FakeRegGet = ${function:Reg-Get}
+$script:FakeRegSet = ${function:Reg-Set}
+$script:FakeRegDel = ${function:Reg-Del}
+$FreqValueName = 'SystemRestorePointCreationFrequency'
+function Reg-Get([string]$Root, [string]$Sub, [string]$Name) {
+  if ($Name -eq $FreqValueName) {
+    if ($global:FreqWrites -gt 0 -and $global:P.freqBack -eq 'noread') { [void]$global:Ev.Add('fq:unread'); throw 'Access is denied.' }
+    $v = & $script:FakeRegGet $Root $Sub $Name
+    [void]$global:Ev.Add('fq:' + [string]$v.t + ':' + [string]$v.d)
+    return $v
+  }
+  return (& $script:FakeRegGet $Root $Sub $Name)
+}
+function Reg-Set([string]$Root, [string]$Sub, [string]$Name, $Val) {
+  if ($Name -eq $FreqValueName) {
+    $global:FreqWrites++
+    if ($global:FreqWrites -gt 1 -and $global:P.freqBack -eq 'ignore') { return }
+    if ($global:FreqWrites -gt 1 -and $global:P.freqBack -eq 'throw') { throw 'Access is denied.' }
+  }
+  & $script:FakeRegSet $Root $Sub $Name $Val
+}
+function Reg-Del([string]$Root, [string]$Sub, [string]$Name) {
+  if ($Name -eq $FreqValueName) {
+    $global:FreqWrites++
+    if ($global:P.freqBack -eq 'ignore') { return }
+    if ($global:P.freqBack -eq 'throw') { throw 'Access is denied.' }
+  }
+  & $script:FakeRegDel $Root $Sub $Name
+}
+
+$sid = $global:Sid
+$FK = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'
+$EK = 'SOFTWARE\Policies\Microsoft\Edge'
+$edgeKey = 'hklm|' + $EK.ToLowerInvariant()
+$Behave = @{ sayBefore = 'real'; sayAfter = 'real'; swOn = 'ok'; swOff = 'ok'; ptsAfter = 'ok'; rp = 'ok'; freqBack = 'ok' }
+# Every value there is (but the one-a-day setting, which is told apart), one per line.
+function Snap {
+  $lines = @()
+  foreach ($k in @($global:FakeReg.Keys | Sort-Object)) {
+    foreach ($n in @($global:FakeReg[$k].Keys | Sort-Object)) { $e = $global:FakeReg[$k][$n]; if ($e.name -eq $FreqValueName) { continue }; $lines += ($k + ' :: ' + $e.name + ' = ' + $e.val.t + ':' + [string]$e.val.d) }
+  }
+  return ($lines -join [string][char]10)
+}
+function FreqText { $v = & $script:FakeRegGet 'HKLM' $FK $FreqValueName; return ([string]$v.t + ':' + [string]$v.d) }
+function Open-Ids { return @(Get-LsRecords | Where-Object { $_.state -ceq 'open' } | Sort-Object { $_.at }, { $_.id } -Descending | ForEach-Object { $_.id }) }
+function PutBack($id) { $r = Read-LsRecord $id; if ($r.error) { return @{ ok = $false; error = 'record'; why = $r.error } }; return (Invoke-LsPutBack $r.record @{ now = [datetime]::UtcNow }) }
+function Ctx($sec) { return @{ sid = $sid; managed = $false; build = 26100; now = ([datetime]::UtcNow).AddSeconds($sec) } }
+function Plan($rows, $rp) { return @{ sid = $sid; app = '0.97.0'; restorePoint = [bool]$rp; reading = $null; rows = @($rows) } }
+# How the made-up PC truly is now.
+function Truth($snap0, $keys0) {
+  $open = @(Open-Ids)
+  $now = Snap
+  $t = [ordered]@{ sr = [bool]$global:FakeSrOn; freq = (FreqText); other = [int]$global:FakePoints.other; mine = [int]$global:FakePoints.mine; reg = ($now -ceq $snap0); keys = ((Fake-KeyList) -ceq $keys0); snap = $now; open = $open; rec = $null }
+  if ($open.Count -gt 0) {
+    $rr = Read-LsRecord $open[0]
+    if ($null -ne $rr.record) { $t.rec = [ordered]@{ rows = @($rr.record.rows).Count; restore = $rr.record.restore } }
+  }
+  return $t
+}
+function Take-Ev { $e = @($global:Ev); $global:Ev.Clear(); return ,$e }
+function Take-Steps { $e = @($global:Steps); $global:Steps.Clear(); return ,$e }
+# Put back whatever is offered: once with Windows still misbehaving as it did
+# for the Apply (if $Faulty), then with Windows behaving, three more times at most.
+function Run-Backs($snap0, $keys0, [bool]$Faulty) {
+  $out = @()
+  if ($Faulty) {
+    $ids = @(Open-Ids)
+    if ($ids.Count -gt 0) {
+      $pb = PutBack $ids[0]
+      $out += [ordered]@{ faults = $true; a = $pb; ev = (Take-Ev); t = (Truth $snap0 $keys0) }
+    }
+  }
+  $global:P = $Behave.Clone(); $global:FakeRefuse = @{}; $global:FakeAllow = @{}; $global:OffAsked = $false; $global:SaidOnce = $true
+  for ($try = 0; $try -lt 3; $try++) {
+    $ids = @(Open-Ids)
+    if ($ids.Count -eq 0) { break }
+    $pb = PutBack $ids[0]
+    $out += [ordered]@{ faults = $false; a = $pb; ev = (Take-Ev); t = (Truth $snap0 $keys0) }
+  }
+  return ,$out
+}
+function New-Pc {
+  Fake-Reset; $global:FakeLog.Clear(); $global:FakeRefuse = @{}; $global:FakeAllow = @{}; $global:Steps.Clear(); $global:Ev.Clear()
+  $global:FakeSaveN = 0; $global:FakeSaveFailsFrom = 0; $global:FakeFolderGoesAt = 0
+  $global:FreqWrites = 0; $global:Touched = $false; $global:OffAsked = $false; $global:OtherAdded = $false; $global:SaidOnce = $false
+  $global:P = $Behave.Clone()
+  $global:FakeSrOn = $true; $global:FakePoints = @{ ok = $true; mine = 0; other = 3 }
+}
+
+$edge = @{ kind = 'fixed'; id = 'edge-bg' }
+$chrome = @{ kind = 'fixed'; id = 'chrome-bg' }
+$widgets = @{ kind = 'fixed'; id = 'widgets' }
+$effects = @{ kind = 'fixed'; id = 'effects' }
+$baseDir = $global:FakeDir
+$n = 0
+$sw = [System.IO.StreamWriter]::new($OutFile, $false)
+function Skip-Case([string]$key) {
+  if (($script:n % $Parts) -ne $Part) { return $true }
+  if ($Only -ne '' -and $key -ne $Only) { return $true }
+  return $false
+}
+
+if ($Kind -eq 'sr' -or $Kind -eq 'lost') {
+  $inits = @('on', 'off', 'offpts', 'nosay-on', 'nosay-off')
+  $freqs = @(@('none','ok'), @('none','ignore'), @('d24','ok'), @('d24','ignore'), @('d24','throw'), @('d24','noread'), @('sz','ok'), @('d0','ok'))
+  $rps = @('ok', 'fail'); $rowss = @('ok', 'refused'); $loses = @('')
+  $allOn = @('ok', 'throw', 'throwtake', 'silent'); $allOff = @('ok', 'throw', 'throwtake', 'silent')
+  if ($Kind -eq 'lost') {
+    # The record is lost at the nth save: the drive fills (full), or the folder goes (gone).
+    $freqs = @(@('none','ok'), @('d24','ignore'), @('d24','noread'))
+    $rps = @('ok'); $rowss = @('ok')
+    $allOn = @('ok', 'silent'); $allOff = @('ok', 'silent')
+    $loses = @('full2', 'full3', 'full4', 'full5', 'full6', 'full7', 'gone2', 'gone3', 'gone4', 'gone5', 'gone6', 'gone7')
+  }
+  foreach ($init in $inits) {
+    $swOns = $allOn; if ($init -eq 'on') { $swOns = @('ok') }
+    $swOffs = @('ok'); $ptss = @('ok'); $says = @('real', 'null', 'nullOnce')
+    if ($init -eq 'off') { $swOffs = $allOff; $ptss = @('ok', 'other', 'fail'); $says = @('real', 'null', 'nullAfterOff', 'nullOnce') }
+    foreach ($swOn in $swOns) { foreach ($swOff in $swOffs) { foreach ($say in $says) { foreach ($pts in $ptss) { foreach ($rp in $rps) { foreach ($fq in $freqs) { foreach ($rows in $rowss) { foreach ($lose in $loses) {
+      $n++
+      $key = "$init/$swOn/$swOff/$say/$pts/$rp/$($fq[0])/$($fq[1])/$rows"
+      if ($lose -ne '') { $key = $key + '/' + $lose }
+      if (Skip-Case $key) { continue }
+      # ---- a fresh PC
+      New-Pc
+      $global:FakeDir = Join-Path $baseDir ('c' + $n)
+      Fake-MakeKey 'HKU' $sid
+      if ($init -eq 'off' -or $init -eq 'nosay-off') { $global:FakeSrOn = $false; $global:FakePoints = @{ ok = $true; mine = 0; other = 0 } }
+      if ($init -eq 'offpts') { $global:FakeSrOn = $false; $global:FakePoints = @{ ok = $true; mine = 0; other = 2 } }
+      if ($fq[0] -eq 'd24') { Fake-Put 'HKLM' $FK $FreqValueName @{ t = 'dword'; d = 24 } }
+      if ($fq[0] -eq 'd0') { Fake-Put 'HKLM' $FK $FreqValueName @{ t = 'dword'; d = 0 } }
+      if ($fq[0] -eq 'sz') { Fake-Put 'HKLM' $FK $FreqValueName @{ t = 'sz'; d = 'x' } }
+      $global:P = @{ sayBefore = 'real'; sayAfter = $say; swOn = $swOn; swOff = $swOff; ptsAfter = $pts; rp = $rp; freqBack = $fq[1] }
+      if ($init -like 'nosay-*') { $global:P.sayBefore = 'null' }
+      if ($rows -eq 'refused') { $global:FakeRefuse[($edgeKey + '|startupboostenabled')] = 'ignore'; $global:FakeRefuse[($edgeKey + '|backgroundmodeenabled')] = 'ignore' }
+      $plan = Plan @($edge) $true
+      if ($lose -ne '') {
+        $plan = Plan @($edge, $widgets) $true
+        $at = [int]$lose.Substring(4)
+        if ($lose -like 'full*') { $global:FakeSaveFailsFrom = $at } else { $global:FakeFolderGoesAt = $at }
+      }
+      $snap0 = Snap; $keys0 = Fake-KeyList
+      $o = [ordered]@{ kind = $Kind; key = $key; ids = @($plan.rows | ForEach-Object { $_.id }); t0 = [ordered]@{ sr = [bool]$global:FakeSrOn; freq = (FreqText); other = [int]$global:FakePoints.other; snap = $snap0 } }
+      $a = $null; $threw = ''
+      try { $a = Invoke-LsApply $plan (Ctx 0) } catch { $threw = [string]$_ }
+      $global:FakeSaveFailsFrom = 0; $global:FakeFolderGoesAt = 0
+      $o.threw = $threw
+      $o.a = $a
+      $o.steps = (Take-Steps)
+      $o.ev = (Take-Ev)
+      $o.t1 = (Truth $snap0 $keys0)
+      $o.backs = (Run-Backs $snap0 $keys0 $true)
+      $sw.WriteLine((ConvertTo-Json -InputObject $o -Depth 9 -Compress))
+      if (Test-Path -LiteralPath $global:FakeDir) { Remove-Item -LiteralPath $global:FakeDir -Recurse -Force }
+    } } } } } } } }
+  }
+}
+
+if ($Kind -eq 'two') {
+  function Make-Pc {
+    Fake-MakeKey 'HKU' $sid
+    Fake-MakeKey 'HKU' ($sid + '\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced')
+    Fake-Put 'HKU' ($sid + '\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize') 'EnableTransparency' @{ t = 'dword'; d = 1 }
+    Fake-Put 'HKU' ($sid + '\Control Panel\Desktop\WindowMetrics') 'MinAnimate' @{ t = 'sz'; d = '1' }
+    Fake-Put 'HKU' ($sid + '\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced') 'TaskbarAnimations' @{ t = 'dword'; d = 1 }
+  }
+  # Somebody changes a setting by hand between the two Applies.
+  function Hand($h) {
+    if ($h -eq 'h1' -or $h -eq 'h1e') { $global:FakeReg[$edgeKey].Remove('backgroundmodeenabled') }
+    if ($h -eq 'h2' -or $h -eq 'h2e') { Fake-Put 'HKLM' $EK 'BackgroundModeEnabled' @{ t = 'dword'; d = 1 } }
+    if ($h -eq 'h1e' -or $h -eq 'h2e') {
+      Fake-Put 'HKU' ($sid + '\Control Panel\Desktop\WindowMetrics') 'MinAnimate' @{ t = 'sz'; d = '1' }
+      Fake-Put 'HKU' ($sid + '\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced') 'TaskbarAnimations' @{ t = 'dword'; d = 1 }
+    }
+  }
+  foreach ($h in @('h1', 'h2', 'h1e', 'h2e')) {
+    # What the PC must end as: the first Apply, the by-hand change, then the first record put back.
+    New-Pc
+    $global:FakeDir = Join-Path $baseDir ('ctl-' + $h)
+    $global:FakePoints = @{ ok = $true; mine = 0; other = 2 }
+    Make-Pc
+    $a = Invoke-LsApply (Plan @($edge, $effects, $chrome) $false) (Ctx -100)
+    Hand $h
+    [void](PutBack $a.record)
+    $E = Snap; $KeysEnd = Fake-KeyList
+    foreach ($rp in @($false, $true)) { foreach ($mode in @('full', 'gone+full', 'gone', 'removed')) { foreach ($stuck in @($false, $true)) {
+      if ($stuck -and $h -notlike 'h2*') { continue }
+      $last = 9; if ($mode -eq 'removed') { $last = 1 }
+      for ($at = 1; $at -le $last; $at++) {
+        $n++
+        $key = "$h/$rp/$mode/$stuck/$at"
+        if (Skip-Case $key) { continue }
+        New-Pc
+        $global:FakeDir = Join-Path $baseDir ('c' + $n)
+        $global:FakePoints = @{ ok = $true; mine = 0; other = 2 }
+        Make-Pc
+        $v0 = Snap; $keys0 = Fake-KeyList
+        $a = Invoke-LsApply (Plan @($edge, $effects, $chrome) $false) (Ctx -100)
+        Hand $h
+        $v1 = Snap; $keys1 = Fake-KeyList
+        $global:FakeSaveN = 0
+        if ($mode -like '*full') { $global:FakeSaveFailsFrom = $at }
+        if ($mode -like 'gone*') { $global:FakeFolderGoesAt = $at }
+        # The folder is removed between the two Applies; the second then goes through.
+        if ($mode -eq 'removed') { if (Test-Path -LiteralPath $global:FakeDir) { Remove-Item -LiteralPath $global:FakeDir -Recurse -Force } }
+        # Windows takes this Apply's write of Edge's value, then refuses to take it back.
+        if ($stuck) { $global:FakeAllow[$edgeKey + '|backgroundmodeenabled'] = 1 }
+        $global:FakeLog.Clear(); $global:Steps.Clear(); $global:Ev.Clear()
+        $b = $null; $threw = ''
+        try { $b = Invoke-LsApply (Plan @($edge, $effects, $widgets) $rp) (Ctx 0) } catch { $threw = [string]$_ }
+        $global:FakeSaveFailsFrom = 0; $global:FakeFolderGoesAt = 0
+        $v2 = Snap
+        $open2 = @(Open-Ids)
+        $o = [ordered]@{ kind = 'two'; key = $key; h = $h; rp = $rp; mode = $mode; at = $at; stuck = $stuck; threw = $threw
+          ids = @('edge-bg', 'effects', 'widgets'); first = [ordered]@{ done = @($a.rows | Where-Object { $_.result -ceq 'done' }).Count; record = [bool]$a.record }
+          a = $b; steps = (Take-Steps); ev = (Take-Ev)
+          t0 = [ordered]@{ sr = $true; freq = 'none:'; other = 2 }
+          t1 = (Truth $v1 $keys1)
+          v0 = $v0; v1 = $v1; v2 = $v2; vEnd = $E
+          aThere = [bool]($open2 -contains $a.record); bOpen = [bool]($null -ne $b -and $null -ne $b.record -and ($open2 -contains $b.record)); open2 = $open2.Count
+          wroteBoost = [bool](@($global:FakeLog | Where-Object { $_ -like '*StartupBoostEnabled*' }).Count)
+          wroteTransp = [bool](@($global:FakeLog | Where-Object { $_ -like '*EnableTransparency*' }).Count) }
+        # Windows behaves again. Put back whatever is offered, newest first, until nothing is.
+        $global:FakeAllow = @{}; $global:FakeRefuse = @{}
+        $o.pb = @()
+        for ($try = 0; $try -lt 6; $try++) {
+          $ids = @(Open-Ids)
+          if ($ids.Count -eq 0) { break }
+          $pb = PutBack $ids[0]
+          $who = 'B'; if ($ids[0] -ceq $a.record) { $who = 'A' }
+          $o.pb += [ordered]@{ who = $who; a = $pb; ev = (Take-Ev); snap = (Snap) }
+        }
+        $o.endOk = ((Snap) -ceq $E); $o.keysOk = ((Fake-KeyList) -ceq $KeysEnd); $o.openEnd = @(Open-Ids).Count
+        $sw.WriteLine((ConvertTo-Json -InputObject $o -Depth 9 -Compress))
+        if (Test-Path -LiteralPath $global:FakeDir) { Remove-Item -LiteralPath $global:FakeDir -Recurse -Force }
+      }
+    } } }
+  }
+}
+$sw.Close()
+'@@DONE@@ ' + $n

@@ -132,7 +132,7 @@ test('the stick keeps the yes or no, the three ticks and their notes, and nothin
   assert.ok(new Set(jobsStore.ADD_KEYS).has('tuneup:lowspec'));
   assert.deepEqual([...D.NOTE_WORDS].sort(), [...jobsStore.NOTE_WORDS].sort(), 'the page and main allow the same words');
   const now = Date.now();
-  const notes = ['Reading taken', '5 changes made', '1 change made', 'No changes made', 'Finished without figures', '5 changes made, then put back', '1 change made, then put back'];
+  const notes = ['Reading taken', 'Reading taken, person not checked', '5 changes made', '1 change made', 'No changes made', 'Finished without figures', '5 changes made, then put back', '1 change made, then put back'];
   for (const n of notes) { assert.equal(D.cleanNote(n), n); assert.equal(jobsStore.cleanNote(n), n); }
   const kept = jobsStore.sanitize({
     job: 'tuneup', startedAt: now - 1000, added: ['tuneup:lowspec', 'tuneup:made-up'],

@@ -5774,3 +5774,76 @@ Still to do on the bench, a real Windows 11 PC:
   protection shows: they must agree.
 - 51bb. An undo record with no settings in it (51av, where System Restore will not go off
   again): the strip on the Low-spec PC tab must not say "changed 0 settings".
+
+### 51 round four (a table of what may be said, standing sweeps, four faults)
+
+Three rounds running a fresh check found one more message that said more than was read
+from the PC. This round the rule was written down and put under test, so the next such
+message fails a test instead of waiting for a checker.
+
+- The table: `test/lowspec/said-table.js`. Every sentence main can say after Apply, after a
+  restore point that was not made, after a lost undo record and after put back, about
+  System Restore, the one-a-day setting, registry keys made, the undo record and the rows,
+  each with the facts that must have been READ from the PC for it to be true. A sentence
+  that makes such a claim and is not in the table is itself a test failure, so new wording
+  cannot be added without saying what it needs.
+- The sweeps: `test/lowspec/sweep.ps1` drives the real `lowspec.ps1` (Invoke-LsApply,
+  Invoke-LsPutBack and all they call) against a made-up registry and a made-up System
+  Restore that can be on, off, silent, lying or failing at each step; `sweep-lib.js` passes
+  the script's real answers through the real `src/main/lowspec/index.js` and judges every
+  sentence of the reply, the result card, the log lines, the status line and the put-back
+  reply against the table and against what the made-up PC really holds. 7,392 System
+  Restore cases (`sweep-sr-1..6`), 2,484 lost-record cases (`sweep-lost-1..3`) and 336
+  two-Apply cases (`sweep-two-1`): ten files of 34 to 42 seconds each, two at a time.
+  `said.test.js` holds one small direct test per fault below.
+- Fault 1, "System Restore is on" said when it was off or not known. The script's
+  `restore.switchedOn` used to mean "the switch was asked for"; it now means "Windows was
+  read as on afterwards". Where it was not read, the message says TM Toolset asked Windows
+  to switch it on and Windows will not say whether it is on now. The advice at the end of a
+  failed restore point ("try again now that System Restore is on" / "switch System Restore
+  on in Windows and try again") is said only where that state was read.
+- Fault 2, "switched on for it and is still on" on the switch's word alone. Where Windows
+  does not answer the read-back, the word is `unsure` (or `kept-unsure` at put back),
+  whatever the switch reported.
+- Fault 3, "Same person signed in" shown when it was never checked. It is now said only
+  when the check after the restart answered yes (`figures.who: 'same'`). With no answer the
+  after reading does not start by itself; started with the button, its fairness line, the
+  saved reading, the method note, the Syncro note and the job step all say the person was
+  not checked.
+- Fault 4, the ProgramData folder removed between two Applies. Main can tell from what it
+  already keeps: the stick notes the first Apply as not put back, and the PC's list of
+  records no longer has it. The status line says so before the second Apply, the second
+  Apply's reply says so (whatever else happened), "Put everything back" is not offered for
+  it, and a put back asked for it answers plainly. The advice is by-hand steps or the
+  restore point the stick noted. Nothing is guessed about which settings are still off.
+  Limit: once a second Apply has worked, the stick's note is of that Apply, so the missing
+  first record is said on that Apply's result card and not again afterwards.
+- Also found by the sweeps and put right: "nothing was changed" said after no answer from
+  Windows (not read: it now says no new undo record is on the PC and that TM Toolset changes
+  no setting before one is saved); "so nothing is changed now" after a lost record while an
+  earlier record was still open; the Windows-would-not-list-restore-points case said "there
+  is now one that TM Toolset did not make" (now `kept-nolist`: "there may be one"); the
+  one-a-day setting said nothing when Windows would not let it be read back; a restore
+  point not made because the undo record could not be saved was blamed on System Restore.
+- No look-and-feel change: no CSS or HTML was touched, no channel added (418 and 418).
+
+Nothing here ran on Windows. The made-up System Restore answers the way the sweep tells it
+to; whether real Windows ever behaves in each of those ways is what the bench is for.
+
+Still to do on the bench, a real Windows 11 PC:
+- 51bc. Right after `Enable-ComputerRestore` on a PC where System Restore was off, does the
+  read-back (`Get-LsSystemRestoreOn`) answer at once, or is there a delay in which it still
+  reads as off or gives nothing? If there is a delay, the message will say "Windows will not
+  say whether it is on now" where a moment later it could have: note how long it takes.
+- 51bd. Make changes, restart, then start TM Toolset while Windows is slow to answer the
+  check (or with the undo record renamed away for the test, then put back): the after
+  reading must not start by itself, the button must still work, and the result must carry
+  "Whether it is the same person as when the changes were made was not checked".
+- 51be. Make changes, delete `C:\ProgramData\TM Toolset\lowspec`, then open the Low-spec PC
+  tab: the line under the readings must say the undo record can no longer be found, with
+  the by-hand advice and the restore point's time, and "Put everything back" must not be
+  offered. Apply again with other settings: the result card must repeat it.
+- 51bf. With the Windows drive full (or the folder made read-only) so the undo record cannot
+  be saved, tick "Create a System Restore point first" and Apply: the message must begin
+  "The undo record could not be kept on this PC, so no System Restore point was made" and
+  System protection must show what the message says about it.

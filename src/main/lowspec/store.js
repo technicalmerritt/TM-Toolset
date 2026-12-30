@@ -51,6 +51,9 @@ function cleanFigures(f) {
     procs: int(f.procs, 100000), startup: int(f.startup, 500), startSec: int(f.startSec, 3600),
     afterRestartMin: int(f.afterRestartMin, 100000), mains: typeof f.mains === 'boolean' ? f.mains : null,
     people: int(f.people, 100), ownMemGB: num(f.ownMemGB, 64), touches: int(f.touches, 1000) || 0,
+    // An after reading: 'same' when the check after the restart had said the same person is
+    // signed in, 'unchecked' when changes were made and it had not. A word, never a name.
+    who: f.who === 'same' || f.who === 'unchecked' ? f.who : '',
   };
 }
 

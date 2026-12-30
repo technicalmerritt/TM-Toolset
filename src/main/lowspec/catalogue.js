@@ -363,7 +363,11 @@ function doneText(ref) {
   return 'Switched off for this user. From the next sign-in.';
 }
 
-function logText(ref, name, result) {
+// why: for a refused row, where "nothing changed" would not be true of it.
+function logText(ref, name, result, why) {
+  if (result === 'refused' && why === 'part') return name + ': Windows took part of this change and refused the rest. It is part-changed, and is in the undo record.';
+  if (result === 'refused' && why === 'key') return name + ': Windows did not accept this. The setting is as it was; an empty registry key made for it could not be removed.';
+  if (result === 'refused' && why === 'invalid') return name + ': this no longer matches this PC. Nothing changed.';
   if (result === 'refused') return name + ': Windows did not accept this. Nothing changed.';
   if (result === 'already') return name + ': already switched off. Nothing to do.';
   if (ref.kind === 'startup' || ref.kind === 'app') return name + ': start-up switched off. Read back: off';

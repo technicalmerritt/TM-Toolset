@@ -7,146 +7,11 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { ROOT, LS, SID, PLANTED, tmpDir, fakeClock } = require('./helpers');
+const { rig, read, restarted, GIB, MIN, REC } = require('./ipc-rig');
 const lowspec = require(path.join(LS, 'index'));
 const { createStore, cleanEntry, FILE } = require(path.join(LS, 'store'));
 const C = require(path.join(LS, 'catalogue'));
 
-const GIB = 1024 ** 3;
-const MIN = 60000;
-const REC = 'ls-20261229-104500-0a1b';
-
-function rig(over) {
-  const o = over || {};
-  const clock = o.clock || fakeClock();
-  const dir = o.dir || tmpDir();
-  const env = Object.assign({
-    uptimeSec: 5 * 60, idle: 100000, battery: false, jobs: false, job: null, machine: 'pc-one',
-    refuse: [], rpFails: false, edgeBackground: true, listOk: true, record: REC, checkRows: null, sameUser: true, shutdownExit: 0, applyNoAnswer: '', records: [], putback: null, restoreLeftOn: false,
-    // refuseWhy: why a refused row was refused. applyRaw: the script's whole answer, in place of the usual one.
-    // restoreOn: what Windows says of System Restore (null = it does not say).
-    refuseWhy: 'windows', applyRaw: null, restoreOn: true,
-  }, o.env || {});
-  const seen = { events: [], runs: [], plans: [], logs: [], spawned: [], monitorOpen: 0, monitorClosed: 0 };
-  let onSample = null;
-  const cpuT = { user: 0, nice: 0, sys: 0, idle: 0, irq: 0 };
-  const handlers = {};
-  const ipcMain = { handle(ch, fn) { if (handlers[ch]) throw new Error('two handlers for ' + ch); handlers[ch] = fn; } };
-
-  const listRaw = () => ({
-    ok: true, sid: SID, build: 26100, managed: { domain: false, entra: false, mdm: false },
-    fixed: ['widgets', 'feeds', 'edge-bg', 'chrome-bg', 'effects'].map((id) => ({ id, scope: id === 'effects' ? 'user' : 'machine', state: 'on', other: false })),
-    apps: [{ app: 'copilot', task: 'CopilotStartupTask', state: 2 }],
-    startup: [
-      { place: 'urun', name: 'Spotify', label: 'Spotify', exe: 'Spotify.exe', company: 'Spotify AB', on: true, known: true, running: true, procs: 5, wsMB: 310 },
-      { place: 'urun', name: 'Steam', label: 'Steam', exe: 'steam.exe', company: 'Valve', on: true, known: true, running: true, procs: 3, wsMB: 180 },
-      // A made-up program whose own name carries the customer's name.
-      { place: 'urun', name: PLANTED.person + ' Backup', label: PLANTED.person + ' Backup', exe: 'backup.exe', company: 'Acme', on: true, known: true, running: false, procs: 0, wsMB: 0 },
-    ],
-    browsers: [{ exe: 'msedge', procs: 6, windows: 0, wsMB: 420 }],
-    onedrive: { desktop: true, documents: true, pictures: true }, restore: { on: env.restoreOn, freeGB: 200 }, pendingRestart: false, people: 1,
-    records: env.records, using: [{ id: 'widgets', procs: 2, mb: 150 }],
-  });
-
-  async function runScript({ scriptArgs, onProgress }) {
-    const mode = scriptArgs[1];
-    const arg = (name) => { const i = scriptArgs.indexOf(name); return i < 0 ? undefined : scriptArgs[i + 1]; };
-    seen.runs.push(mode);
-    const t = clock.now();
-    if (mode === 'facts') {
-      return { ok: true, build: 26100, caption: 'Microsoft Windows 11 Home', home: true, memory: { usableBytes: 3.9 * GIB, fittedBytes: 4 * GIB, sticks: [4 * GIB], slots: 2 }, cpu: { name: 'Intel(R) Core(TM) i3-8130U CPU @ 2.20GHz', cores: 2, threads: 4, mhz: 2208 }, drive: { letter: 'C:', kind: 'hdd', sizeBytes: 1000204886016, rpm: 5400, volBytes: 930 * GIB, freeBytes: 716 * GIB }, managed: { domain: false, entra: false, mdm: false }, laptop: true, battery: true };
-    }
-    if (mode === 'fair') {
-      return { ok: true, sid: SID, signInAt: t - (env.uptimeSec * 1000 - MIN), bootAt: t - env.uptimeSec * 1000, bootType: 0, people: 1, browsers: env.edgeBackground ? [{ exe: 'msedge', procs: 6, windows: 0, wsMB: 420 }] : [], startupOn: env.startupOn || 11, startSec: 161, pendingRestart: false, nowAt: t };
-    }
-    if (mode === 'list') return env.listOk ? listRaw() : { ok: false, error: 'windows' };
-    if (mode === 'apply') {
-      const plan = JSON.parse(Buffer.from(arg('-PlanB64'), 'base64').toString('utf8'));
-      seen.plans.push(plan);
-      onProgress(JSON.stringify({ c: 'record' }));
-      // Windows never answers: the script is stopped part way (with or without a record started).
-      if (env.applyNoAnswer) { if (env.applyNoAnswer === 'record') env.records = [{ id: env.record, at: Math.floor(t / 1000), state: 'open', rows: 2 }]; if (env.applyNoAnswer === 'blind') env.listOk = false; throw new Error('timed out'); }
-      // The script answers, but with an error or a refusal of its own (and may have left a record behind).
-      // applySteps: progress lines the script sends before that answer.
-      if (env.applyRaw) { for (const c of env.applySteps || []) onProgress(JSON.stringify({ c })); return typeof env.applyRaw === 'function' ? env.applyRaw(plan, t) : env.applyRaw; }
-      if (plan.restorePoint) {
-        onProgress(JSON.stringify({ c: env.restoreOn === true ? 'sr-already' : env.restoreOn === false ? 'sr-on' : 'sr-on-unknown' }));
-        if (env.rpFails) { onProgress(JSON.stringify({ c: 'rp-failed' })); return { ok: true, record: null, rows: [], restore: { asked: true, made: false, switchedOn: env.restoreLeftOn }, stopped: 'restore' }; }
-        onProgress(JSON.stringify({ c: 'rp-made' }));
-      }
-      const rows = plan.rows.map((r) => {
-        const result = env.refuse.includes(r.id) ? 'refused' : 'done';
-        onProgress(JSON.stringify({ c: 'row', id: r.id, r: result }));
-        return { id: r.id, result, why: result === 'refused' ? env.refuseWhy : '' };
-      });
-      const made = rows.some((r) => r.result === 'done');
-      // As on a real PC: the record is then on the PC, and the next list reports it.
-      if (made) env.records = [{ id: env.record, at: Math.floor(t / 1000), state: 'open', rows: rows.filter((r) => r.result === 'done').length }];
-      return { ok: true, record: made ? env.record : null, rows, restore: { asked: plan.restorePoint, made: plan.restorePoint, switchedOn: plan.restorePoint && env.restoreOn !== true, wasOn: plan.restorePoint ? env.restoreOn : null, error: '' }, stopped: '' };
-    }
-    if (mode === 'check') {
-      // checkGate: a promise the answer waits for (Windows is slow to answer the check).
-      if (env.checkGate) await env.checkGate;
-      return { ok: true, id: arg('-RecordId'), rows: env.checkRows || [
-        { kind: 'startup', place: 'urun', name: 'Spotify', scope: 'user', set: true, running: false, label: 'Spotify' },
-        { kind: 'startup', place: 'urun', name: 'Steam', scope: 'user', set: true, running: false, label: 'Steam' },
-        { kind: 'fixed', id: 'widgets', scope: 'machine', set: true, running: false },
-        { kind: 'fixed', id: 'edge-bg', scope: 'machine', set: true, running: true },
-      ], sameUser: env.sameUser };
-    }
-    if (mode === 'attach') { seen.attached = JSON.parse(Buffer.from(arg('-PlanB64'), 'base64').toString('utf8')); return { ok: true }; }
-    if (mode === 'putback') {
-      if (env.putback) {
-        const out = typeof env.putback === 'function' ? env.putback(arg('-RecordId'), t) : env.putback;
-        if (out && out.ok && out.state !== 'open') env.records = env.records.map((x) => Object.assign({}, x, { state: 'back' }));
-        return out;
-      }
-      env.records = env.records.map((x) => Object.assign({}, x, { state: 'back' }));
-      return { ok: true, id: arg('-RecordId'), at: Math.floor(t / 1000) - 3600, rows: [
-        { kind: 'startup', place: 'urun', name: 'Spotify', scope: 'user', result: 'left', why: 'on-again' },
-        { kind: 'startup', place: 'urun', name: 'Steam', scope: 'user', result: 'back', why: '' },
-        { kind: 'fixed', id: 'widgets', scope: 'machine', result: 'back', why: '', other: false },
-        { kind: 'fixed', id: 'edge-bg', scope: 'machine', result: 'back', why: '', other: false },
-        { kind: 'fixed', id: 'effects', scope: 'user', result: 'already', why: '' },
-      ], restore: { freq: 'none', systemRestore: 'none' }, saved: true };
-    }
-    return null;
-  }
-
-  const win = { isDestroyed: () => false, webContents: { isDestroyed: () => false, send: (ch, payload) => seen.events.push({ ch, payload }) } };
-  const api = lowspec.register(ipcMain, Object.assign({
-    app: { getVersion: () => '0.97.0', getAppMetrics: () => [{ memory: { workingSetSize: 300 * 1024 } }] },
-    powerMonitor: { getSystemIdleTime: () => env.idle, isOnBatteryPower: () => env.battery },
-    isWinPE: false, platform: 'win32', runScript, clock,
-    getDataDir: () => dir, getMachineId: () => env.machine, getWindow: () => win,
-    jobsRunning: () => env.jobs, jobFacts: async () => env.job,
-    tmLog: (...a) => seen.logs.push(a),
-    monitor: { openReading: (x) => { seen.monitorOpen++; onSample = x.onSample; return { close() { seen.monitorClosed++; onSample = null; }, check() {} }; } },
-    // A processor that is 6% busy between any two looks.
-    os: { uptime: () => env.uptimeSec, totalmem: () => 3.9 * GIB, freemem: () => (env.freeGB || 0.7) * GIB, cpus: () => { cpuT.user += 6; cpuT.idle += 94; return [{ model: 'x', times: Object.assign({}, cpuT) }]; } },
-    systemFolder: () => 'C:\\Windows\\System32', existsSync: () => true,
-    spawn: (exe, args, opts) => { seen.spawned.push({ exe, args, opts, saved: fs.existsSync(path.join(dir, FILE)) ? fs.readFileSync(path.join(dir, FILE), 'utf8') : '' }); return { once(ev, fn) { if (ev === 'spawn') setImmediate(fn); if (ev === 'exit' && env.shutdownExit !== null) setImmediate(() => fn(env.shutdownExit)); }, unref() {} }; },
-    restartWaitMs: 150,
-  }, o.deps || {}));
-  const feeder = clock.setInterval(() => { env.idle += 3; env.uptimeSec += 3; if (onSample) onSample({ disks: [{ letters: ['C:'], pct: env.disk || 38 }], procCount: env.procs || 151, rows: [{ exe: 'explorer.exe', cpuPct: 1 }] }); }, 3000);
-  const call = (ch, args) => handlers[ch]({}, args);
-  const file = () => (fs.existsSync(path.join(dir, FILE)) ? fs.readFileSync(path.join(dir, FILE), 'utf8') : '');
-  return { call, handlers, env, seen, clock, dir, api, file, feeder };
-}
-
-// Take a reading from start to "done".
-async function read(r, which) {
-  const res = await r.call('lowspec:startReading', { which });
-  assert.strictEqual(res.ok, true, JSON.stringify(res));
-  await r.clock.advance(12 * MIN);
-  await new Promise((f) => setImmediate(f));
-  await new Promise((f) => setImmediate(f));
-  return res;
-}
-// The PC restarts: TM Toolset starts again on the same stick.
-function restarted(old, envOver) {
-  old.clock.clearInterval(old.feeder);
-  return rig({ clock: old.clock, dir: old.dir, env: Object.assign({}, old.env, { uptimeSec: 5 * 60, idle: 100000 }, envOver || {}) });
-}
 
 test('every channel has exactly one handler, each named in the preload, and nothing else is exposed', () => {
   const r = rig();
@@ -473,10 +338,10 @@ test('privacy: the stick holds counts and figures only, and the log holds counts
     assert.strictEqual(text.includes(secret), false, 'lowspec.json holds ' + secret);
   }
   // Only these keys may ever be written.
-  const allowed = new Set(['open', 'unsure', 'up', 'wantBefore', 'v', 'pcs', 'pc-one', 'updatedAt', 'run', 'before', 'after', 'noAfter', 'parts', 'seen', 'applied', 'back', 'leaveOut', 'at', 'memUsedGB', 'memTotalGB', 'cpuPct', 'diskPct', 'procs', 'startup', 'startSec', 'afterRestartMin', 'mains', 'people', 'ownMemGB', 'touches', 'memGB', 'driveKind', 'driveGB', 'edge', 'chrome', 'record', 'done', 'refused', 'already', 'extras', 'restorePoint', 'restoreAt', 'left']);
+  const allowed = new Set(['open', 'unsure', 'up', 'wantBefore', 'v', 'pcs', 'pc-one', 'updatedAt', 'run', 'before', 'after', 'noAfter', 'parts', 'seen', 'applied', 'back', 'leaveOut', 'at', 'memUsedGB', 'memTotalGB', 'cpuPct', 'diskPct', 'procs', 'startup', 'startSec', 'afterRestartMin', 'mains', 'people', 'ownMemGB', 'touches', 'memGB', 'driveKind', 'driveGB', 'edge', 'chrome', 'record', 'done', 'refused', 'already', 'extras', 'restorePoint', 'restoreAt', 'left', 'who']);
   JSON.stringify(JSON.parse(text), (k, v) => { if (k && !/^\d+$/.test(k)) assert.ok(allowed.has(k), 'unexpected key on the stick: ' + k); return v; });
   // Every text value on the stick is one of a few fixed words.
-  JSON.stringify(JSON.parse(text), (k, v) => { if (typeof v === 'string') assert.match(v, /^(tuneup:\d+|ls-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}|hdd|ssd|emmc|sd|widgets|feeds|edge-bg|chrome-bg|effects|)$/, k + '=' + v); return v; });
+  JSON.stringify(JSON.parse(text), (k, v) => { if (typeof v === 'string') assert.match(v, /^(tuneup:\d+|ls-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}|hdd|ssd|emmc|sd|widgets|feeds|edge-bg|chrome-bg|effects|same|unchecked|)$/, k + '=' + v); return v; });
   // The log: counts only.
   const logs = JSON.stringify(r.seen.logs);
   assert.match(logs, /put back \d+, left \d+, nothing to do \d+/);
@@ -495,7 +360,7 @@ test('the stick file is rebuilt from a strict shape: anything else in it is drop
   const store = createStore({ dir, machineId: 'pc-one', now: () => now });
   const e = await store.get();
   assert.strictEqual(e.run, 'tuneup:1798539000000');
-  assert.deepStrictEqual(Object.keys(e.before).sort(), ['afterRestartMin', 'at', 'cpuPct', 'diskPct', 'mains', 'memTotalGB', 'memUsedGB', 'ownMemGB', 'people', 'procs', 'startSec', 'startup', 'touches']);
+  assert.deepStrictEqual(Object.keys(e.before).sort(), ['afterRestartMin', 'at', 'cpuPct', 'diskPct', 'mains', 'memTotalGB', 'memUsedGB', 'ownMemGB', 'people', 'procs', 'startSec', 'startup', 'touches', 'who']);
   assert.strictEqual(e.before.startup, null);
   assert.strictEqual(e.applied.record, '');
   assert.deepStrictEqual(e.applied.extras, ['widgets']);
@@ -686,7 +551,14 @@ test('apply: no answer from Windows is never reported as "nothing was changed" w
   await read(r, 'before');
   list = (await r.call('lowspec:list')).data;
   res = await r.call('lowspec:apply', { ids: list.rows.filter((x) => x.ticked).map((x) => x.id), restorePoint: false });
-  assert.strictEqual(res.error, 'TM Toolset did not hear back from Windows. No undo record was started, so nothing was changed. Press Refresh, then choose again.');
+  // What was read (no new record) and the rule that makes it matter. "Nothing was changed" was not read, and is not said.
+  assert.strictEqual(res.error, 'TM Toolset did not hear back from Windows. It looked again: there is no new undo record on this PC, and TM Toolset changes no setting before that record is saved. Press Refresh to see how each setting is now, then choose again.');
+  // With a restore point asked for: what Windows did about that before it stopped answering is not known, and that is said.
+  r = rig({ env: { applyNoAnswer: 'early' } });
+  await read(r, 'before');
+  list = (await r.call('lowspec:list')).data;
+  res = await r.call('lowspec:apply', { ids: list.rows.filter((x) => x.ticked).map((x) => x.id), restorePoint: true });
+  assert.strictEqual(res.error, 'TM Toolset did not hear back from Windows. It looked again: there is no new undo record on this PC, and TM Toolset changes no setting before that record is saved. Whether a System Restore point was made, or System Restore switched on for one, is not known: look in Control Panel, System, System protection. Press Refresh to see how each setting is now, then choose again.');
 
   // 3. Windows cannot be read at all afterwards: it does not guess.
   r = rig({ env: { applyNoAnswer: 'blind' } });
@@ -705,8 +577,8 @@ test('apply: a restore point that fails where System Restore was switched on and
   await read(r, 'before');
   const list = (await r.call('lowspec:list')).data;
   const res = await r.call('lowspec:apply', { ids: list.rows.filter((x) => x.ticked).map((x) => x.id), restorePoint: true });
-  // System Restore was switched on: that is something changed, so "nothing was changed" is not said.
-  assert.strictEqual(res.error, 'The System Restore point could not be made, so none of the changes you chose were made. System Restore was switched on for it and is still on. TM Toolset could not be sure it was off before, and switching it off would delete the customer\u2019s restore points, so it has been left on, which is safe. Untick \u201cCreate a System Restore point first\u201d to go on without one, or try again now that System Restore is on.');
+  // System Restore was switched on (the script read it as on afterwards): that is something changed, so "nothing was changed" is not said.
+  assert.strictEqual(res.error, 'The System Restore point could not be made, so none of the changes you chose were made. System Restore is on. TM Toolset asked Windows to switch it on for the restore point, and it has been left on: TM Toolset could not be sure it was off before, and switching it off would delete the customer\u2019s restore points. To switch it off by hand: Control Panel, System, System protection. Untick \u201cCreate a System Restore point first\u201d to go on without one, or try again now that System Restore is on.');
   assert.doesNotMatch(res.error, /nothing was changed/i);
 });
 
@@ -1004,11 +876,11 @@ test('apply: a script error is never reported as "nothing was changed" without l
   assert.match(res.error, /has not been read on this PC yet/);
   assert.strictEqual((await r.call('lowspec:putBack', { recordId: REC })).ok, true);
 
-  // 2. An error, and after looking there is no new record: only then "nothing was changed".
+  // 2. An error, and after looking there is no new record: that is what is said.
   r = rig({ env: { applyRaw: { ok: false, error: 'failed' } } });
   await read(r, 'before');
   res = await r.call('lowspec:apply', { ids: await ticked(r), restorePoint: false });
-  assert.strictEqual(res.error, 'The changes stopped with an error. TM Toolset looked again: no undo record was started on this PC, so nothing was changed. Press Refresh, then choose again.');
+  assert.strictEqual(res.error, 'The changes stopped with an error. TM Toolset looked again: there is no new undo record on this PC, and TM Toolset changes no setting before that record is saved. Press Refresh to see how each setting is now, then choose again.');
   assert.deepStrictEqual(r.seen.runs.slice(-2), ['apply', 'list']);
 
   // 3. An error, and Windows cannot be read afterwards: it does not guess.
@@ -1077,9 +949,9 @@ test('System Restore, where Windows will not say whether it is on: the tick box,
   let res = await r.call('lowspec:apply', { ids: list.rows.filter((x) => x.ticked).map((x) => x.id), restorePoint: true });
   assert.strictEqual(res.ok, true, JSON.stringify(res));
   const lines = r.seen.events.filter((e) => e.payload && e.payload.type === 'apply').map((e) => e.payload.line.text);
-  assert.ok(lines.includes('TM Toolset could not be sure whether System Restore was on: switched on, and it will be left on'), JSON.stringify(lines));
+  assert.ok(lines.includes('TM Toolset could not be sure whether System Restore was on: it is on now, and it will be left on'), JSON.stringify(lines));
   assert.ok(!lines.includes('System Restore was off here: switched on'));
-  const KEPT = 'System Restore was switched on for the restore point and has been left on. TM Toolset could not be sure it was off before, and switching it off would delete the customer\u2019s restore points. To switch it off by hand: Control Panel, System, System protection.';
+  const KEPT = 'System Restore is on. TM Toolset asked Windows to switch it on for the restore point, and it has been left on: TM Toolset could not be sure it was off before, and switching it off would delete the customer\u2019s restore points. To switch it off by hand: Control Panel, System, System protection.';
   assert.ok(res.data.line.endsWith(' ' + KEPT), res.data.line);
   // Put back: the script says "kept", and the result says it in as many words.
   r.env.putback = (id, t) => ({ ok: true, id, at: Math.floor(t / 1000) - 60, rows: [{ kind: 'fixed', id: 'widgets', scope: 'machine', result: 'back', why: '', other: false }], restore: { freq: 'none', systemRestore: 'kept' }, saved: true, state: 'back' });
@@ -1143,7 +1015,7 @@ test('apply: the record could not be kept and Windows would not take a change ba
   let res = await r.call('lowspec:apply', { ids: tickedIds(list), restorePoint: true });
   assert.strictEqual(res.ok, false);
   const first = list.rows.find((x) => x.ticked).name.replace(/: staying on when closed$/, '');
-  assert.ok(res.error.includes('TM Toolset put the changes straight back, but Windows would not take this one back: ' + first + '. A record of it was kept: press Refresh, then \u201cPut everything back\u201d to try again. System Restore was switched on for the restore point and has been left on, which is safe.'), res.error);
+  assert.ok(res.error.includes('TM Toolset put the changes straight back, but Windows would not take this one back: ' + first + '. A record of it was kept: press Refresh, then \u201cPut everything back\u201d to try again. The System Restore point had already been made. System Restore is on. TM Toolset asked Windows to switch it on for the restore point, and it has been left on: TM Toolset could not be sure it was off before, and switching it off would delete the customer\u2019s restore points. To switch it off by hand: Control Panel, System, System protection.'), res.error);
   list = (await r.call('lowspec:list')).data;
   assert.strictEqual(list.putBack.id, REC, 'offered for put back');
   // No record could be kept either: the only way left is by hand, and it says so.
@@ -1233,7 +1105,7 @@ test('put back, value by value: a setting that went back in part says which part
   assert.match(d.line, / Restart to finish\.$/);
   assert.strictEqual(d.stillOpen, true);
   assert.deepStrictEqual(d.extra, [
-    'System Restore was off before the changes, and Windows would not switch it off again. It is safe to leave on. The undo record stays on this PC: \u201cPut everything back\u201d tries again.',
+    'System Restore was off before, and TM Toolset asked Windows to switch it on for the restore point. It is on now, and Windows would not switch it off again. It is safe to leave on. The undo record stays on this PC: \u201cPut everything back\u201d tries again.',
     'Windows\u2019 own setting for how often a restore point may be made could not be put back. The undo record stays on this PC: \u201cPut everything back\u201d tries again.',
   ]);
   // Off before, but somebody else's restore point exists now: left on, and it says why.
@@ -1241,7 +1113,7 @@ test('put back, value by value: a setting that went back in part says which part
   r2.env.putback = (id, t) => ({ ok: true, id, at: Math.floor(t / 1000) - 3600, rows: [{ kind: 'fixed', id: 'widgets', scope: 'machine', result: 'back', why: '', other: false }], restore: { freq: 'left', systemRestore: 'kept-points' }, saved: true, state: 'back' });
   const res2 = await r2.call('lowspec:putBack', { recordId: REC });
   assert.deepStrictEqual(res2.data.extra, [
-    'System Restore was off before the changes, but it has been left on: switching it off deletes every restore point on this PC, and there is now one that TM Toolset did not make. To switch it off by hand: Control Panel, System, System protection.',
+    'System Restore was off before, and TM Toolset asked Windows to switch it on for the restore point. It is on now and has been left on: switching it off deletes every restore point on this PC, and there is now one that TM Toolset did not make. To switch it off by hand: Control Panel, System, System protection.',
     'Windows\u2019 own setting for how often a restore point may be made has been changed since, by Windows or by someone else, so it was left as it is.',
   ]);
 });
@@ -1413,7 +1285,7 @@ test('the restore point cannot be made and System Restore is still on: "nothing 
   };
   let res = await r.call('lowspec:apply', { ids: tickedIds(list), restorePoint: true });
   assert.strictEqual(res.ok, false);
-  assert.strictEqual(res.error, 'The System Restore point could not be made, so none of the changes you chose were made. System Restore was off before, was switched on for the restore point, and is still on: Windows would not switch it off again. It is safe to leave on. The undo record stays on this PC: \u201cPut everything back\u201d tries again. Untick \u201cCreate a System Restore point first\u201d to go on without one, or try again now that System Restore is on.');
+  assert.strictEqual(res.error, 'The System Restore point could not be made, so none of the changes you chose were made. System Restore was off before, and TM Toolset asked Windows to switch it on for the restore point. It is on now, and Windows would not switch it off again. It is safe to leave on. The undo record stays on this PC: \u201cPut everything back\u201d tries again. Untick \u201cCreate a System Restore point first\u201d to go on without one, or try again now that System Restore is on.');
   assert.doesNotMatch(res.error, /nothing was changed/i);
   // The record is offered at once, and again after the list is read.
   let s = (await r.call('lowspec:status')).data;
@@ -1447,21 +1319,43 @@ test('the restore point cannot be made and System Restore is still on: "nothing 
 });
 
 test('the script\u2019s progress line for a failed restore point with something left in place reaches the page in its own words, marked bad', async () => {
-  const LEFT = 'The System Restore point could not be made. None of the chosen changes were made, but a Windows setting changed to make it has not gone back.';
-  const r = rig({ env: { restoreOn: null } });
+  // Which line it is, is the script's choice, by what it read back from Windows:
+  //   -left    something of ours was READ as still in place (System Restore on where it was read as off before, or the one-a-day setting)
+  //   -on      System Restore was read as on, and it is not known whether it was before
+  //   -unsure  Windows will not say
+  const LINES = {
+    'rp-failed-left': 'The System Restore point could not be made. None of the chosen changes were made, but a Windows setting changed to make it has not gone back.',
+    'rp-failed-on': 'The System Restore point could not be made. None of the chosen changes were made. System Restore is on, and is left on.',
+    'rp-failed-unsure': 'The System Restore point could not be made. None of the chosen changes were made. Windows will not say whether everything done to make it has gone back.',
+  };
+  for (const [step, text] of Object.entries(LINES)) {
+    const r = rig({ env: { restoreOn: null } });
+    await read(r, 'before');
+    const list = (await r.call('lowspec:list')).data;
+    r.env.applySteps = ['sr-on-unknown-asked', step];
+    r.env.applyRaw = () => ({ ok: true, record: null, rows: [], restore: { asked: true, made: false, switchedOn: step === 'rp-failed-on', wasOn: null, error: 'failed', srLeft: step === 'rp-failed-unsure' ? 'unsure' : '', freqLeft: false, freqRead: true }, stopped: 'restore' });
+    await r.call('lowspec:apply', { ids: tickedIds(list), restorePoint: true });
+    const lines = r.seen.events.filter((e) => e.payload && e.payload.type === 'apply').map((e) => e.payload.line);
+    const hit = lines.find((l) => l.text === text);
+    assert.ok(hit, JSON.stringify(lines.map((l) => l.text)));
+    assert.strictEqual(hit.state, 'bad');
+    assert.ok(lines.every((l) => !/Nothing was changed/.test(l.text)), 'no line says "Nothing was changed"');
+    assert.ok(lines.some((l) => l.text === 'TM Toolset could not be sure whether System Restore was on: it asked Windows to switch it on, and will not switch it off'));
+  }
+  // Where the undo record could not be kept before the restore point, the line says THAT, not that Windows would not make one.
+  const r = rig();
   await read(r, 'before');
   const list = (await r.call('lowspec:list')).data;
-  r.env.applySteps = ['sr-on-unknown', 'rp-failed-left'];
-  r.env.applyRaw = () => ({ ok: true, record: null, rows: [], restore: { asked: true, made: false, switchedOn: true, wasOn: null, error: 'failed', srLeft: '', freqLeft: false }, stopped: 'restore' });
-  await r.call('lowspec:apply', { ids: tickedIds(list), restorePoint: true });
-  const lines = r.seen.events.filter((e) => e.payload && e.payload.type === 'apply').map((e) => e.payload.line);
-  const hit = lines.find((l) => l.text === LEFT);
-  assert.ok(hit, JSON.stringify(lines.map((l) => l.text)));
-  assert.strictEqual(hit.state, 'bad');
-  assert.ok(lines.every((l) => !/Nothing was changed/.test(l.text)), 'no line says "Nothing was changed" while System Restore is still on');
-  // The script chooses between the two lines by what it read back from Windows.
+  r.env.applySteps = [{ c: 'rp-failed', e: 'record' }];
+  r.env.applyRaw = () => ({ ok: true, record: null, rows: [], restore: { asked: true, made: false, switchedOn: false, wasOn: true, error: 'record', srLeft: '', freqLeft: false, freqRead: true }, stopped: 'restore' });
+  const res = await r.call('lowspec:apply', { ids: tickedIds(list), restorePoint: true });
+  assert.strictEqual(res.error, 'The undo record could not be kept on this PC, so no System Restore point was made, so nothing was changed. Check the Windows drive has free space, then try again.');
+  const texts = r.seen.events.filter((e) => e.payload && e.payload.type === 'apply').map((e) => e.payload.line.text);
+  assert.ok(texts.includes('The undo record could not be kept on this PC, so no System Restore point was made. Nothing was changed.'), JSON.stringify(texts));
+  // The script chooses between the lines by what it read back from Windows.
   const ps1 = fs.readFileSync(path.join(LS, 'lowspec.ps1'), 'utf8');
-  assert.match(ps1, /if \(\$restore\.switchedOn -or \$restore\.freqLeft\) \{ Step @\{ c = 'rp-failed-left' \} \} elseif \(\$srUnsure\) \{ Step @\{ c = 'rp-failed-unsure' \} \} else \{ Step @\{ c = 'rp-failed' \} \}/);
+  assert.match(ps1, /if \(\$leftKnown\) \{ \$st\.c = 'rp-failed-left' \} elseif \(\$restore\.switchedOn\) \{ \$st\.c = 'rp-failed-on' \} elseif \(\$notKnown\) \{ \$st\.c = 'rp-failed-unsure' \}/);
+  assert.match(ps1, /\$leftKnown = \[bool\]\(\(\$restore\.switchedOn -and \$restore\.wasOn -eq \$false\) -or \(\$restore\.freqLeft -and \$restore\.freqRead\)\)/);
 });
 
 test('apply: the record could not be kept on a PC with an earlier undo record: the message says the earlier changes are still in place; and where that record went too, that they were put back as well', async () => {
@@ -1472,7 +1366,7 @@ test('apply: the record could not be kept on a PC with an earlier undo record: t
   let list = (await r.call('lowspec:list')).data;
   r.env.applyRaw = (plan) => ({ ok: true, record: null, rows: plan.rows.map((x, i) => ({ id: x.id, result: 'refused', why: i < 1 ? 'lost-back' : 'lost' })), restore: { asked: false, made: false, switchedOn: false }, stopped: 'lost', also: 0 });
   let res = await r.call('lowspec:apply', { ids: tickedIds(list), restorePoint: false });
-  assert.strictEqual(res.error, 'The undo record could not be kept on this PC part way through: the Windows drive may be full, or the folder C:\\ProgramData\\TM Toolset was removed. The change already made was put straight back, so nothing is changed now. Changes made by an earlier run are still in place, with their own undo record: \u201cPut everything back\u201d undoes those. Check the Windows drive has free space, press Refresh, then choose again.');
+  assert.strictEqual(res.error, 'The undo record could not be kept on this PC part way through: the Windows drive may be full, or the folder C:\\ProgramData\\TM Toolset was removed. The change already made was put straight back, so every setting you chose is as it was. An undo record from an earlier run is still on this PC: \u201cPut everything back\u201d undoes what that run changed. Check the Windows drive has free space, press Refresh, then choose again.');
   assert.strictEqual((await r.call('lowspec:status')).data.waiting.putBack.id, OLD, 'the earlier record is still offered');
 
   // The folder went, and the earlier record with it: its value was put back too, and the message says so (a count only).
@@ -1484,7 +1378,7 @@ test('apply: the record could not be kept on a PC with an earlier undo record: t
     return { ok: true, record: null, rows: plan.rows.map((x, i) => ({ id: x.id, result: 'refused', why: i < 1 ? 'lost-back' : 'lost' })), restore: { asked: false, made: false, switchedOn: false }, stopped: 'lost', also: 1 };
   };
   res = await r.call('lowspec:apply', { ids: tickedIds(list), restorePoint: false });
-  assert.strictEqual(res.error, 'The undo record could not be kept on this PC part way through: the Windows drive may be full, or the folder C:\\ProgramData\\TM Toolset was removed. The change already made was put straight back, so nothing is changed now. One setting switched off by an earlier run was put back as well, because the undo record for it is no longer on this PC. Check the Windows drive has free space, press Refresh, then choose again.');
+  assert.strictEqual(res.error, 'The undo record could not be kept on this PC part way through: the Windows drive may be full, or the folder C:\\ProgramData\\TM Toolset was removed. The change already made was put straight back, so every setting you chose is as it was. One setting switched off by an earlier run was put back as well, because the undo record for it is no longer on this PC. Check the Windows drive has free space, press Refresh, then choose again.');
   assert.strictEqual((await r.call('lowspec:status')).data.waiting.putBack, null);
 });
 
@@ -1494,7 +1388,7 @@ test('put back where Windows will not say whether System Restore is still on: th
   r.env.putback = (id, t) => ({ ok: true, id, at: Math.floor(t / 1000) - 60, rows: [{ kind: 'fixed', id: 'widgets', scope: 'machine', result: 'back', why: '', other: false, parts: ['back'] }], restore: { freq: 'none', systemRestore: 'left' }, saved: true, state: 'open' });
   const res = await r.call('lowspec:putBack', { recordId: REC });
   assert.strictEqual(res.ok, true, JSON.stringify(res));
-  assert.deepStrictEqual(res.data.extra, ['System Restore was switched on for the restore point, and Windows will not say whether it is still on, so it was not switched off. It is safe to leave on. The undo record stays on this PC: \u201cPut everything back\u201d tries again.']);
+  assert.deepStrictEqual(res.data.extra, ['System Restore was off before, and TM Toolset asked Windows to switch it on for the restore point. Windows will not say whether it is on now, so TM Toolset did not try to switch it off. If it is on, it is safe to leave on. The undo record stays on this PC: \u201cPut everything back\u201d tries again.']);
   assert.strictEqual(res.data.stillOpen, true);
   assert.strictEqual(res.data.recordId, REC);
 });
@@ -1509,7 +1403,7 @@ test('apply where every row was refused but a restore point was made and System 
   assert.strictEqual(res.ok, true, JSON.stringify(res));
   assert.strictEqual(res.data.changed.length, 0);
   assert.doesNotMatch(res.data.line, /nothing was changed/i);
-  assert.match(res.data.line, /^None of the chosen changes were made\. A System Restore point was made at \d\d:\d\d\. System Restore was switched on for the restore point and has been left on\./);
+  assert.match(res.data.line, /^None of the chosen changes were made\. A System Restore point was made at \d\d:\d\d\. System Restore is on\. TM Toolset asked Windows to switch it on for the restore point, and it has been left on: /);
   // With no restore point asked for, nothing at all was done, and it still says so.
   const r2 = rig();
   await read(r2, 'before');
@@ -1602,19 +1496,19 @@ test('the restore point cannot be made where it was not known whether System Res
   let list = (await r.call('lowspec:list')).data;
   r.env.applyRaw = () => ({ ok: true, record: null, rows: [], restore: { asked: true, made: false, switchedOn: true, wasOn: null, error: 'failed', srLeft: '', freqLeft: false }, stopped: 'restore' });
   let res = await r.call('lowspec:apply', { ids: tickedIds(list), restorePoint: true });
-  assert.strictEqual(res.error, START + 'System Restore was switched on for it and is still on. TM Toolset could not be sure it was off before, and switching it off would delete the customer\u2019s restore points, so it has been left on, which is safe. Untick \u201cCreate a System Restore point first\u201d to go on without one, or try again now that System Restore is on.');
+  assert.strictEqual(res.error, START + 'System Restore is on. TM Toolset asked Windows to switch it on for the restore point, and it has been left on: TM Toolset could not be sure it was off before, and switching it off would delete the customer\u2019s restore points. To switch it off by hand: Control Panel, System, System protection. Untick \u201cCreate a System Restore point first\u201d to go on without one, or try again now that System Restore is on.');
 
-  // The switch-on reported an error and Windows will not say whether it is on now.
+  // Windows will not say whether it is on now (whatever the switch itself reported).
   const r2 = rig({ env: { restoreOn: null } });
   await read(r2, 'before');
   list = (await r2.call('lowspec:list')).data;
   r2.env.applySteps = ['rp-failed-unsure'];
   r2.env.applyRaw = () => ({ ok: true, record: null, rows: [], restore: { asked: true, made: false, switchedOn: false, wasOn: null, error: 'failed', srLeft: 'unsure', freqLeft: false }, stopped: 'restore' });
   res = await r2.call('lowspec:apply', { ids: tickedIds(list), restorePoint: true });
-  assert.strictEqual(res.error, START + 'TM Toolset tried to switch System Restore on for it. Windows reported an error, and will not say whether System Restore is on now. If it is on, that is safe: TM Toolset could not be sure it was off before, so it does not switch it off. Untick \u201cCreate a System Restore point first\u201d to go on without one, or try again.');
+  assert.strictEqual(res.error, START + 'TM Toolset asked Windows to switch System Restore on for the restore point, and Windows will not say whether it is on now. TM Toolset could not be sure it was off before, so it does not switch it off. If it is on, that is safe. To switch it off by hand: Control Panel, System, System protection. Untick \u201cCreate a System Restore point first\u201d to go on without one, or try again.');
   assert.doesNotMatch(res.error, /nothing was changed/i);
   const lines = r2.seen.events.filter((e) => e.payload && e.payload.type === 'apply').map((e) => e.payload.line);
-  const hit = lines.find((l) => l.text === 'The System Restore point could not be made. None of the chosen changes were made. Windows will not say whether System Restore is on now.');
+  const hit = lines.find((l) => l.text === 'The System Restore point could not be made. None of the chosen changes were made. Windows will not say whether everything done to make it has gone back.');
   assert.ok(hit, JSON.stringify(lines.map((l) => l.text)));
   assert.strictEqual(hit.state, 'bad');
   assert.ok(lines.every((l) => !/Nothing was changed/.test(l.text)));
@@ -1625,17 +1519,18 @@ test('the restore point cannot be made where it was not known whether System Res
   list = (await r3.call('lowspec:list')).data;
   r3.env.applyRaw = (plan, t) => {
     r3.env.records = [{ id: REC, at: Math.floor(t / 1000), state: 'open', rows: 0 }];
-    return { ok: true, record: REC, rows: [], restore: { asked: true, made: false, switchedOn: true, wasOn: false, error: 'failed', srLeft: 'tried', freqLeft: false }, stopped: 'restore' };
+    return { ok: true, record: REC, rows: [], restore: { asked: true, made: false, switchedOn: false, wasOn: false, error: 'failed', srLeft: 'tried', freqLeft: false, freqRead: true }, stopped: 'restore' };
   };
   res = await r3.call('lowspec:apply', { ids: tickedIds(list), restorePoint: true });
-  assert.strictEqual(res.error, START + 'System Restore was off before and was switched on for the restore point. TM Toolset asked Windows to switch it off again, and Windows will not say whether it is off now. It is safe to leave on. The undo record stays on this PC: \u201cPut everything back\u201d tries again. Untick \u201cCreate a System Restore point first\u201d to go on without one, or try again now that System Restore is on.');
+  assert.strictEqual(res.error, START + 'System Restore was off before, and TM Toolset asked Windows to switch it on for the restore point. It was on when TM Toolset looked, so TM Toolset asked Windows to switch it off again, and Windows will not say whether it is off now. If it is still on, it is safe to leave on. The undo record stays on this PC: \u201cPut everything back\u201d tries again. Untick \u201cCreate a System Restore point first\u201d to go on without one, or try again.');
+  assert.doesNotMatch(res.error, /now that System Restore is on/, 'not known to be on, so not said');
   assert.doesNotMatch(res.error, /was not switched off/);
   assert.strictEqual((await r3.call('lowspec:status')).data.waiting.putBack.id, REC);
   // And the same at put back.
   r3.env.putback = (id, t) => ({ ok: true, id, at: Math.floor(t / 1000) - 60, rows: [], restore: { freq: 'none', systemRestore: 'tried' }, saved: true, state: 'open' });
   res = await r3.call('lowspec:putBack', { recordId: REC });
   assert.strictEqual(res.ok, true, JSON.stringify(res));
-  assert.deepStrictEqual(res.data.extra, ['System Restore was off before the changes. TM Toolset asked Windows to switch it off again, and Windows will not say whether it is off now. It is safe to leave on. The undo record stays on this PC: \u201cPut everything back\u201d tries again.']);
+  assert.deepStrictEqual(res.data.extra, ['System Restore was off before, and TM Toolset asked Windows to switch it on for the restore point. It was on when TM Toolset looked, so TM Toolset asked Windows to switch it off again, and Windows will not say whether it is off now. If it is still on, it is safe to leave on. The undo record stays on this PC: \u201cPut everything back\u201d tries again.']);
   assert.strictEqual(res.data.stillOpen, true);
 });
 
@@ -1675,7 +1570,7 @@ test('apply: a row Windows refused whose made key would not go is said as that, 
     return { ok: true, record: REC, rows: plan.rows.map((x, i) => ({ id: x.id, result: 'refused', why: i < 1 ? 'lost-back' : 'lost' })), restore: { asked: false, made: false, switchedOn: false }, stopped: 'lost', also: 0, keys: 1 };
   };
   res = await r.call('lowspec:apply', { ids: tickedIds(list), restorePoint: false });
-  assert.strictEqual(res.error, 'The undo record could not be kept on this PC part way through: the Windows drive may be full, or the folder C:\\ProgramData\\TM Toolset was removed. The change already made was put straight back, so every setting is as it was. An empty registry key that TM Toolset made for one setting could not be removed. It holds nothing and changes nothing. A record of it was kept: \u201cPut everything back\u201d tries again. Check the Windows drive has free space, press Refresh, then choose again.');
+  assert.strictEqual(res.error, 'The undo record could not be kept on this PC part way through: the Windows drive may be full, or the folder C:\\ProgramData\\TM Toolset was removed. The change already made was put straight back, so every setting you chose is as it was. An empty registry key that TM Toolset made for one setting could not be removed. It holds nothing and changes nothing. A record of it was kept: \u201cPut everything back\u201d tries again. Check the Windows drive has free space, press Refresh, then choose again.');
   assert.doesNotMatch(res.error, /nothing is changed/i);
   assert.strictEqual((await r.call('lowspec:status')).data.waiting.putBack.id, REC);
 });

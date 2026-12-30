@@ -445,7 +445,8 @@ Result @{ pointsA = $pointsA; pa = $pa.restore.systemRestore; srA = $srA; pb = $
   assert.strictEqual(out.srB, true, 'left on: switching it off would delete a restore point that is not ours');
   assert.deepStrictEqual(out.logB.filter((l) => /^sr /.test(l)), []);
   assert.strictEqual(out.stateB, 'back', 'a decision, not a failure: the record closes');
-  assert.strictEqual(out.pc, 'kept-points');
+  // (its own word: nobody read that there IS another restore point, only that the list could not be had)
+  assert.strictEqual(out.pc, 'kept-nolist');
   assert.strictEqual(out.sr, true);
 });
 
@@ -910,8 +911,9 @@ Out-Test $r`);
   // 4. Windows never says: the switch-on errored, so nothing is known. Not "switched on", and not "nothing was changed".
   assert.deepStrictEqual([out.muteTakes.restore.switchedOn, out.muteTakes.restore.srLeft], [false, 'unsure']);
   assert.deepStrictEqual([out.wontSay.restore.switchedOn, out.wontSay.restore.srLeft], [false, 'unsure']);
-  // 5. Switched on without an error, and Windows then will not say: as before, it is reported switched on.
-  assert.deepStrictEqual([out.wontSayOk.restore.switchedOn, out.wontSayOk.restore.srLeft], [true, '']);
+  // 5. Switched on without an error, and Windows then will not say: the switch's word alone is not a reading.
+  //    "unsure", exactly as where the switch reported an error.
+  assert.deepStrictEqual([out.wontSayOk.restore.switchedOn, out.wontSayOk.restore.srLeft], [false, 'unsure']);
   for (const c of Object.values(out)) { assert.strictEqual(c.same, true); assert.strictEqual(c.points === 2 || c.points === 0, true); assert.strictEqual(c.log.includes('sr False'), false, 'never switched off where "off before" was not sure'); }
 });
 
@@ -948,7 +950,7 @@ $r.pb3 = $two.restore.systemRestore; $r.state3 = $two.state; $r.open4 = @(Open-I
 Out-Test $r`);
   assert.deepStrictEqual(out.log1, ['sr True', 'sr False'], 'the switch-off WAS asked for');
   assert.strictEqual(out.srLeft, 'tried');
-  assert.strictEqual(out.switchedOn, true);
+  assert.strictEqual(out.switchedOn, false, '"switchedOn" means read as on now, and Windows will not say');
   assert.deepStrictEqual([out.record, out.open1], [true, 1], 'the record is kept: it may still be on');
   assert.deepStrictEqual([out.pb1, out.state1, out.open2], ['already', 'back', 0]);
   assert.deepStrictEqual(out.log2, ['sr False']);

@@ -114,14 +114,24 @@ function readLine(which, f, inJob) {
   return lead + ' \u00b7 read at ' + X.clock(g.at) + (X.isNum(g.afterRestartMin) ? ', ' + g.afterRestartMin + ' ' + X.plural(g.afterRestartMin, 'minute') + ' after a restart' : '');
 }
 
+// The line for "who is signed in" in an after reading's fairness list, where
+// one person is. "Same person" is said only when the check made after the
+// restart came back and said so (same === true); with no answer from it the
+// line says what was read (one person) and that who was not checked. Where no
+// changes were made there is nobody to compare with: "One person signed in".
+const SAME_PERSON = 'Same person signed in';
+const PERSON_UNCHECKED = 'One person signed in. Whether it is the same person as when the changes were made was not checked';
+
 // "Each figure is the middle value ..." under a finished reading.
-function footnote(f) {
+// which: 'before' | 'after' (only an after reading has a "same person" to speak of).
+function footnote(f, which) {
   const g = f || {};
   const bits = [];
   if (g.mains === true) bits.push('On mains power');
   if (g.people === 1) bits.push('one person signed in');
   let s = 'Each figure is the middle value from three minutes with nothing open and the keyboard and mouse untouched.';
   if (bits.length) s += ' ' + X.cap(bits.join(', ')) + '.';
+  if (which === 'after' && g.people === 1 && g.who === 'unchecked') s += ' Whether it is the same person as when the changes were made was not checked.';
   s += X.isNum(g.ownMemGB) && g.ownMemGB > 0
     ? ' TM Toolset itself is included (about ' + X.trim1(g.ownMemGB) + ' GB of memory), the same in both readings.'
     : ' TM Toolset itself is included, the same in both readings.';
@@ -187,6 +197,19 @@ function createReading(deps) {
   const T = Object.assign({}, READING, d.T || {});
   const clock = d.clock || { now: () => Date.now(), setInterval: (f, ms) => setInterval(f, ms), clearInterval: (id) => clearInterval(id) };
   const now = () => clock.now();
+  // Who is signed in for an after reading, against the person the changes were
+  // made for (deps.samePerson: true / false as the check made after the restart
+  // said, null when it gave no answer, undefined when no changes were made for
+  // anybody, so there is nobody to compare with):
+  //   'same'       the check said yes: the only case "Same person" is said in
+  //   'unchecked'  changes were made and the check did not say yes
+  //   ''           nothing to compare with (also every before reading)
+  const who = () => {
+    if (S.which !== 'after') return '';
+    let v = null;
+    try { v = typeof d.samePerson === 'function' ? d.samePerson() : undefined; } catch { v = null; }
+    return v === true ? 'same' : v === undefined ? '' : 'unchecked';
+  };
   const emit = (v) => { if (typeof d.emit === 'function') { try { d.emit(v); } catch { /* the page's copy only */ } } };
 
   let S = fresh('before');
@@ -330,6 +353,8 @@ function createReading(deps) {
       afterRestartMin: X.isNum(S.bootAt) ? Math.max(0, Math.round((S.winStart - S.bootAt) / 60000)) : null,
       mains: S.live.mains === undefined ? null : S.live.mains,
       people: f.people === undefined ? null : f.people,
+      // An after reading: 'same' only when the check after the restart said so (see who()).
+      who: who(),
       ownMemGB: X.isNum(own) && own > 0 ? X.round1(own / GIB) : null,
       touches: S.touches,
     };
@@ -458,7 +483,9 @@ function createReading(deps) {
     if (S.live.mains === true) add('power', 'ok', 'On mains power');
     else if (S.live.mains === false) add('power', 'bad', CAUSES.battery.chip);
     else add('power', 'unknown', 'Mains power not checked');
-    if (f.people === 1) add('people', 'ok', S.which === 'after' ? 'Same person signed in' : 'One person signed in');
+    if (f.people === 1 && who() === 'same') add('people', 'ok', SAME_PERSON);
+    else if (f.people === 1 && who() === 'unchecked') add('people', 'unknown', PERSON_UNCHECKED);
+    else if (f.people === 1) add('people', 'ok', 'One person signed in');
     else if (X.isNum(f.people) && f.people > 1) add('people', 'bad', CAUSES.people.chip);
     else add('people', 'unknown', 'Who is signed in was not checked');
     if (S.restartWhy) {
@@ -557,7 +584,7 @@ function createReading(deps) {
       let inJobDone = false;
       try { inJobDone = typeof d.inJob === 'function' ? !!d.inJob() : false; } catch { inJobDone = false; }
       v.line = readLine(S.which, S.figures, inJobDone);
-      v.footnote = footnote(S.figures);
+      v.footnote = footnote(S.figures, S.which);
       v.tiles = tilesOf(S.figures);
       v.leftMin = null;
       return v;
@@ -651,4 +678,4 @@ function createReading(deps) {
   };
 }
 
-module.exports = { createReading, cleanFair, tilesOf, footnote, readLine, median, CAUSES, ANTIVIRUS };
+module.exports = { createReading, cleanFair, tilesOf, footnote, readLine, median, CAUSES, ANTIVIRUS, SAME_PERSON, PERSON_UNCHECKED };

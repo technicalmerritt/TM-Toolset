@@ -131,7 +131,7 @@ Result @{ res = $res }`);
     'set HKLM\\SOFTWARE\\Policies\\Microsoft\\Dsh :: AllowNewsAndInterests',
     'save 1',
   ]);
-  assert.deepStrictEqual(out.res.restore, { asked: true, made: true, switchedOn: true, wasOn: false, error: '', srLeft: '', freqLeft: false });
+  assert.deepStrictEqual(out.res.restore, { asked: true, made: true, switchedOn: true, wasOn: false, error: '', srLeft: '', freqLeft: false, freqRead: true });
   assert.deepStrictEqual(recordsOf(out)[0].restore, { srWasOn: false, switchedOn: true, freqBefore: { t: 'none' }, freqSet: false, made: true });
   assert.strictEqual(out.sr, true);
   assert.deepStrictEqual(out.reg[KEYS.freq], {});
@@ -554,7 +554,10 @@ $res = Invoke-LsApply (Plan @(@{ kind = 'fixed'; id = 'widgets' }) $true) $ctx
 Result @{ res = $res }`);
   assert.strictEqual(out.res.stopped, 'restore');
   assert.deepStrictEqual(out.log.filter((l) => l.startsWith('sr ')), ['sr True'], 'switched on for the restore point, and never off again');
-  assert.strictEqual(out.res.restore.switchedOn, true, 'main is told it was switched on and left on');
+  // Windows never said it is on: "switchedOn" means READ as on, so it is false, and the answer is "unsure" whatever the switch reported.
+  assert.strictEqual(out.res.restore.switchedOn, false, 'not read as on, so main is not told it is on');
+  assert.strictEqual(out.res.restore.srLeft, 'unsure');
+  assert.strictEqual(out.res.restore.wasOn, null);
   assert.deepStrictEqual(out.files, {}, 'and no record is left that a later put back could switch it off from');
   assert.strictEqual(out.reg[KEYS.dsh], undefined, 'nothing was changed');
 });

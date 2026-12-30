@@ -15,6 +15,10 @@ const { SAME } = require('./thresholds');
 const X = require('./text');
 const C = require('./catalogue');
 
+// Said with the figures wherever they go (the page, the technician's note)
+// when changes were made and the after reading was taken without the "same
+// person" check saying yes (figures.who 'unchecked').
+const WHO_UNCHECKED = 'Whether the same person was signed in for the after reading as when the changes were made was not checked.';
 const JOB_WORDS = { tuneup: 'tune-up', newpc: 'new PC setup', visit: 'maintenance visit', repair: 'repair', health: 'health check', used: 'second-hand check', virus: 'virus clean-up', reinstall: 'reinstall', data: 'data job', dead: 'repair' };
 
 const n1 = (v) => X.trim1(Math.abs(v));
@@ -327,6 +331,8 @@ function buildResult(input) {
     if (rows.find((r) => r.id === 'startup')) figs.push('start-up programs ' + b.startup + ' to ' + a.startup);
     if (rows.find((r) => r.id === 'disk')) figs.push('disk busy ' + Math.round(b.diskPct) + '% to ' + Math.round(a.diskPct) + '%');
     if (figs.length) note.push('At idle, before and after: ' + figs.join('; ') + '.');
+    // The same honest line as on the page, wherever these figures go.
+    if (figs.length && a.who === 'unchecked') note.push(WHO_UNCHECKED);
   } else if (backSince) note.push('No before-and-after figures: the changes were put back after the readings.');
   else if (applied) note.push('No before-and-after figures: there was not a fair idle reading both times.');
 
@@ -338,7 +344,10 @@ function buildResult(input) {
     if (mins.length === 2) method += ', ' + (mins[0] === mins[1] ? mins[0] : mins[0] + ' to ' + mins[1]) + ' minutes after a restart';
     if (b.mains === true && a.mains === true) method += ', on mains power';
     if (b.people === 1 && a.people === 1) method += ', with one person signed in';
-    method += '. TM Toolset itself is included, the same both times. ' + SAME_LINE;
+    method += '.';
+    // "The same person" is known only from the check made after the restart.
+    if (a.who === 'unchecked') method += ' ' + WHO_UNCHECKED;
+    method += ' TM Toolset itself is included, the same both times. ' + SAME_LINE;
   }
 
   return {
@@ -362,4 +371,4 @@ function buildResult(input) {
   };
 }
 
-module.exports = { buildResult, betweenFacts, fittedBetween, upgradeAdvice, memDiff, countDiff, cpuDiff, diskDiff, startDiff, SAME_LINE, JOB_WORDS };
+module.exports = { WHO_UNCHECKED, buildResult, betweenFacts, fittedBetween, upgradeAdvice, memDiff, countDiff, cpuDiff, diskDiff, startDiff, SAME_LINE, JOB_WORDS };

@@ -487,8 +487,9 @@ Result @{ res = $res; file = $file; applyLog = $applyLog; one = $one; two = $two
   assert.strictEqual(out.res.restore.switchedOn, true);
   assert.deepStrictEqual(out.applyLog.filter((l) => /^sr /.test(l)), ['sr True']);
   // The page is told which: "not known", not "was off".
-  assert.ok(out.applyLog.includes('step sr-on-unknown'));
-  assert.ok(!out.applyLog.includes('step sr-on'));
+  // (and, Windows not saying afterwards either, "asked to switch it on", not "it is on now")
+  assert.ok(out.applyLog.includes('step sr-on-unknown-asked'));
+  assert.ok(!out.applyLog.includes('step sr-on') && !out.applyLog.includes('step sr-on-unknown'));
   // Put back: the setting goes back, System Restore stays on, and the answer says so.
   assert.deepStrictEqual(out.one.rows.map((r) => r.result), ['back']);
   assert.strictEqual(out.one.restore.systemRestore, 'kept');
