@@ -565,6 +565,41 @@ test('the job bar on a low-spec step: no "Done" for work not yet done, and the b
   assert.equal(b.step, first + '.');
 });
 
+test('on the Low-spec PC tab the bar\u2019s "Done, next step" is plain: the only orange button is the page\u2019s own', { skip }, async (t) => {
+  const p = await boot(t);
+  await p.start('tuneup');
+  const done = () => p.set(() => { const d = [...document.querySelectorAll('#jobBar button')].find((x) => /^Done/.test(x.textContent)); return d ? d.className : null; });
+  // The before reading is taken and the changes list is on screen; earlier steps of the job are still open.
+  await p.main({ stage: 'changes', before: { which: 'before', figures: H.before() }, reading: null });
+  await p.set(() => window.tmSelectTab('lowspec'));
+  await p.page.waitForTimeout(250);
+  // (A step that ticks itself has no "Done": Skip moves the bar to one that has.)
+  for (let i = 0; i < 4 && !(await done()); i++) {
+    await p.page.locator('#jobBar [data-fkey="bar:skip"]').click();
+    await p.page.waitForTimeout(150);
+    await p.set(() => window.tmSelectTab('lowspec'));
+    await p.page.waitForTimeout(200);
+  }
+  assert.equal(await p.tab(), 'lowspec');
+  assert.match(await done(), /\bbtn--ghost\b/);
+  assert.doesNotMatch(await done(), /btn--primary/);
+  // The page's own button is the one orange button.
+  assert.equal(await p.set(() => [...document.querySelectorAll('#jobBar .btn--primary')].length), 0);
+  assert.equal(await p.set(() => [...document.querySelectorAll('#lsBody .btn--primary')].filter((x) => x.offsetParent !== null).length), 1);
+  // On any other tab it is the bar's main button, as before; and plain again on coming back.
+  await p.set(() => window.tmSelectTab('logs'));
+  await p.page.waitForTimeout(200);
+  assert.match(await done(), /\bbtn--primary\b/);
+  await p.set(() => window.tmSelectTab('lowspec'));
+  await p.page.waitForTimeout(200);
+  assert.match(await done(), /\bbtn--ghost\b/);
+  // It still does its job: the step is ticked and the bar moves on.
+  const before = await p.set(() => document.querySelector('#jobBar .jobbar__n').textContent);
+  await p.page.locator('#jobBar [data-fkey="bar:done"]').click();
+  await p.page.waitForTimeout(250);
+  assert.notEqual(await p.set(() => (document.querySelector('#jobBar .jobbar__n') || {}).textContent || ''), before);
+});
+
 test('finished without figures, no change made, and a part fitted half way: each is said plainly', { skip }, async (t) => {
   const p = await boot(t);
   await p.start('tuneup');

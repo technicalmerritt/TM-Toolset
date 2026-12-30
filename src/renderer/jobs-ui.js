@@ -1052,7 +1052,7 @@
     const tk = ending ? ticket() : null;
     const work = ending ? workSteps() : [];
     const workDone = work.filter((s) => stepState(s).st === 'done').length;
-    const sig = !show ? 'off' : [planned.job.id, c.total, cur ? cur.id : '', nxt ? nxt.id : '', cur && stepTab(cur) && vis.has(stepTab(cur)) ? 1 : 0, cur && cur.live ? stepState(cur).st : '', cur ? lockedBy(cur).length : 0, ending ? workDone + '/' + work.length + '#' + (tk ? tk.number : '') : ''].join('|');
+    const sig = !show ? 'off' : [planned.job.id, c.total, cur ? cur.id : '', nxt ? nxt.id : '', cur && stepTab(cur) && vis.has(stepTab(cur)) ? 1 : 0, cur && cur.live ? stepState(cur).st : '', cur ? lockedBy(cur).length : 0, cur && vis.has('lowspec') ? 'L' : '', ending ? workDone + '/' + work.length + '#' + (tk ? tk.number : '') : ''].join('|');
     if (sig === barSig) return;
     barSig = sig;
     const had = focusKey(bar);
@@ -1097,7 +1097,10 @@
     // The low-spec steps tick themselves when their work exists: no "Done" that
     // would tick a reading never taken (Skip stays).
     if (!cur.live && !cur.lowspec && !lockedBy(cur).length) {
-      const dn = btn('btn btn--sm btn--primary', nx ? 'Done, next step' : 'Done');
+      // On the Low-spec PC tab the page has its own main button ("Apply 6 changes",
+      // "Start reading"). This "Done" is about another step, so it is drawn plain
+      // there: one orange button on the screen, and it is the page's own.
+      const dn = btn('btn btn--sm ' + (vis.has('lowspec') ? 'btn--ghost' : 'btn--primary'), nx ? 'Done, next step' : 'Done');
       // Starts with the words on the button, and only promises to open the
       // next step when that step is a tool the app can open.
       dn.setAttribute('aria-label', (nx ? 'Done, next step' : 'Done') + ': mark ' + cur.title + ' done' + (nx && stepTab(nx) ? ', then open ' + nx.title : ''));
