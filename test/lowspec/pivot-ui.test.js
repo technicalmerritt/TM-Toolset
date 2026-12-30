@@ -595,9 +595,38 @@ test('on the Low-spec PC tab the bar\u2019s "Done, next step" is plain: the only
   assert.match(await done(), /\bbtn--ghost\b/);
   // It still does its job: the step is ticked and the bar moves on.
   const before = await p.set(() => document.querySelector('#jobBar .jobbar__n').textContent);
+  const title = await p.set(() => document.querySelector('#jobBar .jobbar__step strong').textContent.replace(/\.$/, ''));
   await p.page.locator('#jobBar [data-fkey="bar:done"]').click();
   await p.page.waitForTimeout(250);
   assert.notEqual(await p.set(() => (document.querySelector('#jobBar .jobbar__n') || {}).textContent || ''), before);
+  assert.equal(((await p.plan()).steps.find((x) => x.title === title) || {}).done, true, 'the step is ticked, not skipped');
+});
+
+test('on the Low-spec PC tab, when the bar button that had the keyboard goes, focus still lands on "Done, next step"', { skip }, async (t) => {
+  const p = await boot(t);
+  await p.start('tuneup');
+  await p.main({ stage: 'changes', before: { which: 'before', figures: H.before() }, reading: null });
+  await p.set(() => window.tmSelectTab('lowspec'));
+  await p.page.waitForTimeout(200);
+  const step = () => p.set(() => (document.querySelector('#jobBar .jobbar__step strong') || {}).textContent || '');
+  // Skip on to "Battery health", a step with an "Open" on the bar that its own tool ticks.
+  for (let i = 0; i < 8 && (await step()) !== 'Battery health.'; i++) {
+    await p.page.locator('#jobBar [data-fkey="bar:skip"]').click();
+    await p.page.waitForTimeout(150);
+    await p.set(() => window.tmSelectTab('lowspec'));
+    await p.page.waitForTimeout(150);
+  }
+  assert.equal(await step(), 'Battery health.');
+  await p.set(() => document.querySelector('#jobBar [data-fkey="bar:open"]').focus());
+  // The Battery tool reports: the step is ticked and the bar moves to a step with no "Open".
+  await p.set(() => window.TMJobs.signal('battery', { text: '91% of new', kind: 'ok', done: true }));
+  await p.page.waitForTimeout(200);
+  assert.notEqual(await step(), 'Battery health.');
+  assert.equal(await p.set(() => !!document.querySelector('#jobBar [data-fkey="bar:open"]')), false);
+  assert.equal(await p.tab(), 'lowspec');
+  // The keyboard is on the plain "Done, next step" (as it was on the orange one), not on "All steps".
+  assert.equal(await p.set(() => (document.activeElement && document.activeElement.dataset && document.activeElement.dataset.fkey) || ''), 'bar:done');
+  assert.match(await p.set(() => document.activeElement.className), /\bbtn--ghost\b/);
 });
 
 test('finished without figures, no change made, and a part fitted half way: each is said plainly', { skip }, async (t) => {

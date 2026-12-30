@@ -6441,3 +6441,22 @@ Bench checks:
   the record has no finished change. "Put everything back" must close it.
 - 51ca. End it after the first of two settings instead, press Refresh, restart: the
   effects card must not say "did not stay" of the setting that was never made.
+
+### 51 after release: plain "Done, next step" on the Low-spec PC tab (0.97.1)
+
+Owner approved the sample (30 Dec). In a job, while the Low-spec PC tab is on screen, the
+bar's "Done, next step" / "Done" is drawn plain (`btn--ghost`), so the page's own button is
+the only orange one. It does what it did before; on every other tab it is orange.
+
+- `jobs-ui.js`: the bar's signature gains `'L'` when a step is current and the Low-spec PC
+  tab shows (so a physical step's bar is rebuilt on the tab switch); focus after a rebuild
+  looks for the Done button by its key before the orange class.
+- Reviewed by two agents: 142 screens counted against 0.97.0; 22 differ, only in that class.
+- Left as it is (would need its own sample): the finishing bar's "Finish and make report"
+  stays orange on the Low-spec PC tab, so two orange buttons can still show there once only
+  the report step is left. While a reading is under way, or on the result screen, the page
+  has no orange button of its own and the plain Done means none is orange.
+- Bench check 51cb: in a Tune-up with "Look it over" still open, open Low-spec PC at
+  "choose changes": one orange button ("Apply N changes"); press the plain "Done, next
+  step": "Look it over" is ticked and the Issue scan opens with an orange Done again.
+

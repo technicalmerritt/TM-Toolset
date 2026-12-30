@@ -1108,7 +1108,8 @@
       dn.addEventListener('click', () => { const next = nextAfter(cur); setStep(cur, 'done'); advance(next); });
       bar.appendChild(dn);
     }
-    if (had) refocus(bar, had, ['.btn--primary', 'button']);
+    // The Done button by its key first: it is not always the orange one (see above).
+    if (had) refocus(bar, had, ['[data-fkey="bar:done"]', '.btn--primary', 'button']);
   }
 
   // "Diagnosis and quote" (diagnosis-ui.js), when this build has it.
