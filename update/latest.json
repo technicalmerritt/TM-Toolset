@@ -1,6 +1,6 @@
 {
-  "version": "0.97.0",
-  "notes": "New: Low-spec PC (Optimise). For PCs with too little memory, a hard disk or a slow processor: it reads the PC at idle, lets you choose reversible things to switch off, and reads again after a restart, so the report shows before and after. Every change is recorded on the PC first and can be put back. Jobs and the Issue scan point to it when a PC is low-spec.",
-  "zip": "tmtoolset-app-0.97.0.zip",
-  "sha256": "34185e4d95c8e9bb7a3d8a02833b630434a4b532331056bb5ff9289e190cb599"
+  "version": "0.97.1",
+  "notes": "Low-spec PC: in a job, the bar's \"Done, next step\" is drawn plain while the Low-spec PC page is open, so the page's own button (for example \"Apply 6 changes\") is the only orange one. It does the same as before.",
+  "zip": "tmtoolset-app-0.97.1.zip",
+  "sha256": "8ea004ad70656d5201276d4f7731506accae033c77ba964b2ba09ea393b37729"
 }
