@@ -1,6 +1,6 @@
 {
-  "version": "0.96.0",
-  "notes": "New: a live reading of this PC in the top bar (processor, memory, disk and network). Click it to see what is using the PC, whether that looks normal, and to ask Claude about it. It can be switched off in the panel or in Settings; off means nothing is read.",
-  "zip": "tmtoolset-app-0.96.0.zip",
-  "sha256": "ff6b9335173205586846de58aabf927e41c70a0cea5eda17daf28a2d208e87fa"
+  "version": "0.97.0",
+  "notes": "New: Low-spec PC (Optimise). For PCs with too little memory, a hard disk or a slow processor: it reads the PC at idle, lets you choose reversible things to switch off, and reads again after a restart, so the report shows before and after. Every change is recorded on the PC first and can be put back. Jobs and the Issue scan point to it when a PC is low-spec.",
+  "zip": "tmtoolset-app-0.97.0.zip",
+  "sha256": "34185e4d95c8e9bb7a3d8a02833b630434a4b532331056bb5ff9289e190cb599"
 }
