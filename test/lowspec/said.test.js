@@ -414,7 +414,7 @@ test('7. (no script) an earlier Apply\u2019s undo record is gone, a second Apply
     assert.strictEqual(res.headline, 'The low-spec changes made last have been put back, but 2 earlier changes could not be put back, so no before-and-after figures are shown.');
     assert.match(res.sub, /^TM Toolset could not use the undo record for the 2 earlier changes when it last looked, so \u201cPut everything back\u201d does not undo them\. To undo them, switch each setting back on by hand in Windows\. /);
     assert.match(res.between, /^Done on this PC: 1 low-spec change made, then put back, 2 earlier changes that could not be put back\./);
-    assert.match(res.syncroNote, /^Low-spec PC: 1 change made\. Later put back: 1 put back, 0 left as they are\. 2 earlier changes could not be put back: the undo record could not be used when TM Toolset last looked\. Switch them back by hand in Windows if they are not wanted\. /);
+    assert.match(res.syncroNote, /^Low-spec PC: 1 change made\. Later put back: 1 put back\. 2 earlier changes could not be put back: the undo record could not be used when TM Toolset last looked\. Switch them back by hand in Windows if they are not wanted\. /);
     assert.deepStrictEqual([res.counts.earlier, res.counts.earlierLost], [2, 2]);
     assert.deepStrictEqual(res.report.whatWeDid, ['We switched off 2 things this computer does not need.'], 'the customer is told what is still switched off');
     assert.strictEqual(res.putBack, null);
@@ -491,7 +491,7 @@ test('7. the checker\u2019s sequence on the real script: Apply, the undo folder 
   assert.notStrictEqual(edge(o.steps[i].t.snap), edge(o.v0), 'and the first Apply\u2019s Edge setting is still changed');
   assert.ok(s.w.reply.some((x) => /^The undo record for the 2 changes TM Toolset made on this PC at .* can no longer be found on this PC/.test(x)), 'the put back card');
   assert.ok(s.w.extra.result.includes('The low-spec changes made last have been put back, but 2 earlier changes could not be put back, so no before-and-after figures are shown.'), s.w.extra.result.join(' | '));
-  assert.match(s.w.extra.result.join('\n'), /Low-spec PC: 1 change made\. Later put back: 1 put back, 0 left as they are\. 2 earlier changes could not be put back: /);
+  assert.match(s.w.extra.result.join('\n'), /Low-spec PC: 1 change made\. Later put back: 1 put back\. 2 earlier changes could not be put back: /);
   assert.doesNotMatch(s.all, /The low-spec changes have been put back/);
   assert.match(at('step 11 (restart)').w.status[0], /TM Toolset has no note of putting back the 2 changes it made on this PC at \d\d:\d\d on .*, and when it last looked the undo record for them could not be used\./);
 });
@@ -670,8 +670,12 @@ test('10. (no script) the other order: a put back left one of two changes, a res
     assert.deepStrictEqual(res.report.whatWeDid, ['We switched off 1 thing this computer does not need.'], when);
     assert.doesNotMatch(JSON.stringify(res), /2 earlier|2 things|2 other/, when);
     assert.deepStrictEqual([st.waiting.putBack && st.waiting.putBack.id, st.waiting.putBack && st.waiting.putBack.count], [L.REC_A, 2], when + ': put back is still offered for that record');
-    // The cards of the run before are gone with it.
-    assert.deepStrictEqual([st.applyResult, st.backResult], [null, null], when);
+    // The cards of the run before are gone with it. In their place the page's status line
+    // says (round six, item 3) that an earlier change is not put back, before any new Apply.
+    assert.strictEqual(st.backResult, null, when);
+    assert.ok(st.applyResult, when + ': the status line is not silent on the earlier change');
+    assert.deepStrictEqual([st.applyResult.headline, st.applyResult.mark, st.applyResult.changed.length], ['1 earlier change not put back.', 'warn', 0], when);
+    assert.match(st.applyResult.line, /^TM Toolset has no note of putting back the 1 change left of the 2 it made on this PC at \d\d:\d\d on 29 Dec 2026\. Press Refresh: if the undo record for it can be read, \u201cPut everything back\u201d undoes it\.$/, when);
   };
   await check(r2, 'after the new before reading');
   const pc = stickOf(r2);

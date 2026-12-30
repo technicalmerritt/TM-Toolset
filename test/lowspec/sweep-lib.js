@@ -20,6 +20,8 @@ const DRIVER = path.join(__dirname, 'sweep.ps1');
 const REC_A = 'ls-20261228-090000-00aa';   // an earlier Apply's record (the two-Apply sweep)
 const REC_B = 'ls-20261229-113000-0b0b';   // a second Apply's record (the record-state sweep)
 const tick = async (n) => { for (let i = 0; i < (n || 6); i++) await new Promise((f) => setImmediate(f)); };
+// (waits in real time for something main does through the disk: up to ten seconds)
+const until = async (cond) => { for (let i = 0; i < 2000 && !cond(); i++) await new Promise((f) => setTimeout(f, 5)); };
 
 // The undo records are written with a flush to the disk each time (as on a real
 // PC). On a memory-backed folder that costs nothing, and the sweep runs five
@@ -455,6 +457,24 @@ async function seqCase(o, show) {
   const outside = { A: false, B: false };     // the undo folder has been changed from outside since
   let evAll = [];
   let noted = null, notedPb = false, srOffTold = false, card = null, srOutside = false;
+  // lostCall: an Apply or a put back whose answer main never got, until the PC has been read in full
+  // since (the record list whole, and each record in question read through the script): { what, X }.
+  let lostCall = null;
+  // (the time main's clock showed when each Apply was made: the made-up PC's records are given it)
+  const atOf = { A: 0, B: 0 };
+  const fixAt = (st) => {
+    for (const X of ['A', 'B']) {
+      if (!atOf[X]) continue;
+      for (const rec of (st.store && st.store.records) || []) if (rec.id === RID[X]) rec.at = atOf[X];
+      if (st['chk' + X] && st['chk' + X].ok === true) st['chk' + X].at = atOf[X];
+    }
+    return st;
+  };
+  // What the script's check mode says of a record, read in full: every setting read, and a
+  // person's own settings only where their part of the registry is loaded.
+  const readable = (c) => !!c && c.ok === true && (c.state === 'back' || (Array.isArray(c.rows) && c.rows.every((x) => typeof x.set === 'boolean' && x.read !== false && (x.scope !== 'user' || c.loaded === true))));
+  const wholeStore = (st) => !!st && (st.folder === 'none' || (st.folder === 'ok' && !st.more)) && !(st.unread || []).length;
+  const listedAs = (s, X) => { const rec = ((s.store && s.store.records) || []).find((x) => x.id === RID[X]); return rec ? rec.state : ''; };
   let prev = { store: o.store0, listEv: o.store0Ev || [], recA: null, recB: null, t: Object.assign({}, o.t0) };
   // (whose the folder is, is the same for every record in it)
   const truthOf = (s, X) => (X === 'A' ? s.recA : s.recB) || Object.assign({}, NO_REC, { trusted: (s.recA || s.recB || NO_REC).trusted });
@@ -496,7 +516,37 @@ async function seqCase(o, show) {
     f.inPlace = { all: count(['A', 'B'].filter((Y) => H[Y].known)), noted: noted ? inPlace(s, H[noted].ids) : 0, earlier: f.early.n, own: inPlace(s, h.ids) };
     f.notedPb = notedPb; f.notedWhole = !!(noted && H[noted].whole); f.notedNone = noted === null;
     f.notedSeen = noted ? H[noted].seen : '';
+    f.sure = lostCall === null;
     return f;
+  };
+  // The PC's list has just been read (after the lost call): is that, with each record in question
+  // read through the script, a full read? If so, what main knows from here on is what the PC said:
+  // an Apply's record that is there and holds a changed setting is that Apply (as many changes as
+  // read as set); after a put back, what no longer reads as set went back and the rest is left.
+  // skip: a record a put back has just answered for in full (nothing to read of it).
+  const trySettle = (s, skip) => {
+    if (!lostCall || !wholeStore(s.store.store || { folder: 'ok' })) return false;
+    const { what, X } = lostCall;
+    const q = what === 'apply' ? (listedAs(s, X) === 'open' ? [X] : []) : ['A', 'B'].filter((Y) => (Y === X || H[Y].known) && !H[Y].whole);
+    for (const Y of q) {
+      if (Y === skip) continue;
+      const as = listedAs(s, Y);
+      if (as === 'back') continue;
+      if (as !== 'open' || !readable(s['chk' + Y])) return false;
+    }
+    lostCall = null; card = null;
+    for (const Y of q) {
+      if (Y === skip) continue;
+      const h = H[Y];
+      const left = inPlace(s, h.ids);
+      if (what === 'apply') {
+        if (left > 0) { h.known = true; h.n = left; h.rp = false; noted = Y; notedPb = false; }
+      } else if (listedAs(s, Y) === 'back') {
+        h.whole = true;
+        if (Y === noted) notedPb = true;
+      } else if (Y === noted) notedPb = left < h.n;
+    }
+    return true;
   };
   // What the PC said for certain of record X, the last time main had it looked for.
   const sawOf = (X, s) => {
@@ -518,8 +568,15 @@ async function seqCase(o, show) {
   for (const s0 of o.steps) {
     n++;
     real.A = s0.idA || real.A; real.B = s0.idB || real.B;
-    const s = mapS(s0);
+    const s = fixAt(mapS(s0));
     const op = s.op;
+    // "-lost:<where>": the script was stopped part way and never answered. "-silent": it finished, and
+    // its answer never reached main. "-crash:<where>": TM Toolset was closed while the script ran.
+    const lost = /-(?:lost:\w+|silent)$/.test(op), crash = /-crash:\w+$/.test(op);
+    const base = op.replace(/-(?:lost|crash):\w+$|-silent$/, '');
+    // The script's check mode, as the real script answers it on the made-up PC as it is at this step.
+    const chk = (id) => s['chk' + (id === RID.B ? 'B' : 'A')] || { ok: false, error: 'record', why: 'gone' };
+    r.env.checkRaw = chk;
     await r.clock.advance(7 * MIN);
     // (after a restart main starts the after reading by itself; this run is not about readings, so it is stopped)
     await r.call('lowspec:stopReading');
@@ -528,71 +585,119 @@ async function seqCase(o, show) {
     let res = null, reply = [], log = [], opX = null, asked, phase = [], steps = [];
     applyingX = null;
     if (op.startsWith('apply')) {
-      opX = op === 'applyB' ? 'B' : 'A';
+      opX = base === 'applyB' ? 'B' : 'A';
       applyingX = opX;
       const h = H[opX];
+      atOf[opX] = Math.floor(r.clock.now() / 1000); fixAt(s);
       h.pre = s.pre; h.keysPre = s.keysPre; h.t0 = { sr: prev.t.sr, freq: prev.t.freq, other: prev.t.other }; h.evFrom = opX === 'B' ? evAll.length : 0;
       steps = s.steps || [];
       setL(r, prev.store);
       r.env.record = RID[opX];
       r.env.applySteps = plainSteps(steps);
       r.env.onApply = () => { setL(r, s.store); r.env.restoreOn = s.t.sr; };
-      if (op.endsWith('-silent')) { r.env.applyNoAnswer = 'silent'; r.env.applyRaw = null; } else { r.env.applyNoAnswer = ''; r.env.applyRaw = () => s.a; }
+      if (lost) { r.env.applyNoAnswer = 'silent'; r.env.applyRaw = null; } else if (crash) { r.env.applyNoAnswer = ''; r.env.applyRaw = () => new Promise(() => {}); } else { r.env.applyNoAnswer = ''; r.env.applyRaw = () => s.a; }
       const before = r.seen.events.length;
       const t = r.clock.now();
-      res = await r.call('lowspec:apply', { ids: h.ids, restorePoint: opX === 'A' ? o.rp === true : false });
-      await tick();
-      reply = replyTexts(res); log = logLines(r, before);
+      const pressed = r.call('lowspec:apply', { ids: h.ids, restorePoint: opX === 'A' ? o.rp === true : false });
+      let runs = [];
+      if (crash) {
+        // TM Toolset is closed while the script runs (the call never comes back), and opened again.
+        await until(() => r.seen.runs.slice(runs0).includes('apply'));
+        await tick();
+        runs = r.seen.runs.slice(runs0);
+        log = logLines(r, before);
+        res = { ok: true, data: {} };
+        r = restarted(r, { checkRaw: chk, putback: null, restoreOn: s.t.sr, onApply: null, applyNoAnswer: '', applyRaw: null });
+        E.A = []; E.B = []; outside.A = false; outside.B = false; H.A.fresh = false; H.B.fresh = false; card = null;
+        await r.call('lowspec:status');
+        await tick();
+        await r.call('lowspec:stopReading');
+      } else {
+        res = await pressed;
+        await tick();
+        reply = replyTexts(res); log = logLines(r, before);
+        runs = r.seen.runs.slice(runs0);
+      }
       r.env.onApply = null; r.env.applyNoAnswer = ''; r.env.applyRaw = null;
       // (the made-up PC is as the real script left it: main must have asked for what the script did)
-      if (!r.seen.runs.slice(runs0).includes('apply')) faults.push('REPLAY, step ' + n + ' (' + op + '): the script made this Apply on the made-up PC, and main refused it without asking: ' + reply[0]);
-      h.made = !!(s.a && s.a.record); h.rp = !!(s.a && s.a.restore && s.a.restore.made === true); h.fresh = true; h.whole = false; h.seen = ''; h.clock = TEXT.clock(t);
+      if (!runs.includes('apply')) faults.push('REPLAY, step ' + n + ' (' + op + '): the script made this Apply on the made-up PC, and main refused it without asking: ' + reply[0]);
+      const Tnow = truthOf(s, opX);
+      const unheard = lost || crash;
+      h.made = unheard ? !!(Tnow.file || Tnow.spare) : !!(s.a && s.a.record); h.rp = !unheard && !!(s.a && s.a.restore && s.a.restore.made === true); h.fresh = !crash; h.whole = false; h.seen = ''; h.clock = TEXT.clock(t);
       // (known: main was answered, so the stick has a note of it; n: how many settings the script said it changed)
-      h.known = !!(res.ok && h.made); h.n = ((s.a && s.a.rows) || []).filter((x) => x.result === 'done').length;
+      h.known = !unheard && !!(res.ok && h.made); h.n = unheard ? 0 : ((s.a && s.a.rows) || []).filter((x) => x.result === 'done').length;
+      if (unheard) { if (!lostCall) lostCall = { what: 'apply', X: opX }; card = null; }
       phase = s.ev; evAll = evAll.concat(s.ev);
-      const runs = r.seen.runs.slice(runs0);
       const at = runs.indexOf('apply');
       const listedBefore = at > 0 && runs.slice(0, at).includes('list');
       const listedAfter = at >= 0 && runs.slice(at + 1).includes('list');
       const Y = opX === 'A' ? 'B' : 'A';
-      if (listedBefore) lookedAt([Y], prev.listEv, s, prev);
-      lookedAt([opX], (listedBefore ? prev.listEv : []).concat(s.ev, listedAfter ? s.listEv : []), s);
+      if (listedBefore && !crash) lookedAt([Y], prev.listEv, s, prev);
+      // (the app closed mid-call and opened again: in this run of it nothing has been read of the PC)
+      if (!crash) lookedAt([opX], (listedBefore ? prev.listEv : []).concat(s.ev, listedAfter ? s.listEv : []), s);
       if (listedAfter) lookedAt([Y], s.listEv, s);
-      if (res.ok && h.made) { noted = opX; notedPb = false; }
-      card = res.ok ? { X: opX, then: null } : null;
+      if (!unheard && res.ok && h.made) { noted = opX; notedPb = false; }
+      card = !unheard && res.ok ? { X: opX, then: null } : null;
+      if (unheard && !crash && listedAfter) trySettle(s);
     } else if (op.startsWith('pb:')) {
-      opX = op.slice(3);
+      opX = base.slice(3);
       setL(r, prev.store);
-      r.env.putback = () => { setL(r, s.store); return s.a; };
+      r.env.putback = lost ? () => { setL(r, s.store); throw new Error('timed out'); } : crash ? () => { setL(r, s.store); return new Promise(() => {}); } : () => { setL(r, s.store); return s.a; };
       const n0 = runsOf(r, 'putback');
-      res = await r.call('lowspec:putBack', { recordId: RID[opX] });
-      asked = runsOf(r, 'putback') > n0;
-      setL(r, s.store);
-      await tick();
-      reply = replyTexts(res);
+      const pressed = r.call('lowspec:putBack', { recordId: RID[opX] });
+      let runsPb = [];
+      if (crash) {
+        // TM Toolset is closed while the script runs (the call never comes back), and opened again.
+        await until(() => runsOf(r, 'putback') > n0);
+        await tick();
+        asked = runsOf(r, 'putback') > n0;
+        runsPb = r.seen.runs.slice(runs0);
+        res = { ok: true, data: {} };
+        r = restarted(r, { checkRaw: chk, putback: null, restoreOn: s.t.sr });
+        E.A = []; E.B = []; outside.A = false; outside.B = false; H.A.fresh = false; H.B.fresh = false; card = null;
+        setL(r, s.store);
+        await r.call('lowspec:status');
+        await tick();
+        await r.call('lowspec:stopReading');
+      } else {
+        res = await pressed;
+        asked = runsOf(r, 'putback') > n0;
+        runsPb = r.seen.runs.slice(runs0);
+        setL(r, s.store);
+        await tick();
+        reply = replyTexts(res);
+      }
+      if ((lost || crash) && !asked) faults.push('REPLAY, step ' + n + ' (' + op + '): the script was put to work on the record on the made-up PC, and main refused the press without asking it: ' + reply[0]);
       // (the made-up PC is as the real script left it: main must have asked for what the script did)
       if (!asked && s.a && s.a.ok) faults.push('REPLAY, step ' + n + ' (' + op + '): the script put the record back on the made-up PC, and main refused the same press without asking it');
       if (asked) {
         phase = s.ev; evAll = evAll.concat(s.ev);
-        const listedAfter = r.seen.runs.slice(runs0).includes('list');
-        lookedAt([opX], s.ev.concat(listedAfter ? s.listEv : []), s);
+        const listedAfter = !crash && runsPb.slice(runsPb.indexOf('putback') + 1).includes('list');
+        if (!crash) lookedAt([opX], s.ev.concat(listedAfter ? s.listEv : []), s);
         if (listedAfter) lookedAt([opX === 'A' ? 'B' : 'A'], s.listEv, s);
-        if (s.a && s.a.ok) {
+        if (lost || crash) {
+          // (main never got the answer: what the script did is known only once the PC has been read)
+          if (!lostCall) lostCall = { what: 'putback', X: opX };
+          card = null;
+          if (listedAfter) trySettle(s);
+        } else if (s.a && s.a.ok) {
           if (s.a.state !== 'open') H[opX].whole = true;
           if (opX === noted) notedPb = true;
           if (s.a.restore && ['back', 'already'].includes(s.a.restore.systemRestore)) srOffTold = true;
+          // (a full answer for this record; main reads the PC again for whatever else an older lost call left open)
+          if (lostCall && listedAfter) trySettle(s, opX);
         }
       }
-      if (res.ok) card = { X: opX, then: null };
+      if (res.ok && !lost && !crash) card = { X: opX, then: null };
     } else if (op === 'list') {
       setL(r, s.store);
       const lr = await r.call('lowspec:list');
       if (!lr.ok) faults.push('REPLAY, step ' + n + ' (list): refused: ' + lr.error);
       lookedAt(['A', 'B'], s.listEv, s);
+      trySettle(s);
     } else if (op === 'restart') {
       setL(r, s.store);
-      const why = noted ? s['read' + noted] : '';
-      r = restarted(r, { checkRaw: why ? () => ({ ok: false, error: 'record', why }) : null, putback: null, restoreOn: s.t.sr });
+      r = restarted(r, { checkRaw: chk, putback: null, restoreOn: s.t.sr });
       // (a new run of the app: nothing has been read of the PC yet)
       E.A = []; E.B = []; outside.A = false; outside.B = false; H.A.fresh = false; H.B.fresh = false; card = null;
       await r.call('lowspec:status');
@@ -619,8 +724,7 @@ async function seqCase(o, show) {
     r.env.restoreOn = s.t.sr;
     // ---- everything on screen now
     // (the check after a restart, whenever main makes it, is told what the record truly reads as now)
-    const whyNow = noted ? s['read' + noted] : '';
-    r.env.checkRaw = whyNow ? () => ({ ok: false, error: 'record', why: whyNow }) : null;
+    r.env.checkRaw = chk;
     const checks0 = runsOf(r, 'check');
     await tick();
     await r.call('lowspec:status');
@@ -634,10 +738,11 @@ async function seqCase(o, show) {
     const fA = fOf('A', s, phase, steps), fB = fOf('B', s, phase, steps);
     const now = { A: fA, B: fB };
     if (card && !card.then) card.then = { A: fA, B: fB };
-    const quiet = !(op.startsWith('apply') || op.startsWith('pb:'));
+    const quiet = !(op.startsWith('apply') || op.startsWith('pb:')) || crash;
     const words = {
       ok: res ? res.ok : true, reply, log,
       status: st.applied && typeof st.applied.line === 'string' ? [st.applied.line] : [],
+      gated: !!st.unsure,
       extra: {
         card: cardTexts,
         note: st.effects && typeof st.effects.note === 'string' && st.effects.note ? [st.effects.note] : [],
@@ -659,7 +764,9 @@ async function seqCase(o, show) {
     };
     const main = now[opX || noted || 'A'];
     // (the rules about "the record" are about an Apply that made one)
-    words.mustF = H[main.X].made ? main : Object.assign({}, main, { rec: false });
+    // (nor about a record main has had no way to know of: its Apply never answered, and the PC's
+    // records have not been read in this run of the app)
+    words.mustF = H[main.X].made && (H[main.X].known || E[main.X].length > 0) ? main : Object.assign({}, main, { rec: false });
     const where = 'step ' + n + ' (' + op + ')';
     if (show) show(where, words);
     if (reply.some((t) => /An idle reading is under way|busy/i.test(t))) faults.push('REPLAY, ' + where + ': main was busy: ' + reply[0]);
@@ -828,7 +935,7 @@ function truthFaults(o) {
 
 // ---- a test file's one test ---------------------------------------------------------
 // How many cases each sweep holds: a sweep that quietly shrank would prove less.
-const TOTAL = { sr: 7392, lost: 2484, two: 336, rec: 21, seq: 76 };
+const TOTAL = { sr: 7392, lost: 2484, two: 336, rec: 21, seq: 148 };
 const NAMES = {
   sr: 'System Restore sweep (how it was, what the switches do, what Windows says afterwards, the restore points, the one-a-day setting)',
   lost: 'lost-record sweep (the undo record lost at each save, by a full drive or a removed folder, on top of the System Restore cases)',

@@ -28,7 +28,12 @@
 #               else's, a second Apply, restarts, Refresh, and put back again;
 #               a put back that left a row followed by a second Apply or a new
 #               before reading; System Restore switched off, or our restore
-#               point deleted, by somebody else.
+#               point deleted, by somebody else; and (round six) an Apply
+#               or a put back whose answer never reaches TM Toolset: the
+#               script is stopped before any setting, part way, after the
+#               settings but before the record is saved for the last time,
+#               or it finishes and the answer is lost; or TM Toolset itself
+#               is closed while the script runs.
 #               After EVERY step: what the script answered, what Windows said,
 #               and the PC's true state at that moment (settings, System
 #               Restore, our restore points, each record's own file)
@@ -61,6 +66,38 @@ function Step($o) {
   }
   [void]$global:Steps.Add($s)
 }
+# ---- the script is stopped part way (the whole-run sweep) ------------------------
+# A process that is stopped writes nothing more. Here the script cannot be
+# stopped from outside, so the made-up Windows is frozen instead: from the
+# moment the rule says "stopped", every write (a value, a key, the undo record,
+# System Restore, a restore point) does nothing and throws. Whatever the script
+# goes on to try, the PC stays exactly as it was at that moment; its answer is
+# thrown away, and what it "said" after that moment is dropped (DeadSteps, DeadEv).
+#   row<n>   stopped at the write of a setting's value, once n have been written
+#   save<n>  stopped at a save of the undo record, once n values have been written
+$global:Dead = $false; $global:DieRule = ''; $global:RowW = 0; $global:DeadSteps = -1; $global:DeadEv = -1
+function Die-Tick([string]$What) {
+  if ($global:Dead) { throw 'stopped' }
+  $r = [string]$global:DieRule
+  if ($r -eq '') { return }
+  $die = $false
+  if ($What -ceq 'row' -and $r -match '^row(\d+)$') { if ($global:RowW -ge [int]$Matches[1]) { $die = $true } }
+  if ($What -ceq 'save' -and $r -match '^save(\d+)$') { if ($global:RowW -ge [int]$Matches[1]) { $die = $true } }
+  if ($die) { $global:Dead = $true; $global:DeadSteps = $global:Steps.Count; $global:DeadEv = $global:Ev.Count; throw 'stopped' }
+  if ($What -ceq 'row') { $global:RowW++ }
+}
+function Die-Reset { $global:Dead = $false; $global:DieRule = ''; $global:RowW = 0; $global:DeadSteps = -1; $global:DeadEv = -1 }
+# What the script said up to the moment it was stopped (all of it, if it was not).
+function Die-Cut {
+  if ($global:DeadSteps -ge 0) { while ($global:Steps.Count -gt $global:DeadSteps) { $global:Steps.RemoveAt($global:Steps.Count - 1) } }
+  if ($global:DeadEv -ge 0) { while ($global:Ev.Count -gt $global:DeadEv) { $global:Ev.RemoveAt($global:Ev.Count - 1) } }
+}
+$script:SweepSave = ${function:Save-LsRecord}
+function Save-LsRecord($Rec) { Die-Tick 'save'; & $script:SweepSave $Rec }
+$script:SweepRemove = ${function:Remove-LsRecord}
+function Remove-LsRecord($Rec) { Die-Tick 'other'; & $script:SweepRemove $Rec }
+$script:SweepDelKey = ${function:Reg-DelKeyIfEmpty}
+function Reg-DelKeyIfEmpty([string]$Root, [string]$Sub) { Die-Tick 'other'; & $script:SweepDelKey $Root $Sub }
 function Get-LsSystemRestoreOn {
   $m = $global:P.sayAfter
   if (-not $global:Touched) { $m = $global:P.sayBefore }
@@ -72,6 +109,7 @@ function Get-LsSystemRestoreOn {
   return $v
 }
 function Set-LsSystemRestore([bool]$On) {
+  Die-Tick 'other'
   [void]$global:FakeLog.Add('sr ' + $On)
   $global:Touched = $true
   $m = $global:P.swOff
@@ -89,6 +127,7 @@ function Get-LsRestorePoints {
   return @{ ok = [bool]$global:FakePoints.ok; mine = [int]$global:FakePoints.mine; other = [int]$global:FakePoints.other }
 }
 function New-LsRestorePoint {
+  Die-Tick 'other'
   [void]$global:FakeLog.Add('rp'); $global:Touched = $true
   if ($global:P.rp -eq 'fail' -or -not $global:FakeSrOn) { [void]$global:Ev.Add('rp:fail'); throw 'no restore point' }
   $global:FakePoints.mine = [int]$global:FakePoints.mine + 1
@@ -108,6 +147,7 @@ function Reg-Get([string]$Root, [string]$Sub, [string]$Name) {
   return (& $script:FakeRegGet $Root $Sub $Name)
 }
 function Reg-Set([string]$Root, [string]$Sub, [string]$Name, $Val) {
+  if ($Name -eq $FreqValueName) { Die-Tick 'other' } else { Die-Tick 'row' }
   if ($Name -eq $FreqValueName) {
     $global:FreqWrites++
     if ($global:FreqWrites -gt 1 -and $global:P.freqBack -eq 'ignore') { return }
@@ -116,6 +156,7 @@ function Reg-Set([string]$Root, [string]$Sub, [string]$Name, $Val) {
   & $script:FakeRegSet $Root $Sub $Name $Val
 }
 function Reg-Del([string]$Root, [string]$Sub, [string]$Name) {
+  if ($Name -eq $FreqValueName) { Die-Tick 'other' } else { Die-Tick 'row' }
   if ($Name -eq $FreqValueName) {
     $global:FreqWrites++
     if ($global:P.freqBack -eq 'ignore') { return }
@@ -536,9 +577,27 @@ if ($Kind -eq 'seq') {
     $st.idA = $script:IdA; $st.idB = $script:IdB
     $st.store = (Store-Out); $st.listEv = (Take-Ev)
     $st.readA = ''; $st.readEvA = @(); $st.readB = ''; $st.readEvB = @()
-    if ($script:IdA -ne '') { $st.readA = [string](Read-LsRecord $script:IdA).error; $st.readEvA = (Take-Ev) }
-    if ($script:IdB -ne '') { $st.readB = [string](Read-LsRecord $script:IdB).error; $st.readEvB = (Take-Ev) }
+    # chkA / chkB: what the script's check mode answers for the record now (each
+    # setting: is it as TM Toolset set it, in whole or in part; is the person's
+    # part of the registry loaded). Main reads a record this way to settle an
+    # Apply or a put back whose answer it never got.
+    $st.chkA = $null; $st.chkB = $null
+    if ($script:IdA -ne '') { $rr = Read-LsRecord $script:IdA; $st.readA = [string]$rr.error; $st.readEvA = (Take-Ev); $st.chkA = (Seq-Chk $rr) }
+    if ($script:IdB -ne '') { $rr = Read-LsRecord $script:IdB; $st.readB = [string]$rr.error; $st.readEvB = (Take-Ev); $st.chkB = (Seq-Chk $rr) }
     return $st
+  }
+  function Seq-Chk($Read) {
+    if ($Read.error) { return [ordered]@{ ok = $false; error = 'record'; why = [string]$Read.error } }
+    $c = Invoke-LsCheck $Read.record @()
+    $c.sameUser = [bool](-not $script:SignedOut)
+    [void](Take-Ev)
+    return $c
+  }
+  # The record an Apply left on the PC when its answer was lost: the file that was not there before.
+  function Seq-Found([string]$Other) {
+    if (-not (Test-Path -LiteralPath $global:FakeDir)) { return '' }
+    foreach ($f in @(Get-ChildItem -LiteralPath $global:FakeDir -Filter 'ls-*.json' -File | Sort-Object Name)) { if ($f.BaseName -ne $Other) { return [string]$f.BaseName } }
+    return ''
   }
   function Seq-Apply($Rows, $Rp, $Sec) {
     $global:Steps.Clear(); $global:FakeLog.Clear(); $global:FakeSaveN = 0
@@ -589,6 +648,35 @@ if ($Kind -eq 'seq') {
   # deletes ours: nothing TM Toolset is told. What is on screen must still be true.
   $scenarios += @{ name = 'sr-off-outside'; ops = @('applyA', 'list', 'sr:offout', 'status', 'list', 'restart', 'list', 'folder:removed', 'list') }
   $scenarios += @{ name = 'point-gone'; ops = @('applyA', 'list', 'pts:gone', 'status', 'restart', 'list', 'folder:garbage', 'list') }
+  # ---- round six: an Apply or a put back whose answer never reaches TM Toolset
+  # The script is stopped before any setting (row0), between settings (row1),
+  # part way through a setting (row3), after the settings and before the record
+  # is saved for the last time (save4), or it finishes and the answer is lost
+  # ("-silent"). TM Toolset reads the PC again at once; then a restart, Refresh,
+  # and put back again.
+  foreach ($at in @('lost:row0', 'lost:row1', 'lost:row3', 'lost:save4', 'silent')) {
+    $nm = ($at -replace '^lost:', '')
+    $scenarios += @{ name = ('lost-a-' + $nm); ops = @(('applyA-' + $at), 'restart', 'list', 'pb:A', 'list') }
+    $scenarios += @{ name = ('lost-b-' + $nm); ops = @('applyA', 'list', ('pb:A-' + $at), 'restart', 'list', 'pb:A', 'list') }
+  }
+  # TM Toolset itself is closed while the script runs (the op ends with the app
+  # opened again): nothing was read after the call, so until Refresh nothing is known.
+  foreach ($at in @('crash:row0', 'crash:row1', 'crash:all')) {
+    $nm = ($at -replace '^crash:', '')
+    $scenarios += @{ name = ('crash-a-' + $nm); ops = @(('applyA-' + $at), 'status', 'list', 'restart', 'list', 'pb:A', 'list') }
+  }
+  foreach ($at in @('crash:row1', 'crash:all')) {
+    $nm = ($at -replace '^crash:', '')
+    $scenarios += @{ name = ('crash-b-' + $nm); ops = @('applyA', 'list', ('pb:A-' + $at), 'status', 'list', 'pb:A', 'list') }
+  }
+  # The round-five fault: the person signs out, put back puts one setting back and
+  # leaves theirs, and the answer is lost. Their setting cannot be read until
+  # they sign in again: until then nothing is known, across a restart too.
+  $scenarios += @{ name = 'lost-b-out'; ops = @('applyA', 'list', 'signout', 'pb:A-silent', 'status', 'restart', 'signin', 'status', 'list', 'pb:A', 'list') }
+  # The same, and "Put everything back" is pressed again while they are still signed out: its full answer settles it.
+  $scenarios += @{ name = 'lost-b-out-again'; ops = @('applyA', 'list', 'signout', 'pb:A-silent', 'pb:A', 'restart', 'signin', 'list', 'pb:A', 'list') }
+  # A second Apply's answer is lost while the first is still in place.
+  $scenarios += @{ name = 'lost-second'; ops = @('applyA', 'list', 'applyB-silent', 'restart', 'list', 'pb:B', 'list', 'pb:A', 'list') }
   foreach ($sc in $scenarios) { foreach ($sr0 in @('off', 'on')) { foreach ($rp in @($true, $false)) {
     $n++
     $key = $sc.name + '/' + $sr0 + '/' + $rp
@@ -611,12 +699,32 @@ if ($Kind -eq 'seq') {
     $global:Ev.Clear(); $global:Steps.Clear()
     foreach ($op in $sc.ops) {
       $a = $null; $stp = @(); $skip = $false; $pre = Snap; $keysPre = Fake-KeyList
-      if ($op -eq 'applyA' -or $op -eq 'applyA-silent') {
+      # (the rule that stops the script part way, if this step has one: "...-lost:row1", "...-crash:row1")
+      Die-Reset
+      $rule = ''
+      if ($op -match '-(?:lost|crash):(row\d+|save\d+)$') { $rule = [string]$Matches[1] }
+      if ($op -eq 'applyA' -or $op -eq 'applyA-silent' -or $op -eq 'applyA-crash:all') {
         $a = Seq-Apply @($edge, $effects) $rp -100; $stp = (Take-Steps)
         if ($null -ne $a -and $a.record) { $script:IdA = [string]$a.record; Seq-Note $script:IdA }
-      } elseif ($op -eq 'applyB') {
+      } elseif ($op -like 'applyA-*') {
+        # Stopped part way: no answer, and the PC is as it was at that moment.
+        $global:DieRule = $rule
+        [void](Seq-Apply @($edge, $effects) $rp -100)
+        Die-Cut; $stp = (Take-Steps); Die-Reset
+        $script:IdA = (Seq-Found $script:IdB)
+        if ($script:IdA -ne '') { Seq-Note $script:IdA }
+      } elseif ($op -eq 'applyB' -or $op -eq 'applyB-silent') {
         $a = Seq-Apply @($widgets) $false 0; $stp = (Take-Steps)
         if ($null -ne $a -and $a.record) { $script:IdB = [string]$a.record; Seq-Note $script:IdB }
+      } elseif ($op -like 'pb:A-*') {
+        if ($script:IdA -eq '') { $skip = $true }
+        elseif ($rule -eq '') { $a = PutBack $script:IdA; if ($a.ok) { Seq-Note $script:IdA } }
+        else {
+          $global:DieRule = $rule
+          try { [void](PutBack $script:IdA) } catch { }
+          Die-Cut; Die-Reset
+          Seq-Note $script:IdA
+        }
       } elseif ($op -eq 'signout') { $hive = Fake-SignOut; $script:SignedOut = $true }
       elseif ($op -eq 'signin') { Fake-SignIn $hive; $script:SignedOut = $false }
       elseif ($op -eq 'pb:A') { if ($script:IdA -eq '') { $skip = $true } else { $a = PutBack $script:IdA; if ($a.ok) { Seq-Note $script:IdA } } }

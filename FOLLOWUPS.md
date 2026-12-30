@@ -6186,3 +6186,126 @@ Nothing here ran on Windows. On the bench, a real Windows 11 PC:
 - 51bs. Apply with the restore point ticked. Leave the page open, switch System Protection
   off in Windows, come back: the card must read "A System Restore point was made at HH:MM.
   It can be used only if Windows still has it."
+
+### 51 round six (the gate: after a call that was not answered, nothing is stated until the PC is read)
+
+The check of a52d726 found one blocking fault, and asked for its whole class to be closed.
+Apply Edge and see-through windows; that person signs out; "Put everything back"; the script
+puts Edge back, leaves theirs, and main never gets the answer (the 180 second limit). The
+stick was not marked, so the result still said "We switched off 2 things this computer does
+not need." (1 is), the Edge "Managed by your organisation" line, and the Syncro note
+"Low-spec PC: 2 changes made."
+
+- **The class, closed as one gate.** After ANY Apply or put back whose outcome main did not
+  receive in full (no answer, an error, a time-out, a reply that fails its own checks, TM
+  Toolset closed while the script ran), main does not know the PC's state. Until the PC has
+  been read again in full, nothing states a count, a per-setting line, "made", "put back" or
+  "nothing was changed": not the page, the result, the stick's notes for the job record, the
+  customer report, the Syncro note or the job step note. They say the outcome is not known
+  and what to do, and no before-and-after figures are shown.
+  - `src/main/lowspec/store.js` `cleanEntry()`: one new field on the stick, `unsure`
+    (`{ what: 'apply' | 'putback', at }`: one word and a time, nothing else).
+  - `src/main/lowspec/index.js`: `markUnsure()` writes the mark BEFORE the script is asked
+    (`apply()`, `putBack()`); `clearUnsure()` takes it off on a full answer (the script's own
+    refusals before anything is written count as full answers); `settle()` takes it off after
+    a read: the record list read whole (`list()`, `noAnswer()`, `backNoAnswer()`, `readPc()`)
+    and each record in question read through the script (`readRecord()`, mode `check`).
+    `gateOf()` is what every sentence-builder asks: `status()` (`gated()`), `result()`,
+    `apply()` (a new Apply is refused while the gate is up).
+  - On a read that settles it the stick's counts are rebuilt from the record, never from
+    memory. After an Apply: the record this PC did not hold before is that Apply's, and the
+    settings in it that read as TM Toolset sets them are the changes made (`applied.done`).
+    After a put back: `applied.done` = the settings the record lists, `back.back` = those
+    that no longer read as set, `back.left` = those that still do; an earlier Apply's note
+    is rebuilt the same way; a record that now says it is put back is noted as put back with
+    no counts.
+  - `src/main/lowspec/lowspec.ps1` `Invoke-LsCheck`: each row now also says `part` (some of
+    the setting's values are as TM Toolset set them: an Apply or put back stopped part way)
+    and `read` (every value could be read), and the answer says `loaded` (that person's part
+    of the registry is loaded). A signed-out person's settings read as "not set" only
+    because they are not there to read: main counts nothing from them (`readRecord()`
+    answers "not read", and the gate stays up until they sign in or put back answers in full).
+  - A reply that fails its own checks (a setting reported as changed with no undo record
+    named) is treated as no answer (`apply()`).
+  - `src/main/lowspec/result.js` `unsureText()`, `unsureResult()`: the "not known" result,
+    customer line, Syncro note and step note. `src/renderer/report-build.js`
+    `lowSpecFacts()`: takes only those lines while `status.unsure` is set (and nothing from a
+    result fetched before the lost call). `src/renderer/jobs-ui.js` `lsSync()`: the step
+    note "Outcome not known, press Refresh" (`jobs-data.js` and `jobs-store.js` note words).
+- **`noChanges()` wiped the note of a change that was left** (`lowspec:apply {ids: []}`
+  after a put back in part). It now keeps the earlier note, as a second Apply does.
+- **The status line was silent on earlier changes after a new before reading** until the
+  next Apply. `status()` now gives the page a card for it ("1 earlier change not put back."
+  and the sentence about its undo record).
+- **Wording.** The Syncro note no longer says "0 left as they are" (`result.js`
+  `laterBack()`), and "no changes chosen" with an earlier change still in place no longer
+  prints "Nothing was changed." in front of the line about that change (`applyLine()`).
+- **Table and sweeps.** `said-table.js` has the fact `sure` ("main received the full answer
+  of its last Apply and put back, or has read the PC in full since") on every sentence
+  except the script's own step lines, the "no answer" replies and the gate's own sentences
+  (which need `unsure`), and five rules: while not sure nothing states a count, a setting,
+  "made", "put back" or "nothing was changed"; the page, the result and the customer's lines
+  say "not known"; once sure nothing still says it. The whole-run sweep (`sweep.ps1 -Kind
+  seq`, now `sweep-seq-1` and `sweep-seq-2`) has 37 scenarios, 148 runs: an Apply and a put
+  back stopped before any setting, between settings, part way through a setting, after the
+  settings and before the record is saved for the last time, and finished with the answer
+  lost; TM Toolset closed while the script ran (Apply and put back); the round-five fault
+  itself (signed out, across a restart, and "Put everything back" pressed again); a second
+  Apply lost with the first in place. Each is followed by a restart, the result, the report
+  lines, the Syncro note, Refresh and put back again. The real script is stopped by freezing
+  the made-up Windows at that write (`sweep.ps1` `Die-Tick`), and what main reads back is
+  the real `Invoke-LsCheck` on the PC as it then is.
+- **Tests.** New `test/lowspec/gate.test.js` (11 tests). With the new test files laid over
+  a52d726: 10 of its 11 fail (the eleventh tests the table itself), 5 fail in
+  `said/result/pivot`, 5 in `ipc.test.js`, and the whole-run sweep finds 3,585 faults in
+  148 runs.
+- No look-and-feel change: no CSS or HTML touched, `lowspec-ui.js` untouched, no channel
+  added (418 and 418).
+
+Known limits (said, not fixed):
+- While a person is signed out their settings cannot be read, so after an unanswered call
+  that touched them the job says "not known" until they sign in and Refresh is pressed, or
+  "Put everything back" answers in full.
+- If the undo record is lost (gone, damaged, or not administrators-only) while the outcome
+  of a put back is not known, the record can never be read, so that job stays at "not
+  known" on that stick for that PC, and a new Apply stays refused. Switch the settings back
+  by hand in Windows; the PC's entry in `lowspec.json` on the stick can be removed to start
+  again.
+- After a read that settles a put back, "put back" counts the settings that no longer read
+  as TM Toolset set them. TM Toolset cannot tell a setting the script put back from one
+  somebody else changed in the meantime.
+- After TM Toolset was closed mid-Apply, the record that Apply left is told from older ones
+  by its time (made no earlier than five seconds before the mark). A PC clock put back
+  between the two would hide it: the record is still offered for "Put everything back" from
+  the PC's list, but the stick notes no change for it.
+- An unanswered Apply whose record holds no changed setting (stopped before the first one)
+  leaves no note on the stick. The record is still offered for "Put everything back", which
+  also undoes System Restore having been switched on for the restore point.
+- The reply to an unanswered put back still says "some of the settings may have been put
+  back and some not" even where the read that follows at once settles the counts; the page,
+  the result and the notes then carry the settled counts.
+- The "Put everything back" strip still says "TM Toolset changed N settings" with the
+  number the record (or, before the list is read, the stick) holds for that Apply.
+
+Nothing here ran on Windows. On the bench, a real Windows 11 PC:
+- 51bt. The round-five fault. Make two changes (Edge, and see-through windows). Sign that
+  person out (use a second administrator). Press "Put everything back" and end
+  `powershell.exe` from Task Manager as soon as the Edge line appears (or wait out the
+  180 seconds with the script suspended). The page must read "TM Toolset does not know what
+  is changed on this PC."; the result must show no figures; the customer report must carry
+  only "We may have changed some settings on this computer to help it run better. Our tool
+  could not confirm which of them are in place when this report was made, so no figures are
+  shown."; the Syncro note must start "Low-spec PC: what is changed on this PC is not
+  known." Nothing may say 2. Close and reopen TM Toolset: the same. Sign the person back in,
+  press Refresh: the note must read "Low-spec PC: 2 changes made. Later put back: 1 put
+  back, 1 left as it is." Press "Put everything back": both are back.
+- 51bu. Start an Apply of three changes and end `powershell.exe` part way. The reply must
+  say some of the changes may have been made; after Refresh the status line must count the
+  changes that are really in place (check them in Windows), and "Put everything back" must
+  undo exactly those.
+- 51bv. Start an Apply and close TM Toolset from Task Manager while it runs. Open it again:
+  "TM Toolset does not know what is changed on this PC." until the list has loaded, then the
+  real count, and "Put everything back" is offered.
+- 51bw. On a real PC, check that `lowspec.ps1 -Mode check` answers `loaded: false` for a
+  record whose person is signed out, and `part: true` for a setting with one of its two
+  values put back by hand in the registry.

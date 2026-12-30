@@ -265,7 +265,7 @@ test('an earlier Apply is still in place when the last one is put back: nothing 
   assert.strictEqual(r.headline, 'The low-spec changes made last have been put back, but 2 earlier changes could not be put back, so no before-and-after figures are shown.');
   assert.match(r.sub, /^TM Toolset could not use the undo record for the 2 earlier changes when it last looked, so \u201cPut everything back\u201d does not undo them\. To undo them, switch each setting back on by hand in Windows\. The readings were taken while the changes were in place/);
   assert.match(r.between, /^Done on this PC: 5 low-spec changes made, then put back, 2 earlier changes that could not be put back,/);
-  assert.match(r.syncroNote, /^Low-spec PC: 5 changes made, 1 could not be made\. Later put back: 5 put back, 0 left as they are\. 2 earlier changes could not be put back: the undo record could not be used when TM Toolset last looked\. Switch them back by hand in Windows if they are not wanted\. /);
+  assert.match(r.syncroNote, /^Low-spec PC: 5 changes made, 1 could not be made\. Later put back: all 5 put back\. 2 earlier changes could not be put back: the undo record could not be used when TM Toolset last looked\. Switch them back by hand in Windows if they are not wanted\. /);
   assert.deepStrictEqual([r.counts.earlier, r.counts.earlierLost], [2, 2]);
   // The customer is told of what is still switched off on their computer: a count, no names.
   assert.deepStrictEqual(r.report.whatWeDid, ['We switched off 2 things this computer does not need.']);

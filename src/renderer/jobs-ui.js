@@ -175,7 +175,9 @@
         // (With an earlier Apply still in place the step never reads as plainly "put back".)
         // (A put back that left some as they were says how many: "2 changes made, 1 not put back";
         // with an earlier Apply in place as well, "1 put back, 1 not, 2 earlier not put back". A step note is short.)
-        changes: ls.applied ? (made && ls.back && Number(ls.back.at) > Number(ls.applied.at)
+        // The gate: the outcome of the last Apply or put back is not known (main's own word,
+        // status.unsure). The step says that, and no count, until the PC has been read again.
+        changes: ls.unsure && typeof ls.unsure === 'object' ? { note: 'Outcome not known, press Refresh', kind: 'warn' } : ls.applied ? (made && ls.back && Number(ls.back.at) > Number(ls.applied.at)
           ? { note: backLeft ? (early ? backDone + ' put back, ' + backLeft + ' not' + earlyNote : plural(made, 'change') + ' made, ' + backLeft + ' not put back') : early ? plural(made, 'change') + ' put back' + earlyNote : plural(made, 'change') + ' made, then put back', kind: 'warn' }
           : { note: (made ? plural(made, 'change') + ' made' : 'No changes made') + earlyNote, kind: early ? 'warn' : 'ok' }) : null,
         // Changes were made and the check after the restart did not say "the same person is signed in" (figures.who).

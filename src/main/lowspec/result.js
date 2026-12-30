@@ -152,6 +152,47 @@ function upgradeAdvice(facts, band, now) {
   return { tech, customer, title: 'What would help this PC more', note: 'Read from this PC. These are the upgrades to quote.' };
 }
 
+// ---- the gate ------------------------------------------------------------------
+// The outcome of an Apply or a put back was not received in full, and the PC
+// has not been read in full since (index.js: the gate). What is changed on the
+// PC is then not known, and every place that would say something about it says
+// this instead: that it is not known, why, and what to do. No count, no line
+// about a setting, no "made", no "put back", no "nothing was changed".
+// u: { what: 'apply' | 'putback' }.
+function unsureText(u) {
+  const back = !!(u && u.what === 'putback');
+  const why = 'It did not get Windows\u2019 full answer when the changes were being ' + (back ? 'put back' : 'made') + ', and has not read this PC in full since.';
+  const todo = 'In Low-spec PC, press Refresh to read this PC again. If \u201cPut everything back\u201d is offered, press it' + (back ? ' again to finish.' : ' to undo what was changed.');
+  return {
+    headline: 'TM Toolset does not know what is changed on this PC.',
+    line: why + ' ' + todo,
+    // The technician's ticket note: no count and no figure.
+    note: 'Low-spec PC: what is changed on this PC is not known. TM Toolset did not get Windows\u2019 full answer when the changes were being ' + (back ? 'put back' : 'made') + ', and has not read the PC in full since. Read it again in Low-spec PC (Refresh) before relying on this job\u2019s notes.',
+    // The customer's copy: one plain line, and no figures.
+    customer: 'We may have changed some settings on this computer to help it run better. Our tool could not confirm which of them are in place when this report was made, so no figures are shown.',
+    // The guided job's step note (short).
+    step: 'Outcome not known, press Refresh',
+  };
+}
+// The result while the gate is up: the same shape as the usual one.
+function unsureResult(i) {
+  const g = unsureText(i.unsure);
+  const advice = upgradeAdvice(i.facts, i.band, null);
+  return {
+    unsure: true,
+    fair: false, mark: 'none',
+    headline: g.headline + ' No before-and-after figures are shown.',
+    sub: g.line,
+    columns: null, rows: [], leftOut: [], method: '',
+    between: 'Done on this PC: not known until TM Toolset has read this PC again.',
+    advice,
+    report: { whatWeDid: [g.customer], rows: [], note: '', advisories: advice.customer },
+    syncroNote: g.note,
+    counts: { done: 0, refused: 0, startup: 0, extras: 0, earlier: 0, earlierLost: 0 },
+    same: Object.assign({}, SAME),
+  };
+}
+
 // input: { before, after (figures or null), noAfter, applied, back, parts, job (raw job facts or null),
 //          rows: [{ ref, name }] the changed rows by name when the PC's record could be read,
 //          facts, band, clock: (ms) => 'HH:MM',
@@ -159,9 +200,12 @@ function upgradeAdvice(facts, band, now) {
 //                   putting back (done: how many of their changes are not put back; lost: the PC
 //                   last said their undo record cannot be used),
 //          lastLost: the last Apply's changes (or what a put back left of them) are not put back,
-//                   and the PC last said their undo record cannot be used }
+//                   and the PC last said their undo record cannot be used,
+//          unsure: { what } when the outcome of the last Apply or put back is not known (the gate): the
+//                   result then says that and nothing else }
 function buildResult(input) {
   const i = input || {};
+  if (X.isObj(i.unsure)) return unsureResult(i);
   const b = i.before || null;
   const a = i.after || null;
   const applied = i.applied || null;
@@ -368,12 +412,24 @@ function buildResult(input) {
   const advice = upgradeAdvice(i.facts, i.band, backSince ? null : (a || b));
 
   // ---- the Syncro note: counts and figures, never a name ----
+  // "Later put back": how many went back, how many were left as they are, and (so the
+  // numbers add up to the changes made) how many were already back with nothing to do.
+  // "0 left as they are" is not said: with nothing left, "all put back" or the counts say it.
+  const laterBack = (bk, made) => {
+    const nb = bk.back, nl = bk.left;
+    const already = Math.max(0, made - nb - nl);
+    if (!nl && !already) return ' Later put back: ' + (nb === made && made > 1 ? 'all ' + nb : nb) + ' put back.';
+    const bits = [nb + ' put back'];
+    if (already) bits.push(already + ' already back as ' + (already === 1 ? 'it was' : 'they were'));
+    if (nl) bits.push(nl + ' left as ' + (nl === 1 ? 'it is' : 'they are'));
+    return ' Later put back: ' + bits.join(', ') + '.';
+  };
   const note = [];
   if (applied) {
     let s = 'Low-spec PC: ' + (done || applied.refused ? done + ' ' + X.plural(done, 'change') + ' made' : 'no changes made');
     if (applied.refused) s += ', ' + applied.refused + ' could not be made';
     s += '.';
-    if (i.back && i.back.at > applied.at) s += i.back.unsure === true ? ' Later put back (how many went back was not recorded).' : ' Later put back: ' + i.back.back + ' put back, ' + i.back.left + ' left as ' + (i.back.left === 1 ? 'it is' : 'they are') + '.';
+    if (i.back && i.back.at > applied.at) s += i.back.unsure === true ? ' Later put back (how many went back was not recorded).' : laterBack(i.back, done);
     // The stick's note that the record was saved is a memory of the Apply, and is said as one. Where
     // the PC has since said the record cannot be used, that is said instead, with what to do.
     else if (applied.record && !lastLost) s += ' Undo record was saved on the PC when the changes were made.';
@@ -429,4 +485,4 @@ function buildResult(input) {
   };
 }
 
-module.exports = { WHO_UNCHECKED, buildResult, betweenFacts, fittedBetween, upgradeAdvice, memDiff, countDiff, cpuDiff, diskDiff, startDiff, SAME_LINE, JOB_WORDS };
+module.exports = { WHO_UNCHECKED, buildResult, unsureText, betweenFacts, fittedBetween, upgradeAdvice, memDiff, countDiff, cpuDiff, diskDiff, startDiff, SAME_LINE, JOB_WORDS };

@@ -431,7 +431,7 @@ test('an earlier Apply still in place after the last one was put back: the job s
   const facts = B.lowSpecFacts(H.runStatus({ back }), res, SINCE, NOW);
   assert.deepEqual(facts.did, ['We switched off 2 things this computer does not need.']);
   assert.deepEqual(facts.rows, [], 'no figures: the readings were taken with the changes in place');
-  assert.match(facts.syncroNote, /Later put back: 5 put back, 0 left as they are\. 2 earlier changes could not be put back: the undo record could not be used when TM Toolset last looked\./);
+  assert.match(facts.syncroNote, /Later put back: all 5 put back\. 2 earlier changes could not be put back: the undo record could not be used when TM Toolset last looked\./);
   // Only the earlier changes stand (the last Apply made none): the customer is still told, where "done" alone used to say nothing.
   const none = R.buildResult({ before: H.before(), after: H.after(), applied: Object.assign(H.applied(), { done: 0, refused: 0, startup: 0, extras: [] }), job: H.job(), parts: { before: part, after: part }, earlier: [{ at: T0 - 10 * MIN, done: 2, lost: false }] });
   assert.deepEqual([none.counts.done, none.counts.earlier], [0, 2]);

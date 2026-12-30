@@ -2113,17 +2113,30 @@ function Invoke-LsPutBack($Rec, $Ctx, $Skip = $null) {
 function Invoke-LsCheck($Rec, $Procs) {
   $out = @()
   $startup = $null
+  # Is the person's own part of the registry loaded (are they signed in)? Where
+  # it is not, nothing read for their settings counts: "not as TM Toolset set
+  # it" would only mean "not there to read".
+  $loaded = $true
+  try { $loaded = [bool](Reg-KeyExists 'HKU' $Rec.sid) } catch { $loaded = $false }
   foreach ($r in @($Rec.rows)) {
     $ref = Get-LsRowRef $r
-    $ref.set = $null; $ref.running = $null
+    # set:  every value of the setting is as TM Toolset set it
+    # part: some of its values are and some are not (an Apply or a put back
+    #       that was stopped part way through the setting)
+    # read: every value could be read (where one could not, "set" says nothing)
+    $ref.set = $null; $ref.part = $false; $ref.read = $false; $ref.running = $null
     $t = $null
     try { $t = Get-LsTargets $r $Rec.sid } catch { $t = $null }
     if ($null -ne $t -and @($t.items).Count -eq @($r.vals).Count) {
-      $all = $true
+      $all = $true; $some = $false; $read = $true
       foreach ($i in $t.items) {
-        try { if (-not (Test-LsSame (ConvertTo-LsVal (Reg-Get $i.root $i.sub $i.name)) $i.want)) { $all = $false } } catch { $all = $false }
+        $same = $false
+        try { $same = [bool](Test-LsSame (ConvertTo-LsVal (Reg-Get $i.root $i.sub $i.name)) $i.want) } catch { $same = $false; $read = $false }
+        if ($same) { $some = $true } else { $all = $false }
       }
       $ref.set = $all
+      $ref.part = [bool]($some -and -not $all)
+      $ref.read = $read
     }
     if ($r.kind -ceq 'startup') {
       if ($null -eq $startup) { try { $startup = @(Get-LsStartup $Rec.sid $Procs) } catch { $startup = @() } }
@@ -2156,7 +2169,7 @@ function Invoke-LsCheck($Rec, $Procs) {
     }
     $out += $ref
   }
-  return [ordered]@{ ok = $true; id = $Rec.id; at = $Rec.at; state = $Rec.state; app = $Rec.app; rows = @($out); restore = $Rec.restore; readings = $Rec.readings }
+  return [ordered]@{ ok = $true; id = $Rec.id; at = $Rec.at; state = $Rec.state; app = $Rec.app; rows = @($out); restore = $Rec.restore; readings = $Rec.readings; loaded = $loaded }
 }
 
 if ($LoadOnly) { return }

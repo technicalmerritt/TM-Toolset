@@ -387,6 +387,18 @@
     const c = isObj(r.counts) ? r.counts : {};
     const count = (v) => (Number.isInteger(v) && v >= 0 && v <= 999 ? v : 0);
     const out = { did: [], startup: 0, rows: [], note: '', advisories: [], syncroNote: '' };
+    // The gate: the outcome of the last Apply or put back is not known (status.unsure, set by main
+    // before the call and taken off only by its full answer or a later read of the PC). Nothing
+    // is then said of what was changed: the engine's "not known" lines go on instead, with no
+    // count and no figure. An outcome lost on an earlier visit is not today's news.
+    if (isObj(s.unsure) || r.unsure === true) {
+      if (isObj(s.unsure) && r.unsure === true && fresh(s.unsure.at)) {
+        out.did = arr(rep.whatWeDid).filter((x) => typeof x === 'string' && x);
+        if (typeof r.syncroNote === 'string') out.syncroNote = r.syncroNote;
+      }
+      out.advisories = arr(rep.advisories).filter(isObj).map((x) => ({ id: x.id, level: x.level, title: x.title, text: x.text }));
+      return lowSpecOf(out);
+    }
     // (c.earlier: changes an earlier Apply of the same run made, which were not put back)
     // When the changes were made: the last Apply; or, where a new before reading has been taken
     // since and only earlier changes are noted (still in place on this computer), the newest of those.

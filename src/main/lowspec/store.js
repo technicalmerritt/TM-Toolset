@@ -25,6 +25,8 @@
 //                 earlier Applies of this run that TM Toolset has no note of putting back
 //                 (when, how many are not put back, of how many made, which undo record, and what the PC last said of that record)
 //       leaveOut: true when the technician left it off the customer report
+//       unsure:   { what: 'apply' | 'putback', at } | null   the outcome of that call is not known
+//                 (written before the call is made; one word and a time, nothing else)
 //   } } }
 
 const fs = require('node:fs');
@@ -81,7 +83,13 @@ function cleanEntry(e) {
     applied: null, back: null, leaveOut: e.leaveOut === true,
     // When a before reading last said "restart first" (a time, nothing else).
     wantBefore: when(e.wantBefore),
+    // The outcome of a call that may have changed this PC was not received in
+    // full: which call (one word) and when it was made (a time). Nothing else.
+    // Set BEFORE the call is made; cleared only by the call's full answer, or
+    // by a later read of the PC that settles it (index.js: the gate).
+    unsure: null,
   };
+  if (X.isObj(e.unsure) && when(e.unsure.at) !== null && (e.unsure.what === 'apply' || e.unsure.what === 'putback')) out.unsure = { what: e.unsure.what, at: when(e.unsure.at) };
   if (X.isObj(e.applied) && when(e.applied.at) !== null) {
     const a = e.applied;
     out.applied = {

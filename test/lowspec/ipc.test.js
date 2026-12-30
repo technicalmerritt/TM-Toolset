@@ -41,7 +41,7 @@ test('status on the sample PC: the band, the reasons, the stage and the steps', 
   const res = await r.call('lowspec:status');
   assert.strictEqual(res.ok, true);
   const s = res.data;
-  assert.deepStrictEqual(Object.keys(s).sort(), ['after', 'applied', 'applyResult', 'available', 'back', 'backResult', 'band', 'before', 'busy', 'detect', 'earlier', 'effects', 'intro', 'leaveOut', 'noAfter', 'reading', 'reason', 'run', 'stage', 'stepper', 'times', 'waiting'].sort());
+  assert.deepStrictEqual(Object.keys(s).sort(), ['after', 'applied', 'applyResult', 'available', 'back', 'backResult', 'band', 'before', 'busy', 'detect', 'earlier', 'effects', 'intro', 'leaveOut', 'noAfter', 'reading', 'reason', 'run', 'stage', 'stepper', 'times', 'unsure', 'waiting'].sort());
   assert.deepStrictEqual(s.times, { settleMin: 10, readMin: 3, limitMin: 30 }, 'the minutes the page says are the ones the reading uses');
   assert.strictEqual(s.available, true);
   assert.strictEqual(s.band, 'low');
@@ -311,7 +311,7 @@ test('the whole run: before, changes, restart, after, result, put back', async (
   assert.deepStrictEqual({ back: s.back.back, left: s.back.left }, { back: 3, left: 1 });
   assert.strictEqual(s.waiting.putBack, null);
   const afterBack = (await r.call('lowspec:result')).data;
-  assert.match(afterBack.syncroNote, /Later put back: 3 put back, 1 left as it is\./);
+  assert.match(afterBack.syncroNote, /Later put back: 3 put back, 1 already back as it was, 1 left as it is\./);
   // The readings were taken with the changes in place: they are not shown as this PC's any more.
   assert.strictEqual(afterBack.fair, false);
   assert.deepStrictEqual(afterBack.rows, []);
@@ -536,7 +536,8 @@ test('apply: no answer from Windows is never reported as "nothing was changed" w
   assert.strictEqual(res.ok, false);
   assert.strictEqual(res.error, 'TM Toolset did not hear back from Windows, so some of the changes may have been made. The undo record is on this PC. Press Refresh to see what is switched off now, or \u201cPut everything back\u201d to undo it.');
   assert.doesNotMatch(res.error, /nothing was changed/);
-  assert.deepStrictEqual(r.seen.runs.slice(-2), ['apply', 'list'], 'the PC was read again');
+  // (and the record that was started is read through the script: that settles what was changed)
+  assert.deepStrictEqual(r.seen.runs.slice(-3), ['apply', 'list', 'check'], 'the PC was read again');
   let s = (await r.call('lowspec:status')).data;
   assert.strictEqual(s.waiting.putBack.id, REC, 'the record that was started is offered for put back');
   assert.strictEqual(s.busy, '');
@@ -865,7 +866,7 @@ test('apply: a script error is never reported as "nothing was changed" without l
   assert.strictEqual(res.ok, false);
   assert.strictEqual(res.error, 'The changes stopped with an error part way, so some of them may have been made. The undo record is on this PC. Press Refresh to see what is switched off now, or \u201cPut everything back\u201d to undo it.');
   assert.doesNotMatch(res.error, /nothing was changed/);
-  assert.deepStrictEqual(r.seen.runs.slice(-2), ['apply', 'list'], 'the PC was read again before anything was claimed');
+  assert.deepStrictEqual(r.seen.runs.slice(-3), ['apply', 'list', 'check'], 'the PC was read again before anything was claimed');
   let s = (await r.call('lowspec:status')).data;
   assert.strictEqual(s.waiting.putBack.id, REC, 'the record that was started is offered for put back');
   assert.strictEqual(s.busy, '');
@@ -1462,17 +1463,23 @@ test('the after reading asks a fresh "same person?" check when the one on its wa
   await r.call('lowspec:status');
   assert.strictEqual(r.seen.runs.filter((m) => m === 'check').length, 1);
   // "Put everything back" stops with an error part way. The record is still open, so the run is still at "after reading".
+  // (TM Toolset then reads the record through the script, to find out what is still changed: that
+  // check is answered at once, by the person the changes were made for, and it settles the outcome.)
   r.env.putback = () => ({ ok: false, error: 'boom' });
+  const slow = r.env.checkGate;
+  r.env.checkGate = null; r.env.sameUser = true;
   const back = await r.call('lowspec:putBack', { recordId: REC });
+  r.env.checkGate = slow; r.env.sameUser = false;
   assert.strictEqual(back.ok, false);
   assert.match(back.error, /^Putting back stopped with an error part way/);
+  assert.strictEqual(r.seen.runs.filter((m) => m === 'check').length, 2);
   // "Take the after reading" is pressed while that first check is still out.
   let early = null;
   const asked = r.call('lowspec:startReading', { which: 'after' });
   asked.then((x) => { early = x; });
   // (The handler reads the stick first, so it is given real time to get as far as the check.)
   const checks = () => r.seen.runs.filter((m) => m === 'check').length;
-  for (let i = 0; i < 400 && checks() < 2 && early === null; i++) await new Promise((f) => setTimeout(f, 5));
+  for (let i = 0; i < 400 && checks() < 3 && early === null; i++) await new Promise((f) => setTimeout(f, 5));
   await tickImm(8);
   assert.strictEqual(early, null, 'no answer, and no reading, before a check is back');
   assert.strictEqual(r.seen.runs.includes('fair'), false);
@@ -1481,7 +1488,7 @@ test('the after reading asks a fresh "same person?" check when the one on its wa
   assert.deepStrictEqual(res, { ok: false, error: DIFFERENT });
   await tickImm(8);
   assert.strictEqual(r.seen.runs.includes('fair'), false, 'no reading was started for the wrong person');
-  assert.strictEqual(checks(), 2, 'a fresh check was asked: the old one\u2019s answer was dropped');
+  assert.strictEqual(checks(), 3, 'a fresh check was asked: the old one\u2019s answer was dropped');
   const s = (await r.call('lowspec:status')).data;
   assert.strictEqual(s.stage, 'after');
   assert.strictEqual(s.reading, null);
