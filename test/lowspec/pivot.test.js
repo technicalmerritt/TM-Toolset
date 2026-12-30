@@ -412,3 +412,24 @@ test('changes made on this job and put back since: nothing on the customer\u2019
   const res = H.engineResult({ back });
   assert.equal(B.lowSpecFacts(H.runStatus({ back }), res, T0 + 40 * 86400000, T0 + 40 * 86400000 + MIN).syncroNote, '');
 });
+
+test('an earlier Apply still in place after the last one was put back: the job step never reads as plainly "put back", the note is allowed by the page and by main, and the report still tells the customer what is switched off', () => {
+  // The words of the step note: the same list on the page and in main, and both keep the new notes.
+  for (const n of ['1 change put back, 2 earlier not put back', '5 changes made, 2 earlier not put back', '5 changes put back, 1 earlier not put back']) { assert.equal(D.cleanNote(n), n); assert.equal(jobsStore.cleanNote(n), n); }
+  // The report: the last Apply made 0 changes that stand (all put back), yet 2 earlier ones are still in place.
+  const R = require('../../src/main/lowspec/result');
+  const back = { at: T0 + 100 * MIN, back: 5, left: 0, open: false };
+  const part = { memGB: 3.9, driveKind: 'hdd', driveGB: 1000 };
+  const res = R.buildResult({ before: H.before(), after: H.after(), applied: H.applied(), back, job: H.job(), parts: { before: part, after: part }, earlier: [{ at: T0 - 10 * MIN, done: 2, lost: true }] });
+  res.leaveOut = false;
+  res.report.include = res.report.whatWeDid.length > 0 || res.report.rows.length > 0;
+  const facts = B.lowSpecFacts(H.runStatus({ back }), res, SINCE, NOW);
+  assert.deepEqual(facts.did, ['We switched off 2 things this computer does not need.']);
+  assert.deepEqual(facts.rows, [], 'no figures: the readings were taken with the changes in place');
+  assert.match(facts.syncroNote, /Later put back: 5 put back, 0 left as they are\. 2 earlier changes could not be put back: the undo record could not be used when TM Toolset last looked\./);
+  // Only the earlier changes stand (the last Apply made none): the customer is still told, where "done" alone used to say nothing.
+  const none = R.buildResult({ before: H.before(), after: H.after(), applied: Object.assign(H.applied(), { done: 0, refused: 0, startup: 0, extras: [] }), job: H.job(), parts: { before: part, after: part }, earlier: [{ at: T0 - 10 * MIN, done: 2, lost: false }] });
+  assert.deepEqual([none.counts.done, none.counts.earlier], [0, 2]);
+  const f2 = B.lowSpecFacts(H.runStatus(), none, SINCE, NOW);
+  assert.deepEqual(f2.did, ['We switched off 2 things this computer does not need.']);
+});

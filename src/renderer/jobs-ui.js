@@ -163,10 +163,14 @@
     }
     if (d && planned && entry && entry.job && !stale) {
       const made = ls.applied ? Math.max(0, Math.round(Number(ls.applied.done) || 0)) : 0;
+      // Changes an earlier Apply of this run made, which TM Toolset has no note of putting back (a count).
+      const early = ls.earlier && typeof ls.earlier === 'object' ? Math.max(0, Math.round(Number(ls.earlier.changes) || 0)) : 0;
+      const earlyNote = early ? ', ' + early + ' earlier not put back' : '';
       const got = {
         before: ls.before ? { note: 'Reading taken', kind: 'ok' } : null,
         // Put back since: the step stays done (the work was done), and says what became of it.
-        changes: ls.applied ? (made && ls.back && Number(ls.back.at) > Number(ls.applied.at) ? { note: plural(made, 'change') + ' made, then put back', kind: 'warn' } : { note: made ? plural(made, 'change') + ' made' : 'No changes made', kind: 'ok' }) : null,
+        // (With an earlier Apply still in place the step never reads as plainly "put back".)
+        changes: ls.applied ? (made && ls.back && Number(ls.back.at) > Number(ls.applied.at) ? { note: early ? plural(made, 'change') + ' put back' + earlyNote : plural(made, 'change') + ' made, then put back', kind: 'warn' } : { note: (made ? plural(made, 'change') + ' made' : 'No changes made') + earlyNote, kind: early ? 'warn' : 'ok' }) : null,
         // Changes were made and the check after the restart did not say "the same person is signed in" (figures.who).
         after: ls.after ? { note: ls.after.figures && ls.after.figures.who === 'unchecked' ? 'Reading taken, person not checked' : 'Reading taken', kind: 'ok' } : (ls.noAfter === true ? { note: 'Finished without figures', kind: 'warn' } : null),
       };

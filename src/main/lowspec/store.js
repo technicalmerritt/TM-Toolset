@@ -19,6 +19,9 @@
 //       applied:  { at, up (ms Windows had been running), record, done, refused, already, startup, extras: [setting ids],
 //                   restorePoint, restoreAt } | null
 //       back:     { at, back, left } | null     put back
+//       earlier:  [{ at, done, record, lost: '' | 'gone' | 'damaged' | 'unsafe', restorePoint, restoreAt }]
+//                 earlier Applies of this run that TM Toolset has no note of putting back
+//                 (when, how many, which undo record, and what the PC last said of that record)
 //       leaveOut: true when the technician left it off the customer report
 //   } } }
 
@@ -35,6 +38,9 @@ const RUN = /^(newpc|repair|tuneup|health|visit|data|dead|used|virus|reinstall):
 const RECORD = /^ls-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$/;
 const EXTRAS = ['widgets', 'feeds', 'edge-bg', 'chrome-bg', 'effects'];
 const KINDS = ['hdd', 'ssd', 'emmc', 'sd'];
+// What this PC last said of an earlier Apply's undo record, where "Put everything back" could not use it.
+const LOST_WORDS = ['gone', 'damaged', 'unsafe'];
+const MAX_EARLIER = 6;
 
 const num = (v, max) => (X.isNum(v) && v >= 0 && v <= max ? v : null);
 const int = (v, max) => (Number.isInteger(v) && v >= 0 && v <= max ? v : null);
@@ -87,6 +93,14 @@ function cleanEntry(e) {
     };
   }
   if (X.isObj(e.back) && when(e.back.at) !== null) out.back = { at: when(e.back.at), back: int(e.back.back, 64) || 0, left: int(e.back.left, 64) || 0, open: e.back.open === true, unsure: e.back.unsure === true };
+  // Earlier Applies not put back: counts, times, the record's id and one of three words. Nothing else.
+  out.earlier = [];
+  for (const x of Array.isArray(e.earlier) ? e.earlier.slice(0, MAX_EARLIER * 2) : []) {
+    if (!X.isObj(x) || when(x.at) === null || typeof x.record !== 'string' || !RECORD.test(x.record)) continue;
+    if (out.earlier.some((y) => y.record === x.record) || (out.applied && out.applied.record === x.record)) continue;
+    out.earlier.push({ at: when(x.at), done: int(x.done, 64) || 0, record: x.record, lost: LOST_WORDS.includes(x.lost) ? x.lost : '', restorePoint: x.restorePoint === true, restoreAt: when(x.restoreAt) });
+    if (out.earlier.length >= MAX_EARLIER) break;
+  }
   return out;
 }
 
@@ -156,4 +170,4 @@ function createStore(opts) {
   };
 }
 
-module.exports = { createStore, cleanEntry, cleanFigures, cleanParts, FILE, EXTRAS };
+module.exports = { createStore, cleanEntry, cleanFigures, cleanParts, FILE, EXTRAS, LOST_WORDS, MAX_EARLIER };

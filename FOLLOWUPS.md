@@ -5947,3 +5947,134 @@ Nothing here ran on Windows. On the bench, a real Windows 11 PC:
 - 51bk. With 51be (folder deleted): after a restart, before opening the Low-spec PC tab's
   list, the note must already say "can no longer be found" (it used to say "could have
   been written by someone other than an administrator" if put back was pressed first).
+
+### 51 round five (what is said LATER must still be true of the PC then)
+
+The check of f927380 found one blocking fault and one more, both of the same kind: a
+sentence that was true when it was first made was said again later, from the stick's note,
+after the PC had changed.
+
+- **A restore point named after TM Toolset's own put back removed it.** System Restore off;
+  Apply with the restore point ticked (switched on, point made); "Put everything back" with
+  one per-user row left (that person signed out): the card says "System Restore was off
+  before, so it has been switched off again" (which deletes every restore point) and the
+  record stays open; the undo folder is then removed, or the record damaged: the status
+  line still ended "... or use the System Restore point made at 10:00."
+  Fixed in `src/main/lowspec/index.js`:
+  - `putBack()`: when the script answers that System Restore is off again (`systemRestore`
+    `back` or `already`), the stick's note of a restore point is cleared (for the Apply put
+    back and for every earlier one of the run): no later line names one.
+  - `applyLine()` / `lostText()` / `noteRp()`: the Apply's own reply still says "a System
+    Restore point was made at HH:MM" (it has just been made). Every LATER line knows of it
+    only from the stick, so it says "A System Restore point was made at HH:MM. It can be
+    used only if Windows still has it." or "..., or use the System Restore point made at
+    HH:MM, if Windows still has it."
+  - A put back refused for a record that is gone, and the note of the check after a
+    restart, never knew of any restore point: "... or use a System Restore point from
+    before the changes, if Windows has one."
+  - Apply stopped because the undo record could not be kept, and System Restore was then
+    asked to go off again with no answer from Windows: "A System Restore point had already
+    been made. It can be used only if Windows still has it."
+- **"The low-spec changes have been put back" while an earlier Apply was still in place.**
+  Apply (2 changes); undo folder removed; second Apply (1 change); put back: the card, the
+  result and the Syncro note all read as if everything were back. Fixed:
+  - `src/main/lowspec/store.js` `cleanEntry`: the stick's entry for the PC keeps
+    `earlier: [{ at, done, record, lost, restorePoint, restoreAt }]` (at most 6): each
+    earlier Apply of the run that TM Toolset has no note of putting back. Counts, times and
+    the record's own id only. It is kept past a second Apply and past a restart, and an
+    entry goes only when that Apply is put back whole (or a new job starts on the PC).
+  - `index.js` `keepEarlier` (at a new Apply, and at a new before reading),
+    `syncEarlier` (after every read of the PC), `earlierCounts`, `earlierSaid`: the put
+    back card, the status line and a later Apply's reply each say, per earlier Apply, that
+    its changes have not been put back and what to do (three wordings: the record is on
+    the PC; when last looked it could not be used; not looked at yet since the restart).
+    `offered()` offers "Put everything back" for an earlier Apply whose record is whole.
+    An earlier Apply put back in part keeps, as its count, what was left (so "N earlier
+    changes not put back" stays true), and its own card does not repeat the sentence.
+  - `src/main/lowspec/result.js`: headline "The low-spec changes made last have been put
+    back, but N earlier changes could not be put back / have not been put back, ...", what
+    to do in the sub-line (or after the list when figures are shown), the list of what was
+    done, the Syncro note, and one line for the customer ("We switched off N things this
+    computer does not need."). `counts.earlier`, `counts.earlierLost`.
+    Under "Done between the two readings" an earlier change is listed only if it was made
+    after the before reading (a new before reading taken with the change in place does not
+    make it something done in between); what to do about it is said either way.
+  - `status.earlier { changes, lost }`; `src/renderer/jobs-ui.js` `lsSync`: the job step
+    note reads "N changes put back, N earlier not put back" (never plainly "put back");
+    `jobs-store.js` / `jobs-data.js` allow the word "earlier" in a step note;
+    `report-build.js` counts earlier changes as work done on the PC.
+- **The table is now held clause by clause** (`test/lowspec/said-table.js`): every "and",
+  "or", "so", "because" part, and every button, restore point or record a sentence points
+  to, needs its own fact, and a fact about the PC is judged against the made-up PC as it
+  is at THAT moment (facts marked `now`), also for a card left on screen from an earlier
+  action. A sentence built on the stick's note must be worded as a memory. Clauses
+  tightened: "a System Restore point was made at ..." (needs a restore point of ours on the
+  PC now, or the conditional wording); "Undo record started ..." (the script said so, the
+  record was saved and nothing had been written); "System Restore point made: ..." (made in
+  this Apply); each row's "Switched off" / "Already ..." log line; every "press Put
+  everything back again" (the button is offered for a record that is whole); "... will not
+  use it" / "cannot undo them" (the button is NOT offered for that record); "Nothing was put
+  back" (the PC is unchanged by that put back); "sign in as that person" (the row is still
+  changed and that person is signed out); "From the undo record on this PC" (read in this
+  put back); "The undo record is saved on this PC" (read whole at the last look); the
+  result's "put back" lines (no earlier Apply in place); "nothing that TM Toolset recorded"
+  (the stick holds no Apply).
+- **What the tighter table turned up, each fixed in `index.js`:**
+  1. A damaged or not-administrators-only record: the line said "Put everything back" will
+     not use it while the button was still held out for it (`offered()` now leaves it out;
+     it comes back when the folder is put right).
+  2. The note of the check after a restart went on saying "The undo record on this PC could
+     not be read, so this was not checked" after a Refresh had read the record whole
+     (`status()` now drops that note and checks again).
+  3. "The System Restore point had already been made." where System Restore was then asked
+     to go off again and Windows gave no answer (worded as conditional, above).
+  4. The status line "..., and a System Restore point was made at HH:MM." from memory on
+     every later screen (the blocking fault's own sentence, in its ordinary form).
+- **Tests.** `sweep.ps1 -Kind seq` and `sweep-seq-1.test.js` (about 15 seconds): 40 whole
+  runs on the made-up Windows with the real script and the real message code (an Apply, a
+  put back with the person signed out, the undo folder kept, removed, overwritten or made a
+  standard user's, a second Apply, restarts, Refresh, put back again, the person signing
+  in; System Restore on or off before; with and without the restore point). After EVERY
+  step everything on screen (reply, status line, cards still shown, the note after a
+  restart, the result page, the Syncro note) is held to the table against the PC as it is
+  then: 436 moments. `said.test.js` has 11 new direct tests (6, 7, 8 and 9), `result.test.js`
+  two and `pivot.test.js` one; `pivot-ui.test.js` checks the job step note. With the new
+  test files laid over f927380: the whole-run sweep finds 623 faults in 40 cases, the
+  record sweep 187, and 15 direct tests fail (10 in `said.test.js`, 2 in `result.test.js`,
+  1 in `pivot.test.js`, 2 in `ipc.test.js`). The housekeeping test passes there because
+  `helpers.js` is itself a test file; with f927380's own `helpers.js` the folder stays.
+- **Housekeeping.** `test/lowspec/helpers.js` (`made`, `tmpDir`) and `sweep-lib.js`
+  (`workDir`) remove, at `process.on('exit')`, the temporary folders that process made
+  (synchronously, their own paths only). No assertion changed.
+- No look-and-feel change: no CSS or HTML touched, no channel added (418 and 418).
+
+Known limits (said, not fixed):
+- Between something else changing the undo folder and TM Toolset's next read of it, the
+  lines about the record stand on the last read ("The undo record is saved on this PC").
+  Refresh, a put back or a restart reads again.
+- An Apply that never answered leaves no note on the stick, so the result page says "Done
+  on this PC: nothing that TM Toolset recorded" while a record of it may be open on the PC.
+  The Low-spec PC tab does say so and offers "Put everything back".
+- After a put back is refused because the record is gone, nothing on that card says
+  whether System Restore was left switched on by the Apply (the Apply's own reply did).
+- The stick keeps at most 6 earlier Applies per PC and job; a seventh would drop the oldest.
+
+Nothing here ran on Windows. On the bench, a real Windows 11 PC:
+- 51bl. System Restore off, no restore points. Tick the restore point, make two changes
+  (one per-user). Sign that person out (use a second administrator), "Put everything back":
+  one row left, "System Restore was off before, so it has been switched off again". Check
+  in System Protection that it is off and there are no restore points. Then delete
+  `C:\ProgramData\TM Toolset\lowspec` and press Refresh: the line must end "switch each
+  setting back on by hand in Windows." with no restore point named.
+- 51bm. System Restore already on. Same run: after the put back the line must say "A System
+  Restore point was made at HH:MM. It can be used only if Windows still has it.", and
+  after deleting the folder "..., or use the System Restore point made at HH:MM, if Windows
+  still has it." Check rstrui.exe really lists it.
+- 51bn. Make 2 changes; delete the undo folder; Refresh; make 1 more change; "Put
+  everything back": the card must say the 2 earlier changes can no longer be put back and
+  to switch them back by hand; the result must read "The low-spec changes made last have
+  been put back, but 2 earlier changes could not be put back"; the Syncro note the same in
+  counts. Restart TM Toolset: the status line and the result still say so.
+- 51bo. Make 2 changes, then 1 more (both records on the PC). "Put everything back" once:
+  the card says the 2 earlier changes are not put back and to press again; press again:
+  everything is back and the result says "The low-spec changes have been put back".

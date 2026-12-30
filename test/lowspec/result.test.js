@@ -255,3 +255,54 @@ test('a put back whose count main never got: the Syncro note says it was put bac
   assert.match(r.syncroNote, /^Low-spec PC: 5 changes made, 1 could not be made\. Later put back \(how many went back was not recorded\)\. No before-and-after figures: the changes were put back after the readings\.$/);
   assert.doesNotMatch(r.syncroNote, /0 put back/);
 });
+
+// ---- changes an earlier Apply of the same run made, which were never put back -----------
+test('an earlier Apply is still in place when the last one is put back: nothing says the changes have been put back; the headline, the sub-line, the list and the Syncro note give the count and what to do', () => {
+  const back = { at: T0 + 200 * 60000, back: 5, left: 0 };
+  // Its undo record could not be used when TM Toolset last looked.
+  let r = sample({ back, earlier: [{ at: T0 - 600000, done: 2, lost: true }] });
+  assert.strictEqual(r.fair, false);
+  assert.strictEqual(r.headline, 'The low-spec changes made last have been put back, but 2 earlier changes could not be put back, so no before-and-after figures are shown.');
+  assert.match(r.sub, /^TM Toolset could not use the undo record for the 2 earlier changes when it last looked, so \u201cPut everything back\u201d does not undo them\. To undo them, switch each setting back on by hand in Windows\. The readings were taken while the changes were in place/);
+  assert.match(r.between, /^Done on this PC: 5 low-spec changes made, then put back, 2 earlier changes that could not be put back,/);
+  assert.match(r.syncroNote, /^Low-spec PC: 5 changes made, 1 could not be made\. Later put back: 5 put back, 0 left as they are\. 2 earlier changes could not be put back: the undo record could not be used when TM Toolset last looked\. Switch them back by hand in Windows if they are not wanted\. /);
+  assert.deepStrictEqual([r.counts.earlier, r.counts.earlierLost], [2, 2]);
+  // The customer is told of what is still switched off on their computer: a count, no names.
+  assert.deepStrictEqual(r.report.whatWeDid, ['We switched off 2 things this computer does not need.']);
+  assert.deepStrictEqual(r.report.rows, []);
+  // Its undo record was on the PC: said as that, with where to go. One change: the singular throughout.
+  r = sample({ back: { at: T0 + 200 * 60000, back: 4, left: 1 }, earlier: [{ at: T0 - 600000, done: 1, lost: false }] });
+  assert.strictEqual(r.headline, 'The low-spec changes made last have been put back (1 left as it is), but 1 earlier change has not been put back, so no before-and-after figures are shown.');
+  assert.match(r.sub, /^The undo record for the earlier change was on this PC when TM Toolset last looked: open Low-spec PC, press Refresh, then \u201cPut everything back\u201d to undo it\. /);
+  assert.match(r.syncroNote, /1 earlier change not put back: the undo record was on the PC when TM Toolset last looked\./);
+  // One of each: both are said, and neither count is folded into the other.
+  r = sample({ back, earlier: [{ at: T0 - 900000, done: 2, lost: true }, { at: T0 - 600000, done: 3, lost: false }] });
+  assert.strictEqual(r.headline, 'The low-spec changes made last have been put back, but 5 earlier changes have not been put back, so no before-and-after figures are shown.');
+  assert.match(r.sub, /^TM Toolset could not use the undo record for the 2 earlier changes when it last looked.* The undo record for the other 3 earlier changes was on this PC when TM Toolset last looked: /);
+  assert.match(r.between, /2 earlier changes that could not be put back, 3 earlier changes not put back,/);
+  assert.deepStrictEqual([r.counts.earlier, r.counts.earlierLost], [5, 2]);
+  for (const x of [r.headline, r.sub, r.between, r.syncroNote]) assert.doesNotMatch(x, /The low-spec changes have been put back/);
+});
+
+test('an earlier Apply still in place, nothing put back: the figures stand, and the list, the Syncro note and the customer\u2019s copy count the earlier changes too', () => {
+  // (made after the before reading: an earlier Apply of the same run)
+  const r = sample({ earlier: [{ at: before().at + 60000, done: 2, lost: false }] });
+  assert.strictEqual(r.fair, true);
+  assert.match(r.between, /^Done between the two readings: 5 low-spec changes, 2 earlier changes not put back,/);
+  assert.match(r.between, / The undo record for the 2 earlier changes was on this PC when TM Toolset last looked: open Low-spec PC, press Refresh, then \u201cPut everything back\u201d to undo them\.$/);
+  assert.match(r.syncroNote, /Undo record saved on the PC\. 2 earlier changes not put back: the undo record was on the PC when TM Toolset last looked\. /);
+  assert.strictEqual(r.report.whatWeDid[r.report.whatWeDid.length - 1], 'Earlier in this visit we switched off 2 other things this computer does not need.');
+  // Made BEFORE the before reading (a new before reading was taken with them in place): not listed as done
+  // between the two readings, but what to do about them, the Syncro note and the customer's line still stand.
+  const old = sample({ earlier: [{ at: before().at - 600000, done: 2, lost: false }] });
+  assert.match(old.between, /^Done between the two readings: 5 low-spec changes, (?!2 earlier)/);
+  assert.match(old.between, / The undo record for the 2 earlier changes was on this PC when TM Toolset last looked: /);
+  assert.match(old.syncroNote, /2 earlier changes not put back: /);
+  assert.deepStrictEqual([old.counts.earlier, old.counts.earlierLost], [2, 0]);
+  // No earlier Apply (or a list that is not one): exactly as before.
+  for (const earlier of [undefined, [], 'x', [{ done: -1 }, { done: 'two' }, null]]) {
+    const plain = sample({ earlier });
+    assert.deepStrictEqual([plain.counts.earlier, plain.counts.earlierLost], [0, 0]);
+    assert.doesNotMatch([plain.headline, plain.sub, plain.between, plain.syncroNote].concat(plain.report.whatWeDid).join('\n'), /earlier change|Earlier in this visit/);
+  }
+});

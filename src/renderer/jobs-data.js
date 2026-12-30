@@ -416,7 +416,7 @@
     'before now different mhz errors storage memory battery fan screen keyboard motherboard graphics power supply other ' +
     'load after idle was ' +
     'change changes reading taken without figures low borderline processor person checked ' +
-    'then put back').split(' '));
+    'then put back earlier').split(' '));
   // A small number, or a count with thousands commas ("48,213").
   const NOTE_NUM = /^(\d{1,4}(\.\d)?%?|\d{1,3}(,\d{3}){1,2})$/;
   function cleanNote(v) {

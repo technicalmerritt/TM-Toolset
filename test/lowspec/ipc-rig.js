@@ -63,7 +63,11 @@ function rig(over) {
     if (mode === 'apply') {
       const plan = JSON.parse(Buffer.from(arg('-PlanB64'), 'base64').toString('utf8'));
       seen.plans.push(plan);
-      onProgress(JSON.stringify({ c: 'record' }));
+      // (applyOwnSteps: the progress lines are the script's own, all of them: env.applySteps)
+      if (!env.applyOwnSteps) onProgress(JSON.stringify({ c: 'record' }));
+      // onApply: what becomes of the PC while the script runs (before it answers, or fails to).
+      if (typeof env.onApply === 'function') env.onApply(plan, t);
+      if (env.applyOwnSteps && env.applyNoAnswer) for (const c of env.applySteps || []) onProgress(JSON.stringify(typeof c === 'string' ? { c } : c));
       // Windows never answers: the script is stopped part way (with or without a record started).
       if (env.applyNoAnswer) { if (env.applyNoAnswer === 'record') env.records = [{ id: env.record, at: Math.floor(t / 1000), state: 'open', rows: 2 }]; if (env.applyNoAnswer === 'blind') env.listOk = false; throw new Error('timed out'); }
       // The script answers, but with an error or a refusal of its own (and may have left a record behind).

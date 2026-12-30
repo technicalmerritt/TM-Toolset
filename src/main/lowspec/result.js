@@ -154,7 +154,9 @@ function upgradeAdvice(facts, band, now) {
 
 // input: { before, after (figures or null), noAfter, applied, back, parts, job (raw job facts or null),
 //          rows: [{ ref, name }] the changed rows by name when the PC's record could be read,
-//          facts, band, clock: (ms) => 'HH:MM' }
+//          facts, band, clock: (ms) => 'HH:MM',
+//          earlier: [{ at, done, lost }] earlier Applies of this run that TM Toolset has no note of
+//                   putting back (lost: the PC last said their undo record cannot be used) }
 function buildResult(input) {
   const i = input || {};
   const b = i.before || null;
@@ -168,6 +170,18 @@ function buildResult(input) {
   const backSince = !!(i.back && applied && i.back.at > applied.at);
   const fair = !!(b && a) && !backSince;
   const done = applied ? applied.done : 0;
+  // Earlier Applies of this run, not put back. What is said of them is the
+  // stick's note and what the PC last said of their undo record: a memory, and
+  // worded as one ("when TM Toolset last looked"). Counts only.
+  const early = (Array.isArray(i.earlier) ? i.earlier : []).filter((e) => X.isObj(e) && Number.isInteger(e.done) && e.done >= 0);
+  const earlyN = early.reduce((n, e) => n + e.done, 0);
+  const earlyLost = early.filter((e) => e.lost === true).reduce((n, e) => n + e.done, 0);
+  const earlyThere = earlyN - earlyLost;
+  const ec = (n) => n + ' earlier ' + X.plural(n, 'change');
+  // What to do about them, for the technician.
+  const earlyHelp = [];
+  if (earlyLost) earlyHelp.push('TM Toolset could not use the undo record for ' + (earlyLost === 1 ? 'the earlier change' : 'the ' + ec(earlyLost)) + ' when it last looked, so \u201cPut everything back\u201d does not undo ' + (earlyLost === 1 ? 'it' : 'them') + '. To undo ' + (earlyLost === 1 ? 'it' : 'them') + ', switch each setting back on by hand in Windows.');
+  if (earlyThere) earlyHelp.push('The undo record for ' + (earlyThere === 1 ? 'the' + (earlyLost ? ' other' : '') + ' earlier change' : 'the ' + (earlyLost ? 'other ' : '') + ec(earlyThere)) + ' was on this PC when TM Toolset last looked: open Low-spec PC, press Refresh, then \u201cPut everything back\u201d to undo ' + (earlyThere === 1 ? 'it' : 'them') + '.');
   const rows = [];
   const left = [];
   const diffs = {};
@@ -221,13 +235,15 @@ function buildResult(input) {
   let sub = '';
   if (!fair) {
     mark = 'none';
-    if (backSince) headline = 'The low-spec changes have been put back' + (i.back.left ? ' (' + i.back.left + ' left as ' + (i.back.left === 1 ? 'it is' : 'they are') + ')' : '') + ', so no before-and-after figures are shown.';
+    // "The low-spec changes have been put back" is said only of a run with no earlier Apply still in place.
+    if (backSince) headline = (earlyN ? 'The low-spec changes made last have been put back' : 'The low-spec changes have been put back') + (i.back.left ? ' (' + i.back.left + ' left as ' + (i.back.left === 1 ? 'it is' : 'they are') + ')' : '') + (earlyN ? ', but ' + ec(earlyN) + (earlyLost === earlyN ? ' could not be put back' : earlyN === 1 ? ' has not been put back' : ' have not been put back') : '') + ', so no before-and-after figures are shown.';
     else if (!b && !a) headline = done ? done + ' ' + X.plural(done, 'change') + ' made. No idle readings were taken, so no figures are shown.' : 'No idle readings were taken, so there is nothing to compare.';
     else if (!a) headline = (done ? done + ' ' + X.plural(done, 'change') + ' made. ' : '') + 'There is no fair after reading, so no before-and-after figures are shown.';
     else headline = (done ? done + ' ' + X.plural(done, 'change') + ' made. ' : '') + 'There is no fair before reading, so no before-and-after figures are shown.';
     sub = backSince
       ? 'The readings were taken while the changes were in place, so they no longer describe this PC. For new figures, start again with a new before reading.'
       : 'The report lists what was changed and shows no before-and-after figures. It never fills the gap with a guess.';
+    if (earlyHelp.length) sub = earlyHelp.join(' ') + ' ' + sub;
   } else {
     const bits = [];
     const worse = [];
@@ -259,6 +275,14 @@ function buildResult(input) {
   // ---- what was done in between ----
   const did = [];
   if (done) did.push(done + ' low-spec ' + X.plural(done, 'change') + (backSince ? ' made, then put back' : ''));
+  // Under "Done between the two readings" only what was made after the first reading
+  // is listed: an earlier change made before it (a new before reading was taken with
+  // the change in place) was not done in between. What to do about it is still said below.
+  const inList = (e) => !fair || !X.isNum(b.at) || !X.isNum(e.at) || e.at >= b.at;
+  const listLost = early.filter((e) => e.lost === true && inList(e)).reduce((n, e) => n + e.done, 0);
+  const listThere = early.filter((e) => e.lost !== true && inList(e)).reduce((n, e) => n + e.done, 0);
+  if (listLost) did.push(ec(listLost) + ' that could not be put back');
+  if (listThere) did.push(ec(listThere) + ' not put back');
   if (between.removed) did.push(between.removedNames.length && between.removedNames.length <= 2 && between.removedNames.length === between.removed ? X.joinAnd(between.removedNames) + ' removed' : between.removed + ' ' + X.plural(between.removed, 'program') + ' removed');
   if (between.updates) did.push(between.updates + ' Windows ' + X.plural(between.updates, 'update') + ' installed');
   if (between.junkMb >= 100) did.push((between.junkMb >= 1024 ? X.trim1(between.junkMb / 1024) + ' GB' : Math.round(between.junkMb) + ' MB') + ' of junk files cleared');
@@ -273,6 +297,8 @@ function buildResult(input) {
   betweenLine += !fair || fitted.drive || fitted.memory
     ? ''
     : ' No drive or memory was fitted in between; if one had been, the disk and time-to-start rows would be left out.';
+  // With figures on show the headline is about them: what to do about earlier changes is said here.
+  if (fair && earlyHelp.length) betweenLine += ' ' + earlyHelp.join(' ');
 
   // ---- the customer's report ----
   const whatWeDid = [];
@@ -295,6 +321,8 @@ function buildResult(input) {
       if (id === 'chrome-bg') whatWeDid.push('Google Chrome now says \u201cManaged by your organisation\u201d in its settings. That is the setting we made, not a fault.');
     }
   }
+  // Changes from an earlier Apply that were not put back are still part of what was done to this computer.
+  if (earlyN) whatWeDid.push(whatWeDid.length ? 'Earlier in this visit we switched off ' + earlyN + ' other ' + X.plural(earlyN, 'thing') + ' this computer does not need.' : 'We switched off ' + earlyN + ' ' + X.plural(earlyN, 'thing') + ' this computer does not need.');
   if (fair) {
     const s = diffs.startup;
     if (s && s.better) custRows.push({ id: 'startup', label: 'Programs starting with Windows', before: String(b.startup), after: String(a.startup) });
@@ -325,6 +353,9 @@ function buildResult(input) {
     else if (applied.record) s += ' Undo record saved on the PC.';
     note.push(s);
   }
+  // Earlier Applies of this run that were not put back (counts only; "when TM Toolset last looked": a memory).
+  if (earlyLost) note.push((applied ? '' : 'Low-spec PC: ') + ec(earlyLost) + ' could not be put back: the undo record could not be used when TM Toolset last looked. Switch ' + (earlyLost === 1 ? 'it' : 'them') + ' back by hand in Windows if ' + (earlyLost === 1 ? 'it is' : 'they are') + ' not wanted.');
+  if (earlyThere) note.push((applied || earlyLost ? '' : 'Low-spec PC: ') + ec(earlyThere) + ' not put back: the undo record was on the PC when TM Toolset last looked.');
   if (fair) {
     const figs = [];
     if (rows.find((r) => r.id === 'memory')) figs.push('memory in use ' + X.trim1(b.memUsedGB) + ' GB to ' + X.trim1(a.memUsedGB) + ' GB');
@@ -366,7 +397,7 @@ function buildResult(input) {
       advisories: advice.customer,
     },
     syncroNote: note.join(' '),
-    counts: { done, refused: applied ? applied.refused : 0, startup: stopped, extras: extras.length },
+    counts: { done, refused: applied ? applied.refused : 0, startup: stopped, extras: extras.length, earlier: earlyN, earlierLost: earlyLost },
     same: Object.assign({}, SAME),
   };
 }

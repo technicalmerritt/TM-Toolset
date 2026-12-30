@@ -238,6 +238,8 @@ function register(ipcMain, deps) {
     const e = await store.update((s) => {
       if (which === 'before') {
         // A new before reading starts a new run: the old readings and counts go.
+        // (Changes TM Toolset has no note of putting back keep their own note: see keepEarlier.)
+        if (stillOpen(s)) keepEarlier(s);
         s.before = clean; s.after = null; s.noAfter = false; s.applied = null; s.back = null; s.leaveOut = false; s.wantBefore = null;
         s.parts = { before: partsNow(), after: null };
         s.seen = { edge: !!(extra && extra.seen && extra.seen.edge), chrome: !!(extra && extra.seen && extra.seen.chrome) };
@@ -271,9 +273,9 @@ function register(ipcMain, deps) {
     if (!s.run) { const kept = await store.update((e) => { e.run = run; }); return kept || s; }
     const fresh = await store.update((e) => {
       e.before = null; e.after = null; e.noAfter = false; e.applied = null; e.back = null; e.leaveOut = false; e.wantBefore = null;
-      e.parts = { before: null, after: null }; e.seen = { edge: false, chrome: false }; e.run = run;
+      e.parts = { before: null, after: null }; e.seen = { edge: false, chrome: false }; e.run = run; e.earlier = [];
     });
-    dropEffects(); lastApply = null; lastBack = null;
+    dropEffects(); lastApply = null; lastApplyMeta = null; lastBack = null;
     return fresh || s;
   }
 
@@ -407,6 +409,8 @@ function register(ipcMain, deps) {
     const s = await entry(job);
     const stage = stageOf(s);
     // After the restart: look once at whether the changes took.
+    // The check could not read the record, and the PC has since read it whole: that note is out of date, so the check is made again.
+    if (effects && effects.unread && onPc(effects.unread) === 'open') dropEffects();
     if ((stage === 'after' || stage === 'result') && s.applied && s.applied.record && !effects && !effectsP) startEffects(s.applied.record);
     autoStart(s, stage);
     const view = reading.view();
@@ -417,8 +421,11 @@ function register(ipcMain, deps) {
       at: s.applied.at, record: s.applied.record, done: s.applied.done, refused: s.applied.refused, already: s.applied.already,
       restorePoint: s.applied.restorePoint,
       headline: applyHeadline(s.applied.done, s.applied.refused),
-      line: note && LOST.includes(note.state) ? lostText(note) : applyLine(s.applied, s.applied.record ? onPc(s.applied.record) : '', note ? note.state : ''),
+      // The line is made afresh every time: what the stick has noted, with what the PC has said since.
+      // Earlier Applies of this run that are not put back are spoken of after it.
+      line: [note && LOST.includes(note.state) ? lostText(note) : applyLine(s.applied, s.applied.record ? onPc(s.applied.record) : '', note ? note.state : '', false)].concat(earlierSaid(s)).join(' '),
     } : null;
+    const early = earlierCounts(s);
     return {
       available: true, reason: '',
       band: band ? band.band : 'unknown',
@@ -435,9 +442,12 @@ function register(ipcMain, deps) {
       noAfter: s.noAfter,
       applied,
       // The last apply and put back by name: only in the run of the app that made them.
-      applyResult: lastApply,
-      backResult: lastBack,
+      applyResult: applyResultNow(s, applied),
+      backResult: backResultNow(s),
       back: s.back,
+      // Earlier Applies of this run that TM Toolset has no note of putting back: how many changes, and for
+      // how many of them the PC last said their undo record cannot be used. Counts only.
+      earlier: { changes: early.n, lost: early.lost },
       waiting: {
         restart: stage === 'restart',
         afterReading: stage === 'after',
@@ -469,11 +479,21 @@ function register(ipcMain, deps) {
   // and the PC's records have been read: what was read of the record is added.
   const RECORD_BUSY = ' TM Toolset could not read it just now (another program may have it open). Press Refresh in a moment.';
   const RECORD_UNLOOKED = ' TM Toolset could not check that it is still there just now. Press Refresh to try again.';
-  function applyLine(a, seen, waiting) {
+  // fresh: this is the Apply's own reply, and the script has only just made the
+  // restore point. Any later line knows of the restore point only from the
+  // stick's note, which is a memory: Windows may have deleted it since (it
+  // deletes every restore point when System Restore goes off, as it does at a
+  // put back where TM Toolset had switched it on). So a later line says when it
+  // was made, and that it is there to use only if Windows still has it.
+  const RP_IF = 'if Windows still has it';
+  function applyLine(a, seen, waiting, fresh) {
     if (!a.record) return a.done ? 'The changes were made.' : 'Nothing was changed. The after reading will show what the rest of the work did.';
     const there = seen === 'open' || seen === 'back';
-    return (there ? 'The undo record is saved on this PC' : 'The undo record was saved on this PC when the changes were made') + (a.restorePoint && a.restoreAt ? ', and a System Restore point was made at ' + X.clock(a.restoreAt) + '.' : '.')
-      + (waiting === 'busy' ? RECORD_BUSY : waiting === 'unknown' && records ? RECORD_UNLOOKED : '');
+    const head = there ? 'The undo record is saved on this PC' : 'The undo record was saved on this PC when the changes were made';
+    const rp = !!(a.restorePoint && a.restoreAt);
+    if (fresh) return head + (rp ? ', and a System Restore point was made at ' + X.clock(a.restoreAt) + '.' : '.');
+    return head + '.' + (waiting === 'busy' ? RECORD_BUSY : waiting === 'unknown' && records ? RECORD_UNLOOKED : '')
+      + (rp ? ' A System Restore point was made at ' + X.clock(a.restoreAt) + '. It can be used only ' + RP_IF + '.' : '');
   }
   // What "Put everything back" is offered for: the newest record the PC's list
   // holds as not put back; failing that, the changes the stick notes as not put
@@ -483,9 +503,22 @@ function register(ipcMain, deps) {
   function offered(s0) {
     const open = records ? records.filter((r) => r.state === 'open') : [];
     if (open.length) return recordInfo(open[0]);
-    if (!s0 || !stillOpen(s0)) return null;
-    const st = onPc(s0.applied.record);
-    return st === 'gone' || st === 'back' ? null : { id: s0.applied.record, at: s0.applied.at, date: X.dateText(s0.applied.at), count: s0.applied.done, state: 'open' };
+    if (!s0) return null;
+    if (stillOpen(s0)) {
+      const st = onPc(s0.applied.record);
+      // (not where the PC has said the record is gone, damaged or not administrators-only: the line
+      // then says "Put everything back" cannot or will not use it, so the button is not held out for it.
+      // Refresh reads the record again, and offers it again if that has passed.)
+      if (st !== 'back' && !LOST.includes(st)) return { id: s0.applied.record, at: s0.applied.at, date: X.dateText(s0.applied.at), count: s0.applied.done, state: 'open' };
+    }
+    // Failing that, an earlier Apply of this run that is not put back: unless the PC has said its
+    // record is gone or put back, or (the PC not yet asked in this run of the app) last said it cannot be used.
+    for (const e of earlierOf(s0)) {
+      const st = onPc(e.record);
+      if (st === 'back' || LOST.includes(st) || (e.lost && st !== 'open')) continue;
+      return { id: e.record, at: e.at, date: X.dateText(e.at), count: e.done, state: 'open' };
+    }
+    return null;
   }
   function restartCard(job) {
     const inJob = !!(job && job.job);
@@ -526,8 +559,8 @@ function register(ipcMain, deps) {
       if (!isObj(raw) || raw.ok !== true || !Array.isArray(raw.rows)) {
         // The script looked for the record and it is not there: said as that, with what to do.
         const missing = isObj(raw) && raw.error === 'record' && raw.why === 'missing';
-        if (isObj(raw) && raw.error === 'record' && typeof raw.why === 'string' && /^[a-z]{1,16}$/.test(raw.why)) told(recordId, raw.why);
-        effects = { title: 'Did the changes take effect?', note: missing ? 'The undo record can no longer be found on this PC, so this was not checked, and who is signed in was not checked either. The changes cannot be put back from here: to undo them, switch each setting back on by hand in Windows, or use a System Restore point if one was made.' : 'The undo record on this PC could not be read, so this was not checked, and who is signed in was not checked either.', checks: [], sameUser: null };
+        if (isObj(raw) && raw.error === 'record' && typeof raw.why === 'string' && /^[a-z]{1,16}$/.test(raw.why)) { told(recordId, raw.why); syncEarlier().catch(() => {}); }
+        effects = { title: 'Did the changes take effect?', note: missing ? 'The undo record can no longer be found on this PC, so this was not checked, and who is signed in was not checked either. The changes cannot be put back from here: to undo them, switch each setting back on by hand in Windows, or use a System Restore point from before the changes, if Windows has one.' : 'The undo record on this PC could not be read, so this was not checked, and who is signed in was not checked either.', unread: missing || !(isObj(raw) && raw.error === 'record' && typeof raw.why === 'string') ? '' : recordId, checks: [], sameUser: null };
         changed();
         return;
       }
@@ -566,7 +599,8 @@ function register(ipcMain, deps) {
     if (!clean) return { ok: false, error: 'TM Toolset could not read this PC\u2019s start-up programs and settings. Close TM Toolset, open it again from the stick, then try once more.' };
     tookList(clean);
     await readFacts(false);
-    const s = await entry(await jobFacts());
+    await entry(await jobFacts());
+    const s = await syncEarlier();
     catalogue = C.buildCatalogue(clean, { windows: facts ? facts.windows : (clean.build >= 22000 ? 11 : clean.build >= 10240 ? 10 : null), home: facts ? facts.home : null, managed: facts ? facts.managed.any : false, seen: s.seen, hasBefore: !!s.before });
     return { ok: true, data: listView(s) };
   }
@@ -700,7 +734,7 @@ function register(ipcMain, deps) {
   // what it already keeps: the stick's own note (when, how many, which record),
   // and what the PC said of that record (onPc). It does not know what the
   // record held or what is still switched off, and does not say.
-  const RECORD_GONE = 'The undo record can no longer be found on this PC, so TM Toolset cannot put these changes back, and cannot tell what is still switched off. Nothing was put back. To undo them, switch each setting back on by hand in Windows, or use a System Restore point if one was made.';
+  const RECORD_GONE = 'The undo record can no longer be found on this PC, so TM Toolset cannot put these changes back, and cannot tell what is still switched off. Nothing was put back. To undo them, switch each setting back on by hand in Windows, or use a System Restore point from before the changes, if Windows has one.';
   // The states in which "Put everything back" cannot work as things stand.
   const LOST = ['gone', 'damaged', 'unsafe'];
   // -> the stick's note of changes not put back, with what the PC said of their record; or null.
@@ -708,9 +742,116 @@ function register(ipcMain, deps) {
     if (!s0 || !stillOpen(s0)) return null;
     return { state: onPc(s0.applied.record), at: s0.applied.at, done: s0.applied.done, restorePoint: s0.applied.restorePoint === true, restoreAt: s0.applied.restoreAt };
   }
-  function goneRecord(s0) {
-    const g = noted(s0);
-    return g && g.state === 'gone' ? g : null;
+  // ---- earlier Applies of this run that are not put back -----------------------------
+  // A second Apply takes the stick's note (s.applied). The Apply before it, if
+  // TM Toolset has no note of putting it back, keeps a small note of its own
+  // (s.earlier: when, how many, which record, and what the PC last said of that
+  // record), past the second Apply and past a restart: so "put back" is never
+  // said of the run while an earlier Apply's changes are still in place, and
+  // changes whose undo record can no longer be used go on being said, with
+  // what to do, on the status line, the put back card, the result, the report
+  // and the Syncro note. Counts and times only.
+  const earlierOf = (s0) => (s0 && Array.isArray(s0.earlier) ? s0.earlier : []);
+  // (inside a store update) the stick's present note becomes an earlier one.
+  function keepEarlier(s) {
+    const a = s.applied;
+    if (!a || !a.record) return;
+    const st = onPc(a.record);
+    if (st === 'back') return;
+    s.earlier = [{ at: a.at, done: a.done, record: a.record, lost: LOST.includes(st) ? st : '', restorePoint: a.restorePoint === true, restoreAt: a.restoreAt }].concat(earlierOf(s).filter((e) => e.record !== a.record));
+  }
+  // The stick's earlier notes are brought up to date with what the PC has said:
+  // one whose record says it is put back goes; the others take the PC's word
+  // for whether their record can be used. Where the PC has not said, the note stands.
+  async function syncEarlier() {
+    const s0 = await store.get();
+    const next = new Map();
+    let differs = false;
+    for (const e of earlierOf(s0)) {
+      const st = onPc(e.record);
+      if (st === 'back') { differs = true; continue; }
+      const lost = LOST.includes(st) ? st : st === 'open' ? '' : e.lost;
+      if (lost !== e.lost) differs = true;
+      next.set(e.record, lost);
+    }
+    if (!differs) return s0;
+    const saved = await store.update((s) => { s.earlier = earlierOf(s).filter((e) => next.has(e.record)).map((e) => Object.assign({}, e, { lost: next.get(e.record) })); });
+    changed();
+    return saved || s0;
+  }
+  // -> how many changes those notes hold, and how many of them have a record that cannot be used
+  //    (as the PC says now; or, where it has not been asked in this run of the app, as it last said).
+  function earlierCounts(s0) {
+    let n = 0, lost = 0;
+    const list = [];
+    for (const e of earlierOf(s0)) {
+      const st = onPc(e.record);
+      if (st === 'back') continue;
+      const isLost = LOST.includes(st) || (st !== 'open' && !!e.lost);
+      n += e.done; if (isLost) lost += e.done;
+      list.push({ at: e.at, done: e.done, lost: isLost });
+    }
+    return { n, lost, list };
+  }
+  const noteWhat = (g) => (g.done === 1 ? 'the change' : g.done > 1 ? 'the ' + g.done + ' changes' : 'what');
+  const noteWhen = (g) => ' on this PC at ' + X.clock(g.at) + ' on ' + X.dateText(g.at);
+  // The restore point the stick has noted for those changes: a memory, so it is offered only "if Windows still has it".
+  const noteRp = (g) => (g.restorePoint ? ', or use the System Restore point made ' + (X.isNum(g.restoreAt) ? 'at ' + X.clock(g.restoreAt) : 'before the changes') + ', ' + RP_IF : '');
+  // What is said of the earlier notes, one sentence each (three at most).
+  //   the PC says the record is gone, damaged or not safe: as for the stick's own note (lostText);
+  //   the record read whole and is open: said once the last Apply is itself put back, when
+  //     "Put everything back", pressed again, is about these;
+  //   the PC has not been asked, or would not say: what the stick remembers, said as a memory.
+  // again: is "Put everything back", pressed again, about these? (By default: when the last Apply is itself put back.)
+  function earlierSaid(s0, again, skipId) {
+    const out = [];
+    const lastBack = typeof again === 'boolean' ? again : !(s0 && stillOpen(s0));
+    for (const e of earlierOf(s0).filter((x) => x.record !== skipId).slice(0, 3)) {
+      const g = Object.assign({}, e, { state: onPc(e.record) });
+      const them = g.done > 1 ? 'them' : 'it';
+      const did = g.done ? 'made' : 'changed';
+      if (g.state === 'back') continue;
+      if (LOST.includes(g.state)) out.push(lostText(g));
+      else if (g.state === 'open') {
+        if (lastBack) out.push('The undo record for ' + noteWhat(g) + ' TM Toolset ' + did + noteWhen(g) + ' is on this PC, and ' + (g.done > 1 ? 'they have' : 'it has') + ' not been put back: press \u201cPut everything back\u201d again to undo ' + them + '.');
+      } else if (g.lost) {
+        out.push('TM Toolset has no note of putting back ' + noteWhat(g) + ' it ' + did + noteWhen(g) + ', and when it last looked the undo record for ' + them + ' could not be used. Press Refresh to look again. To undo ' + them + ', switch each setting back on by hand in Windows' + noteRp(g) + '.');
+      } else if (lastBack) {
+        out.push('TM Toolset has no note of putting back ' + noteWhat(g) + ' it ' + did + noteWhen(g) + '. Press Refresh: if the undo record for ' + them + ' can be read, \u201cPut everything back\u201d undoes ' + them + '.');
+      }
+    }
+    return out;
+  }
+  // The last Apply's own card (this run of the app only) says what was so when
+  // the Apply was made. Once the PC has said something else of its record, or
+  // of an earlier Apply's, the card's line is the status line of now.
+  let lastApplyMeta = null;   // { at, record, tail, earlier }
+  function applyResultNow(s0, applied) {
+    if (!lastApply || !lastApplyMeta || !applied || !s0.applied || s0.applied.at !== lastApplyMeta.at) return lastApply;
+    const st = lastApplyMeta.record ? onPc(lastApplyMeta.record) : 'open';
+    if (st === 'open' && earlierSaid(s0, false).join(' ') === lastApplyMeta.earlier) return lastApply;
+    return Object.assign({}, lastApply, { mark: 'warn', line: applied.line + lastApplyMeta.tail });
+  }
+  // The same for the last put back's card where it left the record open: if the
+  // PC has since said that record cannot be used, or is put back, the card no
+  // longer says "Put everything back" tries again, and says what the PC said.
+  function backResultNow(s0) {
+    if (!lastBack || lastBack.stillOpen !== true || !lastBack.recordId) return lastBack;
+    const st = onPc(lastBack.recordId);
+    if (!LOST.includes(st) && st !== 'back') return lastBack;
+    const strip = (t) => String(t).split(RECORD_STAYS).join('');
+    const rows = (l) => l.map((x) => Object.assign({}, x, { text: strip(x.text) }));
+    const g = notes(s0).find((x) => x.record === lastBack.recordId);
+    const extra = lastBack.extra.map(strip).filter(Boolean);
+    if (g && LOST.includes(st)) extra.push(lostText(g));
+    return Object.assign({}, lastBack, { mark: 'warn', back: rows(lastBack.back), left: rows(lastBack.left), extra, stillOpen: false, stillOpenNote: '', recordId: '' });
+  }
+  // Every note the stick holds of changes not put back, newest first, with what the PC says of each record.
+  function notes(s0) {
+    const out = [];
+    if (s0 && stillOpen(s0)) out.push({ record: s0.applied.record, at: s0.applied.at, done: s0.applied.done, restorePoint: s0.applied.restorePoint === true, restoreAt: s0.applied.restoreAt, lost: '' });
+    for (const e of earlierOf(s0)) out.push(Object.assign({}, e));
+    return out.map((g) => Object.assign(g, { state: onPc(g.record) }));
   }
   // g.state: 'gone' | 'damaged' | 'unsafe'.
   function lostText(g) {
@@ -720,8 +861,7 @@ function register(ipcMain, deps) {
       : g.state === 'damaged' ? ' is still on this PC, but it has been changed and can no longer be trusted, so \u201cPut everything back\u201d will not use it.'
         : ' is still on this PC, but it could have been written by someone other than an administrator, so \u201cPut everything back\u201d will not use it.';
     return 'The undo record for ' + (g.done === 1 ? 'the change' : n ? 'the ' + g.done + ' changes' : 'what') + ' TM Toolset ' + (g.done ? 'made' : 'changed') + ' on this PC at ' + X.clock(g.at) + ' on ' + X.dateText(g.at)
-      + what + ' To undo ' + them + ', switch each setting back on by hand in Windows'
-      + (g.restorePoint ? ', or use the System Restore point made ' + (X.isNum(g.restoreAt) ? 'at ' + X.clock(g.restoreAt) : 'before the changes') : '') + '.';
+      + what + ' To undo ' + them + ', switch each setting back on by hand in Windows' + noteRp(g) + '.';
   }
   // The lines of the apply log. Each says only what lowspec.ps1 had read from
   // Windows when it sent the step (see the step's place in Invoke-LsApply).
@@ -849,6 +989,8 @@ function register(ipcMain, deps) {
       if (changedRows.length || record) appliedHere = t;
       const saved = await store.update((s) => {
         if (changedRows.length || record) {
+          // The Apply before this one, if TM Toolset has no note of putting it back, keeps a note of its own.
+          if (stillOpen(s) && s.applied.record !== record) keepEarlier(s);
           s.applied = { at: t, up: upAtApply, record, done: changedRows.length, refused: notChanged.length, already: already.length, startup, extras, restorePoint: made, restoreAt: made ? (restoreAt || t) : null };
           s.after = null; s.noAfter = false; s.back = null;
           if (s.parts) s.parts.after = null;
@@ -859,6 +1001,8 @@ function register(ipcMain, deps) {
       log('apply', 'ok', 'done ' + changedRows.length + ', refused ' + notChanged.length + ', already off ' + already.length);
       const job = await jobFacts();
       lastBack = null;
+      const tail = (keptOn ? ' ' + srSaid('kept', !!record, false) : '') + (freqLeft ? ' ' + freqSaid(rs, !!record) : '');
+      lastApplyMeta = changedRows.length || record ? { at: t, record, tail, earlier: gone } : null;
       lastApply = {
         headline: applyHeadline(changedRows.length, notChanged.length),
         mark: notChanged.length || gone ? 'warn' : 'ok',
@@ -866,7 +1010,7 @@ function register(ipcMain, deps) {
         // or System Restore was switched on: that is not "nothing was changed".
         line: (!record && !changedRows.length && (made || keptOn || freqLeft)
           ? 'None of the chosen changes were made.' + (made ? ' A System Restore point was made at ' + X.clock(restoreAt || t) + '.' : '')
-          : applyLine({ record, done: changedRows.length, restorePoint: made, restoreAt: made ? (restoreAt || t) : null }, 'open', '')) + (keptOn ? ' ' + srSaid('kept', !!record, false) : '') + (freqLeft ? ' ' + freqSaid(rs, !!record) : '') + (gone ? ' ' + gone : ''),
+          : applyLine({ record, done: changedRows.length, restorePoint: made, restoreAt: made ? (restoreAt || t) : null }, 'open', '', true)) + tail + (gone ? ' ' + gone : ''),
         changedTitle: 'Changed', changedNote: 'each one read back to check Windows accepted it',
         changed: changedRows, notChanged, already,
         restart: changedRows.length ? restartCard(job) : null,
@@ -921,12 +1065,19 @@ function register(ipcMain, deps) {
   // sentence to add where "Put everything back" cannot undo them as things
   // stand (the record is gone, or will not be acted on), or ''.
   async function earlierGone(s0) {
-    if (!s0 || !stillOpen(s0)) return '';
+    if (!s0 || !notes(s0).length) return '';
     let fresh = null;
     try { fresh = C.cleanList(await ps.run('list')); } catch { fresh = null; }
     if (fresh) tookList(fresh);
+    return lostNow(await syncEarlier(), s0);
+  }
+  // The same sentence(s) from what the PC has already said (no new look): the
+  // stick's own note where its record cannot be used, then the earlier ones.
+  // s0: the stick as it was when the Apply began (its own note is of the Apply before).
+  function lostNow(sNow, s0) {
     const g = noted(s0);
-    return g && LOST.includes(g.state) ? lostText(g) : '';
+    const own = g && LOST.includes(g.state) ? [lostText(g)] : [];
+    return own.concat(earlierSaid(sNow || s0, false)).join(' ');
   }
 
   // The undo record could not be kept part way through (the folder went, or the
@@ -947,7 +1098,7 @@ function register(ipcMain, deps) {
     // What is on the PC now is read again, so a record that was kept is offered.
     let fresh = null;
     try { fresh = C.cleanList(await ps.run('list')); } catch { fresh = null; }
-    if (fresh) tookList(fresh); else if (record && records) records = [{ id: record, at: now(), state: 'open', rows: stuck.length }].concat(records.filter((r) => r.id !== record));
+    if (fresh) { tookList(fresh); await syncEarlier(); } else if (record && records) records = [{ id: record, at: now(), state: 'open', rows: stuck.length }].concat(records.filter((r) => r.id !== record));
     changed();
     log('apply', 'failed', 'the undo record could not be kept: put straight back ' + back + ', not put back ' + stuck.length);
     const WHY = 'The undo record could not be kept on this PC part way through: the Windows drive may be full, or the folder C:\\ProgramData\\TM Toolset was removed. ';
@@ -956,8 +1107,10 @@ function register(ipcMain, deps) {
     const more = [];
     // The restore point is made before the first change, so it had been made
     // (unless System Restore went off again, which deletes it: the script says).
+    // Where TM Toolset then asked Windows to switch System Restore off again and Windows will not say
+    // whether it is off ("tried"), the restore point may have gone with it: said as that.
     const made = rs.made === true;
-    if (made) more.push('The System Restore point had already been made.');
+    if (made) more.push(word === 'tried' ? 'A System Restore point had already been made. It can be used only ' + RP_IF + '.' : 'The System Restore point had already been made.');
     if (word) more.push(srSaid(word, !!record, false));
     // A setting an earlier run had switched off, whose own undo record
     // lowspec.ps1 could not read at that moment (it had gone with the folder,
@@ -984,7 +1137,7 @@ function register(ipcMain, deps) {
     // nothing of an earlier run put back as well, and no earlier run's changes
     // that may still be in place (with their record, or with it gone; or noted
     // on the stick as not put back, where the PC's records could not be read again).
-    const before = !!(s0 && stillOpen(s0));
+    const before = notes(s0).length > 0;
     const NOW = keys || word || fq || made || also || earlier || gone || before ? 'so every setting you chose is as it was.' : 'so nothing is changed now.';
     if (!stuck.length) return { ok: false, error: WHY + (back ? 'The ' + (back === 1 ? 'change' : back + ' changes') + ' already made ' + (back === 1 ? 'was' : 'were') + ' put straight back, ' + NOW : 'Nothing had been changed yet, ' + NOW) + KEYS + (keys && record ? ' A record of it was kept: \u201cPut everything back\u201d tries again.' : '') + MORE + ' Check the Windows drive has free space, press Refresh, then choose again.' };
     const these = X.joinAnd(stuck.slice(0, 6)) + (stuck.length > 6 ? ' and ' + (stuck.length - 6) + ' more' : '');
@@ -1008,7 +1161,7 @@ function register(ipcMain, deps) {
     if (!saved) return { ok: false, error: 'TM Toolset could not write to the USB stick, so it would not remember this run after the restart. Check the stick is plugged in and not full, then try again.' };
     appliedHere = t;
     dropEffects();
-    lastBack = null;
+    lastBack = null; lastApplyMeta = null;
     lastApply = {
       headline: applyHeadline(0, 0), mark: 'ok',
       line: 'Nothing was changed. The after reading will show what the rest of the work did.',
@@ -1040,8 +1193,8 @@ function register(ipcMain, deps) {
     tookList(fresh);
     changed();
     // An earlier Apply of this run whose record the list just read does not offer.
-    const g = noted(s0);
-    const GONE = g && LOST.includes(g.state) ? ' ' + lostText(g) : '';
+    const g0 = lostNow(await syncEarlier(), s0);
+    const GONE = g0 ? ' ' + g0 : '';
     // "New" and "no new record" are only said where the folder was read whole
     // both times: a record that is there and would not open, or a folder
     // Windows would not list, is not "no record".
@@ -1072,7 +1225,8 @@ function register(ipcMain, deps) {
     // when the list was taken, or where the PC has not been asked: lowspec.ps1
     // checks it again, and says what it finds.)
     const s0 = await store.get();
-    const mine = !!(s0.applied && s0.applied.record === args.recordId && stillOpen(s0));
+    // (the stick's note of the last Apply, or of an earlier one of this run, as not put back)
+    const mine = !!(s0.applied && s0.applied.record === args.recordId && stillOpen(s0)) || earlierOf(s0).some((e) => e.record === args.recordId);
     const st = onPc(args.recordId);
     const known = st === 'open' || (mine && st !== 'gone' && st !== 'back');
     if (!known) {
@@ -1090,7 +1244,7 @@ function register(ipcMain, deps) {
         const err = isObj(raw) && typeof raw.error === 'string' ? raw.error : '';
         // Refused before anything was written: the script checks the record first.
         // What it said of the record is kept, so the status line says the same from here on.
-        if (err === 'record' && /^[a-z]{1,16}$/.test(why)) { told(args.recordId, why); changed(); }
+        if (err === 'record' && /^[a-z]{1,16}$/.test(why)) { told(args.recordId, why); await syncEarlier(); changed(); }
         // The record has gone: what it held, and what is still switched off, is not known.
         if (err === 'record' && why === 'missing') return { ok: false, error: RECORD_GONE };
         if (err === 'record' && why === 'closed') return { ok: false, error: 'That undo record has already been put back, so nothing was changed. Anything switched since then is the customer\u2019s own choice. Press Refresh to see how things are now.' };
@@ -1140,18 +1294,39 @@ function register(ipcMain, deps) {
       if (rs.freq === 'left') extra.push(FREQ_LEFT);
       const t = now();
       const at = Number.isInteger(raw.at) ? raw.at * 1000 : null;
-      await store.update((s) => { if (s.applied && s.applied.record === args.recordId) s.back = { at: t, back: back.length, left: left.length, open: again }; });
+      // System Restore was read as off at this put back ("back": switched off again and read as
+      // off; "already": read as off before anything was asked). Windows keeps no restore point
+      // while it is off, so the stick's note of one goes, whichever Apply it was noted for:
+      // from here on no line speaks of a restore point that TM Toolset knows is gone.
+      const srOff = rs.systemRestore === 'back' || rs.systemRestore === 'already';
+      await store.update((s) => {
+        if (s.applied && s.applied.record === args.recordId) s.back = { at: t, back: back.length, left: left.length, open: again };
+        // Put back whole: TM Toolset's note of an earlier Apply as "not put back" goes. Put back
+        // in part: the note keeps the count that was left, so "N changes not put back" stays true
+        // (with none left, only System Restore or its one-a-day setting keeps the record open:
+        // no change is "not put back", and the record is still offered from the PC's own list).
+        if (!again || !left.length) s.earlier = earlierOf(s).filter((e) => e.record !== args.recordId);
+        else s.earlier = earlierOf(s).map((e) => (e.record === args.recordId ? Object.assign({}, e, { done: left.length }) : e));
+        if (srOff) {
+          if (s.applied) { s.applied.restorePoint = false; s.applied.restoreAt = null; }
+          s.earlier = earlierOf(s).map((e) => Object.assign({}, e, { restorePoint: false, restoreAt: null }));
+        }
+      });
       // The script read the record and worked from it: anything it said of it before is out of date.
       if (toldOf && toldOf.id === args.recordId) toldOf = null;
       if (records && !again) records = records.map((r) => (r.id === args.recordId ? Object.assign({}, r, { state: 'back' }) : r));
+      // Earlier Applies of this run that are still not put back: said on this card too.
+      // (not the one this card is about: the card has just said what was left of it)
+      const moreSaid = earlierSaid(await syncEarlier(), undefined, args.recordId);
+      for (const line of moreSaid) extra.push(line);
       catalogue = null;
       dropEffects();
       changed();
       log('putback', 'ok', 'put back ' + back.length + ', left ' + left.length + ', nothing to do ' + nothing.length);
       const job = await jobFacts();
-      lastApply = null;
+      lastApply = null; lastApplyMeta = null;
       lastBack = {
-        mark: left.length || keys ? 'warn' : 'ok',
+        mark: left.length || keys || moreSaid.length ? 'warn' : 'ok',
         headline: back.length + ' ' + X.plural(back.length, 'setting') + ' put back.' + (left.length ? ' ' + left.length + ' left as ' + (left.length === 1 ? 'it is' : 'they are') + '.' : ''),
         line: 'From the undo record on this PC' + (at ? ', made on ' + X.dateText(at) : '') + '.' + (back.length || partBack ? ' Restart to finish.' : ''),
         backTitle: 'Put back', backNote: 'each one read back to check',
@@ -1185,6 +1360,7 @@ function register(ipcMain, deps) {
       return { ok: false, error: HEARD + ', so it cannot tell whether the settings were put back. Close TM Toolset and open it again from the stick: if anything is still to put back, Low-spec PC offers \u201cPut everything back\u201d again.' };
     }
     tookList(fresh);
+    await syncEarlier();
     const rec = records.find((r) => r.id === recordId) || null;
     if (rec && rec.state === 'open') {
       changed();
@@ -1240,7 +1416,9 @@ function register(ipcMain, deps) {
     const job = await jobFacts();
     inJobNow = !!(job && job.job);
     const s = await entry(job);
-    const r = buildResult({ before: s.before, after: s.after, noAfter: s.noAfter, applied: s.applied, back: s.back, parts: s.parts, job, facts, band });
+    // Earlier Applies of this run not put back: how many changes each, when, and whether the PC
+    // last said their undo record cannot be used. The result says so wherever it says what was done.
+    const r = buildResult({ before: s.before, after: s.after, noAfter: s.noAfter, applied: s.applied, back: s.back, parts: s.parts, job, facts, band, earlier: earlierCounts(s).list });
     r.stage = stageOf(s);
     r.leaveOut = s.leaveOut;
     r.band = band ? band.band : 'unknown';
@@ -1249,7 +1427,7 @@ function register(ipcMain, deps) {
     r.reportToggle = inJobNow
       ? { on: !s.leaveOut, label: s.leaveOut ? 'Left out of the customer report' : 'Goes on the customer report', button: s.leaveOut ? 'Put it on the report' : 'Leave out' }
       : { on: !s.leaveOut, label: s.leaveOut ? 'Not on a report' : 'Ready for the report', button: s.leaveOut ? 'Add to the report' : 'Leave out' };
-    r.putBack = stillOpen(s) && !goneRecord(s) ? { id: s.applied.record, at: s.applied.at, date: X.dateText(s.applied.at), count: s.applied.done, state: 'open' } : null;
+    r.putBack = offered(s);
     return r;
   }
 

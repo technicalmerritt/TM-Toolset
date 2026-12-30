@@ -41,7 +41,7 @@ test('status on the sample PC: the band, the reasons, the stage and the steps', 
   const res = await r.call('lowspec:status');
   assert.strictEqual(res.ok, true);
   const s = res.data;
-  assert.deepStrictEqual(Object.keys(s).sort(), ['after', 'applied', 'applyResult', 'available', 'back', 'backResult', 'band', 'before', 'busy', 'detect', 'effects', 'intro', 'leaveOut', 'noAfter', 'reading', 'reason', 'run', 'stage', 'stepper', 'times', 'waiting'].sort());
+  assert.deepStrictEqual(Object.keys(s).sort(), ['after', 'applied', 'applyResult', 'available', 'back', 'backResult', 'band', 'before', 'busy', 'detect', 'earlier', 'effects', 'intro', 'leaveOut', 'noAfter', 'reading', 'reason', 'run', 'stage', 'stepper', 'times', 'waiting'].sort());
   assert.deepStrictEqual(s.times, { settleMin: 10, readMin: 3, limitMin: 30 }, 'the minutes the page says are the ones the reading uses');
   assert.strictEqual(s.available, true);
   assert.strictEqual(s.band, 'low');
@@ -285,7 +285,7 @@ test('the whole run: before, changes, restart, after, result, put back', async (
   assert.match(out.between, /^Done between the two readings: 5 low-spec changes, McAfee LiveSafe removed, 6 Windows updates installed, 4\.3 GB of junk files cleared\./);
   assert.strictEqual(out.report.include, true);
   assert.deepStrictEqual(out.reportToggle, { on: true, label: 'Goes on the customer report', button: 'Leave out' });
-  assert.deepStrictEqual(out.counts, { done: 5, refused: 1, startup: 2, extras: 3 });
+  assert.deepStrictEqual(out.counts, { done: 5, refused: 1, startup: 2, extras: 3, earlier: 0, earlierLost: 0 });
   assert.strictEqual(out.putBack.id, REC);
   assert.deepStrictEqual(out.advice.tech.map((x) => x.id), ['ssd', 'memory', 'cpu']);
 
@@ -338,7 +338,7 @@ test('privacy: the stick holds counts and figures only, and the log holds counts
     assert.strictEqual(text.includes(secret), false, 'lowspec.json holds ' + secret);
   }
   // Only these keys may ever be written.
-  const allowed = new Set(['open', 'unsure', 'up', 'wantBefore', 'v', 'pcs', 'pc-one', 'updatedAt', 'run', 'before', 'after', 'noAfter', 'parts', 'seen', 'applied', 'back', 'leaveOut', 'at', 'memUsedGB', 'memTotalGB', 'cpuPct', 'diskPct', 'procs', 'startup', 'startSec', 'afterRestartMin', 'mains', 'people', 'ownMemGB', 'touches', 'memGB', 'driveKind', 'driveGB', 'edge', 'chrome', 'record', 'done', 'refused', 'already', 'extras', 'restorePoint', 'restoreAt', 'left', 'who']);
+  const allowed = new Set(['open', 'unsure', 'up', 'wantBefore', 'v', 'pcs', 'pc-one', 'updatedAt', 'run', 'before', 'after', 'noAfter', 'parts', 'seen', 'applied', 'back', 'leaveOut', 'at', 'memUsedGB', 'memTotalGB', 'cpuPct', 'diskPct', 'procs', 'startup', 'startSec', 'afterRestartMin', 'mains', 'people', 'ownMemGB', 'touches', 'memGB', 'driveKind', 'driveGB', 'edge', 'chrome', 'record', 'done', 'refused', 'already', 'extras', 'restorePoint', 'restoreAt', 'left', 'who', 'earlier', 'lost']);
   JSON.stringify(JSON.parse(text), (k, v) => { if (k && !/^\d+$/.test(k)) assert.ok(allowed.has(k), 'unexpected key on the stick: ' + k); return v; });
   // Every text value on the stick is one of a few fixed words.
   JSON.stringify(JSON.parse(text), (k, v) => { if (typeof v === 'string') assert.match(v, /^(tuneup:\d+|ls-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}|hdd|ssd|emmc|sd|widgets|feeds|edge-bg|chrome-bg|effects|same|unchecked|)$/, k + '=' + v); return v; });

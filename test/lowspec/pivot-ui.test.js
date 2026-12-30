@@ -480,6 +480,15 @@ test('the three steps tick from the engine\u2019s stage, and are still ticked af
   // A put back from before these changes were made says nothing here.
   await p.main({ back: { at: a.at - 5 * H.MIN, back: 3, left: 0, open: false } });
   assert.deepEqual(state(await p.plan()), [[true, 'Reading taken'], [true, '5 changes made'], [true, 'Reading taken']]);
+  // An earlier Apply of this run is still in place (main's count of its changes): the step says so, put back or not, and never reads as plainly "put back".
+  await p.main({ earlier: { changes: 2, lost: 2 } });
+  assert.deepEqual(state(await p.plan()), [[true, 'Reading taken'], [true, '5 changes made, 2 earlier not put back'], [true, 'Reading taken']]);
+  await p.main({ back: { at: a.at + 90 * H.MIN, back: 5, left: 0, open: false } });
+  assert.deepEqual(state(await p.plan()), [[true, 'Reading taken'], [true, '5 changes put back, 2 earlier not put back'], [true, 'Reading taken']]);
+  await p.page.waitForTimeout(700);
+  assert.deepEqual((await p.saved()).steps['lowspec-changes'].note, '5 changes put back, 2 earlier not put back', 'and the saved job record keeps it (a count)');
+  await p.main({ earlier: { changes: 0, lost: 0 }, back: { at: a.at - 5 * H.MIN, back: 3, left: 0, open: false } });
+  assert.deepEqual(state(await p.plan()), [[true, 'Reading taken'], [true, '5 changes made'], [true, 'Reading taken']]);
   await p.clean('#jobLowSpec, #jobLowSpecChip, #jobHost .job-group, #jobHost .job-step');
 });
 

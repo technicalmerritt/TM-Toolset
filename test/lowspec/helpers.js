@@ -22,7 +22,21 @@ const PLANTED = Object.freeze({
   path: 'C:\\Users\\alex.rowan\\AppData\\Roaming\\Spotify\\Spotify.exe',
 });
 
-function tmpDir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ls-')); }
+// Every temporary folder a test process makes is removed when that process
+// ends: only the folders this process made itself (their own paths, as
+// mkdtemp handed them back), with a synchronous remove, which is all an
+// 'exit' handler may do. A test that wants a folder gone sooner still removes it.
+const MADE = [];
+let sweeping = false;
+function made(dir) {
+  MADE.push(dir);
+  if (!sweeping) {
+    sweeping = true;
+    process.on('exit', () => { for (const d of MADE) { try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* left behind: nothing depends on it */ } } });
+  }
+  return dir;
+}
+function tmpDir() { return made(fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ls-'))); }
 
 // Run a piece of PowerShell with lowspec.ps1's functions and the made-up
 // Windows loaded. The body ends with Out-Test <object>. -> that object.
@@ -79,4 +93,4 @@ function fakeClock(start) {
   };
 }
 
-module.exports = { ROOT, LS, SCRIPT, FAKE, PWSH, SID, OFF, PLANTED, tmpDir, runPs, fakeClock };
+module.exports = { ROOT, LS, SCRIPT, FAKE, PWSH, SID, OFF, PLANTED, tmpDir, made, runPs, fakeClock };

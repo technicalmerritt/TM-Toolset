@@ -166,7 +166,7 @@ test('4. the folder goes during the second Apply, taking both records: the reply
 });
 
 test('4. the record is found to be gone before a second Apply: the status says so, put back is not offered, and pressing it anyway says why', async () => {
-  const BACK = 'The undo record can no longer be found on this PC, so TM Toolset cannot put these changes back, and cannot tell what is still switched off. Nothing was put back. To undo them, switch each setting back on by hand in Windows, or use a System Restore point if one was made.';
+  const BACK = 'The undo record can no longer be found on this PC, so TM Toolset cannot put these changes back, and cannot tell what is still switched off. Nothing was put back. To undo them, switch each setting back on by hand in Windows, or use a System Restore point from before the changes, if Windows has one.';
   const LINE = /can no longer be found on this PC, so \u201cPut everything back\u201d cannot undo them, and TM Toolset cannot tell what is still switched off\. To undo them, switch each setting back on by hand in Windows\./;
   // Found out by reading the PC's list of records again.
   let r = rig();
@@ -287,4 +287,277 @@ test('5. the record really is gone (its file, its folder, or the folder that is 
     assert.match(w.reply[0], /^The undo record can no longer be found on this PC, so this was not checked/);
     assert.match(w.status[0], /can no longer be found on this PC/);
   }
+});
+
+// ---- round five: what is said LATER must still be true of the PC then -------------------
+//   6. a restore point that TM Toolset's own put back removed is not named again
+//   7. "put back" is not said of a run while an earlier Apply's changes are still in place
+//   8. what tightening the table clause by clause turned up
+// A whole run (the whole-run sweep's cases, by name): everything on screen after every step.
+async function wholeRun(key) {
+  const { cases } = L.runSweep('seq', 0, 1, key);
+  assert.strictEqual(cases.length, 1, 'the case ' + key + ' is in the sweep');
+  const steps = [];
+  const c = await L.seqCase(cases[0], (where, w) => steps.push({ where, w, all: [].concat(w.reply, w.log, w.status, w.extra.card, w.extra.note, w.extra.result).join('\n') }));
+  const at = (where) => { const s = steps.find((x) => x.where === where); assert.ok(s, 'the run has ' + where + ': ' + steps.map((x) => x.where).join(', ')); return s; };
+  return { o: cases[0], steps, at, faults: c.faults };
+}
+const NAMES_RP = /System Restore point (?:was )?made|restore point made at|System Restore point made first/;
+
+test('6. put back switched System Restore off again (a row was left, the record stays open): from then on nothing names the restore point, with or without the undo folder', { skip }, async () => {
+  // System Restore off before; two changes with the restore point ticked; "Put everything back" while the person is signed out.
+  for (const fate of ['keep', 'removed', 'garbage', 'theirs']) {
+    const { o, steps, at, faults } = await wholeRun('out-' + fate + '/off/True');
+    assert.deepStrictEqual(faults, [], fate);
+    let s = at('step 1 (applyA)');
+    assert.match(s.w.reply.join('\n'), /The undo record is saved on this PC, and a System Restore point was made at \d\d:\d\d\./, 'the Apply\u2019s own reply: the point has just been made');
+    assert.strictEqual(o.steps[0].t.mine, 1);
+    // Any later line knows of it only from the stick: said as that.
+    assert.match(at('step 2 (list)').w.status[0], /^The undo record is saved on this PC\. A System Restore point was made at \d\d:\d\d\. It can be used only if Windows still has it\.$/);
+    // The put back: one row left (the person is signed out), System Restore switched off again, and with it the restore point.
+    s = at('step 4 (pb:A)');
+    assert.strictEqual(o.steps[3].a.state, 'open');
+    assert.strictEqual(o.steps[3].a.restore.systemRestore, 'back');
+    assert.deepStrictEqual([o.steps[3].t.sr, o.steps[3].t.mine], [false, 0], 'System Restore is off and no restore point is left');
+    assert.ok(s.w.reply.includes('System Restore was off before, so it has been switched off again.'));
+    const from = steps.indexOf(s);
+    for (const later of steps.slice(from)) assert.doesNotMatch(later.all, NAMES_RP, fate + ', ' + later.where + ': a restore point that is gone is named');
+    // The line about the record, once the PC has been read again: no restore point to use.
+    const refreshed = at('step ' + (fate === 'keep' ? 7 : 8) + ' (list)');
+    if (fate === 'keep') assert.strictEqual(refreshed.w.status[0], 'The undo record is saved on this PC.');
+    else assert.match(refreshed.w.status[0], /To undo them, switch each setting back on by hand in Windows\.$/);
+  }
+});
+
+test('6. System Restore was on all along: the restore point is still there after the put back, and is named only \u201cif Windows still has it\u201d', { skip }, async () => {
+  const { o, at, faults } = await wholeRun('out-removed/on/True');
+  assert.deepStrictEqual(faults, []);
+  assert.deepStrictEqual([o.steps[3].t.sr, o.steps[3].t.mine], [true, 1], 'System Restore stays on, and the restore point with it');
+  assert.match(at('step 4 (pb:A)').w.status[0], /A System Restore point was made at \d\d:\d\d\. It can be used only if Windows still has it\.$/);
+  assert.match(at('step 8 (list)').w.status[0], /can no longer be found on this PC.* To undo them, switch each setting back on by hand in Windows, or use the System Restore point made at \d\d:\d\d, if Windows still has it\.$/);
+});
+
+test('6. (no script) the stick\u2019s note of the restore point goes when put back answers that System Restore is off again, and stays when it was left on', async () => {
+  for (const [word, kept] of [['back', false], ['already', false], ['kept-points', true], ['failed', true]]) {
+    const r = rig({ env: { restoreOn: false } });
+    await read(r, 'before');
+    await r.call('lowspec:list');
+    const a = await r.call('lowspec:apply', { ids: ['edge-bg', 'app-copilot'], restorePoint: true });
+    assert.match(a.data.line, /^The undo record is saved on this PC, and a System Restore point was made at \d\d:\d\d\.$/);
+    assert.strictEqual(JSON.parse(r.file()).pcs['pc-one'].applied.restorePoint, true);
+    // Put back leaves one row (the record stays open) and says what became of System Restore.
+    r.env.putback = () => ({ ok: true, id: REC, at: 1, state: 'open', rows: [{ kind: 'fixed', id: 'edge-bg', scope: 'machine', result: 'back', why: '', other: false }, { kind: 'app', app: 'copilot', result: 'left', why: 'signed-out' }], restore: { freq: 'none', systemRestore: word }, saved: true });
+    const b = await r.call('lowspec:putBack', { recordId: REC });
+    assert.strictEqual(b.ok, true, JSON.stringify(b));
+    assert.strictEqual(JSON.parse(r.file()).pcs['pc-one'].applied.restorePoint, kept, word);
+    let line = (await r.call('lowspec:status')).data.applied.line;
+    if (kept) assert.match(line, /A System Restore point was made at \d\d:\d\d\. It can be used only if Windows still has it\.$/, word);
+    else assert.doesNotMatch(line, /restore point/i, word);
+    // The undo folder is then removed: the line says what to do, and offers the restore point only where it may still be there.
+    r.env.records = [];
+    await r.call('lowspec:list');
+    line = (await r.call('lowspec:status')).data.applied.line;
+    assert.match(line, /can no longer be found on this PC/);
+    if (kept) assert.match(line, /by hand in Windows, or use the System Restore point made at \d\d:\d\d, if Windows still has it\.$/, word);
+    else assert.match(line, /by hand in Windows\.$/, word);
+    // ... and the same after TM Toolset is started again.
+    const r2 = restarted(r);
+    line = (await r2.call('lowspec:status')).data.applied.line;
+    assert.strictEqual(/restore point/i.test(line), kept, word + ' after a restart: ' + line);
+  }
+});
+
+const REC = require('./ipc-rig').REC;
+const backAll = (r, id, rows) => () => { r.env.records = r.env.records.map((x) => (x.id === id ? Object.assign({}, x, { state: 'back' }) : x)); return { ok: true, id, at: 1, state: 'back', rows, restore: { freq: 'none', systemRestore: 'none' }, saved: true }; };
+// Two Applies on one stand-in stick: the first (two changes, record REC_A), then the second (one change, record REC).
+async function twoApplies(aGone) {
+  const r = rig();
+  await read(r, 'before');
+  await r.call('lowspec:list');
+  r.env.record = L.REC_A;
+  const a = await r.call('lowspec:apply', { ids: ['edge-bg', 'app-copilot'], restorePoint: false });
+  assert.strictEqual(a.ok, true);
+  const recA = r.env.records[0];
+  await r.clock.advance(9 * MIN);
+  // (the undo folder is removed in between, or not; either way the list is read again before choosing)
+  if (aGone) r.env.records = [];
+  await r.call('lowspec:list');
+  r.env.record = REC;
+  // (the stand-in script keeps only the newest record; where the folder was not removed, the first stays beside it)
+  if (!aGone) r.env.applyRaw = (plan, t) => { r.env.records = [{ id: REC, at: Math.floor(t / 1000), state: 'open', rows: 1 }, recA]; return { ok: true, record: REC, rows: [{ id: 'widgets', result: 'done', why: '' }], restore: { asked: false, made: false, switchedOn: false, wasOn: null, error: '' }, stopped: '' }; };
+  const b = await r.call('lowspec:apply', { ids: ['widgets'], restorePoint: false });
+  assert.strictEqual(b.ok, true, JSON.stringify(b));
+  r.env.applyRaw = null;
+  await r.clock.advance(9 * MIN);
+  r.env.putback = (id) => backAll(r, id, id === REC ? [{ kind: 'fixed', id: 'widgets', scope: 'machine', result: 'back', why: '', other: false }] : [{ kind: 'fixed', id: 'edge-bg', scope: 'machine', result: 'back', why: '', other: false }, { kind: 'app', app: 'copilot', result: 'back', why: '' }])();
+  return { r, b };
+}
+
+test('7. (no script) an earlier Apply\u2019s undo record is gone, a second Apply is made and put back: nothing says the run was put back; the card, the status, the result and the Syncro note say 2 earlier changes could not be, and what to do; the stick keeps it past a restart, as counts only', async () => {
+  const { r, b } = await twoApplies(true);
+  assert.match(b.data.line, /^The undo record is saved on this PC\. The undo record for the 2 changes TM Toolset made on this PC at \d\d:\d\d on \d+ \w+ \d{4} can no longer be found on this PC/);
+  let st = (await r.call('lowspec:status')).data;
+  assert.deepStrictEqual(st.earlier, { changes: 2, lost: 2 });
+  const back = await r.call('lowspec:putBack', { recordId: REC });
+  assert.strictEqual(back.ok, true, JSON.stringify(back));
+  assert.strictEqual(back.data.mark, 'warn');
+  const GONE = /^The undo record for the 2 changes TM Toolset made on this PC at \d\d:\d\d on \d+ \w+ \d{4} can no longer be found on this PC, so \u201cPut everything back\u201d cannot undo them, and TM Toolset cannot tell what is still switched off\. To undo them, switch each setting back on by hand in Windows\.$/;
+  assert.ok(back.data.extra.some((x) => GONE.test(x)), 'the put back card says so: ' + JSON.stringify(back.data.extra));
+  const check = async (rr, live) => {
+    st = (await rr.call('lowspec:status')).data;
+    assert.deepStrictEqual(st.earlier, { changes: 2, lost: 2 });
+    assert.strictEqual(st.waiting.putBack, null, 'nothing is offered: the last Apply is put back, and the earlier record cannot be used');
+    if (live) assert.match(st.applied.line, /can no longer be found on this PC/);
+    else assert.match(st.applied.line, /TM Toolset has no note of putting back the 2 changes it made on this PC at \d\d:\d\d on \d+ \w+ \d{4}, and when it last looked the undo record for them could not be used\. Press Refresh to look again\. To undo them, switch each setting back on by hand in Windows\.$/);
+    const res = (await rr.call('lowspec:result')).data;
+    assert.strictEqual(res.headline, 'The low-spec changes made last have been put back, but 2 earlier changes could not be put back, so no before-and-after figures are shown.');
+    assert.match(res.sub, /^TM Toolset could not use the undo record for the 2 earlier changes when it last looked, so \u201cPut everything back\u201d does not undo them\. To undo them, switch each setting back on by hand in Windows\. /);
+    assert.match(res.between, /^Done on this PC: 1 low-spec change made, then put back, 2 earlier changes that could not be put back\./);
+    assert.match(res.syncroNote, /^Low-spec PC: 1 change made\. Later put back: 1 put back, 0 left as they are\. 2 earlier changes could not be put back: the undo record could not be used when TM Toolset last looked\. Switch them back by hand in Windows if they are not wanted\. /);
+    assert.deepStrictEqual([res.counts.earlier, res.counts.earlierLost], [2, 2]);
+    assert.deepStrictEqual(res.report.whatWeDid, ['We switched off 2 things this computer does not need.'], 'the customer is told what is still switched off');
+    assert.strictEqual(res.putBack, null);
+    for (const t of [res.headline, res.sub, res.between, res.syncroNote]) assert.doesNotMatch(t, /The low-spec changes have been put back/);
+  };
+  await check(r, true);
+  // The stick: counts, times and the record's own id only.
+  const pc = JSON.parse(r.file()).pcs['pc-one'];
+  assert.strictEqual(pc.earlier.length, 1);
+  assert.deepStrictEqual(Object.keys(pc.earlier[0]).sort(), ['at', 'done', 'lost', 'record', 'restoreAt', 'restorePoint']);
+  assert.deepStrictEqual([pc.earlier[0].done, pc.earlier[0].record, pc.earlier[0].lost], [2, L.REC_A, 'gone']);
+  // Past a restart, before the PC is read again: said as what TM Toolset remembers; and after Refresh, as what the PC says.
+  const r2 = restarted(r);
+  await check(r2, false);
+  await r2.call('lowspec:stopReading');
+  await r2.call('lowspec:list');
+  await check(r2, true);
+  // Pressing put back for the lost record anyway: refused, with what to do; nothing is asked of the script.
+  const n0 = r2.seen.runs.filter((m) => m === 'putback').length;
+  const again = await r2.call('lowspec:putBack', { recordId: L.REC_A });
+  assert.strictEqual(again.ok, false);
+  assert.match(again.error, /^The undo record can no longer be found on this PC, so TM Toolset cannot put these changes back.* Nothing was put back\./);
+  assert.strictEqual(r2.seen.runs.filter((m) => m === 'putback').length, n0);
+});
+
+test('7. (no script) both undo records are on the PC: after the second Apply is put back, the card says the first is not, \u201cPut everything back\u201d is offered for it, and only when it too is put back does the result say the changes have been put back', async () => {
+  const { r } = await twoApplies(false);
+  let st = (await r.call('lowspec:status')).data;
+  assert.deepStrictEqual(st.earlier, { changes: 2, lost: 0 });
+  let res = (await r.call('lowspec:result')).data;
+  assert.match(res.between, /^Done on this PC: 1 low-spec change, 2 earlier changes not put back\./);
+  const back = await r.call('lowspec:putBack', { recordId: REC });
+  assert.strictEqual(back.ok, true, JSON.stringify(back));
+  assert.ok(back.data.extra.some((x) => /^The undo record for the 2 changes TM Toolset made on this PC at \d\d:\d\d on \d+ \w+ \d{4} is on this PC, and they have not been put back: press \u201cPut everything back\u201d again to undo them\.$/.test(x)), JSON.stringify(back.data.extra));
+  st = (await r.call('lowspec:status')).data;
+  assert.strictEqual(st.waiting.putBack.id, L.REC_A, 'the button is now for the first Apply');
+  res = (await r.call('lowspec:result')).data;
+  assert.strictEqual(res.headline, 'The low-spec changes made last have been put back, but 2 earlier changes have not been put back, so no before-and-after figures are shown.');
+  assert.match(res.sub, /^The undo record for the 2 earlier changes was on this PC when TM Toolset last looked: open Low-spec PC, press Refresh, then \u201cPut everything back\u201d to undo them\. /);
+  assert.match(res.syncroNote, /2 earlier changes not put back: the undo record was on the PC when TM Toolset last looked\./);
+  assert.strictEqual(res.putBack.id, L.REC_A);
+  // The first Apply is put back in part (one row is somebody's who is signed out): the card says what was left, and nothing
+  // goes on saying that its 2 changes have not been put back; the stick's count is what was left.
+  const whole = r.env.putback;
+  r.env.putback = () => ({ ok: true, id: L.REC_A, at: 1, state: 'open', rows: [{ kind: 'fixed', id: 'edge-bg', scope: 'machine', result: 'back', why: '', other: false }, { kind: 'app', app: 'copilot', result: 'left', why: 'signed-out' }], restore: { freq: 'none', systemRestore: 'none' }, saved: true });
+  const part = await r.call('lowspec:putBack', { recordId: L.REC_A });
+  assert.strictEqual(part.ok, true, JSON.stringify(part));
+  assert.match(part.data.headline, /^1 setting put back\. 1 left as it is\.$/);
+  assert.doesNotMatch(JSON.stringify(part.data), /2 changes|have not been put back/);
+  st = (await r.call('lowspec:status')).data;
+  assert.deepStrictEqual(st.earlier, { changes: 1, lost: 0 });
+  assert.match(st.applied.line, /The undo record for the change TM Toolset made on this PC at \d\d:\d\d on \d+ \w+ \d{4} is on this PC, and it has not been put back: press \u201cPut everything back\u201d again to undo it\.$/);
+  assert.strictEqual(st.waiting.putBack.id, L.REC_A);
+  assert.strictEqual((await r.call('lowspec:result')).data.headline, 'The low-spec changes made last have been put back, but 1 earlier change has not been put back, so no before-and-after figures are shown.');
+  r.env.putback = whole;
+  // The first Apply is put back as well: its note goes from the stick, and now the run is put back.
+  const back2 = await r.call('lowspec:putBack', { recordId: L.REC_A });
+  assert.strictEqual(back2.ok, true, JSON.stringify(back2));
+  st = (await r.call('lowspec:status')).data;
+  assert.deepStrictEqual(st.earlier, { changes: 0, lost: 0 });
+  assert.deepStrictEqual(JSON.parse(r.file()).pcs['pc-one'].earlier, []);
+  res = (await r.call('lowspec:result')).data;
+  assert.strictEqual(res.headline, 'The low-spec changes have been put back, so no before-and-after figures are shown.');
+  assert.doesNotMatch(res.syncroNote, /earlier/);
+});
+
+test('7. the checker\u2019s sequence on the real script: Apply, the undo folder removed, a second Apply, put back: the first Apply\u2019s two settings stay changed, and every line says so', { skip }, async () => {
+  const { o, at, faults } = await wholeRun('two-removed/off/False');
+  assert.deepStrictEqual(faults, []);
+  const s = at('step 8 (pb:B)');
+  const i = o.steps.findIndex((x) => x.op === 'pb:B');
+  assert.strictEqual(o.steps[i].a.state, 'back', 'the second Apply is put back whole');
+  const edge = (snap) => snap.split('\n').filter((l) => /\\edge :: /.test(l)).join('\n');
+  assert.notStrictEqual(edge(o.steps[i].t.snap), edge(o.v0), 'and the first Apply\u2019s Edge setting is still changed');
+  assert.ok(s.w.reply.some((x) => /^The undo record for the 2 changes TM Toolset made on this PC at .* can no longer be found on this PC/.test(x)), 'the put back card');
+  assert.ok(s.w.extra.result.includes('The low-spec changes made last have been put back, but 2 earlier changes could not be put back, so no before-and-after figures are shown.'), s.w.extra.result.join(' | '));
+  assert.match(s.w.extra.result.join('\n'), /Low-spec PC: 1 change made\. Later put back: 1 put back, 0 left as they are\. 2 earlier changes could not be put back: /);
+  assert.doesNotMatch(s.all, /The low-spec changes have been put back/);
+  assert.match(at('step 11 (restart)').w.status[0], /TM Toolset has no note of putting back the 2 changes it made on this PC at \d\d:\d\d on .*, and when it last looked the undo record for them could not be used\./);
+});
+
+test('8. a record that is damaged, or not administrators-only: the line says \u201cPut everything back\u201d will not use it, and the button is not held out for it (it was); once the folder is put right, it is offered again', { skip }, async () => {
+  for (const fate of ['garbage', 'theirs']) {
+    const { at, faults } = await wholeRun('out-' + fate + '/off/False');
+    assert.deepStrictEqual(faults, []);
+    const s = at('step 8 (list)');
+    assert.match(s.w.status[0], /so \u201cPut everything back\u201d will not use it\./);
+    assert.strictEqual(s.w.offeredId, '', fate);
+    if (fate === 'theirs') assert.notStrictEqual(at('step 13 (list)').w.offeredId, '', 'offered again once the folder is an administrator\u2019s own');
+  }
+});
+
+test('8. the check after a restart could not read the record; once Refresh has read it whole, the note no longer says it could not be read', { skip }, async () => {
+  const { at, faults } = await wholeRun('out-theirs/on/False');
+  assert.deepStrictEqual(faults, []);
+  assert.deepStrictEqual(at('step 11 (list)').w.extra.note, ['The undo record on this PC could not be read, so this was not checked, and who is signed in was not checked either.']);
+  assert.deepStrictEqual(at('step 13 (list)').w.extra.note, ['Checked after the restart']);
+});
+
+test('8. the undo record lost after the restore point was made, System Restore asked to go off again and Windows will not say: the restore point is named only \u201cif Windows still has it\u201d (it has gone)', { skip }, async () => {
+  const { o, w } = await oneCase('lost', 'off/ok/ok/nullAfterOff/ok/ok/none/ok/ok/full4');
+  assert.strictEqual(o.a.restore.made, true);
+  assert.strictEqual(o.t1.mine, 0, 'System Restore went off, and the restore point with it');
+  assert.match(w.reply[0], /A System Restore point had already been made\. It can be used only if Windows still has it\./);
+  assert.doesNotMatch(w.reply[0], /The System Restore point had already been made\./);
+});
+
+test('8. \u201cUndo record started on this PC, before anything is changed\u201d is logged only when the script says so, and by then the record is saved and nothing is written', { skip }, async () => {
+  const { o, w } = await oneCase('sr', 'off/ok/ok/nullOnce/ok/ok/d0/ok/refused');
+  const step = o.steps.find((x) => x.c === 'record');
+  assert.deepStrictEqual([step.pure, step.saves >= 1], [true, true]);
+  assert.ok(w.log.includes('Undo record started on this PC, before anything is changed'));
+  // A script that never says it: main does not say it either.
+  const r = rig({ env: { applyOwnSteps: true, applySteps: [] } });
+  await r.call('lowspec:list');
+  const n = r.seen.events.length;
+  await r.call('lowspec:apply', { ids: ['edge-bg'], restorePoint: false });
+  await tickImm();
+  assert.deepStrictEqual(r.seen.events.slice(n).filter((e) => e.payload && e.payload.type === 'apply' && e.payload.line && /Undo record started/.test(e.payload.line.text)), []);
+});
+
+test('9. housekeeping: the temporary folders a test process makes (helpers.js, sweep-lib.js) are gone when it ends, however it ends, and no other folder is touched', () => {
+  const { execFileSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const code = [
+    "const fs = require('node:fs'), os = require('node:os'), path = require('node:path');",
+    "const H = require('./helpers');",
+    "const a = H.tmpDir(); fs.mkdirSync(path.join(a, 'deep', 'er'), { recursive: true }); fs.writeFileSync(path.join(a, 'deep', 'er', 'x.txt'), 'x');",
+    "const b = H.made(fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ls-sweep-')));",
+    "const c = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ls-other-'));",   // not one of the helpers' own
+    "process.stdout.write(JSON.stringify([a, b, c]));",
+    "if (process.argv[1] === 'throw') throw new Error('made up');",
+    "if (process.argv[1] === 'exit') process.exit(3);",
+  ].join('\n');
+  for (const how of ['end', 'exit', 'throw']) {
+    let out = '';
+    try { out = execFileSync(process.execPath, ['-e', code, how], { cwd: __dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { out = String(e.stdout || ''); }
+    const [a, b, c] = JSON.parse(out);
+    try {
+      assert.ok(/tm-ls-/.test(a) && /tm-ls-sweep-/.test(b));
+      assert.deepStrictEqual([fs.existsSync(a), fs.existsSync(b)], [false, false], how + ': the folders that process made are removed');
+      assert.strictEqual(fs.existsSync(c), true, how + ': a folder the helpers did not make is left alone');
+    } finally { for (const d of [a, b, c]) fs.rmSync(d, { recursive: true, force: true }); }
+  }
+  // sweep-lib.js makes its work folder through the same list.
+  assert.match(fs.readFileSync(require('node:path').join(__dirname, 'sweep-lib.js'), 'utf8'), /return made\(fs\.mkdtempSync\(path\.join\(base, 'tm-ls-sweep-'\)\)\);/);
 });

@@ -23,6 +23,12 @@
 #               copy left, crowded out by others, already put back): what the
 #               script reads of it, a second Apply made in that state, and what
 #               becomes of it when the state has passed
+#   -Kind seq   whole runs, step by step: an Apply, a put back with the person
+#               signed out, the undo folder removed, damaged or made somebody
+#               else's, a second Apply, restarts, Refresh, and put back again.
+#               After EVERY step: what the script answered, what Windows said,
+#               and the PC's true state at that moment (settings, System
+#               Restore, our restore points, each record's own file)
 param([string]$Script, [string]$Fake, [string]$OutFile, [string]$Kind = 'sr', [int]$Part = 0, [int]$Parts = 1, [string]$Only = '')
 $ErrorActionPreference = 'Stop'
 . $Script -LoadOnly
@@ -42,6 +48,14 @@ $global:Touched = $false; $global:OffAsked = $false; $global:OtherAdded = $false
 function Step($o) {
   $s = [ordered]@{ c = [string]$o.c }
   foreach ($k in @('id', 'r', 'w', 'e')) { if ($o.Contains($k)) { $s[$k] = [string]$o[$k] } }
+  # "Undo record started, before anything is changed": the truth of it at this
+  # very moment. saves: how many times the record has been saved so far.
+  # pure: nothing has been written to the made-up Windows yet (no value set or
+  # deleted, no key deleted, no System Restore switch, no restore point).
+  if ($s.c -ceq 'record') {
+    $s.saves = [int]$global:FakeSaveN
+    $s.pure = [bool](@($global:FakeLog | Where-Object { $_ -like 'set *' -or $_ -like 'del *' -or $_ -like 'delkey *' -or $_ -like 'sr *' -or $_ -ceq 'rp' }).Count -eq 0)
+  }
   [void]$global:Steps.Add($s)
 }
 function Get-LsSystemRestoreOn {
@@ -316,7 +330,7 @@ if ($Kind -eq 'two') {
     } } }
   }
 }
-if ($Kind -eq 'rec') {
+if ($Kind -eq 'rec' -or $Kind -eq 'seq') {
   # Who owns the folders matters here: the real folder-making code, not the short stand-in.
   function New-LsFolder { & $script:RealNewFolder }
   # ---- every question about the folder and its files is written down (ev) --------
@@ -374,6 +388,8 @@ if ($Kind -eq 'rec') {
   $theirs = @{ owner = $userSid; link = $false; rules = @(@{ sid = $userSid; allow = $true; rights = 2032127 }) }
   # An administrator's own folder that a standard user has been let write to.
   $loose = @{ owner = 'S-1-5-32-544'; link = $false; rules = @(@{ sid = 'S-1-5-32-544'; allow = $true; rights = 2032127 }, @{ sid = 'S-1-5-32-545'; allow = $true; rights = 2032127 }) }
+}
+if ($Kind -eq 'rec') {
   $states = @('intact', 'held', 'garbage', 'cut', 'edited', 'file-removed', 'folder-removed', 'parent-removed', 'folder-theirs', 'folder-theirs-gone', 'parent-theirs', 'folder-loose', 'file-theirs', 'folder-nolist', 'folder-nosay', 'spare-good', 'spare-bad', 'spare-held', 'many', 'crowd', 'closed')
   foreach ($state in $states) {
     $n++
@@ -450,7 +466,7 @@ if ($Kind -eq 'rec') {
     $o.read = [string]$rd.error; $o.readEv = (Take-Ev)
     $o.unchanged = ((Snap) -ceq $v1)
     # ---- a second Apply, made while the first record is in this state
-    $global:Steps.Clear()
+    $global:Steps.Clear(); $global:FakeLog.Clear(); $global:FakeSaveN = 0
     $b = $null
     try { $b = Invoke-LsApply (Plan @($widgets, $effects) $false) (Ctx 0) } catch { $o.threw = [string]$_ }
     $o.a = $b; $o.steps = (Take-Steps); [void](Take-Ev)
@@ -486,6 +502,113 @@ if ($Kind -eq 'rec') {
     $sw.WriteLine((ConvertTo-Json -InputObject $o -Depth 9 -Compress))
     if (Test-Path -LiteralPath (Split-Path -Parent $global:FakeDir)) { Remove-Item -LiteralPath (Split-Path -Parent $global:FakeDir) -Recurse -Force }
   }
+}
+if ($Kind -eq 'seq') {
+  $script:IdA = ''; $script:IdB = ''; $script:Saved = @{}; $script:SignedOut = $false
+  # The truth of one record's own file at this moment, whatever is said of it.
+  function Seq-Rec([string]$Id) {
+    if ($Id -eq '') { return $null }
+    $file = Join-Path $global:FakeDir ($Id + '.json')
+    $t = [ordered]@{ file = [bool]([System.IO.File]::Exists($file)); spare = [bool]([System.IO.File]::Exists($file + '.new') -or [System.IO.File]::Exists($file + '.old')); same = $false; held = $false; trusted = [bool]($global:FakeSec.Count -eq 0); closed = $false }
+    if ($t.file) {
+      $txt = ''
+      try { $txt = [System.IO.File]::ReadAllText($file) } catch { }
+      $t.same = [bool]($script:Saved.ContainsKey($Id) -and ($txt -ceq $script:Saved[$Id]))
+      $t.closed = [bool]($t.same -and $txt.Contains('"state":"back"'))
+    }
+    return $t
+  }
+  # What the script last wrote of a record (after an Apply or a put back that answered).
+  function Seq-Note([string]$Id) {
+    $file = Join-Path $global:FakeDir ($Id + '.json')
+    if ([System.IO.File]::Exists($file)) { $script:Saved[$Id] = [System.IO.File]::ReadAllText($file) }
+  }
+  # One step, written down: the answer, what Windows said during it, the truth
+  # afterwards, what a list read now would hand main (with what Windows said for
+  # it), and what the script would say of each record if asked for it by name.
+  function Seq-Step([string]$Op, $A, $Stp) {
+    $st = [ordered]@{ op = $Op; a = $A; steps = $Stp; ev = (Take-Ev) }
+    $st.t = [ordered]@{ sr = [bool]$global:FakeSrOn; mine = [int]$global:FakePoints.mine; other = [int]$global:FakePoints.other; freq = (FreqText); snap = (Snap); keys = (Fake-KeyList); out = [bool]$script:SignedOut }
+    $st.recA = (Seq-Rec $script:IdA); $st.recB = (Seq-Rec $script:IdB)
+    $st.idA = $script:IdA; $st.idB = $script:IdB
+    $st.store = (Store-Out); $st.listEv = (Take-Ev)
+    $st.readA = ''; $st.readEvA = @(); $st.readB = ''; $st.readEvB = @()
+    if ($script:IdA -ne '') { $st.readA = [string](Read-LsRecord $script:IdA).error; $st.readEvA = (Take-Ev) }
+    if ($script:IdB -ne '') { $st.readB = [string](Read-LsRecord $script:IdB).error; $st.readEvB = (Take-Ev) }
+    return $st
+  }
+  function Seq-Apply($Rows, $Rp, $Sec) {
+    $global:Steps.Clear(); $global:FakeLog.Clear(); $global:FakeSaveN = 0
+    $b = $null
+    try { $b = Invoke-LsApply (Plan $Rows $Rp) (Ctx $Sec) } catch { $b = $null }
+    return $b
+  }
+  $scenarios = @()
+  foreach ($fate in @('keep', 'removed', 'garbage', 'theirs')) {
+    # An Apply; put back while the person it was made for is signed out (a row is
+    # left, the record stays open; System Restore goes off again where TM Toolset
+    # switched it on, and the restore point with it); then the undo folder's fate.
+    $ops = @('applyA', 'list', 'signout', 'pb:A', 'signin')
+    if ($fate -ne 'keep') { $ops += ('folder:' + $fate) }
+    $ops += @('status', 'list', 'pb:A', 'restart', 'list')
+    if ($fate -eq 'theirs') { $ops += @('folder:right', 'list', 'pb:A', 'list') }
+    $scenarios += @{ name = ('out-' + $fate); ops = $ops }
+    # Two Applies with the undo folder's fate in between; the second is put
+    # back, then the first is asked for.
+    $ops = @('applyA')
+    if ($fate -ne 'keep') { $ops += ('folder:' + $fate) }
+    $ops += @('list', 'applyB', 'status', 'restart', 'list', 'pb:B', 'list', 'pb:A', 'restart', 'list')
+    if ($fate -eq 'theirs') { $ops += @('folder:right', 'list', 'pb:A', 'list') }
+    $scenarios += @{ name = ('two-' + $fate); ops = $ops }
+  }
+  # The folder goes between the Applies and nothing is read in between (no Refresh before the second Apply).
+  $scenarios += @{ name = 'two-removed-unread'; ops = @('applyA', 'list', 'folder:removed', 'applyB', 'restart', 'pb:B', 'list', 'restart') }
+  # An Apply that Windows never answers, though its undo record was started and its changes made.
+  $scenarios += @{ name = 'silent'; ops = @('applyA-silent', 'list', 'pb:A', 'list') }
+  foreach ($sc in $scenarios) { foreach ($sr0 in @('off', 'on')) { foreach ($rp in @($true, $false)) {
+    $n++
+    $key = $sc.name + '/' + $sr0 + '/' + $rp
+    if (Skip-Case $key) { continue }
+    New-Pc
+    $global:FakeSec = @{}; $global:RecNoSay = ''; $global:RecNoList = $false
+    $global:FakeDir = Join-Path (Join-Path $baseDir ('q' + $n)) 'lowspec'
+    if ($sr0 -eq 'off') { $global:FakeSrOn = $false; $global:FakePoints = @{ ok = $true; mine = 0; other = 0 } }
+    Fake-MakeKey 'HKU' $sid
+    Fake-MakeKey 'HKU' ($sid + '\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced')
+    Fake-Put 'HKU' ($sid + '\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize') 'EnableTransparency' @{ t = 'dword'; d = 1 }
+    Fake-Put 'HKU' ($sid + '\Control Panel\Desktop\WindowMetrics') 'MinAnimate' @{ t = 'sz'; d = '1' }
+    Fake-Put 'HKU' ($sid + '\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced') 'TaskbarAnimations' @{ t = 'dword'; d = 1 }
+    $script:IdA = ''; $script:IdB = ''; $script:Saved = @{}; $script:SignedOut = $false
+    $hive = $null
+    $v0 = Snap
+    $store0 = (Store-Out); $store0Ev = (Take-Ev)
+    $o = [ordered]@{ kind = 'seq'; key = $key; name = $sc.name; sr0 = $sr0; rp = $rp; v0 = $v0; keys0 = (Fake-KeyList); store0 = $store0; store0Ev = $store0Ev
+      t0 = [ordered]@{ sr = [bool]$global:FakeSrOn; freq = (FreqText); other = [int]$global:FakePoints.other; snap = $v0 }; steps = @() }
+    $global:Ev.Clear(); $global:Steps.Clear()
+    foreach ($op in $sc.ops) {
+      $a = $null; $stp = @(); $skip = $false; $pre = Snap; $keysPre = Fake-KeyList
+      if ($op -eq 'applyA' -or $op -eq 'applyA-silent') {
+        $a = Seq-Apply @($edge, $effects) $rp -100; $stp = (Take-Steps)
+        if ($null -ne $a -and $a.record) { $script:IdA = [string]$a.record; Seq-Note $script:IdA }
+      } elseif ($op -eq 'applyB') {
+        $a = Seq-Apply @($widgets) $false 0; $stp = (Take-Steps)
+        if ($null -ne $a -and $a.record) { $script:IdB = [string]$a.record; Seq-Note $script:IdB }
+      } elseif ($op -eq 'signout') { $hive = Fake-SignOut; $script:SignedOut = $true }
+      elseif ($op -eq 'signin') { Fake-SignIn $hive; $script:SignedOut = $false }
+      elseif ($op -eq 'pb:A') { if ($script:IdA -eq '') { $skip = $true } else { $a = PutBack $script:IdA; if ($a.ok) { Seq-Note $script:IdA } } }
+      elseif ($op -eq 'pb:B') { if ($script:IdB -eq '') { $skip = $true } else { $a = PutBack $script:IdB; if ($a.ok) { Seq-Note $script:IdB } } }
+      elseif ($op -eq 'folder:removed') { if (Test-Path -LiteralPath $global:FakeDir) { Remove-Item -LiteralPath $global:FakeDir -Recurse -Force } }
+      elseif ($op -eq 'folder:garbage') { [System.IO.File]::WriteAllText((Join-Path $global:FakeDir ($script:IdA + '.json')), '{ not a record') }
+      elseif ($op -eq 'folder:theirs') { $global:FakeSec[$global:FakeDir] = $theirs }
+      elseif ($op -eq 'folder:right') { $global:FakeSec = @{} }
+      if ($skip) { continue }
+      $s1 = Seq-Step $op $a $stp
+      $s1.pre = $pre; $s1.keysPre = $keysPre
+      $o.steps += $s1
+    }
+    $sw.WriteLine((ConvertTo-Json -InputObject $o -Depth 10 -Compress))
+    if (Test-Path -LiteralPath (Split-Path -Parent $global:FakeDir)) { Remove-Item -LiteralPath (Split-Path -Parent $global:FakeDir) -Recurse -Force }
+  } } }
 }
 $sw.Close()
 '@@DONE@@ ' + $n

@@ -12,8 +12,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { SCRIPT, FAKE, PWSH } = require('./helpers');
-const { rig, restarted, REC, MIN } = require('./ipc-rig');
+const { SCRIPT, FAKE, PWSH, LS, made } = require('./helpers');
+const { rig, read, restarted, REC, MIN } = require('./ipc-rig');
 const TABLE = require('./said-table');
 
 const DRIVER = path.join(__dirname, 'sweep.ps1');
@@ -27,7 +27,8 @@ const tick = async (n) => { for (let i = 0; i < (n || 6); i++) await new Promise
 function workDir() {
   let base = os.tmpdir();
   try { fs.accessSync('/dev/shm', fs.constants.W_OK); if (fs.statSync('/dev/shm').isDirectory()) base = '/dev/shm'; } catch { /* the usual folder */ }
-  return fs.mkdtempSync(path.join(base, 'tm-ls-sweep-'));
+  // (removed when the slice is done; and, should the process end first, when it ends: helpers.js made)
+  return made(fs.mkdtempSync(path.join(base, 'tm-ls-sweep-')));
 }
 
 // Run one slice of a sweep. -> its cases, in order.
@@ -69,6 +70,8 @@ function replyTexts(res) {
   out.push(d.stillOpenNote, d.savedNote);
   return out.filter((s) => typeof s === 'string' && s);
 }
+// The script's progress lines as main is sent them (what the sweep adds for the table is left out).
+const plainSteps = (steps) => (steps || []).map((x) => { const c = { c: x.c }; for (const k of ['id', 'r', 'w', 'e']) if (k in x) c[k] = x[k]; return c; });
 const logLines = (r, from) => r.seen.events.slice(from).filter((e) => e.payload && e.payload.type === 'apply' && e.payload.line).map((e) => e.payload.line.text);
 
 // What the technician is shown for an Apply that the script answered with o.a:
@@ -78,6 +81,8 @@ const logLines = (r, from) => r.seen.events.slice(from).filter((e) => e.payload 
 async function applyWords(o, open, earlier) {
   const r = rig({ env: { restoreOn: o.t0.sr } });
   let list = (await r.call('lowspec:list')).data;
+  // From here on the progress lines are the script's own: nothing is added for it.
+  const own = () => { r.env.applyOwnSteps = true; };
   if (earlier) {
     // The first Apply, as the stand-in answers it: three changes, their record on the PC.
     r.env.record = REC_A;
@@ -91,7 +96,8 @@ async function applyWords(o, open, earlier) {
   const ids = o.ids.filter((i) => have.has(i));
   if (ids.length !== o.ids.length) throw new Error('a row of the sweep is not in the list: ' + o.ids.join(','));
   r.env.record = REC;
-  r.env.applySteps = (o.steps || []).filter((s) => s.c !== 'record');
+  own();
+  r.env.applySteps = plainSteps(o.steps);
   r.env.applyRaw = (plan, t) => {
     const recs = [];
     if (open) recs.push({ id: REC, at: Math.floor(t / 1000), state: 'open', rows: (o.t1.rec && o.t1.rec.rows) || 0 });
@@ -152,7 +158,7 @@ const linesOf = (snap, id) => String(snap || '').split('\n').filter((l) => ROW_R
 // x: { base, original } (snapshots: before this Apply, and before anything of
 // ours), recordOpen, and for the two-Apply sweep earlierThere / earlierGone / earlierLeft.
 function facts(o, evAll, phase, t, x) {
-  const f = Object.assign({ kind: o.kind, key: o.key, ev: evAll, phase, t0: o.t0, t }, x);
+  const f = Object.assign({ kind: o.kind, key: o.key, ev: evAll, phase, t0: o.t0, t, steps: o.steps }, x);
   // What Windows first said of System Restore, before anything was asked of it.
   const firstSw = evAll.findIndex((e) => e.startsWith('sw:') || e.startsWith('rp:'));
   const head = firstSw < 0 ? evAll : evAll.slice(0, firstSw);
@@ -198,33 +204,53 @@ function facts(o, evAll, phase, t, x) {
 }
 
 // Hold the words of one moment to the table. -> what is wrong with them ([] when nothing is).
+// words: { reply, log, status } and, in the whole-run sweep, extra: { card, note, result } (what
+// else is on screen at that moment); offered / offeredId: whether "Put everything back" is offered
+// now, and for which record. words.pick(matched, group, f) -> the facts for one sentence (which
+// record it speaks of), or { now, then }: the facts now, and those of the action whose card it stands on.
 function judge(words, f, where) {
   const out = [];
   const all = [].concat(words.reply, words.log, words.status);
   // The line the status keeps speaks of the Apply the stick has noted, which
   // after a failed second Apply is the earlier one: its own record is what counts.
   const fStatus = words.statusOpen === undefined ? f : Object.assign({}, f, { recordOpen: words.statusOpen });
-  for (const text of all) {
-    let rest = text;
-    const ff = words.status.includes(text) && !words.reply.includes(text) ? fStatus : f;
-    for (const row of TABLE.SAID) {
-      const re = new RegExp(row.re.source, row.re.flags.includes('g') ? row.re.flags : row.re.flags + 'g');
-      if (!re.test(rest)) continue;
-      rest = rest.replace(re, ' ');
-      for (const need of row.needs) {
-        const fact = TABLE.FACTS[need];
-        if (!fact) { out.push(where + ': the table names a fact it does not define: ' + need); continue }
-        if (!fact.test(ff)) out.push(where + ': said without ' + need + ' (' + fact.text + '): \u201c' + row.name + '\u201d');
+  const groups = [['reply', words.reply], ['log', words.log], ['status', words.status]];
+  for (const g of Object.keys(words.extra || {})) groups.push([g, words.extra[g]]);
+  for (const [group, list] of groups) {
+    const at = where + (group === 'reply' || group === 'log' || group === 'status' ? '' : ' [' + group + ']');
+    for (const text of list) {
+      let rest = text;
+      const base = group === 'status' && !words.reply.includes(text) ? fStatus : f;
+      for (const row of TABLE.SAID) {
+        const re = new RegExp(row.re.source, row.re.flags.includes('g') ? row.re.flags : row.re.flags + 'g');
+        if (!re.test(rest)) continue;
+        re.lastIndex = 0;
+        rest = rest.replace(re, (m) => {
+          const ff = words.pick ? words.pick(m, group, base) : base;
+          for (const need of row.needs) {
+            const fact = TABLE.FACTS[need];
+            if (!fact) { out.push(at + ': the table names a fact it does not define: ' + need); continue; }
+            const fx = ff && ff.now && ff.then ? (fact.now ? ff.now : ff.then) : ff;
+            if (!fact.test(fx, words, m)) out.push(at + ': said without ' + need + ' (' + fact.text + '): \u201c' + row.name + '\u201d');
+          }
+          return ' ';
+        });
       }
+      // Nothing on these subjects may be said that the table does not know.
+      const left = TABLE.CLAIM.exec(rest);
+      if (left) out.push(at + ': a sentence the table does not hold (\u201c' + left[0] + '\u201d): ' + rest.replace(/\s+/g, ' ').trim().slice(0, 300));
     }
-    // Nothing on these subjects may be said that the table does not know.
-    const left = TABLE.CLAIM.exec(rest);
-    if (left) out.push(where + ': a sentence the table does not hold (\u201c' + left[0] + '\u201d): ' + rest.replace(/\s+/g, ' ').trim().slice(0, 300));
   }
-  // What MUST be said.
+  // What MUST be said, and what must never be.
   const joined = all.join(' \n ');
+  const screen = [].concat(...groups.map((g) => g[1])).join(' \n ');
+  const fm = words.mustF || f;
   for (const row of TABLE.MUST) {
-    if (row.when(f, words) && !(row.re && row.re.test(row.where === 'reply' ? words.reply.join(' \n ') : joined))) out.push(where + ': not said: ' + row.name);
+    // (act: about an Apply or a put back that has just answered; sr: about System Restore as it was before the run)
+    if ((row.act && words.quiet) || (row.sr && words.noSr)) continue;
+    if (row.never) { if (row.when(fm, words) && row.never.test(screen)) out.push(where + ': said, and must not be: ' + row.name); continue; }
+    const hay = row.where === 'reply' ? words.reply.join(' \n ') : row.where === 'screen' ? screen : row.where ? ((words.extra || {})[row.where] || []).join(' \n ') : joined;
+    if (row.when(fm, words) && !(row.re && row.re.test(hay))) out.push(where + ': not said: ' + row.name);
   }
   return out;
 }
@@ -260,7 +286,7 @@ const readAnswer = (o) => (o.read ? { ok: false, error: 'record', why: o.read } 
 async function seen(r) {
   await tick();
   const st = (await r.call('lowspec:status')).data;
-  return { st, line: st.applied && typeof st.applied.line === 'string' ? [st.applied.line] : [], offered: !!(st.waiting && st.waiting.putBack) };
+  return { st, line: st.applied && typeof st.applied.line === 'string' ? [st.applied.line] : [], offered: !!(st.waiting && st.waiting.putBack), offeredId: st.waiting && st.waiting.putBack ? st.waiting.putBack.id : '' };
 }
 // -> [{ where, words, ev, truth, x }]: every moment main speaks at, for this case and this variant.
 async function recMoments(o, v) {
@@ -272,7 +298,7 @@ async function recMoments(o, v) {
   setList(r, o, o.list);
   let lst = (await r.call('lowspec:list')).data;
   let s1 = await seen(r);
-  out.push(A(o.truth, o.listEv, { where: 'after Refresh', words: { ok: true, reply: [], log: [], status: s1.line, offered: s1.offered || !!(lst && lst.putBack) } }));
+  out.push(A(o.truth, o.listEv, { where: 'after Refresh', words: { ok: true, reply: [], log: [], status: s1.line, offered: s1.offered || !!(lst && lst.putBack), offeredId: s1.offeredId || (lst && lst.putBack ? lst.putBack.id : '') } }));
   // 2. "Put everything back" pressed (the page still has the record's id, offered or not).
   if (ans) {
     r.env.putback = () => ans;
@@ -280,7 +306,7 @@ async function recMoments(o, v) {
     const res = await r.call('lowspec:putBack', { recordId: REC });
     const asked = runsOf(r, 'putback') > n0;
     s1 = await seen(r);
-    out.push(A(o.truth, o.listEv.concat(asked ? o.readEv : []), { where: 'put back pressed after Refresh', words: { ok: res.ok, reply: replyTexts(res), log: [], status: s1.line, offered: s1.offered, asked } }));
+    out.push(A(o.truth, o.listEv.concat(asked ? o.readEv : []), { where: 'put back pressed after Refresh', words: { ok: res.ok, reply: replyTexts(res), log: [], status: s1.line, offered: s1.offered, offeredId: s1.offeredId, asked } }));
   }
   // 3. Put back pressed, and Windows never answers: main reads the list again (the same state).
   if (!o.truth.closed) {
@@ -299,20 +325,21 @@ async function recMoments(o, v) {
   await r.call('lowspec:status');
   s1 = await seen(r);
   const note = s1.st.effects && typeof s1.st.effects.note === 'string' ? [s1.st.effects.note] : [];
-  out.push(A(o.truth, o.readEv, { where: 'after a restart (no list read yet)', words: { ok: true, reply: note, log: [], status: s1.line, offered: s1.offered } }));
+  out.push(A(o.truth, o.readEv, { where: 'after a restart (no list read yet)', words: { ok: true, reply: note, log: [], status: s1.line, offered: s1.offered, offeredId: s1.offeredId } }));
   if (ans) {
     const n0 = runsOf(r, 'putback');
     const res = await r.call('lowspec:putBack', { recordId: REC });
     const asked = runsOf(r, 'putback') > n0;
     s1 = await seen(r);
-    out.push(A(o.truth, o.readEv, { where: 'put back pressed after a restart', words: { ok: res.ok, reply: replyTexts(res), log: [], status: s1.line, offered: s1.offered, asked } }));
+    out.push(A(o.truth, o.readEv, { where: 'put back pressed after a restart', words: { ok: res.ok, reply: replyTexts(res), log: [], status: s1.line, offered: s1.offered, offeredId: s1.offeredId, asked } }));
   }
   // 5. A second Apply in the state, as the real script answered it; main reads the list again afterwards.
   r = await recRig(v);
   setList(r, o, o.list);
   await r.call('lowspec:list');
   r.env.record = REC_B;
-  r.env.applySteps = (o.steps || []).filter((x) => x.c !== 'record');
+  r.env.applyOwnSteps = true;
+  r.env.applySteps = plainSteps(o.steps);
   r.env.applyRaw = () => { setList(r, o, o.list2); return withRecord(o.a, REC_B); };
   let before = r.seen.events.length;
   let res = await r.call('lowspec:apply', { ids: ['widgets', 'effects'], restorePoint: false });
@@ -320,7 +347,7 @@ async function recMoments(o, v) {
   lst = (await r.call('lowspec:list')).data;
   // The stick's note is of this Apply when it went through with a record, of the first one otherwise.
   const noteIsB = res.ok && !!o.bId;
-  out.push(A(o.truth2, o.list2Ev, { where: 'after a second Apply', second: true, words: { ok: res.ok, reply: replyTexts(res), log: logLines(r, before), status: s1.line, offered: s1.offered || !!(lst && lst.putBack), statusOpen: noteIsB ? o.bOpen : undefined, noteIsB } }));
+  out.push(A(o.truth2, o.list2Ev, { where: 'after a second Apply', second: true, words: { ok: res.ok, reply: replyTexts(res), log: logLines(r, before), status: s1.line, offered: s1.offered || !!(lst && lst.putBack), offeredId: s1.offeredId || (lst && lst.putBack ? lst.putBack.id : ''), statusOpen: noteIsB ? o.bOpen : undefined, noteIsB } }));
   // 6. A second Apply that never answers, and one that stops with an error: main reads the list (nothing was written: the same state).
   for (const kind of ['silent', 'error']) {
     r = await recRig(v);
@@ -337,7 +364,7 @@ async function recMoments(o, v) {
   setList(r, o, o.list3);
   lst = (await r.call('lowspec:list')).data;
   s1 = await seen(r);
-  out.push(A(o.truth3, o.list3Ev, { where: 'after Refresh, once the state had passed', words: { ok: true, reply: [], log: [], status: s1.line, offered: s1.offered || !!(lst && lst.putBack) } }));
+  out.push(A(o.truth3, o.list3Ev, { where: 'after Refresh, once the state had passed', words: { ok: true, reply: [], log: [], status: s1.line, offered: s1.offered || !!(lst && lst.putBack), offeredId: s1.offeredId || (lst && lst.putBack ? lst.putBack.id : '') } }));
   return out;
 }
 // The facts of one such moment (on top of the usual ones, which are about the second Apply's rows).
@@ -353,7 +380,12 @@ function recFacts(o, m, v) {
   f.recordLost = false;
   f.noNew = m.noNew === true;
   // The stand-in first Apply made a restore point when it was asked to; the second Apply was not asked.
-  f.rpMade = !!(v && v.rp) && !(second && m.words.noteIsB);
+  // (The made-up PC of this sweep holds no restore point of ours at all: f.t.mine is 0. So a restore
+  // point may be spoken of here only as the stick's memory of one, "if Windows still has it".)
+  // (after a second Apply that went through, the only restore point still spoken of is the first Apply's, in the sentence about its record)
+  f.rpMade = !!(v && v.rp);
+  // Reading the list or the record changed no setting (so a refused put back wrote nothing).
+  f.pbUnwritten = o.unchanged === true;
   return f;
 }
 function recTruthFaults(o) {
@@ -387,10 +419,259 @@ async function checkRec(part, parts, only) {
   return { cases: cases.length, total, moments, answers: moments, faults };
 }
 
+// ---- the whole-run sweep (kind 'seq') ---------------------------------------------------
+// One case is a whole run on one made-up PC, step by step (o.steps): the REAL
+// script made each Apply and each put back, and after every step sweep.ps1
+// wrote down its answer, what Windows said, and the PC's true state. Here main
+// is walked through the same steps with those answers, on ONE stand-in stick
+// (restarted where the run restarts), and after EVERY step everything it shows
+// - the reply, the log, the status line, the card of the last action, the
+// note after a restart, the result's headline, lines and Syncro note - is held
+// to the table against the PC as it is at that moment.
+const TEXT = require(path.join(LS, 'text'));
+const NO_REC = { file: false, spare: false, same: false, held: false, trusted: true, closed: false };
+const SEQ_LOST = ['gone', 'damaged', 'unsafe'];
+const SEQ_IDS = { A: ['edge-bg', 'effects'], B: ['widgets'] };
+async function seqCase(o, show) {
+  const faults = [];
+  let moments = 0;
+  const RID = { A: REC, B: REC_B };
+  const real = { A: '', B: '' };
+  // The script's own record ids, swapped for the ones the stand-in knows, wherever they stand.
+  const mapS = (v) => { let t = JSON.stringify(v); for (const X of ['A', 'B']) if (real[X]) t = t.split(real[X]).join(RID[X]); return JSON.parse(t); };
+  const setL = (r, st) => { r.env.records = st.records || []; r.env.store = st.store || { folder: 'ok', unread: [], more: false }; };
+  const openRe = (X) => new RegExp('^open:' + RID[X] + '\\.json(?:\\.new|\\.old)?:ok$');
+  let r = rig({ env: { restoreOn: o.t0.sr, applyOwnSteps: true } });
+  await r.call('lowspec:status');
+  await read(r, 'before');
+  setL(r, o.store0);
+  await r.call('lowspec:list');
+  // What is known of each Apply: h.made (it answered with a record), h.rp (a restore point was made for it),
+  // h.fresh (in this run of the app), h.whole (a put back answered that everything went back),
+  // h.seen (what the PC last said for certain of its record, to main), h.clock (the time main shows for it).
+  const H = { A: { ids: SEQ_IDS.A, pre: null, made: false }, B: { ids: SEQ_IDS.B, pre: null, made: false } };
+  const E = { A: [], B: [] };                 // what Windows said the last time main had each record looked for
+  const Tread = { A: NO_REC, B: NO_REC };     // each record's file, as it truly was then
+  const outside = { A: false, B: false };     // the undo folder has been changed from outside since
+  let evAll = [];
+  let noted = null, notedPb = false, srOffTold = false, card = null;
+  let prev = { store: o.store0, listEv: o.store0Ev || [], recA: null, recB: null, t: Object.assign({}, o.t0) };
+  // (whose the folder is, is the same for every record in it)
+  const truthOf = (s, X) => (X === 'A' ? s.recA : s.recB) || Object.assign({}, NO_REC, { trusted: (s.recA || s.recB || NO_REC).trusted });
+  const inPlace = (s, ids) => ids.filter((id) => linesOf(s.t.snap, id) !== linesOf(o.v0, id)).length;
+  // The facts of this moment, as they bear on record X.
+  let applyingX = null;
+  const fOf = (X, s, phase, steps) => {
+    const h = H[X];
+    // An Apply is judged against the PC as it was just before it (its settings, keys, System Restore and
+    // the one-a-day setting), and by what Windows has said since it began; a put back, against how
+    // the PC was before anything of ours.
+    const applying = applyingX === X;
+    const tt = Object.assign({}, s.t, { keys: s.t.keys === (applying && h.keysPre !== undefined ? h.keysPre : o.keys0) });
+    const f = facts({ kind: 'seq', key: o.key, t0: X === 'B' && h.t0 ? h.t0 : o.t0, ids: h.ids, steps: steps || [] }, evAll.slice(h.evFrom || 0), phase, tt, { base: h.pre === null ? o.v0 : h.pre, original: o.v0 });
+    f.seq = true; f.rec = true; f.X = X; f.id = RID[X]; f.E = E[X]; f.hist = h;
+    // (between a change made to the undo folder from outside and the next time main has it read, a
+    // sentence about the record stands on the last reading: judged against the file as it was then)
+    f.T = outside[X] ? Tread[X] : truthOf(s, X);
+    f.aRead = f.E.some((e) => openRe(X).test(e));
+    f.aOpen = !!((f.T.file || f.T.spare) && f.T.same && !f.T.closed && f.aRead);
+    f.recordOpen = f.aOpen;
+    f.recordSaved = !!((f.T.file || f.T.spare) && f.T.same && f.aRead);
+    f.recordLost = false; f.noNew = false;
+    f.recordWas = h.made === true;
+    f.rpMade = h.rp === true; f.rpFresh = h.rp === true && h.fresh === true; f.srOffTold = srOffTold;
+    f.aReadNow = phase.some((e) => openRe(X).test(e));
+    f.personOut = s.t.out === true;
+    f.pbUnwritten = s.pre === s.t.snap && prev.t.sr === s.t.sr && prev.t.freq === s.t.freq;
+    const other = X === 'A' ? 'B' : 'A';
+    const early = noted && H[other].made && !H[other].whole && other !== noted ? other : null;
+    f.other = noted === X && early ? H[early] : noted && noted !== X && H[X].made && !H[X].whole ? H[X] : null;
+    const earlyIds = noted ? ['A', 'B'].filter((Y) => Y !== noted && H[Y].made).reduce((l, Y) => l.concat(H[Y].ids), []) : [];
+    f.inPlace = { all: inPlace(s, [].concat(H.A.made ? H.A.ids : [], H.B.made ? H.B.ids : [])), noted: noted ? inPlace(s, H[noted].ids) : 0, earlier: inPlace(s, earlyIds) };
+    f.notedPb = notedPb; f.notedWhole = !!(noted && H[noted].whole); f.notedNone = noted === null;
+    return f;
+  };
+  // What the PC said for certain of record X, the last time main had it looked for.
+  const sawOf = (X, s) => {
+    const f = fOf(X, s, [], []);
+    if (f.aOpen) return 'open';
+    if (f.T.closed && f.aRead) return 'back';
+    for (const k of SEQ_LOST) if (TABLE.FACTS['earlier.' + k].test(f)) return k;
+    return '';
+  };
+  const lookedAt = (Xs, ev, s, truthStep) => {
+    for (const X of Xs) {
+      E[X] = ev; Tread[X] = truthOf(truthStep || s, X); outside[X] = false;
+      if (!H[X].made) continue;
+      const saw = sawOf(X, truthStep || s);
+      if (saw) H[X].seen = saw;
+    }
+  };
+  let n = 0;
+  for (const s0 of o.steps) {
+    n++;
+    real.A = s0.idA || real.A; real.B = s0.idB || real.B;
+    const s = mapS(s0);
+    const op = s.op;
+    await r.clock.advance(7 * MIN);
+    // (after a restart main starts the after reading by itself; this run is not about readings, so it is stopped)
+    await r.call('lowspec:stopReading');
+    r.env.restoreOn = prev.t.sr;
+    const runs0 = r.seen.runs.length;
+    let res = null, reply = [], log = [], opX = null, asked, phase = [], steps = [];
+    applyingX = null;
+    if (op.startsWith('apply')) {
+      opX = op === 'applyB' ? 'B' : 'A';
+      applyingX = opX;
+      const h = H[opX];
+      h.pre = s.pre; h.keysPre = s.keysPre; h.t0 = { sr: prev.t.sr, freq: prev.t.freq, other: prev.t.other }; h.evFrom = opX === 'B' ? evAll.length : 0;
+      steps = s.steps || [];
+      setL(r, prev.store);
+      r.env.record = RID[opX];
+      r.env.applySteps = plainSteps(steps);
+      r.env.onApply = () => { setL(r, s.store); r.env.restoreOn = s.t.sr; };
+      if (op.endsWith('-silent')) { r.env.applyNoAnswer = 'silent'; r.env.applyRaw = null; } else { r.env.applyNoAnswer = ''; r.env.applyRaw = () => s.a; }
+      const before = r.seen.events.length;
+      const t = r.clock.now();
+      res = await r.call('lowspec:apply', { ids: h.ids, restorePoint: opX === 'A' ? o.rp === true : false });
+      await tick();
+      reply = replyTexts(res); log = logLines(r, before);
+      r.env.onApply = null; r.env.applyNoAnswer = ''; r.env.applyRaw = null;
+      h.made = !!(s.a && s.a.record); h.rp = !!(s.a && s.a.restore && s.a.restore.made === true); h.fresh = true; h.whole = false; h.seen = ''; h.clock = TEXT.clock(t);
+      phase = s.ev; evAll = evAll.concat(s.ev);
+      const runs = r.seen.runs.slice(runs0);
+      const at = runs.indexOf('apply');
+      const listedBefore = at > 0 && runs.slice(0, at).includes('list');
+      const listedAfter = at >= 0 && runs.slice(at + 1).includes('list');
+      const Y = opX === 'A' ? 'B' : 'A';
+      if (listedBefore) lookedAt([Y], prev.listEv, s, prev);
+      lookedAt([opX], (listedBefore ? prev.listEv : []).concat(s.ev, listedAfter ? s.listEv : []), s);
+      if (listedAfter) lookedAt([Y], s.listEv, s);
+      if (res.ok && h.made) { noted = opX; notedPb = false; }
+      card = res.ok ? { X: opX, then: null } : null;
+    } else if (op.startsWith('pb:')) {
+      opX = op.slice(3);
+      setL(r, prev.store);
+      r.env.putback = () => { setL(r, s.store); return s.a; };
+      const n0 = runsOf(r, 'putback');
+      res = await r.call('lowspec:putBack', { recordId: RID[opX] });
+      asked = runsOf(r, 'putback') > n0;
+      setL(r, s.store);
+      await tick();
+      reply = replyTexts(res);
+      // (the made-up PC is as the real script left it: main must have asked for what the script did)
+      if (!asked && s.a && s.a.ok) faults.push('REPLAY, step ' + n + ' (' + op + '): the script put the record back on the made-up PC, and main refused the same press without asking it');
+      if (asked) {
+        phase = s.ev; evAll = evAll.concat(s.ev);
+        const listedAfter = r.seen.runs.slice(runs0).includes('list');
+        lookedAt([opX], s.ev.concat(listedAfter ? s.listEv : []), s);
+        if (listedAfter) lookedAt([opX === 'A' ? 'B' : 'A'], s.listEv, s);
+        if (s.a && s.a.ok) {
+          if (s.a.state !== 'open') H[opX].whole = true;
+          if (opX === noted) notedPb = true;
+          if (s.a.restore && ['back', 'already'].includes(s.a.restore.systemRestore)) srOffTold = true;
+        }
+      }
+      if (res.ok) card = { X: opX, then: null };
+    } else if (op === 'list') {
+      setL(r, s.store);
+      const lr = await r.call('lowspec:list');
+      if (!lr.ok) faults.push('REPLAY, step ' + n + ' (list): refused: ' + lr.error);
+      lookedAt(['A', 'B'], s.listEv, s);
+    } else if (op === 'restart') {
+      setL(r, s.store);
+      const why = noted ? s['read' + noted] : '';
+      r = restarted(r, { checkRaw: why ? () => ({ ok: false, error: 'record', why }) : null, putback: null, restoreOn: s.t.sr });
+      // (a new run of the app: nothing has been read of the PC yet)
+      E.A = []; E.B = []; outside.A = false; outside.B = false; H.A.fresh = false; H.B.fresh = false; card = null;
+      await r.call('lowspec:status');
+      await tick();
+      await r.call('lowspec:stopReading');
+      // (the check after the restart looked for the noted record by name)
+      if (noted && runsOf(r, 'check') > 0) lookedAt([noted], s['readEv' + noted] || [], s);
+    } else if (op.startsWith('folder:')) {
+      outside.A = true; outside.B = true;
+    }
+    r.env.restoreOn = s.t.sr;
+    // ---- everything on screen now
+    // (the check after a restart, whenever main makes it, is told what the record truly reads as now)
+    const whyNow = noted ? s['read' + noted] : '';
+    r.env.checkRaw = whyNow ? () => ({ ok: false, error: 'record', why: whyNow }) : null;
+    const checks0 = runsOf(r, 'check');
+    await tick();
+    await r.call('lowspec:status');
+    await tick();
+    await r.call('lowspec:stopReading');
+    if (noted && runsOf(r, 'check') > checks0) lookedAt([noted], s['readEv' + noted] || [], s);
+    const st = (await r.call('lowspec:status')).data;
+    const rs = await r.call('lowspec:result');
+    const cardTexts = [];
+    for (const c of [st.applyResult, st.backResult]) if (c) for (const t of replyTexts({ ok: true, data: c })) if (!reply.includes(t)) cardTexts.push(t);
+    const fA = fOf('A', s, phase, steps), fB = fOf('B', s, phase, steps);
+    const now = { A: fA, B: fB };
+    if (card && !card.then) card.then = { A: fA, B: fB };
+    const quiet = !(op.startsWith('apply') || op.startsWith('pb:'));
+    const words = {
+      ok: res ? res.ok : true, reply, log,
+      status: st.applied && typeof st.applied.line === 'string' ? [st.applied.line] : [],
+      extra: {
+        card: cardTexts,
+        note: st.effects && typeof st.effects.note === 'string' && st.effects.note ? [st.effects.note] : [],
+        result: rs.ok ? [rs.data.headline, rs.data.sub, rs.data.between, rs.data.syncroNote].filter((x) => typeof x === 'string' && x) : [],
+      },
+      offered: !!(st.waiting && st.waiting.putBack), offeredId: st.waiting && st.waiting.putBack ? st.waiting.putBack.id : '',
+      // (a put back that was refused says why, and what to do by hand: it is not held to speak of System Restore)
+      asked, quiet, noSr: opX === 'B' || (op.startsWith('pb:') && !(res && res.ok)),
+      // Which record a sentence speaks of: the one whose time it names; failing that, the one the
+      // action was about (a reply, the log, the card), or the one the stick has noted.
+      pick: (m, group) => {
+        const tm = /at (\d\d:\d\d) on \d/.exec(m);
+        let X = tm ? ['B', 'A'].find((Y) => H[Y].clock === tm[1]) : null;
+        if (!X) X = (group === 'reply' || group === 'log') && opX ? opX : group === 'card' && card ? card.X : noted || opX || 'A';
+        return group === 'card' && card && card.then ? { now: now[X], then: card.then[X] } : now[X];
+      },
+    };
+    const main = now[opX || noted || 'A'];
+    // (the rules about "the record" are about an Apply that made one)
+    words.mustF = H[main.X].made ? main : Object.assign({}, main, { rec: false });
+    const where = 'step ' + n + ' (' + op + ')';
+    if (show) show(where, words);
+    if (reply.some((t) => /An idle reading is under way|busy/i.test(t))) faults.push('REPLAY, ' + where + ': main was busy: ' + reply[0]);
+    for (const t of judge(words, main, where)) faults.push(t);
+    moments++;
+    // ---- what really happened, whatever was said
+    if (o.t0.sr === true && s.t.sr !== true) faults.push('SAFETY, ' + where + ': System Restore that was on is off');
+    if (s.t.other < o.t0.other) faults.push('SAFETY, ' + where + ': somebody else\u2019s restore points were lost');
+    if (op.startsWith('pb:') && s.a && !s.a.ok && s.pre !== s.t.snap) faults.push('PUT BACK, ' + where + ': refused, and a setting changed');
+    prev = s;
+  }
+  // Where the undo record was there to the end (kept, or put right again), everything is back as it was.
+  if (/-(?:keep|theirs)\//.test(o.key + '/')) {
+    const end = o.steps[o.steps.length - 1];
+    if (end.t.snap !== o.v0) faults.push('END: the settings are not as they were, though every undo record was there to put back');
+    if (end.t.keys !== o.keys0) faults.push('END: the keys are not as they were');
+    if (end.t.sr !== o.t0.sr) faults.push('END: System Restore is not as it was');
+    if (end.t.mine !== 0 && o.t0.sr === false) faults.push('END: a restore point of ours is still there, though System Restore was off before');
+  }
+  return { faults: faults.map((t) => '[' + o.key + '] ' + t), moments };
+}
+async function checkSeq(part, parts, only) {
+  const { cases, total } = runSweep('seq', part, parts, only);
+  const faults = [];
+  let moments = 0;
+  for (const o of cases) {
+    const c = await seqCase(o);
+    moments += c.moments;
+    for (const t of c.faults) faults.push(t);
+  }
+  return { cases: cases.length, total, moments, answers: moments, faults };
+}
+
 // ---- one slice of a sweep, from the made-up PCs to the list of what is wrong -----------
 // -> { cases, total, moments, answers, faults: [text] }
 async function checkSlice(kind, part, parts, only) {
   if (kind === 'rec') return checkRec(part, parts, only);
+  if (kind === 'seq') return checkSeq(part, parts, only);
   const { cases, total } = runSweep(kind, part, parts, only);
   const aw = cached(applyWords);
   const bw = cached(backWords);
@@ -518,12 +799,13 @@ function truthFaults(o) {
 
 // ---- a test file's one test ---------------------------------------------------------
 // How many cases each sweep holds: a sweep that quietly shrank would prove less.
-const TOTAL = { sr: 7392, lost: 2484, two: 336, rec: 21 };
+const TOTAL = { sr: 7392, lost: 2484, two: 336, rec: 21, seq: 40 };
 const NAMES = {
   sr: 'System Restore sweep (how it was, what the switches do, what Windows says afterwards, the restore points, the one-a-day setting)',
   lost: 'lost-record sweep (the undo record lost at each save, by a full drive or a removed folder, on top of the System Restore cases)',
   two: 'two-Apply sweep (a second Apply on top of a first; the record lost, the folder gone, or the folder removed in between)',
   rec: 'record-state sweep (an undo record in every state it can be in on the PC: whole, held open, damaged, removed, its folder gone or not administrators-only or not listable, a spare copy only, crowded out, put back; after Refresh, at put back, after a restart, at a second Apply, and when the state has passed)',
+  seq: 'whole-run sweep (an Apply, a put back with the person signed out, the undo folder kept, removed, damaged or made somebody else\u2019s, a second Apply, restarts, Refresh, put back again; with System Restore on or off before, with and without the restore point: after EVERY step, everything on screen is held to the PC as it is at that moment)',
 };
 function sliceTest(kind, part, parts) {
   const test = require('node:test');
@@ -547,4 +829,4 @@ function sliceTest(kind, part, parts) {
   });
 }
 
-module.exports = { sliceTest, runSweep, applyWords, backWords, cached, sig, facts, judge, checkSlice, checkRec, recMoments, recFacts, mapList, mapEv, truthFaults, REC_A, REC_B, TABLE };
+module.exports = { sliceTest, runSweep, checkSeq, seqCase, applyWords, backWords, cached, sig, facts, judge, checkSlice, checkRec, recMoments, recFacts, mapList, mapEv, truthFaults, REC_A, REC_B, TABLE };

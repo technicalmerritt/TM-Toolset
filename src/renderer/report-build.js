@@ -387,7 +387,8 @@
     const c = isObj(r.counts) ? r.counts : {};
     const count = (v) => (Number.isInteger(v) && v >= 0 && v <= 999 ? v : 0);
     const out = { did: [], startup: 0, rows: [], note: '', advisories: [], syncroNote: '' };
-    if (count(c.done) > 0 && isObj(s.applied) && fresh(s.applied.at)) {
+    // (c.earlier: changes an earlier Apply of the same run made, which were not put back)
+    if (count(c.done) + count(c.earlier) > 0 && isObj(s.applied) && fresh(s.applied.at)) {
       out.did = arr(rep.whatWeDid).filter((x) => typeof x === 'string' && x);
       out.startup = count(c.startup);
     }
@@ -400,7 +401,7 @@
     out.advisories = arr(rep.advisories).filter(isObj).map((x) => ({ id: x.id, level: x.level, title: x.title, text: x.text }));
     // Changes made on this job and put back since: nothing of them goes on the
     // customer's copy, but the technician's copy still says so (counts only).
-    const putBack = count(c.done) > 0 && isObj(s.applied) && fresh(s.applied.at) && isObj(s.back) && isNum(s.back.at) && s.back.at > s.applied.at;
+    const putBack = count(c.done) + count(c.earlier) > 0 && isObj(s.applied) && fresh(s.applied.at) && isObj(s.back) && isNum(s.back.at) && s.back.at > s.applied.at;
     if ((out.did.length || out.rows.length || putBack) && typeof r.syncroNote === 'string') out.syncroNote = r.syncroNote;
     return lowSpecOf(out);
   }
