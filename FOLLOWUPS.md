@@ -6397,3 +6397,47 @@ On the bench, a real Windows 11 PC:
   could not be used as a before or an after reading. Press Refresh in Low-spec PC to read
   this PC again, then take the reading." After Refresh the before reading shown must still be
   the one taken before the Apply.
+
+### 51 round six, last two wording points (the final check of ab0ab71)
+
+The final check of ab0ab71 found no safety, undo, privacy or figure fault. It found two
+sentences that could be false after an Apply whose answer was lost. Both are fixed here.
+
+- A count stated as fact. The list counted every row a record lists, so "TM Toolset
+  changed 3 settings" and "Put back 3 settings" were said of an Apply that was stopped
+  before its first setting. `Get-LsRecordStore` now also hands over `done` (the rows the
+  record notes as changed and read back); `catalogue.cleanList` keeps it (an older answer
+  without it, or one that cannot be true, counts every row as before); `recordInfo` in
+  `index.js` uses it. While the mark is up, `offered()` sends `count: null` and the page
+  says "TM Toolset has an undo record on this PC from <date>. How many settings are
+  changed now is not known." with the button "Put everything back".
+- A record with no finished change in it is now "TM Toolset started an undo record on
+  this PC with no finished change to a setting in it (for example, System Restore was
+  switched on, or a change was stopped part way)", not "made a change".
+- The effects card after a restart no longer says "the setting did not stay" of a
+  setting the Apply never reached (nothing is said of it). A setting the Apply had
+  started says "only part of this setting was made before the changes stopped.
+  “Put everything back” undoes that part." A setting with a value that could not be read
+  says "could not be checked".
+- Tests: `test/lowspec/gate3.test.js` (7; 6 fail on ab0ab71, the seventh keeps old
+  behaviour).
+
+Known limits left, all after Windows or the script failed to answer, none of which
+changes a setting or loses the undo:
+- The mark can stay up for good where a put back was lost and its record then goes, or a
+  lost Apply meets an old unreadable record: Apply and readings stay refused on that
+  stick for that PC, and the message keeps saying "Press Refresh".
+- A lost Apply whose undo folder is then deleted by someone: Refresh clears the mark and
+  the result says "nothing that TM Toolset recorded".
+- A settling read cannot tell "put back by the script" from "changed back by the
+  customer"; both count as put back. "Left" counts are right.
+- An adopted (lost, then read) Apply never notes its restore point.
+- No screen test draws the gate card.
+
+Bench checks:
+- 51bz. End `powershell.exe` from Task Manager during Apply, after "Undo record started"
+  shows and before the first setting. Reopen Low-spec PC: the strip must say "How many
+  settings are changed now is not known", not a number. Press Refresh: it must then say
+  the record has no finished change. "Put everything back" must close it.
+- 51ca. End it after the first of two settings instead, press Refresh, restart: the
+  effects card must not say "did not stay" of the setting that was never made.

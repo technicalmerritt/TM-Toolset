@@ -208,7 +208,7 @@ test('what the script says is cleaned: junk rows, odd places and over-long names
   assert.deepStrictEqual(list.apps, []);
   assert.deepStrictEqual(list.startup.map((e) => e.name), ['Fine']);
   assert.strictEqual(list.startup[0].exe, '', 'a path is not a file name');
-  assert.deepStrictEqual(list.records, [{ id: 'ls-20261229-104500-0a1b', at: 1798541100000, state: 'open', rows: 5 }]);
+  assert.deepStrictEqual(list.records, [{ id: 'ls-20261229-104500-0a1b', at: 1798541100000, state: 'open', rows: 5, done: 5 }]);
   assert.deepStrictEqual(list.using, { widgets: { procs: 0, mb: 0 } });
   assert.strictEqual(C.cleanList(null), null);
   assert.strictEqual(C.cleanList({ ok: false, error: 'windows' }), null);

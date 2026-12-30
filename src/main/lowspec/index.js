@@ -601,7 +601,9 @@ function register(ipcMain, deps) {
 
   function recordInfo(rec) {
     if (!rec) return null;
-    return { id: rec.id, at: rec.at, date: X.dateText(rec.at), count: rec.rows, state: rec.state };
+    // count: the settings the record notes as changed (not the rows it lists: an Apply that was
+    // stopped leaves rows it never reached).
+    return { id: rec.id, at: rec.at, date: X.dateText(rec.at), count: Number.isInteger(rec.done) ? rec.done : rec.rows, state: rec.state };
   }
 
   async function status(args) {
@@ -755,7 +757,13 @@ function register(ipcMain, deps) {
   // back, unless the PC has said that their record is gone, or is put back.
   // (A record that is there and did not read is still offered: lowspec.ps1 checks
   // it again when the button is pressed, and says what it finds.)
+  // While the outcome of the last Apply or put back is not known, the offer carries no count
+  // (count: null): how many settings are changed now has not been read.
   function offered(s0) {
+    const o = offeredOf(s0);
+    return o && markOf(s0) ? Object.assign({}, o, { count: null }) : o;
+  }
+  function offeredOf(s0) {
     const open = records ? records.filter((r) => r.state === 'open') : [];
     if (open.length) return recordInfo(open[0]);
     if (!s0) return null;
@@ -821,7 +829,12 @@ function register(ipcMain, deps) {
         changed();
         return;
       }
-      const rows = raw.rows.filter(isObj).slice(0, 64).map((r) => ({ ref: refOf(r), set: typeof r.set === 'boolean' ? r.set : null, running: typeof r.running === 'boolean' ? r.running : null, label: typeof r.label === 'string' ? r.label : '' })).filter((r) => r.ref);
+      // done: the record's own note that its Apply changed the setting (an older script does not say: taken as done).
+      // part: only some of the setting's values are as TM Toolset sets them. read: every value could be read
+      // (where one could not, "set" says nothing, so it is not used).
+      const rows = raw.rows.filter(isObj).slice(0, 64).map((r) => ({ ref: refOf(r), set: typeof r.set === 'boolean' && r.read !== false ? r.set : null, running: typeof r.running === 'boolean' ? r.running : null, label: typeof r.label === 'string' ? r.label : '', done: r.done !== false, part: r.part === true })).filter((r) => r.ref)
+        // A setting the Apply never reached (it was stopped first) and that is not set: nothing was made, so nothing is said of it.
+        .filter((r) => r.done || r.part || r.set !== false);
       const checks = [];
       // Start-up programs that stayed away share one line: "Spotify and Steam did not start".
       const quiet = [];

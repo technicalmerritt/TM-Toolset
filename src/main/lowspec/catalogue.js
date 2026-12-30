@@ -151,7 +151,9 @@ function cleanList(raw) {
   if (X.isObj(r.restore)) { out.restore.on = tri(r.restore.on); out.restore.freeGB = X.isNum(r.restore.freeGB) && r.restore.freeGB >= 0 ? r.restore.freeGB : null; }
   for (const rec of (Array.isArray(r.records) ? r.records : []).slice(0, 50)) {
     if (X.isObj(rec) && typeof rec.id === 'string' && /^ls-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$/.test(rec.id) && Number.isInteger(rec.at) && ['open', 'back'].includes(rec.state)) {
-      out.records.push({ id: rec.id, at: rec.at * 1000, state: rec.state, rows: int(rec.rows, 64) });
+      // done: how many of its rows the record notes as finished changes (an older script does not say: every row then).
+      const rows = int(rec.rows, 64);
+      out.records.push({ id: rec.id, at: rec.at * 1000, state: rec.state, rows, done: Number.isInteger(rec.done) && rec.done >= 0 && rec.done <= rows ? rec.done : rows });
     }
   }
   if (X.isObj(r.store) && Array.isArray(r.store.unread) && typeof r.store.more === 'boolean' && ['none', 'ok', 'unsafe', 'unread'].includes(r.store.folder)) {
@@ -458,6 +460,8 @@ function leftText(ref, name, why, parts) {
 
 function checkText(ref, name, row) {
   // After the restart: did it take?
+  // A setting the Apply had started when it was stopped: only part of it was made. That is not Windows undoing it.
+  if (row.done === false && row.part === true) return { state: 'bad', text: name + ': only part of this setting was made before the changes stopped. \u201cPut everything back\u201d undoes that part.' };
   if (row.set === false) return { state: 'bad', text: name + ': the setting did not stay. ' + (ref.kind === 'fixed' && ref.id !== 'effects' ? 'Windows may ignore it on this edition.' : 'Windows or the program switched it back.') };
   if (row.set === null) return { state: 'unknown', text: name + ': could not be checked' };
   if (ref.kind === 'startup' || ref.kind === 'app') {

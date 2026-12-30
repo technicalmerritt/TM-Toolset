@@ -338,7 +338,9 @@
   }
 
   // An undo record with no finished change to a setting in it.
-  const noRows = (date) => (str(date) ? 'On ' + date + ' ' : '') + 'TM Toolset made a change on this PC that has not been put back (for example, System Restore switched on)';
+  const noRows = (date) => (str(date) ? 'On ' + date + ' ' : '') + 'TM Toolset started an undo record on this PC with no finished change to a setting in it (for example, System Restore was switched on, or a change was stopped part way)';
+  // The outcome of the last Apply or put back is not known: main sends no count (count: null), so none is said.
+  const notKnown = (date) => 'TM Toolset has an undo record on this PC' + (str(date) ? ' from ' + date : '') + '. How many settings are changed now is not known';
   async function putBack(opener) {
     const s = st.status;
     const pb = (s && s.waiting && s.waiting.putBack) || (st.list && st.list.putBack) || (st.result && st.result.putBack) || null;
@@ -351,11 +353,13 @@
       ok = await window.tmConfirm({
         title: 'Put everything back?',
         // A record that holds no finished change to a setting (System Restore was switched on for a restore point that then failed, say) is not "0 settings".
-        message: n > 0
-          ? 'TM Toolset changed ' + what + ' on this PC' + when + '. Each one that is still as we left it goes back to how it was before.'
-          : noRows(pb.date) + '. It goes back to how it was before, if it is still as we left it.',
+        message: pb.count === null
+          ? notKnown(pb.date) + '. Each one that is still as we left it goes back to how it was before.'
+          : n > 0
+            ? 'TM Toolset changed ' + what + ' on this PC' + when + '. Each one that is still as we left it goes back to how it was before.'
+            : noRows(pb.date) + '. Anything in it goes back to how it was before, if it is still as we left it.',
         note: 'Anything Windows or the customer has changed since is left alone and listed. Removed programs are not part of this. If System Restore was off before and TM Toolset switched it on, it is switched off again, which removes the restore point TM Toolset made; it stays on if the PC now holds any other restore point. A restart is needed afterwards.',
-        okLabel: n > 0 ? 'Put back ' + what : 'Put it back',
+        okLabel: pb.count === null ? 'Put everything back' : n > 0 ? 'Put back ' + what : 'Put it back',
       });
     }
     if (!ok) return;
@@ -619,7 +623,9 @@
     const box = el('div', 'ls-quiet ls-gap');
     box.appendChild(el('b', null, 'Changed here before: '));
     const when = str(pb.date) ? ' on ' + pb.date : '';
-    let t = (n > 0 ? 'TM Toolset changed ' + n + ' ' + plural(n, 'setting', 'settings') + ' on this PC' + when : noRows(pb.date)) + ', and the undo record is still here.';
+    let t = pb.count === null ? notKnown(pb.date) + '.'
+      : n > 0 ? 'TM Toolset changed ' + n + ' ' + plural(n, 'setting', 'settings') + ' on this PC' + when + ', and the undo record is still here.'
+        : noRows(pb.date) + '. That record is still here.';
     if (older > 0) t += ' ' + older + ' older ' + plural(older, 'record is', 'records are') + ' here too; the newest goes back first.';
     box.appendChild(document.createTextNode(t + ' '));
     box.appendChild(btn('btn btn--sm btn--ghost', 'Put everything back', 'putback', (e) => putBack(e.currentTarget)));

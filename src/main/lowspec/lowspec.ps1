@@ -1083,7 +1083,13 @@ function Get-LsRecordStore {
     if ($n -gt 50) { $r.unread += @{ id = $id; why = 'more' }; continue }
     $x = $null
     try { $x = Read-LsRecord $id -FolderChecked } catch { $x = @{ error = 'busy' } }
-    if ($null -ne $x -and $x.record) { $r.records += @{ id = $x.record.id; at = $x.record.at; state = $x.record.state; rows = @($x.record.rows).Count } }
+    if ($null -ne $x -and $x.record) {
+      # done: the rows the record itself notes as changed and read back (a row the
+      # Apply had not reached when it was stopped is in the record without that).
+      $made = 0
+      foreach ($w in @($x.record.rows)) { if ($w.ok -eq $true) { $made++ } }
+      $r.records += @{ id = $x.record.id; at = $x.record.at; state = $x.record.state; rows = @($x.record.rows).Count; done = $made }
+    }
     elseif ($null -eq $x -or [string]$x.error -cne 'missing') {
       $why = 'busy'
       if ($null -ne $x -and $x.error) { $why = [string]$x.error }
@@ -1093,7 +1099,7 @@ function Get-LsRecordStore {
   return $r
 }
 
-# Every readable record, newest first: @(@{ id; at; state; rows })
+# Every readable record, newest first: @(@{ id; at; state; rows; done })
 function Get-LsRecords {
   return @((Get-LsRecordStore).records)
 }
