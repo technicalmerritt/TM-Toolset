@@ -6309,3 +6309,91 @@ Nothing here ran on Windows. On the bench, a real Windows 11 PC:
 - 51bw. On a real PC, check that `lowspec.ps1 -Mode check` answers `loaded: false` for a
   record whose person is signed out, and `part: true` for a setting with one of its two
   values put back by hand in the registry.
+
+### 51 round six, second set of fixes (a fresh attack on f82ba21: the mark came off without a note; readings while gated)
+
+The check of f82ba21 found two blocking faults, both in `src/main/lowspec/index.js`.
+
+- **The stick forgot a change still in place.** Apply three settings, the answer is lost, and
+  the read that follows cannot settle (that person signed out, or one value will not read).
+  "Put everything back" answers in full: "2 settings put back. 1 left as it is." The mark came
+  off, the stick held no note of the Apply, and everything said "Done on this PC: nothing that
+  TM Toolset recorded." with one setting still switched off.
+  Now (`putBack()`, with the helpers `lostApplys()`, `notedOf()`): when the mark that is up is
+  an Apply's, the stick has no note of this record, and the record is the one that Apply made
+  (this PC did not hold it when the Apply was asked for; after TM Toolset has been started
+  again, it was made no earlier than five seconds before the mark), the put back's full answer
+  is taken as the first full account of that Apply. `applied` is written from it (`done` = the
+  rows put back or left, not the ones already as they were), `back` with what went back and
+  what was left, and the mark comes off in the same write. A record this PC already held is
+  never taken for the lost Apply's: its put back is noted as before and the mark stays until
+  the PC has been read.
+- **A "before" reading taken after the changes.** With the mark up, "Read again" on the before
+  card was accepted; Refresh then noted the lost Apply (dated before that reading), and the
+  result showed before-and-after figures for changes made before the "before" reading.
+  Now no reading is started while the mark is up (`lowspec:startReading` answers with a
+  sentence that says what to do; the reading that starts by itself after a restart does not
+  start; `saveReading()` keeps nothing from one that ends while the mark is up). And where a
+  stick holds a before reading newer than the mark all the same, it is dropped when the lost
+  Apply is noted (`notBefore()`, from `settle()` and `putBack()`).
+
+The smaller points from the same report:
+- While the call itself runs, `lowspec:result` (and so the customer report and the Syncro
+  note) already says "not known" (`result()` goes by the mark alone; only the page's status
+  waits for the call).
+- A record file that would not read no longer stops a read from settling unless it is in
+  question (`settle()`): after a put back only the records the stick notes count; after an
+  Apply, a file this PC was known to hold before the Apply does not count.
+- A row the record keeps without the Apply having changed it (a setting the Apply had not
+  reached, or one kept only for an empty key) is not counted as "made" when the counts are
+  rebuilt (`lowspec.ps1` `Invoke-LsCheck` says `done` for each row; `readRecord()`).
+- The "no more changes" card follows the PC: once Refresh has found the earlier change's
+  record gone, the card takes the status line (`noChanges()`, `applyResultNow()`).
+- "Put everything back" is now also tried for a record that the PC's list read whole as not
+  put back, where the script, asked for it by name, would not read it just then (`putBack()`).
+- **Table and sweeps.** `said-table.js`: facts `figures.known` (the before reading on show was
+  taken while main knew what was changed) and `between.made` (what is counted between the
+  readings was made after the before reading), on every figure sentence; the new refusal
+  sentence under `unsure`; three rules held to the PC itself (`inPlace.truth`: a setting an
+  Apply of this run changed is still changed, whatever main has noted). The whole-run sweep
+  has three new scenarios (40 scenarios, 160 runs): the lost Apply with the person signed out
+  and a full put back (`lost-a-out-again`), the same after TM Toolset was closed mid-Apply
+  (`crash-a-out-again`), and a before reading asked for while gated, then Refresh, the after
+  reading and the figures (`lost-a-readings`).
+- **Tests.** New `test/lowspec/gate2.test.js` (11 tests). With the new test files laid over
+  f82ba21 and over a52d726: 10 of the 11 fail (the eleventh tests the table itself), and the
+  whole-run sweep fails in both slices (120 faults each on f82ba21).
+- No look-and-feel change: no CSS or HTML touched, `lowspec-ui.js` untouched, no channel
+  added (418 and 418).
+
+Known limits (said, not fixed), beside those of round six above:
+- If the stick will not take the write of the mark itself (`markUnsure()`), the mark is held
+  in memory for that run of TM Toolset only.
+- A lost Apply that is noted afterwards (by Refresh or by a full put back) is noted without
+  its restore point: no line names one, though Windows may hold it.
+- A setting the customer switched back by hand between a lost put back and the read that
+  settles it counts as "put back".
+- Where a full put back stands in for a lost Apply's answer, every row it put back or left
+  counts as a change that Apply made. A row the Apply was stopped before reaching, and that
+  is left because its person is signed out, is counted too (as made, and as left) until that
+  person signs in and it is put back again ("already back as it was").
+- After a put back with only a before reading taken, the result's second line still reads
+  "The readings were taken while the changes were in place, so they no longer describe this
+  PC." (the before reading was taken before them).
+- After a put back in part, the "Did the changes take effect?" check can say of a setting
+  TM Toolset itself put back that it "did not stay".
+
+On the bench, a real Windows 11 PC:
+- 51bx. Fault one. Choose Edge, see-through windows and Widgets, press Apply, and end
+  `TM Toolset.exe`'s `powershell.exe` child just after the last step line appears (or pull
+  the answer by suspending it past 180 seconds). Sign that person out with a second
+  administrator. Press "Put everything back": "2 settings put back. 1 left as it is." The
+  result must then read "Done on this PC: 3 low-spec changes made, then put back (1 left as
+  it is)." and the customer line "We switched off 1 thing this computer does not need.", also
+  after closing and opening TM Toolset. Sign in again, put back again: all back.
+- 51by. Fault two. Lose an Apply's answer as in 51bu, close TM Toolset before pressing
+  Refresh, open it again and press "Read again" on the before card: it must refuse with "TM
+  Toolset does not yet know what its last attempt changed on this PC, so a reading taken now
+  could not be used as a before or an after reading. Press Refresh in Low-spec PC to read
+  this PC again, then take the reading." After Refresh the before reading shown must still be
+  the one taken before the Apply.

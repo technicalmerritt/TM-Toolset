@@ -98,6 +98,13 @@ const FACTS = {
   // in full: the record list whole, and each record in question read through the script.
   'sure': { text: 'main received the full answer of its last Apply and put back, or has read the PC in full since', test: (f) => f.sure !== false },
   'unsure': { text: 'main did not receive the full answer of its last Apply or put back, and has not read the PC in full since', test: (f) => f.sure === false },
+  // ---- readings and figures (round six, second set): a before-and-after is of changes made BETWEEN the readings
+  // f.beforeSure is false when the before reading on the stick was taken between a call whose
+  // answer was lost and the next full read of the PC (main did not know what was changed then:
+  // the reading may have been taken with changes already in place that main had no note of).
+  // f.madeAfterBefore is false when the Apply the stick has noted was made before that reading.
+  'figures.known': { text: 'the before reading on show was taken while main knew what was changed on this PC (not between a call whose answer was lost and the next full read of the PC)', test: (f) => f.seq !== true || f.beforeSure !== false },
+  'between.made': { text: 'every change counted as done between the two readings was made after the before reading was taken', test: (f) => f.seq !== true || f.madeAfterBefore !== false },
   'nothing': { text: 'an instruction, or a statement about TM Toolset itself: nothing need be read', test: () => true },
   // System Restore
   'sr.on': { text: 'Windows said System Restore is on when last asked since the last switch (or a restore point was made since), and it is on', test: (f) => f.srNow === 'on' && f.t.sr === true },
@@ -458,7 +465,17 @@ say(/Low-spec PC: what is changed on this PC is not known\. TM Toolset did not g
 say('We may have changed some settings on this computer to help it run better. Our tool could not confirm which of them are in place when this report was made, so no figures are shown.', ['unsure']);
 say('Done on this PC: not known until TM Toolset has read this PC again.', ['unsure']);
 say('TM Toolset does not yet know what its last attempt changed on this PC, so it will not change anything more. Press Refresh to read this PC again, then choose again.', ['unsure']);
+// (a before or an after reading asked for while that is so: index.js GATE_READING)
+say('TM Toolset does not yet know what its last attempt changed on this PC, so a reading taken now could not be used as a before or an after reading. Press Refresh in Low-spec PC to read this PC again, then take the reading.', ['unsure']);
 unsureOk = false;
+// -- before-and-after figures (result.js, with both readings fair): the before reading was taken while
+// main knew what was changed, and what is counted as done between the readings was made after it
+say(/Done between the two readings: /, ['figures.known', 'between.made'], 'Done between the two readings: (the list of what was done, where both readings are on show)');
+say(/At idle, before and after: (?:[^.]|\.\d)*\./, ['figures.known'], 'At idle, before and after: {figures}. (the Syncro note)');
+say(/Since (?:the before reading|it came in)(?: \(the whole [^)]*\))?: /, ['figures.known'], 'Since the before reading / it came in: (the result\u2019s headline, where both readings are on show)');
+say('Both readings were fair, and no gap was bigger than you get from reading the same PC twice.', ['figures.known']);
+say('Both readings were fair.', ['figures.known']);
+say(/Switched off \d+ background extras? this computer can do without: [^.]+\. (?:It|All of them) can be switched back on; just ask\./, ['figures.known', 'noted.changed'], 'Switched off {n} background extra(s) this computer can do without: {names}. It / All of them can be switched back on; just ask. (the customer\u2019s lines, where both readings are on show)');
 // -- changes of an earlier Apply that are not put back, on the page after a new before reading (index.js status)
 say(/\b\d+ earlier changes? not put back\./, ['earlier.inPlace'], '{n} earlier change(s) not put back. (the card on the page, after a new before reading)');
 say('No more changes were chosen this time. The after reading will show what the rest of the work did.', ['nothing']);
@@ -505,7 +522,7 @@ const MUST = [
   { name: 'the PC last said the last Apply\u2019s undo record is gone, damaged or not administrators-only, and a setting it changed is still changed: the Syncro note says so, and to switch it back by hand', where: 'result', re: /could not be used when TM Toolset last looked\. Switch (?:it|them) back by hand in Windows/, when: (f, w) => f.seq === true && f.sure !== false && LOST_SEEN.includes(f.notedSeen) && f.inPlace.noted > 0 && !!(w.extra && w.extra.result && w.extra.result.length) },
   { name: 'the PC last said the last Apply\u2019s undo record is gone, damaged or not administrators-only, and a setting it changed is still changed: the result tells the technician \u201cPut everything back\u201d does not undo it, and what to do', where: 'result', re: /so \u201cPut everything back\u201d does not undo (?:it|them)\. To undo (?:it|them), switch each setting back on by hand in Windows/, when: (f, w) => f.seq === true && f.sure !== false && LOST_SEEN.includes(f.notedSeen) && f.inPlace.noted > 0 && !!(w.extra && w.extra.result && w.extra.result.length) },
   // ---- counts: what is still switched off is counted wherever the run is summed up
-  { name: 'a setting TM Toolset changed in this run is still changed: the lines for the customer\u2019s report say how many things were switched off', where: 'report', re: /switched off \d+ (?:other )?things? this computer does not need/, when: (f, w) => f.seq === true && f.sure !== false && f.inPlace.noted + f.early.n > 0 && !!(w.extra && w.extra.result && w.extra.result.length) },
+  { name: 'a setting TM Toolset changed in this run is still changed: the lines for the customer\u2019s report say how many things were switched off', where: 'report', re: /switched off \d+ (?:other )?things? this computer does not need|Switched off \d+ background extras? this computer can do without/, when: (f, w) => f.seq === true && f.sure !== false && f.inPlace.noted + f.early.n > 0 && !!(w.extra && w.extra.result && w.extra.result.length) },
   { name: 'a put back of the last Apply left a setting changed: nothing says its changes were put back without saying how many were left', never: /low-spec changes? made, then put back(?! \()|The low-spec changes(?: made last)? have been put back(?! \()/, when: (f) => f.seq === true && f.notedPb === true && f.inPlace.noted > 0 },
   // ---- the gate (round six): after a call whose answer main never got, until the PC has been read in full
   { name: 'the outcome of the last Apply or put back is not known: nothing on screen states a count, a setting, \u201cmade\u201d, \u201cput back\u201d or \u201cnothing was changed\u201d as fact', never: /\d+ (?:low-spec |earlier )?changes? (?:made|not put back|that could not|could not be put back)|switched off \d+|\d+ settings? put back|\d+ put back|The low-spec changes(?: made last)? have been put back|Nothing was changed|nothing is changed now|No changes were made|Managed by your organisation|\d+ left as|nothing that TM Toolset recorded/, when: (f) => f.seq === true && f.sure === false },
@@ -513,6 +530,12 @@ const MUST = [
   { name: 'the outcome of the last Apply or put back is not known: the result says so, shows no figures, and the Syncro note says so', where: 'result', re: /TM Toolset does not know what is changed on this PC\. No before-and-after figures are shown\.[^]*Low-spec PC: what is changed on this PC is not known\./, when: (f) => f.seq === true && f.sure === false },
   { name: 'the outcome of the last Apply or put back is not known: the lines for the customer\u2019s report say only that it could not be confirmed', where: 'report', re: /^We may have changed some settings on this computer to help it run better\. Our tool could not confirm which of them are in place when this report was made, so no figures are shown\.$/, when: (f, w) => f.seq === true && f.sure === false && !!(w.extra && w.extra.report) },
   { name: 'the PC has been read in full since the last call (or its full answer came): nothing on screen still says the outcome is not known', never: /does not know what is changed on this PC|what is changed on this PC is not known|could not confirm which of them are in place|does not yet know what its last attempt changed/, when: (f) => f.seq === true && f.sure === true }
+,
+  // ---- round six, second set: held to the PC itself, whatever main has noted
+  // (f.inPlace.truth: how many settings that any Apply of this run wrote, answered or not, do not hold what they held before TM Toolset changed anything)
+  { name: 'a setting an Apply of this run changed is still changed, and main knows what is changed (it got the full answer, or has read the PC since): \u201cnothing that TM Toolset recorded\u201d is not said', never: /nothing that TM Toolset recorded/, when: (f) => f.seq === true && f.sure !== false && !!f.inPlace && f.inPlace.truth > 0 },
+  { name: 'a setting an Apply of this run changed is still changed, and main knows what is changed: the lines for the customer\u2019s report say that something was switched off', where: 'report', re: /[Ss]witched off \d+/, when: (f, w) => f.seq === true && f.sure !== false && !!f.inPlace && f.inPlace.truth > 0 && !!(w.extra && w.extra.result && w.extra.result.length) },
+  { name: 'the before reading was taken while TM Toolset did not know what was changed on this PC: no before-and-after figure is shown from it', never: /Done between the two readings|At idle, before and after|Since the before reading|Both readings were fair/, when: (f) => f.seq === true && f.beforeSure === false }
 ];
 
 module.exports = { SAID, FACTS, MUST, CLAIM };

@@ -51,6 +51,8 @@ const NOT_WINDOWS = 'Low-spec PC needs Windows, so it cannot be used here.';
 const BUSY = 'Low-spec PC is already doing something. Wait for it to finish, then try again.';
 // Apply, asked for while the outcome of the last Apply or put back is not known (the gate).
 const GATE_FIRST = 'TM Toolset does not yet know what its last attempt changed on this PC, so it will not change anything more. Press Refresh to read this PC again, then choose again.';
+// A reading, asked for while that is so: it could not be called a before or an after reading.
+const GATE_READING = 'TM Toolset does not yet know what its last attempt changed on this PC, so a reading taken now could not be used as a before or an after reading. Press Refresh in Low-spec PC to read this PC again, then take the reading.';
 const ID = /^[a-z0-9-]{1,40}$/;
 const JOBS_WITH_STEPS = ['tuneup', 'newpc', 'visit'];
 // A reading that was waiting for a restart starts by itself only on the day it
@@ -163,7 +165,9 @@ function register(ipcMain, deps) {
   let unsureMem = null;       // { what, at, known: Set | null }
   let calling = false;        // the call itself is under way (its own screen is showing)
   const markOf = (s0) => (unsureMem ? { what: unsureMem.what, at: unsureMem.at } : s0 && s0.unsure ? { what: s0.unsure.what, at: s0.unsure.at } : null);
-  // What every sentence-builder asks: is the outcome of the last call not known?
+  // What the page's status asks: is the outcome of the last call not known? (While the call is
+  // under way the page shows the call's own screen; the result, and with it the report and the
+  // Syncro note, go by the mark alone: see result.)
   const gateOf = (s0) => (calling ? null : markOf(s0));
   async function markUnsure(what) {
     const s0 = await store.get();
@@ -181,6 +185,25 @@ function register(ipcMain, deps) {
     const s0 = await store.get();
     if (s0.unsure) await store.update((s) => { s.unsure = null; });
   }
+  // The record files this PC was known to hold when the call the mark is of was made
+  // (this run of the app only, and only where the folder had been read whole); or null.
+  const knownAt = (u) => (unsureMem && unsureMem.at === u.at ? unsureMem.known : null);
+  // Is this record the one the lost Apply made? It was not on this PC when the Apply was
+  // asked for; or, where that is not known (TM Toolset has been started again since), it
+  // was made after the mark went up (five seconds' grace: the PC's clock made both times).
+  const lostApplys = (u, id, atMs) => { const known = knownAt(u); return known ? !known.has(id) : (X.isNum(atMs) && atMs >= u.at - 5000); };
+  // The records the stick has a note of (the last Apply's, and the earlier ones').
+  const notedOf = (s0) => new Set(earlierOf(s0).map((e) => e.record).concat(s0.applied && s0.applied.record ? [s0.applied.record] : []));
+  // (inside a store update) A before reading taken after the mark went up was taken with
+  // that Apply's changes already in place, or while they were being made: it is not a
+  // before reading of them, and it goes. (None can be taken while the mark is up: see
+  // lowspec:startReading. This is for a stick that holds one all the same.)
+  function notBefore(s, u) {
+    if (!s.before || !(s.before.at > u.at)) return;
+    s.before = null; s.after = null; s.noAfter = false;
+    s.parts = { before: null, after: null };
+    s.seen = { edge: false, chrome: false };
+  }
   // The record itself, read through the script: how many settings it lists, and
   // how many of them are as TM Toolset set them NOW (in whole or in part). null
   // where that was not read in full: the script would not read the record, a
@@ -195,6 +218,10 @@ function register(ipcMain, deps) {
     }
     if (raw.state === 'back') return { state: 'back' };
     if (raw.rows.length > 64) return null;
+    // made: the settings this record's Apply changed. The record says so of each row
+    // (done: the Apply changed it and read it back); a row the Apply had not finished
+    // when it was stopped counts too where it reads as set, in whole or in part. A row
+    // that is in the record for another reason (an empty key that would not go) does not.
     const out = { state: 'open', made: 0, still: 0, startup: 0, extras: [] };
     // Is the person's own part of the registry loaded? The script says so; failing
     // that, it is only known to be where the same person is the one signed in.
@@ -203,9 +230,11 @@ function register(ipcMain, deps) {
       const ref = refOf(r);
       if (!ref || typeof r.set !== 'boolean' || r.read === false) return null;
       if (ref.scope === 'user' && !loaded) return null;
-      out.made++;
       // (part: some of the setting's values are as TM Toolset set them: it is still changed, and still to put back)
-      if (!r.set && r.part !== true) continue;
+      const still = r.set === true || r.part === true;
+      // (a check that does not say what the record holds of the row, as an older script's would not: every row counts)
+      if (still || r.done !== false) out.made++;
+      if (!still) continue;
       out.still++;
       if (ref.kind !== 'fixed') out.startup++;
       else if (EXTRAS.includes(ref.id) && !out.extras.includes(ref.id)) out.extras.push(ref.id);
@@ -230,14 +259,19 @@ function register(ipcMain, deps) {
     const u = markOf(s0);
     if (!u) return true;
     if (calling) return false;
-    if (!records || !folderWhole(folderSeen) || folderSeen.unread.length) return false;
+    if (!records || !folderWhole(folderSeen)) return false;
     const jobs = [];
-    const notedIds = new Set(earlierOf(s0).map((e) => e.record).concat(s0.applied && s0.applied.record ? [s0.applied.record] : []));
+    const notedIds = notedOf(s0);
     if (u.what === 'apply') {
-      const known = unsureMem && unsureMem.at === u.at ? unsureMem.known : null;
-      const fresh = records.filter((r) => r.state === 'open' && !notedIds.has(r.id) && r.id !== skipId && (known ? !known.has(r.id) : r.at >= u.at - 5000));
+      // A record file that would not read may be that Apply's: nothing is settled past it.
+      // (One this PC was known to hold before the Apply was asked for is not: it is not in question.)
+      const known = knownAt(u);
+      if (folderSeen.unread.some((x) => x.id !== skipId && !(known && known.has(x.id)))) return false;
+      const fresh = records.filter((r) => r.state === 'open' && !notedIds.has(r.id) && r.id !== skipId && lostApplys(u, r.id, r.at));
       if (fresh.length) jobs.push({ id: fresh[0].id, role: 'adopt', at: fresh[0].at });
     } else {
+      // (after a put back only the records the stick notes are in question: each is read below,
+      // and one that will not read stops it there. Another record file that would not read is not.)
       if (s0.applied && s0.applied.record && stillOpen(s0) && s0.applied.record !== skipId) jobs.push({ id: s0.applied.record, role: 'own' });
       for (const e of earlierOf(s0)) if (e.record !== skipId) jobs.push({ id: e.record, role: 'earlier' });
     }
@@ -263,6 +297,7 @@ function register(ipcMain, deps) {
           s.applied = { at: j.at, up: null, record: j.id, done: c.still, refused: 0, already: 0, startup: c.startup, extras: c.extras, restorePoint: false, restoreAt: null };
           s.after = null; s.noAfter = false; s.back = null;
           if (s.parts) s.parts.after = null;
+          notBefore(s, u);
         } else if (j.role === 'own') {
           if (!s.applied || s.applied.record !== j.id) continue;
           if (c.state === 'back') { s.back = { at: t, back: 0, left: 0, open: false, unsure: true }; continue; }
@@ -388,7 +423,12 @@ function register(ipcMain, deps) {
     // Memory may have been fitted since the app last read the parts.
     if (which === 'after') await readFacts(true);
     const job = await jobFacts();
+    let dropped = false;
     const e = await store.update((s) => {
+      // The outcome of the last Apply or put back is not known: what this reading was taken
+      // with is not known either, so it is not kept as a before or an after reading.
+      // (None is started while that is so: see lowspec:startReading. This is for one that ends then all the same.)
+      if (markOf(s)) { dropped = true; return; }
       if (which === 'before') {
         // A new before reading starts a new run: the old readings and counts go.
         // (Changes TM Toolset has no note of putting back keep their own note: see keepEarlier.)
@@ -402,6 +442,7 @@ function register(ipcMain, deps) {
         s.parts.after = partsNow();
       }
     });
+    if (dropped) { log('reading', 'dropped', which + ', the outcome of the last call is not known'); return; }
     log('reading', 'ok', which);
     // A new run: the cards of the last Apply and the last put back belong to the run before it.
     if (which === 'before') { lastApply = null; lastApplyMeta = null; lastBack = null; }
@@ -503,6 +544,8 @@ function register(ipcMain, deps) {
       // reading started with the button says that who is signed in was not checked.
       if (which === 'after' && s.applied.record && !(effects && effects.sameUser === true)) return;
       if (busy || reading.active()) return;
+      // (nor while the outcome of an Apply or a put back made meanwhile is not known: a mark made in this run of the app)
+      if (unsureMem) return;
       await startNow(which, !!(s.applied && s.applied.record));
       log('reading', 'started', which + ' by itself after the restart');
       changed();
@@ -1076,11 +1119,11 @@ function register(ipcMain, deps) {
   // long as the page does, and Windows (or somebody) may delete the restore
   // point meanwhile without TM Toolset being told: so on the card, as on the
   // status line, it is there to use only "if Windows still has it".
-  let lastApplyMeta = null;   // { at, record, tail, earlier, rp }
+  let lastApplyMeta = null;   // { at, record, tail, earlier, rp, again? (how "earlier" was asked for: see earlierSaid) }
   function applyResultNow(s0, applied) {
     if (!lastApply || !lastApplyMeta || !applied || !s0.applied || s0.applied.at !== lastApplyMeta.at) return lastApply;
     const st = lastApplyMeta.record ? onPc(lastApplyMeta.record) : 'open';
-    const asThen = st === 'open' && earlierSaid(s0, false).join(' ') === lastApplyMeta.earlier;
+    const asThen = st === 'open' && earlierSaid(s0, 'again' in lastApplyMeta ? lastApplyMeta.again : false).join(' ') === lastApplyMeta.earlier;
     if (asThen && !lastApplyMeta.rp) return lastApply;
     return Object.assign({}, lastApply, { mark: asThen ? lastApply.mark : 'warn', line: applied.line + lastApplyMeta.tail });
   }
@@ -1431,9 +1474,11 @@ function register(ipcMain, deps) {
     if (!saved) return { ok: false, error: 'TM Toolset could not write to the USB stick, so it would not remember this run after the restart. Check the stick is plugged in and not full, then try again.' };
     appliedHere = t;
     dropEffects();
-    lastBack = null; lastApplyMeta = null;
+    lastBack = null;
     // (with earlier changes still in place the line is the status line's own: see applyLine)
     const more = earlierSaid(saved);
+    // (what the card says of them is what was so now: once the PC says otherwise of their record, the card takes the status line)
+    lastApplyMeta = { at: t, record: '', tail: '', earlier: more.join(' '), rp: false, again: undefined };
     lastApply = {
       headline: applyHeadline(0, 0), mark: more.length ? 'warn' : 'ok',
       line: [applyLine(saved.applied, '', '', false, earlierCounts(saved).n > 0)].concat(more).join(' '),
@@ -1503,7 +1548,10 @@ function register(ipcMain, deps) {
     // (the stick's note of the last Apply, or of an earlier one of this run, as not put back)
     const mine = !!(s0.applied && s0.applied.record === args.recordId && stillOpen(s0)) || earlierOf(s0).some((e) => e.record === args.recordId);
     const st = onPc(args.recordId);
-    const known = st === 'open' || (mine && st !== 'gone' && st !== 'back');
+    // (listed: the PC's list read it whole as not put back, and the script, asked for it by name
+    // since, would not read it just then. It is still one main itself saw on this PC: tried, as the stick's own is.)
+    const listed = !!(records && records.some((r) => r.id === args.recordId && r.state === 'open'));
+    const known = st === 'open' || ((mine || listed) && st !== 'gone' && st !== 'back');
     if (!known) {
       // The record the stick notes as not put back, and the PC says it is not there: gone, said as that.
       if (mine && st === 'gone') return { ok: false, error: RECORD_GONE };
@@ -1549,10 +1597,21 @@ function register(ipcMain, deps) {
       // is signed out, or Windows refused). A row somebody else has changed since is left too, but is
       // no longer a change of TM Toolset's that is "not put back".
       let still = 0;
+      // The settings this answer shows the record's Apply had changed (put back now, or left as
+      // they are; not one that was already back as it was), for an Apply whose own answer
+      // never came (see "adopt" below): how many, and by kind.
+      let wasMade = 0;
+      let wasStartup = 0;
+      const wasExtras = [];
       for (const r of raw.rows.slice(0, 64)) {
         const ref = refOf(r);
         if (!ref) continue;
         const name = C.rowName(ref, '');
+        if (r.result !== 'already') {
+          wasMade++;
+          if (ref.kind !== 'fixed') wasStartup++;
+          else if (EXTRAS.includes(ref.id) && !wasExtras.includes(ref.id)) wasExtras.push(ref.id);
+        }
         // The setting is back as it was, but an empty key TM Toolset made for it
         // would not be removed. It still counts as put back (it is), with a
         // sentence of its own; the record stays open so the key is tried again.
@@ -1586,7 +1645,25 @@ function register(ipcMain, deps) {
       // while it is off, so the stick's note of one goes, whichever Apply it was noted for:
       // from here on no line speaks of a restore point that TM Toolset knows is gone.
       const srOff = rs.systemRestore === 'back' || rs.systemRestore === 'already';
-      await store.update((s) => {
+      // adopt: the mark that is up is of an Apply whose answer never came, the stick has no
+      // note of this record, and it is the record that Apply made. This answer is then the
+      // first full account TM Toolset has of that Apply: the settings it put back, and the
+      // ones it left, are the changes that Apply had made. They are noted from it (with what
+      // was put back and what was left), so nothing later says "nothing that TM Toolset
+      // recorded" while one of them is still in place. That Apply made no other record, so
+      // its mark comes off with the same write.
+      const adopt = !!prior && prior.what === 'apply' && !notedOf(s0).has(args.recordId) && lostApplys(prior, args.recordId, at !== null ? at : (records ? (records.find((r) => r.id === args.recordId) || {}).at : null));
+      const wrote = await store.update((s) => {
+        if (adopt && !notedOf(s).has(args.recordId)) {
+          if (wasMade > 0) {
+            if (stillOpen(s)) keepEarlier(s);
+            s.applied = { at: at !== null && at < t ? at : Math.min(prior.at, t - 1), up: null, record: args.recordId, done: wasMade, refused: 0, already: 0, startup: wasStartup, extras: wasExtras, restorePoint: false, restoreAt: null };
+            s.after = null; s.noAfter = false;
+            if (s.parts) s.parts.after = null;
+            notBefore(s, prior);
+          }
+          s.unsure = null;
+        }
         if (s.applied && s.applied.record === args.recordId) s.back = { at: t, back: back.length, left: left.length, still, open: again };
         // Put back whole: TM Toolset's note of an earlier Apply as "not put back" goes. Put back
         // in part: the note keeps the count that is still to put back, so "N changes not put back"
@@ -1602,10 +1679,11 @@ function register(ipcMain, deps) {
         // The full answer is in: this call's mark comes off with the same write that notes what it said.
         if (!prior) s.unsure = null;
       });
-      if (!prior) unsureMem = null;
+      // (where the stick would not take the note of a lost Apply, its mark stays up for this run of the app)
+      if (!prior || (adopt && wrote)) unsureMem = null;
       // An older mark was up (an earlier call's outcome is still not known): this answer
       // settles its own record only. The PC is read again for the rest.
-      else await readPc(args.recordId);
+      else if (!adopt) await readPc(args.recordId);
       // The script read the record and worked from it: anything it said of it before is out of date.
       if (toldOf && toldOf.id === args.recordId) toldOf = null;
       if (records && !again) records = records.map((r) => (r.id === args.recordId ? Object.assign({}, r, { state: 'back' }) : r));
@@ -1720,7 +1798,9 @@ function register(ipcMain, deps) {
     // last said their undo record cannot be used (now, or before TM Toolset was last started).
     const own = noted(s);
     // The gate: while the outcome of the last Apply or put back is not known, the result says that and nothing else.
-    const gate = gateOf(s);
+    // (While the call itself is under way too: a report or a Syncro note made in those minutes
+    // would otherwise carry the counts from before it. Only the page's own status waits for the call.)
+    const gate = markOf(s);
     const r = buildResult({ before: s.before, after: s.after, noAfter: s.noAfter, applied: s.applied, back: s.back, parts: s.parts, job, facts, band, earlier: earlierCounts(s).list, lastLost: !!(own && lostAs(own.state, own.lost)), unsure: gate });
     r.stage = gate ? 'changes' : stageOf(s);
     r.leaveOut = s.leaveOut;
@@ -1757,6 +1837,9 @@ function register(ipcMain, deps) {
     const job = await jobFacts();
     inJobNow = !!(job && job.job);
     const s = await entry(job);
+    // The outcome of the last Apply or put back is not known: a reading taken now could be
+    // one taken after changes that TM Toolset has no note of. None is taken until the PC has been read.
+    if (markOf(s)) return { ok: false, error: GATE_READING };
     if (args.which === 'before' && s.applied && !backSince(s)) {
       return { ok: false, error: 'Changes have already been made on this PC, so a new reading would not be a before reading. Take the after reading, or put the changes back first.' };
     }
@@ -1778,6 +1861,9 @@ function register(ipcMain, deps) {
       }
       if (effects && effects.sameUser === false) return { ok: false, error: 'A different person is signed in from when the changes were made. Sign in as the same person, then take the after reading.' };
     }
+    // (an Apply or a put back may have been asked for while the above was waited for)
+    if (busy) return { ok: false, error: BUSY };
+    if (unsureMem) return { ok: false, error: GATE_READING };
     const started = await startNow(args.which, !!(s.applied && s.applied.record));
     // The job's step list shows that a reading is under way.
     changed();

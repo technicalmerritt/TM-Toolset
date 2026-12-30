@@ -460,6 +460,9 @@ async function seqCase(o, show) {
   // lostCall: an Apply or a put back whose answer main never got, until the PC has been read in full
   // since (the record list whole, and each record in question read through the script): { what, X }.
   let lostCall = null;
+  // The before reading on the stick: when it was taken (main's clock), and whether main knew
+  // then what was changed on this PC (no call's answer was outstanding).
+  let tBefore = r.clock.now(), beforeSure = true;
   // (the time main's clock showed when each Apply was made: the made-up PC's records are given it)
   const atOf = { A: 0, B: 0 };
   const fixAt = (st) => {
@@ -467,6 +470,8 @@ async function seqCase(o, show) {
       if (!atOf[X]) continue;
       for (const rec of (st.store && st.store.records) || []) if (rec.id === RID[X]) rec.at = atOf[X];
       if (st['chk' + X] && st['chk' + X].ok === true) st['chk' + X].at = atOf[X];
+      // (a put back's answer names the time its record was made, too)
+      if (st.a && st.a.ok === true && st.a.id === RID[X] && Number.isInteger(st.a.at)) st.a.at = atOf[X];
     }
     return st;
   };
@@ -514,6 +519,12 @@ async function seqCase(o, show) {
     const count = (l) => l.reduce((k, Y) => k + inPlace(s, H[Y].ids), 0);
     f.early = { n: count(earlyX), lost: count(earlyX.filter((Y) => SEQ_LOST.includes(H[Y].seen))), there: count(earlyX.filter((Y) => H[Y].seen === 'open')) };
     f.inPlace = { all: count(['A', 'B'].filter((Y) => H[Y].known)), noted: noted ? inPlace(s, H[noted].ids) : 0, earlier: f.early.n, own: inPlace(s, h.ids) };
+    // truth: how many settings that an Apply of this run was asked to change (answered or not) are
+    // not as they were before TM Toolset changed anything, whatever main has noted.
+    f.inPlace.truth = count(['A', 'B'].filter((Y) => H[Y].pre !== null));
+    // The readings: was the before reading taken while main knew what was changed; and was the
+    // Apply the stick has noted made after it.
+    f.beforeSure = beforeSure; f.madeAfterBefore = !noted || atOf[noted] * 1000 >= tBefore;
     f.notedPb = notedPb; f.notedWhole = !!(noted && H[noted].whole); f.notedNone = noted === null;
     f.notedSeen = noted ? H[noted].seen : '';
     f.sure = lostCall === null;
@@ -572,8 +583,9 @@ async function seqCase(o, show) {
     const op = s.op;
     // "-lost:<where>": the script was stopped part way and never answered. "-silent": it finished, and
     // its answer never reached main. "-crash:<where>": TM Toolset was closed while the script ran.
-    const lost = /-(?:lost:\w+|silent)$/.test(op), crash = /-crash:\w+$/.test(op);
-    const base = op.replace(/-(?:lost|crash):\w+$|-silent$/, '');
+    // "-silentout": the same, and the person signed out before anything was read of the PC again.
+    const lost = /-(?:lost:\w+|silent(?:out)?)$/.test(op), crash = /-crash:\w+$/.test(op);
+    const base = op.replace(/-(?:lost|crash):\w+$|-silent(?:out)?$/, '');
     // The script's check mode, as the real script answers it on the made-up PC as it is at this step.
     const chk = (id) => s['chk' + (id === RID.B ? 'B' : 'A')] || { ok: false, error: 'record', why: 'gone' };
     r.env.checkRaw = chk;
@@ -681,6 +693,15 @@ async function seqCase(o, show) {
           card = null;
           if (listedAfter) trySettle(s);
         } else if (s.a && s.a.ok) {
+          // The full answer for the record of an Apply that never answered (and that no read of
+          // the PC has settled since): the first full account main has of that Apply. What it put
+          // back and what it left are the changes that Apply made: noted from here on, and the
+          // Apply's outcome is known.
+          if (lostCall && lostCall.what === 'apply' && lostCall.X === opX && !H[opX].known) {
+            const made = (s.a.rows || []).filter((x) => x.result !== 'already').length;
+            lostCall = null;
+            if (made > 0) { H[opX].known = true; H[opX].n = made; H[opX].rp = false; noted = opX; notedPb = false; }
+          }
           if (s.a.state !== 'open') H[opX].whole = true;
           if (opX === noted) notedPb = true;
           if (s.a.restore && ['back', 'already'].includes(s.a.restore.systemRestore)) srOffTold = true;
@@ -717,6 +738,27 @@ async function seqCase(o, show) {
       const got = (await r.call('lowspec:status')).data;
       if (got.applied || !got.before) faults.push('REPLAY, step ' + n + ' (before): the new before reading was not taken');
       noted = null; notedPb = false; card = null;
+      tBefore = r.clock.now(); beforeSure = lostCall === null;
+    } else if (op === 'trybefore') {
+      // "Read again" on the before card, pressed while the outcome of the last call is not known:
+      // a reading taken now may be taken with changes in place that main has no note of, so
+      // none is started, and the reply says what to do first.
+      const br = await r.call('lowspec:startReading', { which: 'before' });
+      if (!br.ok) reply = [br.error];
+      else {
+        if (lostCall) faults.push('READING, step ' + n + ' (trybefore): a before reading was started while the outcome of the last call was not known');
+        await r.clock.advance(12 * MIN);
+        await tick();
+        if ((await r.call('lowspec:status')).data.before) { noted = null; notedPb = false; card = null; tBefore = r.clock.now(); beforeSure = lostCall === null; }
+      }
+      if (!br.ok && !lostCall) faults.push('REPLAY, step ' + n + ' (trybefore): refused though nothing was outstanding: ' + br.error);
+    } else if (op === 'after') {
+      // The after reading (after a restart): the result then shows the figures.
+      const ar = await r.call('lowspec:startReading', { which: 'after' });
+      if (!ar.ok) faults.push('REPLAY, step ' + n + ' (after): refused: ' + ar.error);
+      await r.clock.advance(12 * MIN);
+      await tick();
+      if (!(await r.call('lowspec:status')).data.after) faults.push('REPLAY, step ' + n + ' (after): the after reading was not taken');
     }
     // ('sr:offout', 'pts:gone': somebody else switched System Restore off, or Windows deleted our restore
     // point. Main is told nothing: what is on screen is judged against the PC as it now is.)
@@ -935,13 +977,13 @@ function truthFaults(o) {
 
 // ---- a test file's one test ---------------------------------------------------------
 // How many cases each sweep holds: a sweep that quietly shrank would prove less.
-const TOTAL = { sr: 7392, lost: 2484, two: 336, rec: 21, seq: 148 };
+const TOTAL = { sr: 7392, lost: 2484, two: 336, rec: 21, seq: 160 };
 const NAMES = {
   sr: 'System Restore sweep (how it was, what the switches do, what Windows says afterwards, the restore points, the one-a-day setting)',
   lost: 'lost-record sweep (the undo record lost at each save, by a full drive or a removed folder, on top of the System Restore cases)',
   two: 'two-Apply sweep (a second Apply on top of a first; the record lost, the folder gone, or the folder removed in between)',
   rec: 'record-state sweep (an undo record in every state it can be in on the PC: whole, held open, damaged, removed, its folder gone or not administrators-only or not listable, a spare copy only, crowded out, put back; after Refresh, at put back, after a restart, at a second Apply, and when the state has passed)',
-  seq: 'whole-run sweep (an Apply, a put back with the person signed out, the undo folder kept, removed, damaged or made somebody else\u2019s, a second Apply, restarts, Refresh, put back again; a put back that left a row, then a second Apply or a new before reading; System Restore switched off, or our restore point deleted, by somebody else; with System Restore on or off before, with and without the restore point: after EVERY step, everything on screen is held to the PC as it is at that moment)',
+  seq: 'whole-run sweep (an Apply, a put back with the person signed out, the undo folder kept, removed, damaged or made somebody else\u2019s, a second Apply, restarts, Refresh, put back again; a put back that left a row, then a second Apply or a new before reading; System Restore switched off, or our restore point deleted, by somebody else; an Apply or a put back whose answer never came, then Refresh, a full put back, or a reading asked for; with System Restore on or off before, with and without the restore point: after EVERY step, everything on screen is held to the PC as it is at that moment)',
 };
 function sliceTest(kind, part, parts) {
   const test = require('node:test');

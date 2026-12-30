@@ -2124,7 +2124,11 @@ function Invoke-LsCheck($Rec, $Procs) {
     # part: some of its values are and some are not (an Apply or a put back
     #       that was stopped part way through the setting)
     # read: every value could be read (where one could not, "set" says nothing)
+    # done: the record's own note that its Apply changed this setting and read it
+    #       back (a row can be in the record without that: one the Apply had not
+    #       reached when it was stopped, or one kept only for an empty key)
     $ref.set = $null; $ref.part = $false; $ref.read = $false; $ref.running = $null
+    $ref.done = [bool]($r.ok -eq $true)
     $t = $null
     try { $t = Get-LsTargets $r $Rec.sid } catch { $t = $null }
     if ($null -ne $t -and @($t.items).Count -eq @($r.vals).Count) {

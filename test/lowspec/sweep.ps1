@@ -677,6 +677,21 @@ if ($Kind -eq 'seq') {
   $scenarios += @{ name = 'lost-b-out-again'; ops = @('applyA', 'list', 'signout', 'pb:A-silent', 'pb:A', 'restart', 'signin', 'list', 'pb:A', 'list') }
   # A second Apply's answer is lost while the first is still in place.
   $scenarios += @{ name = 'lost-second'; ops = @('applyA', 'list', 'applyB-silent', 'restart', 'list', 'pb:B', 'list', 'pb:A', 'list') }
+  # ---- round six, second set (the checker's two faults)
+  # The Apply is made, its answer is lost, and the person signs out before
+  # TM Toolset reads the PC again ("-silentout"): their setting cannot be read,
+  # so nothing is settled. "Put everything back" is pressed and answers in full:
+  # one setting goes back and theirs is left. That answer is the first account
+  # TM Toolset has of the Apply: from then on what was made and what is left is
+  # known, across a restart, Refresh and their signing in again.
+  $scenarios += @{ name = 'lost-a-out-again'; ops = @('applyA-silentout', 'status', 'pb:A', 'status', 'restart', 'list', 'signin', 'list', 'pb:A', 'list') }
+  # The same with TM Toolset closed while the Apply ran (opened again, it knows
+  # the Apply's record only by the time it was made).
+  $scenarios += @{ name = 'crash-a-out-again'; ops = @('applyA-crash:all', 'signout', 'list', 'pb:A', 'status', 'signin', 'list', 'pb:A', 'list') }
+  # TM Toolset is closed while the Apply runs. Opened again, a new before reading
+  # is asked for at once ("trybefore": it has to wait until the PC has been
+  # read); Refresh; a restart; the after reading and the figures; put back.
+  $scenarios += @{ name = 'lost-a-readings'; ops = @('applyA-crash:all', 'trybefore', 'list', 'restart', 'after', 'status', 'pb:A', 'list') }
   foreach ($sc in $scenarios) { foreach ($sr0 in @('off', 'on')) { foreach ($rp in @($true, $false)) {
     $n++
     $key = $sc.name + '/' + $sr0 + '/' + $rp
@@ -703,9 +718,11 @@ if ($Kind -eq 'seq') {
       Die-Reset
       $rule = ''
       if ($op -match '-(?:lost|crash):(row\d+|save\d+)$') { $rule = [string]$Matches[1] }
-      if ($op -eq 'applyA' -or $op -eq 'applyA-silent' -or $op -eq 'applyA-crash:all') {
+      if ($op -eq 'applyA' -or $op -eq 'applyA-silent' -or $op -eq 'applyA-silentout' -or $op -eq 'applyA-crash:all') {
         $a = Seq-Apply @($edge, $effects) $rp -100; $stp = (Take-Steps)
         if ($null -ne $a -and $a.record) { $script:IdA = [string]$a.record; Seq-Note $script:IdA }
+        # (the person signs out as the Apply ends: before anything is read of the PC again)
+        if ($op -eq 'applyA-silentout') { $hive = Fake-SignOut; $script:SignedOut = $true }
       } elseif ($op -like 'applyA-*') {
         # Stopped part way: no answer, and the PC is as it was at that moment.
         $global:DieRule = $rule
@@ -736,7 +753,7 @@ if ($Kind -eq 'seq') {
       # (not TM Toolset's doing: somebody switches System Restore off, and Windows drops every restore point; or Windows deletes ours)
       elseif ($op -eq 'sr:offout') { $global:FakeSrOn = $false; $global:FakePoints.mine = 0; $global:FakePoints.other = 0 }
       elseif ($op -eq 'pts:gone') { $global:FakePoints.mine = 0 }
-      # ('before': a new before reading is taken in TM Toolset; nothing happens on the PC)
+      # ('before', 'trybefore', 'after': a reading is asked for in TM Toolset; nothing happens on the PC)
       if ($skip) { continue }
       $s1 = Seq-Step $op $a $stp
       $s1.pre = $pre; $s1.keysPre = $keysPre
